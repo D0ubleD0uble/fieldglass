@@ -188,9 +188,9 @@ gzipped, which is what a browser actually downloads.
 
 | Build | `.wasm` bytes | gzipped bytes |
 |---|---:|---:|
-| baseline | 2,143,052 | 842,258 |
-| `+simd128` | 2,121,609 | 836,998 |
-| full | 2,765,265 | 1,089,202 |
+| baseline | 2,144,866 | 843,058 |
+| `+simd128` | 2,123,421 | 837,683 |
+| full | 2,767,540 | 1,089,517 |
 
 These are 0.6.1's figures. Since 0.6.0 the baseline build has grown by 88,275
 bytes (5.2%), or 34,843 bytes (5.3%) gzipped, and the full build by 97,503
@@ -227,7 +227,7 @@ Here's what goes into those figures:
   that name a message's center, sub-center, discipline and data type took about
   33 KB raw and 15 KB gzipped, a 2.9% gzipped growth when they were added. The
   format crates have no feature to leave them out.
-- The `full` row adds the fetch planner and Zarr stores, about 35% above the
+- The `full` row adds the fetch planner and Zarr stores, about 29% above the
   baseline, raw and gzipped.
 
 When I chose a second entry over putting everything in the default, I
@@ -258,7 +258,7 @@ Two things are worth knowing before you try to make it smaller:
   alone doesn't argue for `-Oz`. The trade looked the same once NetCDF was
   added, at −5.2% raw and +1.9% gzipped.
 - `+simd128` (WebAssembly's instructions for doing the same math on several
-  numbers at once) saves about 14 KB raw on the table above and buys nothing
+  numbers at once) saves about 21 KB raw on the table above and buys nothing
   measurable in speed (see below). The decoders spend their time unpacking
   bits in loops whose branches depend on the data, not on the
   one-number-per-lane arithmetic the compiler can speed up that way. And the
