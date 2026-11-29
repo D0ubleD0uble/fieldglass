@@ -492,8 +492,10 @@ const windowField = ds.decodeWindow(request);
 ```
 
 For a variable that isn't sharded, `shardIndexes` and `innerChunks` are both
-`null`. `shardIndexes` is also `null` for a sharding layout this build doesn't
-read, and for a shard of more than 1,048,576 inner chunks.
+`null`. `shardIndexes` is also `null` when each shard is compressed in one
+piece, such as `sharding_indexed` followed by `gzip`, because the index is
+inside the compressed shard: fetch those shards whole. It's `null` too for a
+shard of more than 1,048,576 inner chunks.
 
 `innerChunks` is also `null` until every shard's index is in the map. A shard
 given whole, or as `null` for a 404, counts as in. If it's still `null` once

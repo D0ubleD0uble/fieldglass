@@ -296,6 +296,10 @@ the same `Session::decode`. On one x86-64 Linux machine, with Node 22:
 | HRRR 3 km Lambert, [complex packing with spatial differencing](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-3.shtml) | 1,905,141 | 35.9 | 57.4 | 1.6× |
 | RAP 13 km Lambert, [JPEG 2000](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml) | 151,987 | 45.0 | 147.4 | 3.3× |
 
+The JPEG 2000 row was measured before 0.6.2's faster JPEG 2000 decoder, and
+will be measured again by a deterministic count
+([#1922](https://github.com/D0ubleD0uble/fieldglass/issues/1922)).
+
 Both columns move by about 10% from run to run on a busy machine, so read the
 ratios as "1.5 to 3.5 times slower" rather than to two figures. That's in line
 with published measurements of number-crunching WebAssembly. JPEG 2000 stands
