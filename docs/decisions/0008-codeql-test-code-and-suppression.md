@@ -201,7 +201,8 @@ choosing this shape over excluding the rule.
 
 **3. Nothing is filtered after analysis.** The SARIF step that drops
 in-source-suppressed Semgrep results (#524) stays, because it drops only what
-a `nosemgrep` has already silenced; after #528 there are none, so it is dormant.
+a `nosemgrep` has already silenced. #528 removed every one, and #1818 added one
+back at `crates/fieldglass-perf/benches/instructions.rs`, so the step is live.
 No such step is added for CodeQL. What CodeQL reports is what appears.
 
 **4. The three `access-invalid-pointer` alerts are dismissed as false
