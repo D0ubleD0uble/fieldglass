@@ -22,7 +22,8 @@ is saved as its own small, usually compressed, file.
 - It reads **any part of an array**. Ask for a region, say the first ten time
   steps over Europe, and it reads only the chunks that region covers. A
   "[sharded](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html)" array packs many chunks into one larger file. It reads just the
-  bytes of the chunks it needs from inside that file.
+  bytes of the chunks it needs from inside that file. If the store compressed
+  the whole file in one piece, which v3 allows, it reads the whole file.
 - It gives you **real-world values**. Arrays often save numbers in a packed
   form, such as whole numbers plus a scale and offset, with one special value
   meaning "no data". You can get the numbers exactly as stored, or converted

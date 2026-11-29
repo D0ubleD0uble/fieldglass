@@ -23,11 +23,12 @@ themselves, and an end marker.
   table](https://github.com/D0ubleD0uble/fieldglass#grib2-packing-modes) shows
   each one and how it's checked. The compressed ones use pure-Rust decoders,
   so the crate cross-compiles anywhere Rust does.
-- It **places the grid on the Earth**: regular and rotated latitude and
-  longitude, Mercator, transverse Mercator, polar stereographic, Lambert
+- It **places the grid on the Earth**: regular, reduced and rotated latitude
+  and longitude, Mercator, transverse Mercator, polar stereographic, Lambert
   conformal, regular and reduced Gaussian, Lambert azimuthal equal-area,
   geostationary satellite views, and [HEALPix](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-150.shtml), the equal-area tiling ECMWF
-  publishes its higher-resolution open data on.
+  publishes its higher-resolution open data on. A reduced grid is placed only
+  when its rows go all the way around the globe.
 - It reads **what each field is**, including ensemble members, derived fields
   such as an ensemble mean, probabilities, percentiles, and chemistry and
   aerosol constituents.

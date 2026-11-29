@@ -87,13 +87,34 @@ either.
 ## One shape with the Node binding
 
 The repository also has a Node binding, `fieldglass-napi`, which the VS Code
-extension uses. It wraps the same `Session` in the same shape. `open`,
-`combineOps`, `format`, `addressing`, `count`, `message`, `variables`,
-`dimensions`, `vectorPairing`, `leftOut`, `undrawable`, `decode`,
-`decodeSlice`, `decodeLine`, `decodeDisplay` and `close` take the same
-arguments and mean the same things in both. `tools/check_js_api.py` keeps it
-that way: it holds the shared shape as data and checks each host's generated
-type file against it on its own.
+extension uses. It wraps the same `Session` in the same shape, so the calls
+that open a file, describe it and decode it take the same arguments and mean
+the same things in both. In either host, `open` takes a file's bytes and
+returns a handle. The handle says what format the file is and what it holds,
+which variables it leaves out or can't draw or decode, and whether two
+messages make a pair of wind components. It decodes with `decode`,
+`decodeSlice`, `decodeLine` and `decodeDisplay`, and you release it with
+`close`.
+
+`openStore` has the same name in both but takes a different input. It opens a
+Zarr store from a directory path in Node, and from the objects a page has
+fetched in the browser.
+
+Each host also has calls the other doesn't, because each draws the map in a
+different place. The browser module gives the page what it needs to draw the
+map itself: values resampled for a GPU texture, colors and textures for a
+shader, a CPU-painted fallback, the value at a latitude and longitude, and
+contour lines to draw. Its `full` entry adds the fetch planner and the Zarr
+window plan. The Node binding draws the map for the extension. It renders the
+map, places coastlines, contours and arrows in the map's pixels, reads the
+value under a pixel, and backs the metadata view, the CSV export and the
+GRIB1 P1 edit.
+
+`tools/check_js_api.py` keeps it that way. It holds the shared calls and each
+host's own calls as data, with the reason each host-only call exists, and
+checks each host's generated type file against them on its own. To see every
+call side by side, run `python3 tools/check_js_api.py --table` from a checkout
+of the repository. For exact signatures, read the generated `.d.ts` files.
 
 `decodeSlice` and `decodeLine` each take one object: `{ variable, yDim, xDim,
 sliceIndices }` and `{ variable, alongDim, sliceIndices }`. Here `variable` is
@@ -186,20 +207,18 @@ gzipped, which is what a browser actually downloads.
 
 <!-- checked by tools/check_wasm_bundle_size.py -->
 
-| Build | `.wasm` bytes | gzipped bytes |
-|---|---:|---:|
-| baseline | 2,144,866 | 843,058 |
-| `+simd128` | 2,123,421 | 837,683 |
-| full | 2,767,540 | 1,089,517 |
+| Build | `.wasm` bytes | gzipped bytes | Size (raw / gzipped) |
+|---|---:|---:|---:|
+| baseline | 2,144,866 | 843,058 | 2.14 MB / 0.84 MB |
+| `+simd128` | 2,123,421 | 837,683 | 2.12 MB / 0.84 MB |
+| full | 2,767,540 | 1,089,517 | 2.77 MB / 1.09 MB |
 
-These are 0.6.1's figures. Since 0.6.0 the baseline build has grown by 88,275
-bytes (5.2%), or 34,843 bytes (5.3%) gzipped, and the full build by 97,503
-bytes (4.3%), or 37,550 bytes (4.2%) gzipped. Most of it is the NetCDF-4
-reader, which now reads string attributes stored in the file's global heap
-and names the attributes it could not read. The GRIB1 and GRIB2 forecast
-text added the rest: statistical windows, averages over several forecasts,
-and the local time-range codes of ECMWF, JMA, DWD and NCEP. The full build
-also has the longer ECMWF `type` checks in `verifyMessage`.
+These are 0.6.2's figures. Since 0.6.0, the first release with this package,
+the baseline build has grown from 1.69 MB to 2.14 MB (27%), or from 0.66 MB to
+0.84 MB gzipped, and the full build from 2.29 MB to 2.77 MB (21%), or from
+0.90 MB to 1.09 MB gzipped. About 0.37 MB of that came in 0.6.2, with the move
+to rust-j2k 0.4.0 and then 0.5.0. The other 0.09 MB came in 0.6.1, with the
+NetCDF-4 reader's string attributes and the GRIB1 and GRIB2 forecast text.
 
 When to re-record: CI's `wasm` job prints each build's measured size, and
 how far it has drifted from these figures, in its run summary. A pull request
@@ -209,9 +228,10 @@ at each release and a run of small increases shows up in one diff
 (RELEASING.md §1). Either way, copy the measured `.wasm` and gzipped columns
 from the summary into the table, and say in the pull request what moved.
 Don't record from a local build: its toolchain differs from CI's, and a local
-build has come out about 1.1% larger in raw bytes. CI uses the current stable
-rustc, so a new Rust release on its own can push the drift over 1.0%. The next
-pull request then re-records it and says so.
+build has come out about 1.1% larger in raw bytes. CI builds with one pinned
+Rust release, the one the npm package is published with, so a new Rust
+release doesn't move the figures. The pull request that moves the pin reads
+the drift and re-records the table if it's above 1.0%.
 
 Here's what goes into those figures:
 
