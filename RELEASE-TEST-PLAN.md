@@ -360,7 +360,62 @@ write("members_8_8.grib2", m8, m8)
 
 # A color table in a model Fieldglass refuses.
 (out / "hsv.cpt").write_text("# COLOR_MODEL = HSV\n0 0-1-1 1 360-1-1\n")
+
+# A continuous RGB table it imports: blue, white, red in two slices.
+(out / "blue_white_red.cpt").write_text(
+    "# COLOR_MODEL = RGB\n0 0/0/255 1 255/255/255\n1 255/255/255 2 255/0/0\n")
+
+# uv_derived.grib2 eight times over: 40 messages with a Derived column, enough
+# to scroll the message table.
+uv = Path("crates/fieldglass/tests/fixtures/uv_derived.grib2").read_bytes()
+write("uv_derived_x8.grib2", *[uv] * 8)
+
+# 0.6.1's calendar file, cut to the axes the regression checks need (#1548,
+# #1549, #1574, #1593, #1604). Every axis but time_early and time_neg holds
+# days 0, 59, 360 and 365 since 2000-01-01, which the standard calendar dates
+# 2000-01-01, 2000-02-29, 2000-12-26 and 2000-12-31. Each calendar is written
+# with setncattr_string, so it is an NC_STRING attribute.
+lat = np.arange(-90.0, 91.0, 10.0)
+lon = np.arange(0.0, 360.0, 10.0)
+base = 250 + 40 * np.cos(np.radians(lat))[:, None] + 5 * np.sin(np.radians(lon))[None, :]
+d = netCDF4.Dataset(out / "calendars.nc", "w", format="NETCDF4")
+d.createDimension("lat", lat.size)
+d.createDimension("lon", lon.size)
+for name, units, values in (("lat", "degrees_north", lat), ("lon", "degrees_east", lon)):
+    v = d.createVariable(name, "f8", (name,))
+    v.units = units
+    v[:] = values
+
+
+def time_axis(dim, units, values, calendar):
+    d.createDimension(dim, len(values))
+    t = d.createVariable(dim, "f8", (dim,))
+    t.units = units
+    t.standard_name = "time"
+    t.setncattr_string("calendar", calendar)
+    t[:] = values
+    v = d.createVariable(f"tas_{dim[5:]}", "f4", (dim, "lat", "lon"))
+    v.units = "K"
+    v[:] = np.stack([base + 3 * i for i in range(len(values))])
+
+
+days = [0.0, 59.0, 360.0, 365.0]
+time_axis("time_noleap", "days since 2000-01-01", days, "noleap")
+time_axis("time_standard", "days since 2000-01-01", days, "standard")
+time_axis("time_list", "days since 2000-01-01", days, ["standard", "gregorian"])
+# Counted from year 1: day 0 is 0001-01-01 on the standard calendar.
+time_axis("time_early", "days since 0001-01-01", days, "standard")
+# Reaches back past year 1: -400 days has no date on the standard calendar.
+time_axis("time_neg", "days since 0001-01-01", [-400.0, 0.0, 300.0, 600.0], "standard")
+d.close()
 EOF
+
+# calendars.nc again as a consolidated Zarr v2 store.
+python3 -c "
+import xarray as xr
+xr.open_dataset('samples/0.6.0/calendars.nc', decode_cf=False).to_zarr(
+    'samples/0.6.0/calendars.zarr', zarr_format=2, consolidated=True, mode='w')
+"
 
 # Every file above decodes and renders headlessly, and lands in the right place.
 # The preflight skips Zarr stores; the sweep covers them.
@@ -386,7 +441,7 @@ Each file is opened once; this is where its checks are.
 | `B: samples/0.6.0/gfs_wind.grib2` | 1, 6, 12 |
 | `B: samples/0.6.0/hrrr_wind.grib2` | 6 |
 | `B: samples/0.6.0/ncep_air_daily_2024.nc` | 1, 8, 12 |
-| `B: samples/0.6.0/ncep_air_levels_ltm.nc` | 11 |
+| `B: samples/0.6.0/ncep_air_levels_ltm.nc` | 11, 17 |
 | `B: samples/0.6.0/air_v3.zarr`, `air_v2.zarr` | 1 |
 | `B: samples/0.6.0/two_grids.grib2` | 1, 6 |
 | `B: samples/0.6.0/spectral_pair.grib2` | 1 |
@@ -397,6 +452,10 @@ Each file is opened once; this is where its checks are.
 | `B: samples/0.6.0/grib1_one_product.grib1` | 4 |
 | `B: samples/0.6.0/grib2_runs.grib2`, `grib2_leads.grib2`, `stats_two.grib2`, `stats_one.grib2` | 4 |
 | `B: samples/0.6.0/halves.nc` | 8 |
+| `B: samples/0.6.0/blue_white_red.cpt`, `hsv.cpt` | 1 |
+| `B: samples/0.6.0/calendars.nc`, `calendars.zarr`, `uv_derived_x8.grib2` | 17 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc`, `h5py_string_attributes.h5`, `netcdf4_unread_axes.nc` | 17 |
+| `F: crates/fieldglass/tests/fixtures/ecmwf_ifs_0p25_mx2t3.grib2`, `monthly_mean_of_6h_accums.grib2` | 17 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` | 1 |
 | `F: crates/fieldglass-grib2/tests/fixtures/spectral_simple_t63.grib2`, `bifourier_ellipse_ieee32.grib2` | 1 |
 | `F: crates/fieldglass-grib2/tests/fixtures/reduced_latlon_10deg.grib2` | 5 |
@@ -532,6 +591,30 @@ small, and it is *not* a substitute for the per-feature sections below it.
       jumping as Compare is toggled in a wide panel or Arrows in any, or
       Field B back on another message or step.
       `compare-field-b.test.ts` drives all of this through the panel.
+- [ ] **Zoom and drag-pan.** On `S: samples/gfs.grib2` with Projection on
+      Equirectangular, scroll over the map to zoom in around the pointer, then
+      drag it east across the date line. The image follows the drag at once
+      and redraws sharp when you let go, the coastlines stay on the field, and
+      the Bounds fields hold the new window. Reset view puts the whole globe
+      back. A click without a drag still reads the value under the pointer.
+      Failure looks like the image jumping back, a seam or blank band where
+      the drag crossed 180°, or the Bounds fields not following.
+- [ ] **Animate.** On `B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`, the
+      Animate row starts on `time`. Press play: the map, the label beside the
+      buttons and the line under the heading step through the dates together,
+      and the color bar's maximum and minimum stay at the first frame's
+      values while it plays. Move the slice slider by hand:
+      playback stops. Failure looks like a label one step behind the map, or
+      every frame stretched to its own colors.
+- [ ] **Import Color Table.** Run *Fieldglass: Import Color Table…* and pick
+      `B: samples/0.6.0/blue_white_red.cpt`. The message reads `Fieldglass:
+      imported color table "blue_white_red" (2 slices).`, and the table is
+      under Imported in the Colormap menu of every open render panel. Pick it:
+      the map runs blue through white to red. Then import
+      `B: samples/0.6.0/hsv.cpt`: the error reads `Fieldglass: could not import
+      hsv.cpt: line 1: color model "HSV" is not supported; only RGB tables
+      are`, and nothing new appears under Imported. Reload the window: the
+      first table is still listed.
 - [ ] **Export PNG** from one render; the file opens and matches what was on
       screen.
 - [ ] Tick **Contours** and **only**, then **Export PNG**: the file shows the
@@ -1038,6 +1121,10 @@ since 1970-01-01`), `lat` and `lon`.
       no two steps read alike.
 - [ ] Export PNG at step 1 and at step 2: the suggested names end in `-000000.5.png`
       and `-000001.0.png`, so two steps no longer share one. Cancel both dialogs.
+- [ ] Set Y axis to `time` and X axis to `lat`, so the slice is a
+      cross-section. The time ticks read with their fractions, such as
+      `00:00:00.5` and `00:00:01.0`, and no two ticks read alike. 0.6.1
+      rounded them to whole seconds here too.
 - [ ] Open `B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`: the stepper still
       reads `2024-01-01` with no fraction. An axis a second or more apart
       reads as it did.
@@ -1397,9 +1484,127 @@ the page like one of the files above, so they have no check of their own.
 
 ---
 
+## 17. 0.6.1 features under code 0.6.2 changed
+
+This plan covers what landed since 0.6.1, so 0.6.1's own features drop out of
+it. These five sit under code 0.6.2 rewrote: every time label (#1481) and
+the calendar logic (#1645), how a string is read from the global heap
+(#1816), the not-placed note (#1305, #1727), and the message table (#1850's
+Derived column). Each check says what 0.6.1 shows, so a failure is a
+regression and not a change.
+
+**`B: samples/0.6.0/calendars.nc`** (#1548, #1549, #1574, #1593, #1604)
+
+- [ ] `tas_noleap`: the `time_noleap` stepper reads `0 days since
+      2000-01-01`, `59 days since 2000-01-01`, `360 days since 2000-01-01`
+      and `365 days since 2000-01-01`, and the line under the heading carries
+      the same text. Failure looks like a date: `2000-02-29` at step 1 is a
+      day the noleap calendar does not have.
+- [ ] `tas_standard` reads dates: `2000-01-01`, `2000-02-29`, `2000-12-26`,
+      `2000-12-31`. Failure looks like numbers.
+- [ ] `tas_list`, whose `calendar` is the two strings `"standard",
+      "gregorian"`: step 1 reads `59 days since 2000-01-01 (not shown as a
+      date: its calendar holds several values)`. Failure looks like a date,
+      or a number with no note. `tas_noleap` and `tas_standard` carry no
+      note.
+- [ ] `tas_early` (days since `0001-01-01`, standard calendar): step 0 reads
+      `0001-01-01`.
+- [ ] `tas_neg`, from -400 to 600 days since `0001-01-01`: -400 days falls
+      before year 1, so the axis has no date there. Every step reads a number
+      with its units, from `−400 days since 0001-01-01` (a minus sign, not a
+      hyphen) to `600 days since 0001-01-01`, and so does the line under the
+      heading. Set X axis to
+      `time_neg` and Y axis to `lat`: every tick is a number, and the caption
+      reads `x: time_neg (days since 0001-01-01) · y: lat (degrees_north)`.
+      Failure looks like some ticks dated and others not, or a caption with
+      no units after `time_neg` (#1593).
+
+**`B: samples/0.6.0/calendars.zarr`** (*Fieldglass: Open Zarr Store…*, then
+pick the folder)
+
+- [ ] The same checks hold: `tas_noleap` and `tas_neg` read numbers,
+      `tas_standard` reads dates, and `tas_list` at step 1 reads `59 days
+      since 2000-01-01 (not shown as a date: its calendar holds several
+      values)`, the same words as the NetCDF copy (#1630).
+
+**`B: samples/0.6.0/ncep_air_levels_ltm.nc`**
+
+- [ ] It counts hours since 1800-01-01 on the standard calendar, which CF
+      dates on the Julian calendar before 1582-10-15. Its `time` stepper
+      reads `0001-01-01` at step 0. Failure looks like `0000-12-30`, the
+      proleptic Gregorian date two days off (#1574).
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc`**
+(#1549, written by netCDF4-python with `NC_STRING` attributes)
+
+- [ ] Open it here and in 0.6.1 beside it: the metadata page is the same in
+      both. Global attributes show `title` as `fieldglass NC_STRING attribute
+      fixture` and `keywords` as `"one", "two"` with Type `string`.
+      `temperature` shows `long_name` as `température de l’air`, accents and
+      curly apostrophe intact, and `flag_meanings_list` as `"good",
+      "suspect, flagged", "quoted \"bad\""`. Failure looks like a missing
+      attribute, a `?` in place of an accent, or a list cut to its first
+      element.
+- [ ] Render `temperature`. Its `time` is on the `noleap` calendar, stored
+      as `NC_STRING`, so the stepper reads a number with `days since
+      2000-01-01`, not a date. A date here means the calendar was lost.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`**
+(*Open With…*, *Fieldglass Viewer*; written by h5py)
+
+- [ ] Global attributes show `one_element` as `solo`, `vlen_list` as `"x",
+      "yz"` and `fixed_list` as `"ab", "cde"`, each Type `string`.
+      `temperature` keeps `units` `K` and `long_name` `air temperature`.
+      The same as 0.6.1.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_unread_axes.nc`** (#1687,
+#1677)
+
+- [ ] Pick `tas`. The note beside the variable picker reads `"y" is read as
+      latitude from its name alone: its attributes "standard_name", "units"
+      were not read, and its values run from -1000 to 1000, past the poles,
+      so the field is not placed on the map by it; "x" is read as longitude
+      from its name alone: …`, and the field is drawn in its own grid. The
+      note ends in exactly one period, with none before the `; `. Failure
+      looks like the "from its name alone" part missing, the field placed as
+      a small blob on a world map, or a doubled or missing period.
+
+**`B: samples/0.6.0/uv_derived_x8.grib2`** (#1628, #1716; 40 messages)
+
+- [ ] On the file page, every row of the message table has its own Render
+      button after the message number. Scroll the table down: the line above
+      it and the column headers, Derived included, stay in view. Failure
+      looks like the headers scrolling away, or the Derived column's header
+      not lining up with its cells.
+
+**`F: crates/fieldglass/tests/fixtures/ecmwf_ifs_0p25_mx2t3.grib2`**,
+**`monthly_mean_of_6h_accums.grib2`** (#1566, #1622)
+
+- [ ] The forecast column reads `0–3h max` for the first and `average of
+      0–6h accums issued every 6h over 1 month` for the second. Failure looks
+      like `+0h`, which is what 0.6.0 showed for both.
+      `statistical_windows.rs` pins the text too, so this checks the page
+      shows it.
+
+---
+
 ## No manual check
 
-`[Unreleased]` entries, or parts of them, with no check above, and why.
+0.6.2 entries, or parts of them, with no check above, and why.
+
+- **"+N more" attributes on VS Code 1.97 and earlier** (#1877). On 1.85 to
+  1.97, opening "+N more" on the NetCDF file page squeezed the attribute
+  lines into a column about as wide as the label. The pass runs current VS
+  Code, which never showed it. `long-value-columns.test.ts` runs in the dry
+  run's "Electron suite (VS Code 1.85.0)" and measures the column there.
+- **The browser host's hover reading the first column across a global
+  seam** (#1759). That is `Session::probe`, which the editor does not call;
+  the VS Code hover already read the first column. `crates/fieldglass/tests/probe_wraps_the_seam.rs`
+  holds the library call.
+- **A reduced lat/lon grid with no row list** (#1760). Ni coded missing with
+  no per-row point list is listed as not placed. No sample or fixture is
+  shaped like that in a file worth opening;
+  `crates/fieldglass-grib2/tests/decode_reduced_latlon.rs` builds one.
 
 - **The npm package's new calls** (#1750, #815, #811, #1785). Nothing in
   the editor calls `Handle.contoursLonLat`, `Handle.probeCombined` (the Compare
