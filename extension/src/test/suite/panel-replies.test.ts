@@ -35,12 +35,19 @@ const GRIB = () => path.join(extensionPath(), "src", "test", "fixtures", "regula
 const NETCDF = () =>
   path.join(extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures", "ersst_v5_187001_cdf1.nc");
 
+/** An axis past every test variable's own, so only this suite asks for it. */
+const AXIS_NO_PAGE_ASKS = 99;
+
 const isReply = (m: Msg) => m && (m.type === "gridReady" || m.type === "gridError");
 
 /** One of each request kind a render panel's page sends that asks for an
  *  answer, numbered from `seq`, with the reply type each is answered by. The
- *  axis request carries no `seq`; its answer echoes `dim`, which no other
- *  request here sends. */
+ *  axis request carries no `seq`; its answer echoes `dim`, so it asks for a
+ *  dim no page does. A page written again asks for its own axes, 0 and 1,
+ *  around its `ready`, and those can land while these are counted: matched
+ *  by a dim the page uses, their answers read as a second answer to this
+ *  one (#1923). An axis past the variable's is answered with no values,
+ *  as a gone file's is. */
 function everyRequest(seq: number): Array<{ request: Msg; replies: string[] }> {
   return [
     { request: { type: "ready", seq }, replies: ["gridError"] },
@@ -51,7 +58,7 @@ function everyRequest(seq: number): Array<{ request: Msg; replies: string[] }> {
     { request: { type: "probeRequest", seq: seq + 5, px: 1, py: 1 }, replies: ["probeResult"] },
     { request: { type: "zonalRequest", seq: seq + 6 }, replies: ["zonalResult"] },
     { request: { type: "lineRequest", seq: seq + 7, alongDim: 0, gridI: 0, gridJ: 0 }, replies: ["lineResult"] },
-    { request: { type: "axisRequest", dim: 0 }, replies: ["axisResult"] },
+    { request: { type: "axisRequest", dim: AXIS_NO_PAGE_ASKS }, replies: ["axisResult"] },
     // No image: the export fails at once, with no dialog.
     { request: { type: "exportPng" }, replies: ["exportPngDone"] },
   ];
