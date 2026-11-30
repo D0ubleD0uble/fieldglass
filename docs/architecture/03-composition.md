@@ -138,9 +138,12 @@ classDiagram
 
 The addon exports one `Handle`, as the browser module does (#1073). `open(bytes)`
 detects the format and `openStore(path)` opens a Zarr directory; either way the
-handle holds one container-specific type (`Grib1File`, `Grib2File`,
-`NetcdfFile`, or the addon's own `ZarrStore`, not `fieldglass-zarr`'s), and
-every method dispatches to it. A GRIB file is a `fieldglass::Session` plus the
+handle holds one container-specific type (a `GribFile`, which is `Grib1File`
+or `Grib2File`; a `NetcdfFile`; or the addon's own `ZarrStore`, not
+`fieldglass-zarr`'s), and every method dispatches to it. The two GRIB editions
+are one type, `GribFile<B>`, whose `bytes` are what an edition keeps beside the
+session: GRIB1 its file, for the `setP1` edit, and GRIB2 nothing (#1933). A
+GRIB file is a `fieldglass::Session` plus the
 value memo the extension's repaint loop needs (ADR-0011), bounded as the NetCDF
 and Zarr memos are (#1803); a NetCDF file keeps
 its own reader and dataset view, a plane memo and the curvilinear index cache;
@@ -167,21 +170,18 @@ classDiagram
         +openStore(path) Handle
         +close()
     }
-    class Grib1File {
-        -Arc~[u8]~ bytes
+    class GribFile {
+        -B bytes
     }
-    class Grib2File
     class NetcdfFile {
         -DatasetView view
         -Mutex~PlaneMemo~ planes
     }
     class ZarrStore
-    Handle *-- Grib1File
-    Handle *-- Grib2File
+    Handle *-- GribFile
     Handle *-- NetcdfFile
     Handle *-- ZarrStore
-    Grib1File *-- Session
-    Grib2File *-- Session
+    GribFile *-- Session
     ZarrStore *-- Session
     NetcdfFile *-- NetcdfReader
     Handle ..> DecodedGrid : decode, decodeSlice

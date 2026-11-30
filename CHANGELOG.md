@@ -6,6 +6,10 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ## [Unreleased]
 
+### Changed
+
+- **The extension reads GRIB1 and GRIB2 files through one shared piece of code.** The two editions had their own copies of the same 17 calls, which a fix to one could miss. Nothing you see changes. Closes #1933.
+
 ## [0.6.2] — 2026-11-28
 
 ### Added
