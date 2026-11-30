@@ -1614,8 +1614,8 @@ pick the folder)
 0.6.2 entries, or parts of them, with no check above, and why.
 
 - **The GRIB1 and GRIB2 handles share one implementation** (#1933). An
-  internal change with nothing new to see: every GRIB check in section 1
-  and sections 2, 4, 5, 6, 12, 13 and 15 runs through it. The
+  internal change with nothing new to see: every GRIB check in this plan
+  runs through it. The
   characterization golden (`crates/fieldglass-napi/golden/`) passes
   unchanged, and the built `index.d.ts` is byte-identical.
 - **"+N more" attributes on VS Code 1.97 and earlier** (#1877). On 1.85 to
