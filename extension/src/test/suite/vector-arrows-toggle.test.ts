@@ -165,6 +165,38 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
     }
   });
 
+  test("a pair note's line goes with it when V moves back to the real pair (#1929)", async () => {
+    const pair = file("gfs_wind.grib2", as(GFS, ...UGRD), as(GFS, ...VGRD));
+    const { panel, close } = await open(pair, 0);
+    try {
+      await panel.drive([{ id: "vector-field-v", value: 1 }]);
+      // One line for the pair, but not for the pair note as well.
+      await panel.drive([pageWidth(1000)]);
+      const before = await settled(panel);
+      assert.ok(before.vectorRow < 2.5 * before.control, `the pair's row is one line: ${before.vectorRow} vs control ${before.control}`);
+      let from = panel.sent.length;
+      await panel.drive([{ id: "overlay-vectors", checked: true }]);
+      await landed(panel, from, "the pair");
+
+      // V on u itself: not a pair, so a note, and the row grows for it.
+      from = panel.sent.length;
+      await panel.drive([{ id: "vector-field-v", value: 0 }]);
+      const noted = await landed(panel, from, "u against u");
+      assert.ok(noted.vectorPairNote, "u against u gets a pair note");
+      assert.ok(where(noted).vectorRow > before.vectorRow, `the note takes a line: ${where(noted).vectorRow} vs ${before.vectorRow}`);
+
+      // Back on the pair: the note goes, and so does its line.
+      from = panel.sent.length;
+      await panel.drive([{ id: "vector-field-v", value: 1 }]);
+      const back = await landed(panel, from, "the pair again");
+      assert.strictEqual(back.vectorPairNote, "", "the pair again has no note");
+      assert.deepStrictEqual(await settled(panel), before, "the row kept the old note's line");
+    } finally {
+      close();
+      fs.rmSync(path.dirname(pair), { recursive: true, force: true });
+    }
+  });
+
   test("V starts on the message that pairs with u, on a global and a Lambert grid", async () => {
     for (const grid of [GFS, HRRR]) {
       // Temperature first and a v six hours on before the v that matches, so

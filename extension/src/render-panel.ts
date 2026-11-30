@@ -5364,6 +5364,16 @@ export function renderImagePanelHtml(
             ? parseFloat(row.style.minHeight) || 0 : 0;
           vectorRowWidth = room;
           const copy = row.cloneNode(true);
+          // Until the arrows asked for have landed, what is said of the pair
+          // and of the key is about arrows no longer on screen: a V change
+          // clears those notes only when its answer lands. The room is made
+          // without them, so the next answer does not hold their line (#1929).
+          if (!vectorRowArmed) {
+            for (const id of ['vector-pair-note', 'vector-key-note']) {
+              const note = copy.querySelector('#' + id);
+              if (note) note.textContent = '';
+            }
+          }
           for (const el of [copy].concat(Array.from(copy.querySelectorAll('[id]')))) el.removeAttribute('id');
           copy.removeAttribute('hidden');
           copy.setAttribute('aria-hidden', 'true');
@@ -5467,6 +5477,11 @@ export function renderImagePanelHtml(
               ? [composeVectorPairingNote(lastVectors.pairing, names[0], names[1]),
                 composeVectorMismatchNote(lastVectors.mismatch)].filter(Boolean).join(' ') : '';
           }
+          // The key note is about the arrows before these; drawOverlay says
+          // it again for these, and makes room for it if it has words. Left
+          // in, the old note's line would be held as the row's room (#1929).
+          const keyNote = document.getElementById('vector-key-note');
+          if (keyNote) keyNote.textContent = '';
           reserveVectorRow();
           drawOverlay();
         }

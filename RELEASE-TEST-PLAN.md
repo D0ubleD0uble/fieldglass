@@ -1070,6 +1070,12 @@ missing.
       untick: nothing moves either time. The Vectors row may hold an empty
       line under it with Arrows off; that is its room for the key. The first
       0.6.2 build moved the rows down by a line when the key wrapped.
+- [ ] **A pair note's line goes with it** (#1929). Same file, panel about
+      1000 px, Arrows on with V on `#1`. Set V to `#0`: the "aren't a u/v
+      pair" note shows and the row grows to hold it. Set V back to `#1`: the
+      note goes and the row is one line again, without unticking Arrows.
+      The second 0.6.2 build kept the note's empty line until Arrows was
+      unticked.
 
 **`B: samples/0.6.0/gfs_wind.grib2`**, Arrows on, in a narrow panel
 
@@ -1138,7 +1144,8 @@ since 1970-01-01`), `lat` and `lon`.
       width and at about 600 px (#1925). 0.6.1 rounded them to whole seconds
       here too. The first 0.6.2 build drew no Y labels at all here and gave
       only the first and last time in the caption. At the narrowest width
-      VS Code allows, the caption still gives the span instead.
+      VS Code allows (an editor group about 220 px wide), the labels give
+      way and the caption gives the span instead.
 - [ ] Open `B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`: the stepper still
       reads `2024-01-01` with no fraction. An axis a second or more apart
       reads as it did.
