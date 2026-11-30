@@ -6,6 +6,10 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Vectors row gives back a pair note's line when V moves to a real pair.** With Arrows on, picking a V component that is not a u/v pair adds a note to the row; picking the real pair again removed the note but kept its empty line until Arrows was unticked. Closes #1929.
+
 ## [0.6.2] — 2026-11-28
 
 ### Added

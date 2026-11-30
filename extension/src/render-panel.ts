@@ -5364,6 +5364,16 @@ export function renderImagePanelHtml(
             ? parseFloat(row.style.minHeight) || 0 : 0;
           vectorRowWidth = room;
           const copy = row.cloneNode(true);
+          // Until the arrows asked for have landed, what is said of the pair
+          // and of the key is about arrows no longer on screen: a V change
+          // clears those notes only when its answer lands. The room is made
+          // without them, so the next answer does not hold their line (#1929).
+          if (!vectorRowArmed) {
+            for (const id of ['vector-pair-note', 'vector-key-note']) {
+              const note = copy.querySelector('#' + id);
+              if (note) note.textContent = '';
+            }
+          }
           for (const el of [copy].concat(Array.from(copy.querySelectorAll('[id]')))) el.removeAttribute('id');
           copy.removeAttribute('hidden');
           copy.setAttribute('aria-hidden', 'true');
