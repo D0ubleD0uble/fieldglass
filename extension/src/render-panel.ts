@@ -5477,6 +5477,11 @@ export function renderImagePanelHtml(
               ? [composeVectorPairingNote(lastVectors.pairing, names[0], names[1]),
                 composeVectorMismatchNote(lastVectors.mismatch)].filter(Boolean).join(' ') : '';
           }
+          // The key note is about the arrows before these; drawOverlay says
+          // it again for these, and makes room for it if it has words. Left
+          // in, the old note's line would be held as the row's room (#1929).
+          const keyNote = document.getElementById('vector-key-note');
+          if (keyNote) keyNote.textContent = '';
           reserveVectorRow();
           drawOverlay();
         }

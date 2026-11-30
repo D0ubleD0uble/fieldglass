@@ -1144,7 +1144,7 @@ since 1970-01-01`), `lat` and `lon`.
       width and at about 600 px (#1925). 0.6.1 rounded them to whole seconds
       here too. The first 0.6.2 build drew no Y labels at all here and gave
       only the first and last time in the caption. Even at the narrowest
-      width VS Code allows, all four labels fit.
+      width VS Code allows (about 220 px), all four labels fit.
 - [ ] Open `B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`: the stepper still
       reads `2024-01-01` with no fraction. An axis a second or more apart
       reads as it did.

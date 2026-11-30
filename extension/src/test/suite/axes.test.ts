@@ -537,8 +537,8 @@ suite("Line-plot and cross-section axes (#1043)", function () {
         for (const l of rails.y) assert.ok(l.box.right <= rails.image.left + 1, `${px} px: "${l.text}" runs into the image`);
         assert.ok(!/ to \d{4}/.test(rails.caption), `${px} px: the caption gives a span though the rail has labels: ${rails.caption}`);
       }
-      // Squeezed to the editor's least, the rail still gives up its room and
-      // the caption gives the span (#1529).
+      // Squeezed below the narrowest VS Code allows (about 220 px), the rail
+      // still gives up its room and the caption gives the span (#1529).
       const narrow = (await panel.drive([{ id: "body", width: "calc(200px - 3rem)" }])).rails;
       assert.ok(narrow?.shown);
       assert.strictEqual(narrow.y.length, 0, `200 px: no label fits: ${narrow.y.map((l) => l.text)}`);

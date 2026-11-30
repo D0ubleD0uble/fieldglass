@@ -173,6 +173,7 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
       // One line for the pair, but not for the pair note as well.
       await panel.drive([pageWidth(1000)]);
       const before = await settled(panel);
+      assert.ok(before.vectorRow < 2.5 * before.control, `the pair's row is one line: ${before.vectorRow} vs control ${before.control}`);
       let from = panel.sent.length;
       await panel.drive([{ id: "overlay-vectors", checked: true }]);
       await landed(panel, from, "the pair");
