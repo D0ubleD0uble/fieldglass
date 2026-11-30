@@ -5019,9 +5019,10 @@ export function renderImagePanelHtml(
         // The projected arrows of a u/v pair (#241), and the request that is in
         // flight, so a stale answer cannot overwrite a newer one.
         let lastVectors = null;
-        // The Vectors row's room (reserveVectorRow): made once an answer
-        // has landed for the arrows on screen, and kept through a render
-        // that asks again (#1309).
+        // The Vectors row's room (reserveVectorRow): the room for the widest
+        // speed is made whenever the row is shown (#1926); vectorRowArmed
+        // holds the tallest height seen once an answer has landed for the
+        // arrows on screen, kept through a render that asks again (#1309).
         let vectorRowWidth = -1;
         let vectorRowArmed = false;
         let vectorSeq = 0;

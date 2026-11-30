@@ -621,8 +621,8 @@ small, and it is *not* a substitute for the per-feature sections below it.
 - [ ] Tick **Contours** and **only**, then **Export PNG**: the file shows the
       isolines without the color field, and no color bar. In the bar's place,
       a key reads `Contours every 10 K`
-      above the field's range, such as `221.5 … 309.7 K` (today's gfs.grib2
-      gives its own figures). In the PNG it is two lines; on screen it wraps
+      above the field's range, such as `221.5 … 309.7 K` (the figures depend on
+      the gfs.grib2 you fetched). In the PNG it is two lines; on screen it wraps
       only between words, so it can take three or four lines. It carries your field's interval, range and units. Type an
       interval and the key follows; blank is the automatic spacing (#1463).
       The key's range is the color range the lines are spaced over, not
@@ -1054,7 +1054,8 @@ missing.
       top of the map sit. Tick Arrows: the V component starts on `#1 · VGRD
       · …`, arrows draw with their key and no note, and once they have drawn,
       Color Range, Overlay and the map are where they were. Untick and tick
-      again: nothing moves either time. Failure looks like a blank line under
+      again: nothing moves either time. In the wide panel the Vectors row is
+      one line, with Arrows off and on. Failure looks like a blank line under
       the Vectors row once the arrows draw, pushing the rows below it down.
       0.6.1 starts V on `#0`, the u itself, with a "not a u/v pair" note. Do
       the same on
@@ -1136,8 +1137,8 @@ since 1970-01-01`), `lat` and `lon`.
       `00:00:00.5` and `00:00:01.0`, and no two ticks read alike, at full
       width and at about 600 px (#1925). 0.6.1 rounded them to whole seconds
       here too. The first 0.6.2 build drew no Y labels at all here and gave
-      only the first and last time in the caption. At the editor's least
-      width the caption giving the span is still right.
+      only the first and last time in the caption. At the narrowest width
+      VS Code allows, the caption still gives the span instead.
 - [ ] Open `B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`: the stepper still
       reads `2024-01-01` with no fraction. An axis a second or more apart
       reads as it did.

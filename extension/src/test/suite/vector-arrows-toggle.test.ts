@@ -89,6 +89,7 @@ function where(s: PageState) {
     toolbarHeight: Math.round(s.toolbar.box.bottom - top),
     image: Math.round(s.image.top - top),
     vectorRow: Math.round(s.vectorRow.height),
+    control: Math.round(s.vectorRow.control),
   };
 }
 
@@ -134,6 +135,18 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
       for (const px of [1800, 1200, 900, 780]) {
         await panel.drive([pageWidth(px)]);
         const before = await settled(panel);
+        // The row is one line where everything fits on one (#1843), with
+        // Arrows off as well as on, and at 780 px it really does hold the
+        // key's second line, so the check there is not vacuous (#1926).
+        // The fieldset's legend and padding sit on its controls: one line of
+        // 19 px controls is a 42 px row and each further line adds 26 px, so
+        // 2.5 controls falls between one line and two.
+        if (px >= 1200) {
+          assert.ok(before.vectorRow < 2.5 * before.control, `${px} px: the Vectors row is ${before.vectorRow} px, more than one line`);
+        }
+        if (px === 780) {
+          assert.ok(before.vectorRow > 2.5 * before.control, `${px} px: the Vectors row (${before.vectorRow} px) does not wrap, so this width tests nothing`);
+        }
 
         for (const round of ["tick", "re-tick"]) {
           const from = panel.sent.length;
@@ -141,7 +154,8 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
           const on = await landed(panel, from, `${px} px, ${round}`);
           assert.strictEqual(on.vectorPairNote, "", `${px} px, ${round}: a u/v pair gets no note`);
           assert.deepStrictEqual(where(on), before, `${px} px, ${round}: Arrows on moved the rows or the map`);
-          await panel.drive([{ id: "overlay-vectors", checked: false }]);
+          const back = await panel.drive([{ id: "overlay-vectors", checked: false }]);
+          assert.deepStrictEqual(where(back), before, `${px} px, ${round}: Arrows off moved the rows or the map at once`);
           assert.deepStrictEqual(await settled(panel), before, `${px} px, ${round}: Arrows off moved the rows or the map`);
         }
       }
