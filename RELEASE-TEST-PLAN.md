@@ -365,7 +365,7 @@ write("members_8_8.grib2", m8, m8)
 (out / "blue_white_red.cpt").write_text(
     "# COLOR_MODEL = RGB\n0 0/0/255 1 255/255/255\n1 255/255/255 2 255/0/0\n")
 
-# uv_derived.grib2 eight times over: 40 messages with a Derived column, enough
+# uv_derived.grib2 eight times over: 56 messages with a Derived column, enough
 # to scroll the message table.
 uv = Path("crates/fieldglass/tests/fixtures/uv_derived.grib2").read_bytes()
 write("uv_derived_x8.grib2", *[uv] * 8)
@@ -608,7 +608,8 @@ small, and it is *not* a substitute for the per-feature sections below it.
       every frame stretched to its own colors.
 - [ ] **Import Color Table.** Run *Fieldglass: Import Color Table…* and pick
       `B: samples/0.6.0/blue_white_red.cpt`. The message reads `Fieldglass:
-      imported color table "blue_white_red" (2 slices).`, and the table is
+      imported color table "blue_white_red" (2 slices). Pick it under Imported
+      in a render panel's Colormap menu.`, and the table is
       under Imported in the Colormap menu of every open render panel. Pick it:
       the map runs blue through white to red. Then import
       `B: samples/0.6.0/hsv.cpt`: the error reads `Fieldglass: could not import
@@ -620,7 +621,8 @@ small, and it is *not* a substitute for the per-feature sections below it.
 - [ ] Tick **Contours** and **only**, then **Export PNG**: the file shows the
       isolines without the color field, and no color bar. In the bar's place,
       a key reads `Contours every 10 K`
-      above `221.5 … 309.7 K`. In the PNG it is two lines; on screen it wraps
+      above the field's range, such as `221.5 … 309.7 K` (today's gfs.grib2
+      gives its own figures). In the PNG it is two lines; on screen it wraps
       only between words, so it can take three or four lines. It carries your field's interval, range and units. Type an
       interval and the key follows; blank is the automatic spacing (#1463).
       The key's range is the color range the lines are spaced over, not
@@ -947,8 +949,9 @@ is smooth, so a block in the wrong place shows as a step.
       point to one side of the nearest, such as 48°E where 54°E was nearer.
       Set Resampling to Bilinear: the blocks smooth out, and a click on a pixel
       still names the nearest point.
-- [ ] Section 0's probe-parity sweep reported no FAILURES for these four
-      files. It checks 200 points of each against
+- [ ] Section 0's probe-parity sweep reported no FAILURES for
+      `reduced_gg_n32_smooth.grib1`, `octahedral_gaussian_o32.grib2`,
+      `reduced_ll_wave.grib1` and `octahedral_o1280.grib1`. It checks 200 points of each against
       eccodes' `codes_grib_find_nearest`, which is what judges the nearest
       point to the meter. By eye, this check can only find a block that is off
       by a row.
@@ -1059,6 +1062,13 @@ missing.
       On `B: samples/0.6.0/cmc_pair.grib`, two wind speeds that are not a
       pair, V still starts on `#0`, as in 0.6.1.
       `vector-arrows-toggle.test.ts` measures the rows.
+- [ ] **Arrows moves nothing in a mid-width panel either** (#1926). On
+      `B: samples/0.6.0/gfs_wind.grib2`, narrow the panel to about 800 px, so
+      the arrow key would wrap onto a second line. Note where Color Range and
+      the top of the map sit, then tick Arrows, wait for the arrows, and
+      untick: nothing moves either time. The Vectors row may hold an empty
+      line under it with Arrows off; that is its room for the key. The first
+      0.6.2 build moved the rows down by a line when the key wrapped.
 
 **`B: samples/0.6.0/gfs_wind.grib2`**, Arrows on, in a narrow panel
 
@@ -1123,8 +1133,11 @@ since 1970-01-01`), `lat` and `lon`.
       and `-000001.0.png`, so two steps no longer share one. Cancel both dialogs.
 - [ ] Set Y axis to `time` and X axis to `lat`, so the slice is a
       cross-section. The time ticks read with their fractions, such as
-      `00:00:00.5` and `00:00:01.0`, and no two ticks read alike. 0.6.1
-      rounded them to whole seconds here too.
+      `00:00:00.5` and `00:00:01.0`, and no two ticks read alike, at full
+      width and at about 600 px (#1925). 0.6.1 rounded them to whole seconds
+      here too. The first 0.6.2 build drew no Y labels at all here and gave
+      only the first and last time in the caption. At the editor's least
+      width the caption giving the span is still right.
 - [ ] Open `B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`: the stepper still
       reads `2024-01-01` with no fraction. An axis a second or more apart
       reads as it did.
@@ -1247,8 +1260,8 @@ editor.
       field 73 cells wide and 12 tall. Export PNG at any panel width and open
       the file. The color bar's three labels are each readable, one above the
       other, and the image is taller than the field so the bar and its labels
-      fit (the bar hangs below the field). 0.6.1 exported it 12 px tall,
-      with the labels printed over each other. Then set Y axis to `lat` and X axis to
+      fit (the bar hangs below the field). 0.6.1 drew the field and bar
+      12 px tall, with the labels printed over each other. Then set Y axis to `lat` and X axis to
       `lon` and export again: a full map exports as it did, the bar as tall
       as the field. `export-short-field.test.ts` checks the label boxes.
 
@@ -1451,7 +1464,7 @@ Viewer*.
       variable picker reads `"x" cannot be decoded, so the field is not
       placed on the map by it.` Click a cell: the readout gives its value, a
       multiple of 0.25. 0.6.1 opened the panel and every render failed with
-      `Error: unsupported section: HDF5 filter id 6 is not supported (only
+      `Error: render failed: unsupported section: HDF5 filter id 6 is not supported (only
       deflate, shuffle, fletcher32, zstd, and szip are decoded)` in the status
       line. Failure looks like that error, a field without the note, or the
       note on `skipped` or `unwritten`.
@@ -1569,7 +1582,7 @@ pick the folder)
       looks like the "from its name alone" part missing, the field placed as
       a small blob on a world map, or a doubled or missing period.
 
-**`B: samples/0.6.0/uv_derived_x8.grib2`** (#1628, #1716; 40 messages)
+**`B: samples/0.6.0/uv_derived_x8.grib2`** (#1628, #1716; 56 messages)
 
 - [ ] On the file page, every row of the message table has its own Render
       button after the message number. Scroll the table down: the line above

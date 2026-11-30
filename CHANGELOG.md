@@ -6,6 +6,11 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ## [Unreleased]
 
+### Fixed
+
+- **A cross-section's Y axis labels a time with a fraction of a second.** With a time stepping by under a second on the Y axis, such as `halves.nc` at 0, 0.5, 1 and 1.5 seconds, the axis had no labels at any panel width, and the caption gave only the first and last time. The labels were wider than the room the axis keeps for them. The axis now widens to fit them, and still gives up its room in a narrow panel. Closes #1925.
+- **Ticking Arrows no longer moves the map in a mid-width panel.** At about 800 px the arrow key wrapped onto a second line once the arrows were drawn, so Color Range, Overlay and the map moved down, and back up when Arrows went off. The Vectors row now keeps that line whenever it is shown. Closes #1926.
+
 ## [0.6.2] — 2026-11-28
 
 ### Added

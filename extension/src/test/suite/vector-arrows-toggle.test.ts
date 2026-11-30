@@ -1,4 +1,4 @@
-// Ticking Arrows moves nothing, and the V component starts on v (#1843).
+// Ticking Arrows moves nothing, and the V component starts on v (#1843, #1926).
 //
 // From the 0.6.2 manual pass. With a u/v pair drawn, ticking Arrows gave the
 // Vectors row an empty second line once the arrows' answer landed, and Color
@@ -107,6 +107,19 @@ async function landed(panel: RealPanel, from: number, what: string): Promise<Pag
   return last;
 }
 
+/** Where the rows sit once the Vectors row's room, measured a frame after a
+ *  resize, has settled. */
+async function settled(panel: RealPanel) {
+  let last = where(await panel.drive([]));
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const now = where(await panel.drive([]));
+    if (JSON.stringify(now) === JSON.stringify(last)) return now;
+    last = now;
+  }
+  return last;
+}
+
 suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
   this.timeout(180_000);
 
@@ -116,9 +129,11 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
     try {
       // Picked, so this holds whatever V starts on.
       await panel.drive([{ id: "vector-field-v", value: 1 }]);
-      for (const px of [1800, 1200]) {
+      // 780 and 900 px: the arrow key does not fit on the row's line, so it
+      // wraps; the row holds that line before Arrows is ticked (#1926).
+      for (const px of [1800, 1200, 900, 780]) {
         await panel.drive([pageWidth(px)]);
-        const before = where(await panel.drive([]));
+        const before = await settled(panel);
 
         for (const round of ["tick", "re-tick"]) {
           const from = panel.sent.length;
@@ -126,8 +141,8 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
           const on = await landed(panel, from, `${px} px, ${round}`);
           assert.strictEqual(on.vectorPairNote, "", `${px} px, ${round}: a u/v pair gets no note`);
           assert.deepStrictEqual(where(on), before, `${px} px, ${round}: Arrows on moved the rows or the map`);
-          const back = await panel.drive([{ id: "overlay-vectors", checked: false }]);
-          assert.deepStrictEqual(where(back), before, `${px} px, ${round}: Arrows off moved the rows or the map`);
+          await panel.drive([{ id: "overlay-vectors", checked: false }]);
+          assert.deepStrictEqual(await settled(panel), before, `${px} px, ${round}: Arrows off moved the rows or the map`);
         }
       }
     } finally {
