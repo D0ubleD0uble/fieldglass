@@ -3198,6 +3198,8 @@ export function renderImagePanelHtml(
             railY.innerHTML = '';
             railX.innerHTML = '';
             caption.textContent = '';
+            const wrapEl = document.getElementById('plot-wrap');
+            if (wrapEl) wrapEl.style.removeProperty('--rail-y');
             return;
           }
           const v = sliceVariable(spec.variableIndex);
@@ -3221,6 +3223,20 @@ export function renderImagePanelHtml(
               return '<span data-at="' + at + '" style="top:' + at + '%">' + escapeAttr(t.text) + '</span>';
             })
             .join('');
+          // The Y rail is as wide as its widest label, from 6.5rem up to
+          // 12rem, so a label wider than 6.5rem, such as a time with a
+          // fraction of a second (#1481), is not dropped at a width that has
+          // room for it (#1925). The CSS clamp still gives the room up in a
+          // narrow panel, where #1529 drops what does not fit.
+          const wrapEl = document.getElementById('plot-wrap');
+          if (wrapEl) {
+            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+            const pad = 0.35 * rem + 2;
+            const widest = Array.from(railY.children)
+              .reduce((w, s) => Math.max(w, s.getBoundingClientRect().width), 0);
+            const want = Math.min(12 * rem, Math.max(6.5 * rem, Math.ceil(widest + pad)));
+            wrapEl.style.setProperty('--rail-y', want + 'px');
+          }
           railX.innerHTML = ticksOf(axisX, cols, 5, false)
             .map((t) => {
               const at = ((t.pos + 0.5) / cols) * 100;
@@ -5003,9 +5019,10 @@ export function renderImagePanelHtml(
         // The projected arrows of a u/v pair (#241), and the request that is in
         // flight, so a stale answer cannot overwrite a newer one.
         let lastVectors = null;
-        // The Vectors row's room (reserveVectorRow): made once an answer
-        // has landed for the arrows on screen, and kept through a render
-        // that asks again (#1309).
+        // The Vectors row's room (reserveVectorRow): the room for the widest
+        // speed is made whenever the row is shown (#1926); vectorRowArmed
+        // holds the tallest height seen once an answer has landed for the
+        // arrows on screen, kept through a render that asks again (#1309).
         let vectorRowWidth = -1;
         let vectorRowArmed = false;
         let vectorSeq = 0;
@@ -5306,12 +5323,15 @@ export function renderImagePanelHtml(
         // kept out of sight, so the live label is not rewritten (it is read
         // out as it changes) and nothing is painted. Made again when the
         // arrows are asked for or turned off, when their answer or the key's
-        // note lands, and when the toolbar's width changes. Nothing is held until an
-        // answer has landed for the arrows on screen: a panel opens as
-        // before, ticking Arrows or unticking it moves nothing at once
-        // (#1715), and the room is made when the first answer lands, as the
-        // pair note is. A render that asks again (a zoom) keeps it; Arrows
-        // off, another V component and a cleared picture give it back.
+        // note lands, and when the toolbar's width changes. The room for the
+        // widest speed is held whenever the row is shown, Arrows ticked or
+        // not, as the hidden V component and spacing keep theirs (#1715):
+        // held only once the arrows' answer landed, the key wrapping onto a
+        // second line in a mid-width panel moved the map when Arrows was
+        // ticked (#1926). The tallest the row has been, key note included,
+        // is held only while arrows are on screen: a render that asks again
+        // (a zoom) keeps it; Arrows off, another V component and a cleared
+        // picture give it back.
         // The row is only as wide as what it holds, up to the toolbar's
         // width, so a longer label widens it before it wraps it. The copy is
         // measured the same way, as wide as it needs and no wider than the
@@ -5333,14 +5353,14 @@ export function renderImagePanelHtml(
         function reserveVectorRow() {
           const row = document.getElementById('vector-fieldset');
           if (!row) return;
-          if (!vectorRowArmed || !vectorsEnabled() || row.hidden || row.clientWidth === 0) {
+          if (row.hidden || row.clientWidth === 0) {
             row.style.minHeight = '';
             row.classList.remove('kept-room');
             vectorRowWidth = -1;
             return;
           }
           const room = vectorRowRoom(row);
-          const held = vectorsEnabled() && room === vectorRowWidth
+          const held = vectorRowArmed && vectorsEnabled() && room === vectorRowWidth
             ? parseFloat(row.style.minHeight) || 0 : 0;
           vectorRowWidth = room;
           const copy = row.cloneNode(true);
@@ -8473,18 +8493,19 @@ export function renderImagePanelHtml(
       font-variant-numeric: tabular-nums;
     }
     /* The Y rail gives up room before the image does (#1529): 6.5rem where
-       the row has it, down to 2rem, keeping the image 4rem of the row.
+       the row has it, or as wide as its widest label up to 12rem (--rail-y,
+       #1925), down to 2rem, keeping the image 4rem of the row.
        The percentage is of the row's width, the same for the X rail's
        indent below. */
-    .axis-y { width: clamp(2rem, 100% - 4rem, 6.5rem); flex: 0 0 auto; }
+    .axis-y { width: clamp(2rem, 100% - 4rem, var(--rail-y, 6.5rem)); flex: 0 0 auto; }
     .axis-y span { position: absolute; right: 0.35rem; transform: translateY(-50%); white-space: nowrap; }
-    .axis-x { height: 1.1rem; margin-left: clamp(2rem, 100% - 4rem, 6.5rem); }
+    .axis-x { height: 1.1rem; margin-left: clamp(2rem, 100% - 4rem, var(--rail-y, 6.5rem)); }
     .axis-x span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
     /* Under the image, in line with it, while that leaves the caption 14rem;
        narrower, it moves left under the Y rail's labels, down to none of the
        rail's indent, so a narrow panel has room for its pieces (#1429). */
     .axis-caption {
-      margin-left: min(6.5rem, max(0px, 100% - 14rem));
+      margin-left: min(var(--rail-y, 6.5rem), max(0px, 100% - 14rem));
       /* The room under the color bar is the caption's too (#1529): fitColorbar
          sets --cb-w to the bar's column, which the caption runs under, so a
          narrow panel does not break a unit such as (degrees_north). */

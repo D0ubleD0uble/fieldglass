@@ -514,6 +514,40 @@ suite("Line-plot and cross-section axes (#1043)", function () {
     }
   });
 
+  test("a Y rail widens for a time with a fraction of a second, and still gives up room when narrow (#1925)", async () => {
+    // halves.nc's shape: four steps half a second apart, so each label reads
+    // its fraction (#1481) and is wider than the rail's usual 6.5rem.
+    const { panel, close } = await storePanel((root) =>
+      writeStore(root, {
+        time: { dims: ["time"], shape: [4], values: [0, 0.5, 1, 1.5], attrs: { units: "seconds since 1970-01-01", standard_name: "time", axis: "T" } },
+        lat: { dims: ["lat"], shape: [3], values: LAT3, attrs: { units: "degrees_north", axis: "Y" } },
+        lon: { dims: ["lon"], shape: [3], values: LON3, attrs: { units: "degrees_east", axis: "X" } },
+        v: { dims: ["time", "lat", "lon"], shape: [4, 3, 3], values: Array.from({ length: 36 }, (_, i) => i), attrs: {} },
+      }),
+    );
+    try {
+      await rerender(panel, [{ id: "slice-y", value: 0 }, { id: "slice-x", value: 1 }], sized(3, 4));
+      for (const px of [900, 600]) {
+        const rails = (await panel.drive([{ id: "body", width: `calc(${px}px - 3rem)` }])).rails;
+        assert.ok(rails?.shown, `${px} px: the rails are shown`);
+        const ys = rails.y.map((l) => l.text);
+        assert.ok(ys.length >= 3, `${px} px: the rail keeps its labels: ${JSON.stringify(ys)}`);
+        assert.ok(ys.every((t) => /:\d\d\.\d$/.test(t)), `${px} px: each label reads its fraction: ${JSON.stringify(ys)}`);
+        for (const l of rails.y) assert.ok(l.box.left >= 0, `${px} px: "${l.text}" starts at ${l.box.left}, off the page`);
+        for (const l of rails.y) assert.ok(l.box.right <= rails.image.left + 1, `${px} px: "${l.text}" runs into the image`);
+        assert.ok(!/ to \d{4}/.test(rails.caption), `${px} px: the caption gives a span though the rail has labels: ${rails.caption}`);
+      }
+      // Squeezed to the editor's least, the rail still gives up its room and
+      // the caption gives the span (#1529).
+      const narrow = (await panel.drive([{ id: "body", width: "calc(200px - 3rem)" }])).rails;
+      assert.ok(narrow?.shown);
+      assert.strictEqual(narrow.y.length, 0, `200 px: no label fits: ${narrow.y.map((l) => l.text)}`);
+      assert.match(narrow.caption.replace(/\s+/g, " "), /y: time \(1970-01-01 00:00:00\.0 to 1970-01-01 00:00:01\.5\)/, `200 px: ${narrow.caption}`);
+    } finally {
+      close();
+    }
+  });
+
   test("a dated X rail that keeps no labels says its dates in the caption too (#1529)", async () => {
     const { panel, close } = await storePanel(dailyStore);
     try {
