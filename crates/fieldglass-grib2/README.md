@@ -23,11 +23,12 @@ themselves, and an end marker.
   table](https://github.com/D0ubleD0uble/fieldglass#grib2-packing-modes) shows
   each one and how it's checked. The compressed ones use pure-Rust decoders,
   so the crate cross-compiles anywhere Rust does.
-- It **places the grid on the Earth**: regular and rotated latitude and
-  longitude, Mercator, transverse Mercator, polar stereographic, Lambert
+- It **places the grid on the Earth**: regular, reduced and rotated latitude
+  and longitude, Mercator, transverse Mercator, polar stereographic, Lambert
   conformal, regular and reduced Gaussian, Lambert azimuthal equal-area,
   geostationary satellite views, and [HEALPix](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-150.shtml), the equal-area tiling ECMWF
-  publishes its higher-resolution open data on.
+  publishes its higher-resolution open data on. A reduced grid is placed only
+  when its rows go all the way around the globe.
 - It reads **what each field is**, including ensemble members, derived fields
   such as an ensemble mean, probabilities, percentiles, and chemistry and
   aerosol constituents.
@@ -98,11 +99,15 @@ returns `None` for any other message.
 Some fields are compressed with [JPEG 2000](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml), and that compression stores the
 picture as a stack of levels, each half the size of the one below. A zoomed-out
 map only needs a coarse level, and reading one costs much less.
-`decode_message_raster_with(index, DecodeOptions::new(1))` returns a half-size
-raster in about a quarter of the time, with the grid that places it. On the
-451×337 RAP test file, run natively in release, that's 39.9 ms down to
-10.5 ms. `cargo run --release -p fieldglass-grib2 --example bench_reduce`
-prints what each level costs.
+`decode_message_raster_with(index, DecodeOptions::new(1))` returns a raster at
+half the width and height, 226×169 from the 451×337 RAP test file, with the
+grid that places it on the map. We measure the cost in processor instructions,
+counted with Valgrind's Callgrind, because that count is the same on any
+machine and under any load. In a release build of 0.6.2, the full decode runs
+about 108 million instructions and the half-size one about 30 million, 28% as
+many. `cargo run --release -p fieldglass-grib2 --example bench_reduce` times
+each level in milliseconds on your own machine, where the results depend on
+your hardware.
 
 Those coarse values are averages the message doesn't contain, so the result
 is a different type, a `ReducedRaster`, which nothing that takes a decoded

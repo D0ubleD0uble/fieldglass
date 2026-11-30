@@ -22,8 +22,9 @@ themselves.
   rows that alternate direction.
 - It **places the grid on the Earth** for regular and rotated latitude and
   longitude, Gaussian, polar stereographic and Lambert conformal grids, and
-  for reduced grids whose rows have different numbers of points. A message
-  with no grid description at all is matched to the common [predefined global
+  for reduced grids whose rows have different numbers of points, when those
+  rows go all the way around the globe. A message with no grid description at
+  all is matched to the common [predefined global
   grids](https://www.nco.ncep.noaa.gov/pmb/docs/on388/tableb.html) by their catalog number.
 - It hands back **a plain rectangle of values** whatever the message stored.
   Reduced rows are widened and a grid stored column by column is reordered

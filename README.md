@@ -91,7 +91,7 @@ predefined global grids, [ON388 Table B](https://www.nco.ncep.noaa.gov/pmb/docs/
 oblique Lambert, any other grid type and other predefined grid numbers are
 reported as `unsupported`.
 
-GRIB2 grid templates: regular latitude and longitude ([3.0](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-0.shtml)), rotated latitude
+GRIB2 grid templates: regular and reduced latitude and longitude ([3.0](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-0.shtml)), rotated latitude
 and longitude ([3.1](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-1.shtml)), Mercator ([3.10](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-10.shtml)), transverse Mercator ([3.12](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-12.shtml)), polar
 stereographic ([3.20](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-20.shtml)), Lambert conformal ([3.30](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-30.shtml)), regular and reduced Gaussian
 ([3.40](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-40.shtml)), Lambert azimuthal equal-area ([3.140](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-140.shtml)), space-view perspective ([3.90](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-90.shtml)),
@@ -100,14 +100,26 @@ spherical-harmonic coefficients ([3.50](https://www.nco.ncep.noaa.gov/pmb/docs/g
 into a latitude and longitude grid, and so are HEALPix fields, the equal-area
 tiling ECMWF publishes its higher-resolution open data on, so both reproject,
 probe, contour and export like any other grid. Bi-Fourier fields decode to
-their coefficients only, so they aren't drawn.
+their coefficients only, so they aren't drawn. In GRIB1 or GRIB2, a reduced
+grid that covers only part of a circle of latitude is listed but not placed.
 
-GRIB2 product templates: [4.0](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-0.shtml), [4.8](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-8.shtml) and [4.11](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-11.shtml); the ensemble, derived,
-probability, percentile, error and spatial-processing templates ([4.1](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-1.shtml), [4.2](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-2.shtml),
-[4.5](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-5.shtml), [4.6](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-6.shtml), [4.7](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-7.shtml), [4.9](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-9.shtml), [4.10](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-10.shtml), [4.12](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-12.shtml) and [4.15](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-15.shtml)), of which only the block they share
-with 4.0 (parameter, level and forecast time) is read; and the chemistry and
-aerosol templates with their constituent, size and wavelength ranges ([4.40](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-40.shtml) to
-[4.48](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-48.shtml)).
+GRIB2 product templates, which say what a field is, are read in three groups:
+
+- A field at one time ([4.0](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-0.shtml)), a total, average or other statistic over a
+  time range ([4.8](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-8.shtml)), and one ensemble member's statistic ([4.11](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-11.shtml)) are
+  read whole.
+- The chemistry and aerosol templates ([4.40](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-40.shtml) to [4.48](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-48.shtml)) are read
+  whole, with their constituent, size and wavelength ranges.
+- The ensemble, derived, probability, percentile, error and spatial-processing
+  templates ([4.1](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-1.shtml), [4.2](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-2.shtml), [4.5](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-5.shtml), [4.6](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-6.shtml), [4.7](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-7.shtml), [4.9](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-9.shtml),
+  [4.10](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-10.shtml), [4.12](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-12.shtml) and [4.15](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp4-15.shtml)) are read where they share 4.0's layout:
+  the parameter, level and forecast time. Fieldglass also reads the time
+  range in 4.9, 4.10 and 4.12, the ensemble member in 4.1, and in 4.2 and
+  4.12 what was derived, such as an ensemble mean or spread. The rest of each
+  template, such as a probability's limits or a percentile, isn't read. That
+  part is still compared, so two messages that differ only there are told
+  apart, for example when an open map finds its message again after the file
+  changes.
 
 Each message is named from the WMO tables. GRIB2 ships the complete WMO [Code
 Table 4.2](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_table4-2.shtml), 1,387 parameters across all 60 discipline and category tables,
@@ -154,9 +166,11 @@ longitude, from the `MAP_PROJ` global attributes), on GOES geostationary
 imagery (from a CF `geostationary` [grid mapping](https://cfconventions.org/cf-conventions/cf-conventions.html#_geostationary_projection)), and on curvilinear grids
 that give a latitude and longitude for every cell, such as ocean models on a
 tripolar mesh and satellite swaths. Rotated WRF domains aren't placed. A
-variable stored as a compound, enum, variable-length, opaque or array type is
-listed as not decoded, with the type that stopped it, and the rest of the file
-reads as usual. HDF4 and HDF-EOS2 files aren't read.
+variable Fieldglass can't decode is listed as not decoded, with the reason,
+and the rest of the file reads as usual. That covers a variable stored as a
+compound, enum, variable-length, opaque or array type, and one stored with an
+HDF5 filter other than those above, such as n-bit or scale-offset. HDF4 and
+HDF-EOS2 files aren't read.
 
 ### The shape of the Earth
 
