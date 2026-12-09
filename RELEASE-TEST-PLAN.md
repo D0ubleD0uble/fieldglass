@@ -1613,6 +1613,10 @@ pick the folder)
 
 0.6.2 entries, or parts of them, with no check above, and why.
 
+- **The rotated-to-true-north note shows only with Arrows ticked** (#1945).
+  `vector-pairing.test.ts` ticks and unticks Arrows on a grid-relative pair
+  in the real panel and reads the note each time, and `vectors.test.ts`
+  checks that the page starts without it.
 - **The GRIB1 and GRIB2 handles share one implementation** (#1933). An
   internal change with nothing new to see: every GRIB check in this plan
   runs through it. The
