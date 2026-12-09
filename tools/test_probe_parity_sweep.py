@@ -213,7 +213,7 @@ class Skips(unittest.TestCase):
             self.assertEqual(sweep.Result(file, label).skip(why).status, "SKIP", (file, label))
         # The same reasons on a file that is not pinned are a regression, or a new case to review.
         for why in ("grid is not reprojectable (unplaceable)", "grid is not reprojectable (no_raster)",
-                    "no CF image axes detected"):
+                    "grid is not reprojectable (unsupported)", "no CF image axes detected"):
             res = sweep.Result("nbm.grib2", "msg#0").skip(why)
             self.assertEqual(res.status, "FAIL", why)
             self.assertIn("PINNED_SKIPS", res.reason)

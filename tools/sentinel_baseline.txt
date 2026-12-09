@@ -19,8 +19,8 @@ hrrr.grib2 | grib2 grid template 3.30
 hrrr.grib2 | grib2 packing complex_spatial_diff
 hrrr.grib2 | grib2 parameter table WMO
 hrrr.grib2 | grib2 product template 4.0
-icon.grib2 | grib2 grid template 3.0
-icon.grib2 | grib2 packing simple
+icon.grib2 | grib2 grid template 3.101
+icon.grib2 | grib2 packing ccsds
 icon.grib2 | grib2 parameter table local, center 78
 icon.grib2 | grib2 product template 4.0
 mrms.grib2 | grib2 grid template 3.0

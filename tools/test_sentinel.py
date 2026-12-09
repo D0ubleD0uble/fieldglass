@@ -289,7 +289,7 @@ class Fetch(unittest.TestCase):
         return fetch, calls
 
     def test_retention_limited_source_found_on_the_other_date_is_ok(self):
-        # ICON-D2 keeps about 24 h: one of the two dates is always there.
+        # ICON-D2 (opendata.dwd.de/weather/nwp/v1) keeps about 24 h: one of the two dates is always there.
         fetch, calls = self.fake({"20261112"})
         r = sentinel.fetch_source(sentinel.SOURCES["icon"], dt.date(2026, 11, 13), self.samples, False, fetch)
         self.assertEqual(r, {"ok": True, "date": "20261112", "missing": []})

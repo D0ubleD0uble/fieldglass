@@ -164,12 +164,14 @@ EARTH_RADIUS_KM = 6371.0
 PINNED_REASONS = (
     "grid is not reprojectable (unplaceable)",
     "grid is not reprojectable (no_raster)",
+    "grid is not reprojectable (unsupported)",
     "no CF image axes",
     "no variables listed",
 )
 PINNED_SKIPS = {
     ("tiny_earth_pair.grib2", "msg#0", "grid is not reprojectable (unplaceable)"),
     ("tiny_earth_pair.grib2", "msg#1", "grid is not reprojectable (unplaceable)"),
+    ("icon.grib2", "msg#0", "grid is not reprojectable (unsupported)"),
     ("spectral_pair.grib2", "msg#0", "grid is not reprojectable (no_raster)"),
     ("spectral_pair.grib2", "msg#1", "grid is not reprojectable (no_raster)"),
     ("six_fields.grib2", "msg#4", "grid is not reprojectable (no_raster)"),
