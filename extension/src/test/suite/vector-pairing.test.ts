@@ -149,6 +149,9 @@ suite("Vector pairing note (#1049)", () => {
       assert.ok(wind.state.vectorKey, "with their key");
       // The grid-axes note of #241 is a separate line, and still there.
       assert.match(wind.state.vectorNote ?? "", /rotated to true north/);
+      // And it goes with the arrows (#1945).
+      assert.strictEqual(wind.state.vectorNoteShown, true, "ticked, the frame note is shown");
+      assert.strictEqual(wind.off.vectorNoteShown, false, "unticking Arrows hides the frame note");
       assert.strictEqual(wind.off.vectorPairNote, "", "unticking Arrows clears the note");
     } finally {
       fs.rmSync(path.dirname(pair), { recursive: true, force: true });

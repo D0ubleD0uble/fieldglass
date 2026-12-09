@@ -1613,6 +1613,10 @@ pick the folder)
 
 0.6.2 entries, or parts of them, with no check above, and why.
 
+- **The rotated-to-true-north note shows only with Arrows ticked** (#1945).
+  `vector-pairing.test.ts` ticks and unticks Arrows on a grid-relative pair
+  in the real panel and reads the note each time, and `vectors.test.ts`
+  checks that the page starts with it hidden.
 - **A small grid's PNG export with Arrows on** (#1944). The manual pass
   found it on `uv_derived.grib2` message 0. `export-small-arrows.test.ts`
   exports it through the real panel and checks the field shows under the
