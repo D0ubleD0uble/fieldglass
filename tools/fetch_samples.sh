@@ -49,6 +49,8 @@ else
   day_of_year()   { date -u -j -f %Y%m%d "$1" +%j; }
 fi
 
+# get_icon tries today first when the caller pinned neither (see there).
+RUN_PINNED=0; [ -n "${DATE:-}${CYCLE:-}" ] && RUN_PINNED=1
 DATE="${DATE:-$(utc_yesterday)}"
 CYCLE="${CYCLE:-00}"
 
@@ -227,21 +229,30 @@ get_oisst() { # NetCDF-4, regular 1/4° global lat/lon — real full OISST analy
   fi
 }
 
-get_icon() { # simple packing (5.0), regular lat/lon (3.0) — DWD ICON-D2, local params
-  info "DWD ICON-D2 modified cloud cover (opendata.dwd.de, regular lat/lon)"
+get_icon() { # CCSDS (5.42), unstructured grid (3.101) — DWD ICON-D2, local params
+  info "DWD ICON-D2 modified cloud cover (opendata.dwd.de, native unstructured grid)"
   # The reason this one is here is §1: center 78 with localTablesVersion 1, on
   # a local triple (0/6/199) that only the DWD table names (#425). Open a
   # different parameter and the message table shows what the WMO master set
-  # gives you instead. DWD open data is free to use with attribution
-  # (GeoNutzV); nothing from it is committed.
-  local base="https://opendata.dwd.de/weather/nwp/icon-d2/grib/${CYCLE}"
-  local name="icon-d2_germany_regular-lat-lon_single-level_${DATE}${CYCLE}_000_2d_clct_mod.grib2.bz2"
-  if download "$OUT/icon.grib2.bz2" "${base}/clct_mod/${name}" \
-     && bunzip2 -f "$OUT/icon.grib2.bz2"; then
-    ok "icon.grib2 ($(du -h "$OUT/icon.grib2" | cut -f1))"
+  # gives you instead. DWD now serves ICON-D2 only on its native grid (3.101),
+  # whose cell positions live in a separate file, so Fieldglass lists the
+  # message but cannot draw it. The file is not compressed. DWD open data is
+  # free to use with attribution (GeoNutzV); nothing from it is committed.
+  # DWD keeps only about 24 h, so yesterday's 00Z (the script's default) is
+  # usually gone. With no DATE or CYCLE given, try today's 00Z, then the
+  # default date. A pinned run is fetched exactly as asked.
+  local dates=("$DATE") d run url got=""
+  if [ "$RUN_PINNED" = 0 ]; then dates=("$(date -u +%Y%m%d)" "$DATE"); fi
+  for d in "${dates[@]}"; do
+    run="${d:0:4}-${d:4:2}-${d:6:2}T${CYCLE}%3A00"
+    url="https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLCT_MOD/r/${run}/s/PT000H00M.grib2"
+    if download "$OUT/icon.grib2" "$url"; then got=1; break; fi
+  done
+  if [ -n "$got" ]; then
+    ok "icon.grib2, run ${run//%3A/:} ($(du -h "$OUT/icon.grib2" | cut -f1))"
   else
-    warn "ICON-D2 fetch failed (opendata.dwd.de keeps only ~24h; try today's DATE)"
-    rm -f "$OUT/icon.grib2.bz2" "$OUT/icon.grib2"
+    warn "ICON-D2 fetch failed: no run ${run//%3A/:} at weather/nwp/v1/m/icon-d2/p/CLCT_MOD/r/ (opendata.dwd.de keeps only ~24h; try today's DATE)"
+    rm -f "$OUT/icon.grib2"
   fi
 }
 
