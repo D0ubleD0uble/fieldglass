@@ -291,13 +291,11 @@ ${options}
       <input type="color" id="color-vectors" class="layer-color" aria-label="Arrow color">
       <input type="number" id="width-vectors" class="layer-width" value="1" min="0.2" max="5" step="0.1" aria-label="Arrow line weight">
       <span class="slice-len" id="vector-scale" aria-live="polite"></span>
-      <span class="picker-note" id="vector-note"${
-        // Said only of arrows that can be drawn, and only while they are
-        // (#1945): the script copies it in when Arrows is ticked.
-        gridRelative && !hidden
-          ? ` data-note="This file states its components along the grid's axes; they are rotated to true north."`
-          : ""
-      }></span>
+      <span class="picker-note spacing-hidden" id="vector-note">${
+        // Said only of arrows that can be drawn, and shown only while they
+        // are (#1945).
+        gridRelative && !hidden ? "This file states its components along the grid's axes; they are rotated to true north." : ""
+      }</span>
       <span class="picker-note" id="vector-pair-note" aria-live="polite"></span>
       <span class="picker-note" id="vector-key-note" aria-live="polite"></span>
     </fieldset>
@@ -2723,19 +2721,16 @@ export function renderImagePanelHtml(
 
         // The V component and the arrow spacing show only while Arrows is
         // ticked, as the graticule spacing does with Graticule (#1715, #1260),
-        // keeping their room, and so does the frame note. The arrows' color and weight stay, as every
-        // overlay layer's do.
+        // keeping their room, as does the note that the file states its
+        // components along the grid's axes (#1945). The arrows' color and
+        // weight stay, as every overlay layer's do.
         function syncVectorFields() {
           const toggle = document.getElementById('overlay-vectors');
           const off = !toggle || !toggle.checked;
-          ['vector-field-v-label', 'vector-spacing-label'].forEach((id) => {
+          ['vector-field-v-label', 'vector-spacing-label', 'vector-note'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.classList.toggle('spacing-hidden', off);
           });
-          // The note about the file's frame is said of the arrows, so it
-          // goes with them (#1945).
-          const note = document.getElementById('vector-note');
-          if (note) note.textContent = off ? '' : note.dataset.note || '';
         }
 
         // Rebuild the per-variable axis controls: the X / Y dimension selectors

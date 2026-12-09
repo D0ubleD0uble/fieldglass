@@ -101,6 +101,9 @@ export interface PageState {
   overlayHidden: boolean;
   /** The Vectors row's note, `null` for a panel with no Vectors row. */
   vectorNote: string | null;
+  /** Whether the Vectors row's note is shown, not just written (#1945), `null`
+   *  for a panel with no Vectors row. */
+  vectorNoteShown: boolean | null;
   /** The Vectors row's note on whether the pair is a u/v pair (#1049), `null`
    *  for a panel with no Vectors row. */
   vectorPairNote: string | null;
@@ -918,6 +921,7 @@ const DRIVER = `
         colorbarLabels: [byId('cb-min').textContent, byId('cb-max').textContent],
         overlayHidden: !!(overlays && overlays.hasAttribute('hidden')),
         vectorNote: vectors ? byId('vector-note').textContent : null,
+        vectorNoteShown: vectors ? getComputedStyle(byId('vector-note')).visibility === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0

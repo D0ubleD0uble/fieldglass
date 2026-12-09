@@ -124,8 +124,10 @@ async function settled(panel: RealPanel) {
 suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
   this.timeout(180_000);
 
-  test("a u/v pair: the arrows' answer adds no line to the Vectors row, and Color Range and the map stay", async () => {
-    const pair = file("gfs_wind.grib2", as(GFS, ...UGRD), as(GFS, ...VGRD));
+  // The Lambert pair states its components along the grid's axes, so its row
+  // holds the frame note too (#1945).
+  for (const [name, source] of [["a u/v pair", GFS], ["a grid-relative u/v pair", HRRR]]) test(`${name}: the arrows' answer adds no line to the Vectors row, and Color Range and the map stay`, async () => {
+    const pair = file("wind.grib2", as(source, ...UGRD), as(source, ...VGRD));
     const { panel, close } = await open(pair, 0);
     try {
       // Picked, so this holds whatever V starts on.
@@ -141,10 +143,11 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
         // The fieldset's legend and padding sit on its controls: one line of
         // 19 px controls is a 42 px row and each further line adds 26 px, so
         // 2.5 controls falls between one line and two.
-        if (px >= 1200) {
+        // The frame note takes the Lambert pair's row a second line, always.
+        if (px >= 1200 && source === GFS) {
           assert.ok(before.vectorRow < 2.5 * before.control, `${px} px: the Vectors row is ${before.vectorRow} px, more than one line`);
         }
-        if (px === 780) {
+        if (px === 780 && source === GFS) {
           assert.ok(before.vectorRow > 2.5 * before.control, `${px} px: the Vectors row (${before.vectorRow} px) does not wrap, so this width tests nothing`);
         }
 
@@ -153,6 +156,7 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
           await panel.drive([{ id: "overlay-vectors", checked: true }]);
           const on = await landed(panel, from, `${px} px, ${round}`);
           assert.strictEqual(on.vectorPairNote, "", `${px} px, ${round}: a u/v pair gets no note`);
+          if (source === HRRR) assert.strictEqual(on.vectorNoteShown, true, `${px} px, ${round}: the frame note is shown`);
           assert.deepStrictEqual(where(on), before, `${px} px, ${round}: Arrows on moved the rows or the map`);
           const back = await panel.drive([{ id: "overlay-vectors", checked: false }]);
           assert.deepStrictEqual(where(back), before, `${px} px, ${round}: Arrows off moved the rows or the map at once`);
