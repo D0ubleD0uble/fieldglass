@@ -29,7 +29,7 @@ function grib(buf, label) {
   // A grid Fieldglass names but cannot place (DWD's unstructured 3.101) is
   // listed, not rendered: there is no raster to draw, and that is not a failure.
   if (!mm.reprojectable && mm.grid != null && mm.grid.placement === 'unsupported') {
-    return out(`  ${label}: ${msgs.length} msgs | msg#${idx} ${mm.parameter ?? mm.abbreviation} | grid=${gridLabel(mm)} | packing=${mm.packing} | not placeable (no render)`);
+    return out(`  ${label}: ${msgs.length} msgs | msg#${idx} ${mm.parameter ?? mm.abbreviation} | grid=${mm.grid.label} | packing=${mm.packing} | not placeable (no render)`);
   }
   let r;
   try {
