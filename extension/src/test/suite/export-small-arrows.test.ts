@@ -19,7 +19,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
-import { exportMapScale } from "../../render-panel";
+import { exportColumnHeight, exportMapScale } from "../../render-panel";
 import {
   decodePng,
   extensionPath,
@@ -84,13 +84,18 @@ suite("Export PNG of a small grid with arrows (#1944)", function () {
     assert.strictEqual(exportMapScale(null, 16, 31), 1, "no arrows");
     assert.strictEqual(exportMapScale(undefined, 16, 31), 1);
     assert.strictEqual(exportMapScale(60, 1440, 721), 1, "a 0.25 degree global grid");
-    assert.strictEqual(exportMapScale(8, 100, 100), 1, "arrows 8 pixels long already");
-    assert.strictEqual(exportMapScale(1, 16, 31), 8);
-    assert.strictEqual(exportMapScale(3, 100, 100), 3, "rounds up, so arrows are never under 8");
-    assert.strictEqual(exportMapScale(0.01, 16, 31), 16, "capped");
-    assert.strictEqual(exportMapScale(1, 1000, 600), 4, "held to 4096 pixels a side");
+    assert.strictEqual(exportMapScale(12, 100, 100), 1, "arrows 12 pixels long already");
+    assert.strictEqual(exportMapScale(1, 16, 31), 12);
+    assert.strictEqual(exportMapScale(5, 100, 100), 3, "rounds up, so arrows are never under 12");
+    assert.strictEqual(exportMapScale(0.7, 16, 31), 16, "capped at 16 times");
     assert.strictEqual(exportMapScale(0, 16, 31), 1);
     assert.strictEqual(exportMapScale(NaN, 16, 31), 1);
+    // The 4096 pixel cap: 1000 wide holds 4 times. Arrows 2 long reach 8, over
+    // half the target, so it scales; arrows 1 long would reach 4, which no
+    // larger picture makes readable, so it stays 1.
+    assert.strictEqual(exportMapScale(2, 1000, 600), 4);
+    assert.strictEqual(exportMapScale(1, 1000, 600), 1, "the cap leaves the arrows under 6 pixels");
+    assert.strictEqual(exportMapScale(2, 1440, 721), 1, "a 1440 x 721 grid with arrows every cell");
   });
 
   test("uv_derived message 0 (16 x 31): the field shows under the arrows", async () => {
@@ -99,8 +104,12 @@ suite("Export PNG of a small grid with arrows (#1944)", function () {
     const on = await exported(file, true, "uv_derived_arrows");
     assert.strictEqual(off.mapW, 16);
     assert.strictEqual(off.mapH, 31);
-    const scale = (on.png.height - 2 * MARGIN - TITLE_H) / off.mapH;
-    assert.ok(Number.isInteger(scale) && scale > 1, `the map is drawn a whole number of times larger, not ${scale}`);
+    // The scale the page used, from the PNG's height: the map's rows times it,
+    // held to the color bar's column height.
+    const mapRows = on.png.height - 2 * MARGIN - TITLE_H;
+    let scale = 0;
+    for (let s = 1; s <= 16; s++) if (exportColumnHeight(off.mapH * s, true) === mapRows) scale = s;
+    assert.ok(scale >= 1, `the PNG's map height ${mapRows} is a whole number of times ${off.mapH}`);
     // Every pixel of the map that is the field's own color, against the field
     // exported without arrows: the arrows are strokes over it, not a fill.
     let same = 0;
@@ -119,6 +128,7 @@ suite("Export PNG of a small grid with arrows (#1944)", function () {
     }
     const share = same / (off.mapW * scale * off.mapH * scale);
     assert.ok(share > 0.5, `the field shows through over half the map; ${(share * 100).toFixed(1)}% does`);
+    assert.ok(scale > 1, `the map is drawn larger than one pixel per cell, not ${scale}`);
   });
 
   test("a 1440 x 721 grid with arrows exports at one PNG pixel per cell", async () => {

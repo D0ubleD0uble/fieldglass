@@ -390,9 +390,11 @@ export function exportCanvasWidth(
  *  stroke at least a pixel and a half wide, so the arrows covered the whole
  *  map and left a gray box. On screen the same raster is drawn larger, so the
  *  arrows have room. An export with arrows now draws the map large enough that
- *  its arrows are at least 8 pixels long, by a whole number so each cell stays
- *  a square block of the raster's own color, and by no more than 16 times or
- *  to more than 4096 pixels on a side.
+ *  a full-length arrow is at least 12 pixels long, by a whole number so each
+ *  cell stays a square block of the raster's own color, and by no more than 16
+ *  times or to more than 4096 pixels on a side. When that limit leaves a
+ *  full-length arrow under 6 pixels (a big grid with arrows every cell), the
+ *  scale stays 1: a larger picture would not make the arrows readable.
  *
  *  Exactly 1 with no arrows (`referenceLength` is `null`) and when the arrows
  *  are long enough already, so every other export is unchanged.
@@ -404,9 +406,10 @@ export function exportMapScale(
   height: number,
 ): number {
   if (referenceLength == null || !(referenceLength > 0) || !Number.isFinite(referenceLength)) return 1;
-  const wanted = Math.ceil(8 / referenceLength);
+  const wanted = Math.ceil(12 / referenceLength);
   const room = Math.floor(4096 / Math.max(1, width, height));
-  return Math.max(1, Math.min(wanted, 16, room));
+  const scale = Math.max(1, Math.min(wanted, 16, room));
+  return referenceLength * scale < 6 ? 1 : scale;
 }
 
 /** Height of the exported PNG's color bar column, which holds the bar and its
@@ -417,7 +420,8 @@ export function exportMapScale(
  *  image grows to hold it; one with neither a bar nor a key, and a raster at
  *  least that tall, are unchanged, so every larger export stays byte-identical.
  *  Laying the column out larger was chosen over scaling the raster up: it
- *  leaves the field at one PNG pixel per cell, as every export draws it. The
+ *  leaves the field at one PNG pixel per cell, as an export without arrows
+ *  draws it (one with arrows may scale it, #1944). The
  *  bar and the key share the rule, so the picture's height does not depend on
  *  which of them is drawn.
  *
@@ -6982,7 +6986,8 @@ export function renderImagePanelHtml(
             g.fillStyle = '#555555';
             g.fillText(SUB_LINE, margin, margin + 36);
           }
-          // Map: raster at native resolution, the layers drawn on top at the same size.
+          // Map: the raster at native resolution, or whole-number times larger when
+          // arrows are drawn and would be too short (#1944), the layers drawn on top at the same size.
           const mapY = margin + titleH;
           // The map area gets the editor's background first, as on screen: cells
           // the raster leaves transparent (masked, off the projection's disc,
@@ -7003,7 +7008,7 @@ export function renderImagePanelHtml(
             // canvas of their own, not scaled down from the panel-sized
             // overlay, so a stroke keeps its color on a small raster. The
             // arrow key goes on after, also at the PNG's own resolution: the
-            // arrows' scale (one raster pixel is one PNG pixel), their weight
+            // arrows' scale (a raster pixel is scale PNG pixels), their weight
             // as exported, and a label the size of the color bar's (#1046).
             const strokes = document.createElement('canvas');
             strokes.width = W; strokes.height = H;
