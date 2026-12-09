@@ -1616,7 +1616,11 @@ pick the folder)
 - **The rotated-to-true-north note shows only with Arrows ticked** (#1945).
   `vector-pairing.test.ts` ticks and unticks Arrows on a grid-relative pair
   in the real panel and reads the note each time, and `vectors.test.ts`
-  checks that the page starts without it.
+  checks that the page starts with it hidden.
+- **A small grid's PNG export with Arrows on** (#1944). The manual pass
+  found it on `uv_derived.grib2` message 0. `export-small-arrows.test.ts`
+  exports it through the real panel and checks the field shows under the
+  arrows, and that a 1440 x 721 export is not scaled.
 - **The GRIB1 and GRIB2 handles share one implementation** (#1933). An
   internal change with nothing new to see: every GRIB check in this plan
   runs through it. The
