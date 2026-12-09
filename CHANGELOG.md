@@ -12,6 +12,7 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ### Fixed
 
+- **Export PNG of a small grid with Arrows on shows the field.** A grid a few dozen cells across was exported at one pixel per cell, so the arrows covered the whole map and left a gray box. The map is now drawn larger, in whole-number steps, until its arrows are at least 8 pixels long. Larger grids and exports without arrows are unchanged. Closes #1944.
 - **The extension's native module uses napi 3.16.3.** It fixes two high-severity advisories in napi 3.16.2, GHSA-7qh9-r57w-m46c and GHSA-hwjc-hcp6-3fhx. Nothing you see changes.
 - **Fieldglass is built with serde_json 1.0.157.** It fixes three advisories in 1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659). Fieldglass uses serde_json for Zarr metadata, the fetch planner's documents and the values it hands the extension. None of the three advisories affects Fieldglass, but the extension and the npm package now ship the fixed version. The same update moves serde to 1.0.230 and pin-project-lite to 0.2.19, because their earlier releases were yanked.
 

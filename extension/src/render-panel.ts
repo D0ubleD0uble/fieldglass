@@ -381,6 +381,34 @@ export function exportCanvasWidth(
   return Math.max(mapBlockW, margin + headerW + margin);
 }
 
+/** How many PNG pixels one raster pixel is drawn as in an export (#1944).
+ *
+ *  An export draws the raster at one PNG pixel per cell, and the arrows are
+ *  laid out in raster pixels, one every few cells and about that far long
+ *  (`referenceLength`, the length of a full-speed arrow). On a grid a few
+ *  dozen cells across that is an arrow a pixel or two long, drawn with a
+ *  stroke at least a pixel and a half wide, so the arrows covered the whole
+ *  map and left a gray box. On screen the same raster is drawn larger, so the
+ *  arrows have room. An export with arrows now draws the map large enough that
+ *  its arrows are at least 8 pixels long, by a whole number so each cell stays
+ *  a square block of the raster's own color, and by no more than 16 times or
+ *  to more than 4096 pixels on a side.
+ *
+ *  Exactly 1 with no arrows (`referenceLength` is `null`) and when the arrows
+ *  are long enough already, so every other export is unchanged.
+ *
+ *  Serialized into the panel script; keep it free of closure references. */
+export function exportMapScale(
+  referenceLength: number | null | undefined,
+  width: number,
+  height: number,
+): number {
+  if (referenceLength == null || !(referenceLength > 0) || !Number.isFinite(referenceLength)) return 1;
+  const wanted = Math.ceil(8 / referenceLength);
+  const room = Math.floor(4096 / Math.max(1, width, height));
+  return Math.max(1, Math.min(wanted, 16, room));
+}
+
 /** Height of the exported PNG's color bar column, which holds the bar and its
  *  labels, or under Contours "only" the contour key (#1842). The column sits
  *  beside the raster and is as tall as it, but three 11px labels need 13px
@@ -2598,6 +2626,7 @@ export function renderImagePanelHtml(
         // Injected verbatim so the export sizes itself with the same function
         // the host-side tests pin, instead of a re-implementation that can drift.
         ${exportCanvasWidth.toString()}
+        ${exportMapScale.toString()}
         ${exportColumnHeight.toString()}
         ${exportLabelBoxes.toString()}
         ${zoomMapWindow.toString()}
@@ -6886,7 +6915,12 @@ export function renderImagePanelHtml(
           const raster = document.getElementById('canvas');
           const overlay = document.getElementById('overlay');
           if (!raster) { setExportStatus('Export failed: no image.'); return; }
-          const W = lastPayload.width, H = lastPayload.height;
+          // The map is drawn whole-number times larger when its arrows would
+          // be too short to see at one PNG pixel per cell (#1944).
+          const scale = lastVectors && vectorsEnabled() && lastVectors.xy && lastVectors.xy.length
+            ? exportMapScale(lastVectors.referenceLength, lastPayload.width, lastPayload.height)
+            : 1;
+          const W = lastPayload.width * scale, H = lastPayload.height * scale;
           const margin = 14, titleH = SUB_LINE ? 46 : 30, gap = 16, cbW = 18;
           // No color bar for a field with no range (#871), so no room for one.
           const hasRange = lastPayload.usedMin != null && lastPayload.usedMax != null;
@@ -6958,7 +6992,12 @@ export function renderImagePanelHtml(
           // on screen (#1300). The color bar, or under "only" the contour key (#1463), goes beside it.
           g.fillStyle = themedBackground();
           g.fillRect(margin, mapY, W, H);
-          if (!contoursOnlyOn()) g.drawImage(raster, margin, mapY, W, H);
+          if (!contoursOnlyOn()) {
+            // A raster scaled up stays blocks, as on screen, not a blur.
+            g.imageSmoothingEnabled = scale === 1;
+            g.drawImage(raster, margin, mapY, W, H);
+            g.imageSmoothingEnabled = true;
+          }
           if (overlay) {
             // The layers are drawn straight at the PNG's size (#1366) onto a
             // canvas of their own, not scaled down from the panel-sized
@@ -6977,7 +7016,7 @@ export function renderImagePanelHtml(
             const vw = Number((document.getElementById('width-vectors') || {}).value);
             const vwCss = Number.isFinite(vw) && vw > 0 ? vw : 1;
             const weight = Math.max(EXPORT_MIN_STROKE, overlay.clientWidth > 0 ? vwCss * W / overlay.clientWidth : vwCss);
-            const key = paintVectorKey(g, [margin, mapY, W, H], 1, weight, 1);
+            const key = paintVectorKey(g, [margin, mapY, W, H], scale, weight, 1);
             exportedKey = key && !key.leftOff ? key : null;
             exportKeyLeftOff = !!(key && key.leftOff);
             drawOverlay();
