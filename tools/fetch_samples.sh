@@ -49,6 +49,8 @@ else
   day_of_year()   { date -u -j -f %Y%m%d "$1" +%j; }
 fi
 
+# get_icon tries today first when the caller pinned neither (see there).
+RUN_PINNED=0; [ -n "${DATE:-}${CYCLE:-}" ] && RUN_PINNED=1
 DATE="${DATE:-$(utc_yesterday)}"
 CYCLE="${CYCLE:-00}"
 
@@ -236,10 +238,18 @@ get_icon() { # CCSDS (5.42), unstructured grid (3.101) — DWD ICON-D2, local pa
   # whose cell positions live in a separate file, so Fieldglass lists the
   # message but cannot draw it. The file is not compressed. DWD open data is
   # free to use with attribution (GeoNutzV); nothing from it is committed.
-  local run="${DATE:0:4}-${DATE:4:2}-${DATE:6:2}T${CYCLE}%3A00"
-  local url="https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLCT_MOD/r/${run}/s/PT000H00M.grib2"
-  if download "$OUT/icon.grib2" "$url"; then
-    ok "icon.grib2 ($(du -h "$OUT/icon.grib2" | cut -f1))"
+  # DWD keeps only about 24 h, so yesterday's 00Z (the script's default) is
+  # usually gone. With no DATE or CYCLE given, try today's 00Z, then the
+  # default date. A pinned run is fetched exactly as asked.
+  local dates=("$DATE") d run url got=""
+  if [ "$RUN_PINNED" = 0 ]; then dates=("$(date -u +%Y%m%d)" "$DATE"); fi
+  for d in "${dates[@]}"; do
+    run="${d:0:4}-${d:4:2}-${d:6:2}T${CYCLE}%3A00"
+    url="https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLCT_MOD/r/${run}/s/PT000H00M.grib2"
+    if download "$OUT/icon.grib2" "$url"; then got=1; break; fi
+  done
+  if [ -n "$got" ]; then
+    ok "icon.grib2, run ${run//%3A/:} ($(du -h "$OUT/icon.grib2" | cut -f1))"
   else
     warn "ICON-D2 fetch failed: no run ${run//%3A/:} at weather/nwp/v1/m/icon-d2/p/CLCT_MOD/r/ (opendata.dwd.de keeps only ~24h; try today's DATE)"
     rm -f "$OUT/icon.grib2"
