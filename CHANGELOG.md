@@ -10,6 +10,10 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 - **The extension reads GRIB1 and GRIB2 files through one shared piece of code.** The two editions had their own copies of the same 17 calls, which a fix to one could miss. Nothing you see changes. Closes #1933.
 
+### Fixed
+
+- **Fieldglass is built with serde_json 1.0.157.** It fixes three advisories in 1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659). Fieldglass uses serde_json to read Zarr metadata. None of the three affects how Fieldglass reads it, but the extension and the npm package ship the fixed version. The same update moves serde to 1.0.230 and pin-project-lite to 0.2.19, because their earlier releases were yanked.
+
 ## [0.6.2] — 2026-11-28
 
 ### Added
