@@ -1399,7 +1399,7 @@ artifact: `gh run download <run-id> -n fieldglass-wasm-npm`.
       in rust-j2k's src/jp2/math.rs (MIT)`. Download one `.vsix` from the
       same run (`gh run download <run-id> -n vsix-linux-x64`) and read its
       notice (`unzip -p fieldglass-*.vsix extension/NOTICE`): the same
-      section, `rust-j2k` at `0.5.0` and `napi` at `3.16.2`.
+      section, `rust-j2k` at `0.5.0` and `napi` at `3.16.3`.
       `third_party_notices.rs` checks the crate rows on every pull request,
       but reads the ported-code section as prose.
 
@@ -1710,10 +1710,12 @@ pick the folder)
   bumps of CI actions and the extension's dev tools (#1745, #1746, #1747,
   #1826, #1827, #1828) and the `h5netcdf` read in the sweep (#1311) are not
   user-visible.
-- **The `napi` bumps** (#1744 and #1901: now napi 3.16.2, napi-derive
-  3.7.1). The extension's addon is built with them, so every check above that
-  opens a file runs through them. Their one check of their own is the
-  window reload in §12, for the cleanup napi 3.16.2 changed. #1744
+- **The `napi` bumps** (#1744, #1901 and #1936: now napi 3.16.3,
+  napi-derive 3.7.2). The extension's addon is built with them, so every check
+  above that opens a file runs through them. Their one check of their own is
+  the window reload in §12, for the cleanup napi 3.16.2 changed. 3.16.3 fixes
+  two advisories and changes how class methods lock and how strings cross into
+  JavaScript, which every check that opens a file exercises. #1744
   held `wasm-bindgen` at 0.2.129, with `js-sys`, so the npm package's bindings
   are as in 0.6.1.
 - **Docs and Dependabot settings** (#1735, #1736, #1737, #1790, #1795, #1762,
