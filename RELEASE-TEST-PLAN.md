@@ -1460,7 +1460,7 @@ Viewer*.
       button, or `packed` in both tables.
 - [ ] **No picker in the render panel offers it.** Click `Render field`. The
       variable picker lists `field`, `skipped` and `unwritten`, and not
-      `packed`. Tick Compare: a NetCDF or HDF5 panel's Field B is the same
+      `packed`. Under Compare, set Operation to `A − B`: a NetCDF or HDF5 panel's Field B is the same
       variable at another slice, with no variable picker of its own, and
       `field` has no other dimension, so the box holds only its label. There
       is nothing more to check there (a NetCDF or HDF5 panel has no Vectors
