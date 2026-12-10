@@ -53,6 +53,15 @@ status. The 0.6.1 and 0.6.0 records follow below as history.
   npm tarball carries all three. Every `#N` in the 0.6.2 section is closed.
   `dry-run/v0.6.2` is deleted. fieldglass-app was told on its #1246.
   `tools/semver-release-type` reads `patch`, with no `tools/semver-baseline`.
+- Clean install from the Marketplace (linux-x64, gallery, VS Code 1.115.0)
+  round-trip on a hidden display: PASS. The CLI kept installing 0.6.1 for
+  about 11 minutes after the publish, then gave 0.6.2.
+  - cmc_pair.grib (GRIB1, CMC 300 hPa wind, 0.2096..75.21).
+  - gfs.grib2 (2 m T, 1440×721, 225.3..312.1, eccodes agrees).
+  - oisst.nc (sst, -1.8..32.72, land masked).
+  - air_v3.zarr (NCEP air, 144×73, 231.8..310.3; time reads 2024-01-01).
+  - szip2_h5repack.h5 (dset_szip 0..799, shown as 799.00, #1950).
+  - Export PNG from the Zarr render matches the screen.
 
 ---
 
