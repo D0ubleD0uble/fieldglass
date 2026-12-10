@@ -209,12 +209,12 @@ gzipped, which is what a browser actually downloads.
 
 | Build | `.wasm` bytes | gzipped bytes | Size (raw / gzipped) |
 |---|---:|---:|---:|
-| baseline | 2,144,866 | 843,058 | 2.14 MB / 0.84 MB |
-| `+simd128` | 2,123,421 | 837,683 | 2.12 MB / 0.84 MB |
-| full | 2,767,540 | 1,089,517 | 2.77 MB / 1.09 MB |
+| baseline | 2,145,036 | 843,194 | 2.15 MB / 0.84 MB |
+| `+simd128` | 2,123,591 | 837,741 | 2.12 MB / 0.84 MB |
+| full | 2,768,020 | 1,090,107 | 2.77 MB / 1.09 MB |
 
 These are 0.6.2's figures. Since 0.6.0, the first release with this package,
-the baseline build has grown from 1.69 MB to 2.14 MB (27%), or from 0.66 MB to
+the baseline build has grown from 1.69 MB to 2.15 MB (27%), or from 0.66 MB to
 0.84 MB gzipped, and the full build from 2.29 MB to 2.77 MB (21%), or from
 0.90 MB to 1.09 MB gzipped. About 0.37 MB of that came in 0.6.2, with the move
 to rust-j2k 0.4.0 and then 0.5.0. The other 0.09 MB came in 0.6.1, with the
