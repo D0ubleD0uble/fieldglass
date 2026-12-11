@@ -46,6 +46,7 @@ pub enum ByteOrder {
 
 /// The datatype classes this decoder supports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DatatypeClass {
     /// Class 0 — integer.
     FixedPoint,
@@ -151,6 +152,7 @@ pub fn class_of(body: &[u8]) -> Result<u8, FieldglassError> {
 
 /// What an HDF5 **reference** (class 7) datatype points at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ReferenceKind {
     /// An object reference — the referenced object's header address.
     Object,

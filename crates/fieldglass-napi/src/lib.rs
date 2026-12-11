@@ -245,11 +245,40 @@ pub fn typeset_units(units: String) -> String {
 /// Returns "grib1" | "grib2" | "netcdf" | "unknown".
 #[napi]
 pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
-    match detect_from_bytes(&bytes) {
-        Format::Grib1 => "grib1".to_string(),
-        Format::Grib2 => "grib2".to_string(),
-        Format::NetCdf => "netcdf".to_string(),
-        Format::Unknown => "unknown".to_string(),
+    format_token(detect_from_bytes(&bytes)).to_string()
+}
+
+/// The token `detectBytes` answers for a detected format.
+///
+/// A format this addon has no reader for is "unknown", which is what the
+/// extension shows the file's first bytes for. TIFF and BUFR are detected by
+/// core (#1974) and read by nothing here yet, so they answer "unknown" until
+/// their readers reach the addon and the extension learns their tokens
+/// together (#1975, #1991).
+fn format_token(format: Format) -> &'static str {
+    match format {
+        Format::Grib1 => "grib1",
+        Format::Grib2 => "grib2",
+        Format::NetCdf => "netcdf",
+        // `Format` is `#[non_exhaustive]`; GeoTiff, Bufr and any later format.
+        _ => "unknown",
+    }
+}
+
+#[cfg(test)]
+mod format_token_tests {
+    use super::*;
+
+    /// The tokens the extension branches on hold, and a format with no reader
+    /// in this addon falls to the one that shows the file's first bytes.
+    #[test]
+    fn a_format_with_no_reader_here_is_unknown() {
+        assert_eq!(format_token(detect_from_bytes(b"GRIB\0\0\0\x01")), "grib1");
+        assert_eq!(format_token(detect_from_bytes(b"GRIB\0\0\0\x02")), "grib2");
+        assert_eq!(format_token(detect_from_bytes(b"CDF\x01")), "netcdf");
+        assert_eq!(format_token(Format::Unknown), "unknown");
+        assert_eq!(format_token(Format::GeoTiff), "unknown");
+        assert_eq!(format_token(Format::Bufr), "unknown");
     }
 }
 
@@ -4275,7 +4304,7 @@ fn render_over(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale == fieldglass::ScaleMode::Log10,
+        resolved.scale.is_logarithmic(),
     )?;
     let Projected {
         values,

@@ -222,10 +222,13 @@ pub struct WrfLambertGrid {
 
 /// The WRF `MAP_PROJ` projections Fieldglass resolves. One value of this enum
 /// is the single source of the code → projection mapping: [`wrf_map_proj`]
-/// derives it, each resolver gates on it, and the napi caller matches on it to
-/// decide which `XLAT`/`XLONG` corners to read before invoking a resolver
-/// (Mercator is the only one that needs the far corner).
+/// derives it and each resolver gates on it, so a caller can ask which
+/// projection a file states before it picks a resolver.
+///
+/// `#[non_exhaustive]`, so a later release can resolve another `MAP_PROJ`
+/// code without a breaking change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WrfMapProj {
     /// `MAP_PROJ == 1`.
     Lambert,

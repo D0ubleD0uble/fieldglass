@@ -115,6 +115,7 @@ fn projected_grids_geolocate_where_proj_says() {
         let unit = match got.units {
             PlaneUnits::Metres => "m",
             PlaneUnits::Degrees => "deg",
+            other => panic!("{name}: no golden tolerance for {other:?}"),
         };
         for (label, want, got) in [
             ("x0", want["x0"].as_f64(), Some(got.x0)),

@@ -40,6 +40,7 @@ const MAX_CHUNK_RANK: usize = 32;
 
 /// Where a dataset's raw elements live and how they're stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DataLayout {
     /// Elements stored inline in the layout message body.
     Compact {

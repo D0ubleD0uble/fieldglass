@@ -47,6 +47,7 @@ impl Endian {
 
 /// What kind of number an element is, once its bytes are in host order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ScalarKind {
     /// A one-byte boolean: 0 is false, anything else true (NumPy `b1`).
     Bool,

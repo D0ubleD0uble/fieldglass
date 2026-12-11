@@ -44,6 +44,7 @@ pub enum ElementOrder {
 /// `codecs` feature is off: the chain is built from this on demand, by the half
 /// of the crate that can decode.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum CodecSource {
     /// v2: an element order, a compressor and a filter list, each of which the
     /// document may state as `null`.
