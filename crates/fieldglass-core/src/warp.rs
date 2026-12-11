@@ -97,7 +97,12 @@ const WEB_MERCATOR_MAX_LAT: f64 = 85.051_128_779_806_59;
 const POLAR_STEREO_EQUATOR_RHO: f64 = 2.0;
 
 /// Resampling method when warping into the output raster.
+///
+/// `#[non_exhaustive]`, so a later release can add a method without a breaking
+/// change. A `match` outside this crate needs a wildcard arm;
+/// [`Resampling::as_str`] names every method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Resampling {
     /// Take the nearest source cell's value unchanged.
     Nearest,
@@ -107,6 +112,14 @@ pub enum Resampling {
 }
 
 impl Resampling {
+    /// Stable lowercase name, for a caption that says how a map was drawn.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Resampling::Nearest => "nearest",
+            Resampling::Bilinear => "bilinear",
+        }
+    }
+
     /// What a `method` request actually becomes on a grid that reports `grid`.
     ///
     /// [`warp`] applies this before resampling, so a caller that wants to
@@ -279,15 +292,15 @@ pub enum SeamSplit {
     /// targets, where a chord between two on-disc points stays on the near
     /// hemisphere.
     None,
-    /// Break where a segment crosses the seam meridian at `centre_deg ± 180°`,
+    /// Break where a segment crosses the seam meridian at `center_deg ± 180°`,
     /// tested on the two vertices' center-relative longitudes (split when they
     /// differ by more than 180°). Exact for any map — it never looks at pixels,
     /// so a tapered map (Mollweide narrows below half-width near the poles) is
     /// handled the same as a rectangular one. Used by the world targets and by
     /// lat/lon-box windows short of a full turn.
     Meridian {
-        /// The map's central meridian; the seam is at `centre_deg ± 180°`.
-        centre_deg: f64,
+        /// The map's central meridian; the seam is at `center_deg ± 180°`.
+        center_deg: f64,
     },
     /// Break on a greater-than-half-raster-width jump in pixel x. The source
     /// projection only: its raster is the rectangular grid laid straight in, so
@@ -1215,7 +1228,7 @@ impl ForwardMap for MollweidePrepared {
         // its ±180. The deg→rad→deg round-trip is not bit-exact, but the
         // > 180° test has whole-degree margins.
         SeamSplit::Meridian {
-            centre_deg: self.lon0_rad * RAD2DEG,
+            center_deg: self.lon0_rad * RAD2DEG,
         }
     }
 }
@@ -1490,7 +1503,7 @@ impl ForwardMap for RobinsonPrepared {
 
     fn seam_split(&self) -> SeamSplit {
         SeamSplit::Meridian {
-            centre_deg: self.lon0_rad * RAD2DEG,
+            center_deg: self.lon0_rad * RAD2DEG,
         }
     }
 }
@@ -1657,7 +1670,7 @@ impl ForwardMap for EqualEarthPrepared {
 
     fn seam_split(&self) -> SeamSplit {
         SeamSplit::Meridian {
-            centre_deg: self.lon0_rad * RAD2DEG,
+            center_deg: self.lon0_rad * RAD2DEG,
         }
     }
 }
@@ -1755,7 +1768,7 @@ fn box_seam(full_turn: bool, lon_mid: f64) -> SeamSplit {
         SeamSplit::PixelWrap
     } else {
         SeamSplit::Meridian {
-            centre_deg: lon_mid,
+            center_deg: lon_mid,
         }
     }
 }
@@ -1922,6 +1935,13 @@ fn sample_at(
 mod tests {
     use super::*;
     use crate::projection::{LatLonParams, latlon_inverse};
+
+    /// The names a render caption has always shown.
+    #[test]
+    fn each_method_has_its_caption_name() {
+        assert_eq!(Resampling::Nearest.as_str(), "nearest");
+        assert_eq!(Resampling::Bilinear.as_str(), "bilinear");
+    }
 
     /// Build a source grid whose value at `(i, j)` is `j * 100 + i` — the
     /// pattern makes warp behavior transparent to inspect.

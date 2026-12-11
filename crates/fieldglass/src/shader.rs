@@ -9,7 +9,7 @@
 //!
 //! # Why the field is rebased in Rust
 //!
-//! [`Palette::normalise`] is `(transform(v) - t0) / (t1 - t0)`. A shader that
+//! [`Palette::normalize`] is `(transform(v) - t0) / (t1 - t0)`. A shader that
 //! does the subtraction in `f32` loses the **domain**, not just the result:
 //! once the `f32` gap at `t0` exceeds one lookup step — roughly
 //! `t1 - t0 < 255 · |t0| · 2⁻²³` — the error is unbounded within the ramp.
@@ -79,22 +79,16 @@ vec4 fieldglassColor(vec2 uv) {
 /// Cell `k` in the palette's transformed domain, or `None` when it has no place
 /// on the ramp.
 ///
-/// Mirrors `core`'s `position_in` up to (but not including) the rebasing and
-/// the clamp, which are the shader's two jobs.
+/// `core`'s rule up to (but not including) the rebasing and the clamp, which
+/// are the shader's two jobs. [`ScaleMode::transform`] is that rule, so a
+/// scale core adds is transformed here the way the CPU painter transforms it.
+/// A value with no place on the ramp paints as missing, which `shader_mask`
+/// records.
 fn transformed(field: &Field, k: usize, scale: ScaleMode) -> Option<f64> {
     if field.mask.get(k).copied().unwrap_or(0) == 0 {
         return None;
     }
-    let v = field.values.get(k)?;
-    if !v.is_finite() {
-        return None;
-    }
-    match scale {
-        ScaleMode::Linear => Some(v),
-        // No logarithm for a non-positive value — it has no place on a log
-        // ramp and paints as missing, which `shader_mask` records.
-        ScaleMode::Log10 => (v > 0.0).then(|| v.log10()),
-    }
+    scale.transform(field.values.get(k)?)
 }
 
 /// The field as an `R32F` texture wants it: transformed by the palette's scale

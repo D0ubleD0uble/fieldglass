@@ -625,6 +625,38 @@ Render on its one message.
   (`location`, `help`, `cause`) are covered by
   `extension/src/test/suite/structured-errors.test.ts` and the browser
   conformance run.
+- **#1974, `Format` detects TIFF and BUFR.** Nothing reads either yet, and
+  the addon's `detectBytes` still answers `unknown` for both, so the extension
+  shows a TIFF or BUFR file's first bytes as it did before. The detection rules
+  are covered by the `detect` tests in `crates/fieldglass-core/src/detect.rs`,
+  the refusal by `crates/fieldglass/tests/detected_without_a_reader.rs`, and
+  the addon's token by `format_token_tests` in `crates/fieldglass-napi`. The
+  GeoTIFF and BUFR readers bring their own checks.
+- **#1966, `ColormapKind` and other core enums are `#[non_exhaustive]`.** A
+  Rust API change with no behavior to see. The shader host now transforms
+  values through `ScaleMode::transform`.
+  `the_shader_arithmetic_matches_the_cpu_painter` in
+  `crates/fieldglass/tests/decode_and_color.rs` holds the shader to the CPU
+  painter, and `transform_is_the_rule_scale_position_rebases` in core holds
+  the transform to `scale_position`.
+- **#1824, `fieldglass_zarr::Codec` and the other crates' growing enums are
+  `#[non_exhaustive]`.** An attribute on Rust types, with no behavior to see.
+  The build is the check: every match in the workspace compiles, and the
+  eccodes oracle tests in `fieldglass-grib1` and `fieldglass-grib2` panic on a
+  template they have no arm for rather than skip it.
+- **#1968, four renamed Rust names.** A rename of `normalize_lon`,
+  `Palette::normalize`, `SpatialIndex::center` and
+  `SeamSplit::Meridian { center_deg }` that no host surface shows. The
+  compiler checks every caller, and `cargo semver-checks` lists these four
+  among the `fieldglass-core` breaks.
+
+- **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
+  nothing in the extension or the npm package calls it yet, so there is
+  nothing to open or look at. `crates/fieldglass-geotiff/tests/gdal_oracle.rs`
+  compares its reading of thirteen GDAL-written layouts with `gdalinfo -json`
+  and GDAL's block offsets, and `tests/malformed.rs` holds each refusal and
+  each fault it reads past. The manual check arrives with the extension
+  wiring (#1980).
 
 ## Recording the outcome
 

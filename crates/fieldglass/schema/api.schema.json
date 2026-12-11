@@ -3510,7 +3510,7 @@
       "type": "object"
     },
     "SourceFormat": {
-      "description": "The container a session was opened from.\n\nNamed for the source rather than `Format` so it does not collide with\n`core`'s detection enum, which also answers NetCDF and \"unknown\" — this\none enumerates only what a session can actually be.\n\n**Not gated by the format features (#552).** It is the wire vocabulary a\nhost compares strings against, and dropping a variant with its decoder\nwould change the JSON schema for every consumer of the shipped\ndeclarations. A build without `grib1` simply never constructs\n[`SourceFormat::Grib1`], because it never opens a session over one.",
+      "description": "The container a session was opened from.\n\nNamed for the source rather than `Format` so it does not collide with\n`core`'s detection enum. That one also answers \"unknown\", and can name\na format no session opens yet; this one enumerates only what a session\ncan actually be. Zarr is here and not there, because a store is opened\nrather than detected.\n\n**Not gated by the format features (#552).** It is the wire vocabulary a\nhost compares strings against, and dropping a variant with its decoder\nwould change the JSON schema for every consumer of the shipped\ndeclarations. A build without `grib1` simply never constructs\n[`SourceFormat::Grib1`], because it never opens a session over one.",
       "oneOf": [
         {
           "const": "grib1",

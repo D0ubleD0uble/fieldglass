@@ -93,6 +93,7 @@ use crate::spatial_index::SpatialIndex;
 
 /// How an array's CF `grid_mapping_name` routes through the precedence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CfMapping {
     /// `geostationary` — resolve through the geostationary projector.
     Geostationary,

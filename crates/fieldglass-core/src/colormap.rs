@@ -42,7 +42,13 @@ use crate::colormap_tables::COLORMAPS;
 /// How a colormap is meant to be read: a sequential ramp runs low → high, a
 /// diverging one runs from one hue through a neutral midpoint to another and
 /// suits anomalies and differences.
+///
+/// `#[non_exhaustive]`, so a later release can add a kind, such as a stepped
+/// palette with fixed breaks (#1748), without a breaking change. A `match`
+/// outside this crate needs a wildcard arm; [`ColormapKind::as_str`] names
+/// every kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ColormapKind {
     /// A ramp read low → high.
     Sequential,
@@ -65,9 +71,14 @@ impl ColormapKind {
 /// orders of magnitude (precipitation, AOD, chlorophyll) get resolvable color
 /// across their whole range. Under `Log10` a non-positive value has no
 /// logarithm and paints as missing (see [`scale_position`]).
+///
+/// `#[non_exhaustive]`, so a later release can add a scale without a breaking
+/// change. A caller that transforms values itself, as a shader host does,
+/// calls [`ScaleMode::transform`] rather than matching on the mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[non_exhaustive]
 pub enum ScaleMode {
     /// Color position is the value's position in the range.
     #[default]
@@ -83,6 +94,33 @@ impl ScaleMode {
         match self {
             ScaleMode::Linear => "linear",
             ScaleMode::Log10 => "log10",
+        }
+    }
+
+    /// `v` in the space this scale interpolates over, or `None` when it has no
+    /// place there: a non-finite value under any scale, and under
+    /// [`ScaleMode::Log10`] a non-positive one, which has no logarithm.
+    ///
+    /// Under [`ScaleMode::Linear`] and [`ScaleMode::Log10`], [`scale_position`]
+    /// is this value rebased linearly onto the transformed range and clamped,
+    /// so a host can do those two steps itself, as the shader host does. A
+    /// scale a later release adds may place values another way, such as by
+    /// fixed breaks.
+    pub fn transform(self, v: f64) -> Option<f64> {
+        transformed(v, self)
+    }
+
+    /// Whether this scale places a value by its logarithm. Under one, a value
+    /// at or below zero has no place, and a range centered on a value is
+    /// symmetric in the logarithm, whatever its base.
+    ///
+    /// What a color-range rule asks of a scale, so a scale a later release
+    /// adds is answered here rather than taken as linear by a comparison with
+    /// [`ScaleMode::Log10`].
+    pub fn is_logarithmic(self) -> bool {
+        match self {
+            ScaleMode::Linear => false,
+            ScaleMode::Log10 => true,
         }
     }
 }
@@ -126,7 +164,7 @@ fn transformed_domain(min: f64, max: f64, scale: ScaleMode) -> (f64, f64) {
 /// when `v` has no place on the ramp.
 ///
 /// The one place the normalization rule is written: [`scale_position`] and
-/// [`Palette::normalise`] both route through it, so the CPU painter and a host
+/// [`Palette::normalize`] both route through it, so the CPU painter and a host
 /// that reads a `Palette` cannot disagree about where a value sits.
 fn position_in(v: f64, t0: f64, t1: f64, scale: ScaleMode) -> Option<f64> {
     transformed(v, scale).map(|tv| clamped_position(tv, t0, t1))
@@ -368,7 +406,7 @@ pub const PALETTE_LUT_LEN: usize = 256 * 4;
 ///
 /// This is what the painter always built internally, promoted to a type so it
 /// can leave the crate as *data*. A GPU host uploads [`lut`](Self::lut) as a
-/// 256×1 RGBA texture and applies [`normalise`](Self::normalise)'s two lines in
+/// 256×1 RGBA texture and applies [`normalize`](Self::normalize)'s two lines in
 /// a shader; the CPU painter reads the same struct, so it is the oracle the
 /// shader is checked against rather than a second color implementation
 /// (ADR-0006 decision 3).
@@ -463,11 +501,11 @@ impl Palette {
     /// manual range. `t0`/`t1` are `f64` for this reason. A shader must be
     /// handed a rebased domain — upload `v - t0`, so the cancellation happens
     /// here in `f64` — rather than the raw values and the raw bounds.
-    pub fn normalise(&self, v: f64) -> Option<f32> {
+    pub fn normalize(&self, v: f64) -> Option<f32> {
         self.position(v).map(|t| t as f32)
     }
 
-    /// [`normalise`](Self::normalise) in the painter's own precision.
+    /// [`normalize`](Self::normalize) in the painter's own precision.
     fn position(&self, v: f64) -> Option<f64> {
         position_in(v, self.t0, self.t1, self.scale)
     }
@@ -1214,6 +1252,42 @@ mod tests {
         // Simpler check: the alpha byte of the top-left flipped pixel is
         // still 255 (it's a present cell).
         assert_eq!(flipped[3], 255);
+    }
+
+    /// The public transform is the rule `scale_position` applies: a shader
+    /// host that transforms with it and then rebases agrees with the painter.
+    #[test]
+    fn transform_is_the_rule_scale_position_rebases() {
+        assert_eq!(ScaleMode::Linear.transform(-3.5), Some(-3.5));
+        assert_eq!(ScaleMode::Log10.transform(100.0), Some(2.0));
+        assert_eq!(ScaleMode::Log10.transform(0.0), None);
+        assert_eq!(ScaleMode::Log10.transform(-1.0), None);
+        for scale in [ScaleMode::Linear, ScaleMode::Log10] {
+            assert_eq!(scale.transform(f64::NAN), None);
+            assert_eq!(scale.transform(f64::INFINITY), None);
+            let (t0, t1) = transformed_domain(1.0, 1000.0, scale);
+            for v in [0.5, 1.0, 7.0, 999.0, 5000.0] {
+                let rebased = scale
+                    .transform(v)
+                    .map(|tv| ((tv - t0) / (t1 - t0)).clamp(0.0, 1.0));
+                assert_eq!(rebased, scale_position(v, 1.0, 1000.0, scale), "{v}");
+            }
+        }
+    }
+
+    /// A logarithmic scale is the one with no place for a non-positive value,
+    /// which is what a color-range rule refuses on it.
+    #[test]
+    fn a_logarithmic_scale_is_the_one_with_no_place_below_zero() {
+        for scale in [ScaleMode::Linear, ScaleMode::Log10] {
+            assert_eq!(
+                scale.is_logarithmic(),
+                scale.transform(0.0).is_none(),
+                "{scale:?}"
+            );
+        }
+        assert!(ScaleMode::Log10.is_logarithmic());
+        assert!(!ScaleMode::Linear.is_logarithmic());
     }
 
     #[test]

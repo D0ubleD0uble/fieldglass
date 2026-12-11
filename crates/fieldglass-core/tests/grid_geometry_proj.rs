@@ -33,7 +33,7 @@
 // build that skips it is the `--no-default-features` compile check.
 #![cfg(feature = "serde")]
 
-use fieldglass_core::projection::{GridGeometry, PlaneUnits, normalise_lon};
+use fieldglass_core::projection::{GridGeometry, PlaneUnits, normalize_lon};
 
 const GOLDEN: &str = include_str!("grid_geometry_proj.golden.json");
 
@@ -69,7 +69,7 @@ const CRS_FAMILIES: [&str; 7] = [
 /// Signed difference between two longitudes, taking the short way round, so
 /// -179.9999 and 180.0001 compare as the 0.0002 apart that they are.
 fn lon_delta(a: f64, b: f64) -> f64 {
-    let d = normalise_lon(a) - normalise_lon(b);
+    let d = normalize_lon(a) - normalize_lon(b);
     if d > 180.0 {
         d - 360.0
     } else if d < -180.0 {
@@ -115,6 +115,7 @@ fn projected_grids_geolocate_where_proj_says() {
         let unit = match got.units {
             PlaneUnits::Metres => "m",
             PlaneUnits::Degrees => "deg",
+            other => panic!("{name}: no golden tolerance for {other:?}"),
         };
         for (label, want, got) in [
             ("x0", want["x0"].as_f64(), Some(got.x0)),

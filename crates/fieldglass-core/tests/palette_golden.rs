@@ -248,7 +248,7 @@ fn normalize_takes_the_logarithm_once_and_still_agrees_with_scale_position() {
         let pal = Palette::build(&colormaps()[0], false, min, max, scale);
         for &v in &values {
             let free = scale_position(v, min, max, scale);
-            match (pal.normalise(v), free) {
+            match (pal.normalize(v), free) {
                 (None, None) => {}
                 (Some(t), Some(want)) => {
                     // `normalize` is the shader-facing f32 narrowing of the same
@@ -306,7 +306,7 @@ fn a_wrong_length_lookup_table_is_rejected() {
     }
 }
 
-/// The doc on [`Palette::normalise`] promises a GPU host that computing the
+/// The doc on [`Palette::normalize`] promises a GPU host that computing the
 /// same two lines in `f32` costs it at most one lookup-table entry. That is a
 /// tolerance a shader is checked against, so it is pinned here rather than
 /// asserted in prose: the CPU painter is the oracle, and this is how far the
@@ -323,7 +323,7 @@ fn the_f32_normalize_stays_within_one_entry_of_the_painted_index() {
             .wrapping_add(1442695040888963407);
         let v = ((s >> 11) as f64) / ((1u64 << 53) as f64);
         let painted = pal.index(v).expect("a finite value in range has a color");
-        let shader = (pal.normalise(v).expect("likewise") * 255.0).round() as i32;
+        let shader = (pal.normalize(v).expect("likewise") * 255.0).round() as i32;
         let delta = (shader - painted as i32).abs();
         assert!(delta <= 1, "v={v}: shader {shader} vs painted {painted}");
         differed += u64::from(delta != 0);

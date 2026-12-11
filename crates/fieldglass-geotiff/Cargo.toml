@@ -1,0 +1,36 @@
+[package]
+name = "fieldglass-geotiff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Reads the structure of TIFF, BigTIFF and GeoTIFF files in pure Rust: the IFD chain, every tag, and where each strip and tile is. Fetches nothing itself."
+keywords = ["geotiff", "tiff", "cog", "raster", "science"]
+categories = ["science", "parser-implementations"]
+readme = "README.md"
+# Not published yet. The crate reads structure only; decoding pixels (#1977)
+# and opening a file in a host (#1980) come next in the GeoTIFF epic (#1975).
+# Publishing it means adding it to the publish loop in `release.yml` and to
+# RELEASING.md, which `tools/check_publish_list.py` holds in step.
+publish = false
+
+[dependencies]
+# The error type and the byte-access seam, re-exported so a consumer needs no
+# direct `fieldglass-core` line (#537). `default-features = false` for the
+# reason every format crate does it: `render`, `analysis` and `fs` have no
+# meaning here, and taking the defaults would turn them back on across the
+# whole dependency graph.
+fieldglass-core = { path = "../fieldglass-core", version = "=0.6.2", default-features = false }
+
+[dev-dependencies]
+# The transport-shaped sources the prefetch tests need (#708). A
+# dev-dependency feature, so the library still compiles against a core
+# without it.
+fieldglass-core = { path = "../fieldglass-core", version = "=0.6.2", default-features = false, features = ["testing"] }
+# Reads the committed `gdalinfo -json` oracles.
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

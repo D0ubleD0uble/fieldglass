@@ -23,6 +23,7 @@ workspace = true
 # Path-only, with no `=` version pin: this crate is never published, and a pin
 # here would be an extra line every release bump has to find.
 [dependencies]
+fieldglass-geotiff = { path = "../../crates/fieldglass-geotiff" }
 fieldglass-grib1  = { path = "../../crates/fieldglass-grib1" }
 fieldglass-grib2  = { path = "../../crates/fieldglass-grib2" }
 fieldglass-netcdf = { path = "../../crates/fieldglass-netcdf" }
