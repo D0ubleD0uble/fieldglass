@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Build the GeoTIFF fixture matrix and its GDAL oracles (#1976).
+
+Every fixture is the same real 64 x 48 crop of a CHIRPS v2.0 monthly
+precipitation COG, rewritten by `gdal_translate` with a different layout:
+classic TIFF and BigTIFF, little- and big-endian, strips and tiles, chunky and
+planar, with overviews, with an internal mask, eight sample types, five
+compressions, three predictors, and three imagery layouts (RGB with JPEG
+tables, palette, RGBA with an extra sample).
+
+CHIRPS is in the public domain: "To the extent possible under the law, Pete
+Peterson has waived all copyright and related or neighboring rights to CHIRPS.
+CHIRPS data is in the public domain as registered with Creative Commons."
+(https://www.chc.ucsb.edu/data/chirps). See the fixtures' NOTICE.md.
+
+Two oracles, both GDAL 3.12.2 (see NOTICE.md for why two installs):
+
+* `<name>.gdal.ref.json` is `gdalinfo -json <name>` verbatim, from the official
+  GDAL Docker image `ghcr.io/osgeo/gdal:ubuntu-small-3.12.2`, by digest. The PyPI wheel
+  ships no command-line tools, so `gdal_translate`, `gdaladdo` and `gdalinfo`
+  run from the image.
+* `<name>.blocks.ref.json` is where GDAL says each block of each band of the
+  full image and of every overview starts and how long it is, read through
+  the `TIFF` metadata domain (`BLOCK_OFFSET_x_y` / `BLOCK_SIZE_x_y`) with the
+  pinned `rasterio==1.5.2` wheel, which bundles GDAL 3.12.2. Its GDAL version
+  is asserted below, so a different wheel fails rather than writes. The same
+  file holds each level's internal-mask blocks, read from `GetMaskBand()` with
+  the image's own `osgeo.gdal`, since rasterio does not reach a mask band's
+  metadata.
+
+Run from the repository root, with Docker and the pinned rasterio installed in
+the pre-commit Python environment:
+
+    python3 -m pip install rasterio==1.5.2
+    python3 tools/build_geotiff_fixtures.py
+
+The test suite needs neither GDAL install, nor the network: the fixtures and
+both oracles are committed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+FIXTURES = REPO / "crates" / "fieldglass-geotiff" / "tests" / "fixtures"
+CACHE = REPO / "target" / "geotiff-fixture-cache"
+
+# A real CHIRPS v2.0 global monthly COG, January 2020 (final product).
+SOURCE_URL = "https://data.chc.ucsb.edu/products/CHIRPS/v2.0/global_monthly/cogs/chirps-v2.0.2020.01.cog"
+SOURCE_NAME = "chirps-v2.0.2020.01.cog"
+SOURCE_SHA256 = "5f21b3f28eb8da71c1d56dc627ab28fbc34d6f7ddafec77444da98f5553eacf3"
+
+# `ghcr.io/osgeo/gdal:ubuntu-small-3.12.2`, pinned by digest so a re-pushed tag
+# can't change the oracle under the same name.
+GDAL_IMAGE = (
+    "ghcr.io/osgeo/gdal@sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3"
+)
+GDAL_VERSION = "3.12.2"
+RASTERIO_VERSION = "1.5.2"
+
+# 64 x 48 pixels at 0.05 degrees: 47.6E to 50.8E, 16.0S to 18.4S, the east
+# coast of Madagascar in January. Land and Indian Ocean both, so the -9999
+# CHIRPS writes over the sea is in every fixture, and the top-right 16 x 16
+# block is all sea (see `tiles_be_u32`).
+SRCWIN = ["4552", "1320", "64", "48"]
+# CHIRPS marks the sea with -9999 (its README and FAQ). The COG does not carry
+# a GDAL_NODATA tag, so the crop states it, which puts tag 42113 in the matrix.
+NODATA = ["-a_nodata", "-9999"]
+
+# name -> extra gdal_translate arguments. Each row changes the axes the tests
+# need covered; the comment says which.
+VARIANTS: dict[str, list[str]] = {
+    # Classic, II, strips with a short last strip (48 = 4 x 10 + 8), no codec.
+    "strips_le_f32": [*NODATA, "-co", "TILED=NO", "-co", "BLOCKYSIZE=10", "-co", "COMPRESS=NONE"],
+    # Classic, MM, 48 x 32 tiles: partial edge tiles on both axes.
+    "tiles_be_f32_deflate_pred3": [
+        *NODATA, "-co", "ENDIANNESS=BIG", "-co", "TILED=YES", "-co", "BLOCKXSIZE=48",
+        "-co", "BLOCKYSIZE=32", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=3",
+    ],
+    # BigTIFF, II, tiles, Float64.
+    "bigtiff_le_tiles_f64_zstd_pred3": [
+        *NODATA, "-ot", "Float64", "-co", "BIGTIFF=YES", "-co", "TILED=YES",
+        "-co", "BLOCKXSIZE=32", "-co", "BLOCKYSIZE=32", "-co", "COMPRESS=ZSTD", "-co", "PREDICTOR=3",
+    ],
+    # BigTIFF, MM, strips, Int16 with horizontal differencing.
+    "bigtiff_be_strips_i16_lzw_pred2": [
+        *NODATA, "-ot", "Int16", "-co", "BIGTIFF=YES", "-co", "ENDIANNESS=BIG",
+        "-co", "BLOCKYSIZE=16", "-co", "COMPRESS=LZW", "-co", "PREDICTOR=2",
+    ],
+    # A COG: IFDs first, two overviews (32 x 24, 16 x 12), 16 x 16 tiles.
+    "cog_f32_deflate_overviews": [
+        *NODATA, "-of", "COG", "-co", "BLOCKSIZE=16", "-co", "COMPRESS=DEFLATE",
+        "-co", "OVERVIEWS=AUTO",
+    ],
+    # An internal mask from the nodata pixels, then overviews by gdaladdo, so
+    # the file has a mask IFD and reduced-resolution mask IFDs too.
+    "tiles_le_f32_mask_overviews": [
+        "-a_nodata", "none", "-mask", "mask,1", "-co", "TILED=YES", "-co", "BLOCKXSIZE=32",
+        "-co", "BLOCKYSIZE=32", "-co", "COMPRESS=PACKBITS",
+    ],
+    # Two bands, planar configuration 2: a separate block grid per band.
+    "planar_tiles_u16_2band": [
+        "-ot", "UInt16", "-b", "1", "-b", "1", "-co", "INTERLEAVE=BAND", "-co", "TILED=YES",
+        "-co", "BLOCKXSIZE=32", "-co", "BLOCKYSIZE=16", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=2",
+    ],
+    # Two bands, chunky (pixel-interleaved) strips.
+    "chunky_strips_i32_2band": [
+        *NODATA, "-ot", "Int32", "-b", "1", "-b", "1", "-co", "INTERLEAVE=PIXEL",
+        "-co", "BLOCKYSIZE=12", "-co", "COMPRESS=ZSTD",
+    ],
+    # Signed 8-bit; -9999 does not fit, so the nodata is -128.
+    "strips_le_i8_packbits": [
+        "-a_nodata", "-128", "-ot", "Int8", "-co", "BLOCKYSIZE=24", "-co", "COMPRESS=PACKBITS",
+    ],
+    # Unsigned 32-bit, MM, 16 x 16 tiles, no codec. The sea's -9999 clamps to
+    # 0, and SPARSE_OK leaves an all-zero block unwritten (offset and byte
+    # count 0), the sparse-file case a reader must not read as a block at 0.
+    "tiles_be_u32": [
+        "-a_nodata", "none", "-ot", "UInt32", "-co", "ENDIANNESS=BIG", "-co", "TILED=YES",
+        "-co", "BLOCKXSIZE=16", "-co", "BLOCKYSIZE=16", "-co", "SPARSE_OK=TRUE",
+    ],
+    # Imagery: three bands, JPEG in YCbCr, so JPEGTables (347) is present.
+    "rgb_jpeg_ycbcr": [
+        "-a_nodata", "none", "-ot", "Byte", "-scale", "0", "400", "0", "255",
+        "-b", "1", "-b", "1", "-b", "1", "-co", "COMPRESS=JPEG", "-co", "PHOTOMETRIC=YCBCR",
+        "-co", "TILED=YES", "-co", "BLOCKXSIZE=16", "-co", "BLOCKYSIZE=16",
+    ],
+    # Imagery: four bands, the fourth an unassociated alpha (ExtraSamples = 2).
+    "rgba_u8_deflate": [
+        "-a_nodata", "none", "-ot", "Byte", "-scale", "0", "400", "0", "255",
+        "-b", "1", "-b", "1", "-b", "1", "-b", "1", "-co", "ALPHA=YES",
+        "-co", "PHOTOMETRIC=RGB", "-co", "COMPRESS=DEFLATE",
+    ],
+}
+
+# Imagery: a palette band, written from a VRT that carries a color table.
+PALETTE_NAME = "palette_u8"
+
+# Built after `gdal_translate`, by `gdaladdo` (internal overviews, and with
+# them reduced-resolution mask IFDs).
+ADDO = {"tiles_le_f32_mask_overviews": ["2", "4"]}
+
+
+def fetch_source() -> Path:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / SOURCE_NAME
+    if not path.exists():
+        print(f"downloading {SOURCE_URL}")
+        with urllib.request.urlopen(SOURCE_URL) as response:  # noqa: S310 (constant https URL)
+            path.write_bytes(response.read())
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != SOURCE_SHA256:
+        sys.exit(f"{path}: sha256 {digest}, expected {SOURCE_SHA256}")
+    return path
+
+
+def gdal(*args: str, config: bool = True) -> str:
+    """Run one GDAL command-line tool in the pinned image, cwd = the fixtures."""
+    # No `.aux.xml` sidecars: what GDAL reports must come from the TIFF alone,
+    # since the sidecar is not committed and the reader never sees it. A GDAL
+    # tool takes it as `--config`; anything else, from the environment.
+    flags = ["--config", "GDAL_PAM_ENABLED", "NO"] if config else []
+    cmd = [
+        "docker", "run", "--rm", "--network", "none",
+        "--user", f"{os.getuid()}:{os.getgid()}", "-e", "GDAL_PAM_ENABLED=NO",
+        "-v", f"{CACHE}:/src:ro", "-v", f"{FIXTURES}:/out", "-w", "/out",
+        GDAL_IMAGE, args[0], *flags, *args[1:],
+    ]
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+
+
+def palette_vrt() -> str:
+    """A one-band Byte VRT over the crop with a 256-entry gray-to-blue table."""
+    entries = "\n".join(
+        f'      <Entry c1="{255 - i}" c2="{255 - i}" c3="255" c4="255"/>' for i in range(256)
+    )
+    return f"""<VRTDataset rasterXSize="64" rasterYSize="48">
+  <GeoTransform>47.6, 0.05000000074505806, 0.0, -16.0, 0.0, -0.05000000074505806</GeoTransform>
+  <SRS>EPSG:4326</SRS>
+  <VRTRasterBand dataType="Byte" band="1">
+    <ColorInterp>Palette</ColorInterp>
+    <ColorTable>
+{entries}
+    </ColorTable>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="0">/out/_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <ScaleOffset>0</ScaleOffset>
+      <ScaleRatio>0.6</ScaleRatio>
+    </ComplexSource>
+  </VRTRasterBand>
+</VRTDataset>
+"""
+
+
+def write_json(path: Path, value: object) -> None:
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def block_addresses(name: str) -> dict:
+    """GDAL's own block offsets and sizes, per band, for the image and each overview."""
+    import rasterio  # noqa: PLC0415 (only the oracle half needs it)
+
+    # A raster dataset, not text: named apart from `open` so the
+    # generator-encoding hook doesn't take it for text I/O.
+    open_raster = rasterio.open
+
+    if rasterio.__version__ != RASTERIO_VERSION or rasterio.__gdal_version__ != GDAL_VERSION:
+        sys.exit(
+            f"rasterio {rasterio.__version__} with GDAL {rasterio.__gdal_version__}; "
+            f"the pin is rasterio {RASTERIO_VERSION} with GDAL {GDAL_VERSION}"
+        )
+    levels = []
+    path = FIXTURES / f"{name}.tif"
+    with open_raster(path) as src:
+        overview_count = len(src.overviews(1))
+    for level in [None, *range(overview_count)]:
+        # Opening at `overview_level` makes the overview the dataset, so its own
+        # block shape and its own blocks are what GDAL reports.
+        kwargs = {} if level is None else {"overview_level": level}
+        with open_raster(path, **kwargs) as src:
+            bands = []
+            for bidx in src.indexes:
+                bh, bw = src.block_shapes[bidx - 1]
+                cols, rows = -(-src.width // bw), -(-src.height // bh)
+                blocks = []
+                for y in range(rows):
+                    for x in range(cols):
+                        off = src.get_tag_item(f"BLOCK_OFFSET_{x}_{y}", "TIFF", bidx=bidx)
+                        size = src.get_tag_item(f"BLOCK_SIZE_{x}_{y}", "TIFF", bidx=bidx)
+                        blocks.append([None if off is None else int(off), None if size is None else int(size)])
+                bands.append({"block": [bw, bh], "blocks": blocks})
+            levels.append({"overview": level, "size": [src.width, src.height], "bands": bands})
+    for level, masks in zip(levels, mask_addresses(name), strict=True):
+        level["mask"] = masks
+    return {
+        "oracle": f"rasterio {RASTERIO_VERSION}, GDAL {GDAL_VERSION}, TIFF metadata domain",
+        "mask_oracle": f"{GDAL_IMAGE} osgeo.gdal, GetMaskBand(), TIFF metadata domain",
+        "levels": levels,
+    }
+
+
+# rasterio does not reach a mask band's metadata, so the internal mask's block
+# addresses come from the image's own GDAL Python bindings. Only a mask GDAL
+# reads from a mask IFD (flags exactly GMF_PER_DATASET) has addresses: a
+# no-data or all-valid mask is computed, and an alpha mask is a band already
+# in `bands`.
+MASK_SCRIPT = """
+import json, sys
+from osgeo import gdal
+gdal.UseExceptions()
+ds = gdal.Open(sys.argv[1])
+band = ds.GetRasterBand(1)
+levels = []
+for b in [band] + [band.GetOverview(i) for i in range(band.GetOverviewCount())]:
+    if band.GetMaskFlags() != gdal.GMF_PER_DATASET:
+        levels.append(None)
+        continue
+    m = b.GetMaskBand()
+    bw, bh = m.GetBlockSize()
+    blocks = []
+    for y in range(-(-m.YSize // bh)):
+        for x in range(-(-m.XSize // bw)):
+            off = m.GetMetadataItem(f"BLOCK_OFFSET_{x}_{y}", "TIFF")
+            size = m.GetMetadataItem(f"BLOCK_SIZE_{x}_{y}", "TIFF")
+            blocks.append([None if off is None else int(off), None if size is None else int(size)])
+    levels.append({"block": [bw, bh], "blocks": blocks})
+print(json.dumps(levels))
+"""
+
+
+def mask_addresses(name: str) -> list:
+    """Per level, the internal mask's block grid and addresses, or None."""
+    return json.loads(gdal("python3", "-c", MASK_SCRIPT, f"{name}.tif", config=False))
+
+
+def main() -> None:
+    if shutil.which("docker") is None:
+        sys.exit("docker is required: the GDAL command-line tools come from the pinned image")
+    fetch_source()
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    version = subprocess.run(
+        ["docker", "run", "--rm", GDAL_IMAGE, "gdalinfo", "--version"],
+        check=True, capture_output=True, text=True, encoding="utf-8",
+    ).stdout
+    if not version.startswith(f"GDAL {GDAL_VERSION} "):
+        sys.exit(f"{GDAL_IMAGE} reports {version!r}")
+
+    crop = "_crop.tif"
+    gdal("gdal_translate", "-q", "-srcwin", *SRCWIN, f"/src/{SOURCE_NAME}", crop)
+    try:
+        names = []
+        for name, extra in VARIANTS.items():
+            out = f"{name}.tif"
+            gdal("gdal_translate", "-q", *extra, crop, out)
+            if name in ADDO:
+                gdal("gdaladdo", "-q", "-r", "nearest", out, *ADDO[name])
+            names.append(name)
+        (FIXTURES / "_palette.vrt").write_text(palette_vrt(), encoding="utf-8")
+        try:
+            gdal("gdal_translate", "-q", "-co", "COMPRESS=LZW", "_palette.vrt", f"{PALETTE_NAME}.tif")
+        finally:
+            (FIXTURES / "_palette.vrt").unlink()
+        names.append(PALETTE_NAME)
+    finally:
+        (FIXTURES / crop).unlink()
+
+    for name in names:
+        info = json.loads(gdal("gdalinfo", "-json", f"{name}.tif"))
+        write_json(FIXTURES / f"{name}.gdal.ref.json", info)
+        write_json(FIXTURES / f"{name}.blocks.ref.json", block_addresses(name))
+        size = (FIXTURES / f"{name}.tif").stat().st_size
+        print(f"{name}.tif  {size} bytes")
+    # gdalinfo never writes a sidecar without -stats, but fail loudly if one appears.
+    stray = sorted(p.name for p in FIXTURES.glob("*.aux.xml"))
+    if stray:
+        sys.exit(f"unexpected sidecars: {stray}")
+
+
+if __name__ == "__main__":
+    main()

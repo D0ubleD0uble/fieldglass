@@ -1,0 +1,653 @@
+//! One image file directory: its raw entries, the fields read from them, and
+//! where its strips or tiles are.
+
+use fieldglass_core::ByteRange;
+
+use crate::tag;
+
+/// The order multi-byte numbers are stored in, from the file's first two
+/// bytes: `II` for little-endian, `MM` for big-endian.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ByteOrder {
+    /// `II`: least significant byte first.
+    LittleEndian,
+    /// `MM`: most significant byte first.
+    BigEndian,
+}
+
+/// Which of the two TIFF layouts a file uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TiffVariant {
+    /// Magic 42: 32-bit offsets, so a file of at most 4 GiB.
+    Classic,
+    /// Magic 43: 64-bit offsets and counts.
+    BigTiff,
+}
+
+/// The type of an entry's values, from its two-byte type code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum FieldType {
+    /// 1: unsigned 8-bit integer.
+    Byte,
+    /// 2: 8-bit characters, ending in a NUL.
+    Ascii,
+    /// 3: unsigned 16-bit integer.
+    Short,
+    /// 4: unsigned 32-bit integer.
+    Long,
+    /// 5: two `Long`s, a numerator and a denominator.
+    Rational,
+    /// 6: signed 8-bit integer.
+    SByte,
+    /// 7: bytes with no stated meaning.
+    Undefined,
+    /// 8: signed 16-bit integer.
+    SShort,
+    /// 9: signed 32-bit integer.
+    SLong,
+    /// 10: two `SLong`s, a numerator and a denominator.
+    SRational,
+    /// 11: IEEE 754 single precision.
+    Float,
+    /// 12: IEEE 754 double precision.
+    Double,
+    /// 13: a 32-bit offset to another IFD.
+    Ifd,
+    /// 16: unsigned 64-bit integer (BigTIFF).
+    Long8,
+    /// 17: signed 64-bit integer (BigTIFF).
+    SLong8,
+    /// 18: a 64-bit offset to another IFD (BigTIFF).
+    Ifd8,
+    /// A type code neither TIFF 6.0 nor BigTIFF defines. TIFF 6.0 tells a
+    /// reader to skip such a field, so its value is never located.
+    Unknown(u16),
+}
+
+impl FieldType {
+    /// The type a code names.
+    #[must_use]
+    pub fn from_code(code: u16) -> Self {
+        match code {
+            1 => Self::Byte,
+            2 => Self::Ascii,
+            3 => Self::Short,
+            4 => Self::Long,
+            5 => Self::Rational,
+            6 => Self::SByte,
+            7 => Self::Undefined,
+            8 => Self::SShort,
+            9 => Self::SLong,
+            10 => Self::SRational,
+            11 => Self::Float,
+            12 => Self::Double,
+            13 => Self::Ifd,
+            16 => Self::Long8,
+            17 => Self::SLong8,
+            18 => Self::Ifd8,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// The code as the file stores it.
+    #[must_use]
+    pub fn code(self) -> u16 {
+        match self {
+            Self::Byte => 1,
+            Self::Ascii => 2,
+            Self::Short => 3,
+            Self::Long => 4,
+            Self::Rational => 5,
+            Self::SByte => 6,
+            Self::Undefined => 7,
+            Self::SShort => 8,
+            Self::SLong => 9,
+            Self::SRational => 10,
+            Self::Float => 11,
+            Self::Double => 12,
+            Self::Ifd => 13,
+            Self::Long8 => 16,
+            Self::SLong8 => 17,
+            Self::Ifd8 => 18,
+            Self::Unknown(code) => code,
+        }
+    }
+
+    /// Bytes in one value, or `None` for an unknown type.
+    #[must_use]
+    pub fn size(self) -> Option<u64> {
+        match self {
+            Self::Byte | Self::Ascii | Self::SByte | Self::Undefined => Some(1),
+            Self::Short | Self::SShort => Some(2),
+            Self::Long | Self::SLong | Self::Float | Self::Ifd => Some(4),
+            Self::Rational
+            | Self::SRational
+            | Self::Double
+            | Self::Long8
+            | Self::SLong8
+            | Self::Ifd8 => Some(8),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+/// Where an entry's value bytes are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ValueLocation {
+    /// Small enough to sit in the entry itself (4 bytes in classic TIFF, 8 in
+    /// BigTIFF). These are the value's bytes, in the file's byte order.
+    Inline(Vec<u8>),
+    /// Elsewhere in the file. The range is checked to lie inside it.
+    At(ByteRange),
+    /// Where the entry says its values are, but that runs past the end of the
+    /// file, so they are not read. A count too large for a 64-bit length
+    /// gives a length of `u64::MAX`. [`Tiff::problems`](crate::Tiff::problems)
+    /// lists the entry unless it is one the IFD can't be read without. Then
+    /// the first IFD is refused, and for an IFD after the first the chain
+    /// ends before it instead.
+    PastEnd(ByteRange),
+    /// The type is unknown, so the value's length is too, and the field is
+    /// skipped as TIFF 6.0 says.
+    Unsized,
+}
+
+/// One 12-byte (classic) or 20-byte (BigTIFF) IFD entry, as the file wrote it.
+///
+/// Every entry is kept, including tags this crate gives no meaning to and a
+/// second entry for a tag already seen, so nothing in a directory is lost.
+/// The typed fields on [`Ifd`] read the first entry for each tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Entry {
+    pub(crate) tag: u16,
+    pub(crate) field_type: FieldType,
+    pub(crate) count: u64,
+    pub(crate) location: ValueLocation,
+}
+
+impl Entry {
+    /// The tag number; [`tag`](crate::tag) names the ones this crate reads.
+    #[must_use]
+    pub fn tag(&self) -> u16 {
+        self.tag
+    }
+
+    /// The type of its values.
+    #[must_use]
+    pub fn field_type(&self) -> FieldType {
+        self.field_type
+    }
+
+    /// How many values it holds, as the entry says.
+    #[must_use]
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// Where those values are.
+    #[must_use]
+    pub fn location(&self) -> &ValueLocation {
+        &self.location
+    }
+}
+
+/// What one sample of a pixel is, when [`Ifd::sample_type`] can say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SampleType {
+    /// Unsigned 8-bit integer.
+    U8,
+    /// Unsigned 16-bit integer.
+    U16,
+    /// Unsigned 32-bit integer.
+    U32,
+    /// Unsigned 64-bit integer.
+    U64,
+    /// Signed 8-bit integer.
+    I8,
+    /// Signed 16-bit integer.
+    I16,
+    /// Signed 32-bit integer.
+    I32,
+    /// Signed 64-bit integer.
+    I64,
+    /// IEEE 754 single precision.
+    F32,
+    /// IEEE 754 double precision.
+    F64,
+}
+
+/// Whether an image is cut into strips or tiles, and their size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum BlockLayout {
+    /// Full-width strips of `rows_per_strip` rows. The last strip of an image
+    /// holds whatever rows are left.
+    Strips {
+        /// Rows in each strip, at most the image's height.
+        rows_per_strip: u64,
+    },
+    /// Tiles of `width` by `length` pixels. Tiles on the right and bottom
+    /// edges run past the image; the part outside it is padding.
+    Tiles {
+        /// Columns in each tile.
+        width: u64,
+        /// Rows in each tile.
+        length: u64,
+    },
+}
+
+/// Where one strip or tile is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Block {
+    /// Its stored (possibly compressed) bytes, checked to lie inside the file.
+    At(ByteRange),
+    /// Never written: its offset or its byte count is zero. GDAL writes these
+    /// for blocks that hold nothing but the no-data value when asked to
+    /// (`SPARSE_OK`), and reads them back as no-data. An image's one strip
+    /// with a real offset and a count of 0 is not one of these: its count is
+    /// computed, as libtiff does (see
+    /// [`Action::ByteCountsComputed`](crate::Action::ByteCountsComputed)).
+    Sparse,
+}
+
+/// The block grid of one IFD and the address of every block in it.
+///
+/// Blocks are in TIFF order: for planar configuration 2, all of the first
+/// sample's blocks, then the second's; within a plane, row by row, left to
+/// right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Blocks {
+    pub(crate) layout: BlockLayout,
+    pub(crate) across: u64,
+    pub(crate) down: u64,
+    pub(crate) planes: u64,
+    pub(crate) offsets: Vec<u64>,
+    pub(crate) byte_counts: Vec<u64>,
+}
+
+impl Blocks {
+    /// Strips or tiles, and their size.
+    #[must_use]
+    pub fn layout(&self) -> BlockLayout {
+        self.layout
+    }
+
+    /// Blocks in one row of the grid: 1 for strips.
+    #[must_use]
+    pub fn across(&self) -> u64 {
+        self.across
+    }
+
+    /// Rows of blocks in the grid.
+    #[must_use]
+    pub fn down(&self) -> u64 {
+        self.down
+    }
+
+    /// Separate grids: the samples per pixel for planar configuration 2,
+    /// otherwise 1.
+    #[must_use]
+    pub fn planes(&self) -> u64 {
+        self.planes
+    }
+
+    /// Blocks in the image: `across * down * planes`.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        // Checked when the IFD was read: never more than the offsets the file
+        // holds.
+        (self.across * self.down * self.planes) as usize
+    }
+
+    /// Whether the image has no blocks. Never true for an IFD this crate
+    /// read, since a zero width or height is refused.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The block at `index` in TIFF order, or `None` past the last one.
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<Block> {
+        if index >= self.len() {
+            return None;
+        }
+        let (offset, count) = (self.offsets[index], self.byte_counts[index]);
+        Some(if offset == 0 || count == 0 {
+            Block::Sparse
+        } else {
+            Block::At(ByteRange::new(offset, count))
+        })
+    }
+
+    /// The block in sample plane `plane`, grid row `row`, grid column `col`,
+    /// or `None` outside the grid.
+    #[must_use]
+    pub fn at(&self, plane: u64, row: u64, col: u64) -> Option<Block> {
+        if plane >= self.planes || row >= self.down || col >= self.across {
+            return None;
+        }
+        let index = (plane * self.down + row) * self.across + col;
+        self.get(usize::try_from(index).ok()?)
+    }
+
+    /// Every block, in TIFF order.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Block> + '_ {
+        (0..self.len()).map(|i| self.get(i).unwrap_or(Block::Sparse))
+    }
+
+    /// The offsets array exactly as stored, including any values past the
+    /// last block (some writers pad it; they are kept, and ignored).
+    #[must_use]
+    pub fn offsets(&self) -> &[u64] {
+        &self.offsets
+    }
+
+    /// The byte-counts array exactly as stored, like [`offsets`](Self::offsets).
+    #[must_use]
+    pub fn byte_counts(&self) -> &[u64] {
+        &self.byte_counts
+    }
+}
+
+/// The GeoTIFF tags of one IFD, as stored. Turning them into a coordinate
+/// reference system is not this crate's job yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct GeoTags {
+    pub(crate) model_pixel_scale: Option<Vec<f64>>,
+    pub(crate) model_tiepoint: Option<Vec<f64>>,
+    pub(crate) model_transformation: Option<Vec<f64>>,
+    pub(crate) key_directory: Option<Vec<u16>>,
+    pub(crate) double_params: Option<Vec<f64>>,
+    pub(crate) ascii_params: Option<String>,
+}
+
+impl GeoTags {
+    /// `ModelPixelScaleTag` (33550): the size of a pixel in model units.
+    #[must_use]
+    pub fn model_pixel_scale(&self) -> Option<&[f64]> {
+        self.model_pixel_scale.as_deref()
+    }
+
+    /// `ModelTiepointTag` (33922): raster and model coordinates in sixes.
+    #[must_use]
+    pub fn model_tiepoint(&self) -> Option<&[f64]> {
+        self.model_tiepoint.as_deref()
+    }
+
+    /// `ModelTransformationTag` (34264): a 4 x 4 matrix, row by row.
+    #[must_use]
+    pub fn model_transformation(&self) -> Option<&[f64]> {
+        self.model_transformation.as_deref()
+    }
+
+    /// `GeoKeyDirectoryTag` (34735): the header and the key entries, as the
+    /// file's 16-bit values.
+    #[must_use]
+    pub fn key_directory(&self) -> Option<&[u16]> {
+        self.key_directory.as_deref()
+    }
+
+    /// `GeoDoubleParamsTag` (34736).
+    #[must_use]
+    pub fn double_params(&self) -> Option<&[f64]> {
+        self.double_params.as_deref()
+    }
+
+    /// `GeoAsciiParamsTag` (34737), up to its first NUL. Its `|` separators
+    /// are kept.
+    #[must_use]
+    pub fn ascii_params(&self) -> Option<&str> {
+        self.ascii_params.as_deref()
+    }
+
+    /// Whether the IFD has any of the six GeoTIFF tags.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.model_pixel_scale.is_none()
+            && self.model_tiepoint.is_none()
+            && self.model_transformation.is_none()
+            && self.key_directory.is_none()
+            && self.double_params.is_none()
+            && self.ascii_params.is_none()
+    }
+}
+
+/// One image file directory: an image, an overview, or a mask.
+///
+/// The fields TIFF gives a default take it when the tag is absent (one
+/// sample, one bit, no compression, chunky planar configuration, no
+/// predictor, unsigned integers). Every entry is also kept as written, in
+/// [`entries`](Self::entries).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Ifd {
+    pub(crate) index: usize,
+    pub(crate) offset: u64,
+    pub(crate) next_offset: u64,
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) new_subfile_type: u32,
+    pub(crate) width: u64,
+    pub(crate) height: u64,
+    pub(crate) samples_per_pixel: u16,
+    pub(crate) bits_per_sample: Vec<u16>,
+    pub(crate) sample_format: Vec<u16>,
+    pub(crate) compression: u16,
+    pub(crate) photometric: Option<u16>,
+    pub(crate) planar_configuration: u16,
+    pub(crate) predictor: u16,
+    pub(crate) extra_samples: Vec<u16>,
+    pub(crate) blocks: Blocks,
+    pub(crate) geo: GeoTags,
+    pub(crate) gdal_nodata: Option<String>,
+    pub(crate) gdal_metadata: Option<String>,
+}
+
+impl Ifd {
+    /// Its position in the chain, from 0.
+    #[must_use]
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    /// Where it starts in the file.
+    #[must_use]
+    pub fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// Where the next IFD starts, or 0 for the last.
+    #[must_use]
+    pub fn next_offset(&self) -> u64 {
+        self.next_offset
+    }
+
+    /// Every entry, in the order the file stores them.
+    #[must_use]
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// The first entry for `tag`, if there is one.
+    #[must_use]
+    pub fn entry(&self, tag: u16) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.tag == tag)
+    }
+
+    /// `NewSubfileType` (254), 0 when absent.
+    #[must_use]
+    pub fn new_subfile_type(&self) -> u32 {
+        self.new_subfile_type
+    }
+
+    /// Bit 0 of `NewSubfileType`: a reduced-resolution version of another
+    /// image, which GDAL calls an overview.
+    #[must_use]
+    pub fn is_reduced_resolution(&self) -> bool {
+        self.new_subfile_type & 1 != 0
+    }
+
+    /// Bit 1 of `NewSubfileType`: one page of a multi-page file.
+    #[must_use]
+    pub fn is_page(&self) -> bool {
+        self.new_subfile_type & 2 != 0
+    }
+
+    /// Bit 2 of `NewSubfileType`: a transparency mask for another image.
+    #[must_use]
+    pub fn is_mask(&self) -> bool {
+        self.new_subfile_type & 4 != 0
+    }
+
+    /// Columns.
+    #[must_use]
+    pub fn width(&self) -> u64 {
+        self.width
+    }
+
+    /// Rows.
+    #[must_use]
+    pub fn height(&self) -> u64 {
+        self.height
+    }
+
+    /// Samples in each pixel.
+    #[must_use]
+    pub fn samples_per_pixel(&self) -> u16 {
+        self.samples_per_pixel
+    }
+
+    /// `BitsPerSample` as stored: usually one value per sample, sometimes a
+    /// single value for all of them.
+    #[must_use]
+    pub fn bits_per_sample(&self) -> &[u16] {
+        &self.bits_per_sample
+    }
+
+    /// `SampleFormat` as stored, like [`bits_per_sample`](Self::bits_per_sample).
+    #[must_use]
+    pub fn sample_format(&self) -> &[u16] {
+        &self.sample_format
+    }
+
+    /// The type every sample shares, or `None` when samples differ, or the
+    /// combination of bits and format is not one of [`SampleType`]'s (one-bit
+    /// masks, 12-bit or 16-bit floating point, complex numbers, an unknown
+    /// format).
+    #[must_use]
+    pub fn sample_type(&self) -> Option<SampleType> {
+        let bits = uniform(&self.bits_per_sample)?;
+        let format = uniform(&self.sample_format)?;
+        Some(match (format, bits) {
+            (1, 8) => SampleType::U8,
+            (1, 16) => SampleType::U16,
+            (1, 32) => SampleType::U32,
+            (1, 64) => SampleType::U64,
+            (2, 8) => SampleType::I8,
+            (2, 16) => SampleType::I16,
+            (2, 32) => SampleType::I32,
+            (2, 64) => SampleType::I64,
+            (3, 32) => SampleType::F32,
+            (3, 64) => SampleType::F64,
+            _ => return None,
+        })
+    }
+
+    /// `Compression` (259): 1 when absent.
+    #[must_use]
+    pub fn compression(&self) -> u16 {
+        self.compression
+    }
+
+    /// `PhotometricInterpretation` (262), which TIFF requires but some
+    /// writers leave out.
+    #[must_use]
+    pub fn photometric(&self) -> Option<u16> {
+        self.photometric
+    }
+
+    /// `PlanarConfiguration` (284): 1 (chunky) or 2 (planar).
+    #[must_use]
+    pub fn planar_configuration(&self) -> u16 {
+        self.planar_configuration
+    }
+
+    /// `Predictor` (317): 1 when absent.
+    #[must_use]
+    pub fn predictor(&self) -> u16 {
+        self.predictor
+    }
+
+    /// `ExtraSamples` (338), empty when absent.
+    #[must_use]
+    pub fn extra_samples(&self) -> &[u16] {
+        &self.extra_samples
+    }
+
+    /// Whether the IFD has a `ColorMap` (320), as a palette image does.
+    ///
+    /// A `ColorMap` whose values run past the end of the file is ignored, as
+    /// GDAL ignores it, and so is `false` here.
+    #[must_use]
+    pub fn has_color_map(&self) -> bool {
+        self.readable(tag::COLOR_MAP).is_some()
+    }
+
+    /// Where the `JPEGTables` (347) are, for a JPEG image that has them.
+    ///
+    /// `JPEGTables` whose values run past the end of the file are ignored, as
+    /// GDAL ignores them, and so are `None` here; never
+    /// [`ValueLocation::PastEnd`].
+    #[must_use]
+    pub fn jpeg_tables(&self) -> Option<&ValueLocation> {
+        self.readable(tag::JPEG_TABLES).map(|e| &e.location)
+    }
+
+    /// The first entry with this tag, unless its values run past the end of
+    /// the file, which [`Action::TagIgnored`](crate::Action::TagIgnored)
+    /// treats as absent.
+    fn readable(&self, tag: u16) -> Option<&Entry> {
+        self.entry(tag)
+            .filter(|e| !matches!(e.location, ValueLocation::PastEnd(_)))
+    }
+
+    /// The strip or tile grid and every block's address.
+    #[must_use]
+    pub fn blocks(&self) -> &Blocks {
+        &self.blocks
+    }
+
+    /// The GeoTIFF tags, as stored.
+    #[must_use]
+    pub fn geo(&self) -> &GeoTags {
+        &self.geo
+    }
+
+    /// `GDAL_NODATA` (42113): the no-data value as GDAL wrote it, in text,
+    /// up to its first NUL.
+    #[must_use]
+    pub fn gdal_nodata(&self) -> Option<&str> {
+        self.gdal_nodata.as_deref()
+    }
+
+    /// `GDAL_METADATA` (42112): GDAL's XML, up to its first NUL.
+    #[must_use]
+    pub fn gdal_metadata(&self) -> Option<&str> {
+        self.gdal_metadata.as_deref()
+    }
+}
+
+/// The one value every element of `values` has, or `None` if they differ or
+/// there are none.
+fn uniform(values: &[u16]) -> Option<u16> {
+    let (&first, rest) = values.split_first()?;
+    rest.iter().all(|&v| v == first).then_some(first)
+}

@@ -6,6 +6,10 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ## [Unreleased]
 
+### Added
+
+- **A new crate, `fieldglass-geotiff`, reads the structure of TIFF, BigTIFF and GeoTIFF files.** It reads the header and every image file directory, in either byte order, and keeps every tag. For each image it reports the size, sample type, compression, predictor, planar configuration, photometric interpretation, extra samples, and whether a color map or JPEG tables are present, and it records where every strip and tile is, which images are overviews or masks of which, the GeoTIFF tags, and GDAL's no-data and metadata tags. RGB, palette and JPEG images are read like any other. It doesn't decode pixels yet, and the extension doesn't open GeoTIFF files yet. Where GDAL reads past a fault, the crate does too and lists what it did: a tag the image can do without that runs past the end of the file or has the wrong type is ignored, a later directory that can't be read, or that loops back, ends the chain, and missing byte counts for a single strip or tile, or the count of a single strip that libtiff judges wrong, are computed as libtiff computes them. A file whose image can't be read, such as one whose first directory points past its end, is refused with an error that says what is wrong and which directory it is in. Its only dependency is `fieldglass-core`, and it isn't published to crates.io yet. Closes #1976.
+
 ### Fixed
 
 - **The extension's build and test tools use patched minimatch and glob.** It clears GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c. Those packages are development tools and are not in the extension package, so nothing you install changes.

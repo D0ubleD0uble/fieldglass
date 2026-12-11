@@ -1,0 +1,11 @@
+# cargo-fuzz build output and run artifacts. The seed corpus under
+# corpus/parse/ is committed; libFuzzer-discovered inputs and crash artifacts
+# are not.
+/target
+/artifacts
+/coverage
+
+# Ignoring the corpus directory keeps the committed seeds exactly as committed
+# while making every input libFuzzer discovers invisible to `git add` (#635).
+# A deliberate new seed is added with `git add -f`.
+/corpus/parse/*
