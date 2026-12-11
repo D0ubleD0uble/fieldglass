@@ -87,10 +87,14 @@ a call site. A call that a newer one of the same kind replaced is left to
 finish, and its answer is dropped. Cancel rejects at once, and ends the worker
 when it is running the canceled call or one that a newer call replaced. Node
 cannot interrupt native code, so the ended worker still runs its call to the
-end before its thread exits. At most one ended worker is left doing that: the
-next worker starts, and opens the files again, once it has exited, so the
-calls after a Cancel wait for the rest of the canceled one. The `AsyncTask`
-step's cooperative cancel flag is what stops the work itself. Listing a file
+end before its thread exits. The next call starts at once in a new worker,
+which opens the files again, beside the ended one. When a second worker would
+be ended while one is still finishing, the next waits up to 5 seconds for the
+first to exit, then stops waiting for it and counts it as left running. Two
+may be left running; beyond that, calls fail with an error that says a
+canceled drawing is still running and suggests Reload Window, rather than
+wait for ever. The `AsyncTask` step's cooperative cancel flag is what stops
+the work itself. Listing a file
 (`count`, `messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on
 the host's thread, reading what the handle indexed when it opened.
 

@@ -573,13 +573,19 @@ Render on its one message.
 - [ ] **Cancel stops the drawing and keeps the old picture.** Pick Equal
       Earth and press Cancel in the box before the map is drawn. The box goes
       at once, the status line reads `Canceled. The picture is the one drawn
-      before.`, and the previous map stays. Pick Mollweide again: it is drawn
-      as usual, though it can take a second longer while the canceled map
-      finishes in the background. Failure looks like the new map arriving
-      after Cancel, or no map being drawn after it.
+      before.`, and the previous map stays. Pick Mollweide again at once: it
+      is drawn as usual, in about the time it took before, while the canceled
+      map finishes in the background. Failure looks like the new map arriving
+      after Cancel, no map being drawn after it, or the next map taking
+      twice as long.
+- [ ] **Canceling again and again does not stall.** Switch Projection
+      between Robinson and Mollweide and press Cancel after each, five times
+      quickly. Every Cancel answers at once. Then pick Equal Earth and let it
+      draw: it is drawn within about five seconds, and no error is shown.
 - [ ] **A canceled map leaves its lines alone.** Tick Contours, pick Robinson
       and press Cancel before it is drawn. The contours of the previous map
       stay, and no `Contours:` error line or `No contours drawn` key appears.
+      Pick another color map: the contours are drawn again on the new map.
 - [ ] **A hidden panel's drawing shows in the status bar.** Pick Robinson and
       at once click another editor tab in the same group, so the panel is
       hidden. The status bar shows a spinner with `Fieldglass: drawing` and
