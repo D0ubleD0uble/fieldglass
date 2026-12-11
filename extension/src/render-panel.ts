@@ -3851,8 +3851,16 @@ export function renderImagePanelHtml(
           // open on Data, whatever the user left closed; that is not saved
           // as their choice, and the drawer goes back to it once something
           // is drawn. The picker takes the focus as the wait begins.
+          // Put away again with the focus in it (on the picker), the drawer
+          // hands the focus to its button rather than drop it on the page.
+          const drawerBody = document.getElementById('drawer-body');
+          const focusIn = !!drawerBody && drawerBody.contains(document.activeElement);
           pickShown = on;
           applyDrawer();
+          if (focusIn && drawerBody.hidden) {
+            const toggle = document.getElementById('drawer-toggle');
+            if (toggle) toggle.focus();
+          }
           if (on && !was) {
             const picker = document.getElementById(SLICE ? 'slice-variable' : 'message-pick');
             if (picker && picker.getClientRects().length > 0) picker.focus();
@@ -5215,6 +5223,12 @@ export function renderImagePanelHtml(
           const sel = document.getElementById('message-pick');
           if (sel) sel.addEventListener('change', () => {
             if (sel.value === '') return;
+            // The provider writes the page again for the message picked; the
+            // new page puts the focus back where the user is (#1054).
+            if (document.activeElement === sel) {
+              pickFocusPending = true;
+              vscode.setState(Object.assign({}, vscode.getState() || {}, { focusAfterPick: true }));
+            }
             vscode.postMessage({ type: 'pickMessage', messageIndex: Number(sel.value) });
             setStatus('Rendering…');
           });
@@ -7348,6 +7362,12 @@ export function renderImagePanelHtml(
           };
         }
         let drawerState = readDrawerState(vscode.getState());
+        // A GRIB page written again for the message just picked: the picker
+        // had the focus, and the new page gives it back (setupPickFocus).
+        const focusAfterPick = !!(vscode.getState() || {}).focusAfterPick;
+        // Set as the picker sends its pick, and saved with every snapshot
+        // until the page is written again.
+        let pickFocusPending = false;
         // The drawer is shown open on Data while a pick is awaited (setAwaitingPick).
         let pickShown = false;
 
@@ -7618,6 +7638,7 @@ export function renderImagePanelHtml(
                 : undefined,
             // The controls drawer (#1054), which saveDrawer also keeps.
             drawer: drawerState,
+            focusAfterPick: pickFocusPending ? true : undefined,
           });
         }
 
@@ -8406,6 +8427,17 @@ export function renderImagePanelHtml(
         const droppedPicks = restoreState();
         attachControls();
         setupDrawer();
+        // Picked from a drawer shown only for the pick, now put away again:
+        // the focus goes to the drawer's button, not the page. With the
+        // drawer open it goes back to the picker.
+        if (focusAfterPick) {
+          const kept = Object.assign({}, vscode.getState() || {});
+          delete kept.focusAfterPick;
+          vscode.setState(kept);
+          const body = document.getElementById('drawer-body');
+          const to = document.getElementById(body && body.hidden ? 'drawer-toggle' : 'message-pick');
+          if (to) to.focus();
+        }
         // Attach the (possibly restored) selections so the provider's first
         // paint honors them; a fresh panel just sends its defaults.
         //
@@ -8508,9 +8540,12 @@ export function renderImagePanelHtml(
       max-height: calc(100vh - 3rem);
       overflow-y: auto;
       overscroll-behavior: contain;
-      /* Room for the scroll bar whether or not it shows, so controls that
-         make the drawer taller than the window do not narrow it and wrap
-         its rows. */
+      /* Room for the scroll bar whether or not it shows. Without it, a row
+         that makes the drawer just taller than the window brings the bar
+         in, the bar narrows the drawer, the narrower rows wrap onto one
+         more line, and the drawer stays too tall for the bar to go when
+         the row goes: ticking Arrows on and off left the Overlays row a
+         line taller (vector-arrows-toggle, 1200 px). */
       scrollbar-gutter: stable;
       box-sizing: border-box;
       display: flex;

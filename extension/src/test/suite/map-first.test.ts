@@ -17,6 +17,7 @@
 
 import * as assert from "assert";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 import { loadNative } from "../../native";
@@ -382,6 +383,7 @@ suite("Map-first render panel (#1054)", () => {
         await panel.waitSent(isType("gridReady"), from, "the picked message");
         const drawn = await settled(panel);
         assert.ok(drawn.layout.drawer && !drawn.layout.drawer.bodyShown, `${closeData}: drawn, the drawer is closed again`);
+        assert.strictEqual(drawn.focusedId, "drawer-toggle", `${closeData}: the focus goes to the drawer's button, not the page (on "${drawn.focusedId}")`);
         assert.deepStrictEqual(drawn.layout.saved, saved);
       } finally {
         close();
@@ -429,6 +431,52 @@ suite("Map-first render panel (#1054)", () => {
       await panel.drive([{ id: "body", width: "" }]);
     } finally {
       close();
+    }
+  });
+
+  test("a slice panel's variable pick opens the drawer on the picker, and gives the focus back to the button", async function () {
+    this.timeout(120_000);
+    const netcdf = (name: string) => path.join(extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures", name);
+    const first = fs.readFileSync(netcdf("missing_value_classic.nc"));
+    const second = fs.readFileSync(netcdf("goes16_abi_cmip.nc"));
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const indexOf = (bytes: Buffer, name: string) => {
+      const v = native.open(bytes).variables().find((x) => x.name === name);
+      assert.ok(v, `the file has ${name}`);
+      return v.index;
+    };
+    const p = await provider();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1054-"));
+    const file = path.join(dir, "changing.nc");
+    fs.writeFileSync(file, first);
+    let editor = await openEditor(p, file);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: indexOf(first, "temp") }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "the first render");
+      const shut = await change(panel, [{ id: "drawer-toggle", click: true }], false);
+      assert.strictEqual(shut.layout.saved?.open, false, "the user closed the drawer");
+      // The variable goes from the file; the next request finds it gone.
+      editor.close();
+      fs.writeFileSync(file, second);
+      editor = await openEditor(p, file);
+      let from = panel.sent.length;
+      await panel.drive([{ id: "flip-y", checked: true }]);
+      await panel.waitSent(isType("gridError"), from, "the refusal");
+      const picking = await settled(panel);
+      assert.ok(picking.layout.drawer?.bodyShown, "the drawer is open for the pick");
+      assert.strictEqual(picking.focusedId, "slice-variable", "the picker has the focus");
+      assert.strictEqual(picking.layout.saved?.open, false, "and the drawer is saved closed");
+      from = panel.sent.length;
+      await panel.drive([{ id: "slice-variable", value: indexOf(second, "CMI") }]);
+      await panel.waitSent(isType("gridReady"), from, "the picked variable");
+      const drawn = await settled(panel);
+      assert.ok(drawn.layout.drawer && !drawn.layout.drawer.bodyShown, "drawn, the drawer is closed again");
+      assert.strictEqual(drawn.focusedId, "drawer-toggle", "the focus goes to the drawer's button, not the page");
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
