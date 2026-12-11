@@ -101,6 +101,10 @@ mod into_refusal_tests {
         let failed: Result<(), _> = Err(FieldglassError::UnsupportedSection("5.61".into()));
         let e = failed.into_refusal().unwrap_err();
         assert_eq!(e.reason(), "unsupported section: 5.61");
+        assert_eq!(e.api().map(fieldglass::Error::code), Some("unsupported"));
+        // A damaged section is still `decode` (#1061).
+        let failed: Result<(), _> = Err(FieldglassError::Parse("short".into()));
+        let e = failed.into_refusal().unwrap_err();
         assert_eq!(e.api().map(fieldglass::Error::code), Some("decode"));
     }
 

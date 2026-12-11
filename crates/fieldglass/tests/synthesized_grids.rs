@@ -239,7 +239,7 @@ fn a_bifourier_message_is_still_declined() {
     let err = session("../fieldglass-grib2/tests/fixtures/bifourier_ellipse_ieee32.grib2")
         .decode(0, &DecodeOptions::default())
         .expect_err("bi-Fourier has no grid to decode onto");
-    assert_eq!(err.code(), "decode");
+    assert_eq!(err.code(), "unsupported");
     assert!(
         err.message().contains("bi-Fourier"),
         "the refusal should name the family: {err}"

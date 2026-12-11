@@ -708,10 +708,15 @@ pub(crate) fn compose_transposes(
 ) -> Result<Option<Vec<usize>>, FieldglassError> {
     let mut composed: Option<Vec<usize>> = None;
     for step in before {
+        // Every other codec this crate parses is array→bytes or bytes→bytes,
+        // and the specification puts only array→array codecs before the one
+        // array→bytes codec, so a chain naming one here is not valid (#1061).
+        // An array→array codec this crate does not read is refused when its
+        // name is parsed.
         let Codec::Transpose { order } = step else {
-            return Err(FieldglassError::UnsupportedSection(format!(
-                "a Zarr v3 array states codec {} before `sharding_indexed`; only \
-                 `transpose` is read there",
+            return Err(FieldglassError::Parse(format!(
+                "a Zarr v3 array states codec {} before `sharding_indexed`, where the \
+                 specification allows only array-to-array codecs",
                 step.name()
             )));
         };

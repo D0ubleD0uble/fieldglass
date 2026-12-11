@@ -409,8 +409,9 @@ would fail only when it ran.
   only when both ends are set by hand.
 * A refusal above reduction zero is `Error::Unsupported`, so a host falls back
   to reduction zero. The reader's refusals are `UnsupportedSection`, which the
-  general error mapping turns into `decode`, so `decode_display` maps them
-  itself.
+  general error mapping turns into `unsupported` (#1061), as it does every
+  section the reader does not read. A codestream that does not decode is
+  `Parse`, and so `decode`.
 * The browser module binds `decodeDisplay`, `renderDisplay`, `warpDisplay` and
   `paletteDisplay` on its `Handle`. The Node addon binds `decodeDisplay`, which
   returns a `DisplayGrid` class, and `renderDisplayGrid` on its `Handle`

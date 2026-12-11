@@ -219,7 +219,7 @@ suite("Vector arrows", () => {
     assert.ok(/const UV_GRID_RELATIVE = true;/.test(paired), "the file's convention reaches the script");
     assert.match(paired, /rotated to true north/, "and is explained in the row");
     // Arrows start unticked, so the note is not on the page until they are (#1945).
-    assert.match(paired, /class="picker-note spacing-hidden" id="vector-note">[^<]*rotated to true north/, "but hidden");
+    assert.match(paired, /class="picker-note" id="vector-note" hidden>[^<]*rotated to true north/, "but hidden");
     for (const wiring of [
       /type: 'vectorRequest'/,
       /gridRelative: UV_GRID_RELATIVE/,
