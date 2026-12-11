@@ -70,22 +70,24 @@
 //! - a tag the image can be read without (the GeoTIFF tags, `GDAL_NODATA`,
 //!   `GDAL_METADATA`, any tag this crate doesn't read) whose value runs past
 //!   the end of the file or has the wrong type is ignored, and its entry kept;
-//! - an IFD after the first that can't be read ends the chain at the IFD
-//!   before it;
+//! - a next-IFD offset after the first IFD that leads to an IFD that can't
+//!   be read, to one already read (a loop), or past 65,536 IFDs ends the
+//!   chain at the IFD that holds it;
 //! - missing byte counts for one strip or tile per plane are computed, as
 //!   libtiff computes them.
 //!
 //! What the image can't be read without is refused with
 //! [`FieldglassError::Parse`], naming the IFD and what is wrong: the first
-//! IFD past the end of the file or unreadable, its size, sample layout or
+//! IFD past the end of the file, inside the header or unreadable, its size,
+//! sample layout or
 //! block arrays missing or wrong, a value of one of those past the end of the
 //! file, fewer block addresses than the image has blocks, a block past the
-//! end of the file. So are limits on work and memory, wherever in the chain
-//! they are reached: a chain that loops or runs past 65,536 IFDs, and IFDs
-//! that overlap or share their values so much that reading them would take
-//! more than twice the file's size, which is how a small file could otherwise
-//! ask for a great deal of memory. An IFD with more than 16,777,216 block
-//! addresses is [`FieldglassError::UnsupportedSection`]. A file that is not a
+//! end of the file. So are two limits on memory, wherever in the chain they
+//! are reached: IFDs that overlap or share their values so much that reading
+//! them would take more than twice the file's size, which is how a small file
+//! could otherwise ask for a great deal of memory, and an IFD with more than
+//! 16,777,216 block addresses, which is
+//! [`FieldglassError::UnsupportedSection`]. A file that is not a
 //! TIFF at all is [`FieldglassError::InvalidMagic`].
 //!
 //! # Where an error is
@@ -96,9 +98,10 @@
 //! no messages or sections in GRIB's sense, so each IFD counts as a message,
 //! by its index in the chain, and the byte offset is where that IFD starts.
 //! The section and template are empty. An error in the header, or in the
-//! header's first IFD offset, is at byte 0 of no message. A loop or a chain
-//! past 65,536 IFDs is located at the IFD whose next offset caused it. A file
-//! that is not a TIFF has no location.
+//! header's first IFD offset, is at byte 0 of no message. An error reading
+//! an IFD, the read budget's included, is at that IFD. A file that is not a
+//! TIFF has no location. This mapping is the crate's own (#1976), recorded
+//! here because nothing in TIFF fixes it.
 
 mod ifd;
 mod image;

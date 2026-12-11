@@ -126,37 +126,6 @@ fn a_bigtiff_entry_count_over_the_cap_is_refused() {
 }
 
 #[test]
-fn an_ifd_that_points_at_itself_is_refused() {
-    let mut built = valid(CLASSIC_LE);
-    let own = built.ifds[0];
-    built.set_next(0, own);
-    assert_refused(&built.bytes, "loop");
-}
-
-#[test]
-fn a_two_ifd_loop_is_refused() {
-    let spec = BIG_BE;
-    let mut built = build(
-        spec,
-        &[strip_image(spec, 4, 2, 8), strip_image(spec, 4, 2, 8)],
-    );
-    assert_eq!(Tiff::read(&built.bytes).unwrap().ifds().len(), 2);
-    let first = built.ifds[0];
-    built.set_next(1, first);
-    assert_refused(&built.bytes, "loop");
-}
-
-#[test]
-fn a_chain_longer_than_the_cap_is_refused() {
-    let spec = CLASSIC_LE;
-    let one = strip_image(spec, 1, 1, 1);
-    let at_cap = build(spec, &vec![one.clone(); 65_536]);
-    assert_eq!(Tiff::read(&at_cap.bytes).unwrap().ifds().len(), 65_536);
-    let over = build(spec, &vec![one; 65_537]);
-    assert_refused(&over.bytes, "more than 65536 IFDs");
-}
-
-#[test]
 fn a_missing_size_is_refused() {
     let spec = CLASSIC_LE;
     let mut entries = strip_image(spec, 4, 2, 8);
@@ -649,16 +618,6 @@ fn a_first_ifd_that_cant_be_read_is_still_refused() {
 }
 
 #[test]
-fn limits_are_refused_wherever_in_the_chain() {
-    // A loop from the second IFD is a refusal, not the end of the chain. So is
-    // the read budget (`ifds_that_share_their_arrays_are_held_to_twice_the_file`).
-    let mut built = two(CLASSIC_LE);
-    let first = built.ifds[0];
-    built.set_next(1, first);
-    assert_refused(&built.bytes, "loop");
-}
-
-#[test]
 fn more_block_addresses_than_the_cap_are_unsupported() {
     let spec = BIG_LE;
     let cap = 1 << 24;
@@ -830,12 +789,12 @@ fn errors_and_problems_say_which_ifd_they_are_in() {
         "{err}"
     );
 
-    // A loop is located at the IFD whose next offset makes it.
-    let mut built = two(BIG_BE);
-    let first = built.ifds[0];
-    built.set_next(1, first);
-    let at_second = ErrorLocation::message(1).at_offset(built.ifds[1]);
-    assert_eq!(error(&built.bytes).location(), Some(&at_second));
+    // The read budget is located at the IFD that overran it.
+    let err = error(&overlapping_ifds(200));
+    assert_eq!(
+        err.location().unwrap().byte_offset,
+        Some(OVERLAP_AT + 12 * 32)
+    );
 
     // The header is byte 0 of no message.
     let mut built = valid(CLASSIC_LE);
@@ -854,4 +813,119 @@ fn errors_and_problems_say_which_ifd_they_are_in() {
         tiff.problems()[0].location(),
         ErrorLocation::message(1).at_offset(built.ifds[1])
     );
+}
+
+#[test]
+fn an_ifd_that_points_at_itself_ends_the_chain() {
+    let mut built = valid(CLASSIC_LE);
+    let own = built.ifds[0];
+    built.set_next(0, own);
+    let tiff = read(&built.bytes);
+    assert_eq!(tiff.ifds().len(), 1);
+    assert_eq!(problems(&tiff), [(0, None, Action::ChainEnded)]);
+    assert!(tiff.problems()[0].message().contains("loop"));
+}
+
+#[test]
+fn a_two_ifd_loop_ends_the_chain_at_the_second() {
+    let mut built = two(BIG_BE);
+    let first = built.ifds[0];
+    built.set_next(1, first);
+    let tiff = read(&built.bytes);
+    assert_eq!(tiff.ifds().len(), 2);
+    assert_eq!(problems(&tiff), [(1, None, Action::ChainEnded)]);
+    assert!(tiff.problems()[0].message().contains("loop"));
+}
+
+#[test]
+fn a_chain_past_the_cap_ends_at_the_cap() {
+    let spec = CLASSIC_LE;
+    let one = strip_image(spec, 1, 1, 1);
+    let at_cap = build(spec, &vec![one.clone(); 65_536]);
+    let tiff = read(&at_cap.bytes);
+    assert_eq!(tiff.ifds().len(), 65_536);
+    assert!(tiff.problems().is_empty());
+    let over = read(&build(spec, &vec![one; 65_537]).bytes);
+    assert_eq!(over.ifds().len(), 65_536);
+    assert_eq!(over.problems().len(), 1);
+    let problem = &over.problems()[0];
+    assert_eq!(
+        (problem.ifd(), problem.action()),
+        (65_535, Action::ChainEnded)
+    );
+    assert!(
+        problem.message().contains("past the 65536"),
+        "{}",
+        problem.message()
+    );
+}
+
+#[test]
+fn an_ifd_inside_the_header_is_refused_first_and_ends_the_chain_later() {
+    for spec in [CLASSIC_LE, BIG_BE] {
+        let (field, width) = if spec.big { (8, 8) } else { (4, 4) };
+        let mut built = two(spec);
+        built.put(field, 2, width);
+        assert_refused(&built.bytes, "starts inside the");
+
+        let mut built = two(spec);
+        built.set_next(1, 2);
+        let tiff = read(&built.bytes);
+        assert_eq!(tiff.ifds().len(), 2);
+        assert_eq!(problems(&tiff), [(1, None, Action::ChainEnded)]);
+        assert!(tiff.problems()[0].message().contains("starts inside the"));
+    }
+}
+
+/// Where the overlapping IFDs start.
+const OVERLAP_AT: u64 = 2000;
+
+/// A classic file whose IFDs overlap: IFD `k` starts 12 bytes (one entry)
+/// after IFD `k - 1`, so each reads nearly the same `count` entries again.
+/// Every IFD is valid: its count is the last two bytes of the entry before
+/// it, its entries hold all four tags a strip image needs, and its next
+/// offset is the tag and type of the entry just past its own, which point at
+/// the next IFD. No value is out of line, so only the IFDs' entries are read.
+fn overlapping_ifds(count: u16) -> Vec<u8> {
+    let c = u64::from(count);
+    let mut file = b"II*\0".to_vec();
+    file.extend_from_slice(&(OVERLAP_AT as u32).to_le_bytes());
+    file.resize(OVERLAP_AT as usize, 0);
+    file.extend_from_slice(&count.to_le_bytes());
+    for j in 0..2 * c {
+        if j < c {
+            // A one-strip 1 x 1 image, its one byte at offset 8.
+            let (tag, value) = match j % 4 {
+                0 => (256u16, 1u16),
+                1 => (257, 1),
+                2 => (273, 8),
+                _ => (279, 1),
+            };
+            file.extend_from_slice(&tag.to_le_bytes());
+            file.extend_from_slice(&3u16.to_le_bytes()); // SHORT
+            file.extend_from_slice(&1u32.to_le_bytes());
+            file.extend_from_slice(&value.to_le_bytes());
+            file.extend_from_slice(&count.to_le_bytes()); // the next IFD's count
+        } else {
+            // Read as IFD `j - count`'s next offset: the IFD one entry on.
+            let next = OVERLAP_AT + 12 * (j - c + 1);
+            file.extend_from_slice(&(next as u32).to_le_bytes());
+            file.extend_from_slice(&[0; 8]);
+        }
+    }
+    file
+}
+
+#[test]
+fn ifds_that_overlap_are_held_to_twice_the_file() {
+    // A few overlapping IFDs stay within the budget and read.
+    let few = overlapping_ifds(8);
+    let tiff = read(&few);
+    assert!(tiff.ifds().len() > 1);
+    // Two hundred entries re-read by each IFD: 2,406 bytes an IFD from a
+    // 6,802-byte file, so IFD 32's entries take the walk past twice the file
+    // plus 64 KiB (79,140 bytes). Refused there, not the end of the chain.
+    let many = overlapping_ifds(200);
+    assert!(many.len() < 7_000);
+    assert_refused(&many, "overlap or share their values");
 }

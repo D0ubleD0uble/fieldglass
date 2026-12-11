@@ -191,11 +191,11 @@ pub(crate) fn read_header<S: ByteSource + ?Sized>(source: &S) -> Result<Header, 
 /// Walk the chain from the header's first IFD to the one whose next offset is
 /// zero, or to the last one that can be read.
 ///
-/// The first IFD must read, or the file is refused. A later one that can't be
-/// read ends the chain at the IFD before it, with a [`Problem`] saying why;
-/// GDAL stops scanning at the same place. A loop, a chain past [`MAX_IFDS`], a
-/// walk over its read budget, too many blocks and a failing source are
-/// refused wherever they happen.
+/// The first IFD must read, or the file is refused. After it, a next offset
+/// that leads nowhere readable ends the chain at the IFD that holds it, with
+/// a [`Problem`] saying why, as GDAL's scan stops there: an IFD that can't be
+/// read, one already read (a loop), or one past [`MAX_IFDS`]. The read budget,
+/// too many blocks and a failing source are refused wherever they happen.
 pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     source: &S,
     header: &Header,
@@ -212,28 +212,23 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     let budget = Budget::for_size(source.size());
     let mut next = header.first_ifd;
     while next != 0 {
-        // Both refusals are about the last IFD's next offset, so they are
-        // located there. The first IFD is never refused here: `seen` is empty
-        // and `MAX_IFDS` is not 0.
-        let at_last = || {
-            ifds.last().map_or_else(header_location, |last: &Ifd| {
-                ifd_location(last.index, last.offset)
-            })
-        };
-        if ifds.len() == MAX_IFDS {
-            return Err(
-                parse_error(format!("more than {MAX_IFDS} IFDs in one chain")).at(at_last()),
-            );
-        }
-        if !seen.insert(next) {
-            return Err(parse_error(format!(
-                "IFD {} points back to the IFD at offset {next}, which would loop forever",
-                ifds.len().saturating_sub(1)
+        // Neither can stop the first IFD: `seen` is empty and `MAX_IFDS` is
+        // not 0, so there is always a last IFD to end the chain at.
+        let why = if ifds.len() == MAX_IFDS {
+            Some(format!(
+                "it would be IFD {MAX_IFDS}, past the {MAX_IFDS} one chain may hold"
             ))
-            .at(at_last()));
-        }
+        } else if !seen.insert(next) {
+            Some("that IFD was already read, so the chain would loop forever".to_owned())
+        } else {
+            None
+        };
+        let outcome = match why {
+            Some(why) => Err(Stop::Malformed(why)),
+            None => read_ifd(source, header, &budget, ifds.len(), next),
+        };
         let here = ifd_location(ifds.len(), next);
-        match read_ifd(source, header, &budget, ifds.len(), next) {
+        match outcome {
             Ok((ifd, found)) => {
                 next = ifd.next_offset;
                 problems.extend(found);
@@ -249,8 +244,8 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
                         tag: None,
                         action: Action::ChainEnded,
                         message: format!(
-                            "its next IFD offset, {next}, leads to an IFD that can't be read, \
-                             so the chain ends here: {message}"
+                            "its next IFD offset, {next}, leads to no IFD this reader can \
+                             read, so the chain ends here: {message}"
                         ),
                     });
                     break;
@@ -342,6 +337,12 @@ fn read_ifd<S: ByteSource + ?Sized>(
     let here = |message: String| format!("IFD {index} at offset {at}: {message}");
     let malformed = |message: String| Stop::Malformed(here(message));
 
+    if at < shape.header {
+        return Err(malformed(format!(
+            "starts inside the {}-byte header",
+            shape.header
+        )));
+    }
     let count_range = inside(at, shape.count, size)
         .ok_or_else(|| malformed(format!("starts past the end of the {size}-byte file")))?;
     budget.spend(count_range.len, size)?;

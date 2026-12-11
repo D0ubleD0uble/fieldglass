@@ -73,9 +73,10 @@ pub enum Action {
     /// in [`Ifd::entries`](crate::Ifd::entries); the field that reads the
     /// tag is `None`, as if the tag were absent. GDAL ignores the tag too.
     TagIgnored,
-    /// The IFD's next-IFD offset leads to nothing this reader can read, so the
-    /// chain ends at this IFD and every IFD before it is kept. GDAL stops at
-    /// the same place.
+    /// The IFD's next-IFD offset leads to nothing this reader can read: an
+    /// IFD that can't be read, one already read (a loop), or one past the
+    /// 65,536 a chain may hold. The chain ends at this IFD and every IFD
+    /// before it is kept. GDAL stops at the same place.
     ChainEnded,
     /// The IFD has one strip or tile per plane and no byte counts for them,
     /// so the counts were computed as libtiff computes them. For an
