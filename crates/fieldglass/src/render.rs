@@ -55,7 +55,7 @@ use fieldglass_core::{
 };
 // The forward map is built only by the operations that need one.
 #[cfg(any(feature = "render", feature = "analysis"))]
-use fieldglass_core::{ForwardAt, normalise_lon};
+use fieldglass_core::{ForwardAt, normalize_lon};
 // Ungated with the gate they serve: `GridSupport::of` asks it on every build,
 // because a `Georef` carries its answers whatever the features.
 use fieldglass_core::{
@@ -2459,7 +2459,7 @@ fn forward_geolocation(geometry: &GridGeometry) -> Option<ForwardAt<'_>> {
         | GridGeometry::PolarStereo(_)
         | GridGeometry::TransverseMercator(_)
         | GridGeometry::LambertAzimuthal(_) => {
-            Box::new(move |i, j| place(i, j).map(|(lat, lon)| (lat, normalise_lon(lon))))
+            Box::new(move |i, j| place(i, j).map(|(lat, lon)| (lat, normalize_lon(lon))))
         }
         _ => place,
     })
@@ -2722,7 +2722,7 @@ fn forward_bilinear(
     // deliberately move a corner a whole turn), so normalize just those. Every
     // other vertex keeps the exact value it had before, which leaves the
     // overwhelmingly common path bit-for-bit unchanged.
-    Some((lat, if unwrapped { normalise_lon(lon) } else { lon }))
+    Some((lat, if unwrapped { normalize_lon(lon) } else { lon }))
 }
 
 /// Whether a grid cell's four corner longitudes straddle the ±180° cut.
@@ -2748,7 +2748,7 @@ fn cell_crosses_lon_cut(lons: [f64; 4]) -> bool {
 /// [`unwrap_east_of`], for a cut that a cell straddles in either direction.
 #[cfg(feature = "analysis")]
 fn unwrap_near(from: f64, lon: f64) -> f64 {
-    from + normalise_lon(lon - from)
+    from + normalize_lon(lon - from)
 }
 
 /// `lon` expressed as the first value east of `from` — i.e. `from + delta`
@@ -2925,8 +2925,8 @@ pub(crate) fn lonlat_isolines(
 #[cfg(feature = "analysis")]
 fn cut_at_antimeridian(ends: [(f64, f64); 2], out: &mut Vec<[f64; 4]>) {
     let [(lat0, lon0), (lat1, lon1)] = ends;
-    let (mut lon0, mut lon1) = (normalise_lon(lon0), normalise_lon(lon1));
-    // `normalise_lon` folds +180 onto -180, so only -180 needs a side.
+    let (mut lon0, mut lon1) = (normalize_lon(lon0), normalize_lon(lon1));
+    // `normalize_lon` folds +180 onto -180, so only -180 needs a side.
     if lon0 == -180.0 && lon1 > 0.0 {
         lon0 = 180.0;
     }
@@ -4048,7 +4048,7 @@ pub fn probe_pixel(
             let place = placed.and_then(probe_geolocation);
             let latlon = place.as_ref().and_then(|f| f(gi, gj));
             let (lat, lon) = match latlon {
-                Some((la, lo)) => (Some(la), Some(normalise_lon(lo))),
+                Some((la, lo)) => (Some(la), Some(normalize_lon(lo))),
                 None => (None, None),
             };
             let off_earth = place.is_some()
@@ -4138,7 +4138,7 @@ fn warp_probe(
     lon: f64,
     cell: Option<(i64, i64)>,
 ) -> PixelProbe {
-    let lon_n = normalise_lon(lon);
+    let lon_n = normalize_lon(lon);
     match cell {
         Some((gi, gj)) => PixelProbe {
             lat: Some(lat),
@@ -5299,7 +5299,7 @@ mod forward_geolocation_tests {
         // Midway through the seam cell → 315°, which normalizes to -45.
         let (_, lon) = forward_bilinear(fwd.as_ref(), 4, 3, 3.5, 0.0, true).expect("seam vertex");
         assert!(
-            (normalise_lon(315.0) - lon).abs() < 1e-9,
+            (normalize_lon(315.0) - lon).abs() < 1e-9,
             "the seam midpoint must read 315 (≡ -45), got {lon}",
         );
 
@@ -6231,16 +6231,16 @@ mod planar_geolocation_tests {
         let (_, mid) = forward_bilinear(forward.as_ref(), ni, nj, i as f64 + 0.5, j as f64, false)
             .expect("the cell's midpoint geolocates");
         // Half the short way from the west corner to the east one.
-        let want = normalise_lon(west + normalise_lon(east - west) * 0.5);
+        let want = normalize_lon(west + normalize_lon(east - west) * 0.5);
         assert!(
-            normalise_lon(mid - want).abs() < 1e-9,
+            normalize_lon(mid - want).abs() < 1e-9,
             "cell ({i},{j}) spans {west}..{east}; its midpoint read {mid}, want {want}"
         );
         // What it used to read: the plain average of two corners on opposite
         // turns, most of a hemisphere from either of them.
         let naive = (west + east) / 2.0;
         assert!(
-            normalise_lon(naive - want).abs() > 90.0,
+            normalize_lon(naive - want).abs() > 90.0,
             "this cell should be one the naive average gets badly wrong, \
              got {naive} against {want}"
         );

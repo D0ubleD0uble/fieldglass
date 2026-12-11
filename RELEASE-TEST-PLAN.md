@@ -625,6 +625,11 @@ Render on its one message.
   (`location`, `help`, `cause`) are covered by
   `extension/src/test/suite/structured-errors.test.ts` and the browser
   conformance run.
+- **#1968, four renamed Rust names.** A rename of `normalize_lon`,
+  `Palette::normalize`, `SpatialIndex::center` and
+  `SeamSplit::Meridian { center_deg }` that no host surface shows. The
+  compiler checks every caller, and `cargo semver-checks` lists exactly these
+  four as the break.
 
 ## Recording the outcome
 
