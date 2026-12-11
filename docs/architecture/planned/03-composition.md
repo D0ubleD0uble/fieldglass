@@ -398,3 +398,85 @@ module's `palette` and `paletteDisplay` call. The ends and the range's source
 match across hosts. The counts match only in the source projection, because
 the addon counts the pixels of the raster it warped to, and `Session` counts
 cells.
+
+## BUFR: a report view and a features source
+
+BUFR holds observations, not grids
+([ADR-0020](../../decisions/0020-bufr-reads-as-features-and-reports.md)), so
+it reaches `Session` through neither `Field` nor `MessageListing`. A BUFR
+session answers a new addressing, `features`, and offers two views of the
+same reports: BUFR's own tree of entries, and the general feature types of
+CF's Discrete Sampling Geometries, of which only `point` is built in 0.7.0.
+The names are the ADR's provisional ones.
+
+```mermaid
+classDiagram
+    direction LR
+    class BufrReader {
+        <<planned #1994, crate fieldglass-bufr>>
+        message scan over ByteSource
+        records message, subset and element offsets
+    }
+    class Session {
+        +addressing() features for BUFR, planned #1997
+        +report_messages() planned #1997
+        +report(message, subset) planned #1997
+        +report_elements() planned #1997
+        +feature_types() planned #1997
+        +points(request) planned #1997
+    }
+    class ReportMessage {
+        <<planned #1997>>
+        edition, center, category, subset count
+        master table version named and used
+        observed and compressed flags
+        refusal, null when the message decodes
+    }
+    class Report {
+        <<planned #1997>>
+        +Vec~ReportEntry~ entries
+    }
+    class ReportEntry {
+        <<planned #1997>>
+        element: descriptor, name, unit, value, meaning
+        replication: descriptor, count, entries per repetition
+    }
+    class ElementKey {
+        <<planned #1997>>
+        +u32 descriptor
+        +u32 rank
+    }
+    class FeatureType {
+        <<enum, planned #1997>>
+        Point
+        TimeSeries
+        Profile
+        Trajectory
+    }
+    class PointFeatures {
+        <<planned #1997>>
+        +Vec~f64~ lat, lon
+        +Values values
+        +Vec~u8~ mask
+        +Vec~u32~ message, subset
+        skipped messages and their reasons
+    }
+    Session o-- BufrReader : one of, per open
+    Session ..> ReportMessage
+    Session ..> Report
+    Report *-- ReportEntry
+    ReportEntry *-- ReportEntry : nested replication
+    Session ..> FeatureType
+    Session ..> PointFeatures : points(ElementKey)
+    PointFeatures ..> Report : message and subset index for the hover
+```
+
+A compressed message's reports read exactly as an uncompressed message's.
+Operators are applied inside the reader, not shown, apart from a local
+element skipped through operator 2 06, which is listed without a value. A
+message the reader can't decode is still in `report_messages()`, with a
+structured refusal naming the cause and descriptor, and a whole-file
+`points` call returns the indices of the messages it skipped. The other
+feature types are in the enum from the start so they can be built in patches;
+`profile` and `trajectory` come with the views in #2000, and CF DSG NetCDF
+files reach the same source through #2001.
