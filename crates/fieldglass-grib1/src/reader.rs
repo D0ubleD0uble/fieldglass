@@ -68,7 +68,7 @@ pub struct MatrixField {
 /// offset 18 (octet 19 in 1-indexed WMO terminology).
 pub const PDS_P1_OFFSET_FROM_MESSAGE_START: usize = 8 + 18;
 
-/// GRIB1's section numbers, as a [`ErrorLocation`] names them: the PDS is section
+/// GRIB1's section numbers, as an [`ErrorLocation`] names them: the PDS is section
 /// 1, the GDS 2, the BMS 3 and the BDS 4.
 const SECTION_PDS: u8 = 1;
 /// See [`SECTION_PDS`].
@@ -1005,7 +1005,7 @@ fn section_length<S: ByteSource + ?Sized>(
 /// data.
 ///
 /// A failure carries the message's index and offset, and for the PDS or GDS
-/// the section's number and offset, as a [`ErrorLocation`] (#1072).
+/// the section's number and offset, as an [`ErrorLocation`] (#1072).
 fn read_message_at<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,

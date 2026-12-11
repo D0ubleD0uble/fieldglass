@@ -1559,7 +1559,7 @@ fn read_message_at<S: ByteSource + ?Sized>(
 /// that are present, which may be fewer than its five-byte header.
 ///
 /// A failure carries the message's index and offset, and for a section the
-/// section's number and offset, as a [`ErrorLocation`] (#1072).
+/// section's number and offset, as an [`ErrorLocation`] (#1072).
 fn read_message<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,

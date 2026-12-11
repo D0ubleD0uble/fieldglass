@@ -24,7 +24,7 @@
 //!   given objects the read needs. The keys are data, so a host fetches them
 //!   and calls again.
 //! - [`Located`](FieldglassError::Located): any of the above, with where in
-//!   the file it happened. A reader adds a [`ErrorLocation`] at its section and
+//!   the file it happened. A reader adds an [`ErrorLocation`] at its section and
 //!   message boundaries, and [`FieldglassError::kind`] looks past it.
 //!
 //! The enum is `#[non_exhaustive]`, so a new variant isn't a breaking change.
