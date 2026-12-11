@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import * as path from "path";
+import { Worker } from "worker_threads";
 
 import {
   IMPORT_COLOR_TABLE_COMMAND,
@@ -21,6 +22,7 @@ import {
   type CombineOpInfo,
   type DatasetMeta,
   type FieldglassNative,
+  type GridField,
   type GridSupport,
   type GridTarget,
   type Handle,
@@ -37,6 +39,7 @@ import {
   type RenderedGrid,
   type RenderOptions,
 } from "./native";
+import { CanceledError, isCanceled, isSuperseded, WorkerOffThread, type OffThread } from "./off-thread";
 import {
   buildGraticule,
   loadVectorLayer,
@@ -313,6 +316,8 @@ export class FieldglassEditorProvider
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewType, provider, opts),
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeAny, provider, opts),
         provider._onDidChangeCustomDocument,
+        // The worker thread that runs the long native calls (#1060).
+        { dispose: () => provider.offThread.dispose() },
         // The one command this extension contributes (#659). A Zarr store is a
         // *directory*, and `registerCustomEditorProvider` binds to file patterns
         // — so there is no editor path a folder can arrive by, and the entry
@@ -387,6 +392,9 @@ export class FieldglassEditorProvider
     try {
       const variables = listVariables(native, handle);
       if (variables.length > 0) {
+        // Registered only once it is kept, so a store with nothing to draw,
+        // closed below, leaves nothing behind (#1060).
+        this.offThread.register(handle, { store: storeUri.fsPath });
         this._zarrHandlesByStore.set(storeUri.toString(), handle);
         this.openZarrRenderPanel(storeUri, variables[0].index);
         return;
@@ -481,7 +489,15 @@ export class FieldglassEditorProvider
    *  and a CSV export waiting on its dialogs. The last to let go closes it
    *  (#1204), so its native memory is freed then rather than whenever V8
    *  collects the JS object. */
-  private readonly leases = new HandleLeases<Handle>();
+  private readonly leases = new HandleLeases<Handle>((closed) => this.offThread.forget(closed));
+
+  /** Where the long native calls run: a worker thread with its own handle on
+   *  each file (#1060), so a render that takes seconds holds up no extension.
+   *  Each handle the panels draw from is registered with it where it opens.
+   *  Public for tests. */
+  public readonly offThread: OffThread<Handle> = new WorkerOffThread<Handle>(
+    () => new Worker(path.join(__dirname, "native-worker.js")),
+  );
 
   // All panels currently rendering each document, keyed by uri.toString().
   private readonly _panelsByDoc = new Map<string, Set<vscode.WebviewPanel>>();
@@ -815,17 +831,34 @@ export class FieldglassEditorProvider
     if (!format) return;
     if (!current()) return refuseChangedExport();
 
-    let csv: Uint8Array;
+    const csv = await this.writeCsv(handle, messageIndex, format);
+    if (!csv) return;
+
+    await this.saveCsv(csv, vscode.Uri.joinPath(document.uri, ".."), name, current);
+  }
+
+  /** How long a CSV export runs before a notification offers to cancel it
+   *  (#1060): VS Code's guidance keeps notification progress for long work,
+   *  and under ten seconds the wait is short enough not to need one. Public
+   *  for tests. */
+  public csvNoticeAfterMs = 10_000;
+
+  /** `field` as CSV, made off the host's thread (#1060), or `undefined` when
+   *  it failed (the user is told) or the user canceled it. */
+  private async writeCsv(handle: Handle, field: GridField, format: "matrix" | "long"): Promise<Uint8Array | undefined> {
     try {
-      csv = handle.exportCsv(messageIndex, format);
+      return await afterDelayCancellable(
+        "Fieldglass: exporting CSV",
+        this.csvNoticeAfterMs,
+        (signal) => this.offThread.run(handle, "exportCsv", [field, format], signal),
+      );
     } catch (err) {
+      if (isCanceled(err)) return undefined;
       void vscode.window.showErrorMessage(
         `Fieldglass: CSV export failed: ${errorText(err)}`
       );
-      return;
+      return undefined;
     }
-
-    await this.saveCsv(csv, vscode.Uri.joinPath(document.uri, ".."), name, current);
   }
 
   /** Ask for a CSV layout (long / matrix). Returns the chosen format, or
@@ -952,15 +985,8 @@ export class FieldglassEditorProvider
     if (!format) return;
     if (!current()) return refuseChangedExport();
 
-    let csv: Uint8Array;
-    try {
-      csv = handle.exportCsv(sliceOf(spec), format);
-    } catch (err) {
-      void vscode.window.showErrorMessage(
-        `Fieldglass: CSV export failed: ${errorText(err)}`
-      );
-      return;
-    }
+    const csv = await this.writeCsv(handle, sliceOf(spec), format);
+    if (!csv) return;
 
     // Named as the PNG of this slice is (#1039, #1112).
     let variable: VariableInfo | undefined;
@@ -1049,6 +1075,9 @@ export class FieldglassEditorProvider
     meta: MessageListing,
     handle: Handle,
   ): void {
+    // Its file, for the worker thread that draws it (#1060). The document's
+    // own handle is registered already; a handle opened by a caller is not.
+    this.offThread.register(handle, { bytes: document.bytes });
     const key = document.uri.toString();
     const docHandle = () => this._handlesByDoc.get(key);
     // The message the panel draws. A file that changes under the panel can
@@ -1172,6 +1201,8 @@ export class FieldglassEditorProvider
         return false;
       }
       picking = compareFields;
+      // A render still running for the old message would name it again.
+      gate.supersede();
       // The tab no longer names the message either.
       panel.title = composeTabTitle("pick a message", source);
       gate.keep(current);
@@ -1207,19 +1238,22 @@ export class FieldglassEditorProvider
       return null;
     };
 
-    const paint = (
+    const paint = async (
       options: RenderOptions,
-      compare?: GribCompare,
-      ask: { seq?: number } = {},
-    ): GridReadyMessage | GridErrorMessage => {
+      compare: GribCompare | undefined,
+      ask: { seq?: number },
+      signal: AbortSignal,
+    ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
+      // The message asked for: `shown` can move while the render runs.
+      const drawn = shown;
       if (!reader) {
         // The page heads itself "Nothing drawn" on this answer (#1350), and
         // the tab says the same rather than name the message (#1388).
         panel.title = composeTabTitle(NOTHING_DRAWN_TAB, source);
         return {
           type: "gridError",
-          messageIndex: shown.index,
+          messageIndex: drawn.index,
           error: FILE_UNREADABLE,
           ...ask,
           handleGone: true,
@@ -1229,32 +1263,38 @@ export class FieldglassEditorProvider
         // A difference map combines this message (A) with the chosen message
         // (B); otherwise a plain single-field render. Both return the same
         // paint-ready RGBA, so the panel displays them identically.
-        const rendered = reader.renderGrid(
-          messageTarget(shown.index, compare),
-          options,
+        const rendered = await this.offThread.run(
+          reader,
+          "renderGrid",
+          [messageTarget(drawn.index, compare), options],
+          signal,
         );
+        // The panel may have closed meanwhile, and its title is then gone.
+        signal.throwIfAborted();
         // Named again once the file can be read (#1388).
-        const title = titleOf(shown);
+        const title = titleOf(drawn);
         if (panel.title !== title) panel.title = title;
         return {
-          ...buildGridReadyMessage(rendered, shown, options, { kind: "message", name: source }),
+          ...buildGridReadyMessage(rendered, drawn, options, { kind: "message", name: source }),
           ...ask,
           // The rider this map combined with, which the probe, the contours
           // and the CSV export follow until the next map lands (#1145).
           compare: compare ?? null,
         };
       } catch (err) {
+        unlessSuperseded(err);
+        if (isCanceled(err)) return canceledRender(drawn.index, ask);
         // The message is named even when it fails to draw (#1388): a first
         // paint after the file is read again can fail, and the tab and the
         // heading said "nothing drawn" while the file could not be read.
-        const title = titleOf(shown);
+        const title = titleOf(drawn);
         if (panel.title !== title) panel.title = title;
         return {
           type: "gridError",
-          messageIndex: shown.index,
+          messageIndex: drawn.index,
           error: `render failed: ${errorText(err)}`,
           ...ask,
-          titleLine: composeTitleLine(shown, "message"),
+          titleLine: composeTitleLine(drawn, "message"),
           ...rangeRefusalOf(err),
         };
       }
@@ -1266,7 +1306,7 @@ export class FieldglassEditorProvider
     // an arrow, and a v whose cells do not line up with u's is refused as a
     // combine would be (#793) — so the panel can say why rather than drawing
     // nothing.
-    const projectVectors = (reader: Handle, req: VectorRequest): VectorResultReply => {
+    const projectVectors = async (reader: Handle, req: VectorRequest, signal: AbortSignal): Promise<VectorResultReply> => {
       const messageIndex = shown.index;
       if (!isNonNegativeInt(req.messageIndexV)) {
         return { type: "vectorResult", seq: req.seq, messageIndex, error: "no V component is chosen" };
@@ -1274,9 +1314,12 @@ export class FieldglassEditorProvider
       const options = resolveRerenderOptions(req.options ?? {});
       const spacing = isNonNegativeInt(req.spacing) && req.spacing > 0 ? req.spacing : undefined;
       try {
-        const arrows = reader.projectVectors(
-          { u: shown.index, v: req.messageIndexV, spacing, gridRelative: req.gridRelative === true },
-          options,
+        const v = req.messageIndexV;
+        const arrows = await this.offThread.run(
+          reader,
+          "projectVectors",
+          [{ u: messageIndex, v, spacing, gridRelative: req.gridRelative === true }, options],
+          signal,
         );
         // Whether the two are a u/v pair is Rust's answer (#1049); the names
         // are what the note says it about.
@@ -1288,7 +1331,7 @@ export class FieldglassEditorProvider
         // drawn either way, so a failure to ask leaves the note off.
         let mismatch: VectorMismatch | null = null;
         try {
-          mismatch = reader.vectorMismatch(shown.index, req.messageIndexV);
+          mismatch = reader.vectorMismatch(messageIndex, v);
         } catch {
           mismatch = null;
         }
@@ -1301,11 +1344,12 @@ export class FieldglassEditorProvider
           referenceSpeed: arrows.referenceSpeed,
           referenceLength: arrows.referenceLength,
           pairing: arrows.pairing,
-          pairNames: [named(shown.index), named(req.messageIndexV)],
+          pairNames: [named(messageIndex), named(v)],
           mismatch,
         };
       } catch (err) {
-        return { type: "vectorResult", seq: req.seq, messageIndex, error: errorText(err) };
+        unlessSuperseded(err);
+        return { type: "vectorResult", seq: req.seq, messageIndex, error: errorText(err), ...canceledMark(err) };
       }
     };
 
@@ -1319,9 +1363,9 @@ export class FieldglassEditorProvider
       adopt: (current, req) => adopt(current, answeredSeq(req)),
       // No message is chosen: a render is answered with the refusal again (a
       // page shown again after it was hidden asks for one).
-      render: (req) =>
+      render: async (req, signal) =>
         refuse(seqOf(req)) ??
-        paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req)),
+        paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal),
       // Every other request would read a message nobody chose.
       withheld: () => (picking ? MESSAGE_GONE : null),
       // A difference map's contours, probe and zonal mean are the combined
@@ -1558,6 +1602,7 @@ export class FieldglassEditorProvider
     }
     try {
       const handle = native.open(document.bytes);
+      this.offThread.register(handle, { bytes: document.bytes });
       this._handlesByDoc.set(document.uri.toString(), handle);
       return listMessages(handle);
     } catch (err) {
@@ -1584,7 +1629,10 @@ export class FieldglassEditorProvider
       const handle: Handle | undefined =
         format === "grib1" || format === "grib2" ? native.open(document.bytes) : undefined;
       // Dropped, and closed, with the document's last panel (`trackPanel`).
-      if (handle) this._handlesByDoc.set(key, handle);
+      if (handle) {
+        this.offThread.register(handle, { bytes: document.bytes });
+        this._handlesByDoc.set(key, handle);
+      }
       return handle;
     } catch (err) {
       void reportProblem(
@@ -1606,6 +1654,7 @@ export class FieldglassEditorProvider
     if (!native) return undefined;
     try {
       const handle = native.open(document.bytes);
+      this.offThread.register(handle, { bytes: document.bytes });
       this._netcdfHandlesByDoc.set(key, handle);
       return handle;
     } catch (err) {
@@ -1832,6 +1881,8 @@ export class FieldglassEditorProvider
         // document be read again into bytes that do not open, the panel has
         // no file, not the old one (#1338).
         gate.outdate();
+        // A render still running for the old variable would name it again.
+        gate.supersede();
         refusal = `The ${subject.container} ${subject.noun} no longer has a variable to draw.`;
         lost = name;
         panel.title = composeTabTitle("pick a variable", subject.source);
@@ -1868,12 +1919,13 @@ export class FieldglassEditorProvider
     const renderedVar = (spec: SliceSpec): VariableInfo =>
       variables.find((v) => v.index === spec.variableIndex) ?? initialVar;
 
-    const paint = (
+    const paint = async (
       requested: RenderOptions,
       spec: SliceSpec,
-      compare?: NetcdfCompare,
-      ask: { seq?: number } = {},
-    ): GridReadyMessage | GridErrorMessage => {
+      compare: NetcdfCompare | undefined,
+      ask: { seq?: number },
+      signal: AbortSignal,
+    ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
       if (!reader) {
         // With no handle nothing is placed, so the picker and the Overlay row
@@ -1902,7 +1954,9 @@ export class FieldglassEditorProvider
         // A difference map combines this slice (A) with a second slice (B) —
         // the same or another variable at its own indices; otherwise a plain
         // single-slice render. Both return the same paint-ready RGBA.
-        const rendered = reader.renderGrid(sliceTarget(spec, compare), options);
+        const rendered = await this.offThread.run(reader, "renderGrid", [sliceTarget(spec, compare), options], signal);
+        // The panel may have closed meanwhile, and its title is then gone.
+        signal.throwIfAborted();
         shown = { meta: sliceField(renderedVar(spec), grid), grid };
         // Every animation frame renders, and the tab is renamed only when the
         // variable changed.
@@ -1934,6 +1988,8 @@ export class FieldglassEditorProvider
           compare: compare ?? null,
         };
       } catch (err) {
+        unlessSuperseded(err);
+        if (isCanceled(err)) return canceledRender(spec.variableIndex, ask);
         // The panel is about the variable asked for, drawn or not (#1388): the
         // tab, the heading and a page written again name it, and the page
         // clears a picture of another variable. They named the variable drawn
@@ -1974,7 +2030,7 @@ export class FieldglassEditorProvider
     // A failure answers with no line rather than an error toast: the plot is
     // a companion to the readout, and a variable with no axis to read along is
     // an ordinary state, not something the user did wrong.
-    const line = (reader: Handle, req: LineRequest): LineResultReply => {
+    const line = async (reader: Handle, req: LineRequest, signal: AbortSignal): Promise<LineResultReply> => {
       const spec = specOf(req);
       const none: LineResultReply = { type: "lineResult", seq: req.seq, messageIndex: spec.variableIndex, result: null };
       const indices = lineIndices(spec, req.gridI, req.gridJ);
@@ -1992,15 +2048,16 @@ export class FieldglassEditorProvider
       if (compare && !indicesB) return none;
       try {
         const result = compare && indicesB
-          ? reader.decodeLineCombined({
+          ? await this.offThread.run(reader, "decodeLineCombined", [{
             a,
             b: { variable: compare.variableIndexB, alongDim: req.alongDim, sliceIndices: indicesB },
             op: compare.op,
             holdB: req.alongDim !== spec.yDim && req.alongDim !== spec.xDim,
-          })
-          : reader.decodeLine(a);
+          }], signal)
+          : await this.offThread.run(reader, "decodeLine", [a], signal);
         return { ...none, result: lineNotDated(result) };
-      } catch {
+      } catch (err) {
+        unlessSuperseded(err);
         return none;
       }
     };
@@ -2034,7 +2091,7 @@ export class FieldglassEditorProvider
         adopt(current, "slice" in req ? req.slice : undefined, answeredSeq(req), req.type === "rerenderRequest");
         return false;
       },
-      render: (req) => {
+      render: async (req, signal) => {
         const spec = specOf(req);
         if (req.type === "ready" && refusal !== null) {
           // Read from the file the panel holds, which stays open after its
@@ -2059,7 +2116,7 @@ export class FieldglassEditorProvider
         // `ready` carries the webview's (state-restored) selections and slice,
         // exactly like a rerenderRequest, so a remount repaints what the user
         // had; a fresh panel sends its defaults.
-        return paint(resolveRerenderOptions(req), spec, resolveNetcdfCompare(req), seqOf(req));
+        return paint(resolveRerenderOptions(req), spec, resolveNetcdfCompare(req), seqOf(req), signal);
       },
       withheld: () => null,
       // A difference map's contours, probe and zonal mean are the combined
@@ -2113,13 +2170,62 @@ export class FieldglassEditorProvider
     subject: PanelSubject,
   ): vscode.Disposable {
     const post = (reply: PanelReply) => postReply(panel, reply);
-    return panel.webview.onDidReceiveMessage((m: unknown) => {
+    // The requests being answered off the host's thread (#1060), by kind: a
+    // newer request of a kind supersedes the one before it, whose answer
+    // nobody waits for any more (the page counts its latest by `seq`).
+    const inFlight = new Map<string, AbortController>();
+    const hidden = new HiddenPanelProgress(panel);
+    const serve = (kind: string, answer: (signal: AbortSignal) => Promise<PanelReply>): void => {
+      inFlight.get(kind)?.abort(new CanceledError(true));
+      const asked = new AbortController();
+      inFlight.set(kind, asked);
+      // The page this is for: a reply to a page written over meanwhile
+      // would reach the new one, whose numbers are another file's (#1202).
+      const page = gate.page;
+      // The file the request reads stays open until it is answered, should
+      // the panel move to another meanwhile (#1204).
+      const reading = gate.handle;
+      if (reading) this.leases.hold(reading, asked);
+      hidden.start();
+      void answer(asked.signal)
+        .then((reply) => {
+          if (closed || isSuperseded(asked.signal.reason) || gate.page !== page) return;
+          post(reply);
+        }, (err: unknown) => {
+          if (isSuperseded(err)) return;
+          console.error("[Fieldglass] %s failed:", kind, err);
+        })
+        .finally(() => {
+          if (inFlight.get(kind) === asked) inFlight.delete(kind);
+          this.leases.release(reading, asked);
+          hidden.end();
+        });
+    };
+    // A page written again, or one whose file changed under it, supersedes
+    // everything asked of it before: those answers would be dropped or wrong,
+    // and the work must not name the panel, or move what it shows, after the
+    // file change or the new page's own request has (#1060).
+    const rewrites = gate.onSuperseded(() => {
+      for (const asked of inFlight.values()) asked.abort(new CanceledError(true));
+      inFlight.clear();
+    });
+    let axisAsks = 0;
+    let closed = false;
+    const listening = panel.webview.onDidReceiveMessage((m: unknown) => {
       if (!isPanelRequest(m)) return;
+      // Cancel asks nothing of the file, so it skips the gate, which could
+      // move the panel to another file; it only has to come from this page.
+      if (m.type === "cancel") {
+        if (m.page !== gate.page) return;
+        for (const asked of inFlight.values()) asked.abort(new CanceledError());
+        inFlight.clear();
+        return;
+      }
       if (!gate.admit(m, subject.current(), (current) => subject.adopt(current, m))) return;
       switch (m.type) {
         case "ready":
         case "rerenderRequest":
-          post(subject.render(m));
+          serve("render", (signal) => subject.render(m, signal));
           return;
         case "pickMessage": {
           const refused = subject.pick?.(m);
@@ -2143,10 +2249,112 @@ export class FieldglassEditorProvider
             this.unrevertedSince(subject.exportPng.document),
           ).then((outcome) => post({ type: "exportPngDone", outcome }));
           return;
-        default:
-          post(answerField(gate.handle, subject, m));
+        default: {
+          // Read now: the gate can move to another handle while this waits.
+          const reader = gate.handle;
+          // A cross-section asks for its two axes at once, so no axis request
+          // replaces another.
+          const kind = m.type === "axisRequest" ? `axisRequest:${++axisAsks}` : m.type;
+          serve(kind, (signal) => answerField(this.offThread, reader, subject, m, signal));
+        }
       }
     });
+    return {
+      dispose: () => {
+        closed = true;
+        listening.dispose();
+        rewrites.dispose();
+        // Nobody is left to answer; a call the worker is running ends with it.
+        for (const asked of inFlight.values()) asked.abort(new CanceledError());
+        inFlight.clear();
+        hidden.dispose();
+      },
+    };
+  }
+}
+
+/** Run `work`, and once it has run for `afterMs` show a notification titled
+ *  `title` whose Cancel aborts it (#1060). Work that ends sooner shows
+ *  nothing. */
+export async function afterDelayCancellable<T>(
+  title: string,
+  afterMs: number,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const asked = new AbortController();
+  let ended = false;
+  const running = work(asked.signal).finally(() => {
+    ended = true;
+  });
+  const timer = setTimeout(() => {
+    if (ended) return;
+    void vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+      (_progress, token) => {
+        token.onCancellationRequested(() => asked.abort(new CanceledError()));
+        return running.then(() => undefined, () => undefined);
+      },
+    );
+  }, afterMs);
+  try {
+    return await running;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A spinner in the status bar while a render panel that is not on screen has
+ *  work in flight (#1060). A panel on screen shows its own progress and
+ *  Cancel, so the status bar says nothing for it. */
+export class HiddenPanelProgress {
+  private busy = 0;
+  private done: (() => void) | undefined;
+  private readonly watching: vscode.Disposable | undefined;
+
+  constructor(private readonly panel: Pick<vscode.WebviewPanel, "visible" | "title" | "onDidChangeViewState">) {
+    // A stand-in panel in a test may have no view state to watch.
+    this.watching = panel.onDidChangeViewState?.(() => this.sync());
+  }
+
+  /** Work for the panel started. */
+  start(): void {
+    this.busy += 1;
+    this.sync();
+  }
+
+  /** Work for the panel ended. */
+  end(): void {
+    this.busy = Math.max(0, this.busy - 1);
+    this.sync();
+  }
+
+  /** Whether the spinner is up, for tests. */
+  get showing(): boolean {
+    return this.done !== undefined;
+  }
+
+  dispose(): void {
+    this.busy = 0;
+    this.watching?.dispose();
+    this.sync();
+  }
+
+  private sync(): void {
+    // `visible` is false for a panel in a background tab, and for one whose
+    // panel was disposed.
+    const want = this.busy > 0 && this.panel.visible === false;
+    if (want && !this.done) {
+      let resolve!: () => void;
+      const ended = new Promise<void>((r) => (resolve = r));
+      this.done = resolve;
+      void vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: `Fieldglass: drawing ${this.panel.title}` },
+        () => ended,
+      );
+    } else if (!want && this.done) {
+      this.done();
+      this.done = undefined;
+    }
   }
 }
 
@@ -2242,6 +2450,23 @@ export class PanelHandleGate<H> {
     this.adopt(handle);
     this.written += 1;
     this.awaitingReady = true;
+    this.supersede();
+  }
+
+  private readonly supersededListeners = new Set<() => void>();
+
+  /** Call `listener` each time what was asked of the page so far is no longer
+   *  wanted (#1060): the page is written again, or the panel answers that its
+   *  changed file has nothing to draw until something is picked. */
+  onSuperseded(listener: () => void): { dispose(): void } {
+    this.supersededListeners.add(listener);
+    return { dispose: () => this.supersededListeners.delete(listener) };
+  }
+
+  /** What was asked of the page so far is no longer wanted: its answers must
+   *  not name the panel or move what it shows. */
+  supersede(): void {
+    for (const listener of [...this.supersededListeners]) listener();
   }
 
   /** The page stays as it is, and its numbers are read from `handle`'s file
@@ -2282,28 +2507,47 @@ const NOT_FOR_THIS_PANEL = "not drawn on this panel";
 /** The one answer to a request that reads the panel's field (#1808): from
  *  `reader`, the handle the panel's gate holds, or why there is none. The
  *  overlay, contour, probe and zonal handlers are the same for both kinds of
- *  panel; only the field each request names comes from `subject`. */
-function answerField(reader: Handle | undefined, subject: PanelSubject, req: FieldRequest): PanelReply {
+ *  panel; only the field each request names comes from `subject`. The field
+ *  is read off the host's thread (#1060). */
+async function answerField(
+  run: OffThread<Handle>,
+  reader: Handle | undefined,
+  subject: PanelSubject,
+  req: FieldRequest,
+  signal: AbortSignal,
+): Promise<PanelReply> {
   const asked = subject.field(req);
   if (!reader) return refusalFor(req, asked.index, FILE_UNREADABLE, true);
   const withheld = subject.withheld();
   if (withheld !== null) return refusalFor(req, asked.index, withheld, false);
   switch (req.type) {
     case "overlayRequest":
-      return projectOverlay(reader, asked, req);
+      return projectOverlay(run, reader, asked, req, signal);
     case "contourRequest":
-      return projectContours(reader, asked, req);
+      return projectContours(run, reader, asked, req, signal);
     case "probeRequest":
-      return probe(reader, asked, req);
+      return probe(run, reader, asked, req, signal);
     case "zonalRequest":
-      return zonal(reader, asked, req);
+      return zonal(run, reader, asked, req, signal);
     case "vectorRequest":
-      return subject.vectors?.(reader, req) ?? refusalFor(req, asked.index, NOT_FOR_THIS_PANEL, false);
+      return (await subject.vectors?.(reader, req, signal)) ?? refusalFor(req, asked.index, NOT_FOR_THIS_PANEL, false);
     case "lineRequest":
-      return subject.line?.(reader, req) ?? refusalFor(req, asked.index, NOT_FOR_THIS_PANEL, false);
+      return (await subject.line?.(reader, req, signal)) ?? refusalFor(req, asked.index, NOT_FOR_THIS_PANEL, false);
     case "axisRequest":
       return subject.axis?.(reader, req) ?? refusalFor(req, asked.index, NOT_FOR_THIS_PANEL, false);
   }
+}
+
+/** Rethrow `err` when a newer request superseded the one it ends: its answer
+ *  is dropped, not turned into an error the page would show (#1060). */
+function unlessSuperseded(err: unknown): void {
+  if (isSuperseded(err)) throw err;
+}
+
+/** `{ canceled: true }` when the user canceled the request `err` ends (#1060),
+ *  so the page shows no error for it; nothing otherwise. */
+function canceledMark(err: unknown): { canceled?: true } {
+  return isCanceled(err) ? { canceled: true } : {};
 }
 
 // Project the requested overlay layers (coastline / graticule) onto the
@@ -2311,29 +2555,38 @@ function answerField(reader: Handle | undefined, subject: PanelSubject, req: Fie
 // forward projection runs in Rust (`projectOverlay`); this never decodes
 // values, so toggling the overlay never re-decodes the grid. `seq` is
 // echoed verbatim so the webview can drop a reply for a superseded request.
-function projectOverlay(reader: Handle, asked: RequestedField, req: OverlayRequest): OverlayReadyReply | OverlayErrorReply {
+async function projectOverlay(
+  run: OffThread<Handle>,
+  reader: Handle,
+  asked: RequestedField,
+  req: OverlayRequest,
+  signal: AbortSignal,
+): Promise<OverlayReadyReply | OverlayErrorReply> {
   const options = resolveRerenderOptions(req.options ?? {});
   const layers: OverlayLayerPayload[] = [];
-  const project = (name: string, geom: OverlayGeometry) => {
-    const projected = reader.projectOverlay(asked.field, options, {
-      latlon: geom.latlon,
-      ringLengths: geom.ringLengths,
-    });
+  const project = async (name: string, geom: OverlayGeometry) => {
+    const projected = await run.run(
+      reader,
+      "projectOverlay",
+      [asked.field, options, { latlon: geom.latlon, ringLengths: geom.ringLengths }],
+      signal,
+    );
     layers.push({ name, xy: projected.xy, segLengths: projected.segLengths });
   };
   try {
     // Vector layers first, then the graticule on top of them — the fixed
     // draw order the webview also strokes in.
     for (const layer of REQUESTED_VECTOR_LAYERS) {
-      if (req[layer.flag]) project(layer.name, loadVectorLayer(layer.asset));
+      if (req[layer.flag]) await project(layer.name, loadVectorLayer(layer.asset));
     }
-    if (req.graticule) project("graticule", buildGraticule(Number(req.graticuleSpacing)));
+    if (req.graticule) await project("graticule", buildGraticule(Number(req.graticuleSpacing)));
     return { type: "overlayReady", messageIndex: asked.index, seq: req.seq, layers };
   } catch (err) {
+    unlessSuperseded(err);
     // Correlate the failure with the in-flight request (`seq`) so the
     // panel can resolve it and re-arm the overlay, rather than dead-ending
     // with an advanced `overlaySeq`/`lastOverlayKey` and a blank overlay.
-    return { type: "overlayError", messageIndex: asked.index, seq: req.seq, error: errorText(err) };
+    return { type: "overlayError", messageIndex: asked.index, seq: req.seq, error: errorText(err), ...canceledMark(err) };
   }
 }
 
@@ -2341,27 +2594,41 @@ function projectOverlay(reader: Handle, asked: RequestedField, req: OverlayReque
 // Unlike the geographic overlays this decodes values, so it rides the same
 // handle as a render; `seq` lets the panel drop a superseded reply. A
 // difference-map contour traces the combined field, not field A (#329).
-function projectContours(reader: Handle, asked: RequestedField, req: ContourRequest): ContourReadyReply | ContourErrorReply {
+async function projectContours(
+  run: OffThread<Handle>,
+  reader: Handle,
+  asked: RequestedField,
+  req: ContourRequest,
+  signal: AbortSignal,
+): Promise<ContourReadyReply | ContourErrorReply> {
   const options = resolveRerenderOptions(req.options ?? {});
   const interval = resolveInterval(req.interval);
   try {
-    const c = reader.projectContours(asked.target, options, { interval });
+    const c = await run.run(reader, "projectContours", [asked.target, options, { interval }], signal);
     return { type: "contourReady", messageIndex: asked.index, seq: req.seq, xy: c.xy, segLengths: c.segLengths };
   } catch (err) {
-    return { type: "contourError", messageIndex: asked.index, seq: req.seq, error: errorText(err) };
+    unlessSuperseded(err);
+    return { type: "contourError", messageIndex: asked.index, seq: req.seq, error: errorText(err), ...canceledMark(err) };
   }
 }
 
 // Read the field under a clicked pixel (#172). A click on a difference map
 // reads the combined field, not field A (#329).
-function probe(reader: Handle, asked: RequestedField, req: ProbeRequest): ProbeResultReply {
+async function probe(
+  run: OffThread<Handle>,
+  reader: Handle,
+  asked: RequestedField,
+  req: ProbeRequest,
+  signal: AbortSignal,
+): Promise<ProbeResultReply> {
   const options = resolveRerenderOptions(req.options ?? {});
   const px = Math.max(0, Math.floor(req.px));
   const py = Math.max(0, Math.floor(req.py));
   try {
-    const result = reader.probePixel(asked.target, options, px, py);
+    const result = await run.run(reader, "probePixel", [asked.target, options, px, py], signal);
     return { type: "probeResult", seq: req.seq, messageIndex: asked.index, result };
-  } catch {
+  } catch (err) {
+    unlessSuperseded(err);
     // A probe never blocks the user; swallow and report nothing.
     return { type: "probeResult", seq: req.seq, messageIndex: asked.index, result: null };
   }
@@ -2371,12 +2638,26 @@ function probe(reader: Handle, asked: RequestedField, req: ProbeRequest): ProbeR
 // the reason — a rotated or projected grid has no latitude circles to average
 // along — is what the panel should say instead of an empty plot. A
 // difference map's is the combined field's, not field A's (#1208).
-function zonal(reader: Handle, asked: RequestedField, req: ZonalRequest): ZonalResultReply {
+async function zonal(
+  run: OffThread<Handle>,
+  reader: Handle,
+  asked: RequestedField,
+  req: ZonalRequest,
+  signal: AbortSignal,
+): Promise<ZonalResultReply> {
   try {
-    const result = reader.zonalMean(asked.target);
+    const result = await run.run(reader, "zonalMean", [asked.target], signal);
     return { type: "zonalResult", seq: req.seq, messageIndex: asked.index, result, error: null };
   } catch (err) {
-    return { type: "zonalResult", seq: req.seq, messageIndex: asked.index, result: null, error: errorText(err) };
+    unlessSuperseded(err);
+    return {
+      type: "zonalResult",
+      seq: req.seq,
+      messageIndex: asked.index,
+      result: null,
+      error: errorText(err),
+      ...canceledMark(err),
+    };
   }
 }
 
@@ -2408,6 +2689,14 @@ function sameMessages(
  *  again (File: Revert File) into bytes that did not open, and the old file is
  *  not drawn as the document's (#1338, #1350). */
 export const FILE_UNREADABLE = "This file can no longer be read.";
+
+/** What a panel says of a render the user canceled (#1060). */
+export const RENDER_CANCELED = "Canceled. The picture shown is the one drawn before.";
+
+/** The answer to a render the user canceled (#1060), for the field `index`. */
+function canceledRender(index: number, ask: { seq?: number }): GridErrorMessage {
+  return { type: "gridError", messageIndex: index, error: RENDER_CANCELED, ...ask, canceled: true };
+}
 
 /** Said in place of drawing when a GRIB panel's message is not exactly once in
  *  its changed file (#959). */
@@ -2582,6 +2871,9 @@ export interface GridErrorMessage {
    *  naming the dimension, without the "render failed" prefix, and the page
    *  shows them as a plain status, as it shows "no values" (#871). */
   nothingToDraw?: boolean;
+  /** The user canceled the render (#1060). Not a failure: the picture on
+   *  screen stays, and `error` says so without the "render failed" prefix. */
+  canceled?: true;
 }
 
 /** The API error `code` the addon put on a thrown error (#1155), or `null`

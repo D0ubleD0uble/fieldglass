@@ -8,7 +8,7 @@ import type { FieldglassApi } from "../../extension";
 import { loadNative, type MessageListing } from "../../native";
 import type { FieldglassDocument, FieldglassEditorProvider } from "../../provider";
 import { composeSubtitle, renderImagePanelHtml } from "../../render-panel";
-import { pageNumberOf } from "./real-panel";
+import { pageNumberOf, waitUntil } from "./real-panel";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -274,9 +274,12 @@ suite("Compare map band-limit label (#814)", () => {
       const send = onMessage;
       return {
         html: () => fakePanel.webview.html,
-        note: (type: string, compare?: { op: string; messageIndexB: number }) => {
+        // The render runs off the host's thread (#1060), so its answer is
+        // waited for.
+        note: async (type: string, compare?: { op: string; messageIndexB: number }) => {
           posted.length = 0;
           send({ type, page: pageNumberOf(fakePanel.webview.html), projection: "source", ...(compare ? { compare } : {}) });
+          await waitUntil(() => (posted.length > 0 ? true : undefined), `the answer to a ${type}`);
           const ready = posted.find((m) => m.type === "gridReady");
           assert.ok(ready, `a ${type} paints: ${JSON.stringify(posted.map((m) => m.error ?? m.type))}`);
           return ready.truncationNote;
@@ -288,19 +291,19 @@ suite("Compare map band-limit label (#814)", () => {
       const a = open(t63);
       // Field A alone: no label, and the panel opens with none.
       assert.ok(!a.html().includes("shown at T"), "T63 opens unlabeled");
-      assert.strictEqual(a.note("ready"), null);
+      assert.strictEqual(await a.note("ready"), null);
       // Compare on: field B's label, on the first paint and on a rerender.
       const compare = { op: "a_minus_b", messageIndexB: 1 };
-      assert.strictEqual(a.note("ready", compare), "shown at T359 of T383");
-      assert.strictEqual(a.note("rerenderRequest", compare), "shown at T359 of T383");
+      assert.strictEqual(await a.note("ready", compare), "shown at T359 of T383");
+      assert.strictEqual(await a.note("rerenderRequest", compare), "shown at T359 of T383");
       // Compare off: the label goes with it.
-      assert.strictEqual(a.note("rerenderRequest"), null);
+      assert.strictEqual(await a.note("rerenderRequest"), null);
 
       // Field A band-limited, B not: A's label stays through Compare.
       const b = open(t383);
-      assert.strictEqual(b.note("ready"), "shown at T359 of T383");
+      assert.strictEqual(await b.note("ready"), "shown at T359 of T383");
       assert.strictEqual(
-        b.note("rerenderRequest", { op: "a_minus_b", messageIndexB: 0 }),
+        await b.note("rerenderRequest", { op: "a_minus_b", messageIndexB: 0 }),
         "shown at T359 of T383",
       );
     } finally {
