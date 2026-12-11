@@ -30,13 +30,25 @@ use crate::dtype::{DType, Endian, ScalarKind};
 use fieldglass_core::FieldglassError;
 use serde_json::{Number, Value};
 
-/// One `fixedscaleoffset` filter, read from its v2 configuration.
+/// One numcodecs `fixedscaleoffset` filter, read from a Zarr v2 array's
+/// `filters`: the stage [`Codec::FixedScaleOffset`](crate::Codec::FixedScaleOffset)
+/// holds (#1833).
+///
+/// On encode it is handed [`dtype`](Self::dtype) elements and hands on
+/// [`astype`](Self::astype) codes, `round((x - offset) * scale)`. Decode is
+/// `code / scale + offset`, cast to `dtype`, in numpy's arithmetic: see the
+/// [module documentation](self).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct FixedScaleOffset {
+#[non_exhaustive]
+pub struct FixedScaleOffset {
     /// The element type it decodes to.
     pub(crate) dtype: DType,
     /// The element type of the codes it decodes from.
     pub(crate) astype: DType,
+    /// The scale as the metadata states it, as a float64.
+    scale: f64,
+    /// The offset as the metadata states it, as a float64.
+    offset: f64,
     arithmetic: Arithmetic,
 }
 
@@ -55,6 +67,8 @@ impl PartialEq for FixedScaleOffset {
     fn eq(&self, other: &Self) -> bool {
         self.dtype == other.dtype
             && self.astype == other.astype
+            && self.scale.to_bits() == other.scale.to_bits()
+            && self.offset.to_bits() == other.offset.to_bits()
             && match (self.arithmetic, other.arithmetic) {
                 (
                     Arithmetic::Single { scale, offset },
@@ -78,6 +92,35 @@ impl PartialEq for FixedScaleOffset {
 impl Eq for FixedScaleOffset {}
 
 impl FixedScaleOffset {
+    /// The element type the filter decodes to: what it was handed on encode.
+    #[must_use]
+    pub fn dtype(&self) -> DType {
+        self.dtype
+    }
+
+    /// The element type of the stored codes: what it hands on, and what the
+    /// steps after it in the chain work on. The metadata's `astype`, or
+    /// [`dtype`](Self::dtype) when it states none.
+    #[must_use]
+    pub fn astype(&self) -> DType {
+        self.astype
+    }
+
+    /// The scale, as the metadata states it, read as a float64. Codes stored
+    /// as float32 are divided by it rounded to float32, as numpy divides
+    /// them.
+    #[must_use]
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    /// The offset, as the metadata states it, read as a float64. Codes stored
+    /// as float32 have it added rounded to float32, as numpy adds it.
+    #[must_use]
+    pub fn offset(&self) -> f64 {
+        self.offset
+    }
+
     /// Read `{"id": "fixedscaleoffset", "scale", "offset", "dtype", "astype"}`.
     ///
     /// `astype` absent or `null` is `dtype`, as numcodecs' constructor reads
@@ -105,6 +148,7 @@ impl FixedScaleOffset {
         };
         let scale = number(config, "scale")?;
         let offset = number(config, "offset")?;
+        let stated = (double(scale), double(offset));
         let arithmetic = if astype.kind == ScalarKind::Float && astype.size == 4 {
             let (scale, offset) = (single(scale), single(offset));
             check(f64::from(scale), f64::from(offset), "float32")?;
@@ -117,6 +161,8 @@ impl FixedScaleOffset {
         Ok(Self {
             dtype,
             astype,
+            scale: stated.0,
+            offset: stated.1,
             arithmetic,
         })
     }
