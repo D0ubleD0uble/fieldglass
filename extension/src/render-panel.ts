@@ -2551,7 +2551,11 @@ export function renderImagePanelHtml(
         const api = acquireVsCodeApi();
         const PAGE = ${JSON.stringify(page)};
         const vscode = {
-          postMessage: (m) => api.postMessage(Object.assign({}, m, { page: PAGE })),
+          postMessage: (m) => {
+            api.postMessage(Object.assign({}, m, { page: PAGE }));
+            // After the code that posted has counted the request (#1060).
+            queueMicrotask(syncBusy);
+          },
           getState: () => api.getState(),
           setState: (state) => api.setState(state),
         };
@@ -4574,8 +4578,11 @@ export function renderImagePanelHtml(
           // (showRangeRefusal); the status line only points there (#1155). A
           // field with no cells says why in Rust's words, as a status and not
           // an error, as one with no values says "no values" (#871, #1425).
+          // A canceled render is not a failure, and the picture before it, if
+          // any, stays (#1060).
           setStatus(msg.rangeRefusal
             ? 'Color range not drawn: see the range fields'
+            : msg.canceled === true ? (lastPayload ? 'Canceled. The picture is the one drawn before.' : 'Canceled. Nothing is drawn.')
             : msg.nothingToDraw === true ? err : 'Error: ' + err);
           applySliceAnswer(msg.sliceGrid, msg.handleGone === true);
           // A panel whose file cannot be read names no field either (#1350),
@@ -6876,6 +6883,30 @@ export function renderImagePanelHtml(
             (contourAsked !== 0 && contourAsked === contourSeq) ||
             (vectorAsked !== 0 && vectorAsked === vectorSeq);
         }
+        // While the picture or its lines are being drawn, the busy line says so
+        // and offers Cancel (#1060). The drawing runs off the extension host's
+        // thread, so the page and every other extension stay responsive, and
+        // Cancel ends it. Shown a moment after a request goes out (CSS), so a
+        // quick answer does not flash it.
+        function syncBusy() {
+          const busy = document.getElementById('busy');
+          if (!busy) return;
+          const drawing = answeredSeq < renderSeq;
+          const on = drawing || linesPending();
+          const was = !busy.hidden;
+          busy.hidden = !on;
+          const text = document.getElementById('busy-text');
+          if (text) text.textContent = drawing ? 'Drawing…' : 'Drawing lines…';
+          // Left disabled once pressed, until the line goes.
+          const cancel = document.getElementById('cancel-work');
+          if (cancel && on !== was) cancel.disabled = !on;
+        }
+        function cancelWork() {
+          // Each request in flight is answered as canceled, which ends the wait.
+          vscode.postMessage({ type: 'cancel' });
+          const cancel = document.getElementById('cancel-work');
+          if (cancel) cancel.disabled = true;
+        }
         function exportAnswered() {
           if (exportWait === null || answeredSeq < renderSeq || linesPending()) return;
           clearTimeout(exportWait);
@@ -7993,6 +8024,8 @@ export function renderImagePanelHtml(
           if (exportPngBtn) {
             exportPngBtn.addEventListener('click', exportPng);
           }
+          const cancelBtn = document.getElementById('cancel-work');
+          if (cancelBtn) cancelBtn.addEventListener('click', cancelWork);
         }
 
         window.addEventListener('message', (event) => {
@@ -8038,6 +8071,7 @@ export function renderImagePanelHtml(
           // An export clicked while a render was on its way goes ahead once
           // the last request is answered (#1374), and its lines with it (#1379).
           exportAnswered();
+          syncBusy();
         });
 
         // A GRIB panel written while it waits for a message to be picked
@@ -8602,6 +8636,45 @@ export function renderImagePanelHtml(
       ${FOCUS_RING_CSS}
     }
     button:disabled { opacity: 0.4; cursor: default; }
+    /* What the panel is drawing, with Cancel (#1060). Fixed in the corner so
+       it moves nothing on the page, and shown 80 ms after it is asked for, so
+       a quick answer does not flash it (under 100 ms reads as instant). The
+       bar runs without end: a native call reports no progress. */
+    .busy {
+      position: fixed;
+      top: 0.4rem;
+      right: 0.4rem;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0.5rem;
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, transparent));
+      border-radius: 2px;
+      font-size: 0.85rem;
+      animation: busy-in 0s 80ms both;
+    }
+    .busy[hidden] { display: none; }
+    @keyframes busy-in { from { visibility: hidden; } to { visibility: visible; } }
+    .busy-bar {
+      position: relative;
+      width: 4rem;
+      height: 2px;
+      overflow: hidden;
+      background: var(--vscode-editorWidget-border, var(--vscode-widget-border, transparent));
+    }
+    .busy-bar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 40%;
+      background: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+      animation: busy-run 1.2s linear infinite;
+    }
+    @keyframes busy-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    @media (prefers-reduced-motion: reduce) { .busy-bar::after { animation: none; width: 100%; } }
     /* The transport buttons hold drawn icons (#1042), not font glyphs, so
        every icon is the same size and sits in the middle of its button. Play
        holds both play and pause and shows one, so it keeps its size as they
@@ -8766,6 +8839,7 @@ ${slice ? "" : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid ===
       </span>
     </fieldset>
   </div>
+  <div id="busy" class="busy" role="status" hidden><span class="busy-bar" aria-hidden="true"></span><span id="busy-text">Drawing…</span><button type="button" id="cancel-work" disabled>Cancel</button></div>
   <div id="status">Rendering…</div>
   <div id="contour-status" class="contour-status" aria-live="polite"></div>
   <div id="vector-status" class="contour-status" aria-live="polite"></div>

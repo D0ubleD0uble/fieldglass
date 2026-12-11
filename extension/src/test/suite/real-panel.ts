@@ -189,6 +189,10 @@ export interface PageState {
   compareBox: { background: string; toolbarBackground: string; border: string; borderWidth: string } | null;
   /** Whether the Animate row's Play button is disabled. */
   playDisabled: boolean;
+  /** The line that says the panel is drawing, with its Cancel (#1060): whether
+   *  it is up (it shows 80 ms later, by CSS), what it says, and whether Cancel
+   *  can be pressed. `null` for a page without one. */
+  busy: { shown: boolean; text: string; cancelEnabled: boolean } | null;
   /** A GRIB panel's message picker, offered when its message is gone from a
    *  file that changed (#959): every message offered, `null` while hidden,
    *  and the one chosen (`""` for none). */
@@ -999,6 +1003,11 @@ const DRIVER = `
         })() : null,
         rangeFields: ['range-min', 'range-max'].map((id) => (byId(id) ? byId(id).value : null)),
         playDisabled: !!(byId('anim-play') && byId('anim-play').disabled),
+        busy: byId('busy') ? {
+          shown: !byId('busy').hidden,
+          text: byId('busy-text') ? byId('busy-text').textContent : '',
+          cancelEnabled: !!byId('cancel-work') && !byId('cancel-work').disabled,
+        } : null,
         canvasVisibility: byId('canvas').style.visibility,
         image: boxOf(byId('canvas')),
         viewportHeight: window.innerHeight,

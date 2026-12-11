@@ -21,9 +21,10 @@
 // `openStore(path)`, whose opening, listing and decoding calls are the browser
 // package's, name for name.
 
-import * as path from "path";
-
+import { nativeModulePath } from "./native-path";
 import { nativeNotLoaded, reportProblem } from "./problems";
+
+export { nativeBinaryName } from "./native-path";
 
 import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageInfo, MessageListing, Placement, SliceRequest, SourceFormat, Stats, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
@@ -636,18 +637,11 @@ export interface FieldglassNative {
 
 let cached: FieldglassNative | undefined;
 
-export function nativeBinaryName(): string {
-  const platform = process.platform;
-  const arch = process.arch;
-  const abi = platform === "linux" ? "-gnu" : platform === "win32" ? "-msvc" : "";
-  return `fieldglass.${platform}-${arch}${abi}.node`;
-}
-
 export function loadNative(): FieldglassNative | undefined {
   if (cached) {
     return cached;
   }
-  const nodePath = path.join(__dirname, "..", "bin", nativeBinaryName());
+  const nodePath = nativeModulePath();
   try {
     // The native module path is computed at runtime from process.platform
     // / arch, so we must use require() rather than a static import. The
