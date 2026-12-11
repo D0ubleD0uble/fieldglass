@@ -138,7 +138,7 @@ fn a_prefix_cut_at_a_level_boundary_is_that_level_of_the_whole_message() {
                     (Ok(got), Ok(want)) => assert_same(got, want, &what),
                     (Err(got), Err(want)) => {
                         assert!(
-                            matches!(got, FieldglassError::UnsupportedSection(_)),
+                            matches!(got.kind(), FieldglassError::UnsupportedSection(_)),
                             "{what}: {got:?}"
                         );
                         assert_eq!(got.to_string(), want.to_string(), "{what}");
@@ -165,7 +165,7 @@ fn a_prefix_one_byte_short_is_the_level_below() {
         if level == coarsest {
             let err = got.expect_err("no level is whole yet");
             assert!(
-                matches!(err, FieldglassError::UnsupportedSection(_))
+                matches!(err.kind(), FieldglassError::UnsupportedSection(_))
                     && err
                         .to_string()
                         .contains("every packet of the coarsest resolution"),
@@ -241,7 +241,7 @@ fn assert_refused(bytes: Vec<u8>, expected: &str) {
             .decode_display(DecodeOptions::new(reduction))
             .expect_err("refused");
         assert!(
-            matches!(err, FieldglassError::UnsupportedSection(_)),
+            matches!(err.kind(), FieldglassError::UnsupportedSection(_)),
             "reduction {reduction}: {err:?}"
         );
         assert!(
@@ -368,7 +368,7 @@ fn a_level_past_the_pyramid_is_refused() {
     for n in [20_000, 200] {
         let err = display(&bytes, n, 6).expect_err("six levels of six resolutions");
         assert!(
-            matches!(err, FieldglassError::UnsupportedSection(_)),
+            matches!(err.kind(), FieldglassError::UnsupportedSection(_)),
             "{err:?}"
         );
         assert_eq!(err.to_string(), want.to_string(), "{n} bytes");
@@ -408,7 +408,7 @@ fn a_damaged_message_is_a_parse_error() {
         .find(|(n, _, _)| *n == 3)
         .expect("a §3");
     let err = MessagePrefix::parse(bytes[..gds + 20].to_vec()).expect_err("§3 is cut");
-    assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
+    assert!(matches!(err.kind(), FieldglassError::Parse(_)), "{err:?}");
 
     let mut not_soc = cut(&bytes, 400);
     not_soc[codestream_start(&bytes)] = 0;
@@ -416,7 +416,7 @@ fn a_damaged_message_is_a_parse_error() {
         .decode_display(DecodeOptions::new(1))
         .expect_err("no SOC");
     assert!(
-        matches!(err, FieldglassError::Parse(_)) && err.to_string().contains("SOC"),
+        matches!(err.kind(), FieldglassError::Parse(_)) && err.to_string().contains("SOC"),
         "{err:?}"
     );
 }
@@ -440,7 +440,7 @@ fn an_htj2k_prefix_is_a_parse_error() {
         for reduction in [0u8, 1, 5] {
             let err = display(&bytes, n, reduction).expect_err("HTJ2K");
             assert!(
-                matches!(&err, FieldglassError::Parse(m) if m.contains("HTJ2K")),
+                matches!(err.kind(), FieldglassError::Parse(m) if m.contains("HTJ2K")),
                 "{n} bytes at reduction {reduction}: {err:?}"
             );
         }
@@ -477,7 +477,7 @@ fn a_complete_section_7_is_decoded_as_the_whole_message_is() {
             .decode_display(DecodeOptions::new(reduction))
             .expect_err("an empty §7 decodes to nothing");
         assert!(
-            matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
+            matches!(err.kind(), FieldglassError::Parse(m) if m.contains("SOC")),
             "reduction {reduction}: {err:?}"
         );
         // A prefix's every level is a reduced decode, so its refusal is the
@@ -515,7 +515,7 @@ fn the_end_marker_is_checked_only_when_the_bytes_reach_it() {
     let mut garbage = bytes.clone();
     garbage[n - 4..].copy_from_slice(b"XXXX");
     let err = MessagePrefix::parse(garbage.clone()).expect_err("at its own length");
-    assert!(matches!(err, FieldglassError::Parse(m) if m.contains("7777")));
+    assert!(matches!(err.kind(), FieldglassError::Parse(m) if m.contains("7777")));
 
     let longer = with_total_length(garbage, n as u64 + 100);
     let got = prefix(longer)

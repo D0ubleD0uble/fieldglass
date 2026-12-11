@@ -196,7 +196,7 @@ fn first_reference_behind(fillers: usize) -> Vec<u8> {
 fn one_collection_is_still_held_to_the_object_budget() {
     let err = match Session::open(first_reference_behind(OBJECT_BUDGET)) {
         Ok(_) => panic!("a reference past the budget opens"),
-        Err(e) => e.to_string(),
+        Err(e) => e.message(),
     };
     let budget = format!("more than {OBJECT_BUDGET} HDF5 global-heap objects in one collection");
     assert!(err.contains(&budget), "{err}");

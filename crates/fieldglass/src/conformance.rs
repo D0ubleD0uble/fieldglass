@@ -1580,6 +1580,7 @@ pub fn error_codes() -> Vec<String> {
         "decode",
         "invalid_option",
         "no_such_message",
+        "not_fetched",
         "short_read",
         "unsupported",
         "unsupported_format",

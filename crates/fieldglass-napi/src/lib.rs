@@ -224,12 +224,7 @@ pub fn packing_label(packing: String) -> String {
 fn to_js(
     dto: Result<serde_json::Value, serde_json::Error>,
 ) -> Result<serde_json::Value, RenderError> {
-    dto.map_err(|e| {
-        Error::Decode {
-            detail: e.to_string(),
-        }
-        .into()
-    })
+    dto.map_err(|e| Error::decode(e.to_string()).into())
 }
 
 /// A unit string typeset for display (ADR-0007): what the extension shows
@@ -1078,9 +1073,9 @@ fn decoded_grid_of(
         // `Values` is `#[non_exhaustive]`; a width added later must be decided
         // here rather than read as nothing.
         other => {
-            return Err(Error::Unsupported {
-                detail: format!("a values width this host does not hand over: {other:?}"),
-            }
+            return Err(Error::unsupported(format!(
+                "a values width this host does not hand over: {other:?}"
+            ))
             .into());
         }
     };
@@ -1250,13 +1245,11 @@ impl MessageStream {
             // message table; say what is missing instead.
             return Err(
                 if matches!((placed.ni, placed.nj), (Some(i), Some(j)) if i > 0 && j > 0) {
-                    Error::Unsupported {
-                        detail: format!(
-                            "the {} grid is {}: its geometry places no point on the Earth",
-                            placed.label,
-                            placed.placement.as_str(),
-                        ),
-                    }
+                    Error::unsupported(format!(
+                        "the {} grid is {}: its geometry places no point on the Earth",
+                        placed.label,
+                        placed.placement.as_str(),
+                    ))
                     .into()
                 } else {
                     no_display_raster()
@@ -1649,10 +1642,7 @@ fn closed_display_grid() -> RenderError {
 /// The refusal every GRIB display entry point gives a message whose grid has no
 /// dimensions — see `MessageStream::placed`.
 fn no_display_raster() -> RenderError {
-    Error::Unsupported {
-        detail: "grid has no declared dimensions".to_string(),
-    }
-    .into()
+    Error::unsupported("grid has no declared dimensions").into()
 }
 
 /// A GRIB file held open across napi calls, read through `fieldglass::Session`:
@@ -1927,12 +1917,8 @@ impl<B> GribFile<B> {
     /// the API type, so a test asserts on what actually crossed.
     #[cfg(test)]
     fn info(&self, message_index: u32) -> Result<fieldglass::MessageInfo, RenderError> {
-        serde_json::from_value(self.message(message_index)?).map_err(|e| {
-            Error::Decode {
-                detail: e.to_string(),
-            }
-            .into()
-        })
+        serde_json::from_value(self.message(message_index)?)
+            .map_err(|e| Error::decode(e.to_string()).into())
     }
 
     fn resolved(&self, message_index: u32) -> Result<ResolvedField, RenderError> {
@@ -2953,11 +2939,9 @@ impl NetcdfFile {
             .into_iter()
             .find(|v| v.decode_index == variable_index as usize)
             .ok_or_else(|| {
-                Error::Unsupported {
-                    detail: format!(
-                        "variable index {variable_index} is not a renderable NetCDF variable"
-                    ),
-                }
+                Error::unsupported(format!(
+                    "variable index {variable_index} is not a renderable NetCDF variable"
+                ))
                 .into()
             })
     }
@@ -3015,12 +2999,10 @@ impl NetcdfFile {
         // `renderable` found the variable in this view, so it has the
         // attributes the unpack reads.
         let attributes = self.view.var(var.decode_index).ok_or_else(|| {
-            RenderError::from(Error::Decode {
-                detail: format!(
-                    "variable index {} has no attributes in this file's view",
-                    var.decode_index
-                ),
-            })
+            RenderError::from(Error::decode(format!(
+                "variable index {} has no attributes in this file's view",
+                var.decode_index
+            )))
         })?;
         let plane = self
             .reader
@@ -4130,11 +4112,22 @@ impl From<fieldglass::Error> for RenderError {
 impl RenderError {
     /// The error a `#[napi]` method returns.
     ///
-    /// An engine refusal is thrown here, as a JS `Error` whose `message` is
-    /// the API's, with `code` (the API's stable code) and `rangeRefusal` (the
-    /// `fieldglass::RangeRefusal`, or `null`) set on it. The error returned
-    /// then says an exception is already pending, so napi-rs throws nothing
-    /// over it.
+    /// An engine refusal is thrown here, as a JS `Error` named
+    /// `FieldglassError` whose `message` is the API's one line
+    /// (`fieldglass::Error::message`), with these set on it (#1072):
+    ///
+    /// - `code`, the API's stable code;
+    /// - every other field of the error's wire form, so `location` (the
+    ///   message, section, byte offset, template and variable, each `null`
+    ///   when unknown), `keys` for `not_fetched`, `detail`, and so on;
+    /// - `rangeRefusal`, the `fieldglass::RangeRefusal` or `null`, on every
+    ///   error as before;
+    /// - `help`, what a caller can do, or `null`;
+    /// - `cause`, a JS `Error` holding the reader's error behind it when there
+    ///   is one (`std::error::Error::source`), else absent.
+    ///
+    /// The browser module throws the same shape. The error returned then says
+    /// an exception is already pending, so napi-rs throws nothing over it.
     fn throw(self, env: &Env) -> napi::Error {
         let e = match self {
             Self::Napi(e) => return e,
@@ -4142,12 +4135,28 @@ impl RenderError {
         };
         let thrown = (|| -> napi::Result<()> {
             let mut error = env.create_error(napi::Error::from_reason(e.message()))?;
+            error.set_named_property("name", "FieldglassError")?;
+            // The wire form's fields, `code` among them, as the declaration
+            // generated from the schema names them.
+            if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(&e) {
+                for (key, value) in &fields {
+                    error.set_named_property(key.as_str(), env.to_js_value(value)?)?;
+                }
+            }
             error.set_named_property("code", e.code())?;
             match e.range_refusal() {
                 Some(refusal) => {
                     error.set_named_property("rangeRefusal", env.to_js_value(refusal)?)?;
                 }
                 None => error.set_named_property("rangeRefusal", Null)?,
+            }
+            match e.help() {
+                Some(help) => error.set_named_property("help", help)?,
+                None => error.set_named_property("help", Null)?,
+            }
+            if let Some(source) = std::error::Error::source(&e) {
+                let cause = env.create_error(napi::Error::from_reason(source.to_string()))?;
+                error.set_named_property("cause", cause)?;
             }
             env.throw(error)
         })();
@@ -4286,9 +4295,9 @@ fn render_over(
     // refused before this, by name (`fieldglass::check_slice_indices`); this
     // is the same refusal `Session::render` makes for any other field.
     if width == 0 || height == 0 {
-        return Err(Error::Unsupported {
-            detail: format!("nothing to draw: the raster is {width} columns by {height} rows"),
-        }
+        return Err(Error::unsupported(format!(
+            "nothing to draw: the raster is {width} columns by {height} rows"
+        ))
         .into());
     }
     let flip_y = if resolved.paints_the_source() {
@@ -4316,11 +4325,9 @@ fn render_over(
         .checked_mul(height as usize)
         .and_then(|px| px.checked_mul(4));
     if Some(rgba.len()) != expected {
-        return Err(Error::Unsupported {
-            detail: format!(
-                "a {width}×{height} RGBA raster does not fit this target's address space"
-            ),
-        }
+        return Err(Error::unsupported(format!(
+            "a {width}×{height} RGBA raster does not fit this target's address space"
+        ))
         .into());
     }
 

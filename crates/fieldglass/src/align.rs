@@ -84,13 +84,11 @@ pub fn aligned(a: &Source<'_>, b: &Source<'_>) -> Result<(), Error> {
                 .declined_family()
                 .is_some_and(|f| gb.declined_family() == Some(f)) =>
         {
-            Err(Error::Unsupported {
-                detail: format!(
-                    "the two fields declare different {} grids, and neither could be placed, \
+            Err(Error::unsupported(format!(
+                "the two fields declare different {} grids, and neither could be placed, \
                      so they cannot be combined",
-                    ga.label()
-                ),
-            })
+                ga.label()
+            )))
         }
         (Ok(ga), Ok(gb)) => Err(mismatch("grid", &describe(ga), &describe(gb))),
         (ga, gb) => Err(mismatch("grid", &side(ga), &side(gb))),
@@ -178,14 +176,12 @@ pub fn component_frame(
                 "earth-relative"
             }
         };
-        return Err(Error::Unsupported {
-            detail: format!(
-                "u and v cannot be drawn as one vector: their component frame differs \
+        return Err(Error::unsupported(format!(
+            "u and v cannot be drawn as one vector: their component frame differs \
                  (u: {}, v: {})",
-                name(a),
-                name(b)
-            ),
-        });
+            name(a),
+            name(b)
+        )));
     }
     Ok(requested.or(u).or(v).unwrap_or(false))
 }
@@ -197,12 +193,10 @@ fn unplaceable(e: &Error) -> String {
 
 /// The refusal, in one spelling so both halves of the gate read alike.
 fn mismatch(property: &str, a: &str, b: &str) -> Error {
-    Error::Unsupported {
-        detail: format!(
-            "the two fields are on different grids and cannot be combined: their \
+    Error::unsupported(format!(
+        "the two fields are on different grids and cannot be combined: their \
              {property} differs (A: {a}, B: {b})"
-        ),
-    }
+    ))
 }
 
 /// How a geometry is named in a refusal: its family, its raster shape, and
@@ -273,14 +267,14 @@ mod tests {
     #[test]
     fn a_pair_stating_two_frames_is_refused() {
         for requested in [None, E, G] {
-            let Err(Error::Unsupported { detail }) = component_frame(G, E, requested) else {
+            let Err(Error::Unsupported { detail, .. }) = component_frame(G, E, requested) else {
                 panic!("grid-relative u with earth-relative v was accepted");
             };
             assert!(
                 detail.contains("(u: grid-relative, v: earth-relative)"),
                 "{detail}"
             );
-            let Err(Error::Unsupported { detail }) = component_frame(E, G, requested) else {
+            let Err(Error::Unsupported { detail, .. }) = component_frame(E, G, requested) else {
                 panic!("earth-relative u with grid-relative v was accepted");
             };
             assert!(

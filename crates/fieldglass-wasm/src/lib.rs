@@ -141,20 +141,43 @@ pub fn glsl_snippet() -> String {
 /// `RangeRefusal` (which end, the value given, the field's own range, and a
 /// stable reason), so a page can point at the control that is wrong (#1155).
 /// It is `null` on every other error.
+///
+/// The error is named `FieldglassError` and carries every other field of the
+/// API error's wire form too (#1072): `location` (message, section, byte
+/// offset, template and variable, each `null` when unknown), `keys` for
+/// `not_fetched`, `detail` and the rest; `help`, what a caller can do, or
+/// `null`; and `cause`, an `Error` holding the reader's error behind it when
+/// there is one. The Node addon throws the same shape.
 fn throw(e: fieldglass::Error) -> JsValue {
     let err = js_sys::Error::new(&e.message());
-    // A failed property set would mean a frozen `Error.prototype`; the message
-    // is still correct without the code, so it is not worth failing the call.
-    let _ = js_sys::Reflect::set(
-        &err,
-        &JsValue::from_str("code"),
-        &JsValue::from_str(e.code()),
-    );
+    err.set_name("FieldglassError");
+    let set = |key: &str, value: &JsValue| {
+        // A failed property set would mean a frozen `Error.prototype`; the
+        // message is still correct without it, so it is not worth failing the
+        // call.
+        let _ = js_sys::Reflect::set(&err, &JsValue::from_str(key), value);
+    };
+    // The wire form's fields, `code` among them, as the generated declaration
+    // names them.
+    if let Ok(fields) = to_js(&e)
+        && let Ok(keys) = js_sys::Reflect::own_keys(&fields)
+    {
+        for key in keys.iter() {
+            if let Ok(value) = js_sys::Reflect::get(&fields, &key) {
+                let _ = js_sys::Reflect::set(&err, &key, &value);
+            }
+        }
+    }
+    set("code", &JsValue::from_str(e.code()));
     let refusal = e
         .range_refusal()
         .and_then(|r| to_js(r).ok())
         .unwrap_or(JsValue::NULL);
-    let _ = js_sys::Reflect::set(&err, &JsValue::from_str("rangeRefusal"), &refusal);
+    set("rangeRefusal", &refusal);
+    set("help", &nullable_text(e.help().as_deref()));
+    if let Some(source) = std::error::Error::source(&e) {
+        set("cause", &js_sys::Error::new(&source.to_string()).into());
+    }
     err.into()
 }
 

@@ -1228,12 +1228,12 @@ pub(crate) fn require_reprojectable(geometry: &GridGeometry, family: &str) -> Re
         // `GridSupport::of`) has no use for it.
         planar_grid_is_placeable(ok, proj)
             .then_some(())
-            .ok_or_else(|| Error::Unsupported {
-                detail: format!(
+            .ok_or_else(|| {
+                Error::unsupported(format!(
                     "grid type {:?} declares degenerate projection parameters, so its \
                      grid points have no geographic position",
                     geometry.kind()
-                ),
+                ))
             })
     };
     match geometry {
@@ -1266,22 +1266,20 @@ pub(crate) fn require_reprojectable(geometry: &GridGeometry, family: &str) -> Re
             if GeostationaryProjector::new(*p).is_well_defined() {
                 Ok(())
             } else {
-                Err(Error::Unsupported {
-                    detail: format!(
-                        "the message declares an Earth of r_eq = {} m and r_pol = {} m viewed \
+                Err(Error::unsupported(format!(
+                    "the message declares an Earth of r_eq = {} m and r_pol = {} m viewed \
                          from {} m (geosREq / geosRPol / geosHeight), which describes no body \
                          for the satellite's line of sight to meet",
-                        p.r_eq, p.r_pol, p.h_metres
-                    ),
-                })
+                    p.r_eq, p.r_pol, p.h_metres
+                )))
             }
         }
-        GridGeometry::Unsupported { .. } => Err(Error::Unsupported {
-            detail: match geometry.declined_family() {
+        GridGeometry::Unsupported { .. } => {
+            Err(Error::unsupported(match geometry.declined_family() {
                 Some(declined) => declined_detail(declined, "it cannot be reprojected"),
                 None => format!("reprojection not yet supported for grid type {family:?}"),
-            },
-        }),
+            }))
+        }
         _ => Ok(()),
     }
 }
@@ -1335,7 +1333,7 @@ fn require_declared_radius(
     } else {
         return Ok(());
     };
-    Err(Error::Unsupported { detail })
+    Err(Error::unsupported(detail))
 }
 
 /// The render window a warp target frames a grid with, from `core`.
@@ -2632,11 +2630,11 @@ fn require_forward_geolocation<'a>(
     declined: &str,
 ) -> Result<ForwardAt<'a>, Error> {
     let geometry = source.placed()?;
-    let map = forward_geolocation(geometry).ok_or_else(|| Error::Unsupported {
-        detail: match geometry.declined_family() {
+    let map = forward_geolocation(geometry).ok_or_else(|| {
+        Error::unsupported(match geometry.declined_family() {
             Some(family) => declined_detail(family, declined),
             None => unsupported(source.refused_as()),
-        },
+        })
     })?;
     // The family gate first, the grid's own constants second, and the order is
     // load-bearing: a space view is refused for what its *family* cannot do
@@ -4201,14 +4199,12 @@ pub fn zonal_mean(
 ) -> Result<crate::Line, Error> {
     let geometry = source.geometry.as_ref().map_err(Clone::clone)?;
     if !rows_are_latitude_circles(geometry) {
-        return Err(Error::Unsupported {
-            detail: format!(
-                "a zonal mean needs rows that are circles of latitude, which grid type \
+        return Err(Error::unsupported(format!(
+            "a zonal mean needs rows that are circles of latitude, which grid type \
                  {:?} does not have (only regular lat/lon, Gaussian, Mercator and their \
                  reduced forms)",
-                source.refused_as()
-            ),
-        });
+            source.refused_as()
+        )));
     }
     require_values_for_shape(source, values)?;
     let (ni, nj) = (source.ni as usize, source.nj as usize);
@@ -4219,9 +4215,9 @@ pub fn zonal_mean(
     for j in 0..nj {
         // Every point on a row shares its latitude, so the first names it.
         let Some((lat, _)) = place(0, u32::try_from(j).unwrap_or(u32::MAX)) else {
-            return Err(Error::Unsupported {
-                detail: format!("row {j} of this grid has no latitude to report"),
-            });
+            return Err(Error::unsupported(format!(
+                "row {j} of this grid has no latitude to report"
+            )));
         };
         latitudes.push(lat);
         let row = &values[j * ni..(j + 1) * ni];
@@ -5664,9 +5660,7 @@ mod warp_target_tests {
         // raising it, and this is the operation that surfaces it: a warp needs
         // a geometry and there is none.
         let raw: Vec<Option<f64>> = vec![Some(1.0); 135 * 95];
-        let refusal = Error::Unsupported {
-            detail: "missing polarStereoLov".to_string(),
-        };
+        let refusal = Error::unsupported("missing polarStereoLov");
         let src = Source {
             geometry: Err(refusal.clone()),
             ni: 135,

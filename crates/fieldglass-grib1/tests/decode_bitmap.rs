@@ -99,7 +99,7 @@ fn a_bitmap_shorter_than_the_grid_is_an_error() {
         panic!("short bitmap must error");
     };
     assert!(
-        matches!(&err, FieldglassError::Parse(m) if m.contains("12816") && m.contains("12825")),
+        matches!(err.kind(), FieldglassError::Parse(m) if m.contains("12816") && m.contains("12825")),
         "names both counts, got {err:?}"
     );
 }
@@ -113,7 +113,10 @@ fn padding_that_eats_into_the_grid_is_an_error() {
     let Err(err) = decode(with_bms(&body, 8)) else {
         panic!("one bit short must error");
     };
-    assert!(matches!(err, FieldglassError::Parse(_)), "got {err:?}");
+    assert!(
+        matches!(err.kind(), FieldglassError::Parse(_)),
+        "got {err:?}"
+    );
 }
 
 /// Bits beyond the grid are ignored: GRIB1 sections are padded to an even

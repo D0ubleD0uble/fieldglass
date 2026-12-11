@@ -85,6 +85,7 @@ use super::{
 use crate::api::Addressing;
 use crate::api::{Field, Scan};
 use crate::error::Error;
+use crate::error::ErrorLocation;
 
 /// A window to plan or decode: a lat/lon box over two axes of a variable, and a
 /// position on every other one.
@@ -441,10 +442,10 @@ impl Session {
     /// [`Error::NoSuchMessage`] for a variable index outside
     /// [`variables`](Self::variables); [`Error::InvalidOption`] for axes that
     /// are the same or outside the variable, a `slice_indices` of the wrong
-    /// length or past an axis, a box that is not finite or has an edge below
-    /// its opposite, and a source that was not given a chunk of the two
-    /// horizontal coordinates (named, so the host knows what to fetch; see
-    /// [`ObjectSource::unfetched`]);
+    /// length or past an axis, and a box that is not finite or has an edge
+    /// below its opposite; [`Error::NotFetched`] for a source that was not
+    /// given a chunk of the two horizontal coordinates, with the keys, so the
+    /// host knows what to fetch (see [`ObjectSource::unfetched`], #1171);
     /// [`Error::Unsupported`] for a slice placed on anything but a regular
     /// lat/lon grid running west to east, naming a horizontal coordinate the
     /// store left out and why, any chunk of them the store never wrote (it
@@ -506,9 +507,9 @@ impl Session {
     /// # Errors
     ///
     /// Those of [`plan_window`](Self::plan_window), plus
-    /// [`Error::InvalidOption`] for a box that holds no cell and, naming them,
-    /// for planned chunks the store's source was not given; and a decode
-    /// failure reading a chunk.
+    /// [`Error::InvalidOption`] for a box that holds no cell,
+    /// [`Error::NotFetched`] with the keys of planned chunks the store's source
+    /// was not given (#1171), and a decode failure reading a chunk.
     pub fn decode_window(
         &self,
         request: &WindowRequest,
@@ -523,27 +524,22 @@ impl Session {
         }
         // Everything the read needs that the host has not fetched, named in
         // one refusal rather than read as the fill value (#1124): a chunk, or
-        // for a shard given by range, its index or an inner chunk (#1123).
+        // for a shard given by range, its key (#1123). The keys are data, so
+        // the host fetches those and decodes again (#1171).
         let mut owed: Vec<String> = Vec::new();
         for run in &window.columns {
-            for item in window
+            for key in window
                 .arrays
                 .source
-                .unfetched_for(&window.var.name, &window.region(run))?
+                .unfetched_keys_for(&window.var.name, &window.region(run))?
             {
-                if !owed.contains(&item) {
-                    owed.push(item);
+                if !owed.contains(&key) {
+                    owed.push(key);
                 }
             }
         }
         if !owed.is_empty() {
-            return Err(Error::invalid_option(format!(
-                "the store was not given {}: fetch every chunk `plan_window` names (or, \
-                 for a sharded variable, every index and inner chunk range it names) \
-                 before decoding the window, and give one the store does not hold (a 404) \
-                 as absent",
-                owed.join(", ")
-            )));
+            return Err(Error::not_fetched(owed).at(ErrorLocation::variable(&window.var.name)));
         }
         let source = window.arrays.source.as_ref();
         let (ni, nj) = (window.ni(), window.nj());
@@ -559,13 +555,11 @@ impl Session {
             let run_width = usize::try_from(run.end - run.start).map_err(|_| too_large())?;
             let block = source.read_region(&window.var.name, &window.region(run))?;
             if block.len() != run_width * height {
-                return Err(Error::Decode {
-                    detail: format!(
-                        "a {height} x {run_width} region of {:?} read back {} values",
-                        window.var.name,
-                        block.len()
-                    ),
-                });
+                return Err(Error::decode(format!(
+                    "a {height} x {run_width} region of {:?} read back {} values",
+                    window.var.name,
+                    block.len()
+                )));
             }
             for j in 0..height {
                 for i in 0..run_width {
@@ -669,13 +663,10 @@ impl Session {
                 coordinate_chunks.extend(chunks);
             }
         }
+        // The keys as data, so the host fetches the coordinate chunks
+        // `coordinate_chunks` names and plans again (#1171).
         if !unfetched.is_empty() {
-            return Err(Error::invalid_option(format!(
-                "the store was not given {}: fetch the coordinate chunks \
-                     `coordinate_chunks` names before planning a window, and give one the \
-                     store does not hold (a 404) as absent",
-                ticked(&unfetched)
-            )));
+            return Err(Error::not_fetched(unfetched).at(ErrorLocation::variable(&var.name)));
         }
 
         // Placement refuses a coordinate that is not all finite numbers
@@ -689,7 +680,11 @@ impl Session {
         let placement = arrays
             .placement(&var, y, x)
             .map_err(|e| match Error::from(e) {
-                Error::Decode { detail } => {
+                Error::Decode {
+                    detail,
+                    location,
+                    cause,
+                } => {
                     let culprits: Vec<String> = coordinate_chunks
                         .iter()
                         .filter(|c| unwritten.contains(&c.key))
@@ -703,25 +698,25 @@ impl Session {
                     // refused as one, with the values and any unwritten
                     // chunk that gave them.
                     if culprits.is_empty() && detail.contains(", past the poles, ") {
-                        Error::Unsupported {
-                            detail: format!(
-                                "{:?} on these axes cannot be placed, so a box cannot be \
+                        Error::unsupported(format!(
+                            "{:?} on these axes cannot be placed, so a box cannot be \
                                  matched against it: {detail}{}",
-                                var.name,
-                                arrays.why_not_placed(&var, [y, x], &unwritten)
-                            ),
-                        }
+                            var.name,
+                            arrays.why_not_placed(&var, [y, x], &unwritten)
+                        ))
                     } else if culprits.is_empty() {
-                        Error::Decode { detail }
-                    } else {
-                        Error::Unsupported {
-                            detail: format!(
-                                "{:?} on these axes cannot be placed, so a box cannot be \
-                                 matched against it: {detail}{}",
-                                var.name,
-                                arrays.why_not_placed(&var, [y, x], &culprits)
-                            ),
+                        Error::Decode {
+                            detail,
+                            location,
+                            cause,
                         }
+                    } else {
+                        Error::unsupported(format!(
+                            "{:?} on these axes cannot be placed, so a box cannot be \
+                                 matched against it: {detail}{}",
+                            var.name,
+                            arrays.why_not_placed(&var, [y, x], &culprits)
+                        ))
                     }
                 }
                 other => other,
@@ -738,16 +733,14 @@ impl Session {
                 } else {
                     String::new()
                 };
-                return Err(Error::Unsupported {
-                    detail: format!(
-                        "a window is planned over a slice placed on a regular lat/lon grid \
+                return Err(Error::unsupported(format!(
+                    "a window is planned over a slice placed on a regular lat/lon grid \
                          running west to east; {:?} on these axes is placed as `{}`{}{}",
-                        var.name,
-                        other.label(),
-                        past,
-                        arrays.why_not_placed(&var, [y, x], &unwritten)
-                    ),
-                });
+                    var.name,
+                    other.label(),
+                    past,
+                    arrays.why_not_placed(&var, [y, x], &unwritten)
+                )));
             }
         };
         let forward = placement.geometry.forward_at();
@@ -765,14 +758,12 @@ impl Session {
             .chain(&lons)
             .all(|v| v.is_some_and(f64::is_finite))
         {
-            return Err(Error::Unsupported {
-                detail: format!(
-                    "{:?} on these axes is placed by coordinates that are not all finite \
+            return Err(Error::unsupported(format!(
+                "{:?} on these axes is placed by coordinates that are not all finite \
                      numbers, so a box cannot be matched against them{}",
-                    var.name,
-                    arrays.why_not_placed(&var, [y, x], &unwritten)
-                ),
-            });
+                var.name,
+                arrays.why_not_placed(&var, [y, x], &unwritten)
+            )));
         }
         // A billionth of a cell, so an edge on a center holds it.
         let slack = |a: Option<f64>, b: Option<f64>| match (a, b) {
@@ -1022,9 +1013,7 @@ fn ticked(keys: &[String]) -> String {
 
 /// The refusal for a window larger than this target can address.
 fn too_large() -> Error {
-    Error::Unsupported {
-        detail: "the window holds more cells than this target can address".to_string(),
-    }
+    Error::unsupported("the window holds more cells than this target can address")
 }
 
 /// Whether `lon` lies on the eastward arc from `west` to `east`, both included,
@@ -1186,11 +1175,11 @@ pub(super) trait Keyed: ArraySource {
         region: &[Range<u64>],
     ) -> Result<Option<ShardReads>, FieldglassError>;
 
-    /// What a read of `region` of `array` needs that the source was never
-    /// given, worded for a refusal
-    /// ([`fieldglass_zarr::ZarrStore::unfetched_for`]). Empty for a container
-    /// not stored as keyed objects.
-    fn unfetched_for(
+    /// The keys of what a read of `region` of `array` needs that the source
+    /// was never given
+    /// ([`fieldglass_zarr::ZarrStore::unfetched_keys_for`], #1171). Empty for
+    /// a container not stored as keyed objects.
+    fn unfetched_keys_for(
         &self,
         array: &str,
         region: &[Range<u64>],
@@ -1241,12 +1230,12 @@ impl<O: ObjectSource> Keyed for fieldglass_zarr::ZarrStore<O> {
         Ok(Some((indexes, inner)))
     }
 
-    fn unfetched_for(
+    fn unfetched_keys_for(
         &self,
         array: &str,
         region: &[Range<u64>],
     ) -> Result<Vec<String>, FieldglassError> {
-        fieldglass_zarr::ZarrStore::unfetched_for(self, array, region)
+        fieldglass_zarr::ZarrStore::unfetched_keys_for(self, array, region)
     }
 }
 
@@ -1279,7 +1268,7 @@ where
         Ok(None)
     }
 
-    fn unfetched_for(
+    fn unfetched_keys_for(
         &self,
         _array: &str,
         _region: &[Range<u64>],

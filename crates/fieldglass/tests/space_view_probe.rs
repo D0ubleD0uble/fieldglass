@@ -223,9 +223,7 @@ fn an_unplaced_raster_is_not_called_off_the_earth() {
     let field = cmi();
     let values = values(&field);
     let source = Source {
-        geometry: Err(fieldglass::Error::Unsupported {
-            detail: "no grid".into(),
-        }),
+        geometry: Err(fieldglass::Error::unsupported("no grid")),
         ..field.source()
     };
     let probe = probe_cell(&source, &values, 12, 12);

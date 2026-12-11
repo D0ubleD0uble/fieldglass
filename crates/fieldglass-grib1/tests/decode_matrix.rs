@@ -110,7 +110,7 @@ fn scalar_decode_rejects_matrix_of_values() {
     let err = reader
         .decode_message_values(0)
         .expect_err("matrixOfValues=1 rejected by scalar path");
-    match err {
+    match err.kind() {
         fieldglass_core::FieldglassError::UnsupportedSection(msg) => {
             assert!(msg.contains("matrixOfValues"), "msg = {msg:?}");
             assert!(
@@ -173,7 +173,7 @@ fn an_all_absent_bitmap_with_a_huge_matrix_is_refused_before_allocating() {
         .decode_matrix_message(0)
         .expect_err("a field past the cell cap must be refused");
     assert!(
-        matches!(&err, fieldglass_grib1::FieldglassError::Parse(m) if m.contains("cell cap")),
+        matches!(err.kind(), fieldglass_grib1::FieldglassError::Parse(m) if m.contains("cell cap")),
         "got {err:?}"
     );
 }
@@ -196,7 +196,7 @@ fn checks_bits_per_value_before_the_datum_as_grib2_does() {
         reader.decode_matrix_message(0).expect_err("refused")
     };
     assert_eq!(
-        edit(0).to_string(),
+        edit(0).kind().to_string(),
         fieldglass_grib1::FieldglassError::Parse(
             "grid_simple_matrix bits_per_value 0 is unsupported (expected 1..=32)".into()
         )

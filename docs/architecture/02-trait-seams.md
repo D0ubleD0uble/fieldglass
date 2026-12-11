@@ -163,7 +163,8 @@ sparse array's fill value, and a chunk nobody fetched read as fill would put
 fill values on a screen and call them data. `get` still answers `None` for it,
 so a store's walk, which asks for documents a store may not have, opens on the
 metadata alone; `ZarrStore`'s region read asks `unfetched` before it reads a
-chunk and refuses, naming every key. `MemoryObjects` and `DirectoryObjects` hold
+chunk and refuses with `NotFetched`, whose keys a host fetches before it reads
+again (#1171). `MemoryObjects` and `DirectoryObjects` hold
 a whole store, so the provided default, nothing unfetched, is their answer.
 
 An object can also be held in part (#1123). A [Zarr shard](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html) is one object holding
