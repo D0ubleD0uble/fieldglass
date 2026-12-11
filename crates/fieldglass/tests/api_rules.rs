@@ -35,14 +35,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, CombineOpInfo, ContourOptions,
-    DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error, Field,
-    FullDetail, Georef, GridSupport, Identification, Isoline, LeftOutArray, LeftOutCause, Line,
-    LineRequest, ListedGrid, Location, LonLatIsoline, MessageFingerprint, MessageInfo,
-    MessageListing, MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive,
-    Probe, Projected, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster,
-    RenderOptions, ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation,
-    StatisticalStep, Stats, SurfaceCodes, TargetKind, Values, VariableInfo, VectorMismatch,
-    VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
+    DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error, ErrorLocation,
+    Field, FullDetail, Georef, GridSupport, Identification, Isoline, LeftOutArray, LeftOutCause,
+    Line, LineRequest, ListedGrid, LonLatIsoline, MessageFingerprint, MessageInfo, MessageListing,
+    MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive, Probe, Projected,
+    RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster, RenderOptions,
+    ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
+    SurfaceCodes, TargetKind, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
+    Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -185,7 +185,7 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // --- error.rs -----------------------------------------------------------
     ("Error", Class::Wire, ""),
     // Where an error happened (#1072).
-    ("Location", Class::Wire, ""),
+    ("ErrorLocation", Class::Wire, ""),
     (
         "Cause",
         Class::Engine,
@@ -606,7 +606,7 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<RangeRefusalReason>();
     is_wire_shaped::<RangeEnd>();
     is_wire_shaped::<Error>();
-    is_wire_shaped::<Location>();
+    is_wire_shaped::<ErrorLocation>();
     is_wire_shaped::<DecodeOptions>();
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
@@ -800,8 +800,8 @@ fn every_wire_type_round_trips_through_json() {
         "Error",
         r#"{"code":"not_fetched","keys":["t/c/0/0"],"location":{"messageIndex":null,"byteOffset":null,"section":null,"template":null,"variable":"t"}}"#,
     );
-    round_trip::<Location>(
-        "Location",
+    round_trip::<ErrorLocation>(
+        "ErrorLocation",
         r#"{"messageIndex":null,"byteOffset":null,"section":null,"template":null,"variable":null}"#,
     );
     round_trip::<Error>(
@@ -1056,7 +1056,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "Warped",
     "Raster",
     "Error",
-    "Location",
+    "ErrorLocation",
     "DecodeOptions",
     "DisplayDecodeOptions",
     "SliceRequest",
@@ -2182,7 +2182,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Values>("Values");
     check_schema::<Raster>("Raster");
     check_schema::<Error>("Error");
-    check_schema::<Location>("Location");
+    check_schema::<ErrorLocation>("ErrorLocation");
     check_schema::<RenderOptions>("RenderOptions");
     check_schema::<DecodeOptions>("DecodeOptions");
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
@@ -2263,7 +2263,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Values",
     "Raster",
     "Error",
-    "Location",
+    "ErrorLocation",
     "RenderOptions",
     "DecodeOptions",
     "DisplayDecodeOptions",
@@ -2601,7 +2601,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
-        Error, Location, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
     );
     register!(returned ["fetchplan"]:
         PlanItem, PlanRange, Address, Expectation, ParameterId, LevelSpec, Surface, Candidate,

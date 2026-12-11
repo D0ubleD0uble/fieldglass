@@ -69,7 +69,7 @@ use crate::api::MessageFingerprint;
 use crate::api::AxisValues;
 #[cfg(feature = "analysis")]
 use crate::combine::CombineOp;
-use crate::error::{Error, Location};
+use crate::error::{Error, ErrorLocation};
 
 /// How a decode should be shaped.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2946,17 +2946,17 @@ impl Session {
         not(any(feature = "netcdf", feature = "zarr")),
         allow(unused_variables, clippy::unused_self)
     )]
-    fn variable_location(&self, variable: u32) -> Location {
+    fn variable_location(&self, variable: u32) -> ErrorLocation {
         match &self.reader {
             #[cfg(any(feature = "netcdf", feature = "zarr"))]
             Reader::Arrays(a) => renderable_arrays(a.source.group())
                 .get(variable as usize)
-                .map_or_else(Location::default, |var| {
-                    Location::variable(var.name.clone())
+                .map_or_else(ErrorLocation::default, |var| {
+                    ErrorLocation::variable(var.name.clone())
                 }),
             // Unreachable in a build with arrays alone.
             #[allow(unreachable_patterns)]
-            _ => Location::default(),
+            _ => ErrorLocation::default(),
         }
     }
 
@@ -3014,7 +3014,7 @@ impl Session {
     /// describes the file rather than describing Fieldglass.
     pub fn decode(&self, index: u32, options: &DecodeOptions) -> Result<Field, Error> {
         self.decode_message(index, options)
-            .map_err(|e| e.at(Location::message(index)))
+            .map_err(|e| e.at(ErrorLocation::message(index)))
     }
 
     /// [`decode`](Self::decode), before its error says which message.
@@ -3263,7 +3263,7 @@ impl Session {
         options: &DisplayDecodeOptions,
     ) -> Result<DisplayField, Error> {
         self.decode_display_message(index, options)
-            .map_err(|e| e.at(Location::message(index)))
+            .map_err(|e| e.at(ErrorLocation::message(index)))
     }
 
     /// [`decode_display`](Self::decode_display), before its error says which
@@ -4072,7 +4072,7 @@ impl Session {
     /// gives it.
     pub fn place_message(&self, index: u32) -> Result<Georef, Error> {
         self.place_message_unlocated(index)
-            .map_err(|e| e.at(Location::message(index)))
+            .map_err(|e| e.at(ErrorLocation::message(index)))
     }
 
     /// [`place_message`](Self::place_message), before its error says which
@@ -4463,7 +4463,7 @@ impl Session {
         lon: f64,
     ) -> Result<Option<MessageProbe>, Error> {
         self.probe_message_unlocated(index, lat, lon)
-            .map_err(|e| e.at(Location::message(index)))
+            .map_err(|e| e.at(ErrorLocation::message(index)))
     }
 
     /// [`probe_message`](Self::probe_message), before its error says which

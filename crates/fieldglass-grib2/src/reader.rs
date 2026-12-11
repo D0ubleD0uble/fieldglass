@@ -32,7 +32,7 @@ use fieldglass_core::bytes::{
 };
 use fieldglass_core::sht::SpectralTruncation;
 use fieldglass_core::{
-    FieldglassError, GlobalGrid, GridGeometry, Location, StoredRuns, SynthesizedField,
+    ErrorLocation, FieldglassError, GlobalGrid, GridGeometry, StoredRuns, SynthesizedField,
 };
 use std::borrow::Cow;
 
@@ -83,14 +83,15 @@ pub struct Grib2Message {
 
 impl Grib2Message {
     /// Where §6 is, for an error about the bitmap (#1072).
-    fn bitmap_location(&self) -> Location {
-        Location::section(BMS_SECTION_NUMBER, self.bms_range.start).in_message(self.message_index)
+    fn bitmap_location(&self) -> ErrorLocation {
+        ErrorLocation::section(BMS_SECTION_NUMBER, self.bms_range.start)
+            .in_message(self.message_index)
     }
 
     /// Where §7 is, and the §5 template its data is packed by, for an error
     /// about the data (#1072).
-    fn data_location(&self) -> Location {
-        Location::section(DS_SECTION_NUMBER, self.ds_range.start)
+    fn data_location(&self) -> ErrorLocation {
+        ErrorLocation::section(DS_SECTION_NUMBER, self.ds_range.start)
             .in_message(self.message_index)
             .with_template(DRS_SECTION_NUMBER, self.drs.template_number)
     }
@@ -1558,7 +1559,7 @@ fn read_message_at<S: ByteSource + ?Sized>(
 /// that are present, which may be fewer than its five-byte header.
 ///
 /// A failure carries the message's index and offset, and for a section the
-/// section's number and offset, as a [`Location`] (#1072).
+/// section's number and offset, as a [`ErrorLocation`] (#1072).
 fn read_message<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
@@ -1566,7 +1567,7 @@ fn read_message<S: ByteSource + ?Sized>(
     prefix: bool,
 ) -> Result<Grib2Message, FieldglassError> {
     read_sections(source, offset, message_index, prefix)
-        .map_err(|e| e.at(Location::message(message_index).at_offset(offset)))
+        .map_err(|e| e.at(ErrorLocation::message(message_index).at_offset(offset)))
 }
 
 /// [`read_message`]'s walk, before its failures are given the message's
@@ -1646,7 +1647,7 @@ fn read_sections<S: ByteSource + ?Sized>(
     }
     let at = cursor.position();
     let ids = parse_identification_with_header(section_bytes(&mut cursor, ids_header)?, ids_header)
-        .map_err(|e| e.at(Location::section(IDS_SECTION_NUMBER, at)))?;
+        .map_err(|e| e.at(ErrorLocation::section(IDS_SECTION_NUMBER, at)))?;
     // Every `parse_*_with_header` below has held its declared length to the
     // bytes left in the message, so each skip stays inside it.
     cursor.skip(ids_header.length as usize)?;
@@ -1659,7 +1660,7 @@ fn read_sections<S: ByteSource + ?Sized>(
         if next.number == LUS_SECTION_NUMBER {
             let at = cursor.position();
             let lus = parse_local_use_with_header(section_bytes(&mut cursor, next)?, next)
-                .map_err(|e| e.at(Location::section(LUS_SECTION_NUMBER, at)))?;
+                .map_err(|e| e.at(ErrorLocation::section(LUS_SECTION_NUMBER, at)))?;
             let range = ByteRange::new(cursor.position(), u64::from(lus.section_length));
             cursor.skip(lus.section_length as usize)?;
             Some(range)
@@ -1680,7 +1681,7 @@ fn read_sections<S: ByteSource + ?Sized>(
     let at = cursor.position();
     let gds =
         parse_grid_definition_with_header(section_bytes(&mut cursor, gds_header)?, gds_header)
-            .map_err(|e| e.at(Location::section(GDS_SECTION_NUMBER, at)))?;
+            .map_err(|e| e.at(ErrorLocation::section(GDS_SECTION_NUMBER, at)))?;
     cursor.skip(gds_header.length as usize)?;
 
     // §4 PDS — required by the WMO spec in every message.
@@ -1695,7 +1696,7 @@ fn read_sections<S: ByteSource + ?Sized>(
     let at = cursor.position();
     let pds =
         parse_product_definition_with_header(section_bytes(&mut cursor, pds_header)?, pds_header)
-            .map_err(|e| e.at(Location::section(PDS_SECTION_NUMBER, at)))?;
+            .map_err(|e| e.at(ErrorLocation::section(PDS_SECTION_NUMBER, at)))?;
     cursor.skip(pds_header.length as usize)?;
 
     // §5 DRS — required by the WMO spec in every message.
@@ -1710,7 +1711,7 @@ fn read_sections<S: ByteSource + ?Sized>(
     let at = cursor.position();
     let drs =
         parse_data_representation_with_header(section_bytes(&mut cursor, drs_header)?, drs_header)
-            .map_err(|e| e.at(Location::section(DRS_SECTION_NUMBER, at)))?;
+            .map_err(|e| e.at(ErrorLocation::section(DRS_SECTION_NUMBER, at)))?;
     cursor.skip(drs_header.length as usize)?;
 
     // §6 BMS — required by spec (its "indicator" byte signals

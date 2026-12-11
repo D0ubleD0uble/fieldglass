@@ -181,7 +181,7 @@ fn a_read_short_of_chunks_names_them_and_succeeds_once_given() {
     };
 
     let err = decode(&session).expect_err("no chunk was given");
-    let Error::NotFetched { keys, location } = &err else {
+    let Error::NotFetched { keys, location, .. } = &err else {
         panic!("expected not_fetched, got {err:?}");
     };
     assert!(!keys.is_empty());

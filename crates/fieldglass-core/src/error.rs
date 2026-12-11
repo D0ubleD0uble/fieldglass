@@ -24,7 +24,7 @@
 //!   given objects the read needs. The keys are data, so a host fetches them
 //!   and calls again.
 //! - [`Located`](FieldglassError::Located): any of the above, with where in
-//!   the file it happened. A reader adds a [`Location`] at its section and
+//!   the file it happened. A reader adds a [`ErrorLocation`] at its section and
 //!   message boundaries, and [`FieldglassError::kind`] looks past it.
 //!
 //! The enum is `#[non_exhaustive]`, so a new variant isn't a breaking change.
@@ -121,10 +121,15 @@ pub enum FieldglassError {
     /// them yet. The keys are data so a host can fetch exactly those and call
     /// again, rather than parse them out of prose. A key held only in part (a
     /// shard given by range) is named whole.
+    ///
+    /// Build one with [`FieldglassError::not_fetched`].
     #[error("{} not fetched: {}", count_keys(keys.len()), name_keys(keys))]
+    #[non_exhaustive]
     NotFetched {
-        /// Every key the read needs and the source was never given, in the
-        /// order the read would have asked for them, each once.
+        /// The keys this read reached and the source was never given, in the
+        /// order the read would have asked for them, each once. Once they are
+        /// given, a retry may name more: a read that needs one object to find
+        /// the next stops at the first it lacks.
         keys: Vec<String>,
     },
     /// Another error, with where in the file it happened (#1072).
@@ -137,9 +142,10 @@ pub enum FieldglassError {
     /// one, so an error holds at most one of these and it is the outermost.
     /// Match on [`FieldglassError::kind`] to see past it.
     #[error("{error} (at {location})")]
+    #[non_exhaustive]
     Located {
         /// Where the failure happened, as far as the reader knows.
-        location: Location,
+        location: ErrorLocation,
         /// The failure.
         error: Box<FieldglassError>,
     },
@@ -165,8 +171,8 @@ fn name_keys(keys: &[String]) -> String {
     out.join(", ")
 }
 
-/// Where in a file an error happened, as far as the reader that raised it
-/// knows (#1072).
+/// Where an error happened, as far as the reader that raised it knows
+/// (#1072).
 ///
 /// Every field is optional because each format knows different things: a GRIB
 /// reader knows the message, the section and its byte offset, and for a data
@@ -178,11 +184,16 @@ fn name_keys(keys: &[String]) -> String {
 /// and a new field is not a breaking change.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Location {
-    /// The message's index in the file, counting from 0.
+pub struct ErrorLocation {
+    /// The message's index, counting from 0, within the bytes the reader was
+    /// given. For a reader opened on one message, such as a GRIB reader's
+    /// `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
+    /// so 0, not its index in the file.
     pub message_index: Option<usize>,
-    /// Where the failing part starts in the source: the section's first byte
-    /// when [`section`](Self::section) is known, else the message's.
+    /// Where the failing part starts, within the bytes the reader was given:
+    /// the section's first byte when [`section`](Self::section) is known,
+    /// else the message's. For a reader opened on one message it counts from
+    /// that message's start, not the file's.
     pub byte_offset: Option<u64>,
     /// The section's number in its edition's own numbering: GRIB2 sections 0
     /// to 8, GRIB1 sections 0 to 5.
@@ -193,7 +204,7 @@ pub struct Location {
     pub variable: Option<String>,
 }
 
-impl Location {
+impl ErrorLocation {
     /// A location in message `index`.
     #[must_use]
     pub fn message(index: usize) -> Self {
@@ -253,8 +264,8 @@ impl Location {
     ///
     /// The inner location is the more specific one: a section's offset wins
     /// over its message's.
-    pub fn fill_from(&mut self, outer: &Location) {
-        let Location {
+    pub fn fill_from(&mut self, outer: &ErrorLocation) {
+        let ErrorLocation {
             message_index,
             byte_offset,
             section,
@@ -273,7 +284,7 @@ impl Location {
     }
 }
 
-impl std::fmt::Display for Location {
+impl std::fmt::Display for ErrorLocation {
     /// `message 3, section 7, template 5.0, byte 1234`, naming only what is
     /// known, or `an unknown place` when nothing is.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -327,6 +338,12 @@ impl FieldglassError {
         Self::OutOfRange { index, bound }
     }
 
+    /// [`NotFetched`](Self::NotFetched) for `keys`.
+    #[must_use]
+    pub fn not_fetched(keys: Vec<String>) -> Self {
+        Self::NotFetched { keys }
+    }
+
     /// This error, at `location`.
     ///
     /// An error that already has a location keeps what it knows and takes
@@ -334,7 +351,7 @@ impl FieldglassError {
     /// section and its caller the message without nesting. An empty location
     /// changes nothing.
     #[must_use]
-    pub fn at(self, location: Location) -> Self {
+    pub fn at(self, location: ErrorLocation) -> Self {
         match self {
             Self::Located {
                 location: mut inner,
@@ -356,7 +373,7 @@ impl FieldglassError {
 
     /// Where this error happened, if a reader said.
     #[must_use]
-    pub fn location(&self) -> Option<&Location> {
+    pub fn location(&self) -> Option<&ErrorLocation> {
         match self {
             Self::Located { location, .. } => Some(location),
             _ => None,
@@ -375,14 +392,14 @@ impl FieldglassError {
 
     /// The location (empty if none) and the error itself, taken apart.
     #[must_use]
-    pub fn into_parts(self) -> (Location, Self) {
+    pub fn into_parts(self) -> (ErrorLocation, Self) {
         match self {
             Self::Located { location, error } => {
                 let (mut inner, kind) = error.into_parts();
                 inner.fill_from(&location);
                 (inner, kind)
             }
-            other => (Location::default(), other),
+            other => (ErrorLocation::default(), other),
         }
     }
 }
@@ -447,8 +464,8 @@ mod tests {
     #[test]
     fn a_location_merges_rather_than_nesting() {
         let err = FieldglassError::Parse("bad bitmap".into())
-            .at(Location::section(6, 120))
-            .at(Location::message(3).at_offset(100));
+            .at(ErrorLocation::section(6, 120))
+            .at(ErrorLocation::message(3).at_offset(100));
         let FieldglassError::Located { location, error } = &err else {
             panic!("expected Located, got {err:?}");
         };
@@ -474,7 +491,7 @@ mod tests {
 
     #[test]
     fn an_empty_location_changes_nothing() {
-        let err = FieldglassError::Parse("x".into()).at(Location::default());
+        let err = FieldglassError::Parse("x".into()).at(ErrorLocation::default());
         assert!(matches!(err, FieldglassError::Parse(_)));
         assert!(err.location().is_none());
     }

@@ -233,7 +233,7 @@ pub use detect::Format;
 pub use detect::detect_format;
 pub use detect::detect_from_bytes;
 pub use detect::{DETECT_WINDOW, HDF5_SIGNATURE, HDF5_SIGNATURE_OFFSETS, find_hdf5_signature};
-pub use error::{FieldglassError, Location, printable_bytes};
+pub use error::{ErrorLocation, FieldglassError, printable_bytes};
 pub use global_grid::{GlobalGrid, SynthesizedField};
 #[cfg(feature = "render")]
 pub use overlay::{ProjectedPolylines, SourceOverlayTarget, project_polylines};

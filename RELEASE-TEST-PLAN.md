@@ -273,6 +273,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t63.grib2`, `bifourier_ellipse_ieee32.grib2` | 1 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_unsupported_type.nc` | 1 |
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
+| `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 2 |
 
 ---
 

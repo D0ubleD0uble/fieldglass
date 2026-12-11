@@ -205,7 +205,7 @@ fn a_window_plans_and_reads_exactly_the_inner_chunks_it_intersects() {
                     continue;
                 }
                 let err = err.expect_err("owes the inner chunks");
-                let FieldglassError::NotFetched { keys: named } = err.kind() else {
+                let FieldglassError::NotFetched { keys: named, .. } = err.kind() else {
                     panic!("{name}: expected NotFetched, got {err:?}");
                 };
                 assert_eq!(named, &keys, "{name}");

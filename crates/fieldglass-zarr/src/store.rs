@@ -583,7 +583,7 @@ fn read_v2_level<O: ObjectSource>(
     // The keys as data, so a host fetches them and opens again (#1171). One
     // the store does not hold is given as absent (a 404).
     if !owed.is_empty() {
-        return Err(FieldglassError::NotFetched { keys: owed });
+        return Err(FieldglassError::not_fetched(owed));
     }
     Ok(())
 }
@@ -1081,9 +1081,7 @@ fn read<O: ObjectSource>(
         // The keys as data, so a host fetches them and reads again (#1171).
         // One the store does not hold is given as absent (a 404).
         if !owed.is_empty() {
-            return Err(FieldglassError::NotFetched {
-                keys: sharded::Owed::keys(&owed),
-            });
+            return Err(FieldglassError::not_fetched(sharded::Owed::keys(&owed)));
         }
     }
     objects.prefetch(&refs)?;

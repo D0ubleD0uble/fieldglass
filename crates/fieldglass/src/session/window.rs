@@ -85,7 +85,7 @@ use super::{
 use crate::api::Addressing;
 use crate::api::{Field, Scan};
 use crate::error::Error;
-use crate::error::Location;
+use crate::error::ErrorLocation;
 
 /// A window to plan or decode: a lat/lon box over two axes of a variable, and a
 /// position on every other one.
@@ -539,7 +539,7 @@ impl Session {
             }
         }
         if !owed.is_empty() {
-            return Err(Error::not_fetched(owed).at(Location::variable(&window.var.name)));
+            return Err(Error::not_fetched(owed).at(ErrorLocation::variable(&window.var.name)));
         }
         let source = window.arrays.source.as_ref();
         let (ni, nj) = (window.ni(), window.nj());
@@ -666,7 +666,7 @@ impl Session {
         // The keys as data, so the host fetches the coordinate chunks
         // `coordinate_chunks` names and plans again (#1171).
         if !unfetched.is_empty() {
-            return Err(Error::not_fetched(unfetched).at(Location::variable(&var.name)));
+            return Err(Error::not_fetched(unfetched).at(ErrorLocation::variable(&var.name)));
         }
 
         // Placement refuses a coordinate that is not all finite numbers
