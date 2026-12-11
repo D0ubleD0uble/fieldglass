@@ -2,9 +2,10 @@
 
 **Status:** Accepted (2026-12-10, the owner's four decisions on #419). Written
 2026-12-11. Governs the ICON epic #1984: #1985, #1986, #420, #1987 and #1988,
-with #1989 and #1990 after them. D3, D8 and D9 below are this record's own
-calls, pending the owner's acknowledgement, and the API note under
-Consequences corrects the wording of owner decision 3.
+with #1989 and #1990 after them. D3, D8 and D9 below, and the rules marked
+"(this record's call)" inside other decisions, are this record's own calls,
+pending the owner's acknowledgement, and the API note under Consequences
+corrects the wording of owner decision 3.
 
 ## Context
 
@@ -91,7 +92,9 @@ owner decisions 1 to 4 here. The same day the owner accepted the scoping
 comment's answers on resolution order, cache, layer split and hosts "as
 proposed". This record's decisions are numbered D1 to D10, and each says
 which of those it comes from. D3, D8 and D9 come from neither: they are this
-record's calls, pending the owner's acknowledgement.
+record's calls, pending the owner's acknowledgement. So are the rules marked
+"(this record's call)" inside a decision that otherwise comes from the owner
+or the scoping proposal.
 
 Names below are provisional, in the sense of
 [`docs/architecture/planned/README.md`](../architecture/planned/README.md):
@@ -118,7 +121,9 @@ coordinates for any grid.
 4. Sibling files in the same folder, read for their headers only. The
    extension does this; the browser host has no folder to look in.
 5. Files the user picks. The picker accepts more than one file, because DWD
-   publishes CLAT and CLON separately.
+   publishes CLAT and CLON separately (this record's call). Within one pick, a
+   file whose coordinates match no field is skipped and reported; it doesn't
+   fail the rest of the pick.
 6. Later, an opt-in download (#1990, deferred; D6).
 
 Steps 1 and 2 happen inside `Session`. Steps 3 to 6 are a host's, and each
@@ -126,15 +131,15 @@ ends in the host handing bytes to step 2.
 
 A remembered association (step 3) that no longer passes the match of D3, for
 example because the file was replaced, is dropped, and resolution falls
-through to step 4.
+through to step 4 (this record's call).
 
 A CLAT without its CLON, or the reverse, is held by the session until its
 partner arrives, from the same file or a later attach. Until then the grid
-stays unresolved.
+stays unresolved (this record's call).
 
 A small table from grid number to model name, keyed by center as well (for
-center 78: 47 is ICON-D2, 62 the EU nest, 26 global), may name a grid in a
-message. It is never used to match coordinates to a field. DWD regridded
+center 78: 47 is ICON-D2, 62 the EU nest, 26 global; keying it by center is
+this record's call), may name a grid in a message. It is never used to match coordinates to a field. DWD regridded
 ICON-EU in 2026, so a table can be out of date, and content can't.
 
 ### D3. A field and its coordinates match on four things (this record's call)
@@ -170,10 +175,12 @@ grids; reading those as coordinates is out of scope until someone asks.
   N cells (`ni` = N, `nj` = 1) through the existing packings (#1985). It also
   recognizes CLAT and CLON as coordinates for their grid. It links nothing
   new, and it holds no URL.
-- `fieldglass-core` gains only a flag that a lookup grid has no rows and
-  columns, so contours and vectors are refused on it (#1986). That is a defect
-  today for any lookup grid that is one row of cells, not only ICON's. Core
-  adds no dependency (conventions, "A format crate stays lightweight").
+- `fieldglass-core` gains a flag and one `GridGeometry` arm. The flag says a
+  lookup grid has no rows and columns, so contours and vectors are refused on
+  it (#1986); that is a defect today for any lookup grid that is one row of
+  cells, not only ICON's. The arm is the unstructured identity of D9 (this
+  record's call; the scoping proposal said the flag only). Core adds no
+  dependency (conventions, "A format crate stays lightweight").
 - The `fieldglass` umbrella matches coordinates to fields (D3), builds the
   `SpatialIndex` over the matched centers, and memoizes it per grid key in the
   session (D5). Drawing is by nearest cell, through the existing
@@ -237,7 +244,7 @@ separate from `unsupported`. The meaning of each:
 - `predefined_unresolved` (GRIB1 only): the message names a catalog grid this
   build doesn't have. Like `unsupported`, only a build can fix it.
 
-Where it is reported. `MessageInfo::placement` and
+Where it is reported (this record's call). `MessageInfo::placement` and
 `MessageListing::placement` report it. So do `Georef::placement` and
 `ListedGrid::placement`, because a 3.101 grid is described (its shape and its
 identity are known) and only its positions are missing, and `Placement::of`
@@ -250,7 +257,7 @@ number and the model name where the table of D2 knows it. These travel in a
 sibling of `placement`, not inside the enum value (D8), on `MessageInfo` and
 `MessageListing`. The sibling is `null` for every grid that is not 3.101.
 The UUID is spelled on the wire in lowercase, hyphenated 8-4-4-4-12, as in
-the Context above.
+the Context above (this record's call).
 
 What a `grid_unresolved` message does:
 
@@ -286,15 +293,23 @@ takes, pending the owner's acknowledgement.
 
 ### D9. An unresolved grid still has an identity (this record's call)
 
-Until coordinates arrive, the geometry of a 3.101 grid carries a fingerprint
-of (`uuidOfHGrid`, `numberOfGridUsed`, `numberOfGridInReference`), whether as
-a new `GridGeometry` arm or inside the existing `Unsupported` one (#1985
-decides). The reason is the alignment gate. `align::aligned` compares an
-`Unsupported` geometry by its label when it has no declared geometry, so two
-3.101 fields from different meshes with the same point count would line up by
-a label like `unsupported(3.101)` alone, which is the class of bug #962 was.
-Combining or comparing two `grid_unresolved` fields value by value is allowed
-only when their fingerprints are equal, and refused otherwise.
+Until coordinates arrive, the geometry of a 3.101 grid is a new
+`GridGeometry` arm in core (the enum is `#[non_exhaustive]`) carrying the
+grid's unstructured identity: `uuidOfHGrid`, `numberOfGridUsed`,
+`numberOfGridInReference` and the point count. Two things need it:
+
+- `Placement::of` reads a geometry's `dims()` and `lonlat_bbox()`. Over the
+  existing `Unsupported` arm that answers `no_raster`, and the grid's label
+  would read `unsupported(3.101)` beside a `grid_unresolved` placement. Over
+  the new arm `Placement::of` answers `grid_unresolved`, and the label names
+  the unstructured grid.
+- The alignment gate. `align::aligned` compares an `Unsupported` geometry by
+  its label when it has no declared geometry, so two 3.101 fields from
+  different meshes with the same point count would line up by a label like
+  `unsupported(3.101)` alone, which is the class of bug #962 was. The new arm
+  compares by its identity. Combining or comparing two `grid_unresolved`
+  fields value by value is allowed only when their identities are equal, and
+  refused otherwise.
 
 ### D10. The test fixture is real DWD data (owner decision 4)
 
@@ -331,6 +346,11 @@ must agree with CLAT/CLON within their 16-bit packing.
   `MessageInfo::placement` reports it and that a `Georef` never does, and its
   fix is a catalog in the build, not a file from the user.
 - **A variant carrying data.** D8.
+- **Keeping an unresolved 3.101 grid in the `Unsupported` geometry arm.**
+  `Placement::of` would answer `no_raster` for it, its label would read
+  `unsupported(3.101)` beside a `grid_unresolved` placement, and the opaque
+  grid fingerprint in core (an FNV hash) can't give the identity back to
+  compare or report. D9 takes a new arm instead.
 - **Matching on the UUID and grid number alone, or on a table.** The D2
   `ELAT` file shows why the reference number and the point count are part of
   the key; DWD's 2026 regrid shows why a table can't be.
@@ -353,8 +373,7 @@ must agree with CLAT/CLON within their 16-bit packing.
   and the `as_str` doc lists the five spellings. Changing a public constant's
   type is a break under ADR-0018. This needs the owner's acknowledgement. It
   is allowed in 0.7.0, which is a minor: #1985 carries the `breaking` label,
-  and #1072, the first breaking PR of 0.7.0, raises
-  `tools/semver-release-type`.
+  and whichever breaking PR merges first raises `tools/semver-release-type`.
 - **npm.** A new enum value on a returned type is allowed (#1871). Callers
   already have to handle a value they don't know, and the extension's
   `unrenderableReason` has a default case. The sibling field is a new output
