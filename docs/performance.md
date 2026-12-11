@@ -636,8 +636,15 @@ first.
   Turning fastbins off instead (`GLIBC_TUNABLES=glibc.malloc.mxfast=0`) left
   up to 44% of the tolerance in estimated cycles, and forcing the merge with
   one 96 KiB allocation left 60%, against 22% for the trim. That is why the
-  bench makes an `unsafe` call to glibc for it. The 40,000 floor covers the
-  remaining jump and nothing bigger: most injected faults in the next section
+  bench makes an `unsafe` call to glibc for it. The trim did not stop a new
+  input from moving unrelated rows, because parsing `corpus.json` and building
+  the catalog still left free chunks in the heap the operation ran on: a dummy
+  copy of the three szip inputs moved all 196 rows, `grib2-5.41-L/decode` by
+  104,000 (#1774). So the bench now reads the corpus and the catalog on a
+  thread of its own, which glibc gives its own arena, and leaks what it
+  returns; the same dummy input then moved no row by more than 1% of its
+  tolerance, about what two runs of the same corpus differ by. The 40,000
+  floor covers the remaining jump and nothing bigger: most injected faults in the next section
   moved their rows by far more, and the one that stayed inside the 2%
   tolerance on one sharded-store row still failed bytes read. The heap tier is
   not affected either way: dhat counts the sizes requested, which no allocator

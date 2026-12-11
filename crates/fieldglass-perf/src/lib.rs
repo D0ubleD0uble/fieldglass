@@ -16,6 +16,7 @@
 
 mod corpus;
 mod io;
+pub mod isolated;
 pub mod real;
 
 use std::hint::black_box;
