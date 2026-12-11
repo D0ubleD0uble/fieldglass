@@ -25,11 +25,7 @@ use std::{collections::HashMap, sync::Mutex};
 use fieldglass_core::cf::SlicePlacement;
 use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex, detect_from_bytes};
 #[cfg(feature = "render")]
-use fieldglass_core::{
-    LonLatBox, Resampling, SourceGrid, TargetRaster,
-    colormap::{Palette, ScaleMode},
-    warp,
-};
+use fieldglass_core::{LonLatBox, Resampling, SourceGrid, TargetRaster, colormap::Palette, warp};
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 use fieldglass_core::{
     array::{ArraySource, AttributeValue, CfUnpacking, ElementType, attribute},
@@ -919,10 +915,9 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
             "`{called}` opens one GRIB message, and these bytes are BUFR, which this build \
              has no reader for"
         ),
-        other => format!(
-            "`{called}` opens a message stream, and these bytes are {other:?}; a keyed store \
-             opens with `Session::open_store`"
-        ),
+        // A GRIB edition this build was compiled without, or a format core
+        // learns to detect later.
+        other => format!("`{called}` found {other:?}; this build has no reader for it"),
     };
     Error::UnsupportedFormat { detail }
 }
@@ -5100,7 +5095,7 @@ fn build_palette(
         options.min,
         options.max,
         options.center,
-        scale == ScaleMode::Log10,
+        scale.is_logarithmic(),
     )?;
     let (min, max) = range.paint_domain();
     Ok((

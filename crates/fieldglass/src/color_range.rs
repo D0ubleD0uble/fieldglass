@@ -117,7 +117,9 @@ pub fn full_field_extremes(
 /// `extremes` is the field's present-cell `(min, max)`, over finite values,
 /// before any warp — `Field::stats`, or `min_max_ignoring_mask` over the
 /// values a host decoded; `None` when no cell is present. `min`, `max` and
-/// `center` are the caller's, each `None` when not given.
+/// `center` are the caller's, each `None` when not given. `log10` is whether
+/// the scale is logarithmic: what `ScaleMode::is_logarithmic` answers, named
+/// rather than linked because `ScaleMode` is behind `render` and this is not.
 ///
 /// The returned range has its counts at zero: the painter fills them, in the
 /// pass that colors the cells (`ColorRange::counted`, behind `render`).

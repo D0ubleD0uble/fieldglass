@@ -15,14 +15,16 @@
 //!   same search, so detection and the reader agree on which files are HDF5.
 //! - TIFF starts with a byte-order mark, `II` or `MM`, and then 42 for a
 //!   classic TIFF or 43 for BigTIFF, in that byte order. A GeoTIFF is a TIFF
-//!   file, and detection doesn't look for its georeferencing.
+//!   file. In this release detection reads only that header, not the
+//!   georeferencing.
 //! - BUFR starts with the four letters `BUFR`, and its eighth byte is the
-//!   edition, 0 to 4.
+//!   edition. This release takes editions 0 to 4 as BUFR.
 //!
-//! Every signature but HDF5's is read at byte 0 only. A GRIB or BUFR message
-//! behind leading bytes, such as a WMO abbreviated heading, isn't detected,
-//! and a file that starts with one format and holds another further in is
-//! the format it starts with.
+//! In this release every signature but HDF5's is looked for at byte 0 only,
+//! so a GRIB or BUFR message behind leading bytes, such as a WMO abbreviated
+//! heading, isn't found, and a file that starts with one format and holds
+//! another further in reads as the one it starts with. A later release may
+//! look past leading bytes.
 //!
 //! [`detect_from_bytes`] looks at no more than the first [`DETECT_WINDOW`]
 //! bytes. A host that reads only the start of a file should pass at least
@@ -114,19 +116,20 @@ pub enum Format {
     Unknown,
     // Later formats go after `Unknown`, so its discriminant never moves.
     /// A TIFF file, classic or BigTIFF, which is what a GeoTIFF or a Cloud
-    /// Optimized GeoTIFF is. Told from the header alone, so a TIFF with no
-    /// georeferencing is this too, and the reader decides what it can place.
+    /// Optimized GeoTIFF is. In this release it is told from the header
+    /// alone, so a TIFF with no georeferencing is this too, and the reader
+    /// decides what it can place.
     GeoTiff,
-    /// WMO FM 94 BUFR, any edition from 0 to 4. The reader decides which
-    /// editions it reads.
+    /// WMO FM 94 BUFR. In this release, editions 0 to 4 are detected; the
+    /// reader decides which editions it reads.
     Bufr,
 }
 
 /// Detect format from the first bytes of a file.
 /// Returns `Unknown` if the bytes don't match any known magic sequence.
 ///
-/// GRIB, BUFR, TIFF and classic NetCDF are told by their first eight bytes.
-/// An HDF5 file may put its signature after a userblock, as far as
+/// In this release GRIB, BUFR, TIFF and classic NetCDF are told by their first
+/// eight bytes. An HDF5 file may put its signature after a userblock, as far as
 /// [`DETECT_WINDOW`] in, so a prefix shorter than that misses one that does.
 ///
 /// ```

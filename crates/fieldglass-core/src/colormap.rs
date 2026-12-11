@@ -101,10 +101,27 @@ impl ScaleMode {
     /// place there: a non-finite value under any scale, and under
     /// [`ScaleMode::Log10`] a non-positive one, which has no logarithm.
     ///
-    /// The rule [`scale_position`] applies before it rebases and clamps, for a
-    /// host that does those two steps itself.
+    /// Under [`ScaleMode::Linear`] and [`ScaleMode::Log10`], [`scale_position`]
+    /// is this value rebased linearly onto the transformed range and clamped,
+    /// so a host can do those two steps itself, as the shader host does. A
+    /// scale a later release adds may place values another way, such as by
+    /// fixed breaks.
     pub fn transform(self, v: f64) -> Option<f64> {
         transformed(v, self)
+    }
+
+    /// Whether this scale places a value by its logarithm. Under one, a value
+    /// at or below zero has no place, and a range centered on a value is
+    /// symmetric in the logarithm, whatever its base.
+    ///
+    /// What a color-range rule asks of a scale, so a scale a later release
+    /// adds is answered here rather than taken as linear by a comparison with
+    /// [`ScaleMode::Log10`].
+    pub fn is_logarithmic(self) -> bool {
+        match self {
+            ScaleMode::Linear => false,
+            ScaleMode::Log10 => true,
+        }
     }
 }
 
@@ -1256,6 +1273,21 @@ mod tests {
                 assert_eq!(rebased, scale_position(v, 1.0, 1000.0, scale), "{v}");
             }
         }
+    }
+
+    /// A logarithmic scale is the one with no place for a non-positive value,
+    /// which is what a color-range rule refuses on it.
+    #[test]
+    fn a_logarithmic_scale_is_the_one_with_no_place_below_zero() {
+        for scale in [ScaleMode::Linear, ScaleMode::Log10] {
+            assert_eq!(
+                scale.is_logarithmic(),
+                scale.transform(0.0).is_none(),
+                "{scale:?}"
+            );
+        }
+        assert!(ScaleMode::Log10.is_logarithmic());
+        assert!(!ScaleMode::Linear.is_logarithmic());
     }
 
     #[test]

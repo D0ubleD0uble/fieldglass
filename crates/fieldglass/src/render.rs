@@ -1926,10 +1926,10 @@ impl WarpMemo {
                 (px, py),
             ));
         };
-        // A bilinear plan keeps the fractional index, whose nearest cell on a
-        // reduced grid is the nearest column's and not always the nearest
-        // point's, which is the one a probe names (#1759).
-        if planned.key.method == Resampling::Bilinear && source.points_per_row.is_some() {
+        // A plan for any method but nearest keeps the fractional index, whose
+        // nearest cell on a reduced grid is the nearest column's and not always
+        // the nearest point's, which is the one a probe names (#1759).
+        if planned.key.method != Resampling::Nearest && source.points_per_row.is_some() {
             return Ok(probe_by_inverse(
                 &planned.built,
                 (placed, source.points_per_row),
@@ -2997,7 +2997,7 @@ fn contours_through(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale == ScaleMode::Log10,
+        resolved.scale.is_logarithmic(),
     )?;
     let Some((used_min, used_max)) = range.used() else {
         return Ok(ProjectedPolylines::default());

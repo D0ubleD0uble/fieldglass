@@ -56,8 +56,10 @@ api_type! {
     /// The container a session was opened from.
     ///
     /// Named for the source rather than `Format` so it does not collide with
-    /// `core`'s detection enum, which also answers NetCDF and "unknown" — this
-    /// one enumerates only what a session can actually be.
+    /// `core`'s detection enum. That one also answers "unknown", and can name
+    /// a format no session opens yet; this one enumerates only what a session
+    /// can actually be. Zarr is here and not there, because a store is opened
+    /// rather than detected.
     ///
     /// **Not gated by the format features (#552).** It is the wire vocabulary a
     /// host compares strings against, and dropping a variant with its decoder
@@ -2591,8 +2593,11 @@ impl Georef {
         // included, rather than a plausible-looking zero (#870). A rotated
         // lat/lon grid has a plane — its own rotated frame, measured in
         // degrees — so it reports one.
-        // A plane in units the wire has no word for yet reports nothing,
-        // like a grid with no plane, rather than numbers in the wrong units.
+        // `PlaneUnits` is `#[non_exhaustive]`, and its doc asks a new unit to
+        // bring its `AxisUnits` value in the same change. One that didn't
+        // fails every debug build and test that reaches it. A release build
+        // reports no plane, like a grid with none, rather than numbers in the
+        // wrong units.
         let affine = geom.plane_affine().and_then(|a| {
             Some(Affine {
                 x0: a.x0,
@@ -2602,7 +2607,12 @@ impl Georef {
                 units: match a.units {
                     PlaneUnits::Metres => AxisUnits::Metres,
                     PlaneUnits::Degrees => AxisUnits::Degrees,
-                    _ => return None,
+                    other => {
+                        if cfg!(debug_assertions) {
+                            unreachable!("PlaneUnits::{other:?} has no AxisUnits value");
+                        }
+                        return None;
+                    }
                 },
             })
         });

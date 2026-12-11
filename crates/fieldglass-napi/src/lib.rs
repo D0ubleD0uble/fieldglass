@@ -4304,7 +4304,7 @@ fn render_over(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale == fieldglass::ScaleMode::Log10,
+        resolved.scale.is_logarithmic(),
     )?;
     let Projected {
         values,
