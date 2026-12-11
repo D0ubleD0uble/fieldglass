@@ -134,8 +134,9 @@ the same guardrails: the version is pinned exactly and `cargo deny check` stays
 in the gate; the codec call is kept self-contained in `decode_jpeg2000_packing`
 so it stays swappable; and any decoder error is surfaced as an error so an
 untrusted file degrades gracefully rather than crashing the addon. Since #1061
-that error is `Parse`, except a codec resource limit, which is
-`UnsupportedSection`. The
+a codestream the codec finds broken is `Parse`, and a valid one it does not
+decode (its `Unsupported`) or that passes its resource limits (`Limit`) is
+`UnsupportedSection`, the same at every resolution level. The
 committed eccodes oracle test is the standing correctness backstop.
 
 `openjpeg-sys` (C) remains the documented fallback **only** if `rust-j2k` later

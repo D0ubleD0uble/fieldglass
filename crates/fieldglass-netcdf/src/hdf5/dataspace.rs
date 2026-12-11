@@ -34,6 +34,7 @@ pub struct Dataspace {
 // Dataspace class codes (version-2 "type" byte).
 const CLASS_SCALAR: u8 = 0;
 const CLASS_SIMPLE: u8 = 1;
+const CLASS_NULL: u8 = 2;
 
 /// Decode a dataspace message body. `length_size` is the superblock's "size of
 /// lengths", the width of each dimension field.
@@ -58,6 +59,13 @@ pub fn decode(body: &[u8], length_size: u8) -> Result<Dataspace, FieldglassError
             match class {
                 CLASS_SCALAR => (4, true),
                 CLASS_SIMPLE => (4, false),
+                // A null dataspace holds no elements: valid, and not read
+                // here (#1061).
+                CLASS_NULL => {
+                    return Err(FieldglassError::UnsupportedSection(
+                        "HDF5 null dataspace (class 2) is not read".into(),
+                    ));
+                }
                 other => {
                     return Err(FieldglassError::Parse(format!(
                         "unsupported dataspace class {other}"
@@ -160,6 +168,19 @@ mod tests {
         let ds = decode(&body, 8).unwrap();
         assert!(ds.is_scalar);
         assert!(ds.dims.is_empty());
+    }
+
+    /// A null dataspace is valid and not read; a class past it is not a
+    /// dataspace class (#1061).
+    #[test]
+    fn a_null_dataspace_is_unsupported_and_an_undefined_class_is_corrupt() {
+        let err = decode(&[2u8, 0, 0x00, CLASS_NULL], 8).unwrap_err();
+        assert!(
+            matches!(err, FieldglassError::UnsupportedSection(_)),
+            "{err:?}"
+        );
+        let err = decode(&[2u8, 0, 0x00, 3], 8).unwrap_err();
+        assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
     }
 
     #[test]

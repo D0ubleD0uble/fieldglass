@@ -3276,9 +3276,12 @@ impl Session {
     /// reduced grid, alternate-row or column-major scanning, and a grid family
     /// with no derivable coarse grid (Gaussian among them), a level past the
     /// codestream's pyramid, and a codestream whose image origin is not zero.
-    /// A caller falls back to a lower level. A
-    /// codestream that does not decode, or uses a JPEG 2000 feature the codec
-    /// does not implement, is [`Error::Decode`], as it is at reduction zero.
+    /// A caller falls back to a lower level. A codestream that is broken is
+    /// [`Error::Decode`], as it is at reduction zero. A valid one that uses a
+    /// JPEG 2000 feature the codec does not implement, or is past its
+    /// resource limits, is [`Error::Unsupported`] at every level, reduction
+    /// zero included, so a caller that falls back gets the same answer there
+    /// (#1061).
     /// [`Error::WrongAddressing`] for a variable container.
     pub fn decode_display(
         &self,

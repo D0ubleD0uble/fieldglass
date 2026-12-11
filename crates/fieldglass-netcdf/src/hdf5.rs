@@ -356,6 +356,13 @@ fn read_root_group_address<S: ByteSource + ?Sized>(
     probe: &Hdf5Probe,
 ) -> Result<u64, FieldglassError> {
     let o = probe.offset_size as usize;
+    // The format allows 16- and 32-byte offsets, which no address here holds
+    // (#1061); any other width over 8 is not an HDF5 offset size.
+    if o == 16 || o == 32 {
+        return Err(FieldglassError::UnsupportedSection(format!(
+            "HDF5 offset size {o} is not read (only offsets of up to 8 bytes are)"
+        )));
+    }
     if o == 0 || o > 8 {
         return Err(FieldglassError::Parse(format!(
             "unsupported HDF5 offset size {o}"
@@ -610,6 +617,27 @@ mod tests {
                     "version {version}, sizes ({o}, {l})"
                 );
             }
+        }
+    }
+
+    /// 16- and 32-byte offsets are valid and not read; any other width over 8
+    /// is not an offset size (#1061).
+    #[test]
+    fn a_wide_offset_size_is_unsupported_and_an_undefined_one_is_corrupt() {
+        let bytes = vec![0u8; 256];
+        for o in [16, 32] {
+            let err = read_root_group_address(&bytes, &Hdf5Probe::new(2, o, 8)).unwrap_err();
+            assert!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                "size {o}: {err:?}"
+            );
+        }
+        for o in [0, 9, 12] {
+            let err = read_root_group_address(&bytes, &Hdf5Probe::new(2, o, 8)).unwrap_err();
+            assert!(
+                matches!(err, FieldglassError::Parse(_)),
+                "size {o}: {err:?}"
+            );
         }
     }
 
