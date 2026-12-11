@@ -722,6 +722,54 @@ grib2/matrix_simple_regular_latlon.grib2#00	combine/a_minus_b/render/source/near
 grib2/matrix_simple_regular_latlon.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
 grib2/matrix_simple_regular_latlon.grib2#00	render/equirectangular/nearest	ok w=372 h=720 opaque=267840	fa139305c2aff377
 grib2/matrix_simple_regular_latlon.grib2#00	render/source/nearest	ok w=16 h=31 opaque=496	3a27656908955cba
+grib2/multi_field_bitmap_254.grib2	file	parsed=true fields=3	fc2e419795c31eaa
+grib2/multi_field_bitmap_254.grib2#00	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=9	5575a38bea2db7d5
+grib2/multi_field_bitmap_254.grib2#00	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_bitmap_254.grib2#00	render/equirectangular/nearest	ok w=720 h=540 opaque=275400	e70510f95a972b22
+grib2/multi_field_bitmap_254.grib2#00	render/source/nearest	ok w=4 h=3 opaque=9	79ec65d6fbf9e9f7
+grib2/multi_field_bitmap_254.grib2#01	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=9	5575a38bea2db7d5
+grib2/multi_field_bitmap_254.grib2#01	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_bitmap_254.grib2#01	render/equirectangular/nearest	ok w=720 h=540 opaque=275400	17083e3bbb5ca110
+grib2/multi_field_bitmap_254.grib2#01	render/source/nearest	ok w=4 h=3 opaque=9	956155556b4d6f9f
+grib2/multi_field_bitmap_254.grib2#02	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	792595dbd880602e
+grib2/multi_field_bitmap_254.grib2#02	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_bitmap_254.grib2#02	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	60b41c56fa3ad1e3
+grib2/multi_field_bitmap_254.grib2#02	render/source/nearest	ok w=4 h=3 opaque=12	d43b574ca7dfc010
+grib2/multi_field_bitmap_254_after_none.grib2	file	parsed=true fields=3	fc2e419795c31eaa
+grib2/multi_field_bitmap_254_after_none.grib2#00	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=9	5575a38bea2db7d5
+grib2/multi_field_bitmap_254_after_none.grib2#00	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_bitmap_254_after_none.grib2#00	render/equirectangular/nearest	ok w=720 h=540 opaque=275400	e70510f95a972b22
+grib2/multi_field_bitmap_254_after_none.grib2#00	render/source/nearest	ok w=4 h=3 opaque=9	79ec65d6fbf9e9f7
+grib2/multi_field_bitmap_254_after_none.grib2#01	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	792595dbd880602e
+grib2/multi_field_bitmap_254_after_none.grib2#01	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_bitmap_254_after_none.grib2#01	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	60b41c56fa3ad1e3
+grib2/multi_field_bitmap_254_after_none.grib2#01	render/source/nearest	ok w=4 h=3 opaque=12	d43b574ca7dfc010
+grib2/multi_field_bitmap_254_after_none.grib2#02	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=9	5575a38bea2db7d5
+grib2/multi_field_bitmap_254_after_none.grib2#02	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_bitmap_254_after_none.grib2#02	render/equirectangular/nearest	ok w=720 h=540 opaque=275400	6a865ddad441ebcf
+grib2/multi_field_bitmap_254_after_none.grib2#02	render/source/nearest	ok w=4 h=3 opaque=9	da97281713d9d02c
+grib2/multi_field_repeat_3_7.grib2	file	parsed=true fields=3	fc2e419795c31eaa
+grib2/multi_field_repeat_3_7.grib2#00	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	792595dbd880602e
+grib2/multi_field_repeat_3_7.grib2#00	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_repeat_3_7.grib2#00	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	0774e0b00b1802e9
+grib2/multi_field_repeat_3_7.grib2#00	render/source/nearest	ok w=4 h=3 opaque=12	d4e976dd45efcf06
+grib2/multi_field_repeat_3_7.grib2#01	combine/a_minus_b/render/source/nearest	ok w=5 h=2 opaque=10	e5818bf09747c14c
+grib2/multi_field_repeat_3_7.grib2#01	meta	family=latlon ni=5 nj=2 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	7270a1671b08109b
+grib2/multi_field_repeat_3_7.grib2#01	render/equirectangular/nearest	ok w=720 h=288 opaque=207360	31d70786c1098de6
+grib2/multi_field_repeat_3_7.grib2#01	render/source/nearest	ok w=5 h=2 opaque=10	242c024468c59098
+grib2/multi_field_repeat_3_7.grib2#02	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	792595dbd880602e
+grib2/multi_field_repeat_3_7.grib2#02	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_repeat_3_7.grib2#02	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	dbb8f4a31a344baf
+grib2/multi_field_repeat_3_7.grib2#02	render/source/nearest	ok w=4 h=3 opaque=12	e4fdfc078dc0dd84
+grib2/multi_field_repeat_4_7.grib2	file	parsed=true fields=2	fc2e429795c3205d
+grib2/multi_field_repeat_4_7.grib2#00	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	792595dbd880602e
+grib2/multi_field_repeat_4_7.grib2#00	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_repeat_4_7.grib2#00	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	4d87fe3ce6a06342
+grib2/multi_field_repeat_4_7.grib2#00	render/source/nearest	ok w=4 h=3 opaque=12	97421f344be51ab3
+grib2/multi_field_repeat_4_7.grib2#01	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	792595dbd880602e
+grib2/multi_field_repeat_4_7.grib2#01	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	565274d0f9c2d98a
+grib2/multi_field_repeat_4_7.grib2#01	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	bcd6d23bef268370
+grib2/multi_field_repeat_4_7.grib2#01	render/source/nearest	ok w=4 h=3 opaque=12	e3b3ba52a4b77951
 grib2/octahedral_gaussian_o32.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/octahedral_gaussian_o32.grib2#00	combine/a_minus_b/contours/source/auto	ok runs=0 points=0	f7bb42cf778c232e
 grib2/octahedral_gaussian_o32.grib2#00	combine/a_minus_b/probe/equirectangular/359,180	hit cell=72,36 geo=yes value=yes	9dea1e2cd8661e82
@@ -870,6 +918,15 @@ grib2/rap_jpeg2000_lambert.grib2#00	combine/a_minus_b/render/source/nearest	ok w
 grib2/rap_jpeg2000_lambert.grib2#00	meta	family=lambert ni=451 nj=337 reprojectable=true supports=contours,vectors,long_csv,bilinear	a93a608b6f76cece
 grib2/rap_jpeg2000_lambert.grib2#00	render/equirectangular/nearest	ok w=720 h=538 opaque=296831	0dacc074aa20288e
 grib2/rap_jpeg2000_lambert.grib2#00	render/source/nearest	ok w=451 h=337 opaque=151987	c53c1dd38d5e8f83
+grib2/rap_multi_field_uv_925mb.grib2	file	parsed=true fields=2	fc2e429795c3205d
+grib2/rap_multi_field_uv_925mb.grib2#00	combine/a_minus_b/render/source/nearest	ok w=451 h=337 opaque=151987	5073ee6c807ee4dd
+grib2/rap_multi_field_uv_925mb.grib2#00	meta	family=lambert ni=451 nj=337 reprojectable=true supports=contours,vectors,long_csv,bilinear	a93a608b6f76cece
+grib2/rap_multi_field_uv_925mb.grib2#00	render/equirectangular/nearest	ok w=720 h=538 opaque=296831	87469d04d7a11b3b
+grib2/rap_multi_field_uv_925mb.grib2#00	render/source/nearest	ok w=451 h=337 opaque=151987	0112e787c2437f14
+grib2/rap_multi_field_uv_925mb.grib2#01	combine/a_minus_b/render/source/nearest	ok w=451 h=337 opaque=151987	5073ee6c807ee4dd
+grib2/rap_multi_field_uv_925mb.grib2#01	meta	family=lambert ni=451 nj=337 reprojectable=true supports=contours,vectors,long_csv,bilinear	a93a608b6f76cece
+grib2/rap_multi_field_uv_925mb.grib2#01	render/equirectangular/nearest	ok w=720 h=538 opaque=296831	0af1e62d0b7de47c
+grib2/rap_multi_field_uv_925mb.grib2#01	render/source/nearest	ok w=451 h=337 opaque=151987	c4662126c435b525
 grib2/reduced_gaussian_pressure_level.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/reduced_gaussian_pressure_level.grib2#00	combine/a_minus_b/render/source/nearest	ok w=128 h=64 opaque=8192	bb2a7b9542bd0210
 grib2/reduced_gaussian_pressure_level.grib2#00	meta	family=reduced_gaussian ni=128 nj=64 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	033e1f66aa889052

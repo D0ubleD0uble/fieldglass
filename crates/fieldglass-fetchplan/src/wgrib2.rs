@@ -233,6 +233,8 @@ fn parse_line(line_no: usize, line: &str) -> Result<Record, FetchPlanError> {
             total_length: None,
             qualifiers,
             dialect: Some(DIALECT),
+            // The `k` of `N.k`: the claim that tells a message's fields apart.
+            field_in_message: sub_index,
         },
     })
 }
@@ -381,6 +383,16 @@ mod tests {
         assert_eq!(items[1].sub_index(), Some(1));
         assert_eq!(items[2].sub_index(), Some(2));
         assert_eq!(items[0].sub_index(), None);
+        // The `k` is also a claim about the bytes, so `verify_message` can
+        // tell the two fields apart (#1840)…
+        let claimed: Vec<_> = items
+            .iter()
+            .map(|i| i.expectation.field_in_message)
+            .collect();
+        assert_eq!(claimed, [None, Some(1), Some(2), None]);
+        // …and the item that stands for the whole message makes no such claim.
+        let messages = Wgrib2Idx::parse("nam.grib2", text).unwrap().messages();
+        assert_eq!(messages[1].expectation.field_in_message, None);
 
         // …and the first message's range ends where the *pair* begins, not
         // where the second sub-record does.

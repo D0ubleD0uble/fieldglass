@@ -577,7 +577,7 @@ fn size_label_and_dimensions_are_complements() {
     ];
     for (name, bytes) in measured {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         assert!(gds.dimensions().is_some(), "{name} has dimensions");
         assert_eq!(gds.size_label(), None, "{name} needs no size label");
     }
@@ -590,7 +590,7 @@ fn size_label_and_dimensions_are_complements() {
     ];
     for (name, bytes, expected) in named_only {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         assert_eq!(gds.dimensions(), None, "{name} has no Ni x Nj");
         assert_eq!(
             gds.size_label().as_deref(),
@@ -609,7 +609,7 @@ fn size_label_and_dimensions_are_complements() {
     ];
     for (name, bytes, expected, width) in named_and_shaped {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         assert_eq!(
             gds.dimensions(),
             Some((*width, 64)),
@@ -645,7 +645,7 @@ fn size_label_and_dimensions_are_complements() {
 #[test]
 fn a_regular_gaussian_grid_reports_dimensions_and_no_name() {
     let reader = Grib2Reader::from_bytes(REGULAR_GAUSSIAN.to_vec()).expect("parse");
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     let GridTemplate::Gaussian(t) = gds.template else {
         panic!("expected a Gaussian template");
     };
@@ -867,7 +867,7 @@ fn rotated_with_angle(angle: f32) -> Grib2Reader {
 fn a_huge_angle_of_rotation_places_as_its_remainder() {
     for angle in [1e30_f32, f32::MAX, -1e30, 1e10] {
         let reader = rotated_with_angle(angle);
-        let huge = fieldglass_core::GridGeometry::from(&reader.messages[0].gds);
+        let huge = fieldglass_core::GridGeometry::from(&*reader.messages[0].gds);
         let fieldglass_core::GridGeometry::RotatedLatLon(p) = &huge else {
             panic!("{angle}: expected a rotated geometry");
         };

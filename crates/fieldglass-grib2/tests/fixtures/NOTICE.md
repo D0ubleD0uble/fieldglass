@@ -1181,3 +1181,62 @@ separate package, so `cargo package` leaves it out; the tests that embed these
 seeds read the copies in `tests/fuzz_seeds/`, which the published crate carries
 (#926). They sit outside this directory because they are hostile inputs, not
 fixtures: the display golden's corpus walk must not record them.
+
+## `multi_field_*.grib2` (+ `*_expected.json`) (#1840)
+
+GRIB2 messages that carry several fields (WMO FM 92 GRIB edition 2,
+regulation 92.1.3: sections 2 to 7, 3 to 7 or 4 to 7 may repeat before the end
+section, and a section a repeat leaves out stays in effect). Built by
+`tools/build_grib2_multi_field_fixtures.py`. eccodes cannot write a
+multi-field message, so each field is encoded as a message of its own by the
+eccodes 2.48 PyPI wheel (simple packing, 16 bits, on the
+`regular_ll_pl_grib2` sample) and the script splices their sections into one
+message, writing only the order, the §0 total length and the 254 indicators.
+
+| Fixture | Fields | What it covers |
+|---|---|---|
+| `multi_field_repeat_4_7.grib2` | U, V on a 4×3 grid at 925 hPa | a repeat of sections 4 to 7, the shape RAP ships |
+| `multi_field_repeat_3_7.grib2` | TMP 4×3; RH 5×2; HGT 4×3 with a §2 | a repeat of 3 to 7 that changes the grid, then one of 2 to 7 that adds a local use section (ECMWF local definition 1) and returns to the first grid |
+| `multi_field_bitmap_254.grib2` | bitmap (0); reuse (254); none (255) | Code Table 6.0's 254, and a 255 after it not inheriting the bitmap |
+| `multi_field_bitmap_254_after_none.grib2` | bitmap (0); none (255); reuse (254) | a 254 after a 255 applies the earlier bitmap |
+
+The value oracle (`*_expected.json`, every field's values) is the pinned
+eccodes 2.34.1 CLI's `grib_get_data`, which reads a multi-field message one
+field at a time, and the metadata snapshots (`.eccodes.ref.json`) are from the
+same pin. eccodes rebuilds each field as a message of its own, so its
+`totalLength` is that rebuilt message's length and not §0's;
+`eccodes_reference.rs` compares it with that.
+
+**Known divergence: a 254 after a 255.** Code Table 6.0 defines 254 as "a bit
+map previously defined in the same GRIB message applies to this product", and
+a §6 of 255 ("a bit map does not apply to this product") defines none. So in
+`multi_field_bitmap_254_after_none.grib2` the third field's bitmap is the
+first field's. eccodes 2.34.1 applies the last §6 it saw, the 255, unpacks the
+third field's nine packed values onto twelve points, and fails
+(`grib_get_data`: "Geoiterator: numberOfPoints != size(values) (12!=9)").
+Fieldglass follows the spec. This fixture's oracle is therefore eccodes'
+decode of each field's standalone message, the one the script spliced it from,
+whose §7 is byte-identical and whose bitmap is inline; it has no
+`.eccodes.ref.json` and is listed in `NO_ECCODES_SNAPSHOT` with this reason.
+
+A message whose repeat stops before its §7 is not committed, because every
+fixture here is expected to scan. `multi_field.rs` builds it in code from
+`multi_field_repeat_4_7.grib2`, and the builder writes the same bytes to a
+scratch file and prints what eccodes 2.34.1 makes of them: it refuses them
+("No final 7777 in message"), as the reader does.
+
+## `rap_multi_field_uv_925mb.grib2` (#1840)
+
+Real NOAA/NCEP RAP message: bytes 9148301-9230055 of
+`https://noaa-rap-pds.s3.amazonaws.com/rap.20261106/rap.t12z.awp130pgrbf06.grib2`,
+the range the published sidecar `rap.t12z.awp130pgrbf06.grib2.idx` gives for
+lines `178.1` (UGRD, 925 mb, 6 hour fcst) and `178.2` (VGRD). One message,
+81,755 bytes, SHA-256
+`6be359a3007e3d2a5a96425ed8616107e93f263a38bf978ee036bd1145e81872`: §1, §3
+(template 3.30, Lambert conformal, 451×337), then §4 to §7 twice (JPEG 2000,
+§5.40, no bitmap), U then V. The issue's own reproduction, and the shape the
+U and V winds at every level of a RAP `awp130pgrb` file take. NOAA NCEP output
+is U.S. government work in the public domain. Its `.eccodes.ref.json` is from
+the pinned eccodes 2.34.1, which lists it as two messages as the reader does.
+`crates/fieldglass/tests/multi_field_messages.rs` holds `fieldInMessage` to the
+sidecar's `N.k` through the fetch planner.

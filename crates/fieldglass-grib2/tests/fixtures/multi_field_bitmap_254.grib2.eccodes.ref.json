@@ -1,0 +1,306 @@
+{
+  "messages": [
+    {
+      "discipline": 0,
+      "editionNumber": 2,
+      "totalLength": 199,
+      "centre": 98,
+      "subCentre": 0,
+      "significanceOfReferenceTime": 1,
+      "dataDate": 20070323,
+      "dataTime": 1200,
+      "productionStatusOfProcessedData": 0,
+      "typeOfProcessedData": 2,
+      "gridDefinitionTemplateNumber": 0,
+      "shapeOfTheEarth": 6,
+      "numberOfDataPoints": 12,
+      "Ni": 4,
+      "Nj": 3,
+      "latitudeOfFirstGridPointInDegrees": 50,
+      "longitudeOfFirstGridPointInDegrees": 10,
+      "latitudeOfLastGridPointInDegrees": 48,
+      "longitudeOfLastGridPointInDegrees": 13,
+      "iDirectionIncrementInDegrees": 1,
+      "jDirectionIncrementInDegrees": 1,
+      "jPointsAreConsecutive": 0,
+      "alternativeRowScanning": 0,
+      "productDefinitionTemplateNumber": 0,
+      "parameterCategory": 2,
+      "parameterNumber": 2,
+      "typeOfGeneratingProcess": 0,
+      "indicatorOfUnitOfTimeRange": 1,
+      "forecastTime": 0,
+      "typeOfFirstFixedSurface": 100,
+      "scaleFactorOfFirstFixedSurface": 0,
+      "scaledValueOfFirstFixedSurface": 92500,
+      "typeOfSecondFixedSurface": 255,
+      "scaleFactorOfSecondFixedSurface": null,
+      "scaledValueOfSecondFixedSurface": null,
+      "dataRepresentationTemplateNumber": 0,
+      "referenceValue": 1,
+      "binaryScaleFactor": -12,
+      "decimalScaleFactor": 0,
+      "bitsPerValue": 16,
+      "bitMapIndicator": 0
+    },
+    {
+      "discipline": 0,
+      "editionNumber": 2,
+      "totalLength": 199,
+      "centre": 98,
+      "subCentre": 0,
+      "significanceOfReferenceTime": 1,
+      "dataDate": 20070323,
+      "dataTime": 1200,
+      "productionStatusOfProcessedData": 0,
+      "typeOfProcessedData": 2,
+      "gridDefinitionTemplateNumber": 0,
+      "shapeOfTheEarth": 6,
+      "numberOfDataPoints": 12,
+      "Ni": 4,
+      "Nj": 3,
+      "latitudeOfFirstGridPointInDegrees": 50,
+      "longitudeOfFirstGridPointInDegrees": 10,
+      "latitudeOfLastGridPointInDegrees": 48,
+      "longitudeOfLastGridPointInDegrees": 13,
+      "iDirectionIncrementInDegrees": 1,
+      "jDirectionIncrementInDegrees": 1,
+      "jPointsAreConsecutive": 0,
+      "alternativeRowScanning": 0,
+      "productDefinitionTemplateNumber": 0,
+      "parameterCategory": 2,
+      "parameterNumber": 3,
+      "typeOfGeneratingProcess": 0,
+      "indicatorOfUnitOfTimeRange": 1,
+      "forecastTime": 0,
+      "typeOfFirstFixedSurface": 100,
+      "scaleFactorOfFirstFixedSurface": 0,
+      "scaledValueOfFirstFixedSurface": 92500,
+      "typeOfSecondFixedSurface": 255,
+      "scaleFactorOfSecondFixedSurface": null,
+      "scaledValueOfSecondFixedSurface": null,
+      "dataRepresentationTemplateNumber": 0,
+      "referenceValue": 100,
+      "binaryScaleFactor": -12,
+      "decimalScaleFactor": 0,
+      "bitsPerValue": 16,
+      "bitMapIndicator": 0
+    },
+    {
+      "discipline": 0,
+      "editionNumber": 2,
+      "totalLength": 203,
+      "centre": 98,
+      "subCentre": 0,
+      "significanceOfReferenceTime": 1,
+      "dataDate": 20070323,
+      "dataTime": 1200,
+      "productionStatusOfProcessedData": 0,
+      "typeOfProcessedData": 2,
+      "gridDefinitionTemplateNumber": 0,
+      "shapeOfTheEarth": 6,
+      "numberOfDataPoints": 12,
+      "Ni": 4,
+      "Nj": 3,
+      "latitudeOfFirstGridPointInDegrees": 50,
+      "longitudeOfFirstGridPointInDegrees": 10,
+      "latitudeOfLastGridPointInDegrees": 48,
+      "longitudeOfLastGridPointInDegrees": 13,
+      "iDirectionIncrementInDegrees": 1,
+      "jDirectionIncrementInDegrees": 1,
+      "jPointsAreConsecutive": 0,
+      "alternativeRowScanning": 0,
+      "productDefinitionTemplateNumber": 0,
+      "parameterCategory": 0,
+      "parameterNumber": 0,
+      "typeOfGeneratingProcess": 0,
+      "indicatorOfUnitOfTimeRange": 1,
+      "forecastTime": 0,
+      "typeOfFirstFixedSurface": 100,
+      "scaleFactorOfFirstFixedSurface": 0,
+      "scaledValueOfFirstFixedSurface": 92500,
+      "typeOfSecondFixedSurface": 255,
+      "scaleFactorOfSecondFixedSurface": null,
+      "scaledValueOfSecondFixedSurface": null,
+      "dataRepresentationTemplateNumber": 0,
+      "referenceValue": 280,
+      "binaryScaleFactor": -12,
+      "decimalScaleFactor": 0,
+      "bitsPerValue": 16,
+      "bitMapIndicator": 255
+    }
+  ],
+  "values": [
+    {
+      "count": 12,
+      "numberOfMissing": 3,
+      "minimum": 1,
+      "maximum": 11,
+      "average": 6.33333,
+      "sample": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          null
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          6,
+          null
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          8,
+          9
+        ],
+        [
+          9,
+          10
+        ],
+        [
+          10,
+          11
+        ],
+        [
+          11,
+          null
+        ]
+      ]
+    },
+    {
+      "count": 12,
+      "numberOfMissing": 3,
+      "minimum": 100,
+      "maximum": 110,
+      "average": 105.333,
+      "sample": [
+        [
+          0,
+          100
+        ],
+        [
+          1,
+          null
+        ],
+        [
+          2,
+          102
+        ],
+        [
+          3,
+          103
+        ],
+        [
+          4,
+          104
+        ],
+        [
+          5,
+          105
+        ],
+        [
+          6,
+          null
+        ],
+        [
+          7,
+          107
+        ],
+        [
+          8,
+          108
+        ],
+        [
+          9,
+          109
+        ],
+        [
+          10,
+          110
+        ],
+        [
+          11,
+          null
+        ]
+      ]
+    },
+    {
+      "count": 12,
+      "numberOfMissing": 0,
+      "minimum": 280,
+      "maximum": 291,
+      "average": 285.5,
+      "sample": [
+        [
+          0,
+          280
+        ],
+        [
+          1,
+          281
+        ],
+        [
+          2,
+          282
+        ],
+        [
+          3,
+          283
+        ],
+        [
+          4,
+          284
+        ],
+        [
+          5,
+          285
+        ],
+        [
+          6,
+          286
+        ],
+        [
+          7,
+          287
+        ],
+        [
+          8,
+          288
+        ],
+        [
+          9,
+          289
+        ],
+        [
+          10,
+          290
+        ],
+        [
+          11,
+          291
+        ]
+      ]
+    }
+  ]
+}
