@@ -801,8 +801,9 @@ fn build_field(
     }
 }
 
-/// Enough for [`detect_from_bytes`] to tell a GRIB edition (`"GRIB"` plus the
-/// edition octet) or a classic NetCDF file (`"CDF"` plus the version byte).
+/// Enough for [`detect_from_bytes`] to tell a GRIB or BUFR edition (`"GRIB"` or
+/// `"BUFR"` plus the edition octet), a TIFF header (four bytes) or a classic
+/// NetCDF file (`"CDF"` plus the version byte).
 /// Opening from a source reads this much and not the file (#709). A NetCDF-4
 /// file with a userblock has its HDF5 signature further in (#936), so
 /// `Session::open_source` looks for it at the offsets it may sit at when this
@@ -909,6 +910,14 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
         CoreFormat::Unknown => format!(
             "`{called}` found no container this build knows in the bytes at the offset it was \
              given"
+        ),
+        CoreFormat::GeoTiff => format!(
+            "`{called}` opens one GRIB message, and these bytes are TIFF, which this build \
+             has no reader for"
+        ),
+        CoreFormat::Bufr => format!(
+            "`{called}` opens one GRIB message, and these bytes are BUFR, which this build \
+             has no reader for"
         ),
         other => format!(
             "`{called}` opens a message stream, and these bytes are {other:?}; a keyed store \
@@ -2650,7 +2659,21 @@ impl Session {
                         .to_string(),
                 });
             }
-            CoreFormat::Unknown => {
+            // Detected, and no reader in this release opens it yet (#1975,
+            // #1991). Named, so the refusal says what the file is.
+            CoreFormat::GeoTiff => {
+                return Err(Error::UnsupportedFormat {
+                    detail: "TIFF; this build has no GeoTIFF reader".to_string(),
+                });
+            }
+            CoreFormat::Bufr => {
+                return Err(Error::UnsupportedFormat {
+                    detail: "BUFR; this build has no BUFR reader".to_string(),
+                });
+            }
+            // `Format` is `#[non_exhaustive]`: a format core learns to detect
+            // before this crate opens it is refused like an unknown one.
+            _ => {
                 return Err(Error::UnsupportedFormat {
                     detail: "the bytes match no container this build knows".to_string(),
                 });

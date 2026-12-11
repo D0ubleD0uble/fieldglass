@@ -625,6 +625,13 @@ Render on its one message.
   (`location`, `help`, `cause`) are covered by
   `extension/src/test/suite/structured-errors.test.ts` and the browser
   conformance run.
+- **#1974, `Format` detects TIFF and BUFR.** Nothing reads either yet, and
+  the addon's `detectBytes` still answers `unknown` for both, so the extension
+  shows a TIFF or BUFR file's first bytes as it did before. The detection rules
+  are covered by the `detect` tests in `crates/fieldglass-core/src/detect.rs`,
+  the refusal by `crates/fieldglass/tests/detected_without_a_reader.rs`, and
+  the addon's token by `format_token_tests` in `crates/fieldglass-napi`. The
+  GeoTIFF and BUFR readers bring their own checks.
 
 ## Recording the outcome
 
