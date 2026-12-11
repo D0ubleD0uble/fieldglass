@@ -2728,9 +2728,11 @@ impl Session {
     /// What a host does with a sidecar index (#685): the index says where a
     /// message begins, so there is no reason to walk the file to find it — and
     /// over a transport that walk is the whole point of having the index. The
-    /// session holds exactly that one message, so its
-    /// [`count`](Session::count) is 1 and the message is index 0 whatever its
-    /// place in the file.
+    /// session holds exactly that one message, from entry 0 whatever its place
+    /// in the file. Its [`count`](Session::count) is the number of fields the
+    /// message carries: 1 for most, and for a GRIB2 message that repeats its
+    /// sections (#1840) one entry per field, so a sidecar's `N.k` is entry
+    /// `k - 1` ([`MessageInfo::field_in_message`]).
     ///
     /// The source need hold nothing but that message's range. It still has to
     /// report the whole file's [`size`](ByteSource::size), because the message's
@@ -2836,8 +2838,20 @@ impl Session {
         }
     }
 
-    /// How many messages the container holds. Message indices run
-    /// `0..count()`; anything outside is [`Error::NoSuchMessage`].
+    /// How many entries the container holds: one per field of every message,
+    /// in file order. Entry indices run `0..count()`; anything outside is
+    /// [`Error::NoSuchMessage`].
+    ///
+    /// An entry is one field. A GRIB1 message, and most GRIB2 messages, carry
+    /// one field and are one entry. A GRIB2 message that repeats its sections
+    /// 2 to 7, 3 to 7 or 4 to 7 (WMO FM 92 regulation 92.1.3) carries a field
+    /// per repeat and is that many entries, in the order they appear in it,
+    /// each with its own index (#1840). Before 0.7.0 such a message was one
+    /// entry, its first field. [`MessageInfo::field_in_message`] says which
+    /// field of its message an entry is, and
+    /// [`MessageInfo::offset_bytes`] which message.
+    ///
+    /// An array dataset is addressed by variables and holds no entries: 0.
     pub fn count(&self) -> u32 {
         let n = match &self.reader {
             #[cfg(feature = "grib1")]
@@ -5466,6 +5480,8 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         // `check_index` widened, so it cannot be a narrowing in practice.
         index: index as u32,
         offset_bytes: msg.byte_offset,
+        // A GRIB1 message carries one field.
+        field_in_message: Some(1),
         parameter,
         abbreviation,
         units,
@@ -5992,6 +6008,7 @@ fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) ->
         // `check_index` widened, so it cannot be a narrowing in practice.
         index: index as u32,
         offset_bytes: msg.byte_offset,
+        field_in_message: Some(msg.field_in_message),
         parameter,
         abbreviation,
         units,

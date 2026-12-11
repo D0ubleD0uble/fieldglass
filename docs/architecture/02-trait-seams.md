@@ -60,7 +60,11 @@ handful of reads rather than one per byte. The cursor is the HDF5 reader's,
 moved into `core` when the GRIB scan came to need the same thing. The readers
 are generic over their source with `Vec<u8>` as the default, so `from_bytes`
 callers do not change. `from_message_at` reads one message at a known offset
-without scanning, which is the path a sidecar index's range takes.
+without scanning, which is the path a sidecar index's range takes. A GRIB2
+reader lists one entry per field, so a message that repeats its sections to
+carry several fields (FM 92 regulation 92.1.3) is several entries, each with
+the sections that apply to it, and a sidecar's `N.k` is that message's entry
+`k - 1` (#1840).
 
 Two consequences are worth naming because they are properties of the seam and
 not of one reader. A traversal reads fields, not structures, so a `read` per

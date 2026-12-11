@@ -612,6 +612,21 @@ Render on its one message.
       looks like the old text with no place after it, the place said twice,
       or a message number that is not the one clicked.
 
+## 4. Every field of a multi-field GRIB2 message is listed (#1840)
+
+`F: crates/fieldglass-grib2/tests/fixtures/rap_multi_field_uv_925mb.grib2`, a
+real RAP message holding U then V at 925 hPa in one message (wgrib2 lists them
+`178.1` and `178.2`).
+
+- [ ] **priority: both winds are listed and draw differently.** Open the file
+      with *Open With…*, *Fieldglass Viewer*. The list has two rows, `#0`
+      UGRD and `#1` VGRD, both at the same level and time. Render each: the
+      two maps differ (V is not U again). Failure looks like one row, two
+      UGRD rows, or two identical maps.
+- [ ] **The pair draws arrows.** With U and V picked as the vector pair, the
+      arrows draw over the RAP domain with no pairing warning. Failure looks
+      like a "not a pair" or level/time mismatch note, or no arrows.
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

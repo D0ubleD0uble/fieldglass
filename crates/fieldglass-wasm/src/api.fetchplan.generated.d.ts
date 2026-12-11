@@ -40,6 +40,11 @@ export type Address =
      * message `n`'s offset — so two items can carry the identical range
      * and differ only here. 1-based, matching the `m` wgrib2 writes;
      * `None` when the message holds a single field.
+     *
+     * The GRIB2 reader lists each field of such a message as its own
+     * entry, so after a host opens the message's bytes alone (the
+     * umbrella's `Session::open_message_at`), field `m` is entry `m - 1`,
+     * and its `MessageInfo::field_in_message` is `m` (#1840).
      */
     subIndex: number | null;
   }

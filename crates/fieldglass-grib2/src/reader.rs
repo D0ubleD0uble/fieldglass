@@ -1,5 +1,6 @@
 use crate::bms::{
-    BMS_INDICATOR_NONE, BMS_INDICATOR_OFFSET, BMS_SECTION_NUMBER, parse_bit_map_with_header,
+    BMS_INDICATOR_NONE, BMS_INDICATOR_OFFSET, BMS_INDICATOR_PREVIOUS, BMS_SECTION_NUMBER,
+    parse_bit_map_with_header,
 };
 use crate::drs::{
     DRS_SECTION_NUMBER, DataRepresentationSection, parse_data_representation_with_header,
@@ -45,55 +46,113 @@ use std::borrow::Cow;
 /// (#707). Now it cannot disagree.
 const MAX_GRID_POINTS: usize = fieldglass_core::MAX_FIELD_POINTS;
 
-/// Parsed metadata for a single GRIB2 message. Surfaces §0–§5 inline (the
-/// fixed-size fields); §6 (BMS) and §7 (DS) live behind byte ranges so the
-/// reader doesn't eagerly decode payloads.
+/// How many bytes of §3 one message's fields may copy between them.
+///
+/// Every field of a message that carries several holds the §3 that applies to
+/// it (#1840), so a repeat of sections 4 to 7 copies the last one. A real
+/// message repeats a few times over a §3 of a few hundred bytes. A hostile one
+/// could put a megabyte-long reduced-grid `PL` list in §3 and then a hundred
+/// thousand 66-byte repeats after it: 6.6 MB of file asking for 100 GB of
+/// copies. Past this budget the message is refused rather than read. 256 MiB is
+/// a thousand fields over the largest reduced grid an operational centre writes
+/// (an O1280's `PL` list is about 10 KB) many times over.
+#[cfg(not(test))]
+const MAX_INHERITED_GDS_BYTES: u64 = 256 << 20;
+/// Small under test, so the refusal can be reached with a small message.
+#[cfg(test)]
+const MAX_INHERITED_GDS_BYTES: u64 = 4096;
+
+/// Parsed metadata for one field of a GRIB2 message: one entry of a
+/// [`Grib2Reader`]. Surfaces §0–§5 inline (the fixed-size fields); §6 (BMS)
+/// and §7 (DS) live behind byte ranges so the reader doesn't eagerly decode
+/// payloads.
+///
+/// **One entry per field, not per message** (#1840). WMO FM 92 regulation
+/// 92.1.3 lets a message repeat sections 2 to 7, 3 to 7 or 4 to 7 before its
+/// end section, each repeat a further field, and a section a repeat leaves out
+/// stays in effect from the last one seen. So every entry carries the §2, §3,
+/// §4 and §5 that apply to its field, and the §6 whose bitmap applies (see
+/// [`bms_range`](Self::bms_range)). The fields of one message share
+/// [`byte_offset`](Self::byte_offset), [`is`](Self::is) and
+/// [`ids`](Self::ids), and [`field_in_message`](Self::field_in_message) tells
+/// them apart. NCEP writes this shape: RAP's U and V winds at a level are two
+/// fields of one message, which wgrib2 lists as `N.1` and `N.2`.
 ///
 /// The offsets are `u64` because they address a file, not a buffer: a
 /// [`Grib2Reader`] over a [`ByteSource`] may be reading one far larger than a
 /// 32-bit `usize` can index (#697).
 #[derive(Debug, Clone)]
 pub struct Grib2Message {
-    /// Zero-based index of this message within the reader — its position in
-    /// the file for a scanned reader, `0` for one built by
-    /// [`Grib2Reader::from_message_at`], which holds only that message.
+    /// Zero-based index of this entry within the reader, which is what every
+    /// decode method takes. Its position among the file's fields for a scanned
+    /// reader, and among the one message's fields, from `0`, for one built by
+    /// [`Grib2Reader::from_message_at`].
     pub message_index: usize,
+    /// Which field of its message this entry is, counting from 1: the `k` of
+    /// wgrib2's `N.k` (#1840). `1` for a message that carries one field.
+    pub field_in_message: u32,
     /// Byte offset of the start of this message ("GRIB" magic) within the file.
+    /// Every field of one message has the same.
     pub byte_offset: u64,
     /// Parsed Indicator Section (Section 0).
     pub is: IndicatorSection,
     /// Parsed Identification Section (Section 1) — required in every message.
     pub ids: IdentificationSection,
-    /// Byte range of the Local Use Section (Section 2) within the file, if
-    /// present. The section is optional per WMO spec.
+    /// Byte range of the Local Use Section (Section 2) within the file that
+    /// applies to this field, if any: the last one seen in the message up to
+    /// this field. The section is optional per WMO spec.
     pub lus_range: Option<ByteRange>,
-    /// Parsed Grid Definition Section (Section 3) — required by spec.
+    /// Parsed Grid Definition Section (Section 3) — required by spec. The
+    /// last one seen in the message up to this field.
     pub gds: GridDefinitionSection,
     /// Parsed Product Definition Section (Section 4) — required by spec.
     pub pds: ProductDefinitionSection,
     /// Parsed Data Representation Section (Section 5) — required by spec.
     pub drs: DataRepresentationSection,
-    /// Byte range of the Bit-Map Section (Section 6) within the file.
-    /// Required by spec; presence of an inline bitmap is signaled by §6's
-    /// own indicator byte (0=inline, 255=none).
+    /// Byte range of the Bit-Map Section (Section 6) whose bitmap applies to
+    /// this field. Required by spec; presence of an inline bitmap is signaled
+    /// by §6's own indicator byte (0=inline, 255=none).
+    ///
+    /// Usually the field's own §6. When that says indicator 254, "a bit map
+    /// previously defined in the same GRIB message applies" (Code Table 6.0),
+    /// it is the §6 that defined it: the last one earlier in the message that
+    /// carried a bitmap, on a grid of the same point count. A §6 of 255
+    /// defines none, so a 254 after it reaches past it. A 254 with no such
+    /// section before it keeps its own range, and decoding refuses it.
     pub bms_range: ByteRange,
     /// Byte range of the Data Section (Section 7) within the file.
     pub ds_range: ByteRange,
+    /// Whether the message carries more than one field, which an error
+    /// location names the field for.
+    multi_field: bool,
 }
 
 impl Grib2Message {
+    /// Which entry this is, and for a field of a message that carries several,
+    /// which field (#1072, #1840).
+    fn entry_location(&self) -> ErrorLocation {
+        let at = ErrorLocation::message(self.message_index);
+        if self.multi_field {
+            at.in_field(self.field_in_message)
+        } else {
+            at
+        }
+    }
+
     /// Where §6 is, for an error about the bitmap (#1072).
     fn bitmap_location(&self) -> ErrorLocation {
-        ErrorLocation::section(BMS_SECTION_NUMBER, self.bms_range.start)
-            .in_message(self.message_index)
+        let mut at = ErrorLocation::section(BMS_SECTION_NUMBER, self.bms_range.start);
+        at.fill_from(&self.entry_location());
+        at
     }
 
     /// Where §7 is, and the §5 template its data is packed by, for an error
     /// about the data (#1072).
     fn data_location(&self) -> ErrorLocation {
-        ErrorLocation::section(DS_SECTION_NUMBER, self.ds_range.start)
-            .in_message(self.message_index)
-            .with_template(DRS_SECTION_NUMBER, self.drs.template_number)
+        let mut at = ErrorLocation::section(DS_SECTION_NUMBER, self.ds_range.start)
+            .with_template(DRS_SECTION_NUMBER, self.drs.template_number);
+        at.fill_from(&self.entry_location());
+        at
     }
 }
 
@@ -238,17 +297,17 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// What a sidecar index makes possible: an `.idx` line says where a message
     /// begins, so a host fetches that range and decodes it here, and the source
     /// need hold nothing but the message's own bytes. The result is a reader of
-    /// exactly one message, at index `0`, whose byte offsets are still the
-    /// file's — so they match the ranges the index gave.
+    /// exactly one message, whose byte offsets are still the file's — so they
+    /// match the ranges the index gave.
+    ///
+    /// One entry per field of that message (#1840), from index `0`: a message
+    /// of one field is entry `0`, and wgrib2's `N.k` is entry `k - 1`.
     ///
     /// Errors, rather than searching, when `offset` is not the start of an
     /// edition-2 message.
     pub fn from_message_at(source: S, offset: u64) -> Result<Self, FieldglassError> {
-        let message = read_message_at(&source, offset, 0)?;
-        Ok(Self {
-            source,
-            messages: vec![message],
-        })
+        let messages = read_message_at(&source, offset, 0)?;
+        Ok(Self { source, messages })
     }
 
     /// Where the reader's bytes come from.
@@ -256,7 +315,9 @@ impl<S: ByteSource> Grib2Reader<S> {
         &self.source
     }
 
-    /// How many messages the scan found. Message indices run `0..this`.
+    /// How many entries the scan found: one per field, so a message that
+    /// carries several fields (FM 92 regulation 92.1.3) counts once for each
+    /// (#1840). Entry indices run `0..this`.
     pub fn message_count(&self) -> usize {
         self.messages.len()
     }
@@ -1442,11 +1503,11 @@ impl MessagePrefix {
     pub fn parse(bytes: Vec<u8>) -> Result<Self, FieldglassError> {
         let is = parse_indicator(&read_head(&bytes, 0, INDICATOR_SECTION_LEN)?)?;
         let whole = is.total_length <= bytes.len() as u64;
-        let message = read_message(&bytes, 0, 0, !whole)?;
+        let messages = read_message(&bytes, 0, 0, !whole)?;
         Ok(Self {
             reader: Grib2Reader {
                 source: bytes,
-                messages: vec![message],
+                messages,
             },
             whole,
         })
@@ -1454,6 +1515,10 @@ impl MessagePrefix {
 
     /// The message's §0 to §6 as parsed, and the byte ranges of §6 and of the
     /// part of §7 present.
+    ///
+    /// For a message that carries several fields (#1840), the first: a prefix
+    /// is drawn from the field its bytes reach first, and
+    /// [`decode_display`](Self::decode_display) draws that field.
     #[must_use]
     pub fn message(&self) -> &Grib2Message {
         &self.reader.messages[0]
@@ -1506,11 +1571,11 @@ fn scan_messages<S: ByteSource + ?Sized>(source: &S) -> Result<Vec<Grib2Message>
     while let Some(offset) =
         find_forward(source, from, INDICATOR_SECTION_LEN, is_edition_2_indicator)?
     {
-        let message = read_message_at(source, offset, messages.len())?;
+        let fields = read_message_at(source, offset, messages.len())?;
         // `read_message_at` has checked that the message ends inside the
-        // source, so this cannot overflow.
-        from = offset + message.is.total_length;
-        messages.push(message);
+        // source, so this cannot overflow, and it returns at least one field.
+        from = offset + fields[0].is.total_length;
+        messages.extend(fields);
     }
     Ok(messages)
 }
@@ -1540,13 +1605,14 @@ fn section_bytes<'c, S: ByteSource + ?Sized>(
 
 /// Parse the one message whose `GRIB` magic is at `offset`, reading its
 /// indicator, its trailing `7777`, §1–§5, and the §6 and §7 headers — none of
-/// the bitmap and none of the data.
+/// the bitmap and none of the data. One entry per field, numbered from
+/// `first_index`, and never none.
 fn read_message_at<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
-    message_index: usize,
-) -> Result<Grib2Message, FieldglassError> {
-    read_message(source, offset, message_index, false)
+    first_index: usize,
+) -> Result<Vec<Grib2Message>, FieldglassError> {
+    read_message(source, offset, first_index, false)
 }
 
 /// [`read_message_at`], and with `prefix` set the same walk over a message the
@@ -1556,18 +1622,36 @@ fn read_message_at<S: ByteSource + ?Sized>(
 /// A prefix must hold §0 to §6 whole, and is held to every check they are held
 /// to here. What it may lack is the end: the trailing `7777` is not looked for
 /// when the message runs past the source, and §7's range is the bytes of it
-/// that are present, which may be fewer than its five-byte header.
+/// that are present, which may be fewer than its five-byte header. Only the
+/// first field of a prefix is read, since what follows it may not have
+/// arrived.
 ///
 /// A failure carries the message's index and offset, and for a section the
-/// section's number and offset, as an [`ErrorLocation`] (#1072).
+/// section's number and offset, as an [`ErrorLocation`] (#1072). A failure in
+/// a repeated field names that field's entry and its place in the message
+/// (#1840).
 fn read_message<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
-    message_index: usize,
+    first_index: usize,
     prefix: bool,
-) -> Result<Grib2Message, FieldglassError> {
-    read_sections(source, offset, message_index, prefix)
-        .map_err(|e| e.at(ErrorLocation::message(message_index).at_offset(offset)))
+) -> Result<Vec<Grib2Message>, FieldglassError> {
+    read_sections(source, offset, first_index, prefix)
+        .map_err(|e| e.at(ErrorLocation::message(first_index).at_offset(offset)))
+}
+
+/// The sections that stay in effect from one field of a message to the next
+/// (FM 92 regulation 92.1.3): a repeat that leaves one out inherits the last
+/// one seen.
+struct Inherited {
+    /// §2, when the message has had one.
+    lus_range: Option<ByteRange>,
+    /// §3, which the first field must carry.
+    gds: Option<GridDefinitionSection>,
+    /// The last §6 that carried a bitmap (an indicator other than 254 and
+    /// 255), and the point count of the grid it was defined on: what an
+    /// indicator of 254 applies.
+    bitmap: Option<(ByteRange, u32)>,
 }
 
 /// [`read_message`]'s walk, before its failures are given the message's
@@ -1575,9 +1659,9 @@ fn read_message<S: ByteSource + ?Sized>(
 fn read_sections<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
-    message_index: usize,
+    first_index: usize,
     prefix: bool,
-) -> Result<Grib2Message, FieldglassError> {
+) -> Result<Vec<Grib2Message>, FieldglassError> {
     let size = source.size();
     // Checks the magic and the edition itself, so an offset handed in directly
     // rather than found by the scan is held to both.
@@ -1626,6 +1710,8 @@ fn read_sections<S: ByteSource + ?Sized>(
             "message at offset {offset} is missing trailing 7777 marker"
         )));
     }
+    // Where §8 begins: the sections of every field end there.
+    let end_section = msg_end - END_SECTION_LEN as u64;
 
     // §1 IDS — always immediately follows §0. The earlier "impossibly
     // small length" guard ensures at least END_SECTION_LEN bytes follow
@@ -1652,55 +1738,189 @@ fn read_sections<S: ByteSource + ?Sized>(
     // bytes left in the message, so each skip stays inside it.
     cursor.skip(ids_header.length as usize)?;
 
+    // FM 92 regulation 92.1.3: sections 2 to 7, 3 to 7 or 4 to 7 may repeat
+    // before §8, each repeat a further field, and a section a repeat leaves out
+    // stays in effect. So the walk reads one field at a time, carrying what the
+    // next one inherits, until §8 is where the next section would start.
+    let mut inherited = Inherited {
+        lus_range: None,
+        gds: None,
+        bitmap: None,
+    };
+    let mut fields: Vec<Grib2Message> = Vec::new();
+    // §3 bytes the fields have copied so far: see `MAX_INHERITED_GDS_BYTES`.
+    let mut gds_copied: u64 = 0;
+    loop {
+        let field = u32::try_from(fields.len() + 1).unwrap_or(u32::MAX);
+        let entry = first_index + fields.len();
+        let read = read_field(
+            &mut cursor,
+            offset,
+            field,
+            end_section,
+            whole,
+            &mut inherited,
+        );
+        // A field after the first names its entry and its place in the
+        // message, so the error points at the field that failed (#1840). The
+        // first field's errors are the message's, as they always were.
+        let (pds, drs, bms_range, ds_range) = if field > 1 {
+            read.map_err(|e| e.at(ErrorLocation::message(entry).in_field(field)))?
+        } else {
+            read?
+        };
+        let gds = inherited
+            .gds
+            .as_ref()
+            .expect("read_field requires §3 in the first field");
+        gds_copied = gds_copied.saturating_add(u64::from(gds.section_length));
+        if gds_copied > MAX_INHERITED_GDS_BYTES {
+            return Err(FieldglassError::Parse(format!(
+                "message at offset {offset}: {field} fields would copy {gds_copied} bytes of \
+                 section 3 between them, past the {MAX_INHERITED_GDS_BYTES}-byte budget"
+            ))
+            .at(ErrorLocation::message(entry).in_field(field)));
+        }
+        let gds = gds.clone();
+        fields.push(Grib2Message {
+            message_index: entry,
+            field_in_message: field,
+            byte_offset: offset,
+            is,
+            ids,
+            lus_range: inherited.lus_range,
+            gds,
+            pds,
+            drs,
+            bms_range,
+            ds_range,
+            multi_field: false,
+        });
+        // A prefix is read to its first field: what follows may not have
+        // arrived, and a field cut short is not one to list.
+        let ds_end = ds_range.start + ds_range.len;
+        if !whole || ds_end >= end_section {
+            break;
+        }
+        cursor.skip(ds_range.len as usize)?;
+    }
+    if fields.len() > 1 {
+        for f in &mut fields {
+            f.multi_field = true;
+        }
+    }
+    Ok(fields)
+}
+
+/// The header of section `wanted` of a repeated field, refusing a repeat cut
+/// short by the end section.
+///
+/// Without this a repeat that stops after its §5, say, reads the `7777` as the
+/// start of a section header and fails on whatever that makes of it, or reads
+/// a half field as a whole one. A repeat carries every section up to §7
+/// (regulation 92.1.3), so reaching §8 first is a truncated message, and said
+/// to be one.
+fn repeat_header<S: ByteSource + ?Sized>(
+    cursor: &mut FileCursor<'_, S>,
+    offset: u64,
+    field: u32,
+    wanted: u8,
+    end_section: u64,
+) -> Result<SectionHeader, FieldglassError> {
+    if field > 1 && cursor.position() >= end_section {
+        return Err(FieldglassError::Parse(format!(
+            "message at offset {offset}: field {field} reaches the end section before its \
+             section {wanted}; a repeated field carries every section up to 7 (FM 92 \
+             regulation 92.1.3), so the message is cut short"
+        )));
+    }
+    section_header(cursor)
+}
+
+/// One field's sections, from the cursor up to and including §7's header: §2
+/// and §3 when the field carries them, then §4 to §7. Updates `inherited` with
+/// what this field defines, and returns what is the field's own: §4, §5, the
+/// §6 whose bitmap applies and §7.
+///
+/// The first field may start at §2 or §3, and must carry §3. A repeat may
+/// start at §2, §3 or §4, and is refused when the end section comes before
+/// its §7.
+fn read_field<S: ByteSource + ?Sized>(
+    cursor: &mut FileCursor<'_, S>,
+    offset: u64,
+    field: u32,
+    end_section: u64,
+    whole: bool,
+    inherited: &mut Inherited,
+) -> Result<
+    (
+        ProductDefinitionSection,
+        DataRepresentationSection,
+        ByteRange,
+        ByteRange,
+    ),
+    FieldglassError,
+> {
+    let first = field == 1;
+    let mut next = repeat_header(cursor, offset, field, LUS_SECTION_NUMBER, end_section)?;
+    if !first && !(LUS_SECTION_NUMBER..=PDS_SECTION_NUMBER).contains(&next.number) {
+        return Err(FieldglassError::Parse(format!(
+            "message at offset {offset}: after field {}'s section 7, expected section 2, 3 \
+             or 4 to begin field {field}, or the end section, got section {}",
+            field - 1,
+            next.number
+        )));
+    }
+    let begins = next.number;
+
     // §2 LUS is optional; peek the next header and consume it only if it
     // claims to be section 2. Anything else (typically §3 GDS) is left
     // for the GDS step below.
-    let lus_range = {
-        let next = section_header(&mut cursor)?;
-        if next.number == LUS_SECTION_NUMBER {
-            let at = cursor.position();
-            let lus = parse_local_use_with_header(section_bytes(&mut cursor, next)?, next)
-                .map_err(|e| e.at(ErrorLocation::section(LUS_SECTION_NUMBER, at)))?;
-            let range = ByteRange::new(cursor.position(), u64::from(lus.section_length));
-            cursor.skip(lus.section_length as usize)?;
-            Some(range)
-        } else {
-            None
-        }
-    };
-
-    // §3 GDS — required by the WMO spec in every message.
-    let gds_header = section_header(&mut cursor)?;
-    if gds_header.number != GDS_SECTION_NUMBER {
-        return Err(FieldglassError::Parse(format!(
-            "message at offset {offset}: expected GDS (section {GDS_SECTION_NUMBER}), \
-             got section {}",
-            gds_header.number
-        )));
+    if next.number == LUS_SECTION_NUMBER {
+        let at = cursor.position();
+        let lus = parse_local_use_with_header(section_bytes(cursor, next)?, next)
+            .map_err(|e| e.at(ErrorLocation::section(LUS_SECTION_NUMBER, at)))?;
+        inherited.lus_range = Some(ByteRange::new(
+            cursor.position(),
+            u64::from(lus.section_length),
+        ));
+        cursor.skip(lus.section_length as usize)?;
+        next = repeat_header(cursor, offset, field, GDS_SECTION_NUMBER, end_section)?;
     }
-    let at = cursor.position();
-    let gds =
-        parse_grid_definition_with_header(section_bytes(&mut cursor, gds_header)?, gds_header)
+
+    // §3 GDS — required by the WMO spec in every message, and in a repeat
+    // that begins at §2 or §3.
+    if first || begins <= GDS_SECTION_NUMBER {
+        if next.number != GDS_SECTION_NUMBER {
+            return Err(FieldglassError::Parse(format!(
+                "message at offset {offset}: expected GDS (section {GDS_SECTION_NUMBER}), \
+                 got section {}",
+                next.number
+            )));
+        }
+        let at = cursor.position();
+        let gds = parse_grid_definition_with_header(section_bytes(cursor, next)?, next)
             .map_err(|e| e.at(ErrorLocation::section(GDS_SECTION_NUMBER, at)))?;
-    cursor.skip(gds_header.length as usize)?;
+        inherited.gds = Some(gds);
+        cursor.skip(next.length as usize)?;
+        next = repeat_header(cursor, offset, field, PDS_SECTION_NUMBER, end_section)?;
+    }
 
     // §4 PDS — required by the WMO spec in every message.
-    let pds_header = section_header(&mut cursor)?;
-    if pds_header.number != PDS_SECTION_NUMBER {
+    if next.number != PDS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset}: expected PDS (section {PDS_SECTION_NUMBER}), \
              got section {}",
-            pds_header.number
+            next.number
         )));
     }
     let at = cursor.position();
-    let pds =
-        parse_product_definition_with_header(section_bytes(&mut cursor, pds_header)?, pds_header)
-            .map_err(|e| e.at(ErrorLocation::section(PDS_SECTION_NUMBER, at)))?;
-    cursor.skip(pds_header.length as usize)?;
+    let pds = parse_product_definition_with_header(section_bytes(cursor, next)?, next)
+        .map_err(|e| e.at(ErrorLocation::section(PDS_SECTION_NUMBER, at)))?;
+    cursor.skip(next.length as usize)?;
 
     // §5 DRS — required by the WMO spec in every message.
-    let drs_header = section_header(&mut cursor)?;
+    let drs_header = repeat_header(cursor, offset, field, DRS_SECTION_NUMBER, end_section)?;
     if drs_header.number != DRS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset}: expected DRS (section {DRS_SECTION_NUMBER}), \
@@ -1709,15 +1929,14 @@ fn read_sections<S: ByteSource + ?Sized>(
         )));
     }
     let at = cursor.position();
-    let drs =
-        parse_data_representation_with_header(section_bytes(&mut cursor, drs_header)?, drs_header)
-            .map_err(|e| e.at(ErrorLocation::section(DRS_SECTION_NUMBER, at)))?;
+    let drs = parse_data_representation_with_header(section_bytes(cursor, drs_header)?, drs_header)
+        .map_err(|e| e.at(ErrorLocation::section(DRS_SECTION_NUMBER, at)))?;
     cursor.skip(drs_header.length as usize)?;
 
     // §6 BMS — required by spec (its "indicator" byte signals
     // bitmap-present vs no-bitmap; we just record the byte range here
     // and defer body parsing to decode time).
-    let bms_header = section_header(&mut cursor)?;
+    let bms_header = repeat_header(cursor, offset, field, BMS_SECTION_NUMBER, end_section)?;
     if bms_header.number != BMS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset}: expected BMS (section {BMS_SECTION_NUMBER}), \
@@ -1737,7 +1956,35 @@ fn read_sections<S: ByteSource + ?Sized>(
             cursor.remaining()
         )));
     }
-    let bms_range = ByteRange::new(cursor.position(), u64::from(bms_header.length));
+    let own_bms = ByteRange::new(cursor.position(), u64::from(bms_header.length));
+    // The indicator octet, read here so a 254 can be pointed at the bitmap it
+    // means. A §6 too short to hold one is left for the decode to refuse.
+    let indicator = if bms_header.length as usize > BMS_INDICATOR_OFFSET {
+        cursor
+            .peek_up_to(BMS_INDICATOR_OFFSET + 1)?
+            .get(BMS_INDICATOR_OFFSET)
+            .copied()
+    } else {
+        None
+    };
+    let points = inherited.gds.as_ref().map_or(0, |g| g.num_data_points);
+    let bms_range = match indicator {
+        // "A bit map previously defined in the same GRIB message applies"
+        // (Code Table 6.0): the last §6 that carried one, if it was defined
+        // for as many points as this field's grid has. Anything else keeps
+        // the field's own §6, which the decode refuses as it always has.
+        Some(BMS_INDICATOR_PREVIOUS) => match inherited.bitmap {
+            Some((range, defined_for)) if defined_for == points => range,
+            _ => own_bms,
+        },
+        // 255 says no bitmap applies to this field. It defines none, so a 254
+        // after it reaches past it to the last one that did.
+        Some(BMS_INDICATOR_NONE) | None => own_bms,
+        Some(_) => {
+            inherited.bitmap = Some((own_bms, points));
+            own_bms
+        }
+    };
     cursor.skip(bms_header.length as usize)?;
 
     // A prefix that ends inside §7's own header has a §7 of those few bytes,
@@ -1745,23 +1992,12 @@ fn read_sections<S: ByteSource + ?Sized>(
     // is checked when the rest of it arrives.
     if !whole && cursor.remaining() < SECTION_HEADER_LEN as u64 {
         let ds_range = ByteRange::new(cursor.position(), cursor.remaining());
-        return Ok(Grib2Message {
-            message_index,
-            byte_offset: offset,
-            is,
-            ids,
-            lus_range,
-            gds,
-            pds,
-            drs,
-            bms_range,
-            ds_range,
-        });
+        return Ok((pds, drs, bms_range, ds_range));
     }
 
     // §7 DS — required by spec. Same lazy treatment as §6: record the
     // byte range, decode on demand.
-    let ds_header = section_header(&mut cursor)?;
+    let ds_header = repeat_header(cursor, offset, field, DS_SECTION_NUMBER, end_section)?;
     if ds_header.number != DS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset}: expected DS (section {DS_SECTION_NUMBER}), \
@@ -1783,17 +2019,47 @@ fn read_sections<S: ByteSource + ?Sized>(
         )));
     }
     let ds_range = ByteRange::new(cursor.position(), ds_len);
+    Ok((pds, drs, bms_range, ds_range))
+}
 
-    Ok(Grib2Message {
-        message_index,
-        byte_offset: offset,
-        is,
-        ids,
-        lus_range,
-        gds,
-        pds,
-        drs,
-        bms_range,
-        ds_range,
-    })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A message whose fields would copy more §3 bytes between them than the
+    /// budget allows is refused, naming the field that crossed it, and one
+    /// under it is read.
+    #[test]
+    fn repeats_past_the_section_3_copy_budget_are_refused() {
+        let base = std::fs::read("tests/fixtures/multi_field_repeat_4_7.grib2").unwrap();
+        // §1 and §3, then the first field's §4 to §7, then `n` repeats of the
+        // second field's §4 to §7.
+        let mut pos = 16;
+        let mut sections = Vec::new();
+        while &base[pos..pos + 4] != b"7777" {
+            let len = u32::from_be_bytes(base[pos..pos + 4].try_into().unwrap()) as usize;
+            sections.push((base[pos + 4], pos, len));
+            pos += len;
+        }
+        let gds_len = sections[1].2 as u64;
+        let head_end = sections[5].1 + sections[5].2;
+        let repeat = &base[sections[6].1..pos];
+        let message = |n: usize| {
+            let mut m = base[..head_end].to_vec();
+            for _ in 0..n {
+                m.extend_from_slice(repeat);
+            }
+            m.extend_from_slice(b"7777");
+            let total = m.len() as u64;
+            m[8..16].copy_from_slice(&total.to_be_bytes());
+            m
+        };
+        let fit = (MAX_INHERITED_GDS_BYTES / gds_len) as usize;
+        let ok = Grib2Reader::from_bytes(message(fit - 1)).expect("within the budget");
+        assert_eq!(ok.message_count(), fit);
+        let e = Grib2Reader::from_bytes(message(fit)).expect_err("past the budget");
+        assert!(e.to_string().contains("budget"), "{e}");
+        let field = u32::try_from(fit + 1).unwrap();
+        assert_eq!(e.location().and_then(|l| l.field_in_message), Some(field));
+    }
 }

@@ -2623,6 +2623,7 @@ mod tests {
         MessageInfo {
             index: 0,
             offset_bytes: 0,
+            field_in_message: Some(1),
             parameter: Some("Temperature".into()),
             abbreviation: Some(abbrev.into()),
             units: Some("K".into()),
