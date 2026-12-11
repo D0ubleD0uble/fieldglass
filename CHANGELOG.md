@@ -6,6 +6,10 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ## [Unreleased]
 
+### Added
+
+- **A new crate, `fieldglass-geotiff`, reads the structure of TIFF, BigTIFF and GeoTIFF files.** It reads the header and every image file directory, in either byte order, and keeps every tag. For each image it reports the size, sample type, compression, predictor, planar configuration, photometric interpretation, extra samples, and whether a color map or JPEG tables are present, and it records where every strip and tile is, which images are overviews or masks of which, the GeoTIFF tags, and GDAL's no-data and metadata tags. RGB, palette and JPEG images are read like any other. It doesn't decode pixels yet, and the extension doesn't open GeoTIFF files yet. Where GDAL reads past a fault, the crate does too and lists what it did: a tag the image can do without that runs past the end of the file or has the wrong type is ignored, a later directory that can't be read, or that loops back, ends the chain, and missing byte counts for a single strip or tile, or the count of a single strip that libtiff judges wrong, are computed as libtiff computes them. A file whose image can't be read, such as one whose first directory points past its end, is refused with an error that says what is wrong and which directory it is in. Its only dependency is `fieldglass-core`, and it isn't published to crates.io yet. Closes #1976.
+
 ### Fixed
 
 - **Every field of a GRIB2 message that carries several is listed and drawn.** GRIB2 lets one message hold more than one field, and NCEP's RAP files put the U and V winds at each level in one message this way. Only the first field was read, so the V wind was missing from the list and could not be drawn, and wind arrows could not be drawn from the pair. Each field now has its own row, in the order the message holds them, and the two winds of one message pair for arrows. Closes #1840.

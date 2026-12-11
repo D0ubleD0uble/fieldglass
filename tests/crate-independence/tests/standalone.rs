@@ -15,6 +15,7 @@ use std::path::PathBuf;
 // Aliased per crate rather than imported once: they all name the same type,
 // and importing it from one crate would let a re-export dropped from any of
 // the others still compile.
+use fieldglass_geotiff::{Block, FieldglassError as GeotiffError, Tiff};
 use fieldglass_grib1::{FieldglassError as Grib1Error, Grib1Reader, GridGeometry as Grib1Geometry};
 use fieldglass_grib2::{
     FieldglassError as Grib2Error, Grib2Reader, GridGeometry as Grib2Geometry, GridTemplate,
@@ -63,6 +64,8 @@ fn every_format_crate_re_exports_one_error_type() {
     let from_grib2: Grib1Error = Grib2Error::out_of_range(1, 0);
     let from_netcdf: Grib1Error = NetcdfError::out_of_range(1, 0);
     let from_zarr: Grib1Error = ZarrError::out_of_range(1, 0);
+    let from_geotiff: Grib1Error = GeotiffError::out_of_range(1, 0);
+    assert!(matches!(from_geotiff, Grib1Error::OutOfRange { .. }));
     assert!(matches!(from_grib2, Grib1Error::OutOfRange { .. }));
     assert!(matches!(from_netcdf, Grib1Error::OutOfRange { .. }));
     assert!(matches!(from_zarr, Grib1Error::OutOfRange { .. }));
@@ -397,5 +400,62 @@ fn zarr_errors_are_matchable() {
     match refused {
         ZarrError::Parse(message) => assert!(message.contains("not JSON"), "{message}"),
         other => panic!("expected a parse error, got {other:?}"),
+    }
+}
+
+// ── GeoTIFF ──────────────────────────────────────────────────────────────────
+
+/// A caller's own source, written against `fieldglass-geotiff`'s re-exports
+/// alone: the trait, the range and the error.
+struct GeotiffSource {
+    bytes: Vec<u8>,
+    prefetched: Cell<usize>,
+}
+
+impl fieldglass_geotiff::ByteSource for GeotiffSource {
+    fn size(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn prefetch(&self, ranges: &[fieldglass_geotiff::ByteRange]) -> Result<(), GeotiffError> {
+        self.prefetched.set(self.prefetched.get() + ranges.len());
+        Ok(())
+    }
+
+    fn read(&self, range: fieldglass_geotiff::ByteRange) -> Result<Cow<'_, [u8]>, GeotiffError> {
+        let start = usize::try_from(range.start).map_err(|_| GeotiffError::out_of_range(0, 0))?;
+        let end = range
+            .end()
+            .and_then(|e| usize::try_from(e).ok())
+            .filter(|&e| e <= self.bytes.len())
+            .ok_or_else(|| GeotiffError::out_of_range(0, self.bytes.len()))?;
+        Ok(Cow::Owned(self.bytes[start..end].to_vec()))
+    }
+}
+
+#[test]
+fn geotiff_reads_through_a_caller_supplied_byte_source() {
+    let source = GeotiffSource {
+        bytes: fixture("crates/fieldglass-geotiff/tests/fixtures/cog_f32_deflate_overviews.tif"),
+        prefetched: Cell::new(0),
+    };
+    let tiff = Tiff::read(&source).expect("the COG fixture reads");
+    assert!(
+        source.prefetched.get() > 0,
+        "the reader announces its reads"
+    );
+    let image = &tiff.images()[0];
+    assert_eq!(image.overviews().len(), 2);
+    let Some(Block::At(range)) = tiff.ifds()[image.ifd()].blocks().get(0) else {
+        panic!("the first block is stored");
+    };
+    let _: fieldglass_geotiff::ByteRange = range;
+}
+
+#[test]
+fn geotiff_errors_are_matchable() {
+    match Tiff::read(&b"GIF89a\0\0"[..]) {
+        Err(GeotiffError::InvalidMagic { .. }) => {}
+        other => panic!("expected InvalidMagic, got {other:?}"),
     }
 }

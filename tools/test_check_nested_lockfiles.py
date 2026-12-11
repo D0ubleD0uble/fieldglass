@@ -236,8 +236,8 @@ class LetsThrough(unittest.TestCase):
 class TheRepoItselfPasses(unittest.TestCase):
     """The real check, against the real tree, with the real cargo."""
 
-    def test_the_eight_nested_workspaces_are_the_ones_found(self):
-        # Pinned by path so that a ninth nested workspace — or a lost one —
+    def test_the_nine_nested_workspaces_are_the_ones_found(self):
+        # Pinned by path so that a tenth nested workspace — or a lost one —
         # has to come past a reviewer here rather than quietly changing what is
         # gated. These are exactly the crates declaring a bare `[workspace]`.
         found = [str(d.relative_to(chk.REPO)) for d in chk.nested_workspaces(chk.REPO)]
@@ -246,6 +246,7 @@ class TheRepoItselfPasses(unittest.TestCase):
             [
                 "crates/fieldglass-aec/fuzz",
                 "crates/fieldglass-fetchplan/fuzz",
+                "crates/fieldglass-geotiff/fuzz",
                 "crates/fieldglass-grib1/fuzz",
                 "crates/fieldglass-grib2/fuzz",
                 "crates/fieldglass-netcdf/fuzz",
