@@ -159,8 +159,8 @@ export interface PageState {
   status: string;
   /** The contour, arrow, overlay and export lines (#1051), each its own. */
   contourStatus: string;
-  /** The computed `visibility` of each field the panel shows or hides as its
-   *  toggle changes (`spacing-hidden`, #1260), by element id. */
+  /** Whether each field the panel shows or hides as its toggle changes
+   *  (#1260) is on screen, `visible` or `hidden`, by element id. */
   fieldVisibility: Record<"graticule-spacing-label" | "contour-interval-label" | "contours-only-label" | "bounds-manual-fields", string | null>;
   vectorStatus: string;
   overlayStatus: string;
@@ -221,15 +221,16 @@ export interface PageState {
   /** Whether the Compare row is on screen, `null` when the panel has none. */
   compareShown: boolean | null;
   /** Field B's picker in the Compare row (#1715): a GRIB panel's message
-   *  picker with its label, or a slice panel's Field B steppers. Its computed
-   *  `visibility`, that of every control in it, and its box (kept while
-   *  hidden). `rowHeight` is one control row of it: its tallest control or
+   *  picker with its label, or a slice panel's Field B steppers. Whether it
+   *  is on screen (`visible` or `hidden`), the same of every control in it,
+   *  and its box (empty while hidden). `rowHeight` is one control row of it: its tallest control or
    *  piece of text plus its own padding and border. `steppers` counts a slice
    *  panel's Field B steppers, and `cut` those not wholly inside its box.
    *  `null` when the panel has no Compare row. */
   compareFieldBControl: { visibility: string; controls: string[]; box: Box; rowHeight: number; steppers: number; cut: number } | null;
-  /** The computed `visibility` of the Vectors row's V component and arrow
-   *  spacing (#1715), by element id, `null` where the panel has none. */
+  /** Whether the Vectors row's V component and arrow spacing (#1715) are on
+   *  screen, `visible` or `hidden`, by element id, `null` where the panel
+   *  has none. */
   vectorFieldVisibility: Record<"vector-field-v-label" | "vector-spacing-label", string | null>;
   /** Whether any pixel of the image is painted, and whether its color bar
    *  is on screen: false for both once a picture is cleared (#1237). */
@@ -449,11 +450,9 @@ export interface SteppersState {
 export interface ToolbarLayout {
   /** Its content box: inside its border and padding. */
   box: Box;
-  /** Every row, group or control drawn past either side of `box`, a
-   *  control kept hidden with its room included. */
+  /** Every row, group or control drawn past either side of `box`. */
   outside: Array<{ what: string; box: Box }>;
-  /** The Bounds row's Manual fields, shown or keeping their room; `null`
-   *  while the Bounds row is not shown. */
+  /** The Bounds row's Manual fields, `null` while they are not shown. */
   boundsFields: Box | null;
   /** The tallest of the Bounds row's own controls (its radios and zoom
    *  buttons): one control row's height. */
@@ -736,6 +735,11 @@ const DRIVER = `
       const r = el.getBoundingClientRect();
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     }
+    // 'visible' when an element is drawn and visible, else 'hidden': hidden
+    // by its own hidden attribute or an ancestor's, or by visibility.
+    function seen(el) {
+      return el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' ? 'visible' : 'hidden';
+    }
     // The map-first layout (#1054): the drawer, its sections, what the page
     // saved of them, and where the pieces around the map sit. A page from
     // before the drawer reports \`drawer: null\`.
@@ -876,8 +880,7 @@ const DRIVER = `
     }
     // The toolbar as laid out (#1429): its content box, every control or
     // group in it that is drawn past that box, and the Bounds row's Manual
-    // fields beside the height of one of its controls. A control kept hidden
-    // with its room (.spacing-hidden) counts: its room is past the edge too.
+    // fields beside the height of one of its controls.
     function toolbarLayout() {
       const bar = document.querySelector('.toolbar');
       const r = bar.getBoundingClientRect();
@@ -896,11 +899,7 @@ const DRIVER = `
       // A line that scrolls sideways (the Bounds fields, #1429) is held to
       // the toolbar itself; what it holds is reached by scrolling it, and is
       // judged where focus scrolls it to, not here.
-      // Field B's steppers, hidden, are one line cut at its edge (#1715),
-      // held to the toolbar the same way: what is past its edge is not drawn.
-      // Named alone, so no other clipping box can hide a control past the edge.
-      const scrolls = (el) => /^(auto|scroll)$/.test(getComputedStyle(el).overflowX) ||
-        el.matches('#compare-dims.spacing-hidden');
+      const scrolls = (el) => /^(auto|scroll)$/.test(getComputedStyle(el).overflowX);
       const scrolled = (el) => {
         for (let up = el.parentElement; up && up !== bar; up = up.parentElement) if (scrolls(up)) return true;
         return false;
@@ -993,8 +992,8 @@ const DRIVER = `
           const el = fieldB ? fieldB.closest('label') : byId('compare-dims');
           if (!el) return null;
           return {
-            visibility: getComputedStyle(el).visibility,
-            controls: Array.from(el.querySelectorAll('select, input')).map((c) => getComputedStyle(c).visibility),
+            visibility: seen(el),
+            controls: Array.from(el.querySelectorAll('select, input')).map(seen),
             box: boxOf(el),
             rowHeight: (() => {
               const cs = getComputedStyle(el);
@@ -1015,7 +1014,7 @@ const DRIVER = `
         })(),
         vectorFieldVisibility: Object.fromEntries(
           ['vector-field-v-label', 'vector-spacing-label']
-            .map((id) => [id, byId(id) ? getComputedStyle(byId(id)).visibility : null])),
+            .map((id) => [id, byId(id) ? seen(byId(id)) : null])),
         canvasPainted: (() => {
           const canvas = byId('canvas');
           const ctx = canvas && canvas.width > 0 && canvas.height > 0 ? canvas.getContext('2d') : null;
@@ -1028,7 +1027,7 @@ const DRIVER = `
         colorbarLabels: [byId('cb-min').textContent, byId('cb-max').textContent],
         overlayHidden: !!(overlays && overlays.hasAttribute('hidden')),
         vectorNote: vectors ? byId('vector-note').textContent : null,
-        vectorNoteShown: vectors ? getComputedStyle(byId('vector-note')).visibility === 'visible' : null,
+        vectorNoteShown: vectors ? seen(byId('vector-note')) === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0
@@ -1082,7 +1081,7 @@ const DRIVER = `
         contourStatus: byId('contour-status').textContent,
         fieldVisibility: Object.fromEntries(
           ['graticule-spacing-label', 'contour-interval-label', 'contours-only-label', 'bounds-manual-fields']
-            .map((id) => [id, byId(id) ? getComputedStyle(byId(id)).visibility : null])),
+            .map((id) => [id, byId(id) ? seen(byId(id)) : null])),
         vectorStatus: byId('vector-status').textContent,
         overlayStatus: byId('overlay-status').textContent,
         exportStatus: byId('export-status').textContent,

@@ -184,6 +184,162 @@ function drawerSectionOpen(id: DrawerSectionId): string {
 const DRAWER_SECTION_CLOSE = `      </div>
     </details>`;
 
+/** Whether a target renders a lat/lon window (equirectangular and Web
+ *  Mercator): it takes a manual bounds box and shows the Bounds control. The
+ *  azimuthal targets frame themselves by preset, and the source view has no
+ *  window, so Bounds there would be an inert control.
+ *
+ *  Serialized into the panel script (`warpsLatLon.toString()`), so it must
+ *  not reference anything outside its own body. */
+export function warpsLatLon(projection: string): boolean {
+  return projection === "equirectangular" || projection === "web_mercator";
+}
+
+/** Whether a target shows the whole globe (Mollweide, Robinson, Equal
+ *  Earth). They share one control, a central meridian, and take no preset
+ *  and no bounds.
+ *
+ *  Serialized into the panel script (`isWorldProjection.toString()`), so it
+ *  must not reference anything outside its own body. */
+export function isWorldProjection(projection: string): boolean {
+  return projection === "mollweide" || projection === "robinson" || projection === "equal_earth";
+}
+
+/** Everything that decides whether a panel control is shown and usable: the
+ *  answers about the field on screen, and the toggles the user set. The page
+ *  reads it afresh from its own state each time ({@link controlStates}). */
+export interface ControlFacts {
+  /** The controls the field's answers rule out (#1036), by key. `compare` is
+   *  never one; it is here for {@link ControlFacts.noFieldNamed}. */
+  unavailable: readonly string[];
+  /** The slice drawn is a cross-section: its axes are not a map (#171). */
+  crossSection: boolean;
+  /** The heading names no field: a pick is awaited, or the file can't be
+   *  read (#1237, #1388). */
+  noFieldNamed: boolean;
+  /** Nothing to draw: no field named, or a field with no cells (#1425). */
+  nothingDrawn: boolean;
+  /** No picture on screen, once the panel has had an answer (#1426). */
+  noPicture: boolean;
+  /** A slice panel is waiting for a variable to be picked (#1388). */
+  awaitingPick: boolean;
+  /** A GRIB panel offers the messages of a changed file to pick from (#959). */
+  messagesOffered: boolean;
+  /** The projection picked: `source`, or a target's name. */
+  projection: string;
+  /** Color Range is Manual. */
+  rangeManual: boolean;
+  /** Bounds is Manual. */
+  boundsManual: boolean;
+  /** The Graticule, Contours and Arrows boxes are ticked. */
+  graticule: boolean;
+  contours: boolean;
+  arrows: boolean;
+  /** Compare has an operation picked. */
+  compare: boolean;
+  /** The variable drawn has an axis to plot a line along (#1037). */
+  lineAxes: boolean;
+  /** The Animate picker lists an axis to step through. */
+  animateAxes: boolean;
+  /** Log₁₀ has a positive floor to work from: a manual minimum above 0, or
+   *  the last render's own minimum above 0. */
+  logFloor: boolean;
+}
+
+/** What the page does with one control: `hidden` puts it away (the `hidden`
+ *  attribute, the page's one way to hide a control), `disabled` leaves it on
+ *  screen but not usable, and `reason` is its tooltip while that is so.
+ *  `reason` is `null` for a control that is never disabled with one: its own
+ *  tooltip, if any, is left alone. */
+export interface ControlState {
+  hidden: boolean;
+  disabled: boolean;
+  reason: string | null;
+}
+
+/** Every panel control's state, by element id, as a function of
+ *  {@link ControlFacts} alone (#1054): the one place that decides what is
+ *  shown, hidden or disabled, so two rules can't trip each other. An id the
+ *  page does not have (Animate in a GRIB panel) is skipped there.
+ *
+ *  A control is hidden when the field can never use it (#1036), when nothing
+ *  is drawn for it to act on (#1426), or while the toggle it belongs to is
+ *  off (the graticule spacing with Graticule). Hidden, a control keeps its
+ *  value. One that is only unavailable for now stays on screen, disabled,
+ *  with its reason (Log₁₀, #1058).
+ *
+ *  Serialized into the panel script (`controlStates.toString()`), so it may
+ *  use only {@link warpsLatLon} and {@link isWorldProjection}, which go in
+ *  with it. */
+export function controlStates(f: ControlFacts): Record<string, ControlState> {
+  const out: Array<[string, ControlState]> = [];
+  const put = (id: string, hidden: boolean, disabled = false, reason: string | null = null) => {
+    out.push([id, { hidden: hidden, disabled: disabled, reason: reason }]);
+  };
+  // What a cross-section puts away whatever its answer says (#171): its axes
+  // are not a map, so there is nothing to project or overlay.
+  const crossHides = ["projection", "resampling", "overlay"];
+  // What is put away while the heading names no field (#1237, #1388): a
+  // Compare row or Arrows would describe a picture not on screen, from
+  // pickers that list the old file's fields.
+  const pickHides = ["compare", "arrows"];
+  const ruledOut = (key: string) =>
+    f.unavailable.includes(key) || (f.crossSection && crossHides.includes(key)) || (f.noFieldNamed && pickHides.includes(key));
+  // Rows that act on a field, and go while there is none (#1426).
+  const field = (id: string, hidden: boolean) => put(id, hidden || f.nothingDrawn);
+  // What acts on a picture, and goes while none is on screen (#1426).
+  const picture = (id: string, hidden: boolean) => put(id, hidden || f.noPicture);
+
+  picture("render-area", false);
+  picture("zonal-control", ruledOut("zonal"));
+  picture("line-control", !f.lineAxes);
+
+  // Data: a slice panel's axis pickers, steppers and Animate row are a
+  // variable's nobody picked while a pick is awaited (#1388). The Variable
+  // picker stays, to pick from.
+  put("slice-y-control", f.awaitingPick);
+  put("slice-x-control", f.awaitingPick);
+  put("slice-dims", f.awaitingPick);
+  put("animate-row", f.awaitingPick || !f.animateAxes);
+  put("anim-play", false, f.awaitingPick);
+  put("message-pick-row", !f.messagesOffered);
+
+  // Color.
+  field("colormap-fieldset", false);
+  field("range-fieldset", false);
+  put("range-manual-fields", !f.rangeManual);
+  put("scale-log", false, !f.logFloor, f.logFloor ? "" : "Log₁₀ needs a positive range — set a manual minimum above 0");
+
+  // Projection. Resampling acts only on a warp: Source paints the array as
+  // stored (#1091).
+  field("view-row", false);
+  put("cross-section-note", !f.crossSection);
+  put("projection-control", ruledOut("projection"));
+  put("resampling-control", ruledOut("resampling") || f.projection === "source");
+  put("preset-ortho", f.projection !== "orthographic");
+  put("preset-polar", f.projection !== "polar_stereographic");
+  put("preset-world", !isWorldProjection(f.projection));
+  field("bounds-fieldset", !warpsLatLon(f.projection));
+  put("bounds-manual-fields", !f.boundsManual);
+
+  // Overlays: each field that belongs to a toggle shows while it is on.
+  field("overlay-fieldset", ruledOut("overlay"));
+  put("graticule-spacing-label", !f.graticule);
+  put("contour-layer", ruledOut("contours"));
+  put("contour-interval-label", !f.contours);
+  put("contours-only-label", !f.contours);
+  put("vector-fieldset", ruledOut("arrows"));
+  put("vector-field-v-label", !f.arrows);
+  put("vector-spacing-label", !f.arrows);
+  put("vector-note", !f.arrows);
+
+  // Compare: Field B only while an operation is picked (#1715).
+  put("compare-fieldset", ruledOut("compare"));
+  put("compare-field-b-label", !f.compare);
+  put("compare-dims", !f.compare);
+  return Object.fromEntries(out);
+}
+
 function colormapFieldsetHtml(colormaps: PickerColormap[]): string {
   if (colormaps.length === 0) {
     return "";
@@ -214,7 +370,7 @@ function colormapFieldsetHtml(colormaps: PickerColormap[]): string {
   ]
     .filter(Boolean)
     .join("\n");
-  return `    <fieldset id="colormap-fieldset" class="needs-field">
+  return `    <fieldset id="colormap-fieldset">
       <legend>Colors:</legend>
       <label>Colormap
         <select id="picker-colormap">
@@ -273,7 +429,7 @@ function gribCompareFieldsetHtml(
   return `    <fieldset id="compare-fieldset"${hidden ? " hidden" : ""}>
       <legend>Compare:</legend>
 ${compareOpSelectHtml(combineOps)}
-      <label id="compare-field-b-label" class="spacing-hidden">Field B
+      <label id="compare-field-b-label" hidden>Field B
         <select id="compare-field-b">
 ${options}
         </select>
@@ -314,18 +470,18 @@ function vectorFieldsetHtml(
   return `    <fieldset id="vector-fieldset"${hidden ? " hidden" : ""}>
       <legend>Vectors:</legend>
       <label><input type="checkbox" id="overlay-vectors"> Arrows</label>
-      <label id="vector-field-v-label" class="spacing-hidden">V component
+      <label id="vector-field-v-label" hidden>V component
         <select id="vector-field-v">
 ${options}
         </select>
       </label>
-      <label id="vector-spacing-label" class="spacing-hidden">every
+      <label id="vector-spacing-label" hidden>every
         <input type="number" id="vector-spacing" class="layer-width" min="1" max="64" step="1" placeholder="auto" title="Draw an arrow every N grid cells; blank fits about 24 across">
         cells</label>
       <input type="color" id="color-vectors" class="layer-color" aria-label="Arrow color">
       <input type="number" id="width-vectors" class="layer-width" value="1" min="0.2" max="5" step="0.1" aria-label="Arrow line weight">
       <span class="slice-len" id="vector-scale" aria-live="polite"></span>
-      <span class="picker-note spacing-hidden" id="vector-note">${
+      <span class="picker-note" id="vector-note" hidden>${
         // Said only of arrows that can be drawn, and shown only while they
         // are (#1945).
         gridRelative && !hidden ? "This file states its components along the grid's axes; they are rotated to true north." : ""
@@ -347,7 +503,7 @@ function netcdfCompareFieldsetHtml(combineOps: CombineOpInfo[], hidden = false):
   return `    <fieldset id="compare-fieldset"${hidden ? " hidden" : ""}>
       <legend>Compare:</legend>
 ${compareOpSelectHtml(combineOps)}
-      <span class="compare-b slice-steppers spacing-hidden" id="compare-dims" role="group" aria-label="Field B"></span>
+      <span class="compare-b slice-steppers" id="compare-dims" hidden role="group" aria-label="Field B"></span>
     </fieldset>
 `;
 }
@@ -2776,32 +2932,91 @@ export function renderImagePanelHtml(
           return { compare: { op: opEl.value, messageIndexB: Number(bEl.value) } };
         }
 
-        // Field B's picker (a GRIB message, or a slice panel's steppers) shows
-        // only while Compare has an operation (#1715): with Compare off it
-        // changes nothing on the map. It hides the way the graticule spacing
-        // does, keeping its room, so the toolbar does not move when Compare
-        // is turned on or off (#1260, #1228). Its choice is kept while hidden.
-        function syncCompareFieldB() {
-          const opEl = document.getElementById('compare-op');
-          const off = !opEl || !opEl.value;
-          ['compare-field-b-label', 'compare-dims'].forEach((id) => {
-            const el = document.getElementById(id);
-            if (el) el.classList.toggle('spacing-hidden', off);
-          });
+        // --- Which controls show (#1054) --------------------------------------
+        // Every control's hidden, disabled and reason come from controlStates,
+        // a function of the facts below and nothing else, and are put on the
+        // page by syncControls: hidden by the hidden attribute, the page's one
+        // way to hide a control. Called whenever one of the facts moves. A
+        // control hidden keeps its value for when it shows again.
+        ${warpsLatLon.toString()}
+        ${isWorldProjection.toString()}
+        ${controlStates.toString()}
+
+        // A GRIB panel is offering the messages of a changed file (#959).
+        let messagesOffered = false;
+        // A render was refused for log₁₀ with no positive floor, and log was
+        // dropped: the box stays off until the next answer or range edit says
+        // whether it has a floor (updateLogAvailability).
+        let logRefused = false;
+
+        function controlFacts() {
+          const el = (id) => document.getElementById(id);
+          const on = (id) => { const e = el(id); return !!(e && e.checked); };
+          const manual = (name) => {
+            const e = document.querySelector('input[name="' + name + '"]:checked');
+            return !!e && e.value === 'manual';
+          };
+          const animate = el('animate-dim');
+          const keys = [];
+          for (const g of unavailable) for (const c of g.controls) keys.push(c.key);
+          const nothing = namesNoField() || drawnNoCells;
+          return {
+            unavailable: keys,
+            crossSection: !!SLICE && isCrossSection(),
+            noFieldNamed: namesNoField(),
+            nothingDrawn: nothing,
+            noPicture: !lastPayload && (nothing || mountAnswered),
+            awaitingPick: !!SLICE && awaitingPick,
+            messagesOffered: messagesOffered,
+            projection: (el('picker-projection') || {}).value || 'source',
+            rangeManual: manual('range-mode'),
+            boundsManual: manual('bounds-mode'),
+            graticule: on('overlay-graticule'),
+            contours: on('overlay-contours'),
+            arrows: on('overlay-vectors'),
+            compare: !!(el('compare-op') || {}).value,
+            lineAxes: !!SLICE && lineAxes().length > 0,
+            animateAxes: !!animate && animate.options.length > 0,
+            logFloor: !logRefused && logHasPositiveFloor(),
+          };
         }
 
-        // The V component and the arrow spacing show only while Arrows is
-        // ticked, as the graticule spacing does with Graticule (#1715, #1260),
-        // keeping their room, as does the note that the file states its
-        // components along the grid's axes (#1945). The arrows' color and
-        // weight stay, as every overlay layer's do.
-        function syncVectorFields() {
-          const toggle = document.getElementById('overlay-vectors');
-          const off = !toggle || !toggle.checked;
-          ['vector-field-v-label', 'vector-spacing-label', 'vector-note'].forEach((id) => {
+        // Put controlStates' answer on the page. Says whether a control that
+        // went held the keyboard focus.
+        function syncControls() {
+          const states = controlStates(controlFacts());
+          const focused = document.activeElement;
+          let focusLost = false;
+          for (const id of Object.keys(states)) {
             const el = document.getElementById(id);
-            if (el) el.classList.toggle('spacing-hidden', off);
-          });
+            if (!el) continue;
+            const s = states[id];
+            if (s.hidden && !el.hidden && focused && focused !== document.body && el.contains(focused)) focusLost = true;
+            if (el.hidden !== s.hidden) el.hidden = s.hidden;
+            if (/^(INPUT|BUTTON|SELECT)$/.test(el.tagName) && el.disabled !== s.disabled) el.disabled = s.disabled;
+            if (s.reason !== null) {
+              const label = el.closest('label');
+              for (const t of label ? [el, label] : [el]) {
+                if (t.title !== s.reason) t.title = s.reason;
+              }
+            }
+          }
+          return focusLost;
+        }
+
+        // Field B's picker (a GRIB message, or a slice panel's steppers) shows
+        // only while Compare has an operation (#1715): with Compare off it
+        // changes nothing on the map. Its choice is kept while hidden.
+        function syncCompareFieldB() {
+          syncControls();
+        }
+
+        // The V component, the arrow spacing and the note that the file states
+        // its components along the grid's axes (#1945) show only while Arrows
+        // is ticked (#1715). The arrows' color and weight stay, as every
+        // overlay layer's do.
+        function syncVectorFields() {
+          syncControls();
         }
 
         // Rebuild the per-variable axis controls: the X / Y dimension selectors
@@ -3426,52 +3641,9 @@ export function renderImagePanelHtml(
           return overlaysOffered() && fieldSupports.contours === true;
         }
 
-        // The element each control the grid can't use is hidden by (#1036).
-        // The long CSV layout has none: the CSV prompt leaves it out. Compare
-        // is never one the grid rules out; it is here to be put away while a
-        // pick is awaited (PICK_HIDES).
-        const UNAVAILABLE_ELEMENTS = {
-          projection: 'projection-control',
-          resampling: 'resampling-control',
-          overlay: 'overlay-fieldset',
-          contours: 'contour-layer',
-          arrows: 'vector-fieldset',
-          zonal: 'zonal-control',
-          compare: 'compare-fieldset',
-        };
-        // What a cross-section puts away whatever its answer says (#171): its
-        // axes are not a map, so there is nothing to project or overlay. Its
-        // own note says so at once; the line follows with the slice's answer.
-        const CROSS_SECTION_HIDES = ['projection', 'resampling', 'overlay'];
-        // What is put away while the panel waits for a message or variable to
-        // be picked (#1237), and while the heading says nothing is drawn for
-        // another reason, a file that cannot be read (#1388). Nothing is
-        // drawn, so a Compare row reading A − B, or Arrows on with a V
-        // component, would describe a picture that is not on screen, from
-        // pickers that list the old file's fields. Hidden, they
-        // keep their values: a GRIB pick finds Field B and the V component
-        // again by identity (#1230).
-        const PICK_HIDES = ['compare', 'arrows'];
-
-        // Whether the field on screen can't use a control, by its key.
-        function isUnavailable(key) {
-          return unavailable.some((g) => g.controls.some((c) => c.key === key));
-        }
-
-        // Whether a control is put away: the field on screen can't use it, a
-        // cross-section has no map for it, a pick is awaited (#1237), or
-        // (Resampling alone, #1091) the projection is Source, where nothing is
-        // resampled. The last two are not limits of the grid, so they are not
-        // in the "Not available" line. Hidden, the control keeps its value.
-        function controlHidden(key) {
-          if (isUnavailable(key) || (isCrossSection() && CROSS_SECTION_HIDES.includes(key))) return true;
-          if (namesNoField() && PICK_HIDES.includes(key)) return true;
-          if (key !== 'resampling') return false;
-          const picker = document.getElementById('picker-projection');
-          return !picker || picker.value === 'source';
-        }
-
-        // Hide every control the field on screen can't use, show the rest,
+        // Hide every control the field on screen can't use, show the rest
+        // (syncControls; a cross-section and a pick awaited put more away,
+        // and those are not limits of the grid, so not in the line),
         // and rewrite the "Not available for this grid" line to match (#1036).
         // A hidden control keeps its value for the next field that takes it;
         // what it asks for is gated on the field's answers (overlaysOffered,
@@ -3492,15 +3664,7 @@ export function renderImagePanelHtml(
           unavailable = Array.isArray(groups) ? groups : [];
           const line = document.getElementById('unavailable');
           const summary = line ? line.querySelector('summary') : null;
-          let focusLost = false;
-          for (const key of Object.keys(UNAVAILABLE_ELEMENTS)) {
-            const el = document.getElementById(UNAVAILABLE_ELEMENTS[key]);
-            if (!el) continue;
-            // A cross-section puts the map's own controls away too.
-            const hide = controlHidden(key);
-            if (hide && el.contains(document.activeElement)) focusLost = true;
-            el.toggleAttribute('hidden', hide);
-          }
+          const focusLost = syncControls();
           if (!line || !summary) return;
           const list = line.querySelector('ul');
           const text = unavailableSummary(unavailable);
@@ -3512,7 +3676,8 @@ export function renderImagePanelHtml(
           // picked (#1237).
           const shown = unavailable.length > 0 && !fileClosed && !namesNoField();
           line.toggleAttribute('hidden', !shown);
-          if (focusLost && shown) summary.focus();
+          // With nothing drawn, syncNothingDrawn moves it to what leads out.
+          if (focusLost && shown && !drawnNoCells) summary.focus();
         }
 
         // Take a slice render's answer to whether it is placed (#840), which
@@ -3552,7 +3717,6 @@ export function renderImagePanelHtml(
           const note = document.getElementById('cross-section-note');
           const projection = document.getElementById('picker-projection');
           if (note) {
-            note.toggleAttribute('hidden', !cross);
             note.textContent = cross
               ? 'Cross-section: these axes are not a map, so it is drawn in index space.'
               : '';
@@ -3618,8 +3782,8 @@ export function renderImagePanelHtml(
           const lengths = v ? v.dims.map((d) => d.length) : [];
           const choice = defaultAnimationDim(lengths, sliceState.yDim, sliceState.xDim, v ? v.detectedTimeDim : null);
           if (!v || choice == null) {
-            row.toggleAttribute('hidden', true);
             sel.innerHTML = '';
+            syncSliceRows();
             return;
           }
           sel.innerHTML = v.dims
@@ -3677,9 +3841,8 @@ export function renderImagePanelHtml(
             pausedRange = null;
             snapshotState();
           }
-          const play = document.getElementById('anim-play');
-          if (play) play.disabled = on;
-          // Compare, the arrows and the axis rows go while nothing is drawn.
+          // Play is disabled, and Compare, the arrows and the axis rows go
+          // while nothing is drawn (syncControls).
           syncNothingDrawn();
         }
 
@@ -3689,18 +3852,7 @@ export function renderImagePanelHtml(
         // or the new file's first. The Variable picker stays, to pick from.
         // The Animate row also needs an axis to step through.
         function syncSliceRows() {
-          const ySel = document.getElementById('slice-y');
-          const xSel = document.getElementById('slice-x');
-          for (const el of [
-            ySel && ySel.closest('label'),
-            xSel && xSel.closest('label'),
-            document.getElementById('slice-dims'),
-          ]) {
-            if (el) el.toggleAttribute('hidden', awaitingPick);
-          }
-          const row = document.getElementById('animate-row');
-          const sel = document.getElementById('animate-dim');
-          if (row && sel) row.toggleAttribute('hidden', awaitingPick || sel.options.length === 0);
+          syncControls();
         }
 
         function playAnimation() {
@@ -3958,14 +4110,6 @@ export function renderImagePanelHtml(
         // and the pickers hold a field nobody chose (#1230).
         function pickBeforeExport(format) {
           return 'Pick a ' + (SLICE ? 'variable' : 'message') + ' to draw before exporting ' + format + '.';
-        }
-
-        // The warped lat/lon targets (equirectangular + Web Mercator) both
-        // render a lat/lon window: they accept a manual bounds box and show the
-        // Bounds control. Keep the rule in one place so the two gates can't
-        // drift.
-        function warpsLatLon(projection) {
-          return projection === 'equirectangular' || projection === 'web_mercator';
         }
 
         // Whether the displayed render uses log10 color scaling: the toggle is
@@ -4410,15 +4554,10 @@ export function renderImagePanelHtml(
         // hint on why it's off, and drop the check when it becomes unavailable
         // so a stale ✓ can't send a request Rust would reject.
         function updateLogAvailability() {
+          logRefused = false;
+          syncControls();
           const logEl = document.getElementById('scale-log');
-          if (!logEl) return;
-          const ok = logHasPositiveFloor();
-          logEl.disabled = !ok;
-          const label = logEl.closest ? logEl.closest('label') : null;
-          const hint = ok ? '' : 'Log₁₀ needs a positive range — set a manual minimum above 0';
-          logEl.title = hint;
-          if (label) label.title = hint;
-          if (!ok && logEl.checked) logEl.checked = false;
+          if (logEl && logEl.disabled && logEl.checked) logEl.checked = false;
         }
 
         // The slice the image on screen was drawn from, as its render named it
@@ -4671,7 +4810,8 @@ export function renderImagePanelHtml(
           if (logEl && logEl.checked && refusal && refusal.reason === 'log10_not_positive'
             && !isManual) {
             logEl.checked = false;
-            logEl.disabled = true;
+            logRefused = true;
+            syncControls();
             requestRender();
             return;
           }
@@ -4887,25 +5027,24 @@ export function renderImagePanelHtml(
         // - No picture on screen, once the panel has had an answer (a render
         //   that failed for another variable, or any state below): the empty
         //   map frame, and the Line plot and Zonal average boxes, which act
-        //   on a picture (.needs-picture).
+        //   on a picture.
         // - Nothing to draw: a pick awaited ("No variable drawn", "No
         //   message drawn"), a file that cannot be read ("Nothing drawn"),
         //   or a field with no cells (#1425). Also the row of the projection,
         //   the cross-section note and Flip Y, and the Colors, Color Range,
-        //   Bounds and Overlay rows (.needs-field). A render that failed
+        //   Bounds and Overlay rows. A render that failed
         //   keeps them: the range typed may be why, and is put right there.
         // - No field named (the heading says nothing is drawn): also Compare
-        //   and the arrows (PICK_HIDES) and the "Not available" line. A field
+        //   and the arrows and the "Not available" line. A field
         //   with no cells keeps Compare, which may be what reached its empty
         //   axis.
         // - A pick awaited: also a slice panel's axis pickers, steppers and
         //   Animate row (syncSliceRows). The Variable or Message picker
         //   stays, to pick from.
         //
-        // Hidden by a class on the page, not by each control's own hidden
-        // attribute, so a control the field's answers hide or show keeps
-        // that answer for when something is drawn again. Called whenever one
-        // of the states moves, and before a picture is drawn, so the frame is
+        // Which controls those are is controlStates' (syncControls); this
+        // puts them on the page and moves the focus. Called whenever one of
+        // the states moves, and before a picture is drawn, so the frame is
         // laid out when blit sizes it.
         //
         // Focus on a control that goes moves to what stays to act on: the
@@ -4914,11 +5053,7 @@ export function renderImagePanelHtml(
         // (applyUnavailable).
         function syncNothingDrawn() {
           const focused = document.activeElement;
-          const nothing = namesNoField() || drawnNoCells;
-          document.body.classList.toggle('nothing-drawn', nothing);
-          document.body.classList.toggle('no-picture', !lastPayload && (nothing || mountAnswered));
           applyUnavailable(unavailable);
-          syncSliceRows();
           // The browser may already have dropped it to the body; focus that
           // applyUnavailable moved elsewhere stays there.
           const now = document.activeElement;
@@ -4975,7 +5110,7 @@ export function renderImagePanelHtml(
             sel.appendChild(option);
           }
           sel.selectedIndex = -1;
-          row.hidden = false;
+          messagesOffered = true;
           setAwaitingPick(true);
           clearDrawn();
           headNothingDrawn(${JSON.stringify(NO_MESSAGE_HEADING)});
@@ -5801,8 +5936,7 @@ export function renderImagePanelHtml(
         function applyMapWindow(w, view) {
           const manual = document.querySelector('input[name="bounds-mode"][value="manual"]');
           if (manual) manual.checked = true;
-          const fields = document.getElementById('bounds-manual-fields');
-          if (fields) fields.classList.toggle('spacing-hidden', false);
+          syncControls();
           putBound('bounds-lat-min', w.latMin);
           putBound('bounds-lat-max', w.latMax);
           putBound('bounds-lon-min', w.lonMin);
@@ -5817,8 +5951,7 @@ export function renderImagePanelHtml(
         function resetMapWindow() {
           const auto = document.querySelector('input[name="bounds-mode"][value="auto"]');
           if (auto) auto.checked = true;
-          const fields = document.getElementById('bounds-manual-fields');
-          if (fields) fields.classList.toggle('spacing-hidden', true);
+          syncControls();
           // Cleared so the next render pre-fills them with the grid's own extent.
           ['bounds-lat-min', 'bounds-lat-max', 'bounds-lon-min', 'bounds-lon-max'].forEach(clearBound);
           boundsAsked();
@@ -6226,8 +6359,7 @@ export function renderImagePanelHtml(
         // line, and the box keeps its state for the next variable.
         function fillLineAxes() {
           const axes = lineAxes();
-          const control = document.getElementById('line-control');
-          if (control) control.hidden = axes.length === 0;
+          syncControls();
           const sel = document.getElementById('line-axis');
           if (!sel) return false;
           // The picker's label names what is plotted: the variable, through
@@ -6876,19 +7008,6 @@ export function renderImagePanelHtml(
           };
         }
 
-        // Show only the controls the active projection actually uses: the
-        // matching center/hemisphere preset selector, and the Bounds (manual
-        // lat/lon window) control — which applies to the lat/lon-box targets
-        // only. The azimuthal targets frame themselves by preset and ignore a
-        // bounds rectangle, and the source projection has no window either, so
-        // showing Bounds there would be an inert, misleading control.
-        // The whole-world targets share one control: a central meridian. They
-        // take no preset (they always show the entire globe) and no bounds.
-        function isWorldProjection(projection) {
-          return projection === 'mollweide' || projection === 'robinson'
-            || projection === 'equal_earth';
-        }
-
         // Repaint the legend strip in the selected colormap. The stops come from
         // the Rust registry — the same lookup table that paints the grid — so
         // the strip can't drift from the image the way a hardcoded CSS gradient
@@ -7186,18 +7305,8 @@ export function renderImagePanelHtml(
         }
 
         function syncProjectionControls() {
-          const projection = (document.getElementById('picker-projection') || {}).value || 'source';
-          const ortho = document.getElementById('preset-ortho');
-          const polar = document.getElementById('preset-polar');
-          const world = document.getElementById('preset-world');
-          if (ortho) ortho.toggleAttribute('hidden', projection !== 'orthographic');
-          if (polar) polar.toggleAttribute('hidden', projection !== 'polar_stereographic');
-          if (world) world.toggleAttribute('hidden', !isWorldProjection(projection));
-          const bounds = document.getElementById('bounds-fieldset');
-          if (bounds) bounds.toggleAttribute('hidden', !warpsLatLon(projection));
-          // Resampling acts only on a warp: Source paints the array as stored (#1091).
-          const sampling = document.getElementById('resampling-control');
-          if (sampling) sampling.toggleAttribute('hidden', controlHidden('resampling'));
+          // The presets, Bounds and Resampling follow the projection.
+          syncControls();
         }
 
         // --- The controls drawer (#1054) --------------------------------------
@@ -7710,22 +7819,10 @@ export function renderImagePanelHtml(
           // is paused on the step it was showing.
           if (typeof s.animateDim === 'string' && s.animateDim !== '') preferredAnimateDim = s.animateDim;
           if (typeof s.lineAxis === 'string' && s.lineAxis !== '') preferredLineAxis = s.lineAxis;
-          // Dependent visibility the change handlers would normally toggle.
-          // (The projection-dependent groups are syncProjectionControls' job.)
-          const rm = document.getElementById('range-manual-fields');
-          if (rm) rm.toggleAttribute('hidden', s.rangeMode !== 'manual');
-          const bm = document.getElementById('bounds-manual-fields');
-          if (bm) bm.classList.toggle('spacing-hidden', s.boundsMode !== 'manual');
-          const gl = document.getElementById('graticule-spacing-label');
-          // The snapshot keeps the Graticule toggle under layers, restored to
-          // its checkbox above; there is no s.graticule (#1530).
-          const gratOn = document.getElementById('overlay-graticule');
-          if (gl) gl.classList.toggle('spacing-hidden', !(gratOn && gratOn.checked));
-          const cil = document.getElementById('contour-interval-label');
-          if (cil) cil.classList.toggle('spacing-hidden', !s.contours);
-          const col = document.getElementById('contours-only-label');
-          if (col) col.classList.toggle('spacing-hidden', !s.contours);
-          syncCompareFieldB();
+          // The controls that follow the toggles just restored. The snapshot
+          // keeps the Graticule toggle under layers, restored to its checkbox
+          // above; there is no s.graticule (#1530).
+          syncControls();
           applyContoursOnly();
           // NetCDF slice: adopt the saved spec only if it still describes a
           // variable in this panel with sane axes; indices clamp per dimension.
@@ -7812,10 +7909,8 @@ export function renderImagePanelHtml(
           if (flip) flip.addEventListener('change', requestRender);
           document.querySelectorAll('input[name="range-mode"]').forEach((el) => {
             el.addEventListener('change', () => {
-              const manual = document.getElementById('range-manual-fields');
-              const isManual = el.value === 'manual' && el.checked;
-              if (manual) manual.toggleAttribute('hidden', !isManual);
-              // Switching auto↔manual changes whether log has a positive floor.
+              // The min/max fields follow (syncControls, through it), and
+              // switching auto↔manual changes whether log has a positive floor.
               updateLogAvailability();
               rangeEdited();
               requestRender();
@@ -7862,9 +7957,7 @@ export function renderImagePanelHtml(
           });
           document.querySelectorAll('input[name="bounds-mode"]').forEach((el) => {
             el.addEventListener('change', () => {
-              const manual = document.getElementById('bounds-manual-fields');
-              const isManual = el.value === 'manual' && el.checked;
-              if (manual) manual.classList.toggle('spacing-hidden', !isManual);
+              syncControls();
               // The window asked for now is the user's, not a gesture's.
               boundsAsked();
               requestRender();
@@ -7904,6 +7997,9 @@ export function renderImagePanelHtml(
               boundsLine.classList.toggle('fade-right', room > 1 && boundsLine.scrollLeft < room - 1);
             };
             const fadeBounds = () => {
+              // Hidden (Bounds on Auto), it has nothing to measure; showing
+              // it resizes it, which measures it again.
+              if (boundsLine.hidden) return;
               const need = boundsNeed();
               (boundsLine.parentElement || boundsLine).style.setProperty('--bounds-need', need + 'px');
               const paged = boundsLine.clientWidth < need;
@@ -8000,10 +8096,7 @@ export function renderImagePanelHtml(
           const grat = document.getElementById('overlay-graticule');
           if (grat) {
             grat.addEventListener('change', () => {
-              const label = document.getElementById('graticule-spacing-label');
-              // visibility toggle (not display) so the field's box stays
-              // reserved — showing it never grows the toolbar row.
-              if (label) label.classList.toggle('spacing-hidden', !grat.checked);
+              syncControls();
             });
           }
           const spacing = document.getElementById('graticule-spacing');
@@ -8014,10 +8107,7 @@ export function renderImagePanelHtml(
           const contourToggle = document.getElementById('overlay-contours');
           if (contourToggle) {
             contourToggle.addEventListener('change', () => {
-              const label = document.getElementById('contour-interval-label');
-              if (label) label.classList.toggle('spacing-hidden', !contourToggle.checked);
-              const onlyLabel = document.getElementById('contours-only-label');
-              if (onlyLabel) onlyLabel.classList.toggle('spacing-hidden', !contourToggle.checked);
+              syncControls();
               applyContoursOnly();
               requestContours();
             });
@@ -8410,7 +8500,6 @@ export function renderImagePanelHtml(
       padding: 0.35rem 0 0.2rem;
     }
     .drawer-section:not(:has(> .section-body > :not([hidden]))) { display: none; }
-    body.nothing-drawn .drawer-section:not(:has(> .section-body > :not([hidden]):not(.needs-field))) { display: none; }
     /* The header above the map holds the same height whatever it says, so
        nothing in it moves the map (#1054): each line is one line high, cut
        short with an ellipsis where the panel is too narrow (its whole text
@@ -8501,10 +8590,6 @@ export function renderImagePanelHtml(
       margin-top: 0.2rem;
     }
     .canvas-wrap { cursor: crosshair; }
-    /* What a panel with nothing drawn puts away (#1426); syncNothingDrawn
-       sets the classes. Over each control's own hidden attribute, which
-       keeps the field's answer for when something is drawn again. */
-    body.no-picture .needs-picture, body.nothing-drawn .needs-field { display: none !important; }
     .render-area {
       display: flex;
       align-items: flex-start;
@@ -8528,13 +8613,12 @@ export function renderImagePanelHtml(
     /* The three buttons wrap among themselves where the row is too narrow for
        them side by side, rather than run past the toolbar's edge (#1841). */
     .zoom-buttons { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; max-width: 100%; margin-left: 0.5rem; white-space: nowrap; }
-    /* Bounds' Manual fields hide the way the graticule spacing does, keeping
-       their room (#1228). A wheel or a drag ticks Manual and shows them in
-       the middle of the gesture, and the map must not drop under the pointer
-       when they do. They follow the zoom buttons, so on Auto the room they
-       keep is at the end of the row. They hide through .spacing-hidden.
-       They stay on one line, so the room they keep is one row however
-       narrow the panel (#1429): lat [min] – [max] and lon [min] – [max],
+    /* Bounds' Manual fields show on Manual. A wheel or a drag ticks Manual
+       and shows them in the middle of the gesture (#1228); they are in the
+       drawer, beside or under the map, so the map stays where it is when
+       they do (#1054). They follow the zoom buttons.
+       They stay on one line however narrow the panel (#1429): lat [min] –
+       [max] and lon [min] – [max],
        side by side where both pairs fit (beside the zoom buttons if there is
        room, else on a line of their own), and one pair to a page where they
        do not. The line then scrolls a page at a time (Tab, or the wheel
@@ -8563,8 +8647,8 @@ export function renderImagePanelHtml(
     }
     .bounds-wrap::before { left: 0.3rem; }
     .bounds-wrap::after { right: 0.3rem; }
-    .bounds-wrap:has(> #bounds-manual-fields.fade-left:not(.spacing-hidden))::before { content: '‹'; }
-    .bounds-wrap:has(> #bounds-manual-fields.fade-right:not(.spacing-hidden))::after { content: '›'; }
+    .bounds-wrap:has(> #bounds-manual-fields.fade-left:not([hidden]))::before { content: '‹'; }
+    .bounds-wrap:has(> #bounds-manual-fields.fade-right:not([hidden]))::after { content: '›'; }
     #bounds-manual-fields {
       display: flex;
       flex: 1 1 auto;
@@ -8727,30 +8811,15 @@ export function renderImagePanelHtml(
     .toolbar select { max-width: 100%; min-width: 0; }
     /* The azimuthal center groups (orthographic center lon/lat, polar
        hemisphere + central meridian) bundle their fields in a span so
-       syncProjectionControls can toggle the whole group; inline-flex spaces the
+       controlStates can hide the whole group; inline-flex spaces the
        fields like the other groups. */
     .toolbar-row > span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; }
-    /* The graticule-spacing field hides without reflowing: visibility:hidden
-       keeps its box in the toolbar's flow, so toggling Graticule on/off can't
-       grow the toolbar and shove the canvas down (it also drops the field out
-       of the tab order while hidden). */
-    /* Every field that shows only while its toggle is on: the graticule
-       spacing, the contour interval and the Bounds fields (#1260), Field B's
-       picker while Compare is off, and the V component and arrow spacing
-       while Arrows is off (#1715). One rule, so a field added to the
-       pattern can't be left showing. */
-    .spacing-hidden { visibility: hidden; }
-    /* Field B's steppers wrap to several lines in a narrow panel. Hidden,
-       they keep one control row and no more, as the Bounds fields do
-       (#1429): they lay out on one line, cut at the row's edge. Shown, they
-       wrap to their full size again; turning Compare on redraws the map
-       anyway, from a select rather than a gesture over the map (#1228). */
-    #compare-dims.spacing-hidden { flex-wrap: nowrap; overflow: hidden; max-width: 100%; }
-    #compare-dims.spacing-hidden > .slice-index { flex-wrap: nowrap; flex-shrink: 0; }
-    /* The parts of a hidden stepper keep their full size on that one line:
-       the slider's shrinking and the coordinate's wrapping (#1729) are for a
-       shown row, and would otherwise lay the hidden row over several lines. */
-    #compare-dims.spacing-hidden > .slice-index > * { flex-shrink: 0; white-space: nowrap; }
+    /* A field that shows only while its toggle is on (the graticule
+       spacing, the contour interval, the Bounds fields, Field B, the V
+       component and the arrow spacing) is hidden outright, as every control
+       is (controlStates, #1054). It used to keep its room, so that showing it
+       could not push the map down (#1260); the map is no longer under the
+       controls, so nothing needs the room. */
     /* One overlay layer per group: its toggle, then its color and line weight.
        Keeping the three together stops the row from reading as a loose pile of
        inputs when five layers sit side by side. */
@@ -8973,7 +9042,7 @@ export function renderImagePanelHtml(
   <!-- The map comes first, under the header, and nothing is ever put above
        it (#1054): the status lines, the plots and the controls are all after
        it, so whatever they do the map stays where it is. -->
-  <div class="render-area needs-picture" id="render-area">
+  <div class="render-area" id="render-area">
     <div class="plot-wrap" id="plot-wrap">
       <div class="plot-row">
         <div class="axis-rail axis-y" id="axis-y" hidden></div>
@@ -9010,8 +9079,8 @@ export function renderImagePanelHtml(
   </div>
   <!-- The plots open under the map, never above it (#1054). -->
   <div class="plots" id="plots">
-    <label class="plot-toggle needs-picture" id="zonal-control"${hides("zonal") ? " hidden" : ""}><input type="checkbox" id="zonal-toggle"> Zonal average</label>
-${slice ? `    <label class="plot-toggle needs-picture" id="line-control"><input type="checkbox" id="line-toggle"> Line plot</label>\n` : ""}    <div id="line-panel" class="line-panel" hidden>
+    <label class="plot-toggle" id="zonal-control"${hides("zonal") ? " hidden" : ""}><input type="checkbox" id="zonal-toggle"> Zonal average</label>
+${slice ? `    <label class="plot-toggle" id="line-control"><input type="checkbox" id="line-toggle"> Line plot</label>\n` : ""}    <div id="line-panel" class="line-panel" hidden>
       <label class="line-axis" id="line-axis-label"><span id="line-variable">Values</span> at this point, across <select id="line-axis"></select></label>
       <svg id="line-plot" class="line-plot" role="img" aria-label="The variable through the probed cell"></svg>
       <div id="line-caption" class="line-caption"></div>
@@ -9032,8 +9101,8 @@ ${slice
     ? `    <div class="toolbar-row" id="slice-row">
       <label>Variable <select id="slice-variable"></select></label>
       <span id="slice-variable-note" class="slice-note" role="note"></span>
-      <label>Y axis (rows) <select id="slice-y"></select></label>
-      <label>X axis (cols) <select id="slice-x"></select></label>
+      <label id="slice-y-control">Y axis (rows) <select id="slice-y"></select></label>
+      <label id="slice-x-control">X axis (cols) <select id="slice-x"></select></label>
       <span id="slice-dims" class="slice-steppers"></span>
     </div>
 ${DRAWER_SECTION_CLOSE}`
@@ -9046,7 +9115,7 @@ ${DRAWER_SECTION_CLOSE}`
 ${DRAWER_SECTION_CLOSE}`}
 ${drawerSectionOpen("color")}
 ${colormapFieldsetHtml(colormaps)}
-    <fieldset id="range-fieldset" class="needs-field">
+    <fieldset id="range-fieldset">
       <legend>Color Range:</legend>
       <label><input type="radio" name="range-mode" value="auto" checked> Auto</label>
       <label><input type="radio" name="range-mode" value="manual"> Manual</label>
@@ -9058,7 +9127,7 @@ ${colormapFieldsetHtml(colormaps)}
     </fieldset>
 ${DRAWER_SECTION_CLOSE}
 ${drawerSectionOpen("projection")}
-    <div class="toolbar-row needs-field" id="view-row">
+    <div class="toolbar-row" id="view-row">
       <span id="cross-section-note" class="picker-note" hidden></span>
       <label id="projection-control"${hides("projection") ? " hidden" : ""}>Projection
         <select id="picker-projection">${projectionOptionsHtml(MAP_PROJECTIONS, meta.reprojectable)}</select>
@@ -9091,7 +9160,7 @@ ${drawerSectionOpen("projection")}
       </label>
       <label><input type="checkbox" id="flip-y"> Flip Y axis</label>
     </div>
-    <fieldset id="bounds-fieldset" class="needs-field" hidden>
+    <fieldset id="bounds-fieldset" hidden>
       <legend>Bounds:</legend>
       <label><input type="radio" name="bounds-mode" value="auto" checked> Auto</label>
       <label><input type="radio" name="bounds-mode" value="manual"> Manual</label>
@@ -9100,7 +9169,7 @@ ${drawerSectionOpen("projection")}
         <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
         <button type="button" id="zoom-reset">Reset view</button>
       </span>
-      <span class="bounds-wrap" id="bounds-wrap"><span id="bounds-manual-fields" class="spacing-hidden">
+      <span class="bounds-wrap" id="bounds-wrap"><span id="bounds-manual-fields" hidden>
         <span class="bounds-pair"><label class="bounds-axis" for="bounds-lat-min">lat</label>
           <input type="number" id="bounds-lat-min" step="any" aria-label="lat min">
           <span class="bounds-dash" aria-hidden="true">–</span>
@@ -9113,7 +9182,7 @@ ${drawerSectionOpen("projection")}
     </fieldset>
 ${DRAWER_SECTION_CLOSE}
 ${drawerSectionOpen("overlays")}
-    <fieldset id="overlay-fieldset" class="needs-field"${hides("overlay") ? " hidden" : ""}>
+    <fieldset id="overlay-fieldset"${hides("overlay") ? " hidden" : ""}>
       <legend>Overlay:</legend>
       <span class="overlay-layer">
         <label><input type="checkbox" id="overlay-coastlines"> Coastlines</label>
@@ -9139,16 +9208,16 @@ ${drawerSectionOpen("overlays")}
         <label><input type="checkbox" id="overlay-graticule"> Graticule</label>
         <input type="color" id="color-graticule" class="layer-color" aria-label="Graticule color">
         <input type="number" id="width-graticule" class="layer-width" value="0.6" min="0.2" max="5" step="0.1" aria-label="Graticule line weight">
-        <label id="graticule-spacing-label" class="spacing-hidden">spacing
+        <label id="graticule-spacing-label" hidden>spacing
           <input type="number" id="graticule-spacing" value="30" min="5" max="90" step="5"></label>
       </span>
       <span class="overlay-layer" id="contour-layer"${hides("contours") ? " hidden" : ""}>
         <label><input type="checkbox" id="overlay-contours"> Contours</label>
         <input type="color" id="color-contours" class="layer-color" aria-label="Contour color">
         <input type="number" id="width-contours" class="layer-width" value="0.8" min="0.2" max="5" step="0.1" aria-label="Contour line weight">
-        <label id="contour-interval-label" class="spacing-hidden">interval
+        <label id="contour-interval-label" hidden>interval
           <input type="number" id="contour-interval" min="0" step="any" placeholder="auto" title="Level spacing; blank picks ~8 nice levels"></label>
-        <label id="contours-only-label" class="spacing-hidden"><input type="checkbox" id="contours-only"> only</label>
+        <label id="contours-only-label" hidden><input type="checkbox" id="contours-only"> only</label>
       </span>
     </fieldset>
 ${slice ? "" : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid === true, hides("arrows") || picking)}

@@ -2,10 +2,9 @@
 //
 // At 300, 450 and 900 px every control in every toolbar row stays inside the
 // toolbar's box: none is pushed past its right edge, where the page would
-// scroll sideways to reach it. And the Bounds row's Manual fields, which keep
-// their room on Auto so a gesture that ticks Manual does not move the map
-// (#1228), keep no more than one control row of it: they stay on one line,
-// which scrolls sideways where the four do not fit.
+// scroll sideways to reach it. And the Bounds row's Manual fields take no more
+// than one control row: they stay on one line, which scrolls sideways where
+// the four do not fit. On Auto they are hidden and take none (#1054).
 //
 // Driven through the real panel, at the widths a user drags it to: each width
 // is the page's whole width, the body's padding included.
@@ -175,7 +174,7 @@ suite("The toolbar in a narrow panel (#1429)", function () {
         await panel.drive([{ selector: `input[name="range-mode"][value="${mode}"]`, checked: true }, bounds(mode)]);
         for (const px of WIDTHS) {
           const state = await panel.drive([pageWidth(px)]);
-          assert.ok(state.toolbar.boundsFields, `${px} px ${mode}: the Bounds row is shown`);
+          assert.strictEqual(!!state.toolbar.boundsFields, mode === "manual", `${px} px ${mode}: the Manual fields show on Manual only`);
           assertInsideToolbar(state, px, `${px} px, ${mode}`);
           if (mode === "manual") await assertBoundsReachable(panel, px);
         }
@@ -346,10 +345,14 @@ suite("The toolbar in a narrow panel (#1429)", function () {
     }
   });
 
-  test("the Bounds row's Manual fields keep one control row of room at 300, 450 and 900 px", async () => {
+  test("the Bounds row's Manual fields take one control row at 300, 450 and 900 px, and none on Auto", async () => {
     await onWindMap(async (panel) => {
       for (const px of WIDTHS) {
-        for (const mode of ["auto", "manual"]) {
+        await panel.drive([bounds("auto")]);
+        const auto = (await panel.drive([pageWidth(px)])).toolbar;
+        assert.ok(auto.controlHeight > 0, `${px} px auto: the Bounds row is laid out`);
+        assert.strictEqual(auto.boundsFields, null, `${px} px auto: the Manual fields are hidden`);
+        for (const mode of ["manual"]) {
           await panel.drive([bounds(mode)]);
           const bar = (await panel.drive([pageWidth(px)])).toolbar;
           assert.ok(bar.boundsFields && bar.controlHeight > 0, `${px} px ${mode}: the Bounds row is laid out`);
