@@ -11,14 +11,18 @@
 //!    position of every cell outright, and no formula could do better, so they
 //!    come first. [`curvilinear_lookup`] builds a spatial index over them, and
 //!    [`coordinate_plane`] reads each array. A pair whose latitudes run past
-//!    the poles places nothing, and the precedence stops there. A latitude
-//!    cell the array's own attributes call missing, a fill value or a value
+//!    the poles places nothing, and the precedence stops there; when the
+//!    latitude array says it is one, the slice is refused instead (see the
+//!    rule under step 4). A latitude cell the array's own attributes call
+//!    missing, a fill value or a value
 //!    outside `valid_range`, `valid_min` or `valid_max`, has no position and
 //!    is not checked. A pair with no cell left, although some hold a value,
 //!    places nothing either (#1727).
 //! 2. WRF's `MAP_PROJ`. A WRF domain's `x` and `y` are in projected meters.
 //!    WRF files carry CF attributes as well, and WRF's own global attributes
-//!    are the more specific, so they are checked first.
+//!    are the more specific, so they are checked first. A corner of `XLAT`
+//!    past the poles resolves no domain, or is refused when `XLAT` says it
+//!    is a latitude, as WRF writes it.
 //! 3. CF's `grid_mapping`. [`classify_grid_mapping`] sorts the mapping into a
 //!    [`CfMapping`]. A `geostationary` mapping is placed, or refused when its
 //!    numbers describe no satellite view. It is placed only when the X axis's
@@ -37,6 +41,15 @@
 //!    around the globe and staying inside -720 to 720. A projected `y` and
 //!    `x` in meters that lost the attributes saying so are read as latitude
 //!    and longitude from their names, and usually fail one of these (#1719).
+//!
+//!    A latitude that says it is one, by a `units` of `degrees_north` or a
+//!    `standard_name` of `latitude`, and holds a value more than 0.001° past
+//!    a pole is wrong per CF, and the slice is refused with an error naming
+//!    the values, rather than not placed (#1305). So is such a latitude in a
+//!    2-D pair (step 1) and at a WRF corner (step 2). A coordinate whose
+//!    attributes the reader did not all read is not refused, since a lost
+//!    `scale_factor` could be what put it past the pole; it is not placed,
+//!    as one read as a latitude by its name or its `axis` is not.
 //! 5. Nothing. [`GridGeometry::Unsupported`], which shows the slice without a
 //!    map, labeled [`SOURCE_ONLY`].
 //!
@@ -64,8 +77,8 @@
 use std::ops::Range;
 
 use super::geometry::{
-    AxisKind, Catalog, Entry, detect_axis, pole_snapped, snap_to_poles, synthesize_geometry,
-    values_out_of_range,
+    AxisKind, Catalog, Entry, detect_axis, pole_snapped, snap_to_poles, states_latitude,
+    synthesize_geometry, values_out_of_range,
 };
 use super::resolvers::{
     WrfMapProj, cf_scale_offset, resolve_cf_geostationary, resolve_wrf_lambert, resolve_wrf_latlon,
@@ -233,6 +246,38 @@ fn no_such_array(array: &str) -> FieldglassError {
     FieldglassError::Parse(format!("this container holds no array {array:?}"))
 }
 
+/// Why `(y_dim, x_dim)` cannot be the two drawn axes of a slice of `array`, a
+/// variable of `rank` dimensions, or `None` when they can.
+///
+/// A slice draws two different axes of the variable, each a position in its
+/// declared axes, so below `rank`. Axes that are the same, or either at or past
+/// `rank`, give `Some` with the refusal, worded for a person: the text may
+/// change and is not for parsing.
+///
+/// An axis at or past `rank` is refused for that, naming the first one past it,
+/// Y before X, even when the two are also the same axis. Two different axes
+/// both in range are refused for being the same.
+///
+/// The one wording of that refusal (#1804), for [`slice_placement`] and for
+/// the slice checks of the `fieldglass` crate and its hosts, so every call that
+/// asks for a slice says it the same way. The caller chooses the error it goes
+/// in.
+#[must_use]
+pub fn slice_axes_refusal(array: &str, rank: usize, y_dim: usize, x_dim: usize) -> Option<String> {
+    if let Some(past) = [y_dim, x_dim].into_iter().find(|&d| d >= rank) {
+        let noun = if rank == 1 { "dimension" } else { "dimensions" };
+        return Some(format!(
+            "dimension {past} is out of bounds for {array:?}, which has {rank} {noun}"
+        ));
+    }
+    (y_dim == x_dim).then(|| {
+        format!(
+            "Y and X are both dimension {y_dim} of {array:?}; a slice draws two different \
+             dimensions"
+        )
+    })
+}
+
 /// Which geometry the 2-D slice of `array` on axes `(y_dim, x_dim)` has, and
 /// the storage order beside it.
 ///
@@ -251,20 +296,66 @@ fn no_such_array(array: &str) -> FieldglassError {
 /// An array the source does not hold, axes that are equal or out of range, a
 /// coordinate that fails to read, and a masked or non-finite value where a
 /// position has to be — a 1-D axis, or a WRF corner — since shifting past it
-/// would move the grid (#1172).
+/// would move the grid (#1172). And a coordinate that says it is a latitude
+/// and holds one more than 0.001° past a pole, in a 1-D axis, a 2-D pair or
+/// a WRF corner, naming the values (#1305; see [the module](self)).
 pub fn slice_placement(
     source: &dyn ArraySource,
     array: &str,
     y_dim: usize,
     x_dim: usize,
 ) -> Result<SlicePlacement, FieldglassError> {
-    if y_dim == x_dim {
-        return Err(FieldglassError::WrongLayout(
-            "the X and Y axes must be different dimensions".to_string(),
-        ));
-    }
+    place(source, array, y_dim, x_dim, &|_| false)
+}
+
+/// [`slice_placement`], with each coordinate `absent` answers `true` for
+/// placed as if the source held no such array (#1855).
+///
+/// `absent` is asked of a coordinate when the placement is about to read it,
+/// by the name [`Group::arrays_qualified`](crate::array::Group::arrays_qualified)
+/// spells, and of no other array, and a coordinate it answers `true` for is
+/// not read. So the names it answers `true` for are exactly the coordinates
+/// the slice was placed without: a 1-D axis, either array of a 2-D pair,
+/// WRF's `XLAT` or `XLONG`, or a geostationary scan angle. Where one
+/// coordinate is read only for what another holds, as a pair's longitudes
+/// are only for latitudes in degrees, it is asked only once that holds. A host passes the
+/// arrays the source cannot decode in this build
+/// ([`ArraySource::undecodable`]), so a field on such a coordinate is drawn
+/// source-only, or by what else places it, instead of failing with the
+/// coordinate's refusal.
+///
+/// # Errors
+///
+/// As for [`slice_placement`], with no error from a coordinate `absent`
+/// answers `true` for.
+pub fn slice_placement_with_absent(
+    source: &dyn ArraySource,
+    array: &str,
+    y_dim: usize,
+    x_dim: usize,
+    absent: impl Fn(&str) -> bool,
+) -> Result<SlicePlacement, FieldglassError> {
+    place(source, array, y_dim, x_dim, &absent)
+}
+
+/// [`slice_placement`] and [`slice_placement_with_absent`].
+fn place(
+    source: &dyn ArraySource,
+    array: &str,
+    y_dim: usize,
+    x_dim: usize,
+    absent: &dyn Fn(&str) -> bool,
+) -> Result<SlicePlacement, FieldglassError> {
     let catalog = Catalog::new(source.group());
     let entry = catalog.find(array).ok_or_else(|| no_such_array(array))?;
+    // One axis twice is `WrongLayout` and an axis past the rank `OutOfRange`,
+    // as before #1804; only the first carries the shared wording, since the
+    // second states its numbers in its own fields.
+    if y_dim == x_dim
+        && let Some(refusal) = slice_axes_refusal(array, entry.dims.len(), y_dim, x_dim)
+    {
+        return Err(FieldglassError::WrongLayout(refusal));
+    }
     let (Some(y_axis), Some(x_axis)) = (entry.dims.get(y_dim), entry.dims.get(x_dim)) else {
         return Err(FieldglassError::out_of_range(
             y_dim.max(x_dim),
@@ -278,7 +369,7 @@ pub fn slice_placement(
     // here rather than falling through: `Session`'s memo keyed on the pair
     // answers for every field that names it, so the answer must not depend
     // on the field.
-    match lookup(source, &catalog, entry, y_dim, x_dim)? {
+    match lookup(source, &catalog, entry, y_dim, x_dim, absent)? {
         Pair::Placed(lookup) => return Ok(unordered(lookup)),
         Pair::NoDegrees => return Ok(unordered(source_only())),
         Pair::None => {}
@@ -291,8 +382,8 @@ pub fn slice_placement(
         &entry.group,
         &y_axis.name,
         &x_axis.name,
-        ni,
-        nj,
+        (ni, nj),
+        absent,
     )? {
         return Ok(unordered(geometry));
     }
@@ -316,8 +407,8 @@ pub fn slice_placement(
                 {
                     return Ok(unordered(source_only()));
                 }
-                let x = axis_for_dim(source, &catalog, &x_axis.name)?;
-                let y = axis_for_dim(source, &catalog, &y_axis.name)?;
+                let x = axis_for_dim(source, &catalog, &x_axis.name, absent)?;
+                let y = axis_for_dim(source, &catalog, &y_axis.name, absent)?;
                 return Ok(unordered(match (x, y) {
                     (Some(x), Some(y)) => resolve_cf_geostationary(
                         gm_attrs,
@@ -352,11 +443,24 @@ pub fn slice_placement(
     ) else {
         return Ok(unordered(source_only()));
     };
+    // Both are read whatever either holds, so both are asked, and each
+    // absent one is named.
+    if absent(&lat.name) | absent(&lon.name) {
+        return Ok(unordered(source_only()));
+    }
+    let lat_entry = lat;
     let mut lat = coordinate_values(source, lat)?;
     let lon = coordinate_values(source, lon)?;
     // A pole stored a hair past 90 is the pole (#1305); one further out is
     // judged below.
     snap_to_poles(&mut lat);
+    // A coordinate that says it is a latitude and holds one past the poles
+    // is wrong per CF, and refused, naming the values (#1305).
+    if let Some(range) = values_out_of_range(AxisKind::Latitude, &lat)
+        && refuses_past_poles(source, lat_entry)
+    {
+        return Err(past_the_poles(&lat_entry.name, range));
+    }
     let g = synthesize_geometry(&lat, &lon)?;
     // Values no latitude or longitude can hold, such as a projected `y` and
     // `x` in meters read by their names (#1719), place nothing. The order
@@ -387,7 +491,8 @@ pub fn slice_placement(
 /// The spatial index over an array's 2-D coordinate pair, as a
 /// [`GridGeometry::Lookup`], or `None` when it names no usable pair for these
 /// axes. A pair whose latitudes run past the poles, by
-/// [`values_out_of_range`], is not usable (#1719). A cell the latitude array's
+/// [`values_out_of_range`], is not usable (#1719), and is an error when the
+/// latitude array says it is one (see Errors). A cell the latitude array's
 /// own fill values or valid bounds call missing has no position and is not
 /// counted. So when every latitude cell holding a value is outside those
 /// bounds, every cell is missing, no usable pair is left, and the result is
@@ -399,28 +504,70 @@ pub fn slice_placement(
 ///
 /// # Errors
 ///
-/// An array the source does not hold, and a coordinate that fails to read.
+/// An array the source does not hold, a coordinate that fails to read, and a
+/// latitude array that says it is one, by a `units` of `degrees_north` or a
+/// `standard_name` of `latitude`, with a cell more than 0.001° past a pole
+/// (#1305). The error names the lowest and highest latitude. Such an array
+/// is wrong per CF; one the reader did not read every attribute of is not
+/// usable instead, and gives `None`.
 pub fn curvilinear_lookup(
     source: &dyn ArraySource,
     array: &str,
     y_dim: usize,
     x_dim: usize,
 ) -> Result<Option<GridGeometry>, FieldglassError> {
+    pair_lookup(source, array, y_dim, x_dim, &|_| false)
+}
+
+/// [`curvilinear_lookup`], with a pair either of whose arrays `absent`
+/// answers `true` for taken as no pair, and `None` (#1855).
+///
+/// `absent` is asked of the latitudes of the pair spanning these axes, and
+/// of its longitudes once the latitudes are read and hold degrees, by the
+/// name [`Group::arrays_qualified`](crate::array::Group::arrays_qualified)
+/// spells, and of no other array, as [`slice_placement_with_absent`] asks
+/// it. An array it answers `true` for is not read.
+///
+/// # Errors
+///
+/// As for [`curvilinear_lookup`], with no error from a pair `absent`
+/// answers `true` for.
+pub fn curvilinear_lookup_with_absent(
+    source: &dyn ArraySource,
+    array: &str,
+    y_dim: usize,
+    x_dim: usize,
+    absent: impl Fn(&str) -> bool,
+) -> Result<Option<GridGeometry>, FieldglassError> {
+    pair_lookup(source, array, y_dim, x_dim, &absent)
+}
+
+/// [`curvilinear_lookup`] and [`curvilinear_lookup_with_absent`].
+fn pair_lookup(
+    source: &dyn ArraySource,
+    array: &str,
+    y_dim: usize,
+    x_dim: usize,
+    absent: &dyn Fn(&str) -> bool,
+) -> Result<Option<GridGeometry>, FieldglassError> {
     let catalog = Catalog::new(source.group());
     let entry = catalog.find(array).ok_or_else(|| no_such_array(array))?;
-    Ok(match lookup(source, &catalog, entry, y_dim, x_dim)? {
-        Pair::Placed(geometry) => Some(geometry),
-        Pair::NoDegrees | Pair::None => None,
-    })
+    Ok(
+        match lookup(source, &catalog, entry, y_dim, x_dim, absent)? {
+            Pair::Placed(geometry) => Some(geometry),
+            Pair::NoDegrees | Pair::None => None,
+        },
+    )
 }
 
 /// What a slice's 2-D coordinate pair says.
 enum Pair {
     /// No usable pair spans these axes.
     None,
-    /// The pair spans them, and its latitudes run past the poles (#1719), or
-    /// every cell holding a value is outside the bounds the array states
-    /// (#1727).
+    /// The pair spans them, and its latitudes run past the poles (#1719)
+    /// although the array does not say it is a latitude, which is an error
+    /// (#1305), or every cell holding a value is outside the bounds the array
+    /// states (#1727).
     NoDegrees,
     /// The pair's spatial index.
     Placed(GridGeometry),
@@ -432,6 +579,7 @@ fn lookup(
     entry: &Entry<'_>,
     y_dim: usize,
     x_dim: usize,
+    absent: &dyn Fn(&str) -> bool,
 ) -> Result<Pair, FieldglassError> {
     let (Some(y_axis), Some(x_axis)) = (entry.dims.get(y_dim), entry.dims.get(x_dim)) else {
         return Ok(Pair::None);
@@ -445,9 +593,17 @@ fn lookup(
     let (Some(lat), Some(lon)) = (catalog.find(&pair.lat), catalog.find(&pair.lon)) else {
         return Ok(Pair::None);
     };
+    // Each is asked as it is about to be read, so the longitudes of a pair
+    // whose latitudes are no degrees are not asked: they would not be read.
+    if absent(&lat.name) {
+        return Ok(Pair::None);
+    }
     let Some(lats) = pair_latitudes(source, lat)? else {
         return Ok(Pair::NoDegrees);
     };
+    if absent(&lon.name) {
+        return Ok(Pair::None);
+    }
     let lons = pair_degrees(source, lon, AxisKind::Longitude)?.values;
     Ok(SpatialIndex::new(
         u32::try_from(x_axis.length).unwrap_or(u32::MAX),
@@ -472,7 +628,9 @@ fn lookup(
 /// pair is refused when a cell left runs past the poles, by
 /// [`values_out_of_range`], and when no cell is left although some hold a
 /// stored value: every one of them is outside the bounds the array states,
-/// and an index over none would not say why.
+/// and an index over none would not say why. A cell left past the poles of
+/// an array that says it is a latitude is an error naming the values
+/// (#1305).
 ///
 /// A fill the container only presents is read as [`pair_degrees`] says.
 fn pair_latitudes(
@@ -482,8 +640,13 @@ fn pair_latitudes(
     let lats = pair_degrees(source, lat, AxisKind::Latitude)?;
     let past = lats
         .range
-        .is_some_and(|(lo, hi)| values_out_of_range(AxisKind::Latitude, &[lo, hi]).is_some());
-    Ok((!past && (lats.left || !lats.stored)).then_some(lats.values))
+        .and_then(|(lo, hi)| values_out_of_range(AxisKind::Latitude, &[lo, hi]));
+    if let Some(range) = past
+        && refuses_past_poles(source, lat)
+    {
+        return Err(past_the_poles(&lat.name, range));
+    }
+    Ok((past.is_none() && (lats.left || !lats.stored)).then_some(lats.values))
 }
 
 /// One array of a 2-D pair in degrees, as [`pair_degrees`] reads it.
@@ -730,6 +893,43 @@ fn coordinate_values(
     Ok(values)
 }
 
+/// Why a latitude past the poles is refused, as each refusal ends.
+const LATITUDES: &str = "a latitude lies within -90 to 90";
+
+/// Whether a latitude past the poles in `entry` is refused rather than left
+/// unplaced (#1305): the coordinate says it is a latitude
+/// ([`states_latitude`]), so CF says its values are degrees, and the reader
+/// read every attribute it has, so a lost `scale_factor` or `units` is not
+/// the reason. A projected `y` in meters read as latitude by its name or its
+/// `axis` is shown unplaced as before (#1719).
+fn refuses_past_poles(source: &dyn ArraySource, entry: &Entry<'_>) -> bool {
+    states_latitude(entry.array) && source.unread_attribute_names(&entry.name).is_none()
+}
+
+/// The refusal for a latitude coordinate whose values, from `low` to
+/// `high`, run past the poles (#1305).
+fn past_the_poles(name: &str, (low, high): (f64, f64)) -> FieldglassError {
+    FieldglassError::Parse(format!(
+        "coordinate {name:?} holds latitudes from {} to {}, past the poles, so the slices it \
+         spans cannot be placed: {LATITUDES}",
+        short_degrees(low),
+        short_degrees(high)
+    ))
+}
+
+/// `v` as a refusal prints it: as Rust prints it, the shortest form that
+/// reads back as `v`, in exponent form outside 1e-4 to 1e6, so `1e308` is
+/// not printed as 309 digits. A zero is `0`, never `-0`.
+fn short_degrees(v: f64) -> String {
+    if v == 0.0 {
+        "0".to_string()
+    } else if v.is_finite() && (v.abs() >= 1e6 || v.abs() < 1e-4) {
+        format!("{v:e}")
+    } else {
+        v.to_string()
+    }
+}
+
 /// The refusal for a 1-D coordinate value that is no position: `what` sits at
 /// `at` in the array `name`.
 fn no_position(name: &str, at: usize, what: &str) -> FieldglassError {
@@ -754,13 +954,16 @@ impl Axis<'_> {
     }
 }
 
-/// The 1-D coordinate axis of a dimension, or `None` when it has none.
+/// The 1-D coordinate axis of a dimension, or `None` when it has none or
+/// `absent` answers `true` for it.
 fn axis_for_dim<'g>(
     source: &dyn ArraySource,
     catalog: &Catalog<'g>,
     dim_name: &str,
+    absent: &dyn Fn(&str) -> bool,
 ) -> Result<Option<Axis<'g>>, FieldglassError> {
     match catalog.coordinate_of(dim_name) {
+        Some(entry) if absent(&entry.name) => Ok(None),
         Some(entry) => Ok(Some(Axis {
             values: coordinate_values(source, entry)?,
             attributes: &entry.array.attributes,
@@ -852,8 +1055,8 @@ fn wrf_geometry(
     group: &str,
     y_name: &str,
     x_name: &str,
-    ni: u32,
-    nj: u32,
+    (ni, nj): (u32, u32),
+    absent: &dyn Fn(&str) -> bool,
 ) -> Result<Option<GridGeometry>, FieldglassError> {
     let (Some(xlat), Some(xlong)) = (
         catalog.resolve(group, "XLAT"),
@@ -875,13 +1078,33 @@ fn wrf_geometry(
     let Some(map_proj) = wrf_map_proj(catalog.globals) else {
         return Ok(None);
     };
-    // A corner latitude a hair past a pole is the pole. One further out
-    // resolves no domain, as a projection the resolvers decline does, and
-    // the slice is placed by what follows, as a 1-D latitude past the poles
-    // is not placed (#1305).
-    let Some(lat_first) = pole_snapped(corner_value(source, xlat, "XLAT", 0)?) else {
+    // Each is asked as it is about to be read, so `XLONG` is not asked when
+    // the corner latitude places no domain. Without either there is no
+    // corner, and no domain.
+    if absent(&xlat.name) {
+        return Ok(None);
+    }
+    // A corner latitude a hair past a pole is the pole. One further out is
+    // refused, naming it, when `XLAT` says it is a latitude, as WRF writes
+    // it; otherwise it resolves no domain, as a projection the resolvers
+    // decline does, and the slice is placed by what follows (#1305).
+    let corner_latitude = |flat: usize| -> Result<Option<f64>, FieldglassError> {
+        let lat = corner_value(source, xlat, "XLAT", flat)?;
+        match pole_snapped(lat) {
+            None if refuses_past_poles(source, xlat) => Err(FieldglassError::Parse(format!(
+                "coordinate \"XLAT\" holds the latitude {} at flat index {flat}, past the \
+                 poles, so the grid cannot be placed from its corner: {LATITUDES}",
+                short_degrees(lat)
+            ))),
+            snapped => Ok(snapped),
+        }
+    };
+    let Some(lat_first) = corner_latitude(0)? else {
         return Ok(None);
     };
+    if absent(&xlong.name) {
+        return Ok(None);
+    }
     let lon_first = corner_value(source, xlong, "XLONG", 0)?;
     let globals = catalog.globals;
     // The `(lat, lon)` of the far corner — `[nj - 1, ni - 1]` in C order.
@@ -898,7 +1121,7 @@ fn wrf_geometry(
             ))
         })?;
         Ok((
-            pole_snapped(corner_value(source, xlat, "XLAT", flat)?),
+            corner_latitude(flat)?,
             corner_value(source, xlong, "XLONG", flat)?,
         ))
     };

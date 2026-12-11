@@ -64,6 +64,7 @@ SHARED: dict[str, str] = {
     "vectorMismatch": "u: number, v: number",
     "leftOut": "",
     "undrawable": "",
+    "undecodable": "",
     "decode": "index: number, options?: DecodeOptions | null",
     "decodeSlice": "slice: SliceRequest, options?: DecodeOptions | null",
     "decodeLine": "line: LineRequest, options?: DecodeOptions | null",
@@ -74,6 +75,7 @@ SHARED: dict[str, str] = {
 SHARED_FUNCTIONS: dict[str, str] = {
     "open": "bytes: Uint8Array",
     "combineOps": "",
+    "decodeDisplayPrefix": "bytes: Uint8Array, options?: DisplayDecodeOptions | null",
 }
 
 # One operation under one name, reached from the source each host has.

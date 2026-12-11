@@ -83,10 +83,10 @@ limit given. Where a format has no entry, the feature doesn't apply to it.
 | Feature | GRIB1 | GRIB2 | NetCDF | Zarr |
 |---|:---:|:---:|:---:|:---:|
 | Per-message metadata (parameter, level, time, forecast period) | ✅ | ✅ (sections 0 to 4) | ✅ (dims / vars / attrs) | ✅ arrays and their dimensions, in the render panel's picker |
-| Grid description (lat/lon, Gaussian, polar stereo, Lambert) | ✅ | ✅ lat/lon ([3.0](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-0.shtml)), rotated lat/lon (3.1), Mercator (3.10), transverse Mercator (3.12), polar stereo (3.20), Lambert (3.30), regular and reduced Gaussian (3.40), Lambert azimuthal equal-area (3.140), space view (3.90), spherical harmonic (3.50), bi-Fourier (3.61–3.63), HEALPix (3.150) | ✅ regular lat/lon ([CF coordinate vars](https://cfconventions.org/cf-conventions/cf-conventions.html#coordinate-types)), WRF (Lambert, polar stereo, Mercator, unrotated lat-lon), GOES geostationary, curvilinear (2-D `lat(y,x)`/`lon(y,x)`) | ✅ as NetCDF |
-| WMO lookups (parameter, center, level type) | ✅ [ON388 Table 2](https://www.nco.ncep.noaa.gov/pmb/docs/on388/table2.html) + every ECMWF local table · centers from the [WMO Common Code Tables](https://github.com/wmo-im/CCT) | ✅ [Code Table 4.2](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_table4-2.shtml) complete (1,387 parameters across 60 discipline/category tables) + tables 0.0 / 1.2 / 1.3 / 1.4 / 3.1 / 3.2 / 4.1 / 4.3 / 4.4 / 4.5 / 4.6 / 4.10 · centers from the WMO Common Code Tables · local tables for ECMWF, DWD and NCEP | n/a | n/a |
+| Grid description (lat/lon, Gaussian, polar stereo, Lambert) | ✅ | ✅ regular and reduced lat/lon ([3.0](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-0.shtml)), rotated lat/lon (3.1), Mercator (3.10), transverse Mercator (3.12), polar stereo (3.20), Lambert (3.30), regular and reduced Gaussian (3.40), Lambert azimuthal equal-area (3.140), space view (3.90), spherical harmonic (3.50), bi-Fourier (3.61–3.63), HEALPix (3.150) | ✅ regular lat/lon ([CF coordinate vars](https://cfconventions.org/cf-conventions/cf-conventions.html#coordinate-types)), WRF (Lambert, polar stereo, Mercator, unrotated lat-lon), GOES geostationary, curvilinear (2-D `lat(y,x)`/`lon(y,x)`) | ✅ as NetCDF |
+| WMO lookups (parameter, center, level type) | ✅ [ON388 Table 2](https://www.nco.ncep.noaa.gov/pmb/docs/on388/table2.html) + every ECMWF local table · centers from the [WMO Common Code Tables](https://github.com/wmo-im/CCT) | ✅ [Code Table 4.2](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_table4-2.shtml) complete (1,387 parameters across 60 discipline/category tables) + tables 0.0 / 1.2 / 1.3 / 1.4 / 3.1 / 3.2 / 4.1 / 4.3 / 4.4 / 4.5 / 4.6 / 4.7 / 4.10 · centers from the WMO Common Code Tables · local tables for ECMWF, DWD and NCEP | n/a | n/a |
 | Tabular metadata viewer | ✅ | ✅ (sections 0 to 4) | ✅ | ❌ |
-| Value decoding | ✅ | ✅ see [GRIB2 packing modes](https://github.com/D0ubleD0uble/fieldglass#grib2-packing-modes) | ✅ classic ([CDF-1](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#classic_format_spec)/[2](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#offset_format_spec)/[5](https://parallel-netcdf.github.io/doc/c-reference/pnetcdf-c/CDF_002d5-file-format-specification.html)) + [NetCDF-4](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#netcdf_4_spec) / [HDF5](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html) (contiguous, compact, and chunked storage with deflate / shuffle / fletcher32 / zstd / szip) | ✅ [v2](https://zarr-specs.readthedocs.io/en/latest/v2/v2.0.html) and [v3](https://zarr-specs.readthedocs.io/en/latest/v3/core/index.html), [sharded](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html) or not, with blosc / gzip / zlib / zstd / LZ4 and the byte and bit transposes |
+| Value decoding | ✅ | ✅ see [GRIB2 packing modes](https://github.com/D0ubleD0uble/fieldglass#grib2-packing-modes) | ✅ classic ([CDF-1](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#classic_format_spec)/[2](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#offset_format_spec)/[5](https://parallel-netcdf.github.io/doc/c-reference/pnetcdf-c/CDF_002d5-file-format-specification.html)) + [NetCDF-4](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#netcdf_4_spec) / [HDF5](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html) (contiguous, compact, and chunked storage with deflate / shuffle / fletcher32 / zstd / szip) | ✅ [v2](https://zarr-specs.readthedocs.io/en/latest/v2/v2.0.html) and [v3](https://zarr-specs.readthedocs.io/en/latest/v3/core/index.html), [sharded](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html) or not, with blosc / gzip / zlib / zstd / LZ4, the byte and bit transposes, and v2's numcodecs `fixedscaleoffset` filter |
 | Metadata editing | ❌ | ❌ | ❌ | ❌ |
 | 2-D grid rendering with colormap | ✅ | ✅ any decodable message (see decoding row) | ✅ regular lat/lon (classic + NetCDF-4 / HDF5), WRF, GOES geostationary, curvilinear (ocean tripolar, satellite swath) | ✅ as NetCDF |
 | Render-panel projection picker (8 targets) | ✅ | ✅ (any decodable message) | ✅ regular lat/lon + WRF / GOES geostationary + curvilinear | ✅ as NetCDF |
@@ -121,10 +121,10 @@ These grids reproject into every target:
 - GRIB1: latitude and longitude, Gaussian, rotated latitude and longitude,
   reduced (quasi-regular) latitude and longitude and Gaussian, Lambert, and
   polar stereographic.
-- GRIB2: latitude and longitude, rotated latitude and longitude, Mercator,
-  transverse Mercator, polar stereographic, Lambert conformal, regular and
-  reduced Gaussian, Lambert azimuthal equal-area, and geostationary
-  (space-view perspective).
+- GRIB2: regular and reduced latitude and longitude, rotated latitude and
+  longitude, Mercator, transverse Mercator, polar stereographic, Lambert
+  conformal, regular and reduced Gaussian, Lambert azimuthal equal-area, and
+  geostationary (space-view perspective).
 - NetCDF and Zarr: regular latitude and longitude, WRF, GOES geostationary,
   and grids that give a position for every cell.
 
@@ -192,8 +192,10 @@ and Canada's polar-stereographic winds, give their components along the grid's
 axes rather than east and north. Those are turned through the grid's own
 north, and the panel says so. It also says when the two messages aren't a u
 and v pair, such as wind speed with wind direction, or are a pair picked the
-wrong way round, though it still draws the arrows. A cell missing either
-component draws no arrow.
+wrong way round. The same goes for a u and v at different levels or times, or
+from different ensemble members, such as member 1's u with member 7's v, or
+an ensemble mean's u with one member's v. It still draws the arrows in every
+case. A cell missing either component draws no arrow.
 
 ### Cross-sections
 
@@ -307,14 +309,17 @@ A few formats and grids fall outside what's drawn:
   above, and predefined grids other than [ON388 Table B](https://www.nco.ncep.noaa.gov/pmb/docs/on388/tableb.html) grids 2, 3 and 4 are
   listed but shown as `unsupported`.
 - GRIB2 bi-Fourier fields decode to their coefficients but aren't drawn.
+- In GRIB1 or GRIB2, a reduced grid that covers only part of a circle of
+  latitude is listed but not placed.
 - GRIB1 local parameter tables from centers other than ECMWF aren't included.
   A field from one is shown as `Parameter center/table/id`, naming the codes,
   instead of by name.
 - Rotated WRF latitude and longitude domains aren't placed.
 - HDF4 and HDF-EOS2 files aren't read.
-- A NetCDF-4 variable stored as a compound, enum, variable-length, opaque or
-  array type is listed under "Variables not decoded" with the type that
-  stopped it, and the rest of the file reads as usual.
+- A NetCDF-4 variable Fieldglass can't decode is listed under "Variables not
+  decoded" with the reason, and the rest of the file reads as usual. That
+  covers values stored as a compound, enum, variable-length, opaque or array
+  type, and an HDF5 filter Fieldglass doesn't decode, such as scale-offset.
 - A Zarr store has no metadata table. [Kerchunk references](https://fsspec.github.io/kerchunk/spec.html) and remote
   stores can be read through the Rust library, but not from the extension.
 
@@ -336,8 +341,8 @@ platform from the [releases page](https://github.com/D0ubleD0uble/fieldglass/rel
 There's one for each supported platform, named like
 `fieldglass-linux-x64-x.y.z.vsix`:
 
-- Linux x64 and arm64 (glibc)
-- macOS x64 and arm64
+- Linux x64 and arm64 with glibc 2.28 or later, the same as VS Code (RHEL 8, Debian 10, Ubuntu 20.04 and newer)
+- macOS 10.15 or later, Intel and Apple Silicon
 - Windows x64 and arm64
 
 Then run *Extensions: Install from VSIX…* from the Command Palette and pick the

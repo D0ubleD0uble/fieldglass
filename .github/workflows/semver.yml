@@ -26,6 +26,14 @@ on:
 permissions:
   contents: read
 
+# The one Rust pin, for both jobs, so they cannot drift apart (#1825). Pinned
+# with cargo-semver-checks below; bump the two together. Each
+# cargo-semver-checks release supports only a range of rustdoc JSON formats,
+# and `stable` moving past it breaks the job. Each job's "Set up Rust" step
+# installs this same value, and no job or step sets it again.
+env:
+  RUSTUP_TOOLCHAIN: 1.99.1
+
 jobs:
   # The self-test of the guard and baseline logic. It has a job and runner of
   # its own, with no `needs:` link, because the test file is not guarded: run
@@ -33,23 +41,32 @@ jobs:
   # rewrite tools/semver_ci.py on disk, before the check runs.
   semver-ci-selftest:
     name: semver_ci.py self-test
-    runs-on: ubuntu-latest
+    # Must match semver-guard.yml's runs-on: this job checks the guard's PyYAML.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The packages cases run `cargo metadata`, so the self-test uses the
+      # check's Rust, not whatever the runner image ships.
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - name: Show the Rust the self-test uses
+        run: rustc -vV
       - name: Self-test tools/semver_ci.py
         run: python3 -I tools/test_semver_ci.py
 
   semver-checks:
     name: Public API vs last tag
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Job-wide, so they hold for every step that runs cargo or rustc, not only
     # the check: rust-cache runs `cargo metadata --all-features` and
     # `rustc -vV` in the PR's checkout before the check step. RUSTUP_TOOLCHAIN
-    # overrides a PR-added rust-toolchain.toml, which could point rustup at a
+    # (workflow-wide, above) overrides a PR-added rust-toolchain.toml, which could point rustup at a
     # committed fake cargo; that fake could then append to $GITHUB_PATH and
     # shadow the tools later steps run. The env vars below also override the
     # .cargo/config.toml build keys that name a program cargo runs, or feed
@@ -60,11 +77,6 @@ jobs:
     # and `target.<triple>.rustdocflags` (emptied). A config-set rustdoc
     # could swap the baseline's source for the PR's and hide a removed item.
     env:
-      # Pinned with cargo-semver-checks below; bump the two together. Each
-      # cargo-semver-checks release supports only a range of rustdoc JSON
-      # formats, and `stable` moving past it breaks the job. "Set up Rust"
-      # installs this same value.
-      RUSTUP_TOOLCHAIN: 1.99.1
       RUSTC_WRAPPER: ""
       RUSTC_WORKSPACE_WRAPPER: ""
       RUSTC: rustc
@@ -104,7 +116,7 @@ jobs:
                 exit 1
               fi
             fi
-            if ! grep -Eq '^(crates/|Cargo\.toml$|Cargo\.lock$|tools/semver-release-type$|tools/semver-baseline$|tools/semver_ci\.py$|\.github/workflows/semver\.yml$)' <<<"$changed"; then
+            if ! grep -Eq '^(crates/|(.*/)?Cargo\.toml$|Cargo\.lock$|tools/semver-release-type$|tools/semver-baseline$|tools/semver_ci\.py$|\.github/workflows/semver\.yml$)' <<<"$changed"; then
               echo "No crate, manifest or semver setting changed; skipping."
               echo "run=false" >> "$GITHUB_OUTPUT"
               exit 0
@@ -114,9 +126,9 @@ jobs:
 
       - name: Set up Rust
         if: steps.gate.outputs.run == 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          # The job's `env:` holds the pin, so this step and RUSTUP_TOOLCHAIN
+          # The workflow's `env:` holds the pin, so this step and RUSTUP_TOOLCHAIN
           # cannot drift apart.
           toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
 
@@ -127,7 +139,7 @@ jobs:
       # Prebuilt binary, pinned. 0.51.0 is the version the 0.6.1 audit used.
       - name: Install cargo-semver-checks
         if: steps.gate.outputs.run == 'true'
-        uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-semver-checks@0.51.0
 
@@ -148,11 +160,12 @@ jobs:
       #
       # This step runs in the PR's checkout, and some routes by which it could
       # swap the tools used here are closed. `python3 -I` keeps tools/ off the
-      # module path, so a PR-added tools/json.py is not imported. The job's
-      # `env:` above covers rust-toolchain.toml (RUSTUP_TOOLCHAIN) and these
-      # keys of .cargo/config.toml: `build.rustc-wrapper`,
-      # `build.rustc-workspace-wrapper`, `build.rustc`, `build.rustdoc`,
-      # `build.rustdocflags` and `target.<triple>.rustdocflags`.
+      # module path, so a PR-added tools/json.py is not imported. The
+      # workflow's `env:` covers rust-toolchain.toml (RUSTUP_TOOLCHAIN), and
+      # the job's covers these keys of .cargo/config.toml:
+      # `build.rustc-wrapper`, `build.rustc-workspace-wrapper`, `build.rustc`,
+      # `build.rustdoc`, `build.rustdocflags` and
+      # `target.<triple>.rustdocflags`.
       # cargo-semver-checks is called by its own binary name, not as
       # `cargo semver-checks`, because a PR-added .cargo/config.toml alias
       # would replace that subcommand (cargo only warns).
@@ -164,15 +177,37 @@ jobs:
       # semver-guard.yml, a follow-up that needs the owner's approval. Build
       # scripts and proc macros run in any build of PR code.
       #
+      # The crates to check come from the base commit's manifests, not the
+      # PR's (#1712). `semver_ci.py packages` prints every crate the base
+      # publishes, and each is passed as `--package` next to `--workspace`.
+      # With `--workspace` alone, a PR could set `publish = false` on a crate,
+      # drop it from `members`, or take away its library target, and the tool
+      # would skip it without a word. The script fails all three; un-publishing
+      # or removing a published crate is the owner's release decision. It also
+      # fails when any workspace manifest declares `cargo-semver-checks`
+      # metadata, which is where the tool reads lint overrides, and when a
+      # tracked Cargo.toml is a symlink, which the path filter above cannot
+      # follow. `--workspace` still adds crates the PR itself publishes. On a
+      # push to master the base is the pushed commit.
+      #
       # Both runs happen even if the first fails, so one push reports every
       # break. There is no exception clause.
       - name: Check the public API against the last tag
         if: steps.gate.outputs.run == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
         run: |
           set -uo pipefail
           if ! baseline=$(python3 -I tools/semver_ci.py baseline); then
             exit 1
           fi
+          if ! crates=$(python3 -I tools/semver_ci.py packages "$BASE_SHA"); then
+            exit 1
+          fi
+          package_args=()
+          for crate in $crates; do
+            package_args+=(--package "$crate")
+          done
           setting=$(grep -v '^#' tools/semver-release-type | tr -d '[:space:]' || true)
           workspace_major=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "fieldglass-core") | .version | split(".")[0]')
           if [ -z "$workspace_major" ]; then
@@ -192,10 +227,11 @@ jobs:
             esac
           fi
           echo "Baseline $baseline, next release $setting, cargo-semver-checks --release-type $release_type"
+          echo "Crates from the base commit $BASE_SHA: ${package_args[*]}"
           rc=0
           for features in --default-features --all-features; do
             echo "=== cargo-semver-checks semver-checks $features"
-            cargo-semver-checks semver-checks --workspace --baseline-rev "$baseline" \
-              --release-type "$release_type" "$features" || rc=1
+            cargo-semver-checks semver-checks --workspace "${package_args[@]}" \
+              --baseline-rev "$baseline" --release-type "$release_type" "$features" || rc=1
           done
           exit $rc

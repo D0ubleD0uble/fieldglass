@@ -8,12 +8,12 @@ on:
 jobs:
   pre-commit:
     name: Lint + test via pre-commit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
           components: clippy, rustfmt
@@ -22,7 +22,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -33,7 +33,7 @@ jobs:
         working-directory: extension
 
       - name: Install cargo-deny
-        uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-deny
 
@@ -65,14 +65,86 @@ jobs:
       - name: Check the published crate manifests
         run: cargo publish --workspace --dry-run
 
+  # The two public surfaces cargo-semver-checks cannot see, measured against
+  # the same tag as the Public API job (semver.yml): the host API schema the
+  # @fieldglass/wasm declarations are generated from, and the extension's
+  # settings, commands, custom editors and languages (#1871). There is no
+  # exception list, as the semver job has none. It reads
+  # tools/semver-release-type as that job does: in a cycle that may break,
+  # a break is a warning instead of a failure.
+  release-api:
+    name: npm API and extension contributions vs last tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # Full history, for the tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Every rule failing on a synthetic break, so the check below is known to
+      # be connected and not only green.
+      - name: Self-test tools/check_release_api.py
+        run: python3 -I tools/test_check_release_api.py
+
+      - name: Compare with the last tag
+        run: |
+          set -euo pipefail
+          baseline=$(python3 -I tools/semver_ci.py baseline)
+          python3 -I tools/check_release_api.py --baseline "$baseline"
+
+  # A pull request that touches a shipped file must change CHANGELOG.md's
+  # [Unreleased] section or carry the `no-changelog` label; Dependabot's are
+  # exempt (#1873). The script's docstring lists what counts as shipped.
+  #
+  # This workflow does not run on `labeled`: that would re-run every job here
+  # on each label change. So the labels are read from the API when the job
+  # runs, not from the event, and re-running this one job after adding the
+  # label picks it up.
+  changelog-required:
+    name: CHANGELOG entry for shipped changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # Full history, for the merge base of the PR and its base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Self-test tools/check_changelog_required.py
+        run: python3 -I tools/test_check_changelog_required.py
+
+      - name: Check for an [Unreleased] entry or the no-changelog label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          labels=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.labels[].name]')
+          python3 -I tools/check_changelog_required.py \
+            --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --author "$PR_AUTHOR" --labels "$labels"
+
   packaged-crate-tests:
     name: Published crates' tests from the unpacked .crate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
 
@@ -94,9 +166,59 @@ jobs:
       - name: Test each published crate from its .crate
         run: python3 tools/check_packaged_crate_tests.py
 
+  msrv:
+    name: Published crates build on the declared minimum Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Every other job builds on `stable` or a newer pin, so a language or
+      # library feature newer than `rust-version` compiles here and breaks
+      # only for a user on the declared minimum (#1872). The list and the
+      # version come from the manifests: a crate that gains or loses
+      # `publish = false`, or a bumped `rust-version`, needs no edit here.
+      # The version must be one value across the published crates, because
+      # they release in lockstep (conventions.md, Versioning).
+      - name: Read the published crates and their minimum Rust
+        id: msrv
+        run: |
+          meta=$(cargo metadata --no-deps --format-version 1 --locked)
+          echo "version=$(jq -r '[.packages[] | select(.publish == null) | .rust_version] | unique | if length == 1 then .[0] else error("published crates declare different rust-version values") end' <<<"$meta")" >> "$GITHUB_OUTPUT"
+          echo "crates=$(jq -r '[.packages[] | select(.publish == null) | .name] | join(" ")' <<<"$meta")" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # `--lib` because dev-dependencies, tests and examples are not what a
+      # user of the published crate compiles. `--locked` so the check cannot
+      # drift from the lockfile the other jobs use. Every crate is tried
+      # before the step fails, so one run lists all of them.
+      - name: Check each published crate on the minimum Rust
+        env:
+          CRATES: ${{ steps.msrv.outputs.crates }}
+          MSRV: ${{ steps.msrv.outputs.version }}
+        run: |
+          status=0
+          for crate in $CRATES; do
+            for features in "" "--all-features"; do
+              echo "::group::$crate ${features:-default features} on $MSRV"
+              cargo "+$MSRV" check --locked --lib --package "$crate" $features || status=1
+              echo "::endgroup::"
+            done
+          done
+          exit $status
+
   wasm:
     name: wasm32 build, bundle size, decode benchmark
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       # binaryen ships `wasm-opt`, which is not in taiki-e/install-action's
       # manifest, so it is fetched from GitHub Releases and checksummed here.
@@ -104,13 +226,23 @@ jobs:
       # move the recorded figures on an unrelated commit.
       BINARYEN_VERSION: version_132
       BINARYEN_SHA256: 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572
+      # The exact Rust release the size gate measures, which must be the one
+      # release.yml's publish-wasm-npm job builds the npm package with
+      # (#1749): a gate run on a newer `stable` measures a module nobody
+      # ships. Set job-wide so every rustc and cargo here is this one; "Set up
+      # Rust" installs the same value. Bump the two together, and read the
+      # bundle-size drift this job reports on that pull request.
+      RUSTUP_TOOLCHAIN: 1.99.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # `rust-docs` holds the standard library's COPYRIGHT-library.html, which
+      # `pack.sh` copies into the npm package the last step builds.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+          components: rust-docs
           # `wasm32-wasip1` is the *test* target: same 32-bit pointer width as
           # the browser build, plus the stdio and file access libtest and the
           # fixture-reading tests need. `wasm32-unknown-unknown` has neither, so
@@ -121,7 +253,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -139,7 +271,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install wasm-bindgen CLI
-        uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: wasm-bindgen@${{ steps.wasm-bindgen-version.outputs.version }}
 
@@ -197,7 +329,7 @@ jobs:
       # every fixture path here is relative to; `--dir=..` is for the umbrella
       # crate's tests, which read a sibling crate's fixtures.
       - name: Install wasmtime
-        uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: wasmtime@27
 
@@ -391,12 +523,12 @@ jobs:
 
   build-extension:
     name: Build extension
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
           targets: x86_64-unknown-linux-gnu
@@ -405,7 +537,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm

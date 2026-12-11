@@ -1,3 +1,70 @@
+# 0.6.2 manual pass: outcome
+
+**Version: 0.6.2. Pass run 2026-12-09/10 on master `3f7328ba` (the re-prep
+merge, PR #1948); released from `aa82889a` (PR #1951), which only dates the
+CHANGELOG section and adds two RELEASING / plan wording fixes (#1949).** If the
+version above is not the one you are cutting, this file is history, not
+status. The 0.6.1 and 0.6.0 records follow below as history.
+
+## Result: PASS, no product defects
+
+- RELEASE-TEST-PLAN.md, run headless by four testers on hidden Xvfb displays,
+  each value checked against eccodes, netCDF4, zarr or h5py.
+  - §1 regression floor: 30/30 PASS.
+  - §2–§7: PASS. The #1945 fix holds: the rotation note shows only while
+    Arrows is ticked, and nothing below it moves.
+  - §8–§13, §15–§17: PASS. The #1944 fix holds: a small grid exports at 12×
+    with the field under the arrows; a large grid exports at its usual size.
+  - §14 license notices on the dry-run tarball and `.vsix`: PASS.
+- Probe parity: 229 items against eccodes and xarray, 0 failures.
+- RELEASING.md §2 smoke test on the dry run's linux-x64 `.vsix` in a clean
+  profile: PASS, including `icon.grib2` listed but not placed, and Reload
+  Window.
+- Issues: #1740 (pre-deploy checks) and #1741 (this pass) carry the summary.
+
+## Observations (not filed unless noted)
+
+- An integer HDF5 variable reads with decimals (`799.00`). 0.6.1 does the
+  same. Filed as #1950 (0.7.0).
+- A render tab comes back empty after Reload Window: #1065.
+- A cross-section in a ~220 px panel draws small with one color-bar label; a
+  transient status line moves the map down once (#1255, by design).
+
+## Plan wording fixed (#1949)
+
+- RELEASING §2 named a constant-value GRIB1 file for the resampling check;
+  it now names `reduced_gg_n32_smooth.grib1`.
+- Plan §16 said "Tick Compare"; the control is the Operation select.
+
+## 2026-12-10: v0.6.2 released (tag on aa82889a)
+
+- The CHANGELOG still dated 0.6.2 2026-11-28, so #1951 set the tag date and
+  its merge became the release commit. CI and the release dry run
+  (48635475126) passed on it. Two dry-run jobs for macOS arm64 were
+  cancelled after 15 minutes in GitHub's queue (runner capacity, not a
+  failure) and passed on re-run.
+- Release run 48643528341: every job green. Marketplace (six platforms),
+  crates.io (all eight crates at 0.6.2, docs.rs built all eight) and npm
+  `@fieldglass/wasm@0.6.2` with provenance. npm served it as `latest` about
+  two minutes after the publish.
+- §4: the GitHub Release has six .vsix files, and its body matches the
+  CHANGELOG section. The compare link resolves. Every crate carries
+  LICENSE-MIT and LICENSE-APACHE, plus NOTICE where the crate has one; the
+  npm tarball carries all three. Every `#N` in the 0.6.2 section is closed.
+  `dry-run/v0.6.2` is deleted. fieldglass-app was told on its #1246.
+  `tools/semver-release-type` reads `patch`, with no `tools/semver-baseline`.
+- Clean install from the Marketplace (linux-x64, gallery, VS Code 1.115.0)
+  round-trip on a hidden display: PASS. The CLI kept installing 0.6.1 for
+  about 11 minutes after the publish, then gave 0.6.2.
+  - cmc_pair.grib (GRIB1, CMC 300 hPa wind, 0.2096..75.21).
+  - gfs.grib2 (2 m T, 1440×721, 225.3..312.1, eccodes agrees).
+  - oisst.nc (sst, -1.8..32.72, land masked).
+  - air_v3.zarr (NCEP air, 144×73, 231.8..310.3; time reads 2024-01-01).
+  - szip2_h5repack.h5 (dset_szip 0..799, shown as 799.00, #1950).
+  - Export PNG from the Zarr render matches the screen.
+
+---
+
 # 0.6.1 manual pass: outcome
 
 **Version: 0.6.1. Pass run 2026-11-05 on master `00045c99` (the prep merge,

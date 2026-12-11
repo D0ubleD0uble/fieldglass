@@ -2,12 +2,15 @@
 
 The diagrams in the parent directory describe the workspace as it is, and a
 pre-commit check keeps them true to the source. The diagrams here describe
-the workspace as it will be once the open milestones close. They're drawn at
-the same three levels (crates, trait seams and composition), plus a new one
-for hosts, so you can put each pair side by side.
+the workspace as it will be once the open release milestone (0.7.0) and the
+open epics are done. They're drawn at the same three levels (crates, trait
+seams and composition), plus a new one for hosts, so you can put each pair
+side by side. Milestones mean releases now, and the themes that used to be
+milestones are epics, such as remote data (#1644) and verification (#205).
 
-They were drawn on 2026-09-07, with milestone 13 added on 2026-09-29, and they
-cover these milestones:
+They were drawn on 2026-09-07, with milestone 13 added on 2026-09-29, from the
+milestones below. All five have since closed, and their work is mostly built,
+so these pages mark what shipped and keep what hasn't:
 
 | Milestone | Title | What it adds to the picture |
 | --- | --- | --- |
@@ -17,9 +20,9 @@ cover these milestones:
 | [12](https://github.com/D0ubleD0uble/fieldglass/milestone/12) | Cleanliness and refactor | The layered workspace of [ADR-0010](../../decisions/0010-a-common-array-model-and-containers-as-drivers.md): a common array model in `core` (#677, #678), `ObjectSource` beside `ByteSource` (#680, #681), the NetCDF view and HDF5 reader on those seams (#684, #682), one Zarr metadata parser (#686), `fetchplan` reshaped to take manifests in and hand a chunk plan out (#685, #687), and the Variables addressing mode under conformance (#679). |
 | [13](https://github.com/D0ubleD0uble/fieldglass/milestone/13) | Own the AEC decoder (CCSDS 121.0 / szip) | A codec crate, `fieldglass-aec` ([ADR-0012](../../decisions/0012-own-the-aec-decoder.md)), below the format crates and beside `core`. `grib2` takes it for [5.42](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-42.shtml) (#762), and `netcdf` for the szip filter (#421). |
 
-Later work from the 0.6.0 and 0.7.0 milestones is folded in where it changes
-these pictures, such as the shared JavaScript API (#1073) and the async names
-reserved for #1085, which is still open in 0.7.0.
+Later work is folded in where it changes these pictures, such as the shared
+JavaScript API (#1073) and the async names reserved for #1085, which is still
+open in 0.7.0.
 
 ## Rules
 
@@ -33,8 +36,8 @@ reserved for #1085, which is still open in 0.7.0.
   its label carries `#N`. A node with no tag exists today and is drawn for
   context. Nodes that belong to a consumer, such as the extension or the
   browser app, are tagged by the box they sit in, not by an issue here.
-- When a milestone closes, delete its changes here in the same pull request
-  that updates the checked diagram. This directory should shrink to empty, not
+- When the work behind a picture ships, delete its changes here in the same
+  pull request that updates the checked diagram. This directory should shrink to empty, not
   grow into a second architecture.
 - Names are provisional. A planned type name is the one in the issue on the
   date the diagrams were drawn. If they disagree, the issue wins, so update
@@ -42,7 +45,7 @@ reserved for #1085, which is still open in 0.7.0.
 
 | File | Scope | Compare with |
 | --- | --- | --- |
-| [`01-crates.md`](01-crates.md) | The workspace after milestones 7, 11, 12 and 13, described as layers | [`../01-crates.md`](../01-crates.md) |
+| [`01-crates.md`](01-crates.md) | The workspace after the closed milestones 7, 11, 12 and 13, described as layers | [`../01-crates.md`](../01-crates.md) |
 | [`02-trait-seams.md`](02-trait-seams.md) | New and widened dispatch points | [`../02-trait-seams.md`](../02-trait-seams.md) |
 | [`03-composition.md`](03-composition.md) | New message parts, and the host boundary after #464 | [`../03-composition.md`](../03-composition.md) |
 | [`04-hosts.md`](04-hosts.md) | The two hosts, and how a browser gets a field from a bucket | (a new level) |

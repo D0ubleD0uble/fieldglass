@@ -34,6 +34,14 @@ impl<S: ByteSource> NetcdfReader<S> {
     /// it is the *safe* answer for a projected CRS this build cannot resolve.
     /// A `geostationary` mapping whose numbers describe no camera is declined
     /// as `space_view` instead (#961).
+    ///
+    /// # Errors
+    ///
+    /// A coordinate that states it is a latitude, by `units` such as
+    /// `degrees_north` or by `standard_name = "latitude"`, and holds a value
+    /// more than 0.001° past a pole is wrong per CF and is an error naming the
+    /// values (#1305), where it was placed as [`SOURCE_ONLY`]. So is a
+    /// coordinate that cannot be read.
     pub fn slice_geometry(
         &self,
         view: &DatasetView,
@@ -61,6 +69,38 @@ impl<S: ByteSource> NetcdfReader<S> {
         fieldglass_core::cf::slice_placement(&source, presented_name(&var.name), y_dim, x_dim)
     }
 
+    /// [`Self::slice_placement`], with each coordinate `absent` answers
+    /// `true` for placed as if the file held no such variable (#1855).
+    ///
+    /// `absent` is asked of each coordinate the placement would otherwise
+    /// read, by its path-qualified name, and of no other variable, as
+    /// [`fieldglass_core::cf::slice_placement_with_absent`] describes. A host
+    /// passes the variables the listing names undecodable
+    /// ([`crate::AttributesNotRead::undecodable`]), so a field on such a
+    /// coordinate still renders.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::slice_placement`], with no error from a coordinate
+    /// `absent` answers `true` for.
+    pub fn slice_placement_with_absent(
+        &self,
+        view: &DatasetView,
+        var: &RenderableVariable,
+        y_dim: usize,
+        x_dim: usize,
+        absent: impl Fn(&str) -> bool,
+    ) -> Result<SlicePlacement, FieldglassError> {
+        let source = NetcdfArrays::new(self, view);
+        fieldglass_core::cf::slice_placement_with_absent(
+            &source,
+            presented_name(&var.name),
+            y_dim,
+            x_dim,
+            absent,
+        )
+    }
+
     /// The spatial index over a variable's 2-D coordinate arrays, or `None`
     /// when it declares none.
     ///
@@ -70,6 +110,11 @@ impl<S: ByteSource> NetcdfReader<S> {
     /// rebuild it. Returns the wrapped [`GridGeometry::Lookup`] rather than the
     /// bare index, so a caller caches the same type [`Self::slice_geometry`]
     /// hands back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::slice_geometry`]: a 2-D latitude that states it is one and
+    /// runs past the poles is an error naming the values (#1305).
     pub fn curvilinear_index(
         &self,
         view: &DatasetView,
@@ -79,6 +124,32 @@ impl<S: ByteSource> NetcdfReader<S> {
     ) -> Result<Option<GridGeometry>, FieldglassError> {
         let source = NetcdfArrays::new(self, view);
         fieldglass_core::cf::curvilinear_lookup(&source, presented_name(&var.name), y_dim, x_dim)
+    }
+
+    /// [`Self::curvilinear_index`], with a pair either of whose arrays
+    /// `absent` answers `true` for taken as no pair, and `None` (#1855), as
+    /// [`fieldglass_core::cf::curvilinear_lookup_with_absent`] describes.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::curvilinear_index`], with no error from a pair
+    /// `absent` answers `true` for.
+    pub fn curvilinear_index_with_absent(
+        &self,
+        view: &DatasetView,
+        var: &RenderableVariable,
+        y_dim: usize,
+        x_dim: usize,
+        absent: impl Fn(&str) -> bool,
+    ) -> Result<Option<GridGeometry>, FieldglassError> {
+        let source = NetcdfArrays::new(self, view);
+        fieldglass_core::cf::curvilinear_lookup_with_absent(
+            &source,
+            presented_name(&var.name),
+            y_dim,
+            x_dim,
+            absent,
+        )
     }
 
     /// A 2-D auxiliary coordinate array, CF-scaled, with a masked cell carried

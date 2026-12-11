@@ -101,6 +101,9 @@ export interface PageState {
   overlayHidden: boolean;
   /** The Vectors row's note, `null` for a panel with no Vectors row. */
   vectorNote: string | null;
+  /** Whether the Vectors row's note is shown, not just written (#1945), `null`
+   *  for a panel with no Vectors row. */
+  vectorNoteShown: boolean | null;
   /** The Vectors row's note on whether the pair is a u/v pair (#1049), `null`
    *  for a panel with no Vectors row. */
   vectorPairNote: string | null;
@@ -186,6 +189,20 @@ export interface PageState {
   compareBox: { background: string; toolbarBackground: string; border: string; borderWidth: string } | null;
   /** Whether the Animate row's Play button is disabled. */
   playDisabled: boolean;
+  /** The line that says the panel is drawing, with its Cancel (#1060): whether
+   *  it is up (it shows 80 ms later, by CSS), what it says, and whether Cancel
+   *  can be pressed. `visibility` is its computed visibility; `showDelayMs`
+   *  the delay its show animation waits from the moment it is put up, and
+   *  `showDone` whether that delay has passed (`null` and `false` while it
+   *  is hidden). `null` for a page without one. */
+  busy: {
+    shown: boolean;
+    text: string;
+    cancelEnabled: boolean;
+    visibility: string;
+    showDelayMs: number | null;
+    showDone: boolean;
+  } | null;
   /** A GRIB panel's message picker, offered when its message is gone from a
    *  file that changed (#959): every message offered, `null` while hidden,
    *  and the one chosen (`""` for none). */
@@ -272,6 +289,9 @@ export interface PageState {
   /** The color bar labels the last Export PNG wrote, top first (#1458),
    *  `null` when nothing was exported. */
   exportedColorbarLabels: string[] | null;
+  /** The `[top, bottom]` rows of those labels in the PNG (#1842), `null`
+   *  when nothing was exported. */
+  exportedLabelBoxes: Array<[number, number]> | null;
   /** The contour key the last Export PNG wrote in the color bar's place
    *  under Contours "only" (#1463), `""` when it wrote none. */
   exportedContourKey: string;
@@ -352,7 +372,7 @@ export interface PanelButton {
   wantBorder: string;
   /** Computed opacity of a disabled copy of it. */
   disabledOpacity: string;
-  /** Computed opacity as found. */
+  /** Computed opacity of an enabled copy of it. */
   opacity: string;
   /** Whether it is the page's focused element, and its computed outline. */
   focused: boolean;
@@ -407,6 +427,8 @@ export interface StepperState {
    *  box, coordinate and range, text that runs past its own box included
    *  (#1729). */
   reach: { left: number; right: number };
+  /** The lines its coordinate is drawn on, as drawn (#1841). */
+  coordinateLines: string[];
   /** The `::after` content of its range: the dot to the next stepper, or none. */
   after: string;
 }
@@ -593,11 +615,14 @@ function panelButtons() {
   };
   const out = Array.from(document.querySelectorAll('button')).map((b) => {
     const s = getComputedStyle(b);
-    const opacity = s.opacity;
-    // A disabled copy beside it: toggling the real button would blur it.
+    // An enabled and a disabled copy beside it: toggling the real button
+    // would blur it, and one (Cancel, #1060) is disabled until there is
+    // something to cancel.
     const copy = b.cloneNode(true);
-    copy.disabled = true;
     b.after(copy);
+    copy.disabled = false;
+    const opacity = getComputedStyle(copy).opacity;
+    copy.disabled = true;
     const disabledOpacity = getComputedStyle(copy).opacity;
     copy.remove();
     return {
@@ -1003,6 +1028,7 @@ const DRIVER = `
         colorbarLabels: [byId('cb-min').textContent, byId('cb-max').textContent],
         overlayHidden: !!(overlays && overlays.hasAttribute('hidden')),
         vectorNote: vectors ? byId('vector-note').textContent : null,
+        vectorNoteShown: vectors ? getComputedStyle(byId('vector-note')).visibility === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0
@@ -1080,6 +1106,19 @@ const DRIVER = `
         })() : null,
         rangeFields: ['range-min', 'range-max'].map((id) => (byId(id) ? byId(id).value : null)),
         playDisabled: !!(byId('anim-play') && byId('anim-play').disabled),
+        busy: byId('busy') ? {
+          shown: !byId('busy').hidden,
+          text: byId('busy-text') ? byId('busy-text').textContent : '',
+          cancelEnabled: !!byId('cancel-work') && !byId('cancel-work').disabled,
+          visibility: getComputedStyle(byId('busy')).visibility,
+          ...(() => {
+            const a = byId('busy').getAnimations()[0];
+            return {
+              showDelayMs: a ? Number(a.effect.getTiming().delay) : null,
+              showDone: !!a && a.playState === 'finished',
+            };
+          })(),
+        } : null,
         canvasVisibility: byId('canvas').style.visibility,
         image: boxOf(byId('canvas')),
         viewportHeight: window.innerHeight,
@@ -1115,6 +1154,7 @@ const DRIVER = `
         vectorKey: vectorKey(),
         exportedKey: document.body.dataset.exportedKey ? JSON.parse(document.body.dataset.exportedKey) : null,
         exportedColorbarLabels: document.body.dataset.exportedLabels ? JSON.parse(document.body.dataset.exportedLabels) : null,
+        exportedLabelBoxes: document.body.dataset.exportedLabelBoxes ? JSON.parse(document.body.dataset.exportedLabelBoxes) : null,
         // What the PNG wrote in the color bar's place under Contours "only".
         exportedContourKey: document.body.dataset.exportedContourKey || '',
         exportedContourKeyLines: document.body.dataset.exportedContourKeyLines
@@ -1246,6 +1286,7 @@ const DRIVER = `
           dim: Number(number.dataset.dim),
           text: el.textContent.replace(/\\s+/g, ' ').trim(),
           coordinate: coord ? coord.textContent : null,
+          coordinateLines: coord ? textLines(coord) : [],
           index: number.value,
           box: boxOf(el),
           nameBox: boxOf(el.querySelector('.slice-name')),
@@ -1345,7 +1386,15 @@ const DRIVER = `
         byId('plot-wrap').dataset.fitted === key(byId('canvas')) + '|' + Math.round(rail.getBoundingClientRect().width);
       const svg = byId('line-plot');
       const plotOk = !svg || svg.getClientRects().length === 0 || svg.dataset.fitted === key(svg);
-      return railsOk && plotOk;
+      // The Bounds line pages from a ResizeObserver, which can run after this
+      // check's first timer: until then it is laid out for the old width, and
+      // on VS Code 1.85 also scrolled to its end (#1877). It is fitted once
+      // whether it pages agrees with its width and the least width it needs.
+      const line = byId('bounds-manual-fields');
+      const need = line ? parseFloat(line.parentElement.style.getPropertyValue('--bounds-need')) : NaN;
+      const boundsOk = !line || line.getClientRects().length === 0 || !(need > 0) ||
+        line.classList.contains('paged') === (line.clientWidth < need);
+      return railsOk && plotOk && boundsOk;
     }
     // Run done once fitted() holds, checked every 16 ms (not by frames, which
     // a throttled page may not paint), or after five
@@ -1690,6 +1739,48 @@ export interface RealPanel {
     release: () => Promise<void>;
   };
   dispose(): void;
+}
+
+/** The answer (`gridReady` or `gridError`) to the last render the page asked
+ *  for since `from` in `panel.received`, once at least `asks` renders were
+ *  asked and `ready` (if given) accepts the last of them.
+ *
+ *  The host answers only the newest render of a panel: one asked while an
+ *  older is drawing supersedes it, and the older answer is dropped (#1060).
+ *  An older answer can still arrive if it was drawn before the newer request
+ *  came. So "the next answer" may be a stale one, and "one answer per
+ *  request" may never come; wait for the answer whose `seq` is the last
+ *  request's. `from` is `marked(panel)` taken before the requests: a page
+ *  loaded again counts `seq` from 1 again, so only what came after it is
+ *  looked at. */
+export async function answerToRender(
+  panel: RealPanel,
+  from: Mark,
+  what: string,
+  asks = 1,
+  ready?: (last: Msg) => boolean,
+): Promise<Msg> {
+  return waitUntil(() => {
+    const renders = panel.received
+      .slice(from.received)
+      .filter((m: Msg) => m && (m.type === "ready" || m.type === "rerenderRequest"));
+    const last = renders[renders.length - 1];
+    if (renders.length < asks || (ready && !ready(last))) return undefined;
+    return panel.sent
+      .slice(from.sent)
+      .find((m: Msg) => m && (m.type === "gridReady" || m.type === "gridError") && m.seq === last.seq);
+  }, what);
+}
+
+/** How many messages `panel` has received and sent so far. */
+export interface Mark {
+  received: number;
+  sent: number;
+}
+
+/** Where `panel`'s messages stand now, for `answerToRender`. */
+export function marked(panel: RealPanel): Mark {
+  return { received: panel.received.length, sent: panel.sent.length };
 }
 
 export async function waitUntil<T>(get: () => T | undefined, what: string, ms = 15_000): Promise<T> {

@@ -21,9 +21,10 @@
 // `openStore(path)`, whose opening, listing and decoding calls are the browser
 // package's, name for name.
 
-import * as path from "path";
-
+import { nativeModulePath } from "./native-path";
 import { nativeNotLoaded, reportProblem } from "./problems";
+
+export { nativeBinaryName } from "./native-path";
 
 import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageInfo, MessageListing, Placement, SliceRequest, SourceFormat, Stats, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
@@ -85,7 +86,7 @@ export interface VariableMeta {
 }
 
 /** A NetCDF-4 dataset left out of {@link DatasetMeta.variables} because its
- *  HDF5 datatype is outside the decoded subset. */
+ *  HDF5 datatype or filter pipeline is outside the decoded subset. */
 export interface UnsupportedVariableMeta {
   name: string;
   reason: string;
@@ -112,8 +113,9 @@ export interface DatasetMeta {
   /** HDF5 superblock version; `null` for a classic file. */
   hdf5SuperblockVersion: number | null;
   /** NetCDF-4 variables whose HDF5 datatype (compound, enum, variable-length,
-   *  opaque, array) this build does not decode. Empty for classic files and for
-   *  NetCDF-4 files every variable of which decoded. */
+   *  opaque, array) or filter pipeline (scale-offset, #1855) this build does
+   *  not decode. Empty for classic files and for NetCDF-4 files every variable
+   *  of which decoded. */
   unsupportedVariables: UnsupportedVariableMeta[];
 }
 
@@ -466,7 +468,7 @@ export interface SliceAxes {
  *
  *  The browser package's `Handle` has the same shape for opening, listing and
  *  decoding: `count`, `message`, `variables`, `dimensions`, `vectorPairing`,
- *  `vectorMismatch`, `leftOut`, `undrawable`, `decode`, `decodeSlice`, `decodeLine`, `decodeDisplay`, `format`,
+ *  `vectorMismatch`, `leftOut`, `undrawable`, `undecodable`, `decode`, `decodeSlice`, `decodeLine`, `decodeDisplay`, `format`,
  *  `addressing` and `close` are spelt and called the same in both. The rest is
  *  the panel's map pipeline, which draws a {@link GridTarget}. A message
  *  question asked of a variable container, or the reverse, throws with
@@ -522,6 +524,10 @@ export interface Handle {
   /** The arrays the container reads that no map can be drawn from, each with
    *  why (#1129). With {@link leftOut} and the variable list, every array once. */
   undrawable(): LeftOutArray[];
+  /** The arrays the container lists that a read cannot decode, each with the
+   *  read's refusal (#1855). Each is still in the variable list or
+   *  {@link undrawable}; none is offered for drawing. */
+  undecodable(): LeftOutArray[];
   /** A NetCDF file's dimensions, attributes and variables, for the metadata
    *  view. Throws for any other container. */
   metadata(): DatasetMeta;
@@ -631,18 +637,11 @@ export interface FieldglassNative {
 
 let cached: FieldglassNative | undefined;
 
-export function nativeBinaryName(): string {
-  const platform = process.platform;
-  const arch = process.arch;
-  const abi = platform === "linux" ? "-gnu" : platform === "win32" ? "-msvc" : "";
-  return `fieldglass.${platform}-${arch}${abi}.node`;
-}
-
 export function loadNative(): FieldglassNative | undefined {
   if (cached) {
     return cached;
   }
-  const nodePath = path.join(__dirname, "..", "bin", nativeBinaryName());
+  const nodePath = nativeModulePath();
   try {
     // The native module path is computed at runtime from process.platform
     // / arch, so we must use require() rather than a static import. The

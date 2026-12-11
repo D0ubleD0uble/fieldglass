@@ -876,6 +876,14 @@ suite("rerenderRequest option clamp", () => {
     // members of one field apart (#1395); member 0, a control, too.
     assert.strictEqual(gribFieldLabel({ ...base, ensembleMember: 7 }), "#3 · TMP · 500 · +6h · member 7");
     assert.strictEqual(gribFieldLabel({ ...base, ensembleMember: 0 }), "#3 · TMP · 500 · +6h · member 0");
+    // A derived forecast names its kind, in Rust's words (#1850); `null` and
+    // an older object without the key read as before.
+    assert.strictEqual(
+      gribFieldLabel({ ...base, derivedForecast: "Spread of all members" }),
+      "#3 · TMP · 500 · +6h · Spread of all members",
+    );
+    assert.strictEqual(gribFieldLabel({ ...base, derivedForecast: null }), "#3 · TMP · 500 · +6h");
+    assert.strictEqual(gribFieldLabel({ ...base, derivedForecast: undefined }), "#3 · TMP · 500 · +6h");
     // A level the message does not state is `null` (#775), and is left out.
     assert.strictEqual(gribFieldLabel({ ...base, level: null }), "#3 · TMP · +6h");
     assert.strictEqual(gribFieldLabel({ ...base, forecast: null }), "#3 · TMP · 500");
@@ -884,6 +892,21 @@ suite("rerenderRequest option clamp", () => {
       gribFieldLabel({ ...base, abbreviation: null }),
       "#3 · Temperature · 500 · +6h",
     );
+  });
+
+  // From the 0.6.2 manual pass (§6): a GRIB2 height stated as 3 with scale
+  // factor 1 read `0.30000000000000004` in the Level column and the V
+  // component picker (#1844). Both read the label below.
+  test("gribFieldLabel: a GRIB2 level with a scale factor reads in its own decimals", () => {
+    const native = loadNative();
+    assert.ok(native, "native module must load");
+    // The umbrella crate's fixture, as vector-pairing.test.ts reads its own.
+    const extensionDir = path.join(fixturePath(""), "..", "..", "..");
+    const bytes = fs.readFileSync(path.join(extensionDir, "..", "crates", "fieldglass", "tests", "fixtures", "uv_mismatch.grib2"));
+    const handle = native.open(bytes);
+    // 3 at scale 1 and 30 at scale 2 are one height, 0.3 m.
+    assert.strictEqual(gribFieldLabel(handle.messageListing(7)), "#7 · UGRD · 0.3 · +204h");
+    assert.strictEqual(gribFieldLabel(handle.messageListing(8)), "#8 · VGRD · 0.3 · +204h");
   });
 });
 
@@ -2212,6 +2235,60 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
   // failure was invisible to the Rust gates: the metadata resolved to an error,
   // napi turned that into the empty fallback, and only the rendered page showed
   // that the tables had gone.
+  // A variable stored through a filter Fieldglass does not decode (HDF5's
+  // scale-offset) was offered with a Render button whose every render failed.
+  // The handle still lists it, as the browser package does, so the page must
+  // name it under Variables not decoded and leave its button out (#1855).
+  test("a variable under a filter Fieldglass does not decode gets no Render", () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const bytes = fs.readFileSync(fixturePath("hdf5_scale_offset_listing.h5"));
+    const handle = native.open(bytes);
+    const meta = handle.metadata();
+    assert.deepStrictEqual(
+      meta.unsupportedVariables.map((v) => v.name),
+      ["packed", "x"],
+      "both scale-offset variables a read refuses are named",
+    );
+    assert.ok(
+      meta.unsupportedVariables.every((v) => v.reason.includes("HDF5 filter id 6")),
+      `each with the read's refusal: ${JSON.stringify(meta.unsupportedVariables)}`,
+    );
+    const html = renderHtml(
+      { cspSource: "" } as unknown as vscode.Webview,
+      "netcdf",
+      "/tmp/example.h5",
+      undefined,
+      meta,
+      undefined,
+      false,
+      listVariables(native, handle),
+    );
+    assert.ok(!html.includes("Render packed<"), "no Render for packed");
+    for (const name of ["field", "skipped", "unwritten"]) {
+      assert.ok(html.includes(`Render ${name}<`), `${name} keeps its Render`);
+    }
+    assert.ok(html.includes("<td>packed</td>"), "packed is in the not-decoded table");
+
+    // The handle names the same two, and no picker of the render panel (the
+    // variable, Field B, the V component) offers packed.
+    assert.deepStrictEqual(handle.undecodable().map((u) => u.name), ["packed", "x"]);
+    const listed = listVariables(native, handle);
+    assert.ok(!listed.some((v) => v.name === "packed"), "no picker offers packed");
+    assert.ok(handle.variables().some((v) => v.name === "packed"), "it is still listed");
+
+    // `field` lies on `x`, which cannot be decoded: it renders source-only,
+    // where every render of it failed with the filter's refusal, and says why.
+    const field = listed.find((v) => v.name === "field");
+    assert.ok(field, "field is offered");
+    const slice = { variable: field.index, yDim: field.defaultYDim, xDim: field.defaultXDim };
+    assert.strictEqual(handle.sliceGrid(slice).label, "source", "field renders source-only");
+    const drawn = handle.decodeSlice({ ...slice, sliceIndices: [0, 0] });
+    assert.deepStrictEqual([drawn.ni, drawn.nj], [6, 4], "and decodes");
+    assert.match(field.notPlaced ?? "", /"x" cannot be decoded/, "and says why it is not placed");
+    handle.close();
+  });
+
   test("a netcdf4 file with an undecodable variable still lists the others", () => {
     const native = loadNative();
     assert.ok(native, "native binding required");

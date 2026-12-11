@@ -35,9 +35,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, CombineOpInfo, ContourOptions,
-    DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error, Field,
-    FullDetail, Georef, GridSupport, Identification, Isoline, LeftOutArray, LeftOutCause, Line,
-    LineRequest, ListedGrid, LonLatIsoline, MessageFingerprint, MessageInfo, MessageListing,
+    DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error, ErrorLocation,
+    Field, FullDetail, Georef, GridSupport, Identification, Isoline, LeftOutArray, LeftOutCause,
+    Line, LineRequest, ListedGrid, LonLatIsoline, MessageFingerprint, MessageInfo, MessageListing,
     MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive, Probe, Projected,
     RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster, RenderOptions,
     ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
@@ -184,6 +184,14 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("RangeEnd", Class::Wire, ""),
     // --- error.rs -----------------------------------------------------------
     ("Error", Class::Wire, ""),
+    // Where an error happened (#1072).
+    ("ErrorLocation", Class::Wire, ""),
+    (
+        "Cause",
+        Class::Engine,
+        "the reader's error behind an `Error`, for `source()` in Rust; skipped on the wire, \
+         where a host carries the error's `detail` and builds its own `cause`",
+    ),
     // --- session.rs ---------------------------------------------------------
     ("DecodeOptions", Class::Wire, ""),
     ("DisplayDecodeOptions", Class::Wire, ""),
@@ -598,6 +606,7 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<RangeRefusalReason>();
     is_wire_shaped::<RangeEnd>();
     is_wire_shaped::<Error>();
+    is_wire_shaped::<ErrorLocation>();
     is_wire_shaped::<DecodeOptions>();
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
@@ -785,6 +794,18 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<Error>("Error", r#"{"code":"no_such_message","index":1,"count":0}"#);
     round_trip::<Error>(
         "Error",
+        r#"{"code":"decode","detail":"x","location":{"messageIndex":1,"byteOffset":2154,"section":7,"template":"5.0","variable":null}}"#,
+    );
+    round_trip::<Error>(
+        "Error",
+        r#"{"code":"not_fetched","keys":["t/c/0/0"],"location":{"messageIndex":null,"byteOffset":null,"section":null,"template":null,"variable":"t"}}"#,
+    );
+    round_trip::<ErrorLocation>(
+        "ErrorLocation",
+        r#"{"messageIndex":null,"byteOffset":null,"section":null,"template":null,"variable":null}"#,
+    );
+    round_trip::<Error>(
+        "Error",
         r#"{"code":"invalid_option","detail":"x","rangeRefusal":{"reason":"inverted","end":"min","given":100000.0,"fieldMin":53502.3,"fieldMax":99919.6}}"#,
     );
     round_trip::<Error>(
@@ -844,7 +865,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DimensionInfo>("DimensionInfo", r#"{"name":"time","length":12}"#);
     round_trip::<VariableInfo>(
         "VariableInfo",
-        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null}"#,
+        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null}"#,
     );
     round_trip::<VectorOptions>(
         "VectorOptions",
@@ -998,7 +1019,7 @@ const MESSAGE_FINGERPRINT_GRIB2_JSON: &str = r#"{"edition":"grib2","discipline":
 
 /// A `MessageInfo` with every optional field present, so none of them is pinned
 /// only in its absent form.
-const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"ensembleMember":7,"forecastHours":6,"offsetHours":0,"originatingCentre":"Centre 98","originatingCentreCode":98,"subCentre":null,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
+const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"offsetHours":0,"originatingCentre":"Centre 98","originatingCentreCode":98,"subCentre":null,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
 
 /// A `RenderOptions` with every field stated. `width`/`height` carry real
 /// numbers rather than `null`, so the document pins them as JSON *integers*: a
@@ -1035,6 +1056,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "Warped",
     "Raster",
     "Error",
+    "ErrorLocation",
     "DecodeOptions",
     "DisplayDecodeOptions",
     "SliceRequest",
@@ -1113,24 +1135,17 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
         Error::UnsupportedFormat {
             detail: String::new(),
         },
-        Error::Decode {
-            detail: String::new(),
-        },
+        Error::decode(String::new()),
         Error::NoSuchMessage { index: 0, count: 0 },
-        Error::Unsupported {
-            detail: String::new(),
-        },
+        Error::unsupported(String::new()),
         Error::WrongAddressing {
             expected: String::new(),
             detail: String::new(),
         },
-        Error::ShortRead {
-            at: 0,
-            got: 0,
-            wanted: 0,
-        },
+        Error::short_read(0, 0, 0),
         Error::invalid_option(String::new()),
         Error::closed(String::new()),
+        Error::not_fetched(Vec::new()),
     ];
     let mut codes: Vec<String> = every_variant.iter().map(|e| e.code().to_string()).collect();
     codes.sort();
@@ -1164,6 +1179,7 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
                 | Error::ShortRead { .. }
                 | Error::InvalidOption { .. }
                 | Error::Closed { .. }
+                | Error::NotFetched { .. }
         );
         assert!(named, "an Error variant this test does not name: {e:?}");
     }
@@ -2166,6 +2182,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Values>("Values");
     check_schema::<Raster>("Raster");
     check_schema::<Error>("Error");
+    check_schema::<ErrorLocation>("ErrorLocation");
     check_schema::<RenderOptions>("RenderOptions");
     check_schema::<DecodeOptions>("DecodeOptions");
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
@@ -2246,6 +2263,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Values",
     "Raster",
     "Error",
+    "ErrorLocation",
     "RenderOptions",
     "DecodeOptions",
     "DisplayDecodeOptions",
@@ -2583,7 +2601,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
-        Error, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
     );
     register!(returned ["fetchplan"]:
         PlanItem, PlanRange, Address, Expectation, ParameterId, LevelSpec, Surface, Candidate,
@@ -2870,7 +2888,8 @@ fn every_returned_field_is_required_in_the_schema() {
 /// nullable key the declarations need for an older object, and is there:
 /// `MessageInfo.originatingCentreCode` (#1552) and `MessageInfo.offsetHours`
 /// (#1694), both added in 0.6.1, and `StatisticalStep`'s `increment`,
-/// `incrementType` and `incrementUnit` (#1636), added in 0.6.2. Every marked
+/// `incrementType` and `incrementUnit` (#1636) and
+/// `MessageInfo.derivedForecast` (#1850), added in 0.6.2. Every marked
 /// key, at any depth of any definition (a struct variant's field, an object
 /// nested inline), admits `null` (what this version sends for a `None`), names
 /// a release, and is out of `required`.
@@ -2888,6 +2907,7 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
     assert_eq!(
         marked,
         [
+            "MessageInfo.derivedForecast",
             "MessageInfo.offsetHours",
             "MessageInfo.originatingCentreCode",
             "StatisticalStep.increment",
@@ -2905,13 +2925,19 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
     let older = MESSAGE_INFO_JSON
         .replace("\"originatingCentreCode\":98,", "")
         .replace("\"offsetHours\":0,", "")
+        .replace(
+            "\"derivedForecast\":\"Standard deviation with respect to cluster mean\",",
+            "",
+        )
         .replace("GEOREF", GEOREF_JSON)
         .replace("FINGERPRINT", MESSAGE_FINGERPRINT_GRIB2_JSON);
     assert!(!older.contains("originatingCentreCode"));
     assert!(!older.contains("offsetHours"));
+    assert!(!older.contains("\"derivedForecast\":\""));
     let info: MessageInfo = serde_json::from_str(&older).expect("a pre-0.6.1 MessageInfo reads");
     assert_eq!(info.originating_centre_code, None);
     assert_eq!(info.offset_hours, None);
+    assert_eq!(info.derived_forecast, None);
     assert_eq!(info.forecast_hours, Some(6));
 }
 

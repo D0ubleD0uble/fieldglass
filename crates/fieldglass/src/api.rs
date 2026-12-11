@@ -282,7 +282,45 @@ api_type! {
         /// spans is placed by the pair, which is read whole, and a listing
         /// does not read it. The reader's prose, for showing; it may be
         /// reworded.
+        ///
+        /// A `lat` that states `degrees_north` or `standard_name =
+        /// "latitude"` and holds 2000 is wrong per CF, and decoding the slice
+        /// is refused as well (#1305); this still says why beside the
+        /// variable.
+        ///
+        /// A coordinate a read cannot decode, one
+        /// [`crate::Session::undecodable`] names, is placed as if absent, and
+        /// each one the slice was placed without has its own clause, `"x"
+        /// cannot be decoded, so the field is not placed on the map by it`
+        /// (#1855): a 1-D axis, either array of a 2-D pair, WRF's `XLAT` or
+        /// `XLONG`, or a geostationary scan angle.
         pub not_placed: Option<String>,
+        /// Which chunks of the coordinates the variable opens on the store
+        /// never wrote, and the fill value they read as, or `None` (#1305).
+        ///
+        /// A Zarr chunk the store holds no object for is the array's
+        /// `fill_value`, as the Zarr spec says, and zarr-python leaves a
+        /// chunk that is all fill unwritten on purpose. So a coordinate
+        /// chunk the store never wrote is placed at its fill value: a
+        /// longitude chunk with fill 0 is a column at 0°, which is right when
+        /// the coordinate really is 0 there and a stripe at the prime
+        /// meridian when it is not. This says so beside the variable,
+        /// whichever it is: `the store holds no "lon/c/0", so those values
+        /// of "lon" are its fill value, 0`, one clause per coordinate,
+        /// joined by `; `. A fill value the coordinate's own `_FillValue` or
+        /// `missing_value` calls missing is no position, and the slice is
+        /// refused instead.
+        ///
+        /// The coordinates are the 1-D arrays of the two axes the variable
+        /// opens on ([`Self::default_y_dim`] and [`Self::default_x_dim`]).
+        /// A chunk is named only when the host gave the store its answer: a
+        /// whole store on disk, or a browser host's map with the chunk as
+        /// `null` (a 404). One not yet fetched is not known to be unwritten
+        /// and is not named, so a host that lists again after fetching
+        /// `coordinateChunks` sees it. `None` for a NetCDF file, whose reader
+        /// does not say which chunks were never written. The reader's prose,
+        /// for showing; it may be reworded.
+        pub coordinates_not_written: Option<String>,
     }
 
     /// One axis of a variable, with the coordinate values along it (#171).
@@ -1244,6 +1282,32 @@ api_type! {
         /// member in a center's own PDS extension rather than in octets FM 92
         /// defines.
         pub ensemble_member: Option<u8>,
+        /// Which product of a whole ensemble the message is, when it is a
+        /// derived forecast: GRIB2 templates 4.2 and 4.12 (§4 octet 35), named
+        /// from Code Table 4.7, such as `Unweighted mean of all members` or
+        /// `Spread of all members`, the names
+        /// [`VectorMismatch::derived_forecast`] uses. An ensemble's mean and
+        /// spread of one field can differ in nothing else, so a message list
+        /// shows it, as it shows [`ensemble_member`](Self::ensemble_member)
+        /// (#1850).
+        ///
+        /// Worded for display. A code the table leaves unassigned or to local
+        /// use reads as `Derived forecast 200`, and one coded missing (255) as
+        /// `Derived forecast, kind missing`. A host that compares two kinds
+        /// reads the code instead, [`MessageFingerprint`]'s
+        /// `derived_forecast`.
+        ///
+        /// `None` for every other GRIB2 template, and for GRIB1, which states
+        /// no derived forecast that this reads.
+        ///
+        /// Added in 0.6.2, after `MessageInfo` shipped, and a host passes a
+        /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
+        /// the way in, and the declarations make it optional, as with
+        /// [`offset_hours`](Self::offset_hours). Every `MessageInfo` this
+        /// version returns carries it.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.6.2")))]
+        pub derived_forecast: Option<String>,
 
         // The identification a message list shows beside the parameter. These
         // are file facts rather than derived ones, and every one of them needed
@@ -1406,6 +1470,8 @@ api_type! {
         pub truncation: Option<SpectralTruncation>,
         /// As [`MessageInfo::ensemble_member`].
         pub ensemble_member: Option<u8>,
+        /// As [`MessageInfo::derived_forecast`]. Added in 0.6.2.
+        pub derived_forecast: Option<String>,
         /// As [`MessageInfo::forecast_hours`].
         pub forecast_hours: Option<i32>,
         /// As [`MessageInfo::offset_hours`].
@@ -1851,9 +1917,9 @@ api_type! {
     /// interpolation of their positions.
     ///
     /// Longitudes are in `[-180, 180]`. A segment that crosses the ±180°
-    /// meridian comes back as two segments cut on it, one ending at `180` and
-    /// one starting at `-180` at the same latitude, so no segment jumps across
-    /// the map. On a global west-to-east grid the tracer also crosses the
+    /// meridian comes back as two segments cut on it at the same latitude, one
+    /// ending on its own side (`180` or `-180`) and one starting on the other,
+    /// so no segment jumps across the map. On a global west-to-east grid the tracer also crosses the
     /// grid's own seam, as the Node addon's contours do, so a line runs on
     /// round the globe there with no gap.
     ///
@@ -2307,6 +2373,7 @@ impl From<MessageInfo> for MessageListing {
             size_label,
             truncation,
             ensemble_member,
+            derived_forecast,
             forecast_hours,
             offset_hours,
             originating_centre,
@@ -2335,6 +2402,7 @@ impl From<MessageInfo> for MessageListing {
             size_label,
             truncation,
             ensemble_member,
+            derived_forecast,
             forecast_hours,
             offset_hours,
             originating_centre,

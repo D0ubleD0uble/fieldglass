@@ -69,6 +69,10 @@ suite("A probe reply for an older click or render is dropped (#1146)", function 
     try {
       const held = panel.hold((m: Msg) => m.type === "probeResult");
       await panel.probe(0.25);
+      // Answered, and held back from the page, before the second click: the
+      // host drops the answer to a probe a newer one superseded before it was
+      // answered (#1060).
+      await waitUntil(() => (held.held.length === 1 ? true : undefined), "the first held probe reply");
       await panel.probe(0.75);
       await waitUntil(() => (held.held.length === 2 ? true : undefined), "both held probe replies");
       const [first, second] = held.held.slice();

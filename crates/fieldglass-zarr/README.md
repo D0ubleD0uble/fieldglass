@@ -22,7 +22,8 @@ is saved as its own small, usually compressed, file.
 - It reads **any part of an array**. Ask for a region, say the first ten time
   steps over Europe, and it reads only the chunks that region covers. A
   "[sharded](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html)" array packs many chunks into one larger file. It reads just the
-  bytes of the chunks it needs from inside that file.
+  bytes of the chunks it needs from inside that file. If the store compressed
+  the whole file in one piece, which v3 allows, it reads the whole file.
 - It gives you **real-world values**. Arrays often save numbers in a packed
   form, such as whole numbers plus a scale and offset, with one special value
   meaning "no data". You can get the numbers exactly as stored, or converted
@@ -82,6 +83,7 @@ crate undoes them in reverse. These are the steps it can undo:
 | [zstd](https://github.com/zarr-developers/zarr-extensions/tree/main/codecs/zstd) | Fast, modern compression. | `zstd` |
 | LZ4 | Very fast compression. | `lz4` (v2 only) |
 | shuffle | Regroups the bytes of each number so similar bytes sit together and compress better. | `shuffle` (v2 only) |
+| fixedscaleoffset | Stores each number as a whole-number code, `(value - offset) * scale` rounded, so the read gives back the number to the precision the file was written with. The codes can be a smaller integer type than the array. | `fixedscaleoffset` filter (v2 only) |
 | [bytes](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/bytes/index.html) | Says whether multi-byte numbers are stored smallest byte first or largest first. | `bytes` (v3 only) |
 | [transpose](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/transpose/index.html) | Stores the array's axes in a different order. | `transpose` (v3), `order: "F"` (v2) |
 | [crc32c](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/crc32c/index.html) | A checksum that catches damaged chunks. | `crc32c` (v3 only) |

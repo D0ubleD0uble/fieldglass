@@ -143,11 +143,11 @@ for (const store of ['window_v2', 'window_v3', 'window_s2n_v2', 'window_s2n_v3']
   } catch (e) {
     early = e;
   }
-  same(`${store}: planning before the coordinates is invalid_option`, early?.code, 'invalid_option');
-  check(
-    `${store}: and names the coordinate keys`,
-    early !== undefined && coordinates.filter((c) => c.array !== 'time').every((c) => early.message.includes(c.key)),
-    early?.message,
+  same(`${store}: planning before the coordinates is not_fetched`, early?.code, 'not_fetched');
+  same(
+    `${store}: and lists the coordinate keys`,
+    early?.keys,
+    coordinates.filter((c) => c.array !== 'time').map((c) => c.key),
   );
   for (const { key } of coordinates) objects.set(key, fetch(key));
   same(
@@ -155,8 +155,20 @@ for (const store of ['window_v2', 'window_v3', 'window_s2n_v2', 'window_s2n_v3']
     coordinates.filter((c) => objects.get(c.key) === null).map((c) => c.key),
     expected.unwritten_coordinate_chunks,
   );
+  // Before the fetch no chunk is known to be unwritten, so none is named.
+  same(`${store}: no unwritten chunk named before the fetch`, t2m.coordinatesNotWritten, null);
   handle.free();
   handle = wasm.openStore(objects);
+  // After it, the list names each 404 beside the variable (#1305).
+  same(
+    `${store}: the list names the coordinate chunks never written`,
+    handle.variables().find((v) => v.name === 't2m').coordinatesNotWritten,
+    expected.unwritten_coordinate_chunks.length === 0
+      ? null
+      : expected.unwritten_coordinate_chunks
+          .map((key) => `the store holds no "${key}", so those values of "${key.split('/')[0]}" are its fill value, 0`)
+          .join('; '),
+  );
 
   for (const window of expected.windows) {
     const name = `${store}/${window.name}`;
@@ -241,7 +253,8 @@ for (const store of ['window_v2', 'window_v3', 'window_s2n_v2', 'window_s2n_v3']
 
       // Not passed at all, it is a fetch the page still owes (#1124):
       // `decodeWindow` names it rather than filling it, and so does any other
-      // read that needs it.
+      // read that needs it. The keys are data on the thrown error, under
+      // their own code (#1171), so the page fetches them and reads again.
       const owed = new Map([...objects]);
       for (const { key } of kept) owed.set(key, fetch(key));
       const forgot = wasm.openStore(owed);
@@ -251,8 +264,13 @@ for (const store of ['window_v2', 'window_v3', 'window_s2n_v2', 'window_s2n_v3']
       } catch (e) {
         thrown = e;
       }
-      same(`${name}: a planned chunk not passed is invalid_option`, thrown?.code, 'invalid_option');
-      check(`${name}: and names its key`, thrown?.message?.includes(JSON.stringify(gone.key)), thrown?.message);
+      same(`${name}: a planned chunk not passed is not_fetched`, thrown?.code, 'not_fetched');
+      same(`${name}: and lists its key as data`, thrown?.keys, [gone.key]);
+      same(`${name}: thrown as a FieldglassError`, thrown?.name, 'FieldglassError');
+      check(`${name}: an instance of Error`, thrown instanceof Error);
+      same(`${name}: at the variable it was reading`, thrown?.location?.variable, t2m.name);
+      same(`${name}: with no message index`, thrown?.location?.messageIndex, null);
+      check(`${name}: and says what to do`, typeof thrown?.help === 'string' && thrown.help.length > 0, thrown?.help);
       let slice;
       try {
         forgot.decodeSlice(
@@ -269,12 +287,21 @@ for (const store of ['window_v2', 'window_v3', 'window_s2n_v2', 'window_s2n_v3']
       same(
         `${name}: a planned chunk passed as undefined is not passed`,
         codeOf(() => undef.decodeWindow(request)),
-        'invalid_option',
+        'not_fetched',
       );
       undef.free();
-      same(`${name}: decodeSlice over it is decode`, slice?.code, 'decode');
-      check(`${name}: and names the key`, slice?.message?.includes(JSON.stringify(gone.key)), slice?.message);
+      same(`${name}: decodeSlice over it is not_fetched`, slice?.code, 'not_fetched');
+      check(`${name}: and lists the key`, slice?.keys?.includes(gone.key), slice?.keys);
       forgot.free();
+
+      // Fetch exactly the keys the error named, and the same reads succeed.
+      const given = new Map([...owed]);
+      for (const key of thrown?.keys ?? []) given.set(key, fetch(key));
+      const retried = wasm.openStore(given);
+      const again = retried.decodeWindow(request);
+      same(`${name}: the window decodes once its keys are given`, again.ni(), window.longitude.length);
+      again.free();
+      retried.free();
     }
   }
 
@@ -571,8 +598,8 @@ same(
   } catch (e) {
     refused = e;
   }
-  same('an unconsolidated array whose .zattrs was not passed is decode', refused?.code, 'decode');
-  check('and names it', refused?.message?.includes('"temp/.zattrs"'), refused?.message);
+  same('an unconsolidated array whose .zattrs was not passed is not_fetched', refused?.code, 'not_fetched');
+  same('and lists it', refused?.keys, ['temp/.zattrs']);
   without.set('temp/.zattrs', null);
   same('passed as null, the store opens', codeOf(() => wasm.openStore(without).free()), 'did not throw');
 }
@@ -641,7 +668,7 @@ same(
       plan = handle.planWindow(request);
       same(`${label}: inner chunks`, plan.innerChunks, window.inner_chunks);
       const owed = codeOf(() => handle.decodeWindow(request));
-      same(`${label}: decoding before the inner chunks is invalid_option`, owed, 'invalid_option');
+      same(`${label}: decoding before the inner chunks is not_fetched`, owed, 'not_fetched');
       handle.free();
 
       // 3. Those ranges, and decode.
@@ -724,6 +751,41 @@ same(
   same('a root array takes the rootName', names('v3_zstd'), ['v3_zstd']);
   same('an empty rootName is as none', names(''), ['']);
   same('a path or URL rootName names it by its last segment', names('https://host/data/v3_zstd/'), ['v3_zstd']);
+}
+
+// The numcodecs `fixedscaleoffset` filter (#1823): every array of the v2 store
+// opened whole and read through `decodeSlice`, against the physical values
+// xarray decodes (`fixedscaleoffset_oracle.json`). xarray gives a NaN as
+// missing, which the field masks too.
+console.log('\nfixedscaleoffset');
+{
+  const root = join(FIXTURES, 'fixedscaleoffset');
+  const expected = JSON.parse(readFileSync(join(FIXTURES, 'fixedscaleoffset_oracle.json'), 'utf8'));
+  const objects = new Map(listing(root).map((k) => [k, new Uint8Array(readFileSync(join(root, ...k.split('/'))))]));
+  const handle = wasm.openStore(objects);
+  const variables = handle.variables();
+  same(
+    'every array is listed',
+    variables.map((v) => v.name).sort(),
+    Object.keys(expected).sort(),
+  );
+  for (const variable of variables) {
+    const want = expected[variable.name];
+    const field = handle.decodeSlice(
+      { variable: variable.index, yDim: 0, xDim: 1, sliceIndices: [0, 0] },
+      { dtype: 'f64' },
+    );
+    same(`${variable.name}: shape`, [field.nj(), field.ni()], want.shape);
+    const values = Array.from(field.values());
+    const mask = Array.from(field.mask());
+    same(
+      `${variable.name}: values`,
+      values.map((v, i) => (mask[i] === 1 && !Number.isNaN(v) ? v : null)),
+      want.physical,
+    );
+    field.free();
+  }
+  handle.free();
 }
 
 // A message stream has no windows to plan.

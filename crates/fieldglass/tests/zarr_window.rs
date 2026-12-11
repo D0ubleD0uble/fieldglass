@@ -413,14 +413,17 @@ fn a_sharded_window_plans_and_decodes_exactly_the_inner_chunks_it_intersects() {
                 serde_json::from_value(window["inner_chunks"].clone()).expect("inner refs");
             assert_eq!(plan.inner_chunks.as_ref(), Some(&inner), "{label}");
 
-            // Decoding before they are fetched names each one's range.
+            // Decoding before they are fetched names each one's shard; the
+            // plan gives the ranges within it.
             let err = session
                 .decode_window(&asked, &DecodeOptions::default())
                 .expect_err("the inner chunks are owed");
-            assert_eq!(err.code(), "invalid_option", "{label}: {err}");
+            assert_eq!(err.code(), "not_fetched", "{label}: {err}");
+            let Error::NotFetched { keys, .. } = &err else {
+                panic!("{label}: {err:?}");
+            };
             for c in &inner {
-                let range = format!("bytes {}..{} of {:?}", c.offset, c.offset + c.length, c.key);
-                assert!(err.message().contains(&range), "{label}: {err}");
+                assert!(keys.contains(&c.key), "{label}: {err}");
             }
 
             // 3. Fetched: decoded from those ranges and the indexes alone.
@@ -719,6 +722,49 @@ fn a_sharded_plan_past_its_caps_names_its_shards_and_nothing_finer() {
     assert_eq!(plan.chunks.as_ref().map(Vec::len), Some(1));
     assert_eq!(plan.shard_indexes, None, "an index past the cap");
     assert_eq!(plan.inner_chunks, None);
+}
+
+/// A window's slice request is refused as `decode_slice` refuses the same one,
+/// word for word and for the same first reason: the length, then the axis
+/// pair, then the held indices (#1804).
+#[test]
+fn a_window_refuses_a_slice_request_as_decode_slice_does() {
+    let all = objects("window_v3");
+    let session = Session::open_store(MemoryObjects::from_iter(all)).expect("opens");
+    let t2m = variable(&session, "t2m");
+    let whole = [-90.0, 90.0, -180.0, 180.0];
+    // `t2m(time, lat, lon)`.
+    for (y, x, indices) in [
+        (1, 2, vec![0, 0]),
+        (2, 2, vec![0, 0]),
+        (2, 2, vec![9_999, 0, 0]),
+        (1, 9, vec![9_999, 0, 0]),
+        (1, 2, vec![9_999, 0, 0]),
+    ] {
+        let asked = WindowRequest::new(t2m, y, x, whole, indices.clone());
+        let want = session
+            .decode_slice(t2m, y, x, &indices, &DecodeOptions::default())
+            .expect_err("decode_slice refuses it");
+        assert_eq!(want.code(), "invalid_option", "{want}");
+        for (call, err) in [
+            (
+                "plan_window",
+                session.plan_window(&asked).expect_err("refused"),
+            ),
+            (
+                "decode_window",
+                session
+                    .decode_window(&asked, &DecodeOptions::default())
+                    .expect_err("refused"),
+            ),
+        ] {
+            assert_eq!(
+                (err.code(), err.message()),
+                (want.code(), want.message()),
+                "{call} ({y}, {x}, {indices:?})"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1089,11 +1135,14 @@ fn planning_before_the_coordinates_are_fetched_names_them() {
             .decode_window(&asked, &DecodeOptions::default())
             .expect_err("no coordinates"),
     ] {
-        assert_eq!(err.code(), "invalid_option", "{err}");
-        let message = err.message();
-        assert!(
-            message.contains("grp/lat/c/0") && message.contains("grp/lon/c/0"),
-            "the missing objects are named: {message}"
+        assert_eq!(err.code(), "not_fetched", "{err}");
+        let Error::NotFetched { keys, .. } = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(
+            keys,
+            &["grp/lat/c/0", "grp/lon/c/0"],
+            "the missing objects are named"
         );
     }
 }
@@ -1139,7 +1188,7 @@ fn a_coordinate_chunk_the_store_never_wrote_is_its_fill_value() {
     owed.remove("latitude/c/2");
     let session = Session::open_store(holding(&all, &owed)).expect("opens");
     let err = session.plan_window(&asked).expect_err("not fetched");
-    assert_eq!(err.code(), "invalid_option", "{err}");
+    assert_eq!(err.code(), "not_fetched", "{err}");
     assert!(err.message().contains(r#""latitude/c/2""#), "{err}");
 }
 
@@ -1192,7 +1241,7 @@ fn a_planned_chunk_the_host_did_not_fetch_is_named_not_filled() {
     let err = session
         .decode_window(&asked, &DecodeOptions::default())
         .expect_err("a planned chunk is missing");
-    assert_eq!(err.code(), "invalid_option", "{err}");
+    assert_eq!(err.code(), "not_fetched", "{err}");
     assert!(
         err.message().contains(&format!("{:?}", forgotten.key)),
         "{err}"
@@ -1201,7 +1250,7 @@ fn a_planned_chunk_the_host_did_not_fetch_is_named_not_filled() {
     let err = session
         .decode_slice(t2m, 1, 2, &[time, 0, 0], &DecodeOptions::default())
         .expect_err("the plane needs it");
-    assert_eq!(err.code(), "decode", "{err}");
+    assert_eq!(err.code(), "not_fetched", "{err}");
     assert!(
         err.message().contains(&format!("{:?}", forgotten.key)),
         "{err}"

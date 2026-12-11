@@ -681,9 +681,24 @@ export type Dtype =
  * Everything an API call can fail with.
  *
  * One enum, not a per-operation family: a host maps errors once, and
- * `code` is the stable string it maps on. The `code` is part of
- * the API — a host may branch on it — while `message` is
- * prose and may be reworded.
+ * `code` is the stable string it maps on. The `code` and the
+ * fields are part of the API — a host may branch on them — while
+ * `message` and `Display` are prose and may be reworded.
+ *
+ * # Text
+ *
+ * `Display` is this error's own sentence, lowercase and without a trailing
+ * period. When a reader's error is behind it, that error is the
+ * `source` and `Display` does not repeat it, so
+ * a report that walks the chain names each thing once.
+ * `message` is the whole of it on one line, for a host that
+ * shows one string: what both hosts put in a thrown error's `message`.
+ *
+ * So the reader's reason for a `decode` or `unsupported` error from a reader
+ * is in `message` and in
+ * `source`, not in `Display`: a caller that
+ * prints `{e}` alone sees "could not decode message 1, section 7, …" and
+ * not why. Print `message`, or walk the source chain.
  */
 export type ApiError =
   /**
@@ -702,9 +717,14 @@ export type ApiError =
   | {
     code: "decode";
     /**
-     * The underlying `core` error, rendered.
+     * The reader's reason, in its words.
      */
     detail: string;
+    /**
+     * Where in the file, as far as the reader and the session know.
+     * Empty when read from an error written before it existed.
+     */
+    location: ErrorLocation;
   }
   /**
    * A message index outside `0..count()`.
@@ -743,6 +763,11 @@ export type ApiError =
      * Which operation, and what about this message refuses it.
      */
     detail: string;
+    /**
+     * Where in the file, for a read a reader refused; empty for an
+     * operation the session refused itself.
+     */
+    location: ErrorLocation;
   }
   /**
    * The call belongs to the other addressing mode: a message index asked of
@@ -787,6 +812,10 @@ export type ApiError =
      * How many were asked for.
      */
     wanted: number;
+    /**
+     * Which part of the file the read was for.
+     */
+    location: ErrorLocation;
   }
   /**
    * A call on something the caller already closed: a handle, a decoded
@@ -819,7 +848,69 @@ export type ApiError =
      * other option, so a host checks it before pointing at a control.
      */
     rangeRefusal: RangeRefusal | null;
+  }
+  /**
+   * A store's source was never given objects the call needs (#1171).
+   *
+   * Not a broken store, and not the fill value: the host has not fetched
+   * them yet. A host fetches exactly `keys`, gives
+   * them to the source (one the store does not hold as absent, a 404), and
+   * calls again. Only a store opened over a source that holds part of it
+   * can produce this; a directory or a map answers every key itself.
+   */
+  | {
+    code: "not_fetched";
+    /**
+     * The keys this read reached and the source was never given, each
+     * once, in the order the read covers them. Once they are given, a
+     * retry may name more: a slice names its values' chunks first and the
+     * chunks of the coordinates that place them on the next try. A shard
+     * the source holds only by range is named by its key.
+     */
+    keys: string[];
+    /**
+     * Which variable the call was reading, when it was one.
+     */
+    location: ErrorLocation;
   };
+
+/**
+ * Where an error happened, as the hosts carry it (#1072).
+ *
+ * Every field is `null` when nothing said: a GRIB reader knows the message,
+ * the section and its byte offset, and for a data section the template it
+ * unpacks; a session reading arrays knows the variable. The same fields say
+ * where a validator's finding is (#2003). Built from the reader's
+ * `ErrorLocation`.
+ */
+export interface ErrorLocation {
+  /**
+   * The message's index, counting from 0, within the bytes the reader was
+   * given. For a reader opened on one message, such as a GRIB reader's
+   * `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
+   * so 0, not its index in the file.
+   */
+  messageIndex: number | null;
+  /**
+   * Where the failing part starts, within the bytes the reader was given:
+   * the section's first byte when `section` is known,
+   * else the message's. For a reader opened on one message it counts from
+   * that message's start, not the file's.
+   */
+  byteOffset: number | null;
+  /**
+   * The section's number in its GRIB edition's own numbering.
+   */
+  section: number | null;
+  /**
+   * The template the section is unpacked by, as WMO writes it: `5.51`.
+   */
+  template: string | null;
+  /**
+   * The variable or array, by its name in the file.
+   */
+  variable: string | null;
+}
 
 /**
  * What the manifest line promised about the bytes in a `PlanItem`'s range.
@@ -1697,9 +1788,9 @@ export interface ListedGrid {
  * interpolation of their positions.
  *
  * Longitudes are in `[-180, 180]`. A segment that crosses the ±180°
- * meridian comes back as two segments cut on it, one ending at `180` and
- * one starting at `-180` at the same latitude, so no segment jumps across
- * the map. On a global west-to-east grid the tracer also crosses the
+ * meridian comes back as two segments cut on it at the same latitude, one
+ * ending on its own side (`180` or `-180`) and one starting on the other,
+ * so no segment jumps across the map. On a global west-to-east grid the tracer also crosses the
  * grid's own seam, as the Node addon's contours do, so a line runs on
  * round the globe there with no gap.
  *
@@ -2175,6 +2266,32 @@ export interface MessageInfo {
    */
   uvRelativeToGrid: boolean | null;
   /**
+   * Which product of a whole ensemble the message is, when it is a
+   * derived forecast: GRIB2 templates 4.2 and 4.12 (§4 octet 35), named
+   * from Code Table 4.7, such as `Unweighted mean of all members` or
+   * `Spread of all members`, the names
+   * `VectorMismatch::derived_forecast` uses. An ensemble's mean and
+   * spread of one field can differ in nothing else, so a message list
+   * shows it, as it shows `ensemble_member`
+   * (#1850).
+   *
+   * Worded for display. A code the table leaves unassigned or to local
+   * use reads as `Derived forecast 200`, and one coded missing (255) as
+   * `Derived forecast, kind missing`. A host that compares two kinds
+   * reads the code instead, `MessageFingerprint`'s
+   * `derived_forecast`.
+   *
+   * `None` for every other GRIB2 template, and for GRIB1, which states
+   * no derived forecast that this reads.
+   *
+   * Added in 0.6.2, after `MessageInfo` shipped, and a host passes a
+   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
+   * the way in, and the declarations make it optional, as with
+   * `offset_hours`. Every `MessageInfo` this
+   * version returns carries it.
+   */
+  derivedForecast?: string | null;
+  /**
    * The hours from the reference time to the start of what the message
    * describes, the same rule in both GRIB editions. That is a
    * forecast's lead, 0 for an analysis or a statistic over analyses
@@ -2313,6 +2430,10 @@ export interface MessageListing {
    * As `MessageInfo::ensemble_member`.
    */
   ensembleMember: number | null;
+  /**
+   * As `MessageInfo::derived_forecast`. Added in 0.6.2.
+   */
+  derivedForecast: string | null;
   /**
    * As `MessageInfo::forecast_hours`.
    */
@@ -3530,8 +3651,48 @@ export interface VariableInfo {
    * spans is placed by the pair, which is read whole, and a listing
    * does not read it. The reader's prose, for showing; it may be
    * reworded.
+   *
+   * A `lat` that states `degrees_north` or `standard_name =
+   * "latitude"` and holds 2000 is wrong per CF, and decoding the slice
+   * is refused as well (#1305); this still says why beside the
+   * variable.
+   *
+   * A coordinate a read cannot decode, one
+   * `Session::undecodable` names, is placed as if absent, and
+   * each one the slice was placed without has its own clause, `"x"
+   * cannot be decoded, so the field is not placed on the map by it`
+   * (#1855): a 1-D axis, either array of a 2-D pair, WRF's `XLAT` or
+   * `XLONG`, or a geostationary scan angle.
    */
   notPlaced: string | null;
+  /**
+   * Which chunks of the coordinates the variable opens on the store
+   * never wrote, and the fill value they read as, or `None` (#1305).
+   *
+   * A Zarr chunk the store holds no object for is the array's
+   * `fill_value`, as the Zarr spec says, and zarr-python leaves a
+   * chunk that is all fill unwritten on purpose. So a coordinate
+   * chunk the store never wrote is placed at its fill value: a
+   * longitude chunk with fill 0 is a column at 0°, which is right when
+   * the coordinate really is 0 there and a stripe at the prime
+   * meridian when it is not. This says so beside the variable,
+   * whichever it is: `the store holds no "lon/c/0", so those values
+   * of "lon" are its fill value, 0`, one clause per coordinate,
+   * joined by `; `. A fill value the coordinate's own `_FillValue` or
+   * `missing_value` calls missing is no position, and the slice is
+   * refused instead.
+   *
+   * The coordinates are the 1-D arrays of the two axes the variable
+   * opens on (`default_y_dim` and `default_x_dim`).
+   * A chunk is named only when the host gave the store its answer: a
+   * whole store on disk, or a browser host's map with the chunk as
+   * `null` (a 404). One not yet fetched is not known to be unwritten
+   * and is not named, so a host that lists again after fetching
+   * `coordinateChunks` sees it. `None` for a NetCDF file, whose reader
+   * does not say which chunks were never written. The reader's prose,
+   * for showing; it may be reworded.
+   */
+  coordinatesNotWritten: string | null;
 }
 
 /**
@@ -3638,10 +3799,10 @@ export interface VectorOptions {
   /**
    * The speed the longest arrow stands for.
    *
-   * `None` takes the fastest cell **that is drawn**, so the plot fills itself
-   * at any spacing — which also means a sparser spacing can report a slower
-   * reference, having skipped the fastest cell. State one to hold the scale
-   * still across two renders a user is comparing.
+   * `None` takes the fastest cell **the arrow spacing samples**, so the plot
+   * fills itself at any spacing — which also means a sparser spacing can
+   * report a slower reference, having skipped the fastest cell. State one to
+   * hold the scale still across two renders a user is comparing.
    */
   referenceSpeed?: number | null;
   /**

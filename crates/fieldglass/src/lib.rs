@@ -253,7 +253,7 @@ pub use combine::{
     CombineOp, CombinedFullDetail, combine_cell, combine_full_detail, combine_ops,
     combine_truncation, combine_values, op_from_wire,
 };
-pub use error::Error;
+pub use error::{Cause, Error, ErrorLocation};
 /// Pixel-space runs, which `render::overlay_polylines` and
 /// `render::contour_polylines` return — named so a host can take the return
 /// value apart. Named in prose: the first is behind `render`, the second behind
@@ -294,10 +294,19 @@ pub use render::{
     WarpTarget,
 };
 pub use session::PlacedSlice;
+/// The axis-pair check `Session::place_slice` runs, for a host that places a
+/// slice of its own array source without reading it (#1804).
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+pub use session::check_slice_axes;
 /// The held-index check `Session::decode_slice` runs, for a host that holds its
 /// own array source (#1301).
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 pub use session::check_slice_indices;
+/// The whole check of a slice request `Session::decode_slice` runs (the
+/// length, the axis pair, then the held indices), for a host that holds its
+/// own array source (#1804).
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+pub use session::check_slice_request;
 /// One line through a combined map, for a host that holds an `ArraySource`
 /// rather than a `Session` (#1208).
 #[cfg(all(feature = "analysis", any(feature = "netcdf", feature = "zarr")))]
@@ -317,8 +326,8 @@ pub use session::{PaletteOptions, Raster, WarpOptions};
 /// a host that holds an `ArraySource` rather than a `Session` (#172, #171).
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 pub use session::{
-    axis_values, dimensions_of, left_out_of, line_through, undrawable_of, variables_of,
-    vector_mismatch_of, vector_pairing_of,
+    axis_values, dimensions_of, left_out_of, line_through, undecodable_of, undrawable_of,
+    variables_of, vector_mismatch_of, vector_pairing_of,
 };
 
 // The seams a **host** implements, and the error they return. `Session::open`

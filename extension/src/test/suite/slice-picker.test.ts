@@ -28,7 +28,7 @@ import {
   type PanelField,
   type UnavailableGroup,
 } from "../../render-panel";
-import { pageNumberOf } from "./real-panel";
+import { pageNumberOf, waitUntil } from "./real-panel";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -83,6 +83,9 @@ type Posted = any;
 interface FakePanel {
   /** Send the provider a message as the panel script would. */
   send(m: object): void;
+  /** Send `m` and wait for the provider's one answer to it, which arrives
+   *  once the render has run off the host's thread (#1060). */
+  ask(m: object): Promise<Posted>;
   /** Everything the provider has posted to the panel, oldest first. */
   posted: Posted[];
   /** The panel's HTML as last written. */
@@ -129,9 +132,20 @@ function withSlicePanel(p: FieldglassEditorProvider, open: () => void): FakePane
   const builders = (p as any)._renderPanelBuilders as Map<unknown, () => void>;
   const build = builders.get(fake);
   assert.ok(build, "the panel is tracked for rebuilds");
+  // Numbered as the page the provider last wrote numbers its messages.
+  const send = (m: object) => handler({ page: pageNumberOf(fake.webview.html), ...m });
   return {
-    // Numbered as the page the provider last wrote numbers its messages.
-    send: (m) => handler({ page: pageNumberOf(fake.webview.html), ...m }),
+    send,
+    ask: async (m) => {
+      const before = posted.length;
+      send(m);
+      await waitUntil(() => (posted.length > before ? true : undefined), `the answer to ${JSON.stringify(m)}`);
+      // Room for a second answer, which would be a defect.
+      await new Promise((r) => setTimeout(r, 50));
+      const replies = posted.slice(before);
+      assert.strictEqual(replies.length, 1, "one reply per request");
+      return replies[0];
+    },
     posted,
     html: () => fake.webview.html,
     rebuild: build,
@@ -140,16 +154,12 @@ function withSlicePanel(p: FieldglassEditorProvider, open: () => void): FakePane
 
 /** Ask for one slice in one projection and return the reply, which must be a
  *  render — not an error. */
-function render(
+async function render(
   panel: FakePanel,
   slice: { variableIndex: number; yDim: number; xDim: number; sliceIndices: number[] },
   projection: string,
-): GridReadyMessage {
-  const before = panel.posted.length;
-  panel.send({ type: "rerenderRequest", projection, resampling: "nearest", flipY: false, slice });
-  const replies = panel.posted.slice(before);
-  assert.strictEqual(replies.length, 1, "one reply per render request");
-  const reply = replies[0];
+): Promise<GridReadyMessage> {
+  const reply = await panel.ask({ type: "rerenderRequest", projection, resampling: "nearest", flipY: false, slice });
   assert.strictEqual(
     reply.type,
     "gridReady",
@@ -345,8 +355,7 @@ suite("Slice panel projection picker", () => {
     assert.strictEqual(picker.noteHidden, false);
 
     // The first paint: lat_bnds, source only.
-    panel.send({ type: "ready", projection: "source", resampling: "nearest", flipY: false, slice: latBndsSlice });
-    const first = panel.posted[panel.posted.length - 1] as GridReadyMessage;
+    const first = (await panel.ask({ type: "ready", projection: "source", resampling: "nearest", flipY: false, slice: latBndsSlice })) as GridReadyMessage;
     assert.strictEqual(first.type, "gridReady");
     assert.deepStrictEqual(first.sliceGrid, { label: "source", reprojectable: false, placed: false, supports: NONE, unavailable: UNPLACED_SLICE });
     assert.strictEqual(picker.take(first), false);
@@ -354,7 +363,7 @@ suite("Slice panel projection picker", () => {
 
     // Move the same panel onto temperature. The render says it can be
     // reprojected, so the picker offers the map targets…
-    const onTemperature = render(panel, temperatureSlice, picker.value);
+    const onTemperature = await render(panel, temperatureSlice, picker.value);
     assert.deepStrictEqual(onTemperature.sliceGrid, { label: "latlon", reprojectable: true, placed: true, supports: LATLON, unavailable: [] });
     assert.strictEqual(picker.take(onTemperature), false, "source stays selected");
     assert.ok(picker.offers().includes("equirectangular"), `got ${picker.offers().join(", ")}`);
@@ -368,7 +377,7 @@ suite("Slice panel projection picker", () => {
 
     // …and they draw.
     picker.choose("equirectangular");
-    const mapped = render(panel, temperatureSlice, picker.value);
+    const mapped = await render(panel, temperatureSlice, picker.value);
     assert.strictEqual(mapped.options.projection, "equirectangular");
     assert.strictEqual(picker.take(mapped), false);
     assert.strictEqual(picker.value, "equirectangular");
@@ -383,7 +392,7 @@ suite("Slice panel projection picker", () => {
     // Back to lat_bnds with equirectangular still selected. It is drawn in the
     // source view rather than failing, and the picker goes back to source only,
     // with the note.
-    const back = render(panel, latBndsSlice, picker.value);
+    const back = await render(panel, latBndsSlice, picker.value);
     assert.strictEqual(back.options.projection, "source", "drawn in the source view");
     assert.strictEqual(back.usedLatMin, null, "with no geographic extent");
     assert.deepStrictEqual(back.sliceGrid, { label: "source", reprojectable: false, placed: false, supports: NONE, unavailable: UNPLACED_SLICE });
@@ -407,18 +416,17 @@ suite("Slice panel projection picker", () => {
     const picker = new Picker(panel.html());
     assert.strictEqual(picker.noteHidden, true);
 
-    panel.send({ type: "ready", projection: "source", resampling: "nearest", flipY: false });
-    const first = panel.posted[panel.posted.length - 1] as GridReadyMessage;
+    const first = (await panel.ask({ type: "ready", projection: "source", resampling: "nearest", flipY: false })) as GridReadyMessage;
     assert.strictEqual(first.type, "gridReady");
     assert.deepStrictEqual(first.sliceGrid, { label: "latlon", reprojectable: true, placed: true, supports: LATLON, unavailable: [] });
     const variableIndex = first.messageIndex;
 
     picker.choose("equirectangular");
-    const mapped = render(panel, { variableIndex, yDim: 0, xDim: 1, sliceIndices: [0, 0] }, picker.value);
+    const mapped = await render(panel, { variableIndex, yDim: 0, xDim: 1, sliceIndices: [0, 0] }, picker.value);
     assert.strictEqual(mapped.options.projection, "equirectangular");
     assert.strictEqual(picker.take(mapped), false);
 
-    const transposed = render(panel, { variableIndex, yDim: 1, xDim: 0, sliceIndices: [0, 0] }, picker.value);
+    const transposed = await render(panel, { variableIndex, yDim: 1, xDim: 0, sliceIndices: [0, 0] }, picker.value);
     assert.strictEqual(transposed.options.projection, "source", "drawn in the source view, not refused");
     assert.deepStrictEqual(transposed.sliceGrid, { label: "source", reprojectable: false, placed: false, supports: NONE, unavailable: UNPLACED_SLICE });
     assert.strictEqual(picker.take(transposed), true);

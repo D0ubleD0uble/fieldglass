@@ -24,10 +24,10 @@ grib1/ecmwf_spd3_msg0.grib1#00	meta	family=latlon ni=240 nj=121 reprojectable=tr
 grib1/ecmwf_spd3_msg0.grib1#00	render/equirectangular/nearest	ok w=720 h=363 opaque=261360	342f69353d000b1c
 grib1/ecmwf_spd3_msg0.grib1#00	render/source/nearest	ok w=240 h=121 opaque=29040	3e01ed4912ebb317
 grib1/hand_matrix_of_values.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
-grib1/hand_matrix_of_values.grib1#00	combine/a_minus_b/render/source/nearest	err: unsupported section: BDS uses grid_simple_matrix with matrixOfValues set (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via Grib#Reader::decode_matrix_message.	ed16078dfeabff2b
+grib1/hand_matrix_of_values.grib1#00	combine/a_minus_b/render/source/nearest	err: unsupported section: BDS uses grid_simple_matrix with matrixOfValues set (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via Grib#Reader::decode_matrix_message. (at message #, section #, byte #)	5150b4d4466f4b66
 grib1/hand_matrix_of_values.grib1#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
-grib1/hand_matrix_of_values.grib1#00	render/equirectangular/nearest	err: unsupported section: BDS uses grid_simple_matrix with matrixOfValues set (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via Grib#Reader::decode_matrix_message.	ed16078dfeabff2b
-grib1/hand_matrix_of_values.grib1#00	render/source/nearest	err: unsupported section: BDS uses grid_simple_matrix with matrixOfValues set (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via Grib#Reader::decode_matrix_message.	ed16078dfeabff2b
+grib1/hand_matrix_of_values.grib1#00	render/equirectangular/nearest	err: unsupported section: BDS uses grid_simple_matrix with matrixOfValues set (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via Grib#Reader::decode_matrix_message. (at message #, section #, byte #)	5150b4d4466f4b66
+grib1/hand_matrix_of_values.grib1#00	render/source/nearest	err: unsupported section: BDS uses grid_simple_matrix with matrixOfValues set (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via Grib#Reader::decode_matrix_message. (at message #, section #, byte #)	5150b4d4466f4b66
 grib1/hand_second_order_SPD1.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
 grib1/hand_second_order_SPD1.grib1#00	combine/a_minus_b/render/source/nearest	ok w=240 h=121 opaque=29040	12a3f3ef2d0e24a9
 grib1/hand_second_order_SPD1.grib1#00	meta	family=latlon ni=240 nj=121 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	30fd48c51aa75c19
@@ -242,84 +242,84 @@ grib2/alternate_row_lambert.grib2#00	meta	family=lambert ni=6 nj=5 reprojectable
 grib2/alternate_row_lambert.grib2#00	render/equirectangular/nearest	ok w=720 h=600 opaque=395620	6dcf0056acb1a1a8
 grib2/alternate_row_lambert.grib2#00	render/source/nearest	ok w=6 h=5 opaque=30	6406c5c1dcf8646f
 grib2/bifourier_diamond_no_axes.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
-grib2/bifourier_diamond_no_axes.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_diamond_no_axes.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_diamond_no_axes.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
-grib2/bifourier_diamond_no_axes.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_diamond_no_axes.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_diamond_no_axes.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_diamond_no_axes.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_ellipse_ieee32.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	contours/equirectangular/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	contours/mollweide/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	csv/long	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	csv/matrix	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/a_plus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/b_minus_a/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/mean/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	combine/ratio/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	contours/equirectangular/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	contours/mollweide/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	contours/source/auto	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	csv/long	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	csv/matrix	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_ellipse_ieee32.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/7,3	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/719,719	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/7,3	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/719,719	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/7,3	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/719,719	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/equal_earth/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/equal_earth/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest+window/afro_eurasia	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest+window/conus	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest+window/world	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/mollweide/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/mollweide/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/orthographic/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/orthographic/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/polar_stereographic/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/polar_stereographic/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/robinson/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/robinson/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/source/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/source/nearest+flip_y	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/web_mercator/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_ieee32.grib2#00	render/web_mercator/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/7,3	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/equirectangular/719,719	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/7,3	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/orthographic/719,719	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/0,0	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/359,180	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/7,3	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	probe/source/719,719	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/equal_earth/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/equal_earth/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest+window/afro_eurasia	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest+window/conus	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/equirectangular/nearest+window/world	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/mollweide/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/mollweide/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/orthographic/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/orthographic/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/polar_stereographic/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/polar_stereographic/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/robinson/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/robinson/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/source/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/source/nearest+flip_y	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/web_mercator/bilinear	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_ieee32.grib2#00	render/web_mercator/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_ellipse_keepaxes.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
-grib2/bifourier_ellipse_keepaxes.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_ellipse_keepaxes.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_ellipse_keepaxes.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
-grib2/bifourier_ellipse_keepaxes.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_ellipse_keepaxes.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_ellipse_keepaxes.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_ellipse_keepaxes.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_rectangle_keepaxes.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
-grib2/bifourier_rectangle_keepaxes.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_rectangle_keepaxes.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_rectangle_keepaxes.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
-grib2/bifourier_rectangle_keepaxes.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
-grib2/bifourier_rectangle_keepaxes.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message`	675a58ae95e9b7bd
+grib2/bifourier_rectangle_keepaxes.grib2#00	render/equirectangular/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
+grib2/bifourier_rectangle_keepaxes.grib2#00	render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/ccsds_flags13_12bit.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/ccsds_flags13_12bit.grib2#00	combine/a_minus_b/render/source/nearest	ok w=1440 h=721 opaque=1038240	f507abe580d0e656
 grib2/ccsds_flags13_12bit.grib2#00	meta	family=latlon ni=1440 nj=721 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	81fa2a818812c3a7
@@ -713,10 +713,10 @@ grib2/log_regular_latlon.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=t
 grib2/log_regular_latlon.grib2#00	render/equirectangular/nearest	ok w=372 h=720 opaque=267840	56098b0de2fc9bf8
 grib2/log_regular_latlon.grib2#00	render/source/nearest	ok w=16 h=31 opaque=496	10c3d4d0b425c51a
 grib2/matrix_reshape_16x31.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
-grib2/matrix_reshape_16x31.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: §# is a grid_simple_matrix field with matrixBitmapsPresent=# (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via `Grib#Reader::decode_matrix_message`.	03a8faa967606bf8
+grib2/matrix_reshape_16x31.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: §# is a grid_simple_matrix field with matrixBitmapsPresent=# (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via `Grib#Reader::decode_matrix_message`. (at message #, section #, template #.#, byte #)	1c8b2d668524f8bb
 grib2/matrix_reshape_16x31.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
-grib2/matrix_reshape_16x31.grib2#00	render/equirectangular/nearest	err: unsupported section: §# is a grid_simple_matrix field with matrixBitmapsPresent=# (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via `Grib#Reader::decode_matrix_message`.	03a8faa967606bf8
-grib2/matrix_reshape_16x31.grib2#00	render/source/nearest	err: unsupported section: §# is a grid_simple_matrix field with matrixBitmapsPresent=# (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via `Grib#Reader::decode_matrix_message`.	03a8faa967606bf8
+grib2/matrix_reshape_16x31.grib2#00	render/equirectangular/nearest	err: unsupported section: §# is a grid_simple_matrix field with matrixBitmapsPresent=# (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via `Grib#Reader::decode_matrix_message`. (at message #, section #, template #.#, byte #)	1c8b2d668524f8bb
+grib2/matrix_reshape_16x31.grib2#00	render/source/nearest	err: unsupported section: §# is a grid_simple_matrix field with matrixBitmapsPresent=# (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via `Grib#Reader::decode_matrix_message`. (at message #, section #, template #.#, byte #)	1c8b2d668524f8bb
 grib2/matrix_simple_regular_latlon.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/matrix_simple_regular_latlon.grib2#00	combine/a_minus_b/render/source/nearest	ok w=16 h=31 opaque=496	4c47b20d3e507de0
 grib2/matrix_simple_regular_latlon.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
@@ -1242,52 +1242,52 @@ grib2/spectral_simple_t63.grib2#00	render/equirectangular/nearest	ok w=720 h=361
 grib2/spectral_simple_t63.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	1566721493c924b7
 grib2/transverse_mercator_ukv.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/contours/source/auto	ok runs=0 points=0	f7bb42cf778c232e
-grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	73035899e81e5db9
-grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/probe/source/0,0	hit cell=0,0 geo=yes value=yes	f12c31944583237f
-grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	3e0dbf58ca304228
+grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	5c6f8e5a3d9a275b
+grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/probe/source/0,0	hit cell=0,0 geo=yes value=yes	6c331f25e3c38995
+grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	448cb28a2817e6c0
 grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/render/source/nearest	ok w=24 h=30 opaque=720	dc5b4af6916b932b
-grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/contours/source/auto	ok runs=191 points=382	cb9e43d2e81a8915
-grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	118e390847679bb7
-grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/probe/source/0,0	hit cell=0,0 geo=yes value=yes	0c3eeb7c45710d7e
-grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	c6c7793ce686d478
+grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/contours/source/auto	ok runs=191 points=382	aaeaacfd0c3afbbb
+grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	1ca60ba8ad5f20c1
+grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/probe/source/0,0	hit cell=0,0 geo=yes value=yes	8ef562087043874c
+grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	8a6661ef4a8a2990
 grib2/transverse_mercator_ukv.grib2#00	combine/a_plus_b/render/source/nearest	ok w=24 h=30 opaque=720	3397bb45c206f3e8
 grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/contours/source/auto	ok runs=0 points=0	f7bb42cf778c232e
-grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	73035899e81e5db9
-grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/probe/source/0,0	hit cell=0,0 geo=yes value=yes	f12c31944583237f
-grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	3e0dbf58ca304228
+grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	5c6f8e5a3d9a275b
+grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/probe/source/0,0	hit cell=0,0 geo=yes value=yes	6c331f25e3c38995
+grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	448cb28a2817e6c0
 grib2/transverse_mercator_ukv.grib2#00	combine/b_minus_a/render/source/nearest	ok w=24 h=30 opaque=720	dc5b4af6916b932b
-grib2/transverse_mercator_ukv.grib2#00	combine/mean/contours/source/auto	ok runs=240 points=480	efac3d9bab6c7f05
-grib2/transverse_mercator_ukv.grib2#00	combine/mean/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	cab346be7fd98be7
-grib2/transverse_mercator_ukv.grib2#00	combine/mean/probe/source/0,0	hit cell=0,0 geo=yes value=yes	54a7118810c1bf4e
-grib2/transverse_mercator_ukv.grib2#00	combine/mean/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	1493bc4dc8517460
+grib2/transverse_mercator_ukv.grib2#00	combine/mean/contours/source/auto	ok runs=240 points=480	d16de13688e650f5
+grib2/transverse_mercator_ukv.grib2#00	combine/mean/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	251ecdb3959c9b31
+grib2/transverse_mercator_ukv.grib2#00	combine/mean/probe/source/0,0	hit cell=0,0 geo=yes value=yes	3abd2802c35ffc3c
+grib2/transverse_mercator_ukv.grib2#00	combine/mean/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	c23f5c47a8735978
 grib2/transverse_mercator_ukv.grib2#00	combine/mean/render/source/nearest	ok w=24 h=30 opaque=720	76e0c3db54437950
 grib2/transverse_mercator_ukv.grib2#00	combine/ratio/contours/source/auto	ok runs=0 points=0	f7bb42cf778c232e
-grib2/transverse_mercator_ukv.grib2#00	combine/ratio/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	d33321c2c9205410
-grib2/transverse_mercator_ukv.grib2#00	combine/ratio/probe/source/0,0	hit cell=0,0 geo=yes value=yes	1c2e2ae106c92ca6
-grib2/transverse_mercator_ukv.grib2#00	combine/ratio/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	b4fcf21798baad66
+grib2/transverse_mercator_ukv.grib2#00	combine/ratio/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	a24b1c98b494035e
+grib2/transverse_mercator_ukv.grib2#00	combine/ratio/probe/source/0,0	hit cell=0,0 geo=yes value=yes	ab1882a5c4b82370
+grib2/transverse_mercator_ukv.grib2#00	combine/ratio/render/equirectangular/nearest	ok w=576 h=720 opaque=343836	fdf84796858ea80e
 grib2/transverse_mercator_ukv.grib2#00	combine/ratio/render/source/nearest	ok w=24 h=30 opaque=720	3d8257e71c1f00b5
-grib2/transverse_mercator_ukv.grib2#00	contours/equirectangular/auto	ok runs=240 points=480	fef43db2effa1414
-grib2/transverse_mercator_ukv.grib2#00	contours/mollweide/auto	ok runs=240 points=480	79f7e13146c41877
-grib2/transverse_mercator_ukv.grib2#00	contours/source/auto	ok runs=240 points=480	efac3d9bab6c7f05
-grib2/transverse_mercator_ukv.grib2#00	csv/long	ok lines=721	079ea84e43b06da3
+grib2/transverse_mercator_ukv.grib2#00	contours/equirectangular/auto	ok runs=240 points=480	3f0b6b030eca2732
+grib2/transverse_mercator_ukv.grib2#00	contours/mollweide/auto	ok runs=240 points=480	1677e9286df66e3c
+grib2/transverse_mercator_ukv.grib2#00	contours/source/auto	ok runs=240 points=480	d16de13688e650f5
+grib2/transverse_mercator_ukv.grib2#00	csv/long	ok lines=721	7fbc3ea77bcdd308
 grib2/transverse_mercator_ukv.grib2#00	csv/matrix	ok lines=30	a27dc302587c9790
-grib2/transverse_mercator_ukv.grib2#00	meta	family=transverse_mercator ni=24 nj=30 reprojectable=true supports=contours,vectors,long_csv,bilinear	b5dbb271a66822e3
-grib2/transverse_mercator_ukv.grib2#00	probe/equirectangular/0,0	hit cell=- geo=yes value=no	513fc710cdfb1ae3
-grib2/transverse_mercator_ukv.grib2#00	probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	cab346be7fd98be7
-grib2/transverse_mercator_ukv.grib2#00	probe/equirectangular/7,3	hit cell=- geo=yes value=no	981a43a3d5030fe2
+grib2/transverse_mercator_ukv.grib2#00	meta	family=transverse_mercator ni=24 nj=30 reprojectable=true supports=contours,vectors,long_csv,bilinear	f0008bb6ab75e8c9
+grib2/transverse_mercator_ukv.grib2#00	probe/equirectangular/0,0	hit cell=- geo=yes value=no	b7dd7132cc926fcd
+grib2/transverse_mercator_ukv.grib2#00	probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	251ecdb3959c9b31
+grib2/transverse_mercator_ukv.grib2#00	probe/equirectangular/7,3	hit cell=- geo=yes value=no	09121cd4e96799ab
 grib2/transverse_mercator_ukv.grib2#00	probe/equirectangular/719,719	miss	c4e0642f982dc6de
 grib2/transverse_mercator_ukv.grib2#00	probe/orthographic/0,0	miss	c4e0642f982dc6de
 grib2/transverse_mercator_ukv.grib2#00	probe/orthographic/359,180	hit cell=- geo=yes value=no	542c39f9eaccd6ca
 grib2/transverse_mercator_ukv.grib2#00	probe/orthographic/7,3	miss	c4e0642f982dc6de
 grib2/transverse_mercator_ukv.grib2#00	probe/orthographic/719,719	miss	c4e0642f982dc6de
-grib2/transverse_mercator_ukv.grib2#00	probe/source/0,0	hit cell=0,0 geo=yes value=yes	54a7118810c1bf4e
+grib2/transverse_mercator_ukv.grib2#00	probe/source/0,0	hit cell=0,0 geo=yes value=yes	3abd2802c35ffc3c
 grib2/transverse_mercator_ukv.grib2#00	probe/source/359,180	miss	c4e0642f982dc6de
-grib2/transverse_mercator_ukv.grib2#00	probe/source/7,3	hit cell=7,3 geo=yes value=yes	effd7a0135f19385
+grib2/transverse_mercator_ukv.grib2#00	probe/source/7,3	hit cell=7,3 geo=yes value=yes	6976ae8aae686f6f
 grib2/transverse_mercator_ukv.grib2#00	probe/source/719,719	miss	c4e0642f982dc6de
 grib2/transverse_mercator_ukv.grib2#00	render/equal_earth/bilinear	ok w=720 h=348 opaque=660	e5c130da4d27366b
 grib2/transverse_mercator_ukv.grib2#00	render/equal_earth/nearest	ok w=720 h=348 opaque=660	2b8db66d9ecb0f19
-grib2/transverse_mercator_ukv.grib2#00	render/equirectangular/bilinear	ok w=576 h=720 opaque=343836	3c798d3324cce1fd
-grib2/transverse_mercator_ukv.grib2#00	render/equirectangular/nearest	ok w=576 h=720 opaque=343836	1493bc4dc8517460
+grib2/transverse_mercator_ukv.grib2#00	render/equirectangular/bilinear	ok w=576 h=720 opaque=343836	dc371960a5ce4aa5
+grib2/transverse_mercator_ukv.grib2#00	render/equirectangular/nearest	ok w=576 h=720 opaque=343836	c23f5c47a8735978
 grib2/transverse_mercator_ukv.grib2#00	render/equirectangular/nearest+window/afro_eurasia	ok w=576 h=720 opaque=0	e835a58e3cb0b603
 grib2/transverse_mercator_ukv.grib2#00	render/equirectangular/nearest+window/conus	ok w=576 h=720 opaque=0	8945c1d084591e90
 grib2/transverse_mercator_ukv.grib2#00	render/equirectangular/nearest+window/world	ok w=576 h=720 opaque=1370	f526c2a89adeaef8
@@ -1302,8 +1302,8 @@ grib2/transverse_mercator_ukv.grib2#00	render/robinson/nearest	ok w=720 h=366 op
 grib2/transverse_mercator_ukv.grib2#00	render/source/bilinear	ok w=24 h=30 opaque=720	76e0c3db54437950
 grib2/transverse_mercator_ukv.grib2#00	render/source/nearest	ok w=24 h=30 opaque=720	76e0c3db54437950
 grib2/transverse_mercator_ukv.grib2#00	render/source/nearest+flip_y	ok w=24 h=30 opaque=720	089fae3c94ead54c
-grib2/transverse_mercator_ukv.grib2#00	render/web_mercator/bilinear	ok w=576 h=720 opaque=346807	26eac0445157e847
-grib2/transverse_mercator_ukv.grib2#00	render/web_mercator/nearest	ok w=576 h=720 opaque=346807	34f97f0a3b58523b
+grib2/transverse_mercator_ukv.grib2#00	render/web_mercator/bilinear	ok w=576 h=720 opaque=346807	91066750afa23aaf
+grib2/transverse_mercator_ukv.grib2#00	render/web_mercator/nearest	ok w=576 h=720 opaque=346807	101abeaa74ee51f7
 netcdf/cf_packed_data.nc	file	parsed=true fields=1	fc2e3f9795c31b44
 netcdf/cf_packed_data.nc#temp	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=9	d47a7e9121db4375
 netcdf/cf_packed_data.nc#temp	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	c932f3caad439d34
@@ -1558,6 +1558,32 @@ netcdf/hdf5_implicit_index.h5#implicit_partial	render/equirectangular/nearest	er
 netcdf/hdf5_implicit_index.h5#implicit_partial	render/source/nearest	ok w=7 h=5 opaque=35	ae6d8aad44434907
 netcdf/hdf5_local_heap_short.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_local_heap_unterminated.h5	file	parsed=true fields=0	fc2e409795c31cf7
+netcdf/hdf5_lz4_chunks.h5	file	parsed=true fields=3	fc2e419795c31eaa
+netcdf/hdf5_lz4_chunks.h5#lz4	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_lz4_chunks.h5#lz4	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4_btree	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4_btree	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_lz4_chunks.h5#lz4_btree	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4_btree	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5	file	parsed=true fields=3	fc2e419795c31eaa
+netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
+netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	1dccfb1acac436da
 netcdf/hdf5_no_userblock_earliest.h5	file	parsed=true fields=2	fc2e429795c3205d
 netcdf/hdf5_no_userblock_earliest.h5#c	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
 netcdf/hdf5_no_userblock_earliest.h5#c	meta	family=source ni=8 nj=6 reprojectable=false supports=none	b9baa93f62fba057
@@ -1577,6 +1603,15 @@ netcdf/hdf5_no_userblock_latest.h5#v	meta	family=latlon ni=5 nj=4 reprojectable=
 netcdf/hdf5_no_userblock_latest.h5#v	render/equirectangular/nearest	ok w=720 h=576 opaque=414000	31ae5d408eaf8e25
 netcdf/hdf5_no_userblock_latest.h5#v	render/source/nearest	ok w=5 h=4 opaque=20	e17ca58f4add5218
 netcdf/hdf5_off_grid_chunk_record.h5	file	parsed=true fields=0	fc2e409795c31cf7
+netcdf/hdf5_optional_filter_listing.h5	file	parsed=true fields=2	fc2e429795c3205d
+netcdf/hdf5_optional_filter_listing.h5#mandatory_skipped	combine/a_minus_b/render/source/nearest	ok w=6 h=4 opaque=24	1d8ae2b073ae64f0
+netcdf/hdf5_optional_filter_listing.h5#mandatory_skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_optional_filter_listing.h5#mandatory_skipped	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_optional_filter_listing.h5#mandatory_skipped	render/source/nearest	ok w=6 h=4 opaque=24	0b42cc52a8b11983
+netcdf/hdf5_optional_filter_listing.h5#plugin_optional	combine/a_minus_b/render/source/nearest	ok w=6 h=4 opaque=24	1d8ae2b073ae64f0
+netcdf/hdf5_optional_filter_listing.h5#plugin_optional	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_optional_filter_listing.h5#plugin_optional	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_optional_filter_listing.h5#plugin_optional	render/source/nearest	ok w=6 h=4 opaque=24	0b42cc52a8b11983
 netcdf/hdf5_outside_chunk_record.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_oversized_chunk.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_phony_dims.h5	file	parsed=true fields=4	fc2e3c9795c3162b
@@ -1596,6 +1631,23 @@ netcdf/hdf5_phony_dims.h5#d_6x4	combine/a_minus_b/render/source/nearest	ok w=4 h
 netcdf/hdf5_phony_dims.h5#d_6x4	meta	family=source ni=4 nj=6 reprojectable=false supports=none	780d1f83a3e4d627
 netcdf/hdf5_phony_dims.h5#d_6x4	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_phony_dims.h5#d_6x4	render/source/nearest	ok w=4 h=6 opaque=24	cac3b747d6f125ed
+netcdf/hdf5_scale_offset_listing.h5	file	parsed=true fields=4	fc2e3c9795c3162b
+netcdf/hdf5_scale_offset_listing.h5#field	combine/a_minus_b/render/source/nearest	ok w=6 h=4 opaque=24	1d8ae2b073ae64f0
+netcdf/hdf5_scale_offset_listing.h5#field	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_scale_offset_listing.h5#field	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_scale_offset_listing.h5#field	render/source/nearest	ok w=6 h=4 opaque=24	0b42cc52a8b11983
+netcdf/hdf5_scale_offset_listing.h5#packed	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	bde97fb8b6ead251
+netcdf/hdf5_scale_offset_listing.h5#packed	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_scale_offset_listing.h5#packed	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	bde97fb8b6ead251
+netcdf/hdf5_scale_offset_listing.h5#packed	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	bde97fb8b6ead251
+netcdf/hdf5_scale_offset_listing.h5#skipped	combine/a_minus_b/render/source/nearest	ok w=6 h=4 opaque=24	1d8ae2b073ae64f0
+netcdf/hdf5_scale_offset_listing.h5#skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_scale_offset_listing.h5#skipped	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_scale_offset_listing.h5#skipped	render/source/nearest	ok w=6 h=4 opaque=24	03b3a53903aab67a
+netcdf/hdf5_scale_offset_listing.h5#unwritten	combine/a_minus_b/render/source/nearest	ok w=6 h=4 opaque=24	1d8ae2b073ae64f0
+netcdf/hdf5_scale_offset_listing.h5#unwritten	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_scale_offset_listing.h5#unwritten	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_scale_offset_listing.h5#unwritten	render/source/nearest	ok w=6 h=4 opaque=24	e89af1beccd6ea22
 netcdf/hdf5_shared_attribute_storage.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_shared_chunk_records.h5	file	parsed=true fields=1	fc2e3f9795c31b44
 netcdf/hdf5_shared_chunk_records.h5#v	combine/a_minus_b/render/source/nearest	ok w=1 h=16 opaque=16	c0aeb2cad65198f4
@@ -2038,6 +2090,11 @@ netcdf/missing_value_nc4.nc#temp	combine/a_minus_b/render/source/nearest	ok w=3 
 netcdf/missing_value_nc4.nc#temp	meta	family=source ni=3 nj=2 reprojectable=false supports=none	8db4d79aabd6ec81
 netcdf/missing_value_nc4.nc#temp	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/missing_value_nc4.nc#temp	render/source/nearest	ok w=3 h=2 opaque=3	1cca4adeddf2c6ba
+netcdf/netcdf4_bzip2_chunks.nc	file	parsed=true fields=1	fc2e3f9795c31b44
+netcdf/netcdf4_bzip2_chunks.nc#bz	combine/a_minus_b/render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	4659d13b72105b95
+netcdf/netcdf4_bzip2_chunks.nc#bz	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/netcdf4_bzip2_chunks.nc#bz	render/equirectangular/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	4659d13b72105b95
+netcdf/netcdf4_bzip2_chunks.nc#bz	render/source/nearest	err: unsupported section: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	4659d13b72105b95
 netcdf/netcdf4_damaged_text.nc	file	parsed=true fields=1	fc2e3f9795c31b44
 netcdf/netcdf4_damaged_text.nc#temperature	combine/a_minus_b/render/source/nearest	ok w=3 h=2 opaque=6	75878199f6c707a8
 netcdf/netcdf4_damaged_text.nc#temperature	meta	family=latlon ni=3 nj=2 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	a30090f479d674b4
@@ -2151,10 +2208,10 @@ netcdf/netcdf_values_no_degrees.nc#XLONG	combine/a_minus_b/render/source/nearest
 netcdf/netcdf_values_no_degrees.nc#XLONG	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	01b762410f63e83e
 netcdf/netcdf_values_no_degrees.nc#XLONG	render/equirectangular/nearest	ok w=720 h=540 opaque=384585	02309b2a25cd5a59
 netcdf/netcdf_values_no_degrees.nc#XLONG	render/source/nearest	ok w=4 h=3 opaque=12	c2c13d4697840605
-netcdf/netcdf_values_no_degrees.nc#attributed	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
-netcdf/netcdf_values_no_degrees.nc#attributed	meta	family=source ni=4 nj=3 reprojectable=false supports=none	94ea949b82d8ad55
-netcdf/netcdf_values_no_degrees.nc#attributed	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
-netcdf/netcdf_values_no_degrees.nc#attributed	render/source/nearest	ok w=4 h=3 opaque=12	b181ff53d57ddb34
+netcdf/netcdf_values_no_degrees.nc#attributed	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
+netcdf/netcdf_values_no_degrees.nc#attributed	meta	family=unresolved err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
+netcdf/netcdf_values_no_degrees.nc#attributed	render/equirectangular/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
+netcdf/netcdf_values_no_degrees.nc#attributed	render/source/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
 netcdf/netcdf_values_no_degrees.nc#bare	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
 netcdf/netcdf_values_no_degrees.nc#bare	meta	family=source ni=4 nj=3 reprojectable=false supports=none	94ea949b82d8ad55
 netcdf/netcdf_values_no_degrees.nc#bare	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95

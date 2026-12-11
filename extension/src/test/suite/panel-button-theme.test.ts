@@ -31,6 +31,7 @@ const THEMES = [
 const IDS = [
   // The controls drawer's own button (#1054).
   "drawer-toggle",
+  "cancel-work",
   "export-png",
   "export-csv",
   "anim-first",

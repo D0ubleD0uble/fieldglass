@@ -1,6 +1,6 @@
-# Manual test plan — everything that changed since v0.6.1
+# Manual test plan — everything that changed since v0.6.2
 
-**Baseline: v0.6.1 (2026-11-05).** This plan is rewritten each cycle to cover
+**Baseline: v0.6.2 (2026-12-10).** This plan is rewritten each cycle to cover
 what landed since the last tag, so it is deliberately near-empty right after a
 release. Add a section as each user-facing feature merges, rather than trying
 to reconstruct the cycle from the log at prep time. The 0.6.0 plan found three
@@ -55,7 +55,10 @@ npm ci --ignore-scripts
     --target x86_64-unknown-linux-gnu --output-dir "$(git rev-parse --show-toplevel)/extension/bin" )
 ( cd extension && npm ci && npm run compile )
 
-# Full samples.
+# Full samples. If samples/ holds symlinks into another checkout
+# (`find samples -maxdepth 1 -type l`), remove them first: the fetch writes
+# through them. Remove a leftover samples/nam.grib2 too (NAM was retired on
+# 2026-11-03; rrfs.grib2 replaced it).
 tools/fetch_samples.sh
 
 # Sanity: decode + reproject every sample headlessly before touching the UI.
@@ -67,8 +70,9 @@ node tools/preflight_samples.js
 # right place. Needs the pre-commit venv's python3 (eccodes, xarray, netCDF4,
 # h5netcdf, zarr, scipy). About a quarter of an hour, most of it the RTOFS grid. Exit 0
 # is clean; a FAILURES block is a decode or placement bug until shown to be the
-# oracle's. The MRMS -999 sentinel and eccodes' j-consecutive lookup are listed
-# in the output as documented exceptions, not failures.
+# oracle's. The MRMS -999 sentinel, eccodes' j-consecutive lookup, its alternate-row
+# values and its answer past a reduced grid's last row are listed in the output
+# as documented exceptions, not failures.
 ( ulimit -v 12000000; python3 -I tools/probe_parity_sweep.py samples )
 ```
 
@@ -89,32 +93,53 @@ Paths below are relative to the repo root. `F:` marks a committed crate fixture
 (always present); `S:` marks a `samples/` file (needs the fetch above); `B:`
 marks a file the next step builds into `samples/0.6.0/`.
 
-### 0.6.1 beside it
+### 0.6.2 beside it
 
-Several checks below compare with what 0.6.1 showed for the same file. Install
-the released 0.6.1 from the Marketplace into a user-data and extensions folder
+Several checks below compare with what 0.6.2 showed for the same file. Install
+the released 0.6.2 from the Marketplace into a user-data and extensions folder
 of its own, so it does not replace anything in your usual setup, and open the
 same folder there. `--profile` will not do on its own: `--install-extension`
 fails with "Profile not found" for a profile that has never been opened.
 
 ```sh
-code --user-data-dir ~/.fg061-userdata --extensions-dir ~/.fg061-ext \
-    --install-extension fieldglass.fieldglass@0.6.1
-code --user-data-dir ~/.fg061-userdata --extensions-dir ~/.fg061-ext \
+code --user-data-dir ~/.fg062-userdata --extensions-dir ~/.fg062-ext \
+    --install-extension fieldglass.fieldglass@0.6.2
+code --user-data-dir ~/.fg062-userdata --extensions-dir ~/.fg062-ext \
     --disable-workspace-trust samples
 ```
 
 Keep `--disable-workspace-trust`. Without it the window opens in Restricted
-Mode, and 0.6.1 declares no support for untrusted workspaces, so every file
+Mode, and 0.6.2 declares no support for untrusted workspaces, so every file
 opens in the text editor.
 
-If the Marketplace is out of reach, build the `v0.6.1` tag in a worktree
+If the Marketplace is out of reach, build the `v0.6.2` tag in a worktree
 outside this checkout the way the setup above builds this one, and launch its
 dev host instead.
 
+### The dry-run `.vsix`
+
+The dev host runs everything in `extension/`, including files the package
+leaves out, with an addon built on this machine. So the smoke test in
+RELEASING.md §2, one file of each format, runs on what ships instead: the
+linux-x64 `.vsix` from the release dry run, installed into a user-data and
+extensions folder of its own, like 0.6.2 above. The sections below stay on
+the dev host.
+
+```sh
+gh run download <run-id> -n vsix-linux-x64 -D ~/.fg-dry-vsix
+code --user-data-dir ~/.fg-dry-userdata --extensions-dir ~/.fg-dry-ext \
+    --install-extension ~/.fg-dry-vsix/fieldglass-linux-x64-X.Y.Z.vsix
+code --user-data-dir ~/.fg-dry-userdata --extensions-dir ~/.fg-dry-ext \
+    --disable-workspace-trust samples
+```
+
+Remove the three folders first if an earlier cycle left them. In that window,
+the Extensions view lists Fieldglass at the version being released. Fail:
+another version, or any file opening in the text editor.
+
 ### Build the files this cycle's checks need
 
-Every committed GRIB file holds **one** message, and so does every file
+Most committed GRIB files hold one message, and so does every file
 `fetch_samples.sh` writes. That includes `cmc_wind_300_2010052400_p012.grib`,
 which is wind *speed* at 300 hPa, not a u/v pair. Arrows, Compare on GRIB and
 the reload checks all need two or more messages, and no committed NetCDF or Zarr
@@ -130,16 +155,14 @@ then run the Python steps below with `/tmp/fg-venv/bin/python` in place of
 ```sh
 mkdir -p samples/0.6.0 && cd samples/0.6.0
 
-# Real u/v pairs at 10 m: GFS states earth-relative components, HRRR grid-
-# relative ones. NOMADS keeps a few days, so use yesterday's 00Z run.
+# A real u/v pair at 10 m from GFS. NOMADS keeps a few days, so use
+# yesterday's 00Z run.
 D=$(date -u -d yesterday +%Y%m%d)
 curl -fsSL -o gfs_wind.grib2 "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?dir=/gfs.${D}/00/atmos&file=gfs.t00z.pgrb2.0p25.f000&var_UGRD=on&var_VGRD=on&lev_10_m_above_ground=on"
-curl -fsSL -o hrrr_wind.grib2 "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?dir=/hrrr.${D}/conus&file=hrrr.t00z.wrfsfcf00.grib2&var_UGRD=on&var_VGRD=on&lev_10_m_above_ground=on"
 
-# NCEP/NCAR reanalysis air temperature: 366 daily global fields for 2024, and
-# 12 monthly means on 17 pressure levels. NetCDF-4, deflated, public domain.
+# NCEP/NCAR reanalysis air temperature: 366 daily global fields for 2024.
+# NetCDF-4, deflated, public domain.
 curl -fsSL -o ncep_air_daily_2024.nc https://psl.noaa.gov/thredds/fileServer/Datasets/ncep.reanalysis/Dailies/surface/air.sig995.2024.nc
-curl -fsSL -o ncep_air_levels_ltm.nc https://psl.noaa.gov/thredds/fileServer/Datasets/ncep.reanalysis/Monthlies/pressure/air.mon.ltm.1991-2020.nc
 
 # The daily file again as Zarr, written by xarray: a consolidated v2 store
 # and an unconsolidated v3 store.
@@ -152,12 +175,10 @@ ds.to_zarr('air_v3.zarr', zarr_format=3, consolidated=False, mode='w')
 
 # A failed download can leave an HTML error page under the right name. This
 # must print nothing.
-for f in gfs_wind.grib2 hrrr_wind.grib2; do [ "$(head -c4 "$f")" = GRIB ] || echo "BAD $f"; done
+for f in gfs_wind.grib2; do [ "$(head -c4 "$f")" = GRIB ] || echo "BAD $f"; done
 python3 -c "
 import netCDF4
-for f in ['ncep_air_daily_2024.nc', 'ncep_air_levels_ltm.nc']:
-    d = netCDF4.Dataset(f)
-    assert d['air'].shape[0] in (366, 12), f
+assert netCDF4.Dataset('ncep_air_daily_2024.nc')['air'].shape[0] == 366
 "
 cd ../..
 
@@ -195,22 +216,11 @@ def write(name, *messages):
 cmc = (g1 / "cmc_wind_300_2010052400_p012.grib").read_bytes()
 write("cmc_pair.grib", cmc, cmc)
 
-# The committed GFS message as NCEP local parameters 0-2-250 and 0-2-251,
-# which no table names (eccodes reads both as `unknown`): a pair whose names
-# say nothing (#1142).
-gfs = (g2 / "gfs_c255_latlon.grib2").read_bytes()
-s4 = section(gfs, 4)
-write("gfs_unnamed_pair.grib2",
-      patched(gfs, [(s4 + 9, 2), (s4 + 10, 250)]),
-      patched(gfs, [(s4 + 9, 2), (s4 + 10, 251)]))
-
-# HRRR temperature stating grid-relative, earth-relative, grid-relative
-# components (template 3.30 flags, bit 5), and against a lat/lon grid.
+# HRRR temperature (stating grid-relative components, template 3.30 flags,
+# bit 5) then a lat/lon field: two grids that cannot be compared.
 hrrr = (g2 / "hrrr_complex_spd_lambert.grib2").read_bytes()
 flags = section(hrrr, 3) + 14 + 32
 grid_rel = patched(hrrr, [(flags, hrrr[flags] | 0x08)])
-earth_rel = patched(hrrr, [(flags, hrrr[flags] & 0xF7)])
-write("hrrr_frames.grib2", grid_rel, earth_rel, grid_rel)
 write("two_grids.grib2", grid_rel, (g2 / "regular_latlon_surface.grib2").read_bytes())
 
 # A T383 spectral field twice, to Compare.
@@ -232,48 +242,16 @@ write(
     patched(t2m, [(p + 9, 255)]),
 )
 
-# The same ECMWF 2 m temperature with a P1 or P2 its time range does not
-# read (#1674): DWD's code 13 at P1 6h, at 0, and as precipitation (table 2
-# parameter 61) at P1 0, P2 1h; ECMWF code 1 at P1 6h, and at P1 6h, P2 18h;
-# ECMWF 123 at P1 6h and 0 (P2 12h); ECMWF code 0 at P1 6h, P2 18h. PDS
-# octet 9 is the parameter, 18 the unit, 19 and 20 P1 and P2, 21 the time
-# range. Off ECMWF, its local PDS extension (octets 29-52) is dropped and
-# both lengths fixed, and the parameter is table 2 code 11 (temperature)
-# unless given. The first message is byte for byte message 14 of 0.6.1's
-# grib1_time_ranges.grib1.
-def stamp(centre, p1, p2, code, param=11):
-    b = bytearray(t2m)
-    b[p + 4] = centre
-    b[p + 17], b[p + 18], b[p + 19], b[p + 20] = 1, p1, p2, code
-    if centre != 98:
-        b[p + 3], b[p + 8] = 2, param
-        b[p + 2] = 28
-        del b[p + 28:p + 52]
-        b[4:7] = len(b).to_bytes(3, "big")
-    return bytes(b)
-
-
-write("grib1_unused_p1_p2.grib1",
-      stamp(78, 6, 0, 13), stamp(78, 0, 0, 13), stamp(78, 0, 1, 13, param=61),
-      stamp(98, 6, 0, 1), stamp(98, 6, 18, 1),
-      stamp(98, 6, 12, 123), stamp(98, 0, 12, 123), stamp(98, 6, 18, 0))
-
-# GRIB2 temperature with discipline 191, then 99.
-latlon = (g2 / "regular_latlon_surface.grib2").read_bytes()
-write("grib2_codes.grib2", patched(latlon, [(6, 191)]), patched(latlon, [(6, 99)]))
-
-# Ensemble members 7 and 8 (template 4.1 octet 36), in both orders and doubled.
-member = (g2 / "ensemble_member_4_1.grib2").read_bytes()
-m8 = patched(member, [(section(member, 4) + 35, 8)])
-write("members_7_8.grib2", member, m8)
-write("members_8_7.grib2", m8, member)
-write("members_8_8.grib2", m8, m8)
-
 # A color table in a model Fieldglass refuses.
 (out / "hsv.cpt").write_text("# COLOR_MODEL = HSV\n0 0-1-1 1 360-1-1\n")
+
+# A continuous RGB table it imports: blue, white, red in two slices.
+(out / "blue_white_red.cpt").write_text(
+    "# COLOR_MODEL = RGB\n0 0/0/255 1 255/255/255\n1 255/255/255 2 255/0/0\n")
 EOF
 
 # Every file above decodes and renders headlessly, and lands in the right place.
+# The preflight skips Zarr stores; the sweep covers them.
 node tools/preflight_samples.js samples/0.6.0
 ( ulimit -v 12000000; python3 -I tools/probe_parity_sweep.py samples/0.6.0 )
 ```
@@ -287,19 +265,16 @@ Each file is opened once; this is where its checks are.
 
 | File | Sections |
 |---|---|
-| `S: samples/gfs.grib2` | 1 |
-| `S: samples/mirs_swath.nc` | 1 |
-| `S: samples/oisst.nc` | 1 |
-| `B: samples/0.6.0/gfs_wind.grib2` | 1 |
-| `B: samples/0.6.0/ncep_air_daily_2024.nc` | 1 |
-| `B: samples/0.6.0/air_v3.zarr` | 1 |
-| `B: samples/0.6.0/cmc_pair.grib`, `grib1_names.grib1` | 1 |
-| `B: samples/0.6.0/grib1_unused_p1_p2.grib1` | 2 |
-| `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` | 1 |
-| `F: crates/fieldglass-grib2/tests/fixtures/spectral_simple_t63.grib2`, `bifourier_ellipse_ieee32.grib2` | 1 |
+| `S: samples/gfs.grib2`, `mirs_swath.nc`, `oisst.nc` | 1 |
+| `S: samples/szip2_h5repack.h5`, `szip2_le_data.h5` | 1 |
+| `B: samples/0.6.0/gfs_wind.grib2`, `ncep_air_daily_2024.nc`, `air_v3.zarr`, `air_v2.zarr` | 1 |
+| `B: samples/0.6.0/two_grids.grib2`, `spectral_pair.grib2`, `cmc_pair.grib`, `grib1_names.grib1` | 1 |
+| `B: samples/0.6.0/blue_white_red.cpt`, `hsv.cpt` | 1 |
+| `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t63.grib2`, `bifourier_ellipse_ieee32.grib2` | 1 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_unsupported_type.nc` | 1 |
-| `F: extension/src/test/fixtures/netcdf_classic_dummy.nc` | 1 |
-| `F: crates/fieldglass-netcdf/tests/fixtures/netcdf_numeric_calendar.nc` | 2 |
+| `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
+| `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
+| `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
 
 ---
 
@@ -386,6 +361,17 @@ small, and it is *not* a substitute for the per-feature sections below it.
 - [ ] **Difference map, on GRIB**: `B: samples/0.6.0/gfs_wind.grib2`, message 0
       (UGRD) **Compare** A − B against message 1 (VGRD). The difference renders,
       and the probe at one point reads u minus v there, not u.
+- [ ] **A Compare click on a spectral field reads both values** (#815
+      regression). The combined readout now comes from the library's own
+      rule. `B: samples/0.6.0/spectral_pair.grib2` holds one T383 field
+      twice, which the map draws at T359. Render message 0 and click a point:
+      the readout reads `… shown · … at full detail (T383)`. Set Compare to
+      `A + B` with Field B on message 1 and click the same point: both numbers
+      are twice what they were, and the `(T383)` stays. Then Export CSV… with
+      Compare off: the file's first line is `# spectral field shown at T359
+      of T383: wavenumbers above T359 are not included`. Failure looks like
+      a single value on the Compare map, or a CSV with no `#` line.
+      `crates/fieldglass/conformance/probe_combined.json` holds the values.
 - [ ] **Field B shows only while Compare is on** (#1715). On the GRIB
       difference map above, set Operation to `(off)`: the Field B picker
       is hidden, leaving its room empty, and nothing else in the toolbar
@@ -406,17 +392,44 @@ small, and it is *not* a substitute for the per-feature sections below it.
       jumping as Compare is toggled in a wide panel or Arrows in any, or
       Field B back on another message or step.
       `compare-field-b.test.ts` drives all of this through the panel.
+- [ ] **Zoom and drag-pan.** On `S: samples/gfs.grib2` with Projection on
+      Equirectangular, scroll over the map to zoom in around the pointer, then
+      drag it east across the date line. The image follows the drag at once
+      and redraws sharp when you let go, the coastlines stay on the field, and
+      the Bounds fields hold the new window. Reset view puts the whole globe
+      back. A click without a drag still reads the value under the pointer.
+      Failure looks like the image jumping back, a seam or blank band where
+      the drag crossed 180°, or the Bounds fields not following.
+- [ ] **Animate.** On `B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`, the
+      Animate row starts on `time`. Press play: the map, the label beside the
+      buttons and the line under the heading step through the dates together,
+      and the color bar's maximum and minimum stay at the first frame's
+      values while it plays. Move the slice slider by hand:
+      playback stops. Failure looks like a label one step behind the map, or
+      every frame stretched to its own colors.
+- [ ] **Import Color Table.** Run *Fieldglass: Import Color Table…* and pick
+      `B: samples/0.6.0/blue_white_red.cpt`. The message reads `Fieldglass:
+      imported color table "blue_white_red" (2 slices). Pick it under Imported
+      in a render panel's Colormap menu.`, and the table is
+      under Imported in the Colormap menu of every open render panel. Pick it:
+      the map runs blue through white to red. Then import
+      `B: samples/0.6.0/hsv.cpt`: the error reads `Fieldglass: could not import
+      hsv.cpt: line 1: color model "HSV" is not supported; only RGB tables
+      are`, and nothing new appears under Imported. Reload the window: the
+      first table is still listed.
 - [ ] **Export PNG** from one render; the file opens and matches what was on
       screen.
 - [ ] Tick **Contours** and **only**, then **Export PNG**: the file shows the
       isolines without the color field, and no color bar. In the bar's place,
-      on screen and in the PNG, a key reads `Contours every 10 K · 210.4 …
-      309.7 K`, with your field's interval, range and units. Type an
+      a key reads `Contours every 10 K`
+      above the field's range, such as `221.5 … 309.7 K` (the figures depend on
+      the gfs.grib2 you fetched). In the PNG it is two lines; on screen it wraps
+      only between words, so it can take three or four lines. It carries your field's interval, range and units. Type an
       interval and the key follows; blank is the automatic spacing (#1463).
       The key's range is the color range the lines are spaced over, not
       always the data's. Set Color Range to Manual with min and max inside
-      your field's range (say 250 and 300 on a 210 to 310 K field): the key
-      reads `Contours every 5 K · 250.0 … 300.0 K`: the lines respace over
+      your field's range (say 250 and 300 on gfs's 221 to 310 K field): the key
+      reads `Contours every 5 K` above `250.0 … 300.0 K`: the lines respace over
       that range, every 5 K where they were every 10. Back to
       Auto, it reads the data's range again. Failure looks like a key that
       keeps the data's range under a manual one.
@@ -454,10 +467,11 @@ small, and it is *not* a substitute for the per-feature sections below it.
       empty, so the toolbar does not move when Contours is ticked again
       (#1260). Failure looks like a blank map with Contours off, or an
       interval field still showing.
-- [ ] On a file with two grids, set Compare to A − B with Field B on the other
-      grid. The status line says "Error: …", and **Export PNG** says "Export
+- [ ] On a file with two grids (`B: samples/0.6.0/two_grids.grib2`: a
+      Lambert message, then a lat/lon one), render message 0 and set Compare
+      to A − B with Field B on message 1. The status line says "Error: …", and **Export PNG** says "Export
       failed: the last render failed; see the status line." and saves nothing.
-      Pick a Field B on the same grid: the export works again (#1187).
+      Set Field B to message 0, the same grid: the export works again (#1187).
 - [ ] On the `gfs.grib2` render panel, Export CSV… sits beside Export PNG…
       (#1039). In 0.5.0 a GRIB field's CSV could be exported only from the
       metadata table. The save dialog opens in the file's folder on the PNG's
@@ -492,9 +506,10 @@ small, and it is *not* a substitute for the per-feature sections below it.
       Failure looks like
       the table missing, a variable in both tables, or a legend that claims
       `The rest of this file's metadata is complete` (#1571).
-- [ ] **A real NetCDF-4 file reads as it did** (#1556, #1557, #1562
-      regression). The heap and budget changes sit on the path every
-      NetCDF-4 attribute is read through. Open `S: samples/oisst.nc` in 0.6.1
+- [ ] **A real NetCDF-4 file reads as it did** (#1556, #1557, #1562, #1805,
+      #934 regression). The heap and budget changes, and two refactors of how an
+      HDF5 address and a heap ID are read, sit on the path every NetCDF-4
+      attribute is read through. Open `S: samples/oisst.nc` in 0.6.2
       and in this build. Both list the same 37 global attributes and the same
       attributes on `time`, `zlev`, `lat`, `lon`, `sst`, `anom`, `err` and
       `ice`, with the same values. There is no "Variables not decoded"
@@ -507,79 +522,109 @@ small, and it is *not* a substitute for the per-feature sections below it.
       pickers name `time`, `zlev`, `lat` and `lon`, the field is the same
       ocean picture in the same place, and the readout at one point gives
       the same value. Failure looks like a `phony_dim_` axis name, a note
-      that a `DIMENSION_LIST` is damaged, or a field 0.6.1 placed and this
+      that a `DIMENSION_LIST` is damaged, or a field 0.6.2 placed and this
       build does not.
 - [ ] **A Zarr v3 store renders and its times are dates** (#1630, #1648
       regression). Open `B: samples/0.6.0/air_v3.zarr` with *Fieldglass:
-      Open Zarr Store…* in 0.6.1 and in this build. `air` draws the same global
+      Open Zarr Store…* in 0.6.2 and in this build. `air` draws the same global
       field in both, and the `time` stepper reads `2024-01-01` at step 0 and
       `2024-12-31` at the last step, with no note beside it. Failure looks
       like a number with units, a `(not shown as a date: …)` note, or a
-      store that does not open.
+      store that does not open. Do the same with
+      `B: samples/0.6.0/air_v2.zarr`, the same data as a consolidated v2
+      store.
+- [ ] **An HDF5 file still opens and reads** (#934, #1805 regression). The
+      two HDF5 refactors above also sit under every plain `.h5` file.
+      Right-click `S: samples/szip2_h5repack.h5`, *Open With…*, *Fieldglass
+      Viewer*, and render `dset_szip` (40 by 20, szip). Click the corners:
+      they read 0 and 799, and the field rises steadily between them, in
+      0.6.2 and in this build. Then open `S: samples/szip2_le_data.h5`. The
+      Variables table lists the 10 datasets the reader decodes (`Array_*`,
+      `Deflate_*`, `Fletcher_*`, `Shuffle_*` and `Szip_*`, each `_be` and
+      `_le`), with a Render button each. Variables not decoded lists the
+      other 14 with a reason. The two `Nbit_float_data_*` read `unsupported
+      section: HDF5 floating-point datatype with a non-IEEE layout: a float
+      of 20 bits in a 32-bit element, with a…`, and a click (the cell then
+      offers "Show less") shows the full reason, ending `with an exponent of
+      6 bits, a mantissa of 13 bits and exponent bias 31`. The 12 `Scale_offset_*` read, whole, `unsupported section: HDF5
+      filter id 6 is not supported (only deflate, shuffle, fletcher32, zstd,
+      and szip are decoded)` (#1855; 0.6.1 listed those 12 as variables, and
+      their Render failed with that error). `Szip_float_data_le` and
+      `Szip_float_data_be` both render, starting 0.333, 0.667, 1.0. Failure
+      looks like a dataset that no longer renders, a `Scale_offset_*` with
+      a Render button, or a reason in the Rust form `FloatLayout { … }`.
+
+## 2. A slow render does not freeze VS Code, and Cancel stops it (#1060)
+
+`F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2`. Its Mollweide
+map takes about a second to draw, long enough to watch. Open it and click
+Render on its one message.
+
+- [ ] **The panel says it is drawing, with Cancel.** Pick Mollweide in
+      Projection. Within a moment a box in the panel's top-right corner reads
+      `Drawing…`, with a moving bar and a Cancel button, and it goes when the
+      map is drawn. A map that draws in under about a tenth of a second
+      (switch back to Source projection) shows no box at all. Failure looks
+      like no box during the Mollweide draw, a box that stays after the map
+      is drawn, or the page moving down when it appears.
+- [ ] **VS Code answers while the map is drawn.** Pick Robinson, and at once
+      open the Command Palette (Ctrl+Shift+P) and type in it. It opens and
+      takes the typing while the map is still being drawn. Before 0.7.0 the
+      whole window froze until the map was done.
+- [ ] **Cancel stops the drawing and keeps the old picture.** Pick Equal
+      Earth and press Cancel in the box before the map is drawn. The box goes
+      at once, the status line reads `Canceled. The picture is the one drawn
+      before.`, and the previous map stays. Pick Mollweide again at once: it
+      starts drawing at once and is drawn as usual, while the canceled map
+      finishes in the background. Failure looks like the new map arriving
+      after Cancel, no map being drawn after it, or the next map waiting for
+      the canceled one to finish.
+- [ ] **Canceling again and again does not stall.** Switch Projection
+      between Robinson and Mollweide and press Cancel after each, five times
+      quickly. Every Cancel answers at once. Then pick Equal Earth and let it
+      draw: it is drawn within about five seconds, and no error is shown.
+- [ ] **A canceled map leaves its lines alone.** Tick Contours, pick Robinson
+      and press Cancel before it is drawn. The contours of the previous map
+      stay, and no `Contours:` error line or `No contours drawn` key appears.
+      Pick another color map: the contours are drawn again on the new map.
+- [ ] **A hidden panel's drawing shows in the status bar.** Pick Robinson and
+      at once click another editor tab in the same group, so the panel is
+      hidden. The status bar shows a spinner with `Fieldglass: drawing` and
+      the panel's tab name until the map is done, then it goes. A panel on
+      screen never shows one.
+- [ ] A CSV export that runs past about 10 seconds offers Cancel in a
+      notification. **Cannot be made by eye** with a committed file: every
+      export here ends within a second. `off-thread-panel.test.ts` ("A long
+      export offers Cancel in a notification") covers it.
 
 ---
 
-## 2. A GRIB1 time range names a P1 or P2 it does not read (#1674)
-
-DWD's local time-range code 13 is "Fields from analyses valid at reference
-time for P1 = 0", and WMO's code 1 an analysis for P1 = 0. Neither reads P1
-or P2. Codes 118, 123 and 124 are statistics over analyses that start at the
-reference time, and read P2 as their step but not P1. A forecast (code 0,
-and DWD's 11 and 14) reads P1 but not P2. 0.6.1 showed `analysis` for a
-code-13 message with P1 = 6h, and `+6h` for a forecast with P2 = 18h, so the
-field was lost without a word.
-
-**`B: samples/0.6.0/grib1_unused_p1_p2.grib1`**
-
-- [ ] The Fcst column reads, message by message:
-
-      | # | Center | Code, P1, P2 | Fcst |
-      |---|---|---|---|
-      | 0 | DWD | 13, 6h, 0 | `analysis (P1 6h not used)` |
-      | 1 | DWD | 13, 0, 0 | `analysis` |
-      | 2 | DWD | 13, 0, 1h (precipitation) | `analysis (P2 1h not used)` |
-      | 3 | ECMWF | 1, 6h, 0 | `analysis (P1 6h not used)` |
-      | 4 | ECMWF | 1, 6h, 18h | `analysis (P1 6h, P2 18h not used)` |
-      | 5 | ECMWF | 123, 6h, 12h | `average of analyses every 12h (P1 6h not used)` |
-      | 6 | ECMWF | 123, 0, 12h | `average of analyses every 12h` |
-      | 7 | ECMWF | 0, 6h, 18h | `+6h (P2 18h not used)` |
-
-      0.6.1 reads `analysis` on 0 to 4, `average of analyses every 12h` on
-      5 and 6, and `+6h` on 7. eccodes 2.34.1 reads 0, 3, 4 and 5 with step
-      6 (valid at 18:00), so it takes the P1 as a step, and reads 2 as
-      `accum` over `0-1`, from its DWD step-type list for precipitation.
-      Fieldglass does not read either field at these codes, and says so.
-      Failure looks like a row with a nonzero P1 or P2 the code does not
-      read that does not name it, or a `(… not used)` on 1 or 6.
-
-Neither `forecastHours` nor `offsetHours` is shown in the panel. They do not
-change: `forecastHours` is P1 in hours on every row, and `offsetHours` is 0
-on rows 0 to 6 and 6 on row 7.
-`crates/fieldglass/tests/time_ranges_name_an_unused_p1_or_p2.rs` holds
-both, with codes 118 and 124 and DWD's 11 and 14 too.
-
 ---
 
-## 3. A numeric calendar is not dated (#1645)
+## 3. Errors say where they happened (#1072)
 
-`F: crates/fieldglass-netcdf/tests/fixtures/netcdf_numeric_calendar.nc`. Its
-`t` is over `time`, whose `calendar` is the number `360`, and `u` over
-`time2`, whose `calendar` is the list `1, 2`. Both are `days since
-2000-01-01` at 0 and 360.
-
-- [ ] Render `t`, then `u`. The time stepper reads `0 days since 2000-01-01`
-      with `(not shown as a date: its calendar is not text)` beside it, and
-      at the last step `360 days since 2000-01-01`. Click a point: the line
-      plot's time axis is numbered 0 to 360, not dated. Failure looks like
-      `2000-01-01` and `2000-12-26`, which is 360 days on the standard
-      calendar and what 0.6.1 shows, or a number with no note.
-
----
+- [ ] **A decode failure names the message, section and byte.** Open
+      `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1`
+      with *Open With…*, *Fieldglass Viewer*, and click Render on message
+      `#0`. The panel's error reads `unsupported section: BDS uses
+      grid_simple_matrix with matrixOfValues set (NR=1, NC=2): …` as in
+      0.6.2, and now ends `(at message 0, section 4, byte 160)`. Failure
+      looks like the old text with no place after it, the place said twice,
+      or a message number that is not the one clicked.
 
 ## No manual check
 
-`[Unreleased]` entries, or parts of them, with no check above, and why. None
-yet.
+`[Unreleased]` entries, or parts of them, with no check above, and why.
+
+- **#1171, the `not_fetched` code.** Only a store opened in the browser
+  package from objects a page fetched can be short of keys; the extension
+  opens a whole folder, which answers every key. `tests/structured_errors.rs`
+  reads a store short of chunks, fetches the keys the error names and reads
+  again, and `crates/fieldglass-wasm/tests/node/zarr.mjs` does the same
+  through the built package. The fields a thrown error carries in both hosts
+  (`location`, `help`, `cause`) are covered by
+  `extension/src/test/suite/structured-errors.test.ts` and the browser
+  conformance run.
 
 ## Recording the outcome
 

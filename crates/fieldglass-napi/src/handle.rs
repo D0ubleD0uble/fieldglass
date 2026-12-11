@@ -51,6 +51,37 @@ pub fn open(env: Env, bytes: Uint8Array) -> napi::Result<Handle> {
     Handle::from_vec(bytes.to_vec()).map_err(|e| e.throw(&env))
 }
 
+/// Decode a GRIB2 message to **draw** from the start of it: `bytes` hold
+/// sections 0 to 6 and some prefix of section 7, as a download streaming the
+/// message has them (#1785). `options` is `decodeDisplay`'s, `{ reduction?,
+/// dtype? }`.
+///
+/// For a JPEG 2000 message the field is at `reduction` when the bytes reach
+/// that level, and otherwise at the finest coarser level they hold in full:
+/// its `reduction()` says which, so a larger one than asked for means the rest
+/// has not arrived. It is what `Handle.decodeDisplay` gives for the whole
+/// message at that level, and any handle's `renderDisplayGrid` draws it. Bytes
+/// that hold the whole message are `decodeDisplay` of it.
+///
+/// Throws with `code: "unsupported"` for a partial message with no coarse
+/// field, whatever `reduction` asks (a packing other than JPEG 2000, a bitmap,
+/// a reduced grid, or a grid family with no coarse grid), and for bytes that
+/// serve no level yet: wait for the whole message and decode that. Throws
+/// with `code: "unsupported_format"` for bytes that are not a GRIB message,
+/// and with `code: "decode"` for a GRIB2 message that ends before section 7
+/// or is damaged in sections 0 to 6. A GRIB1 message has no prefix decode,
+/// so a partial one throws `decode` as well.
+#[napi(js_name = "decodeDisplayPrefix")]
+pub fn decode_display_prefix_for_js(
+    env: Env,
+    bytes: Uint8Array,
+    #[napi(ts_arg_type = "DisplayDecodeOptions | null")] options: Option<Unknown<'_>>,
+) -> napi::Result<DisplayGrid> {
+    let throw = |e: RenderError| e.throw(&env);
+    let options = object_arg_or_absent(&env, options, "options object").map_err(throw)?;
+    decode_display_prefix(bytes.to_vec(), options).map_err(throw)
+}
+
 /// Open the Zarr store rooted at the directory `path` (#659).
 ///
 /// The browser module's `openStore` takes the store's objects, which a page
@@ -175,9 +206,9 @@ impl NetcdfOpen {
     fn index_of(&self, variable: u32) -> Result<u32, RenderError> {
         match self.decode_index.get(variable as usize) {
             Some(Some(i)) => Ok(*i),
-            Some(None) => Err(Error::Unsupported {
-                detail: format!("variable {variable} has no plane this host reads"),
-            }
+            Some(None) => Err(Error::unsupported(format!(
+                "variable {variable} has no plane this host reads"
+            ))
             .into()),
             None => Err(Error::NoSuchMessage {
                 index: variable,
@@ -410,8 +441,8 @@ impl Handle {
         }
     }
 
-    /// Shrink a Zarr or NetCDF handle's value-memo budget to `cells`, so a test
-    /// can hold slices larger than it without millions of cells (#1319).
+    /// Shrink a handle's value-memo budget to `cells`, so a test can hold
+    /// slices or messages larger than it without millions of cells (#1319).
     #[cfg(test)]
     pub(crate) fn set_memo_cells(&self, cells: usize) {
         match self.inner.as_ref().expect("an open handle") {
@@ -419,7 +450,8 @@ impl Handle {
             Inner::Netcdf(open) => {
                 open.file.planes.lock().expect("plane memo mutex").cells = cells;
             }
-            _ => panic!("not a Zarr or NetCDF handle"),
+            Inner::Grib1(h) => h.stream.values.lock().expect("value memo mutex").cells = cells,
+            Inner::Grib2(h) => h.stream.values.lock().expect("value memo mutex").cells = cells,
         }
     }
 
@@ -437,8 +469,34 @@ impl Handle {
                 let m = open.file.planes.lock().expect("plane memo mutex");
                 (m.pair.len(), m.hits)
             }
-            _ => panic!("not a Zarr or NetCDF handle"),
+            Inner::Grib1(h) => {
+                let m = h.stream.values.lock().expect("value memo mutex");
+                (m.pair.len(), m.hits)
+            }
+            Inner::Grib2(h) => {
+                let m = h.stream.values.lock().expect("value memo mutex");
+                (m.pair.len(), m.hits)
+            }
         }
+    }
+
+    /// How many GRIB messages this handle has decoded or synthesized (#1803).
+    #[cfg(test)]
+    pub(crate) fn grib_decodes_made(&self) -> u64 {
+        let stream = self.messages("a test").expect("a GRIB handle");
+        stream.decodes.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// How many messages a GRIB handle's value memo holds (#1803).
+    #[cfg(test)]
+    pub(crate) fn memo_len(&self) -> usize {
+        let stream = self.messages("a test").expect("a GRIB handle");
+        stream
+            .values
+            .lock()
+            .expect("value memo mutex")
+            .entries
+            .len()
     }
 
     /// How many NetCDF planes this handle has decoded (#1319).
@@ -918,6 +976,17 @@ impl Handle {
         self.undrawable().map_err(|e| e.throw(&env))
     }
 
+    /// The arrays the container lists that a read cannot decode in this
+    /// build, each with the error a read of it returns (#1855): an HDF5
+    /// dataset stored with a filter this build does not undo. Each is still
+    /// in `variables()` or `undrawable()`; a host offers none of them for
+    /// drawing. Empty for a message stream. The browser module's
+    /// `undecodable()`.
+    #[napi(js_name = "undecodable", ts_return_type = "LeftOutArray[]")]
+    pub fn undecodable_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
+        self.undecodable().map_err(|e| e.throw(&env))
+    }
+
     /// The dataset's shared dimensions, in the order the file declares them:
     /// the API's `DimensionInfo[]`, as the browser module returns it. Two
     /// variables naming one dimension are on one axis, so a page offers one
@@ -1323,6 +1392,16 @@ impl Handle {
         to_js(serde_json::to_value(arrays))
     }
 
+    /// See `undecodable_for_js`.
+    pub(crate) fn undecodable(&self) -> Result<serde_json::Value, RenderError> {
+        let arrays = match self.inner()? {
+            Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
+            Inner::Netcdf(h) => h.undecodable(),
+            Inner::Zarr(h) => h.session.undecodable(),
+        };
+        to_js(serde_json::to_value(arrays))
+    }
+
     /// See `undrawable_for_js`.
     pub(crate) fn undrawable(&self) -> Result<serde_json::Value, RenderError> {
         let arrays = match self.inner()? {
@@ -1369,11 +1448,11 @@ impl Handle {
     pub(crate) fn metadata(&self) -> Result<DatasetMeta, RenderError> {
         match self.inner()? {
             Inner::Netcdf(h) => Ok(h.metadata()),
-            _ => Err(Error::Unsupported {
-                detail: "`metadata` describes a NetCDF file, and this handle holds another \
+            _ => Err(Error::unsupported(
+                "`metadata` describes a NetCDF file, and this handle holds another \
                          container"
                     .to_string(),
-            }
+            )
             .into()),
         }
     }
@@ -1641,10 +1720,10 @@ impl Handle {
     pub(crate) fn set_p1(&self, index: u32, value: u32) -> Result<Vec<u8>, RenderError> {
         match self.inner()? {
             Inner::Grib1(h) => Ok(h.patched_p1_bytes(index, value)?),
-            _ => Err(Error::Unsupported {
-                detail: "`setP1` edits a GRIB1 message, and this handle holds another container"
+            _ => Err(Error::unsupported(
+                "`setP1` edits a GRIB1 message, and this handle holds another container"
                     .to_string(),
-            }
+            )
             .into()),
         }
     }

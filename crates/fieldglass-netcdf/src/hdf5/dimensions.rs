@@ -25,6 +25,10 @@
 //! - A datatype outside the decoded subset: the dataset is skipped and listed
 //!   in [`Hdf5Metadata::unsupported`], so a station-record file or a TROPOMI
 //!   granule resolves everything but that variable (#550).
+//! - A filter pipeline a read cannot undo, such as HDF5's scale-offset
+//!   filter: the variable is still listed, and
+//!   [`AttributesNotRead::undecodable`] names it with the refusal a read of
+//!   it gives (#1855).
 //! - Attributes that could not be read: the dataset is still described,
 //!   without them, and [`AttributesNotRead`] names what it lacks and why
 //!   (#1556, #1604, #1681).
@@ -49,6 +53,7 @@ use super::global_heap;
 use super::group::{self, ChildKind};
 use super::object_header::read_uint_le;
 use super::source::ClaimedRanges;
+use super::values;
 use super::{Hdf5Probe, root_group_address};
 use crate::classic::NcType;
 // The netCDF-C naming rule for anonymous axes, in core since #704 so the Zarr
@@ -120,13 +125,18 @@ pub struct VariableInfo {
 /// [`FieldglassError::UnsupportedSection`] lands here; a genuine parse failure
 /// still fails the file, so "not implemented" and "corrupt" stay
 /// distinguishable.
+///
+/// [`AttributesNotRead::undecodable`] uses this type too, for a variable
+/// that is listed but whose filter pipeline a read cannot undo (#1855).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsupportedVariable {
     /// The dataset's name, path-qualified when it lives in a nested group —
     /// the same spelling a decodable variable would carry.
     pub name: String,
-    /// Why it was skipped, as the decoder phrased it (e.g.
-    /// `"unsupported section: HDF5 datatype class 6 (compound)"`).
+    /// Why it was skipped, or, in [`AttributesNotRead::undecodable`], why a
+    /// read of it fails, as the decoder phrased it (e.g.
+    /// `"unsupported section: HDF5 datatype class 6 (compound)"`, or the
+    /// `"HDF5 filter id 6 is not supported …"` a scale-offset dataset gives).
     pub reason: String,
     /// Why, as a code a host can word for itself (#1129): the datatype, when
     /// that is what was declined, and [`LeftOutCause::Unsupported`] for
@@ -182,6 +192,9 @@ pub struct Hdf5Metadata {
 /// record of the text is damaged", without the parse error that says where
 /// in the bytes. A cap names its limit.
 ///
+/// The variables a read cannot decode for their filter pipeline, though they
+/// are listed, are named here too, in [`Self::undecodable`] (#1855).
+///
 /// Beside [`Hdf5Metadata`] and [`crate::DatasetView`] rather than a field of
 /// each, because both are exhaustive structs a caller can build, and a new
 /// field would break that caller in a patch release. Both describe the same
@@ -189,21 +202,41 @@ pub struct Hdf5Metadata {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AttributesNotRead {
-    /// Which global attributes were not read, and why.
-    pub(crate) global: Option<String>,
+    /// Which global attributes were not read, and why. A boxed `str`, with
+    /// [`Self::undecodable`] boxed too, so this is the size it was before
+    /// that field (#1855): it sits in every [`crate::NetcdfArrays`], and
+    /// docs/performance.md counts the bytes of each open and the wasm pages
+    /// of each read exactly.
+    pub(crate) global: Option<Box<str>>,
     /// Each variable listed without some of its attributes: which, and why.
     pub(crate) variables: BTreeMap<String, String>,
     /// The same variables, under the same names, with what each lost by
     /// name (#1687). Filled with `variables`, one entry each, by
     /// [`Self::insert`].
     pub(crate) names: BTreeMap<String, UnreadAttributeNames>,
+    /// The listed variables a read cannot decode for their filter pipeline
+    /// (#1855), in name order. See [`Self::undecodable`]. Boxed, and `None`
+    /// when there are none, as for nearly every file, for the size `global`
+    /// says.
+    #[expect(
+        clippy::box_collection,
+        reason = "one pointer, not a Vec's three, keeps this struct its 0.6.1 size \
+                  (docs/performance.md)"
+    )]
+    pub(crate) undecodable: Option<Box<Vec<UnsupportedVariable>>>,
 }
+
+// The size it was before `undecodable`, on every target: see `global`.
+const _: () = assert!(
+    size_of::<AttributesNotRead>()
+        == size_of::<Option<String>>() + 2 * size_of::<BTreeMap<String, String>>()
+);
 
 impl AttributesNotRead {
     /// None lost but the global attributes `global` names, when it is set.
     pub(crate) fn new(global: Option<String>) -> Self {
         Self {
-            global,
+            global: global.map(String::into_boxed_str),
             ..Self::default()
         }
     }
@@ -252,6 +285,25 @@ impl AttributesNotRead {
     /// variables as [`Self::variables`].
     pub fn names(&self) -> impl Iterator<Item = (&str, &UnreadAttributeNames)> {
         self.names.iter().map(|(name, lost)| (name.as_str(), lost))
+    }
+
+    /// The variables the listing holds whose filter pipeline a read cannot
+    /// undo (#1855), in name order, each by the name the view gives it and
+    /// with the error a read of it returns as `reason`. A filter this build
+    /// does not decode, such as HDF5's n-bit or scale-offset, or an szip
+    /// whose parameters it does not take. Each is still in
+    /// [`Hdf5Metadata::variables`] and the view, so every index is as it
+    /// was; a host should not offer to draw one, and should show it with
+    /// the variables it does not decode.
+    ///
+    /// Found from each dataset's header and, for a filter it may refuse, the
+    /// first block of its chunk index, without reading a chunk. A variable
+    /// nothing has been written to, or whose chunks in that block all
+    /// skipped the filter, reads, and is not named. Here rather than in
+    /// [`Hdf5Metadata`] for the reason this type is. Not counted by
+    /// [`Self::is_empty`], which is about attributes.
+    pub fn undecodable(&self) -> &[UnsupportedVariable] {
+        self.undecodable.as_deref().map_or(&[], Vec::as_slice)
     }
 
     /// Whether every attribute of everything described was read.
@@ -348,6 +400,14 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
     // `declined` is. The object is still described (#1681): only a declined
     // datatype leaves one out, as `UnsupportedVariable` promises.
     let mut kept_without: HashMap<u64, (String, UnreadAttributeNames)> = HashMap::new();
+    // Each variable whose filter pipeline a read cannot undo, and the read's
+    // refusal (#1855). It is still described and still listed as a
+    // variable, as in 0.6.1, so its slot, a coordinate variable's dimension
+    // and every `phony_dim_N` number are as they were. Pass 3 names it in
+    // `AttributesNotRead::undecodable`, the side report a new fact can join
+    // without breaking a caller that builds `Hdf5Metadata`. A map of its
+    // own, empty for a file that has none, as `declined` is.
+    let mut filter_refused: HashMap<u64, String> = HashMap::new();
     let mut datasets: Vec<Option<DatasetInfo>> = Vec::new();
     let children = group::all_children(source, probe)?;
     // The global attributes first, so they are charged to the text budget
@@ -382,8 +442,14 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
                 None
             }
             None => match describe(source, probe, child.clone(), (&mut file, &mut text)) {
-                Ok((info, cut)) => {
+                Ok((info, cut, refused)) => {
                     seen.insert(child.object_header_address, Ok(datasets.len()));
+                    // A pipeline a read cannot undo names the variable
+                    // undecodable, with the read's own refusal, and leaves
+                    // it listed (#1855).
+                    if let Some(e) = refused {
+                        filter_refused.insert(info.address, e.to_string());
+                    }
                     // The note is for the file's reader, so it takes the
                     // brief reason (#1604).
                     if let Some(cut) = cut {
@@ -508,6 +574,7 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
     // it survives the by-name sort below, where the vector position no longer does.
     let mut variables = Vec::new();
     let mut not_read = AttributesNotRead::new(global_unread);
+    let mut undecodable = Vec::new();
     for (decode_index, d) in datasets.iter().enumerate() {
         // A skipped dataset holds its slot so the indices after it don't move.
         let Some(d) = d else { continue };
@@ -516,6 +583,14 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
         // not named.
         if !d.is_variable() {
             continue;
+        }
+        // Named under each name it is listed by, one hard link or several.
+        if let Some(reason) = filter_refused.get(&d.address) {
+            undecodable.push(UnsupportedVariable {
+                name: d.name.clone(),
+                reason: reason.clone(),
+                cause: LeftOutCause::Unsupported,
+            });
         }
         let dims = std::mem::take(&mut dimension_names[decode_index]);
         // Under every name it is listed by, one hard link or several.
@@ -556,6 +631,8 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
         });
     }
     variables.sort_by(|a, b| a.name.cmp(&b.name));
+    undecodable.sort_by(|a, b| a.name.cmp(&b.name));
+    not_read.undecodable = (!undecodable.is_empty()).then(|| Box::new(undecodable));
 
     Ok((
         Hdf5Metadata {
@@ -574,14 +651,25 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
 /// The attributes are read once, dense storage claimed in `file`, string text
 /// read through the listing's `text`, and the raw `DIMENSION_LIST` is taken
 /// from the same read. Beside the facts, the attributes a listing cap left
-/// out, if any (#1556).
+/// out, if any (#1556), and for a variable, the refusal a read of it would
+/// meet in its filter pipeline, if any (#1855), found in the same header.
 fn describe<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
     child: group::GroupChild,
     (file, text): (&mut ClaimedRanges, &mut HeapText<'_, S>),
-) -> Result<(DatasetInfo, Option<attribute::Unread>), FieldglassError> {
-    let shape = dataset::describe(source, child.object_header_address, probe)?;
+) -> Result<
+    (
+        DatasetInfo,
+        Option<attribute::Unread>,
+        Option<FieldglassError>,
+    ),
+    FieldglassError,
+> {
+    let (shape, header) =
+        dataset::describe_with_header(source, child.object_header_address, probe)?;
+    let refused = values::filter_refusal(source, &header, probe, &shape.dataspace.dims);
+    drop(header);
     let bodies = attribute::message_bodies_in(source, child.object_header_address, probe, file)?;
     let attribute::Listed { attributes, unread } = bodies.parse(text)?;
     let attr = |name: &str| attributes.iter().find(|a| a.name == name);
@@ -628,7 +716,9 @@ fn describe<S: ByteSource + ?Sized>(
         scale,
         dimension_list,
     };
-    Ok((info, unread))
+    // Only a variable has values to read; a pure dimension is never read.
+    let refused = refused.filter(|_| info.is_variable());
+    Ok((info, unread, refused))
 }
 
 impl DatasetInfo {
@@ -762,13 +852,16 @@ fn decode_dimension_list<S: ByteSource + ?Sized>(
 }
 
 /// The global-heap collections a `DIMENSION_LIST`'s heap IDs name, `o` being
-/// the size of offsets: each on-disk vlen element is length(4) + collection
-/// address(`o`) + object index(4). An ID cut short ends the list.
+/// the size of offsets. An ID cut short ends the list.
 fn list_collections(raw: &attribute::RawAttribute, o: usize) -> impl Iterator<Item = u64> + '_ {
-    raw.data
-        .chunks_exact(4 + o + 4)
-        .map_while(move |id| read_uint_le(id, 4, o).ok())
+    global_heap::HeapId::collections_of(&raw.data, o)
 }
+
+/// What a `DIMENSION_LIST` axis's heap ID is refused with.
+const AXIS_ID: global_heap::IdWording = global_heap::IdWording {
+    index_exceeds_u16: "DIMENSION_LIST global-heap object index exceeds u16",
+    size_mismatch: "DIMENSION_LIST axis length does not match its global-heap object",
+};
 
 /// The names [`decode_dimension_list`] reads, every error a refusal.
 fn read_dimension_list<S: ByteSource + ?Sized>(
@@ -788,8 +881,7 @@ fn read_dimension_list<S: ByteSource + ?Sized>(
         }
     };
     let o = probe.offset_size as usize;
-    // One axis per dataspace element; each on-disk vlen element is
-    // length(4) + global-heap collection address(offset_size) + object index(4).
+    // One axis per dataspace element, each one global-heap ID.
     let axes = if raw.dataspace.is_scalar {
         1
     } else {
@@ -803,38 +895,30 @@ fn read_dimension_list<S: ByteSource + ?Sized>(
             "DIMENSION_LIST has {axes} axes but the variable has rank {rank}"
         )));
     }
-    let elem_width = 4 + o + 4;
+    let elem_width = global_heap::HeapId::width(o);
 
     let mut names = Vec::with_capacity(axes);
     for axis in 0..axes {
         let base = axis * elem_width;
-        let count = read_uint_le(&raw.data, base, 4)?;
-        if count == 0 {
+        let id = global_heap::HeapId::parse_at(&raw.data, base, o)?;
+        if id.len() == 0 {
             return Err(FieldglassError::Parse(
                 "DIMENSION_LIST axis references no dimension".into(),
             ));
         }
-        let collection_addr = read_uint_le(&raw.data, base + 4, o)?;
-        // The on-disk object index is 4 bytes; the global heap stores it as a
-        // u16, so a value that wouldn't fit is a malformed ID, not a silent wrap.
-        let object_index =
-            u16::try_from(read_uint_le(&raw.data, base + 4 + o, 4)?).map_err(|_| {
-                FieldglassError::Parse("DIMENSION_LIST global-heap object index exceeds u16".into())
-            })?;
-        let object =
-            collections.locate(source, collection_addr, object_index, probe.length_size)?;
         // The object is the axis's `count` references, each the reference
         // datatype's size: 8 bytes as libhdf5 writes one, whatever the size
         // of offsets, the address padded to it. A count either side of the
         // object's size is a malformed ID, refused rather than read short or
         // past (#1557), as libhdf5 refuses it ("Expected global heap object
-        // size does not match"). Checked before the cap, as a string's
-        // length is, so damage is reported as damage.
-        if count.checked_mul(u64::from(reference.size)) != Some(object.size()) {
-            return Err(FieldglassError::Parse(
-                "DIMENSION_LIST axis length does not match its global-heap object".into(),
-            ));
-        }
+        // size does not match").
+        let object = collections.locate_id(
+            source,
+            &id,
+            probe.length_size,
+            id.len().checked_mul(u64::from(reference.size)),
+            &AXIS_ID,
+        )?;
         // Only the first reference is read below, so this read is not what
         // the cap guards. It stays so a global-heap object past 16 MiB is
         // refused as too large wherever it is named (ADR-0016 decision 5).
@@ -903,6 +987,15 @@ mod tests {
         source: &S,
         count: u32,
     ) -> Result<Vec<String>, FieldglassError> {
+        axes_at(source, count, 1)
+    }
+
+    /// The axes as [`axes_in`] reads them, the heap ID naming object `index`.
+    fn axes_at<S: ByteSource + ?Sized>(
+        source: &S,
+        count: u32,
+        index: u32,
+    ) -> Result<Vec<String>, FieldglassError> {
         let mut reference = vec![0x17, 0, 0, 0]; // class 7, version 1, object
         reference.extend_from_slice(&8u32.to_le_bytes());
         let mut datatype = vec![0x19, 0, 0, 0]; // class 9, version 1, sequence
@@ -910,7 +1003,7 @@ mod tests {
         datatype.extend_from_slice(&reference);
         let mut data = count.to_le_bytes().to_vec();
         data.extend_from_slice(&(COLLECTION as u32).to_le_bytes());
-        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&index.to_le_bytes());
         let raw = attribute::RawAttribute {
             name: "DIMENSION_LIST".into(),
             datatype_bytes: datatype,
@@ -948,6 +1041,21 @@ mod tests {
         // Damage is reported as damage even on an object past the cap.
         let huge = vec![0; (16 << 20) + 8];
         assert!(refused(axes(1, &huge)), "a count short of a huge object");
+    }
+
+    /// The on-disk object index is four bytes and the heap's is two: an ID
+    /// whose index does not fit is refused, not wrapped onto object 1.
+    #[test]
+    fn an_axis_index_past_u16_is_refused_not_wrapped() {
+        let padded = [&SCALE.to_le_bytes()[..4], &[0; 4]].concat();
+        let file = file(&padded);
+        // 0x1_0001 wraps to 1, the object that is there.
+        let got = axes_at(file.as_slice(), 1, 0x1_0001);
+        assert!(
+            matches!(&got, Err(FieldglassError::Parse(m))
+                if m == "DIMENSION_LIST global-heap object index exceeds u16"),
+            "{got:?}"
+        );
     }
 
     /// Only an axis's first reference is read, not its whole object: many

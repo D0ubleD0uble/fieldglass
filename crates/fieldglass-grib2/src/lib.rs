@@ -81,7 +81,7 @@ pub use bms::{
 };
 pub use display::{
     RunSeries, StatisticalWindow, TimeWindow, forecast_display, forecast_hours, level_type_str,
-    level_value_str, offset_hours, product_forecast_display, statistical_window,
+    level_value_str, offset_hours, product_forecast_display, scaled_value_text, statistical_window,
 };
 pub use drs::{
     DRS_SECTION_NUMBER, DataRepresentationSection, DataRepresentationTemplate, IeeePackingTemplate,
@@ -134,9 +134,9 @@ pub use pds::{
     ConstituentTemplate, EnsembleBlock, FixedSurface, HorizontalProductCommon, PDS_SECTION_NUMBER,
     ProductDefinitionSection, ProductTemplate, ScaledLimit, SharedLayoutTemplate,
     StatisticalProcessing, Template40, Template48, Template411, TimeRangeSpec, TypedInterval,
-    parse_product_definition,
+    parse_product_definition, scaled_value_f64,
 };
-pub use reader::{Grib2Message, Grib2Reader, MatrixField};
+pub use reader::{Grib2Message, Grib2Reader, MatrixField, MessagePrefix};
 pub use reduced_resolution::{DecodeOptions, ReducedRaster};
 pub use section::{SECTION_HEADER_LEN, SectionHeader, parse_section_header};
 pub use spectral::{SpectralCoefficients, decode_spectral_complex, decode_spectral_simple};

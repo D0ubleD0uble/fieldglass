@@ -348,7 +348,8 @@ repos:
         # `release.yml` runs it to produce the module inside the npm package
         # (#466); `perf.yml` runs it to produce the bundles whose memory the
         # performance gate records (#743). Drift between them would ship a
-        # module the gates never saw, with every check still green.
+        # module the gates never saw, with every check still green. The same
+        # checker holds ci.yml's RUSTUP_TOOLCHAIN to release.yml's (#1811).
         files: ^(\.github/workflows/(ci|perf|release)\.yml|tools/check_binaryen_pin\.py)$
         entry: python3 tools/check_binaryen_pin.py
         pass_filenames: false
@@ -409,7 +410,48 @@ repos:
         entry: python3 tools/check_crate_license_files.py
         pass_filenames: false
 
+      - id: publish-list
+        name: crates.io publish list matches the publishable crates
+        language: system
+        # release.yml's `publish-crates` loop and RELEASING.md's crates.io
+        # section type the crate list by hand. A publishable crate missing from
+        # it would never be published, and the umbrella's `=` pin on it would
+        # fail at tag time (#1875). Compares both with `cargo metadata` and
+        # checks each crate follows its workspace dependencies.
+        files: ^(.*Cargo\.toml|\.github/workflows/release\.yml|RELEASING\.md|tools/check_publish_list\.py)$
+        entry: python3 tools/check_publish_list.py
+        pass_filenames: false
+
+      - id: plan-coverage
+        name: every issue the CHANGELOG has not shipped is in the release test plan
+        language: system
+        # Nothing made a new change show up in RELEASE-TEST-PLAN.md, and the
+        # 0.6.2 cycle needed three PRs to catch the plan up (#1873). Every issue
+        # cited under CHANGELOG.md's [Unreleased], and under the workspace
+        # version's section until the plan's Baseline line moves to it after
+        # the tag (#1898), must be in a check section or the "No manual check"
+        # list. A `#N` in a code span, such as a message label `#1 · VGRD`, is
+        # not an issue; the docstring has the whole rule. `release_notes.py` is
+        # in the pattern because this reads the section with its parser, and
+        # `Cargo.toml` because the workspace version decides which sections
+        # are checked.
+        files: ^(CHANGELOG\.md|RELEASE-TEST-PLAN\.md|Cargo\.toml|tools/(check_plan_coverage|release_notes)\.py)$
+        entry: python3 tools/check_plan_coverage.py
+        pass_filenames: false
+
       # ── Pre-push (slower) hooks
+      # The nightly sentinel (.github/workflows/sentinel.yml) runs this too, but
+      # only at night, so a PR that broke tools/sentinel.py merged green and
+      # the next night's run failed. Without the built addon the census
+      # section is skipped here; the nightly run still covers it.
+      - id: sentinel-selftest
+        name: nightly sentinel self-test
+        stages: [pre-push]
+        language: system
+        files: ^tools/(sentinel|test_sentinel)
+        entry: python3 tools/test_sentinel.py
+        pass_filenames: false
+
       - id: architecture-diagrams-selftest
         name: architecture diagram checker self-test
         stages: [pre-push]
@@ -485,6 +527,17 @@ repos:
         entry: python3 tools/test_check_js_api.py
         pass_filenames: false
 
+      - id: release-api-selftest
+        name: npm API and extension contributions checker self-test
+        stages: [pre-push]
+        language: system
+        # The checker compares with the last tag in CI's `release-api` job,
+        # which needs the tags. Its self-test runs here, over synthetic
+        # schemas and package files, so every rule is seen to fail (#1871).
+        files: ^tools/(check_release_api|test_check_release_api)\.py$
+        entry: python3 -I tools/test_check_release_api.py
+        pass_filenames: false
+
       - id: api-declarations-selftest
         name: API declaration generator self-test
         stages: [pre-push]
@@ -506,6 +559,15 @@ repos:
         # here rather than on some later edit to the checker.
         files: ^(tools/(check_host_dependencies|test_check_host_dependencies)\.py|crates/[^/]+/Cargo\.toml)$
         entry: python3 tools/test_check_host_dependencies.py
+        pass_filenames: false
+
+      - id: probe-parity-sweep-selftest
+        name: probe-parity sweep self-test
+        stages: [pre-push]
+        language: system
+        # The grid-search tests skip where xarray is missing (CI's bare Python).
+        files: ^tools/(probe_parity_sweep|test_probe_parity_sweep)\.py$
+        entry: python3 tools/test_probe_parity_sweep.py
         pass_filenames: false
 
       - id: unused-dependencies-selftest
@@ -540,12 +602,44 @@ repos:
         entry: python3 tools/test_check_binaryen_pin.py
         pass_filenames: false
 
+      - id: glibc-floor-selftest
+        name: glibc-floor checker self-test
+        stages: [pre-push]
+        language: system
+        files: ^tools/(check_glibc_floor|test_check_glibc_floor)\.py$
+        entry: python3 tools/test_check_glibc_floor.py
+        pass_filenames: false
+
+      - id: macos-floor-selftest
+        name: macOS-floor checker self-test
+        stages: [pre-push]
+        language: system
+        files: ^tools/(check_macos_floor|test_check_macos_floor)\.py$
+        entry: python3 tools/test_check_macos_floor.py
+        pass_filenames: false
+
       - id: crate-license-files-selftest
         name: crate-license-files checker self-test
         stages: [pre-push]
         language: system
         files: ^tools/(check_crate_license_files|test_check_crate_license_files)\.py$
         entry: python3 tools/test_check_crate_license_files.py
+        pass_filenames: false
+
+      - id: publish-list-selftest
+        name: publish-list checker self-test
+        stages: [pre-push]
+        language: system
+        files: ^(tools/(check_publish_list|test_check_publish_list)\.py|\.github/workflows/release\.yml|RELEASING\.md)$
+        entry: python3 tools/test_check_publish_list.py
+        pass_filenames: false
+
+      - id: plan-coverage-selftest
+        name: plan-coverage checker self-test
+        stages: [pre-push]
+        language: system
+        files: ^tools/(check_plan_coverage|test_check_plan_coverage|release_notes)\.py$
+        entry: python3 tools/test_check_plan_coverage.py
         pass_filenames: false
 
       - id: release-notes-selftest

@@ -1,50 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
-import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
+import { runTests } from "@vscode/test-electron";
 
-/** Attempts at the VS Code download before giving up. */
-const DOWNLOAD_ATTEMPTS = 3;
-
-/**
- * Fetch the VS Code build the test host runs, retrying the download only.
- *
- * `runTests` would download it implicitly, but then a network fault and a
- * failing test are the same failure: the run reports "Failed to run tests"
- * either way. That is not hypothetical — a CDN timeout here has already left a
- * green PR sitting unmerged, because auto-merge waits on pending checks but
- * never retries a failed one.
- *
- * So the download is pulled out and retried on its own, and the executable is
- * handed to `runTests` explicitly. Retrying *only* this keeps a genuinely
- * failing test failing on the first attempt — a retry around the tests
- * themselves would paper over real flakiness. The download is idempotent and
- * skips itself once `.vscode-test/vscode-<version>` exists, so a retry after a
- * partial failure costs nothing.
- */
-async function downloadVSCodeWithRetry(): Promise<string> {
-  let lastErr: unknown;
-  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
-    try {
-      return await downloadAndUnzipVSCode();
-    } catch (err) {
-      lastErr = err;
-      if (attempt < DOWNLOAD_ATTEMPTS) {
-        // Linear backoff: these faults are registry/CDN timeouts lasting
-        // seconds, not rate limits needing a long cool-off.
-        const delayMs = attempt * 5000;
-        console.warn(
-          `VS Code download failed (attempt ${attempt}/${DOWNLOAD_ATTEMPTS}), ` +
-            `retrying in ${delayMs / 1000}s:`,
-          err,
-        );
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-    }
-  }
-  throw new Error(
-    `VS Code download failed after ${DOWNLOAD_ATTEMPTS} attempts: ${String(lastErr)}`,
-  );
-}
+import { VSCODE_CACHE, checkCacheOutside, downloadVSCodeWithRetry } from "./vscode-download";
 
 async function main(): Promise<void> {
   // The folder containing the extension's `package.json`. `@vscode/test-electron`
@@ -61,8 +19,16 @@ async function main(): Promise<void> {
   // posting `ready` and every webview test timing out. The profile holds no
   // state a test should depend on, so start each run from a clean one and keep
   // local runs honest against CI.
-  const userDataDir = path.join(extensionDevelopmentPath, ".vscode-test", "user-data");
+  //
+  // The profile and the extensions directory sit beside the VS Code builds,
+  // outside the extension under test, so nothing the test host owns lies under
+  // the extension development path (#1877; see `VSCODE_CACHE`).
+  const userDataDir = path.join(VSCODE_CACHE, "user-data");
   fs.rmSync(userDataDir, { recursive: true, force: true });
+  const extensionsDir = path.join(VSCODE_CACHE, "extensions");
+  fs.mkdirSync(extensionsDir, { recursive: true });
+
+  checkCacheOutside(extensionDevelopmentPath);
 
   // Downloaded up front so a network fault is reported as one, and retried,
   // instead of surfacing as an opaque test-run failure. Its own catch keeps
@@ -84,12 +50,15 @@ async function main(): Promise<void> {
       // `--disable-extensions` keeps user-installed extensions out of the test
       // host so we exercise just the one under test. `--no-sandbox` avoids
       // namespace issues on minimal CI containers. `--user-data-dir` pins the
-      // profile to the directory wiped above.
+      // profile to the directory wiped above, and `--extensions-dir` replaces
+      // test-electron's default, which is inside the extension.
       launchArgs: [
         "--disable-extensions",
         "--no-sandbox",
         "--user-data-dir",
         userDataDir,
+        "--extensions-dir",
+        extensionsDir,
       ],
     });
   } catch (err) {

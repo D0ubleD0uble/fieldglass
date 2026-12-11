@@ -325,11 +325,7 @@ fn a_short_fetch_and_a_stale_sidecar_are_told_apart() {
     assert_eq!(verify_envelope(&open, &over), Ok(210));
     assert_eq!(
         verify_envelope(&open, &GFS_RH_2MB[..100]),
-        Err(fieldglass::Error::ShortRead {
-            at: 76_032_983,
-            got: 100,
-            wanted: 210
-        })
+        Err(fieldglass::Error::short_read(76_032_983, 100, 210))
     );
     assert_eq!(
         verify_envelope(&open, &GFS_RH_2MB[..4]).map_err(|e| e.code()),

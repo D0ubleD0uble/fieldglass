@@ -373,12 +373,15 @@ suite("Zoom and pan through the panel (#1147)", function () {
             for (let i = 1; i <= TICKS; i++) {
               const received = panel.received.length;
               await panel.wheel({ client: first.point }, -120);
-              asks.push(
-                await waitUntil(
-                  () => panel.received.slice(received).find(isType("rerenderRequest")),
-                  `the render tick ${i} asks for`,
-                ),
+              const ask = await waitUntil(
+                () => panel.received.slice(received).find(isType("rerenderRequest")),
+                `the render tick ${i} asks for`,
               );
+              asks.push(ask);
+              // Answered, and held back from the page, before the next tick:
+              // the host drops the answer to a render a newer one superseded
+              // before it was answered (#1060).
+              await waitUntil(() => gate.held.find((g) => g.seq === ask.seq), `tick ${i}'s render, held back`);
             }
             // Every render the ticks asked for is still on its way, and the
             // old image is moved to where it sits in the window asked for: a
@@ -966,8 +969,16 @@ suite("Zoom and pan through the panel (#1147)", function () {
               return asks.length ? asks[asks.length - 1] : undefined;
             }, `the render ${what} asks for`);
           };
+          // Each answer is in the gate's hands before the next render is
+          // asked: the host drops the answer to a render a newer one
+          // superseded before it was answered (#1060), and the stale answers
+          // here are ones the page gets late, not ones never sent.
+          const inHand = (m: Msg) =>
+            waitUntil(() => gate.held.find((g) => g.seq === m.seq), `render ${m.seq}, answered and held back`);
           const mollweide = await ask([{ id: "picker-projection", value: "mollweide" }], "Mollweide");
+          await inHand(mollweide);
           const back = await ask([{ id: "picker-projection", value: "equirectangular" }], "Equirectangular");
+          await inHand(back);
           assert.ok(back.boundsLatMin != null, "Equirectangular asks for the zoomed window again");
           const last =
             how === "Reset view"

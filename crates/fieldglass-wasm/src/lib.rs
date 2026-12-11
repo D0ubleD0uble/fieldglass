@@ -141,20 +141,43 @@ pub fn glsl_snippet() -> String {
 /// `RangeRefusal` (which end, the value given, the field's own range, and a
 /// stable reason), so a page can point at the control that is wrong (#1155).
 /// It is `null` on every other error.
+///
+/// The error is named `FieldglassError` and carries every other field of the
+/// API error's wire form too (#1072): `location` (message, section, byte
+/// offset, template and variable, each `null` when unknown), `keys` for
+/// `not_fetched`, `detail` and the rest; `help`, what a caller can do, or
+/// `null`; and `cause`, an `Error` holding the reader's error behind it when
+/// there is one. The Node addon throws the same shape.
 fn throw(e: fieldglass::Error) -> JsValue {
     let err = js_sys::Error::new(&e.message());
-    // A failed property set would mean a frozen `Error.prototype`; the message
-    // is still correct without the code, so it is not worth failing the call.
-    let _ = js_sys::Reflect::set(
-        &err,
-        &JsValue::from_str("code"),
-        &JsValue::from_str(e.code()),
-    );
+    err.set_name("FieldglassError");
+    let set = |key: &str, value: &JsValue| {
+        // A failed property set would mean a frozen `Error.prototype`; the
+        // message is still correct without it, so it is not worth failing the
+        // call.
+        let _ = js_sys::Reflect::set(&err, &JsValue::from_str(key), value);
+    };
+    // The wire form's fields, `code` among them, as the generated declaration
+    // names them.
+    if let Ok(fields) = to_js(&e)
+        && let Ok(keys) = js_sys::Reflect::own_keys(&fields)
+    {
+        for key in keys.iter() {
+            if let Ok(value) = js_sys::Reflect::get(&fields, &key) {
+                let _ = js_sys::Reflect::set(&err, &key, &value);
+            }
+        }
+    }
+    set("code", &JsValue::from_str(e.code()));
     let refusal = e
         .range_refusal()
         .and_then(|r| to_js(r).ok())
         .unwrap_or(JsValue::NULL);
-    let _ = js_sys::Reflect::set(&err, &JsValue::from_str("rangeRefusal"), &refusal);
+    set("rangeRefusal", &refusal);
+    set("help", &nullable_text(e.help().as_deref()));
+    if let Some(source) = std::error::Error::source(&e) {
+        set("cause", &js_sys::Error::new(&source.to_string()).into());
+    }
     err.into()
 }
 
@@ -377,6 +400,38 @@ pub fn open(bytes: &[u8]) -> Result<Handle, JsValue> {
     })
 }
 
+/// Decode a GRIB2 message to **draw** from the start of it: `bytes` hold
+/// sections 0 to 6 and some prefix of section 7, as a page streaming the
+/// message has them (#1785). `options` is `decodeDisplay`'s, `{ reduction?,
+/// dtype? }`.
+///
+/// For a JPEG 2000 message the field is at `reduction` when the bytes reach
+/// that level, and otherwise at the finest coarser level they hold in full:
+/// its `reduction()` says which, so a larger one than asked for means the rest
+/// has not arrived. It is what `Handle.decodeDisplay` gives for the whole
+/// message at that level, and any handle's `renderDisplay`, `warpDisplay` and
+/// `paletteDisplay` draw it. Bytes that hold the whole message are
+/// `decodeDisplay` of it.
+///
+/// Throws `unsupported` for a partial message with no coarse field, whatever
+/// `reduction` asks (a packing other than JPEG 2000, a bitmap, a reduced
+/// grid, or a grid family with no coarse grid), and for bytes that serve no
+/// level yet. Wait for the whole message and decode that. Throws
+/// `unsupported_format` for bytes that are not a GRIB message, and `decode`
+/// for a GRIB2 message that ends before section 7 or is damaged in sections 0
+/// to 6. A GRIB1 message has no prefix decode, so a partial one throws
+/// `decode` as well.
+/// Free the field when you are done.
+#[wasm_bindgen(js_name = decodeDisplayPrefix)]
+pub fn decode_display_prefix(
+    bytes: &[u8],
+    #[wasm_bindgen(unchecked_optional_param_type = "DisplayDecodeOptions | null")] options: JsValue,
+) -> Result<WasmDisplayField, JsValue> {
+    let options: DisplayDecodeOptions = from_js(options)?;
+    let field = Session::decode_display_prefix(bytes.to_vec(), &options).map_err(throw)?;
+    Ok(WasmDisplayField { field: Some(field) })
+}
+
 #[wasm_bindgen]
 impl Handle {
     /// Release the file and its parsed index now: the same as `free()`, and as `[Symbol.dispose]`, so
@@ -450,6 +505,16 @@ impl Handle {
         to_js(&self.session()?.undrawable())
     }
 
+    /// The arrays the file lists that a read cannot decode in this build,
+    /// each with the error a read of it returns (#1855): an HDF5 dataset
+    /// stored with a filter this build does not undo. Each is still in
+    /// `Handle.variables` or `Handle.undrawable`; a page offers none of them
+    /// for drawing. Empty for a message container.
+    #[wasm_bindgen(unchecked_return_type = "LeftOutArray[]")]
+    pub fn undecodable(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.session()?.undecodable())
+    }
+
     /// Decode one 2-D slice of a variable into the same field
     /// `Handle.decode` returns.
     ///
@@ -462,6 +527,10 @@ impl Handle {
     /// being guessed: silently defaulting the unstated axes to zero is how a
     /// viewer shows the first time step and labels it the last. So does a key
     /// the object does not take, such as a misspelt `sliceIndex`.
+    ///
+    /// A coordinate that states it is a latitude (`degrees_north`, or
+    /// `standard_name` `latitude`) and holds a value past the poles throws
+    /// `decode`, naming the values (#1305).
     ///
     /// The field that comes back is not special. `render`, `probe`, `contours`,
     /// `combine`, `warp` and `palette` take it exactly as they take a decoded
@@ -928,7 +997,8 @@ impl Handle {
     /// point `probe` reads the cell at and `warp` samples it at, and the middle
     /// of the pixel `render` paints for it. Add no half cell. Longitudes are in
     /// `[-180, 180]`, and a segment crossing the ±180° meridian comes back as
-    /// two, one ending at `180` and one starting at `-180` at the same latitude.
+    /// two at the same latitude, one ending on its own side (`180` or `-180`)
+    /// and one starting on the other.
     /// So a level can have more segments here than `contours` gives it: don't
     /// pair the two arrays index by index. The `LonLatIsoline` type has the
     /// detail, including two rare cases at the meridian and the poles.

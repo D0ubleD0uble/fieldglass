@@ -46,6 +46,7 @@ export type PanelField = Pick<
   | "supports"
   | "truncation"
   | "ensembleMember"
+  | "derivedForecast"
 > & {
   grid: Pick<Georef, "label"> | null;
   /** Every GRIB message states one; a NetCDF or Zarr slice has none. */
@@ -98,6 +99,16 @@ export interface CompareFieldOption {
    *  file that changed finds its Field B by it rather than by an index the
    *  new file may give another field (#959). */
   key?: string;
+  /** Set on the message that pairs with the panel's own as its v: the other
+   *  component of the same vector, on the same grid, at the same level and
+   *  time (#1843). The V component starts on the first one so marked, and on
+   *  the first message when none is. Compare's Field B ignores it. */
+  pairsAsV?: boolean;
+  /** Set on a message that cannot be V for the panel's own: the panel's own
+   *  message, and any on another grid (#1856). The Vectors row is offered only
+   *  when some message in the file is not so marked, a u/v pair or not. Left
+   *  off, a message counts as a candidate. */
+  notV?: boolean;
 }
 
 /** Returns the full HTML for the render-panel webview. The DOM mounts,
@@ -233,12 +244,14 @@ ${options}
 
 /** One `<option>` per message, its value the index and its `data-key` the
  *  message's identity (#959). Both come from a decoded file, so both are
- *  escaped. */
-function messageOptionsHtml(fields: CompareFieldOption[]): string {
+ *  escaped. `selected`, when given, is the index of the option to start on;
+ *  otherwise the first is. */
+function messageOptionsHtml(fields: CompareFieldOption[], selected?: number): string {
   return fields
     .map((f) => {
       const key = f.key ? ` data-key="${escapeHtml(f.key)}"` : "";
-      return `          <option value="${f.index}"${key}>${escapeHtml(f.label)}</option>`;
+      const chosen = f.index === selected ? " selected" : "";
+      return `          <option value="${f.index}"${key}${chosen}>${escapeHtml(f.label)}</option>`;
     })
     .join("\n");
 }
@@ -273,8 +286,8 @@ ${options}
  *  spacing, and the usual color and weight.
  *
  *  GRIB carries wind as two messages, so the pair is picked the way Compare
- *  picks its second field — and like Compare, the row only appears when the
- *  file holds two messages to pair. `uvRelativeToGrid` decides whether the
+ *  picks its second field. The row only appears when the file holds another
+ *  message on the drawn grid, which is what a V component needs (#1856). `uvRelativeToGrid` decides whether the
  *  components are read along the grid's axes; it comes from the message rather
  *  than from the user, because the file states it. */
 function vectorFieldsetHtml(
@@ -282,10 +295,15 @@ function vectorFieldsetHtml(
   gridRelative: boolean,
   hidden: boolean,
 ): string {
-  if (fields.length < 2) {
+  // Nothing to pair with: fewer than two messages, or none that shares the
+  // drawn grid (#1856).
+  if (fields.length < 2 || fields.every((f) => f.notV)) {
     return "";
   }
-  const options = messageOptionsHtml(fields);
+  // V starts on the message that pairs with this one, where the file has one
+  // (#1843). The first message, where it started before, is often this one,
+  // and arrows of u against itself mean nothing.
+  const options = messageOptionsHtml(fields, fields.find((f) => f.pairsAsV)?.index);
   // Arrows are drawn along the grid's own geometry, so a message nothing
   // places takes none (#840), and neither does a placed one the library
   // cannot yet map to the Earth point by point (#945, #979). The row is then
@@ -307,8 +325,9 @@ ${options}
       <input type="color" id="color-vectors" class="layer-color" aria-label="Arrow color">
       <input type="number" id="width-vectors" class="layer-width" value="1" min="0.2" max="5" step="0.1" aria-label="Arrow line weight">
       <span class="slice-len" id="vector-scale" aria-live="polite"></span>
-      <span class="picker-note" id="vector-note">${
-        // Said only of arrows that can be drawn.
+      <span class="picker-note spacing-hidden" id="vector-note">${
+        // Said only of arrows that can be drawn, and shown only while they
+        // are (#1945).
         gridRelative && !hidden ? "This file states its components along the grid's axes; they are rotated to true north." : ""
       }</span>
       <span class="picker-note" id="vector-pair-note" aria-live="polite"></span>
@@ -395,6 +414,70 @@ export function exportCanvasWidth(
   margin: number,
 ): number {
   return Math.max(mapBlockW, margin + headerW + margin);
+}
+
+/** How many PNG pixels one raster pixel is drawn as in an export (#1944).
+ *
+ *  An export draws the raster at one PNG pixel per cell, and the arrows are
+ *  laid out in raster pixels, one every few cells and about that far long
+ *  (`referenceLength`, the length of a full-speed arrow). On a grid a few
+ *  dozen cells across that is an arrow a pixel or two long, drawn with a
+ *  stroke at least a pixel and a half wide, so the arrows covered the whole
+ *  map and left a gray box. On screen the same raster is drawn larger, so the
+ *  arrows have room. An export with arrows now draws the map large enough that
+ *  a full-length arrow is at least 12 pixels long, by a whole number so each
+ *  cell stays a square block of the raster's own color, and by no more than 16
+ *  times or to more than 4096 pixels on a side. When that limit leaves a
+ *  full-length arrow under 6 pixels (a big grid with arrows every cell), the
+ *  scale stays 1: a larger picture would not make the arrows readable.
+ *
+ *  Exactly 1 with no arrows (`referenceLength` is `null`) and when the arrows
+ *  are long enough already, so every other export is unchanged.
+ *
+ *  Serialized into the panel script; keep it free of closure references. */
+export function exportMapScale(
+  referenceLength: number | null | undefined,
+  width: number,
+  height: number,
+): number {
+  if (referenceLength == null || !(referenceLength > 0) || !Number.isFinite(referenceLength)) return 1;
+  const wanted = Math.ceil(12 / referenceLength);
+  const room = Math.floor(4096 / Math.max(1, width, height));
+  const scale = Math.max(1, Math.min(wanted, 16, room));
+  return referenceLength * scale < 6 ? 1 : scale;
+}
+
+/** Height of the exported PNG's color bar column, which holds the bar and its
+ *  labels, or under Contours "only" the contour key (#1842). The column sits
+ *  beside the raster and is as tall as it, but three 11px labels need 13px
+ *  each, so a raster under 39px tall (a 73 x 12 time cross-section) printed
+ *  its labels over each other. A column is laid out at least that tall and the
+ *  image grows to hold it; one with neither a bar nor a key, and a raster at
+ *  least that tall, are unchanged, so every larger export stays byte-identical.
+ *  Laying the column out larger was chosen over scaling the raster up: it
+ *  leaves the field at one PNG pixel per cell, as an export without arrows
+ *  draws it (one with arrows may scale it, #1944). The
+ *  bar and the key share the rule, so the picture's height does not depend on
+ *  which of them is drawn.
+ *
+ *  Serialized into the panel script; keep it free of closure references. */
+export function exportColumnHeight(rasterH: number, hasColumn: boolean): number {
+  return hasColumn ? Math.max(rasterH, 39) : rasterH;
+}
+
+/** The vertical extents `[top, bottom]`, from the column's top, of the color
+ *  bar's labels as the export draws them at 11px: the first with its top at
+ *  the bar's top, a middle one centered, the last with its bottom at the bar's
+ *  bottom. One label (a flat range) is centered. Serialized into the panel
+ *  script; keep it free of closure references. */
+export function exportLabelBoxes(columnH: number, labelCount: number): Array<[number, number]> {
+  if (labelCount === 1) return [[columnH / 2 - 5.5, columnH / 2 + 5.5]];
+  if (labelCount < 3) return [];
+  return [
+    [0, 11],
+    [columnH / 2 - 5.5, columnH / 2 + 5.5],
+    [columnH - 11, columnH],
+  ];
 }
 
 /** How much longer one side of a lat/lon map's raster may be than the other
@@ -2106,6 +2189,17 @@ export function memberLabel(m: Pick<MessageInfo, "ensembleMember">): string | nu
   return m.ensembleMember != null ? `member ${m.ensembleMember}` : null;
 }
 
+/** The product of a whole ensemble a GRIB2 message is, as a message list and
+ *  the panel's heading name it (`Spread of all members`), or `null` for a
+ *  message that is no derived forecast. An ensemble's mean and spread of one
+ *  field can differ in nothing else (#1850). The words are Rust's
+ *  (`MessageInfo.derivedForecast`, from Code Table 4.7); the check is
+ *  nullish, as napi sends `None` as `undefined` and an older `MessageInfo` has
+ *  no such key. */
+export function derivedLabel(m: Pick<MessageInfo, "derivedForecast">): string | null {
+  return m.derivedForecast != null ? m.derivedForecast : null;
+}
+
 /** Longest a part of a tab title may run, in code points, so a hostile name
  *  can't fill it. */
 const MAX_TAB_PART = 64;
@@ -2452,7 +2546,9 @@ export function renderImagePanelHtml(
   // The source first, in every format and while a message is being picked:
   // with several panels open on twins of the same data, it is what tells
   // them apart (#1038).
-  const subBase = [source.name, levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta)]
+  const subBase = [
+    source.name, levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta), derivedLabel(meta),
+  ]
     .filter((s) => !!s).join(" · ");
   const subLine = picking ? source.name : composeSubtitle(subBase, composeTruncationNote(meta));
   const defaultPngName = composeDefaultPngName(meta, source);
@@ -2489,7 +2585,11 @@ export function renderImagePanelHtml(
         const api = acquireVsCodeApi();
         const PAGE = ${JSON.stringify(page)};
         const vscode = {
-          postMessage: (m) => api.postMessage(Object.assign({}, m, { page: PAGE })),
+          postMessage: (m) => {
+            api.postMessage(Object.assign({}, m, { page: PAGE }));
+            // After the code that posted has counted the request (#1060).
+            queueMicrotask(syncBusy);
+          },
           getState: () => api.getState(),
           setState: (state) => api.setState(state),
         };
@@ -2569,6 +2669,9 @@ export function renderImagePanelHtml(
         // Injected verbatim so the export sizes itself with the same function
         // the host-side tests pin, instead of a re-implementation that can drift.
         ${exportCanvasWidth.toString()}
+        ${exportMapScale.toString()}
+        ${exportColumnHeight.toString()}
+        ${exportLabelBoxes.toString()}
         ${zoomMapWindow.toString()}
         ${panMapWindow.toString()}
         ${nextFrame.toString()}
@@ -2689,12 +2792,13 @@ export function renderImagePanelHtml(
 
         // The V component and the arrow spacing show only while Arrows is
         // ticked, as the graticule spacing does with Graticule (#1715, #1260),
-        // keeping their room. The arrows' color and weight stay, as every
-        // overlay layer's do.
+        // keeping their room, as does the note that the file states its
+        // components along the grid's axes (#1945). The arrows' color and
+        // weight stay, as every overlay layer's do.
         function syncVectorFields() {
           const toggle = document.getElementById('overlay-vectors');
           const off = !toggle || !toggle.checked;
-          ['vector-field-v-label', 'vector-spacing-label'].forEach((id) => {
+          ['vector-field-v-label', 'vector-spacing-label', 'vector-note'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.classList.toggle('spacing-hidden', off);
           });
@@ -2717,10 +2821,18 @@ export function renderImagePanelHtml(
           // are read as latitude or longitude from their names alone,
           // because the attributes that would say were lost (#1687). Then
           // which of its 1-D coordinates hold values no latitude or
-          // longitude can, so the field is not placed (#1727).
+          // longitude can, so the field is not placed (#1727). Then which
+          // chunks of its coordinates a Zarr store never wrote, which are
+          // placed at their fill value, so a fill of 0 that is no real
+          // position is never a silent stripe at 0 degrees (#1305).
           const variableNote = document.getElementById('slice-variable-note');
           if (variableNote) {
-            variableNote.textContent = joinNotes([v.attributesNotRead, v.placedByName, v.notPlaced]);
+            variableNote.textContent = joinNotes([
+              v.attributesNotRead,
+              v.placedByName,
+              v.notPlaced,
+              v.coordinatesNotWritten,
+            ]);
           }
           const dimOptions = v.dims
             .map((d, i) => '<option value="' + i + '">' + escapeAttr(d.name) + '</option>')
@@ -2826,6 +2938,22 @@ export function renderImagePanelHtml(
           }
         }
 
+        // Set a coordinate or a note so it wraps only at its spaces: each word
+        // is its own nowrap span, so a date such as 1870-01-01 is never broken
+        // after a hyphen when the box is narrow, as Field B's is (#1841). The
+        // text, as read or copied, is unchanged.
+        function setWrappable(el, text) {
+          el.textContent = '';
+          if (!text) return;
+          text.split(' ').forEach((word, i) => {
+            if (i > 0) el.appendChild(document.createTextNode(' '));
+            const span = document.createElement('span');
+            span.className = 'slice-word';
+            span.textContent = word;
+            el.appendChild(span);
+          });
+        }
+
         // Write each stepper's coordinate beside it, Field A's and Field B's,
         // from the index it holds now: called as an index moves (a slider
         // drag included) and as an axis's values arrive.
@@ -2834,13 +2962,13 @@ export function renderImagePanelHtml(
             document.querySelectorAll(container + ' .slice-coord').forEach((el) => {
               const dim = Number(el.dataset.coordDim);
               const text = coordinateAt(dim, indices[dim] || 0);
-              el.textContent = text || '';
+              setWrappable(el, text || '');
             });
             // Why a time reads as a number, when the file's attributes are
             // why (#1604): beside the number, so it is not taken for a fault.
             document.querySelectorAll(container + ' .slice-note').forEach((el) => {
               const axis = axisCache[axisKey(Number(el.dataset.noteDim))];
-              el.textContent = axis && axis.notDated ? '(' + axis.notDated + ')' : '';
+              setWrappable(el, axis && axis.notDated ? '(' + axis.notDated + ')' : '');
             });
           };
           if (!sliceState) return;
@@ -3143,6 +3271,8 @@ export function renderImagePanelHtml(
             railY.innerHTML = '';
             railX.innerHTML = '';
             caption.textContent = '';
+            const wrapEl = document.getElementById('plot-wrap');
+            if (wrapEl) wrapEl.style.removeProperty('--rail-y');
             return;
           }
           const v = sliceVariable(spec.variableIndex);
@@ -3166,6 +3296,20 @@ export function renderImagePanelHtml(
               return '<span data-at="' + at + '" style="top:' + at + '%">' + escapeAttr(t.text) + '</span>';
             })
             .join('');
+          // The Y rail is as wide as its widest label, from 6.5rem up to
+          // 12rem, so a label wider than 6.5rem, such as a time with a
+          // fraction of a second (#1481), is not dropped at a width that has
+          // room for it (#1925). The CSS clamp still gives the room up in a
+          // narrow panel, where #1529 drops what does not fit.
+          const wrapEl = document.getElementById('plot-wrap');
+          if (wrapEl) {
+            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+            const pad = 0.35 * rem + 2;
+            const widest = Array.from(railY.children)
+              .reduce((w, s) => Math.max(w, s.getBoundingClientRect().width), 0);
+            const want = Math.min(12 * rem, Math.max(6.5 * rem, Math.ceil(widest + pad)));
+            wrapEl.style.setProperty('--rail-y', want + 'px');
+          }
           railX.innerHTML = ticksOf(axisX, cols, 5, false)
             .map((t) => {
               const at = ((t.pos + 0.5) / cols) * 100;
@@ -4468,8 +4612,11 @@ export function renderImagePanelHtml(
           // (showRangeRefusal); the status line only points there (#1155). A
           // field with no cells says why in Rust's words, as a status and not
           // an error, as one with no values says "no values" (#871, #1425).
+          // A canceled render is not a failure, and the picture before it, if
+          // any, stays (#1060).
           setStatus(msg.rangeRefusal
             ? 'Color range not drawn: see the range fields'
+            : msg.canceled === true ? (lastPayload ? 'Canceled. The picture is the one drawn before.' : 'Canceled. Nothing is drawn.')
             : msg.nothingToDraw === true ? err : 'Error: ' + err);
           applySliceAnswer(msg.sliceGrid, msg.handleGone === true);
           // A panel whose file cannot be read names no field either (#1350),
@@ -4923,6 +5070,9 @@ export function renderImagePanelHtml(
           if (msg.seq !== overlaySeq) return; // stale: a newer request superseded it
           overlayAsked = 0;
           lastOverlayKey = null;
+          // Canceled (#1060): not a failure. The lines on screen stay, and the
+          // next render asks again.
+          if (msg.canceled) return;
           clearOverlay();
           setOverlayStatus('Overlay error: ' + (msg.error || 'projection failed'));
         }
@@ -4948,9 +5098,10 @@ export function renderImagePanelHtml(
         // The projected arrows of a u/v pair (#241), and the request that is in
         // flight, so a stale answer cannot overwrite a newer one.
         let lastVectors = null;
-        // The Vectors row's room (reserveVectorRow): made once an answer
-        // has landed for the arrows on screen, and kept through a render
-        // that asks again (#1309).
+        // The Vectors row's room (reserveVectorRow): the room for the widest
+        // speed is made whenever the row is shown (#1926); vectorRowArmed
+        // holds the tallest height seen once an answer has landed for the
+        // arrows on screen, kept through a render that asks again (#1309).
         let vectorRowWidth = -1;
         let vectorRowArmed = false;
         let vectorSeq = 0;
@@ -5251,35 +5402,63 @@ export function renderImagePanelHtml(
         // kept out of sight, so the live label is not rewritten (it is read
         // out as it changes) and nothing is painted. Made again when the
         // arrows are asked for or turned off, when their answer or the key's
-        // note lands, and when the row's width changes. Nothing is held until an
-        // answer has landed for the arrows on screen: a panel opens as
-        // before, ticking Arrows or unticking it moves nothing at once
-        // (#1715), and the room is made when the first answer lands, as the
-        // pair note is. A render that asks again (a zoom) keeps it; Arrows
-        // off, another V component and a cleared picture give it back.
+        // note lands, and when the toolbar's width changes. The room for the
+        // widest speed is held whenever the row is shown, Arrows ticked or
+        // not, as the hidden V component and spacing keep theirs (#1715):
+        // held only once the arrows' answer landed, the key wrapping onto a
+        // second line in a mid-width panel moved the map when Arrows was
+        // ticked (#1926). The tallest the row has been, key note included,
+        // is held only while arrows are on screen: a render that asks again
+        // (a zoom) keeps it; Arrows off, another V component and a cleared
+        // picture give it back.
+        // The row is only as wide as what it holds, up to the toolbar's
+        // width, so a longer label widens it before it wraps it. The copy is
+        // measured the same way, as wide as it needs and no wider than the
+        // room the toolbar gives (vectorRowRoom). Measured at the live row's
+        // own width, every label longer than the one on screen wrapped in the
+        // copy, and a wide panel held an empty line under the row (#1843).
         // The forms toPrecision(3) writes a speed in that are widest in a
         // proportional font: fixed notation down to 1e-6, an exponent from
         // 1e+3, three-digit exponents at either end of a double's range.
         const WIDE_SPEEDS = [8.88e-6, 888, 8.88e3, 8.88e21, Number.MAX_VALUE, 5e-324];
+        // The widest the Vectors row can be: its toolbar's content width.
+        function vectorRowRoom(row) {
+          const box = row.parentNode;
+          const cs = getComputedStyle(box);
+          const edges = ['borderLeftWidth', 'paddingLeft', 'paddingRight', 'borderRightWidth']
+            .reduce((sum, k) => sum + (parseFloat(cs[k]) || 0), 0);
+          return Math.max(0, box.getBoundingClientRect().width - edges);
+        }
         function reserveVectorRow() {
           const row = document.getElementById('vector-fieldset');
           if (!row) return;
-          if (!vectorRowArmed || !vectorsEnabled() || row.hidden || row.clientWidth === 0) {
+          if (row.hidden || row.clientWidth === 0) {
             row.style.minHeight = '';
             row.classList.remove('kept-room');
             vectorRowWidth = -1;
             return;
           }
-          const held = vectorsEnabled() && row.clientWidth === vectorRowWidth
+          const room = vectorRowRoom(row);
+          const held = vectorRowArmed && vectorsEnabled() && room === vectorRowWidth
             ? parseFloat(row.style.minHeight) || 0 : 0;
-          vectorRowWidth = row.clientWidth;
+          vectorRowWidth = room;
           const copy = row.cloneNode(true);
+          // Until the arrows asked for have landed, what is said of the pair
+          // and of the key is about arrows no longer on screen: a V change
+          // clears those notes only when its answer lands. The room is made
+          // without them, so the next answer does not hold their line (#1929).
+          if (!vectorRowArmed) {
+            for (const id of ['vector-pair-note', 'vector-key-note']) {
+              const note = copy.querySelector('#' + id);
+              if (note) note.textContent = '';
+            }
+          }
           for (const el of [copy].concat(Array.from(copy.querySelectorAll('[id]')))) el.removeAttribute('id');
           copy.removeAttribute('hidden');
           copy.setAttribute('aria-hidden', 'true');
           copy.classList.remove('kept-room');
-          copy.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;min-height:0;width:' +
-            row.getBoundingClientRect().width + 'px';
+          copy.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;min-height:0;' +
+            'width:max-content;max-width:' + room + 'px';
           row.parentNode.insertBefore(copy, row.nextSibling);
           const label = copy.querySelector('.slice-len');
           let widest = 0;
@@ -5353,6 +5532,13 @@ export function renderImagePanelHtml(
           // An answer to a request that has since been superseded is dropped.
           if (msg.seq !== vectorSeq) return;
           vectorAsked = 0;
+          // Canceled (#1060): not a refusal; the arrows on screen stay, and
+          // the next render asks again (the arrows are asked with the
+          // overlay, when its key moves).
+          if (msg.canceled) {
+            lastOverlayKey = null;
+            return;
+          }
           lastVectors = msg.error ? null : msg;
           // An answer for the arrows on screen starts the room. A refusal
           // leaves it as it was: the row still has the wording it had.
@@ -5377,6 +5563,11 @@ export function renderImagePanelHtml(
               ? [composeVectorPairingNote(lastVectors.pairing, names[0], names[1]),
                 composeVectorMismatchNote(lastVectors.mismatch)].filter(Boolean).join(' ') : '';
           }
+          // The key note is about the arrows before these; drawOverlay says
+          // it again for these, and makes room for it if it has words. Left
+          // in, the old note's line would be held as the row's room (#1929).
+          const keyNote = document.getElementById('vector-key-note');
+          if (keyNote) keyNote.textContent = '';
           reserveVectorRow();
           drawOverlay();
         }
@@ -5436,6 +5627,13 @@ export function renderImagePanelHtml(
         function handleContourError(msg) {
           if (msg.seq !== contourSeq) return;
           contourAsked = 0;
+          // Canceled (#1060): not a failure, so the key does not say none
+          // were drawn; the isolines on screen stay, and the next render asks
+          // again, whatever it moved.
+          if (msg.canceled) {
+            lastContourKey = null;
+            return;
+          }
           lastContour = null;
           contourFailed = true;
           drawOverlay();
@@ -6203,6 +6401,8 @@ export function renderImagePanelHtml(
         function handleZonalResult(msg) {
           if (msg.seq !== lineSeq) return;
           if (!zonalOn()) return;
+          // Canceled (#1060): the plot on screen stays.
+          if (msg.canceled) return;
           setAxisPickerHidden(true);
           // A refusal says why — a rotated or projected grid has no latitude
           // circles to average along — rather than leaving an empty plot.
@@ -6736,6 +6936,30 @@ export function renderImagePanelHtml(
             (contourAsked !== 0 && contourAsked === contourSeq) ||
             (vectorAsked !== 0 && vectorAsked === vectorSeq);
         }
+        // While the picture or its lines are being drawn, the busy line says so
+        // and offers Cancel (#1060). The drawing runs off the extension host's
+        // thread, so the page and every other extension stay responsive, and
+        // Cancel ends it. Shown a moment after a request goes out (CSS), so a
+        // quick answer does not flash it.
+        function syncBusy() {
+          const busy = document.getElementById('busy');
+          if (!busy) return;
+          const drawing = answeredSeq < renderSeq;
+          const on = drawing || linesPending();
+          const was = !busy.hidden;
+          busy.hidden = !on;
+          const text = document.getElementById('busy-text');
+          if (text) text.textContent = drawing ? 'Drawing…' : 'Drawing lines…';
+          // Left disabled once pressed, until the line goes.
+          const cancel = document.getElementById('cancel-work');
+          if (cancel && on !== was) cancel.disabled = !on;
+        }
+        function cancelWork() {
+          // Each request in flight is answered as canceled, which ends the wait.
+          vscode.postMessage({ type: 'cancel' });
+          const cancel = document.getElementById('cancel-work');
+          if (cancel) cancel.disabled = true;
+        }
         function exportAnswered() {
           if (exportWait === null || answeredSeq < renderSeq || linesPending()) return;
           clearTimeout(exportWait);
@@ -6781,7 +7005,12 @@ export function renderImagePanelHtml(
           const raster = document.getElementById('canvas');
           const overlay = document.getElementById('overlay');
           if (!raster) { setExportStatus('Export failed: no image.'); return; }
-          const W = lastPayload.width, H = lastPayload.height;
+          // The map is drawn whole-number times larger when its arrows would
+          // be too short to see at one PNG pixel per cell (#1944).
+          const scale = lastVectors && vectorsEnabled() && lastVectors.xy && lastVectors.xy.length
+            ? exportMapScale(lastVectors.referenceLength, lastPayload.width, lastPayload.height)
+            : 1;
+          const W = lastPayload.width * scale, H = lastPayload.height * scale;
           const margin = 14, titleH = SUB_LINE ? 46 : 30, gap = 16, cbW = 18;
           // No color bar for a field with no range (#871), so no room for one.
           const hasRange = lastPayload.usedMin != null && lastPayload.usedMax != null;
@@ -6823,7 +7052,9 @@ export function renderImagePanelHtml(
             }
           }
           const outW = Math.ceil(exportCanvasWidth(mapBlockW, headerW, margin));
-          const outH = margin + titleH + H + margin;
+          // The bar's column, at least tall enough for its labels (#1842).
+          const colH = exportColumnHeight(H, cbLabels.length > 0 || keyLines.length > 0);
+          const outH = margin + titleH + colH + margin;
           const out = document.createElement('canvas');
           out.width = outW; out.height = outH;
           const g = out.getContext('2d');
@@ -6841,7 +7072,8 @@ export function renderImagePanelHtml(
             g.fillStyle = '#555555';
             g.fillText(SUB_LINE, margin, margin + 36);
           }
-          // Map: raster at native resolution, the layers drawn on top at the same size.
+          // Map: the raster at native resolution, or whole-number times larger when
+          // arrows are drawn and would be too short (#1944), the layers drawn on top at the same size.
           const mapY = margin + titleH;
           // The map area gets the editor's background first, as on screen: cells
           // the raster leaves transparent (masked, off the projection's disc,
@@ -6851,13 +7083,18 @@ export function renderImagePanelHtml(
           // on screen (#1300). The color bar, or under "only" the contour key (#1463), goes beside it.
           g.fillStyle = themedBackground();
           g.fillRect(margin, mapY, W, H);
-          if (!contoursOnlyOn()) g.drawImage(raster, margin, mapY, W, H);
+          if (!contoursOnlyOn()) {
+            // A raster scaled up stays blocks, as on screen, not a blur.
+            g.imageSmoothingEnabled = scale === 1;
+            g.drawImage(raster, margin, mapY, W, H);
+            g.imageSmoothingEnabled = true;
+          }
           if (overlay) {
             // The layers are drawn straight at the PNG's size (#1366) onto a
             // canvas of their own, not scaled down from the panel-sized
             // overlay, so a stroke keeps its color on a small raster. The
             // arrow key goes on after, also at the PNG's own resolution: the
-            // arrows' scale (one raster pixel is one PNG pixel), their weight
+            // arrows' scale (a raster pixel is scale PNG pixels), their weight
             // as exported, and a label the size of the color bar's (#1046).
             const strokes = document.createElement('canvas');
             strokes.width = W; strokes.height = H;
@@ -6870,7 +7107,7 @@ export function renderImagePanelHtml(
             const vw = Number((document.getElementById('width-vectors') || {}).value);
             const vwCss = Number.isFinite(vw) && vw > 0 ? vw : 1;
             const weight = Math.max(EXPORT_MIN_STROKE, overlay.clientWidth > 0 ? vwCss * W / overlay.clientWidth : vwCss);
-            const key = paintVectorKey(g, [margin, mapY, W, H], 1, weight, 1);
+            const key = paintVectorKey(g, [margin, mapY, W, H], scale, weight, 1);
             exportedKey = key && !key.leftOff ? key : null;
             exportKeyLeftOff = !!(key && key.leftOff);
             drawOverlay();
@@ -6891,26 +7128,26 @@ export function renderImagePanelHtml(
                 && document.getElementById('reverse-colormap').checked);
               const stops = rev ? entry.stops.slice().reverse() : entry.stops;
               const cbX = margin + W + gap;
-              const grad = g.createLinearGradient(0, mapY + H, 0, mapY);
+              const grad = g.createLinearGradient(0, mapY + colH, 0, mapY);
               stops.forEach((c, i) => grad.addColorStop(stops.length > 1 ? i / (stops.length - 1) : 0, c));
               g.fillStyle = grad;
-              g.fillRect(cbX, mapY, cbW, H);
+              g.fillRect(cbX, mapY, cbW, colH);
               g.strokeStyle = '#888888';
-              g.strokeRect(cbX, mapY, cbW, H);
+              g.strokeRect(cbX, mapY, cbW, colH);
               g.fillStyle = '#111111';
               g.font = '11px sans-serif';
               const lx = cbX + cbW + 5;
               if (cbLabels.length === 1) {
                 // A flat range: the one value, once, at the bar's middle (#1677).
                 g.textBaseline = 'middle';
-                g.fillText(cbLabels[0], lx, mapY + H / 2);
+                g.fillText(cbLabels[0], lx, mapY + colH / 2);
               } else {
                 g.textBaseline = 'top';
                 g.fillText(cbLabels[0], lx, mapY);
                 g.textBaseline = 'middle';
-                g.fillText(cbLabels[1], lx, mapY + H / 2);
+                g.fillText(cbLabels[1], lx, mapY + colH / 2);
                 g.textBaseline = 'bottom';
-                g.fillText(cbLabels[2], lx, mapY + H);
+                g.fillText(cbLabels[2], lx, mapY + colH);
               }
             }
           } catch (e) {
@@ -6921,6 +7158,9 @@ export function renderImagePanelHtml(
           // The color bar labels it wrote, top first, which a reader of the
           // page can check against the probe (#1458).
           document.body.dataset.exportedLabels = JSON.stringify(cbLabels);
+          // Where those labels sit in the PNG, [top, bottom] rows (#1842).
+          document.body.dataset.exportedLabelBoxes = JSON.stringify(
+            exportLabelBoxes(colH, cbLabels.length).map((b) => [mapY + b[0], mapY + b[1]]));
           // The contour key it wrote in the bar's place under Contours "only"
           // (#1463), empty otherwise.
           document.body.dataset.exportedContourKey = keyText;
@@ -7862,17 +8102,23 @@ export function renderImagePanelHtml(
           // Keep the overlay aligned + crisp as the panel (and the displayed
           // image size) resizes.
           window.addEventListener('resize', drawOverlay);
-          // The Vectors row's room is measured at its width (#1309).
+          // The Vectors row's room is measured at the width the toolbar
+          // gives it (#1309, #1843), so it is made again when that changes,
+          // or when the row is laid out or put away. Not when a longer label
+          // widens the row: the room already allows for it.
           const vectorRow = document.getElementById('vector-fieldset');
           if (vectorRow && typeof ResizeObserver === 'function') {
-            let rowWidth = -1;
-            new ResizeObserver(() => {
-              if (vectorRow.clientWidth === rowWidth) return;
-              rowWidth = vectorRow.clientWidth;
+            let seen = '';
+            const observer = new ResizeObserver(() => {
+              const now = vectorRowRoom(vectorRow) + ':' + (vectorRow.clientWidth > 0);
+              if (now === seen) return;
+              seen = now;
               // Not in the callback: the room changes the height of what is
               // observed, which the browser reports as a ResizeObserver loop.
               requestAnimationFrame(reserveVectorRow);
-            }).observe(vectorRow);
+            });
+            observer.observe(vectorRow);
+            observer.observe(vectorRow.parentNode);
           }
           // The axis labels are fitted to the room they have (#1043), so a
           // narrower panel drops the ones that no longer fit and a wider one
@@ -7965,6 +8211,8 @@ export function renderImagePanelHtml(
           if (exportPngBtn) {
             exportPngBtn.addEventListener('click', exportPng);
           }
+          const cancelBtn = document.getElementById('cancel-work');
+          if (cancelBtn) cancelBtn.addEventListener('click', cancelWork);
         }
 
         window.addEventListener('message', (event) => {
@@ -8010,6 +8258,7 @@ export function renderImagePanelHtml(
           // An export clicked while a render was on its way goes ahead once
           // the last request is answered (#1374), and its lines with it (#1379).
           exportAnswered();
+          syncBusy();
         });
 
         // A GRIB panel written while it waits for a message to be picked
@@ -8214,6 +8463,12 @@ export function renderImagePanelHtml(
     /* The Vectors row holds the height of its longest wording, so the arrow
        label and key note changing with a zoom never move the map (#1309). */
     #vector-fieldset.kept-room { align-content: flex-start; }
+    /* An empty note in a toolbar row takes no room. In the flow it is a
+       zero-width item that still wraps to a line of its own when the row is
+       full, and that line, its gap and its margin were an empty line under
+       the Vectors row (#1843). Out of the flow rather than display: none, so
+       the live notes stay where a screen reader listens for them. */
+    .toolbar fieldset > .picker-note:empty { position: absolute; margin: 0; }
     #export-status.failed { color: var(--vscode-editorWarning-foreground, #cca700); }
     .probe-readout {
       font-size: 0.85rem;
@@ -8270,7 +8525,9 @@ export function renderImagePanelHtml(
        height whatever its aspect. Unset, before the first image, the cap is
        dropped. */
     .canvas-wrap { max-width: calc(80vh * var(--drawn-aspect) + 2px); }
-    .zoom-buttons { margin-left: 0.5rem; white-space: nowrap; }
+    /* The three buttons wrap among themselves where the row is too narrow for
+       them side by side, rather than run past the toolbar's edge (#1841). */
+    .zoom-buttons { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; max-width: 100%; margin-left: 0.5rem; white-space: nowrap; }
     /* Bounds' Manual fields hide the way the graticule spacing does, keeping
        their room (#1228). A wheel or a drag ticks Manual and shows them in
        the middle of the gesture, and the map must not drop under the pointer
@@ -8515,8 +8772,14 @@ export function renderImagePanelHtml(
       border: 1px solid var(--vscode-panel-border);
       background: none;
     }
+    /* A number box gives up width before it runs past its row: at VS Code's
+       narrowest editor width the contour interval box ended 15 px past the
+       toolbar's edge (#1841). The max-width takes the box's own padding and
+       border (0.3rem and 1px a side) off its row. */
     .toolbar input[type="number"] {
       width: 7rem;
+      min-width: 2.5rem;
+      max-width: calc(100% - 0.6rem - 2px);
       background: var(--vscode-input-background);
       color: var(--vscode-input-foreground);
       border: 1px solid var(--vscode-input-border, transparent);
@@ -8524,6 +8787,9 @@ export function renderImagePanelHtml(
       font-family: inherit;
       font-size: inherit;
     }
+    /* The Manual color range's min and max boxes wrap with the row and shrink
+       to it, as the contour interval does (#1841). */
+    #range-manual-fields { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; max-width: 100%; min-width: 0; }
     .toolbar input[type="number"]:focus {
       outline: 1px solid var(--vscode-focusBorder);
       outline-offset: -1px;
@@ -8548,6 +8814,8 @@ export function renderImagePanelHtml(
        stays with that text and never takes a line of its own when steppers
        wrap (#1393). */
     .slice-index:not(:last-child) .slice-len::after { content: ' ·'; color: var(--vscode-descriptionForeground); }
+    /* A word of a coordinate or note is kept whole (#1841). */
+    .slice-word { white-space: nowrap; }
     .slice-coord { font-variant-numeric: tabular-nums; }
     .slice-coord:empty { display: none; }
     /* What a variable or an axis is shown without, or why a time is a number
@@ -8587,18 +8855,19 @@ export function renderImagePanelHtml(
       font-variant-numeric: tabular-nums;
     }
     /* The Y rail gives up room before the image does (#1529): 6.5rem where
-       the row has it, down to 2rem, keeping the image 4rem of the row.
+       the row has it, or as wide as its widest label up to 12rem (--rail-y,
+       #1925), down to 2rem, keeping the image 4rem of the row.
        The percentage is of the row's width, the same for the X rail's
        indent below. */
-    .axis-y { width: clamp(2rem, 100% - 4rem, 6.5rem); flex: 0 0 auto; }
+    .axis-y { width: clamp(2rem, 100% - 4rem, var(--rail-y, 6.5rem)); flex: 0 0 auto; }
     .axis-y span { position: absolute; right: 0.35rem; transform: translateY(-50%); white-space: nowrap; }
-    .axis-x { height: 1.1rem; margin-left: clamp(2rem, 100% - 4rem, 6.5rem); }
+    .axis-x { height: 1.1rem; margin-left: clamp(2rem, 100% - 4rem, var(--rail-y, 6.5rem)); }
     .axis-x span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
     /* Under the image, in line with it, while that leaves the caption 14rem;
        narrower, it moves left under the Y rail's labels, down to none of the
        rail's indent, so a narrow panel has room for its pieces (#1429). */
     .axis-caption {
-      margin-left: min(6.5rem, max(0px, 100% - 14rem));
+      margin-left: min(var(--rail-y, 6.5rem), max(0px, 100% - 14rem));
       /* The room under the color bar is the caption's too (#1529): fitColorbar
          sets --cb-w to the bar's column, which the caption runs under, so a
          narrow panel does not break a unit such as (degrees_north). */
@@ -8634,6 +8903,44 @@ export function renderImagePanelHtml(
       ${FOCUS_RING_CSS}
     }
     button:disabled { opacity: 0.4; cursor: default; }
+    /* What the panel is drawing, with Cancel (#1060). Fixed in the corner so
+       it moves nothing on the page, and shown 80 ms after it is asked for, so
+       a quick answer does not flash it (under 100 ms reads as instant). The
+       bar runs without end: a native call reports no progress. */
+    .busy {
+      position: fixed;
+      top: 0.4rem;
+      right: 0.4rem;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0.5rem;
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, transparent));
+      border-radius: 2px;
+      font-size: 0.85rem;
+      animation: busy-in 0s 80ms both;
+    }
+    @keyframes busy-in { from { visibility: hidden; } to { visibility: visible; } }
+    .busy-bar {
+      position: relative;
+      width: 4rem;
+      height: 2px;
+      overflow: hidden;
+      background: var(--vscode-editorWidget-border, var(--vscode-widget-border, transparent));
+    }
+    .busy-bar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 40%;
+      background: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+      animation: busy-run 1.2s linear infinite;
+    }
+    @keyframes busy-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    @media (prefers-reduced-motion: reduce) { .busy-bar::after { animation: none; width: 100%; } }
     /* The transport buttons hold drawn icons (#1042), not font glyphs, so
        every icon is the same size and sits in the middle of its button. Play
        holds both play and pause and shows one, so it keeps its size as they
@@ -8693,6 +9000,7 @@ export function renderImagePanelHtml(
     </div>
   </div>
   <div class="status-strip" id="status-strip">
+    <div id="busy" class="busy" role="status" hidden><span class="busy-bar" aria-hidden="true"></span><span id="busy-text">Drawing…</span><button type="button" id="cancel-work" disabled>Cancel</button></div>
     <div id="status">Rendering…</div>
     <div id="contour-status" class="contour-status" aria-live="polite"></div>
     <div id="vector-status" class="contour-status" aria-live="polite"></div>

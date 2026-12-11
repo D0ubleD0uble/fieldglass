@@ -14,8 +14,23 @@ paths.
   `claude/`-prefixed one); that is compatible with the above.
 - Put `Closes #N` in the PR body so merging auto-closes the issue. Don't close
   issues by hand.
+- A worker never adds the `no-changelog` label to its own PR. The coordinator
+  adds it only to a diff that changes only tests, doc comments or formatting,
+  and says so in the PR.
 - Don't run `gh issue create` without explicit per-issue approval — draft the
   title and body inline for review first.
+- Master does not require a branch to be up to date before merging, so two PRs
+  that each pass alone can merge into a red master when both change the public
+  API. The files generated from it (`crates/fieldglass/schema/api.schema.json`,
+  `crates/fieldglass-wasm/src/api*.generated.d.ts`,
+  `crates/fieldglass-napi/index.d.ts`, `crates/fieldglass/conformance/`) are
+  checked against the types by `crates/fieldglass/tests/api_rules.rs`. Before
+  merging a PR that touches `crates/fieldglass/src/` or any of those files,
+  check whether master changed any of them since the PR's last CI run
+  (`git diff --name-only <PR base>..origin/master`). If it did, merge master
+  into the branch, regenerate, and let CI pass on the new head first. This
+  applies to every merge, by hand or by the coordinator (owner decision on
+  #819, 2026-12-10; a merge queue is the fallback if master still goes red).
 
 ## Owner-dependent issues
 Two labels mark issues that cannot be finished by a worker alone.
@@ -70,8 +85,14 @@ Two labels mark issues that cannot be finished by a worker alone.
   coded missing (255), which 0.6.0 did not compare.
 - npm `@fieldglass/wasm`: output types may gain fields, input types only
   optional ones; nothing is removed, renamed or narrowed. The conformance
-  suite's key set grows with them, and a host must forward new fields. The
-  extension renames or removes no setting key or command id in a patch.
+  suite's key set grows with them, and a host must forward new fields. A
+  returned value may not become possibly empty: no `T` to `T | null`, and no
+  required key made optional. Enum values and `oneOf` variants on returned
+  or thrown types may grow, and callers must handle a value they don't know (owner
+  decision on #1871, 2026-11-19). `tools/check_release_api.py` fails a
+  returned value that becomes possibly empty and passes a new enum value or
+  variant. The extension renames or removes no setting key or command id in
+  a patch.
 - The one exception to all of the above: a memory-safety fix, or a fix for a
   panic on valid input, may break. Its CHANGELOG entry says so.
 - At triage, ask whether a change would break or remove an existing `pub`

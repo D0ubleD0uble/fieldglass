@@ -43,9 +43,10 @@ in both: the camelCase of its `Session` name.
 |---|---|
 | open | `open(bytes)`, `openStore(…)`, `combineOps()` |
 | ask first | `format()`, `addressing()` |
-| list | `count()`, `message(index)`, `messageListing(index)`, `variables()`, `dimensions()`, `leftOut()`, `undrawable()` |
+| list | `count()`, `message(index)`, `messageListing(index)`, `variables()`, `dimensions()`, `leftOut()`, `undrawable()`, `undecodable()` |
 | ask about a pair | `vectorPairing(u, v)`, `vectorMismatch(u, v)` |
 | decode | `decode(index, { dtype })`, `decodeSlice({ variable, yDim, xDim, sliceIndices }, { dtype })`, `decodeLine({ variable, alongDim, sliceIndices }, { dtype })`, `decodeDisplay(index, { reduction, dtype })` |
+| read reports (BUFR, #1997) | `reportMessages()`, `report(message, subset)`, `reportElements()`, `featureTypes()`, `points({ element, message })` |
 | release | `close()`, which is also `[Symbol.dispose]`, so `using` works |
 
 The return types are each host's own, because the bulk buffers are (ADR-0006
@@ -76,6 +77,33 @@ now:
 `{ signal }` follows the WHATWG standard: an already-aborted signal rejects at
 once, and an abort rejects with `signal.reason`. Neither host may declare a
 reserved name before #1085, and the same checker fails if one does.
+
+Until then the extension runs its long calls in a `worker_threads` worker that
+loads the addon itself (#1060), with no change to Rust. The worker opens its
+own handle on each file from the same bytes or store directory, and runs one
+call at a time. The provider reaches it through one interface,
+`OffThread.run(handle, method, args, signal)`, with the same `{ signal }`
+rules, so an `AsyncTask` binding can take the worker's place without touching
+a call site. A call that a newer one of the same kind replaced is left to
+finish, and its answer is dropped. Cancel rejects at once, and ends the worker
+when it is running the canceled call or one that a newer call replaced. Node
+cannot interrupt native code, so the ended worker still runs its call to the
+end before its thread exits. The next call starts at once in a new worker,
+which opens the files again, beside the ended one. When a second worker would
+be ended while one is still finishing, the next waits up to 5 seconds for the
+first to exit, then stops waiting for it and counts it as left running. Two
+may be left running; beyond that, calls fail with an error that says a
+canceled drawing is still running and suggests Reload Window, rather than
+wait for ever. The `AsyncTask` step's cooperative cancel flag is what stops
+the work itself. Listing a file
+(`count`, `messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on
+the host's thread, reading what the handle indexed when it opened.
+
+There is one worker, and one queue, for every panel and every CSV export in
+the window. A long export holds up the renders of every panel until it ends,
+and a panel's Cancel does not reach it; only the export's own notification
+does, once it has run 10 seconds. Per-panel queues, or a second worker for
+exports, are left for later.
 
 ## One window of a Zarr store
 
@@ -137,6 +165,31 @@ on a regular latitude and longitude grid, as 1-D latitude and longitude
 coordinates place them, and any other placement is refused. It's built behind
 `fieldglass-wasm`'s `zarr` feature, and ships in the package's
 `@fieldglass/wasm/full` entry (#1158).
+
+## An ICON grid the file doesn't carry
+
+An ICON field names its grid and leaves the coordinates to another file
+([ADR-0019](../../decisions/0019-icon-grid-coordinates-come-from-outside-the-message.md)).
+The split is the same as ADR-0005's: the host finds the bytes, and the
+session decides whether they fit. Both hosts take the same bytes-in call
+(`attachGrid`, provisional, #420), and the session matches by the grid's
+UUID, grid number, reference number and point count, never by a file name
+or a table.
+
+The session itself finds CLAT and CLON already in the file, and coordinates
+already attached. After that the extension looks in order: the UUID-to-file
+association it remembers in `globalStorageUri` (dropped if the file no longer
+matches), sibling files in the same folder (headers only), and files the user
+picks with Choose grid file... (#1987), which accepts more than one file
+because DWD publishes CLAT and CLON separately. It reads the
+`grid_unresolved` placement to decide to offer that, never the refusal's
+text. A grid NetCDF of up to 1.86 GB is read by range through a file-backed
+source rather than handed over whole (#1988).
+
+The browser app passes whatever bytes its page has. opendata.dwd.de sends no
+CORS headers, so an app that wants DWD's files needs its own proxy. Neither
+host makes a network request for a grid in 0.7.0; the opt-in download is
+#1990, deferred.
 
 ## One field, from a bucket to a texture
 
@@ -201,7 +254,9 @@ These notes shape the two hosts:
   CSV, contours and stats always use the full-resolution decode. The decode
   itself exists (`Grib2Reader::decode_message_raster_with`: 39.9 ms, 10.5 ms
   and 2.8 ms on the committed 451×337 RAP fixture at reductions 0, 1 and 2),
-  and both hosts reach it through `decodeDisplay` (#1082). The decision behind
+  and both hosts reach it through `decodeDisplay` (#1082). A message still
+  downloading can be drawn coarse from its first bytes through
+  `decodeDisplayPrefix` (#1785). The decision behind
   that shape is recorded under Decode options in
   [`02-trait-seams.md`](02-trait-seams.md).
 - Precision. `Field.values` is f64 unless the packing provably fits f32. The
@@ -269,3 +324,24 @@ These notes shape the two hosts:
   (`serde_json` of the same DTOs, #254), and a C ABI (`#[repr(C)]` on types
   that already qualify) are each one more binding of `Session`, not a new
   layer in this diagram.
+
+## A BUFR file: the report table and stations on the map
+
+A BUFR file opens to a table rather than a map
+([ADR-0020](../../decisions/0020-bufr-reads-as-features-and-reports.md),
+decision 4). The host reads `addressing()` once, sees `features`, and lists
+the file with `reportMessages()`. Each message opens to its reports, one row
+per element with its descriptor, name, value, unit and code meaning, and a
+replicated block nested under its count. A message with a refusal shows its
+reason in the list instead of its reports.
+
+Picking an element in the table asks `points({ element })` for that element
+across every report in the file. The extension draws the points with a
+position over the existing map and overlays, through the same lon/lat path the
+overlays take, colored through the same `Palette` a field uses, and shows the
+full report on hover by asking `report(message, subset)` for the point under
+the cursor (#1998). The browser module returns the same `PointFeatures` and
+the app draws them its own way. Neither host decodes anything itself, and
+neither keeps a value cache for BUFR: the reader keeps the offsets it found,
+so a second `report` call costs one subset. A skew-T for a sounding and track
+lines for a cyclone are later views (#2000).

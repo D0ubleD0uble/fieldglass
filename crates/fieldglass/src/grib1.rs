@@ -62,8 +62,10 @@ pub fn with_p1_octet(bytes: &[u8], index: u32, value: u32) -> Result<Vec<u8>, Er
     // message this reader indexed is inside the buffer it indexed, but the
     // index is still checked rather than trusted, because a panic here would
     // abort a host's worker.
-    *out.get_mut(at).ok_or_else(|| Error::Decode {
-        detail: format!("the `P1` octet for message {index} lies at {at}, past the file's end"),
+    *out.get_mut(at).ok_or_else(|| {
+        Error::decode(format!(
+            "the `P1` octet for message {index} lies at {at}, past the file's end"
+        ))
     })? = octet;
     Ok(out)
 }

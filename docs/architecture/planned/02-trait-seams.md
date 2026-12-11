@@ -107,7 +107,17 @@ These are the users of the lookup, in the order they were filed:
 | NetCDF 2-D coordinate (curvilinear) grids | #445 | [CF](https://cfconventions.org/cf-conventions/cf-conventions.html#_two_dimensional_latitude_longitude_coordinate_variables) `coordinates`, pointing at two 2-D latitude and longitude variables |
 | HEALPix [§3.150](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-150.shtml) | #442, #443 | `pix2ang` in core, turned into a latitude and longitude grid at decode, like spectral |
 | GRIB2 [§3.204](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-204.shtml) NCEP curvilinear | #418 | Latitude and longitude carried as two extra fields |
-| ICON [§3.101](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-101.shtml) unstructured | #420, #419 | A grid file outside the data file, with its ADR pending |
+| ICON [§3.101](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-101.shtml) unstructured | #420, #1988 | Outside the message: DWD's CLAT and CLON messages, or an ICON grid NetCDF, matched by grid UUID, grid number, reference number and point count ([ADR-0019](../../decisions/0019-icon-grid-coordinates-come-from-outside-the-message.md)) |
+
+ICON is the first user whose centers aren't in the file being drawn, so the
+index can't be built when the file opens. The umbrella's `Session` matches
+coordinates the host attaches (`attach_grid`, provisional, #420) to the
+fields on that grid, and memoizes one index per grid, the way ADR-0011
+memoizes a placement. Until then the field still decodes and reports the
+`grid_unresolved` placement. The lookup itself is unchanged, and so is its
+`NearestOnly` rule. A list of cells with no rows and columns also refuses
+contours and vectors (#1986), which ICON shares with any unstructured grid
+that reaches `Lookup`.
 
 ## The array model
 
@@ -414,6 +424,16 @@ would fail only when it ran.
   (`invalid_option`). The browser runner replays all four. The addon's runner
   replays the decode and the render, and skips the other two because the addon
   has no warp or palette call.
+* A message still arriving is decoded by `Session::decode_display_prefix(bytes,
+  &options)` (#1785), an associated function, since there is no session until
+  the message is whole. It gives the field at the reduction asked for once the
+  bytes reach it, and before that at the finest level they hold whole, with
+  `reduction` saying which. That is `decode_display`'s field for the whole
+  message at that level. The reader's half is `fieldglass_grib2::MessagePrefix`,
+  which runs every refusal of `decode_message_raster_with` at any reduction and
+  picks the level from rust-j2k's non-strict report. Both hosts bind it as the
+  module function `decodeDisplayPrefix`, and the suite replays it as
+  `decodeDisplay` with `truncate` set.
 
 ```mermaid
 sequenceDiagram
@@ -465,3 +485,25 @@ flowchart LR
     end
     verify["fieldglass-verify #205"] -. proves .-> kernel
 ```
+
+## BUFR adds a reader and no seam
+
+`fieldglass-bufr` (#1994,
+[ADR-0020](../../decisions/0020-bufr-reads-as-features-and-reports.md))
+reads through the existing `ByteSource`, as the GRIB readers do, and
+implements none of the dispatch traits above. Its data isn't a grid, so it
+has no `GridGeometry` conversion and no `ArraySource`, and `Session` reaches
+it through a reader arm of its own (#1997). Its surface, with provisional
+names:
+
+| Method | What it does | Issue |
+| --- | --- | --- |
+| `BufrReader::from_source(source)` | Scans for `BUFR` messages and reads sections 0 to 3 of each, recording offsets | #1994 |
+| `message_count()`, `message(i)` | One message's identification, table versions, subset count, flags, and refusal if sections 0 to 3 show one | #1994 |
+| `expanded_descriptors(i)` | The descriptor list after Table D expansion, with replication structure, bounded by `output_limits` | #1994 |
+| `subset(i, s)` | One subset's entries, uncompressed or compressed alike | #1995, #1996 |
+| `element_values(i, key)` | One element across a message's subsets, for the point feature | #1995, #1996 |
+
+The tables sit behind it as compiled data, keyed by master table version
+(#1993), not as a trait. A host can't supply its own tables in 0.7.0; local
+tables are #2000.

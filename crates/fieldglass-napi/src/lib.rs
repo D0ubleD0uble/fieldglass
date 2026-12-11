@@ -42,8 +42,8 @@ mod directory_store;
 // (#1073).
 mod handle;
 pub use handle::{
-    ContourSpacing, Handle, Polylines, SliceAxes, VectorPair, is_store, open, open_store,
-    wire_dispose,
+    ContourSpacing, Handle, Polylines, SliceAxes, VectorPair, decode_display_prefix_for_js,
+    is_store, open, open_store, wire_dispose,
 };
 
 // This host, run through the ADR-0006 conformance suite that ships in
@@ -57,6 +57,9 @@ mod range_rule_tests;
 // A reduced-resolution decode through the GRIB2 handle (#1082).
 #[cfg(test)]
 mod display_tests;
+// `cell_values` has no silent width arm (#1806).
+#[cfg(test)]
+mod cell_values_tests;
 // The crate stays free of hand-written `unsafe` (ADR-0008, #1242).
 #[cfg(test)]
 mod no_unsafe_tests;
@@ -221,12 +224,7 @@ pub fn packing_label(packing: String) -> String {
 fn to_js(
     dto: Result<serde_json::Value, serde_json::Error>,
 ) -> Result<serde_json::Value, RenderError> {
-    dto.map_err(|e| {
-        Error::Decode {
-            detail: e.to_string(),
-        }
-        .into()
-    })
+    dto.map_err(|e| Error::decode(e.to_string()).into())
 }
 
 /// A unit string typeset for display (ADR-0007): what the extension shows
@@ -388,8 +386,10 @@ pub struct DatasetMeta {
     pub hdf5_superblock_version: Option<i32>,
     /// NetCDF-4 datasets left out of `variables` because their HDF5 datatype is
     /// outside the decoded subset — compound, enum, variable-length, opaque or
-    /// array (#550). Empty for a classic file and for a NetCDF-4 file every
-    /// variable of which decoded.
+    /// array (#550) — and, after them, the variables a read cannot decode for
+    /// their filter pipeline, such as HDF5's scale-offset filter, which are
+    /// left out of `variables` here too (#1855). Empty for a classic file
+    /// and for a NetCDF-4 file every variable of which decoded.
     ///
     /// `fully_parsed` stays `true` when this is non-empty: the rest of the
     /// metadata *is* resolved, and a host should show it and name these
@@ -508,9 +508,17 @@ fn hdf5_dataset_meta(
     // Datasets the resolver skipped rather than failed the file for (#550).
     // They are reported next to the variables that did resolve, not instead of
     // them, which is why `fully_parsed` below stays `true`.
+    // After them, the variables the listing keeps but a read cannot decode
+    // for their filter pipeline (#1855). The page lists them with the
+    // others it does not decode and offers no Render for them, so they
+    // leave `variables` here, at the host; the library keeps them listed.
+    let undecodable = unread.undecodable();
+    let not_decoded: std::collections::HashSet<&str> =
+        undecodable.iter().map(|u| u.name.as_str()).collect();
     let unsupported: Vec<UnsupportedVariableMeta> = meta
         .unsupported
         .into_iter()
+        .chain(undecodable.iter().cloned())
         .map(|u| UnsupportedVariableMeta {
             name: presented_name(&u.name).to_string(),
             reason: u.reason,
@@ -528,6 +536,7 @@ fn hdf5_dataset_meta(
     let variables = meta
         .variables
         .into_iter()
+        .filter(|v| !not_decoded.contains(v.name.as_str()))
         .map(|v| {
             let attributes: Vec<AttributeMeta> =
                 v.attributes.iter().map(hdf5_attribute_meta).collect();
@@ -1064,9 +1073,9 @@ fn decoded_grid_of(
         // `Values` is `#[non_exhaustive]`; a width added later must be decided
         // here rather than read as nothing.
         other => {
-            return Err(Error::Unsupported {
-                detail: format!("a values width this host does not hand over: {other:?}"),
-            }
+            return Err(Error::unsupported(format!(
+                "a values width this host does not hand over: {other:?}"
+            ))
             .into());
         }
     };
@@ -1170,19 +1179,29 @@ impl std::fmt::Debug for DecodedGrid {
 #[derive(Debug)]
 struct MessageStream {
     session: fieldglass::Session,
-    values: Mutex<std::collections::HashMap<u32, std::sync::Arc<Vec<Option<f64>>>>>,
+    /// The last few messages' values (#1803), as the NetCDF handle keeps its
+    /// planes: a color change, a probe or a contour of the message on screen
+    /// reads it again, and stepping through a file must not keep every message
+    /// it passed. See `ValueMemo` for the bound.
+    values: Mutex<ValueMemo>,
     /// The last warp's pixel-to-cell map, so a repaint that changes only the
     /// colors, or draws another message on the same grid, does not warp
     /// again (#1233).
     warps: fieldglass::WarpMemo,
+    /// How many messages this stream has decoded or synthesized; what a test
+    /// counts to hold that a repaint does not decode again.
+    #[cfg(test)]
+    decodes: std::sync::atomic::AtomicU64,
 }
 
 impl MessageStream {
     fn new(session: fieldglass::Session) -> Self {
         Self {
             session,
-            values: Mutex::new(std::collections::HashMap::new()),
+            values: Mutex::new(ValueMemo::default()),
             warps: fieldglass::WarpMemo::new(),
+            #[cfg(test)]
+            decodes: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -1226,13 +1245,11 @@ impl MessageStream {
             // message table; say what is missing instead.
             return Err(
                 if matches!((placed.ni, placed.nj), (Some(i), Some(j)) if i > 0 && j > 0) {
-                    Error::Unsupported {
-                        detail: format!(
-                            "the {} grid is {}: its geometry places no point on the Earth",
-                            placed.label,
-                            placed.placement.as_str(),
-                        ),
-                    }
+                    Error::unsupported(format!(
+                        "the {} grid is {}: its geometry places no point on the Earth",
+                        placed.label,
+                        placed.placement.as_str(),
+                    ))
                     .into()
                 } else {
                     no_display_raster()
@@ -1243,12 +1260,21 @@ impl MessageStream {
     }
 
     /// Values and placement — what every display entry point on a GRIB handle
-    /// works from.
+    /// works from — for message `index` read on its own: unless it is one of
+    /// the combined pair, the combined map is no longer the one on screen.
+    fn resolved(&self, index: u32) -> Result<ResolvedField, RenderError> {
+        self.memo().unpin_unless(&index);
+        self.resolved_kept(index)
+    }
+
+    /// `resolved`, leaving the pin as it is: for a member of a combined pair,
+    /// and for the arrows drawn over a map, which are an overlay and not the
+    /// map on screen.
     ///
     /// The placement is `place_message`'s rather than the decoded field's own
     /// georef, so the geometry is the one the message list describes: for a
     /// synthesized family, the global lat/lon raster its values land on.
-    fn resolved(&self, index: u32) -> Result<ResolvedField, RenderError> {
+    fn resolved_kept(&self, index: u32) -> Result<ResolvedField, RenderError> {
         // Values first, and that order is load-bearing. A message that cannot be
         // drawn is refused by the decoder with a reason that names the call that
         // *does* read it — bi-Fourier coefficients point at
@@ -1264,6 +1290,8 @@ impl MessageStream {
     /// when it is a band-limited spectral map (#637). Both GRIB handles'
     /// `render_grid`.
     fn render(&self, index: u32, options: &RenderOptions) -> Result<RenderedGrid, RenderError> {
+        // A plain draw: the combined map is no longer the one on screen.
+        self.memo().unpin();
         // A spectral message has no grid of its own; `resolved` synthesizes one
         // onto a global lat/lon grid and hands it back like any decoded field
         // (#330), so this path never special-cases it.
@@ -1276,6 +1304,10 @@ impl MessageStream {
     /// `render` for a combined map: `index_a` combined with
     /// `index_b` under `op`, labeled with the band limit either operand
     /// carries (#814). Both GRIB handles' `render_grid_combined`.
+    ///
+    /// The combined field is painted against `a`'s placement like any other
+    /// field, so projection, overlays, palette, scaling and manual bounds all
+    /// apply unchanged.
     fn render_combined(
         &self,
         index_a: u32,
@@ -1283,19 +1315,8 @@ impl MessageStream {
         op: &str,
         options: &RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(op).into_refusal()?;
-        let (raw_a, placed_a) = self.resolved(index_a)?;
-        let (raw_b, placed_b) = self.resolved(index_b)?;
-        let mut rendered = render_combined(
-            &self.warps,
-            &placed_a,
-            raw_a.as_ref(),
-            &placed_b,
-            raw_b.as_ref(),
-            op.as_str(),
-            options,
-        )?;
+        let combined = self.combined(index_a, index_b, op)?;
+        let mut rendered = render_placed(&self.warps, &combined.placed, &combined.values, options)?;
         rendered.truncation =
             fieldglass::combine_truncation(self.truncation(index_a)?, self.truncation(index_b)?)
                 .map(Into::into);
@@ -1406,15 +1427,12 @@ impl MessageStream {
     ) -> Result<Option<ProbeResult>, RenderError> {
         // Refused before either field is decoded — see `combined_field`.
         let op = fieldglass::op_from_wire(op).into_refusal()?;
-        let (raw_a, placed_a) = self.resolved(index_a)?;
-        let (raw_b, placed_b) = self.resolved(index_b)?;
-        let combined = combined_field(
-            &placed_a,
-            raw_a.as_ref(),
-            &placed_b,
-            raw_b.as_ref(),
-            op.as_str(),
-        )?;
+        let CombinedMessages {
+            placed: placed_a,
+            raw_a,
+            raw_b,
+            values: combined,
+        } = self.combined(index_a, index_b, op.as_str())?;
         let mut probed = probe_placed(&self.warps, &placed_a, &combined, options, px, py)?;
         if let Some(p) = probed.as_mut() {
             let detail_a = self.full_detail(index_a, p.grid_i, p.grid_j)?;
@@ -1462,13 +1480,8 @@ impl MessageStream {
     /// a GRIB field reconstructs to `f64`, and narrowing it on the way through
     /// would move every CSV export and probe readout the extension shows.
     fn values(&self, index: u32) -> Result<std::sync::Arc<Vec<Option<f64>>>, RenderError> {
-        if let Some(hit) = self
-            .values
-            .lock()
-            .expect("value cache mutex poisoned")
-            .get(&index)
-        {
-            return Ok(std::sync::Arc::clone(hit));
+        if let Some(hit) = self.memo().get(&index) {
+            return Ok(hit);
         }
         let field = self
             .session
@@ -1477,13 +1490,61 @@ impl MessageStream {
                 &fieldglass::DecodeOptions::new(fieldglass::Dtype::Auto),
             )
             .into_refusal()?;
+        #[cfg(test)]
+        self.decodes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let values = std::sync::Arc::new(field_values(&field));
-        self.values
-            .lock()
-            .expect("value cache mutex poisoned")
-            .insert(index, std::sync::Arc::clone(&values));
+        self.memo().insert(index, std::sync::Arc::clone(&values));
         Ok(values)
     }
+
+    /// The value memo, locked.
+    fn memo(&self) -> std::sync::MutexGuard<'_, ValueMemo> {
+        self.values.lock().expect("value memo mutex poisoned")
+    }
+
+    /// Messages `index_a` and `index_b` combined under the wire-tag `op`, as
+    /// one field placed as `a` is, with both operands' values beside it.
+    ///
+    /// Both are pinned in the value memo before either is read, so reading `b`
+    /// cannot push `a` out (#1319, #1803), and unpinned again if the pair is
+    /// refused, so a map that was never drawn holds nothing past the budget.
+    /// The op is refused before either is pinned or decoded — see
+    /// `combined_field`.
+    fn combined(
+        &self,
+        index_a: u32,
+        index_b: u32,
+        op: &str,
+    ) -> Result<CombinedMessages, RenderError> {
+        let op = fieldglass::op_from_wire(op).into_refusal()?;
+        self.memo().pin(&index_a, &index_b);
+        let combined = (|| -> Result<CombinedMessages, RenderError> {
+            let (raw_a, placed) = self.resolved_kept(index_a)?;
+            let (raw_b, placed_b) = self.resolved_kept(index_b)?;
+            let values = combined_field(&placed, &raw_a, &placed_b, &raw_b, op.as_str())?;
+            Ok(CombinedMessages {
+                placed,
+                raw_a,
+                raw_b,
+                values,
+            })
+        })();
+        if combined.is_err() {
+            // A refused pair is not on screen: leave nothing pinned.
+            self.memo().unpin();
+        }
+        combined
+    }
+}
+
+/// Two messages combined (`MessageStream::combined`): the result placed as
+/// message `a` is, and the two operands it was combined from.
+struct CombinedMessages {
+    placed: Placed,
+    raw_a: std::sync::Arc<Vec<Option<f64>>>,
+    raw_b: std::sync::Arc<Vec<Option<f64>>>,
+    values: Vec<Option<f64>>,
 }
 
 impl MessageStream {
@@ -1501,18 +1562,33 @@ impl MessageStream {
         message_index: u32,
         options: Option<serde_json::Value>,
     ) -> Result<DisplayGrid, RenderError> {
-        let options: fieldglass::DisplayDecodeOptions =
-            match handle::object_or_absent(options, "options object")? {
-                None => fieldglass::DisplayDecodeOptions::default(),
-                Some(v) => serde_json::from_value(v).map_err(|e| {
-                    fieldglass::Error::invalid_option(format!(
-                        "could not read the options object: {e}"
-                    ))
-                })?,
-            };
+        let options = display_decode_options(options)?;
         let field = self.session.decode_display(message_index, &options)?;
         Ok(DisplayGrid::new(field))
     }
+}
+
+/// `decodeDisplay`'s `{ reduction?, dtype? }`, read strictly by serde; absent
+/// is the defaults.
+fn display_decode_options(
+    options: Option<serde_json::Value>,
+) -> Result<fieldglass::DisplayDecodeOptions, RenderError> {
+    Ok(match handle::object_or_absent(options, "options object")? {
+        None => fieldglass::DisplayDecodeOptions::default(),
+        Some(v) => serde_json::from_value(v).map_err(|e| {
+            fieldglass::Error::invalid_option(format!("could not read the options object: {e}"))
+        })?,
+    })
+}
+
+/// See `handle::decode_display_prefix_for_js`.
+pub(crate) fn decode_display_prefix(
+    bytes: Vec<u8>,
+    options: Option<serde_json::Value>,
+) -> Result<DisplayGrid, RenderError> {
+    let options = display_decode_options(options)?;
+    let field = fieldglass::Session::decode_display_prefix(bytes, &options)?;
+    Ok(DisplayGrid::new(field))
 }
 
 /// Paint a `DisplayGrid` under `options`, through the same projection pipeline
@@ -1566,36 +1642,42 @@ fn closed_display_grid() -> RenderError {
 /// The refusal every GRIB display entry point gives a message whose grid has no
 /// dimensions — see `MessageStream::placed`.
 fn no_display_raster() -> RenderError {
-    Error::Unsupported {
-        detail: "grid has no declared dimensions".to_string(),
-    }
-    .into()
+    Error::unsupported("grid has no declared dimensions").into()
+}
+
+/// A GRIB file held open across napi calls, read through `fieldglass::Session`:
+/// [`Grib1File`] or [`Grib2File`].
+///
+/// A `MessageStream` plus `bytes`, which is what one edition keeps beside it.
+/// Every display entry point resolves a message through the stream, which is
+/// where decoding, synthesis of a spectral field onto its global grid, and the
+/// one value memo all live, so the two editions share every one of them; only
+/// opening a file and GRIB1's `setP1` edit are an edition's own (#1933).
+#[derive(Debug)]
+pub struct GribFile<B> {
+    /// What the edition keeps of the file beside the session: GRIB1 its
+    /// bytes, for the `P1` edit, and GRIB2 nothing.
+    bytes: B,
+    stream: MessageStream,
 }
 
 /// A GRIB1 file held open across napi calls, read through `fieldglass::Session`.
 ///
-/// A `MessageStream` plus the file's bytes. Every display entry point below
-/// resolves a message through the stream, which is where decoding, synthesis of
-/// a spectral field onto its global grid, and the one value memo all live —
-/// shared with `Grib2File`, which is the same stream without the bytes.
-///
-/// `bytes` is kept because the handle's `setP1` hands a freshly edited file back to
-/// JavaScript and a session returns no bytes. It is the *same* allocation the
-/// session reads through (`Arc<[u8]>`), so opening a file still costs one copy
-/// on top of the buffer JavaScript holds — the saving #411 made, kept. GRIB2 has
-/// no edit path, which is the whole of the asymmetry.
-#[derive(Debug)]
-pub struct Grib1File {
-    /// The file, shared with the session reading it rather than copied.
-    ///
-    /// Kept because the `P1` edit returns a whole new file, and a session hands
-    /// no bytes back. `Arc<[u8]>` so this and the session are one allocation —
-    /// the copy #411 removed to save memory stays removed.
-    bytes: std::sync::Arc<[u8]>,
-    stream: MessageStream,
-}
+/// Its `bytes` are kept because the handle's `setP1` hands a freshly edited
+/// file back to JavaScript and a session returns no bytes. They are the *same*
+/// allocation the session reads through (`Arc<[u8]>`), so opening a file still
+/// costs one copy on top of the buffer JavaScript holds: the saving #411 made,
+/// kept. GRIB2 has no edit path, which is the whole of the asymmetry.
+pub type Grib1File = GribFile<std::sync::Arc<[u8]>>;
 
-impl Grib1File {
+/// A GRIB2 file held open across napi calls, read through `fieldglass::Session`.
+///
+/// [`Grib1File`] without the bytes: GRIB2 has no edit path, so nothing needs
+/// the file back once the session has it. Decoding, synthesis and the value memo
+/// are the shared `MessageStream`'s.
+pub type Grib2File = GribFile<()>;
+
+impl<B> GribFile<B> {
     /// How many messages the file holds: `message(i)` answers for every `i`
     /// below it. The browser host's `count()`, and `fieldglass::Session::count`.
     pub fn count(&self) -> u32 {
@@ -1615,10 +1697,12 @@ impl Grib1File {
     /// The handle's `decode`: one message's values, packed at the width
     /// `options` asks for, a masked cell `0` and `mask` saying which are present.
     ///
-    /// Resolved like every other entry point on this handle: a spectral message
-    /// has no raster of its own, so it is synthesized onto a global lat/lon grid
-    /// first and comes back as an ordinary field (#330, #580). Reading the
-    /// coefficients themselves is `Grib1Reader::decode_spectral_message` in
+    /// Resolved like every other entry point on this handle: a spectral or
+    /// HEALPix message has no raster of its own, so it is put on a global
+    /// lat/lon grid first and comes back as an ordinary field (#330, #580).
+    /// Reading the coefficients or the pixel list themselves is
+    /// `Grib1Reader::decode_spectral_message`, or
+    /// `Grib2Reader::decode_spectral_message` / `decode_message_values`, in
     /// Rust; this is the renderable field.
     pub fn decode(
         &self,
@@ -1629,15 +1713,15 @@ impl Grib1File {
         decoded_grid(&raw, placed.ni, placed.nj, options)
     }
 
-    /// Serialize one message's decoded field as CSV — `"matrix"` (a 2-D grid of
-    /// values) or `"long"` (a `lat,lon,value` table), missing points as empty
-    /// value cells. The long format needs per-point coordinates, so it covers
-    /// the same families as contours (the lat/lon family and the projected
-    /// planar ones); the matrix format works for any grid with declared
-    /// dimensions. See the GRIB2 counterpart for details. A grid outside that
-    /// set is refused with an error that names every family in it — the
-    /// authoritative list, read out of the table the gate itself consults, so
-    /// it cannot drift from what is actually accepted (#470).
+    /// Serialize one message's decoded field as CSV. `format` is `"matrix"` (a
+    /// 2-D grid of values) or `"long"` (a `lat,lon,value` table); missing points
+    /// come out as empty value cells. The long format needs per-point
+    /// geolocation, so it covers the same families as contours (the lat/lon
+    /// family and the projected planar ones) — the matrix format works for any
+    /// grid with declared dimensions. A grid outside that set is refused with
+    /// an error that names every family in it — the authoritative list, read
+    /// out of the table the gate itself consults, so it cannot drift from what
+    /// is actually accepted (#470).
     pub fn export_csv(&self, message_index: u32, format: String) -> Result<Vec<u8>, RenderError> {
         self.stream.csv(message_index, &format).map(csv_buffer)
     }
@@ -1660,35 +1744,14 @@ impl Grib1File {
         message_index_b: u32,
         op: &str,
     ) -> Result<LineResult, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(op).into_refusal()?;
-        let (raw_a, placed_a) = self.resolved(message_index_a)?;
-        let (raw_b, placed_b) = self.resolved(message_index_b)?;
-        let combined = combined_field(
-            &placed_a,
-            raw_a.as_ref(),
-            &placed_b,
-            raw_b.as_ref(),
-            op.as_str(),
-        )?;
+        let combined = self.stream.combined(message_index_a, message_index_b, op)?;
         let (name, units) = self.stream.parameter(message_index_a)?;
-        zonal_mean_of(&combined, &placed_a, name.as_deref(), units.as_deref())
-    }
-
-    /// Patch the PDS `p1` (forecast period) octet of one message and return a
-    /// fresh file: the handle's `setP1`. A caller opens a new handle over those
-    /// bytes, so a handle's state never changes under an edit.
-    ///
-    /// The copy happens here rather than being served from a copy the handle
-    /// keeps: the bytes come from the reader, which owns the only one (#411).
-    /// Editing is rare and already allocates a whole new file either way, so
-    /// this costs the same as before while the handle costs a file less.
-    pub(crate) fn patched_p1_bytes(
-        &self,
-        message_index: u32,
-        value: u32,
-    ) -> Result<Vec<u8>, RenderError> {
-        fieldglass::grib1::with_p1_octet(&self.bytes, message_index, value).into_refusal()
+        zonal_mean_of(
+            &combined.values,
+            &combined.placed,
+            name.as_deref(),
+            units.as_deref(),
+        )
     }
 
     /// The handle's `renderGrid` for one message. The refusal is the engine's, so
@@ -1771,8 +1834,10 @@ impl Grib1File {
         spacing: Option<u32>,
         grid_relative: Option<bool>,
     ) -> Result<ProjectedVectors, RenderError> {
-        let (u, placed_u) = self.resolved(message_index_u)?;
-        let (v, placed_v) = self.resolved(message_index_v)?;
+        // Arrows are drawn over the map on screen, not in place of it, so
+        // they leave a combined map's pin alone.
+        let (u, placed_u) = self.stream.resolved_kept(message_index_u)?;
+        let (v, placed_v) = self.stream.resolved_kept(message_index_v)?;
         // Two grids are the more basic mismatch, so they are named first.
         fieldglass::aligned(&placed_u.source(), &placed_v.source()).into_refusal()?;
         let grid_relative =
@@ -1835,44 +1900,25 @@ impl Grib1File {
         options: RenderOptions,
         interval: Option<f64>,
     ) -> Result<ProjectedOverlay, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(&op)?;
-        let (raw_a, placed_a) = self.resolved(message_index_a)?;
-        let (raw_b, placed_b) = self.resolved(message_index_b)?;
-        let combined = combined_field(
-            &placed_a,
-            raw_a.as_ref(),
-            &placed_b,
-            raw_b.as_ref(),
-            op.as_str(),
-        )?;
-        project_contours_impl(&self.stream.warps, &placed_a, &combined, &options, interval)
-            .map(ProjectedOverlay::from_polylines)
-    }
-}
-
-impl Grib1File {
-    /// A handle over `bytes`, for callers that are not JavaScript.
-    pub(crate) fn from_vec(bytes: Vec<u8>) -> Result<Self, RenderError> {
-        let bytes: std::sync::Arc<[u8]> = bytes.into();
-        let session =
-            fieldglass::Session::open_source(std::sync::Arc::clone(&bytes)).into_refusal()?;
-        Ok(Self {
-            bytes,
-            stream: MessageStream::new(session),
-        })
+        let combined = self
+            .stream
+            .combined(message_index_a, message_index_b, &op)?;
+        project_contours_impl(
+            &self.stream.warps,
+            &combined.placed,
+            &combined.values,
+            &options,
+            interval,
+        )
+        .map(ProjectedOverlay::from_polylines)
     }
 
     /// Message `index` as `message(i)` hands it to JavaScript, read back into
     /// the API type, so a test asserts on what actually crossed.
     #[cfg(test)]
     fn info(&self, message_index: u32) -> Result<fieldglass::MessageInfo, RenderError> {
-        serde_json::from_value(self.message(message_index)?).map_err(|e| {
-            Error::Decode {
-                detail: e.to_string(),
-            }
-            .into()
-        })
+        serde_json::from_value(self.message(message_index)?)
+            .map_err(|e| Error::decode(e.to_string()).into())
     }
 
     fn resolved(&self, message_index: u32) -> Result<ResolvedField, RenderError> {
@@ -1885,22 +1931,36 @@ impl Grib1File {
     }
 }
 
-/// A GRIB2 file held open across napi calls, read through `fieldglass::Session`.
-///
-/// `Grib1File` without the bytes: GRIB2 has no edit path, so nothing needs
-/// the file back once the session has it. Decoding, synthesis and the value memo
-/// are the shared `MessageStream`'s.
-#[derive(Debug)]
-pub struct Grib2File {
-    stream: MessageStream,
+impl Grib1File {
+    /// Patch the PDS `p1` (forecast period) octet of one message and return a
+    /// fresh file: the handle's `setP1`. A caller opens a new handle over those
+    /// bytes, so a handle's state never changes under an edit.
+    ///
+    /// The copy happens here rather than being served from a copy the handle
+    /// keeps: the bytes come from the reader, which owns the only one (#411).
+    /// Editing is rare and already allocates a whole new file either way, so
+    /// this costs the same as before while the handle costs a file less.
+    pub(crate) fn patched_p1_bytes(
+        &self,
+        message_index: u32,
+        value: u32,
+    ) -> Result<Vec<u8>, RenderError> {
+        fieldglass::grib1::with_p1_octet(&self.bytes, message_index, value).into_refusal()
+    }
+
+    /// A handle over `bytes`, for callers that are not JavaScript.
+    pub(crate) fn from_vec(bytes: Vec<u8>) -> Result<Self, RenderError> {
+        let bytes: std::sync::Arc<[u8]> = bytes.into();
+        let session =
+            fieldglass::Session::open_source(std::sync::Arc::clone(&bytes)).into_refusal()?;
+        Ok(Self {
+            bytes,
+            stream: MessageStream::new(session),
+        })
+    }
 }
 
 impl Grib2File {
-    /// How many messages the file holds — see `Grib1File::count`.
-    pub fn count(&self) -> u32 {
-        self.stream.session.count()
-    }
-
     /// The handle's `decodeDisplay` for this file — see
     /// `MessageStream::decode_display`.
     #[cfg(test)]
@@ -1923,248 +1983,13 @@ impl Grib2File {
         render_display_grid(field, full_stats, options)
     }
 
-    /// One message's metadata as the fieldglass API states it — see
-    /// `Grib1File::message`.
-    pub fn message(&self, message_index: u32) -> Result<serde_json::Value, RenderError> {
-        self.stream.message_info(message_index)
-    }
-
-    /// Decode one message's values and mask, without painting them. Errors
-    /// when the index is out of range or the grid declares no dimensions.
-    ///
-    /// Resolved like every other entry point on this handle: a spectral or
-    /// HEALPix message has no raster of its own, so it is put on a global
-    /// lat/lon grid first and comes back as an ordinary field (#330, #580).
-    /// Reading the coefficients or the pixel list themselves is
-    /// `Grib2Reader::decode_spectral_message` / `decode_message_values` in
-    /// Rust; this is the renderable field.
-    pub fn decode(
-        &self,
-        message_index: u32,
-        options: &fieldglass::DecodeOptions,
-    ) -> Result<DecodedGrid, RenderError> {
-        let (raw, placed) = self.resolved(message_index)?;
-        decoded_grid(&raw, placed.ni, placed.nj, options)
-    }
-
-    /// Serialize one message's decoded field as CSV. `format` is `"matrix"` (a
-    /// 2-D grid of values) or `"long"` (a `lat,lon,value` table); missing points
-    /// come out as empty value cells. The long format needs per-point
-    /// geolocation, so it covers the same families as contours (the lat/lon
-    /// family and the projected planar ones) — the matrix format works for any
-    /// grid with declared dimensions. A grid outside that set is refused with
-    /// an error that names every family in it — the authoritative list, read
-    /// out of the table the gate itself consults, so it cannot drift from what
-    /// is actually accepted (#470).
-    pub fn export_csv(&self, message_index: u32, format: String) -> Result<Vec<u8>, RenderError> {
-        self.stream.csv(message_index, &format).map(csv_buffer)
-    }
-
-    /// Each row's mean over longitude, against latitude (#240) — see
-    /// `fieldglass::render::zonal_mean`. Refused for a grid whose rows are not
-    /// circles of latitude.
-    pub fn zonal_mean(&self, message_index: u32) -> Result<LineResult, RenderError> {
-        let (raw, placed) = self.resolved(message_index)?;
-        let (name, units) = self.stream.parameter(message_index)?;
-        zonal_mean_of(&raw, &placed, name.as_deref(), units.as_deref())
-    }
-
-    /// The zonal mean of a combined map (#1208): the two messages combined
-    /// under `op`, as the map draws them, then averaged. Named as message
-    /// `a` is.
-    pub(crate) fn zonal_mean_combined(
-        &self,
-        message_index_a: u32,
-        message_index_b: u32,
-        op: &str,
-    ) -> Result<LineResult, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(op).into_refusal()?;
-        let (raw_a, placed_a) = self.resolved(message_index_a)?;
-        let (raw_b, placed_b) = self.resolved(message_index_b)?;
-        let combined = combined_field(
-            &placed_a,
-            raw_a.as_ref(),
-            &placed_b,
-            raw_b.as_ref(),
-            op.as_str(),
-        )?;
-        let (name, units) = self.stream.parameter(message_index_a)?;
-        zonal_mean_of(&combined, &placed_a, name.as_deref(), units.as_deref())
-    }
-
-    /// The handle's `renderGrid` for one message. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1155).
-    pub(crate) fn render_grid(
-        &self,
-        message_index: u32,
-        options: RenderOptions,
-    ) -> Result<RenderedGrid, RenderError> {
-        self.stream.render(message_index, &options)
-    }
-
-    /// The handle's `renderGrid` for a combined target `{ a, b, op }`. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1155).
-    pub(crate) fn render_grid_combined(
-        &self,
-        message_index_a: u32,
-        message_index_b: u32,
-        op: String,
-        options: RenderOptions,
-    ) -> Result<RenderedGrid, RenderError> {
-        self.stream
-            .render_combined(message_index_a, message_index_b, &op, &options)
-    }
-
-    /// Project geographic polylines onto the same raster `render_grid`
-    /// produces for these `options` (#72). Sibling to `Grib1File::project_overlay`.
-    pub fn project_overlay(
-        &self,
-        message_index: u32,
-        options: RenderOptions,
-        latlon: &[f64],
-        ring_lengths: &[u32],
-    ) -> Result<ProjectedOverlay, RenderError> {
-        let placed = self.stream.placed(message_index)?;
-        overlay_placed(&self.stream.warps, &placed, &options, latlon, ring_lengths)
-            .map(ProjectedOverlay::from_polylines)
-    }
-
-    /// Arrows for a vector field built from two messages (#241). Sibling to
-    /// `Grib1File::project_vectors`.
-    pub fn project_vectors(
-        &self,
-        message_index_u: u32,
-        message_index_v: u32,
-        options: RenderOptions,
-        spacing: Option<u32>,
-        grid_relative: Option<bool>,
-    ) -> Result<ProjectedVectors, RenderError> {
-        let (u, placed_u) = self.resolved(message_index_u)?;
-        let (v, placed_v) = self.resolved(message_index_v)?;
-        // Two grids are the more basic mismatch, so they are named first.
-        fieldglass::aligned(&placed_u.source(), &placed_v.source()).into_refusal()?;
-        let grid_relative =
-            self.stream
-                .component_frame(message_index_u, message_index_v, grid_relative)?;
-        let pairing = self
-            .stream
-            .session
-            .vector_pairing(message_index_u, message_index_v)
-            .into_refusal()?;
-        project_vectors_impl(
-            &self.stream.warps,
-            (&placed_u, u.as_ref()),
-            (&placed_v, v.as_ref()),
-            &options,
-            spacing,
-            grid_relative,
-        )
-        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing))
-    }
-
-    /// The handle's `projectContours` for one field. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1156).
-    pub(crate) fn project_contours(
-        &self,
-        message_index: u32,
-        options: RenderOptions,
-        interval: Option<f64>,
-    ) -> Result<ProjectedOverlay, RenderError> {
-        let (raw, placed) = self.resolved(message_index)?;
-        project_contours_impl(
-            &self.stream.warps,
-            &placed,
-            raw.as_ref(),
-            &options,
-            interval,
-        )
-        .map(ProjectedOverlay::from_polylines)
-    }
-
-    /// Point-probe readout for this message. Sibling to
-    /// `Grib1File::probe`.
-    pub fn probe(
-        &self,
-        message_index: u32,
-        options: RenderOptions,
-        px: u32,
-        py: u32,
-    ) -> Result<Option<ProbeResult>, RenderError> {
-        self.stream.probe(message_index, &options, px, py)
-    }
-
-    /// Probe a difference/sum/… map (#329) — sibling to
-    /// `Grib1File::probe_combined`. Reads the combined field so the readout
-    /// matches the displayed map, not field A.
-    #[allow(clippy::too_many_arguments)]
-    pub fn probe_combined(
-        &self,
-        message_index_a: u32,
-        message_index_b: u32,
-        op: String,
-        options: RenderOptions,
-        px: u32,
-        py: u32,
-    ) -> Result<Option<ProbeResult>, RenderError> {
-        self.stream
-            .probe_combined(message_index_a, message_index_b, &op, &options, px, py)
-    }
-
-    /// The handle's `projectContours` for a combined target. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1156).
-    pub(crate) fn project_contours_combined(
-        &self,
-        message_index_a: u32,
-        message_index_b: u32,
-        op: String,
-        options: RenderOptions,
-        interval: Option<f64>,
-    ) -> Result<ProjectedOverlay, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(&op)?;
-        let (raw_a, placed_a) = self.resolved(message_index_a)?;
-        let (raw_b, placed_b) = self.resolved(message_index_b)?;
-        let combined = combined_field(
-            &placed_a,
-            raw_a.as_ref(),
-            &placed_b,
-            raw_b.as_ref(),
-            op.as_str(),
-        )?;
-        project_contours_impl(&self.stream.warps, &placed_a, &combined, &options, interval)
-            .map(ProjectedOverlay::from_polylines)
-    }
-}
-
-impl Grib2File {
     /// A handle over `bytes`, for callers that are not JavaScript.
     pub(crate) fn from_vec(bytes: Vec<u8>) -> Result<Self, RenderError> {
         let session = fieldglass::Session::open(bytes).into_refusal()?;
         Ok(Self {
+            bytes: (),
             stream: MessageStream::new(session),
         })
-    }
-
-    /// Message `index` as `message(i)` hands it to JavaScript, read back into
-    /// the API type, so a test asserts on what actually crossed.
-    #[cfg(test)]
-    fn info(&self, message_index: u32) -> Result<fieldglass::MessageInfo, RenderError> {
-        serde_json::from_value(self.message(message_index)?).map_err(|e| {
-            Error::Decode {
-                detail: e.to_string(),
-            }
-            .into()
-        })
-    }
-
-    fn resolved(&self, message_index: u32) -> Result<ResolvedField, RenderError> {
-        self.stream.resolved(message_index)
-    }
-
-    #[cfg(test)]
-    fn resolved_georef(&self, message_index: u32) -> Result<fieldglass::Georef, RenderError> {
-        self.stream.resolved_georef(message_index)
     }
 }
 
@@ -2431,8 +2256,9 @@ impl Cells for std::sync::Arc<Vec<Option<f64>>> {
     }
 }
 
-/// The planes or slices a handle keeps: the most recently used, newest last.
-/// `PlaneMemo` is the NetCDF handle's, `SliceMemo` the Zarr handle's.
+/// The planes, slices or messages a handle keeps: the most recently used,
+/// newest last. `PlaneMemo` is the NetCDF handle's, `SliceMemo` the Zarr
+/// handle's, `ValueMemo` a GRIB handle's (#1803).
 ///
 /// Bounded twice, because ADR-0011 rejects a memo that grows with use: at most
 /// `Self::ENTRIES` entries, enough for an A/B comparison and the frames either
@@ -2454,11 +2280,11 @@ impl Cells for std::sync::Arc<Vec<Option<f64>>> {
 /// That memo is bounded by size and is a pure function of the file, the kind
 /// ADR-0011 lets a library keep; which slices to keep is this memo's policy.
 #[derive(Debug)]
-struct PinnedLru<V, const CELLS: usize> {
-    entries: std::collections::VecDeque<(PlaneKey, V)>,
+struct PinnedLru<K, V, const CELLS: usize> {
+    entries: std::collections::VecDeque<(K, V)>,
     /// The keys of the combined map's two entries, empty when the map on
     /// screen is not a combined one.
-    pair: Vec<PlaneKey>,
+    pair: Vec<K>,
     /// The cell budget: `CELLS`, less in a test.
     cells: usize,
     /// How many entries were inserted, which is how many were decoded: an
@@ -2471,7 +2297,7 @@ struct PinnedLru<V, const CELLS: usize> {
     hits: u64,
 }
 
-impl<V, const CELLS: usize> Default for PinnedLru<V, CELLS> {
+impl<K, V, const CELLS: usize> Default for PinnedLru<K, V, CELLS> {
     fn default() -> Self {
         Self {
             entries: std::collections::VecDeque::new(),
@@ -2485,7 +2311,7 @@ impl<V, const CELLS: usize> Default for PinnedLru<V, CELLS> {
     }
 }
 
-impl<V: Cells + Clone, const CELLS: usize> PinnedLru<V, CELLS> {
+impl<K: PartialEq + Clone, V: Cells + Clone, const CELLS: usize> PinnedLru<K, V, CELLS> {
     /// The most entries kept.
     const ENTRIES: usize = 4;
     /// The most cells kept across them, which a test reads by value.
@@ -2493,7 +2319,7 @@ impl<V: Cells + Clone, const CELLS: usize> PinnedLru<V, CELLS> {
     const CELLS: usize = CELLS;
 
     /// The entry `key` names, if it is kept, marked as the most recently used.
-    fn get(&mut self, key: &PlaneKey) -> Option<V> {
+    fn get(&mut self, key: &K) -> Option<V> {
         let at = self.entries.iter().position(|(k, _)| k == key)?;
         let entry = self.entries.remove(at)?;
         let value = entry.1.clone();
@@ -2507,7 +2333,7 @@ impl<V: Cells + Clone, const CELLS: usize> PinnedLru<V, CELLS> {
 
     /// Keep `value` as the most recently used, dropping the least recently
     /// used past either bound.
-    fn insert(&mut self, key: PlaneKey, value: V) {
+    fn insert(&mut self, key: K, value: V) {
         #[cfg(test)]
         {
             self.inserted += 1;
@@ -2534,7 +2360,7 @@ impl<V: Cells + Clone, const CELLS: usize> PinnedLru<V, CELLS> {
     }
 
     /// The combined map's two entries, which the cell budget leaves alone.
-    fn pin(&mut self, a: &PlaneKey, b: &PlaneKey) {
+    fn pin(&mut self, a: &K, b: &K) {
         self.pair = vec![a.clone(), b.clone()];
     }
 
@@ -2545,7 +2371,7 @@ impl<V: Cells + Clone, const CELLS: usize> PinnedLru<V, CELLS> {
 
     /// An entry was read on its own: unless it is one of the pair, the map on
     /// screen is no longer the combined one.
-    fn unpin_unless(&mut self, key: &PlaneKey) {
+    fn unpin_unless(&mut self, key: &K) {
         if !self.pair.contains(key) {
             self.pair.clear();
         }
@@ -2554,7 +2380,16 @@ impl<V: Cells + Clone, const CELLS: usize> PinnedLru<V, CELLS> {
 
 /// The NetCDF handle's planes: 16 M cells, 256 MB of `Option<f64>`, so four
 /// planes of a 0.1 degree global grid (6.5 M cells each) do not all fit.
-type PlaneMemo = PinnedLru<std::sync::Arc<Vec<Option<f64>>>, { 16 << 20 }>;
+type PlaneMemo = PinnedLru<PlaneKey, std::sync::Arc<Vec<Option<f64>>>, VALUE_CELLS>;
+
+/// A GRIB handle's decoded messages, keyed by message index (#1803), under
+/// `PlaneMemo`'s budget: four HRRR CONUS messages (1.9 M cells each) fit, four
+/// of a 0.1 degree global grid do not.
+type ValueMemo = PinnedLru<u32, std::sync::Arc<Vec<Option<f64>>>, VALUE_CELLS>;
+
+/// The cell budget of `PlaneMemo` and `ValueMemo`: 16 M cells, 256 MB of
+/// `Option<f64>`.
+const VALUE_CELLS: usize = 16 << 20;
 
 /// What names a plane or slice in a memo: the two drawn axes are not part of
 /// the fixed indices, whatever the caller holds there.
@@ -2795,6 +2630,19 @@ impl NetcdfFile {
     /// through the rule `Session::undrawable` follows (#1129, #1073).
     pub(crate) fn undrawable(&self) -> Vec<fieldglass::LeftOutArray> {
         fieldglass::undrawable_of(&self.arrays())
+    }
+
+    /// Whether the listing names `name` undecodable, which placement then
+    /// takes as absent, as `Session` does (#1855).
+    fn undecodable_named(&self, name: &str) -> bool {
+        self.unread.undecodable().iter().any(|u| u.name == name)
+    }
+
+    /// The arrays the file lists that a read cannot decode, each with the
+    /// read's refusal, through the rule `Session::undecodable` follows
+    /// (#1855).
+    pub(crate) fn undecodable(&self) -> Vec<fieldglass::LeftOutArray> {
+        fieldglass::undecodable_of(&self.arrays())
     }
 
     /// The coordinate values along one axis of a variable, for labeling a
@@ -3091,11 +2939,9 @@ impl NetcdfFile {
             .into_iter()
             .find(|v| v.decode_index == variable_index as usize)
             .ok_or_else(|| {
-                Error::Unsupported {
-                    detail: format!(
-                        "variable index {variable_index} is not a renderable NetCDF variable"
-                    ),
-                }
+                Error::unsupported(format!(
+                    "variable index {variable_index} is not a renderable NetCDF variable"
+                ))
                 .into()
             })
     }
@@ -3116,26 +2962,9 @@ impl NetcdfFile {
         x_dim: usize,
         slice_indices: &[u32],
     ) -> Result<std::sync::Arc<Vec<Option<f64>>>, RenderError> {
-        let rank = var.dims.len();
-        if slice_indices.len() != rank {
-            return Err(Error::invalid_option(format!(
-                "sliceIndices length {} does not match variable rank {rank}",
-                slice_indices.len()
-            ))
-            .into());
-        }
-        // The same refusal `Session::decode_slice` gives, before the reader
-        // sees an axis pair it would call a parse error.
-        if y_dim == x_dim || y_dim >= rank || x_dim >= rank {
-            return Err(Error::invalid_option(format!(
-                "{:?} has {rank} dimensions; y_dim {y_dim} and x_dim {x_dim} must be \
-                 different and within them",
-                presented_name(&var.name)
-            ))
-            .into());
-        }
-        // Each held index against its own axis, as `decode_line` words it
-        // (#1301), before the reader calls it a parse error.
+        // The check `Session::decode_slice` runs (#1804): the length, the axis
+        // pair, then each held index against its own axis, as `decode_line`
+        // words it (#1301), before the reader calls any of them a parse error.
         // The dimensions are named the way the variables list names them, as
         // the variable is, so a grouped file reads one way (#1648).
         let presented_dims: Vec<_> = var
@@ -3147,7 +2976,7 @@ impl NetcdfFile {
                 d
             })
             .collect();
-        fieldglass::check_slice_indices(
+        fieldglass::check_slice_request(
             presented_name(&var.name),
             &presented_dims,
             y_dim,
@@ -3170,12 +2999,10 @@ impl NetcdfFile {
         // `renderable` found the variable in this view, so it has the
         // attributes the unpack reads.
         let attributes = self.view.var(var.decode_index).ok_or_else(|| {
-            RenderError::from(Error::Decode {
-                detail: format!(
-                    "variable index {} has no attributes in this file's view",
-                    var.decode_index
-                ),
-            })
+            RenderError::from(Error::decode(format!(
+                "variable index {} has no attributes in this file's view",
+                var.decode_index
+            )))
         })?;
         let plane = self
             .reader
@@ -3242,7 +3069,9 @@ impl NetcdfFile {
         // a decoder's. See the field's own docs for what that key is worth.
         let built = self
             .reader
-            .curvilinear_index(&self.view, var, y_dim, x_dim)
+            .curvilinear_index_with_absent(&self.view, var, y_dim, x_dim, |n| {
+                self.undecodable_named(n)
+            })
             .into_refusal()?
             .map(std::sync::Arc::new);
         self.curvilinear
@@ -3263,23 +3092,10 @@ impl NetcdfFile {
         y_dim: usize,
         x_dim: usize,
     ) -> Result<SliceResolution, RenderError> {
-        let y_axis = var.dims.get(y_dim).ok_or_else(|| {
-            RenderError::from(Error::invalid_option(format!(
-                "yDim {y_dim} out of range for {:?}",
-                presented_name(&var.name)
-            )))
-        })?;
-        let x_axis = var.dims.get(x_dim).ok_or_else(|| {
-            RenderError::from(Error::invalid_option(format!(
-                "xDim {x_dim} out of range for {:?}",
-                presented_name(&var.name)
-            )))
-        })?;
-        if y_dim == x_dim {
-            return Err(
-                Error::invalid_option("the X and Y axes must be different dimensions").into(),
-            );
-        }
+        // The axis pair as `Session::place_slice` checks it (#1804): no held
+        // indices, since placing a slice reads none.
+        fieldglass::check_slice_axes(presented_name(&var.name), &var.dims, y_dim, x_dim)?;
+        let (y_axis, x_axis) = (&var.dims[y_dim], &var.dims[x_dim]);
         let (ni, nj) = (x_axis.length as u32, y_axis.length as u32);
 
         // A curvilinear grid (#445) takes precedence over everything below: it
@@ -3302,7 +3118,9 @@ impl NetcdfFile {
         // does. What is left here is the one rule this seam still owns.
         let placement = self
             .reader
-            .slice_placement(&self.view, var, y_dim, x_dim)
+            .slice_placement_with_absent(&self.view, var, y_dim, x_dim, |n| {
+                self.undecodable_named(n)
+            })
             .into_refusal()?;
 
         // Whether the chosen Y axis really is a latitude, as opposed to a level
@@ -3596,7 +3414,7 @@ type CombinedSlices = (std::sync::Arc<ZarrSlice>, Vec<Option<f64>>);
 /// `Option` copy every display reads) plus its geometry once, which is 28 bytes
 /// a cell for a curvilinear grid, so the budget bounds the memo near 200 MB
 /// plus that.
-type SliceMemo = PinnedLru<std::sync::Arc<ZarrSlice>, { 8 << 20 }>;
+type SliceMemo = PinnedLru<PlaneKey, std::sync::Arc<ZarrSlice>, { 8 << 20 }>;
 
 impl Cells for std::sync::Arc<ZarrSlice> {
     fn cells(&self) -> usize {
@@ -4223,19 +4041,14 @@ fn field_values(field: &fieldglass::Field) -> Vec<Option<f64>> {
 
 /// `field_values` over the two parts, for a display field as well (#1082).
 fn cell_values(values: &fieldglass::Values, mask: &[u8]) -> Vec<Option<f64>> {
-    let dense: Vec<f64> = match values {
-        fieldglass::Values::F64(v) => v.clone(),
-        fieldglass::Values::F32(v) => v.iter().map(|x| f64::from(*x)).collect(),
-        // `Values` is `#[non_exhaustive]`; a width added later must be handled
-        // rather than silently read as nothing.
-        other => {
-            debug_assert!(false, "a values width this host does not rejoin: {other:?}");
-            Vec::new()
-        }
-    };
+    // `Values::get` is the umbrella's own width dispatch: its `match` is
+    // exhaustive in the crate that owns `Values`, so a width added later fails
+    // to compile there rather than reading as nothing here (#1806). A `match`
+    // on `Values` in this crate needs a wildcard arm, which is the silent one.
     mask.iter()
-        .zip(dense)
-        .map(|(&present, value)| (present == 1).then_some(value))
+        .take(values.len())
+        .enumerate()
+        .map(|(k, &present)| (present == 1).then(|| values.get(k)).flatten())
         .collect()
 }
 
@@ -4265,23 +4078,6 @@ fn combined_field(
 ) -> Result<Vec<Option<f64>>, RenderError> {
     let op = fieldglass::op_from_wire(op).into_refusal()?;
     fieldglass::combine_values(&a.source(), raw_a, &b.source(), raw_b, op).into_refusal()
-}
-
-/// `combined_field` followed by the ordinary render, against the **primary**
-/// field's placement. Because the combined field is just another
-/// `Vec<Option<f64>>`, projection, overlays, palette, scaling and manual bounds
-/// all apply unchanged.
-fn render_combined(
-    warps: &fieldglass::WarpMemo,
-    a: &Placed,
-    raw_a: &[Option<f64>],
-    b: &Placed,
-    raw_b: &[Option<f64>],
-    op: &str,
-    options: &RenderOptions,
-) -> Result<RenderedGrid, RenderError> {
-    let combined = combined_field(a, raw_a, b, raw_b, op)?;
-    render_placed(warps, a, &combined, options)
 }
 
 /// What a render fails with on its way to JavaScript (#1155).
@@ -4316,11 +4112,22 @@ impl From<fieldglass::Error> for RenderError {
 impl RenderError {
     /// The error a `#[napi]` method returns.
     ///
-    /// An engine refusal is thrown here, as a JS `Error` whose `message` is
-    /// the API's, with `code` (the API's stable code) and `rangeRefusal` (the
-    /// `fieldglass::RangeRefusal`, or `null`) set on it. The error returned
-    /// then says an exception is already pending, so napi-rs throws nothing
-    /// over it.
+    /// An engine refusal is thrown here, as a JS `Error` named
+    /// `FieldglassError` whose `message` is the API's one line
+    /// (`fieldglass::Error::message`), with these set on it (#1072):
+    ///
+    /// - `code`, the API's stable code;
+    /// - every other field of the error's wire form, so `location` (the
+    ///   message, section, byte offset, template and variable, each `null`
+    ///   when unknown), `keys` for `not_fetched`, `detail`, and so on;
+    /// - `rangeRefusal`, the `fieldglass::RangeRefusal` or `null`, on every
+    ///   error as before;
+    /// - `help`, what a caller can do, or `null`;
+    /// - `cause`, a JS `Error` holding the reader's error behind it when there
+    ///   is one (`std::error::Error::source`), else absent.
+    ///
+    /// The browser module throws the same shape. The error returned then says
+    /// an exception is already pending, so napi-rs throws nothing over it.
     fn throw(self, env: &Env) -> napi::Error {
         let e = match self {
             Self::Napi(e) => return e,
@@ -4328,12 +4135,28 @@ impl RenderError {
         };
         let thrown = (|| -> napi::Result<()> {
             let mut error = env.create_error(napi::Error::from_reason(e.message()))?;
+            error.set_named_property("name", "FieldglassError")?;
+            // The wire form's fields, `code` among them, as the declaration
+            // generated from the schema names them.
+            if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(&e) {
+                for (key, value) in &fields {
+                    error.set_named_property(key.as_str(), env.to_js_value(value)?)?;
+                }
+            }
             error.set_named_property("code", e.code())?;
             match e.range_refusal() {
                 Some(refusal) => {
                     error.set_named_property("rangeRefusal", env.to_js_value(refusal)?)?;
                 }
                 None => error.set_named_property("rangeRefusal", Null)?,
+            }
+            match e.help() {
+                Some(help) => error.set_named_property("help", help)?,
+                None => error.set_named_property("help", Null)?,
+            }
+            if let Some(source) = std::error::Error::source(&e) {
+                let cause = env.create_error(napi::Error::from_reason(source.to_string()))?;
+                error.set_named_property("cause", cause)?;
             }
             env.throw(error)
         })();
@@ -4472,9 +4295,9 @@ fn render_over(
     // refused before this, by name (`fieldglass::check_slice_indices`); this
     // is the same refusal `Session::render` makes for any other field.
     if width == 0 || height == 0 {
-        return Err(Error::Unsupported {
-            detail: format!("nothing to draw: the raster is {width} columns by {height} rows"),
-        }
+        return Err(Error::unsupported(format!(
+            "nothing to draw: the raster is {width} columns by {height} rows"
+        ))
         .into());
     }
     let flip_y = if resolved.paints_the_source() {
@@ -4502,11 +4325,9 @@ fn render_over(
         .checked_mul(height as usize)
         .and_then(|px| px.checked_mul(4));
     if Some(rgba.len()) != expected {
-        return Err(Error::Unsupported {
-            detail: format!(
-                "a {width}×{height} RGBA raster does not fit this target's address space"
-            ),
-        }
+        return Err(Error::unsupported(format!(
+            "a {width}×{height} RGBA raster does not fit this target's address space"
+        ))
         .into());
     }
 
@@ -6158,21 +5979,34 @@ mod netcdf_slice_tests {
             .slice_plane(&var, 2, 2, &[0, 0, 0, 0])
             .expect_err("one axis cannot be both");
         let message = err.api().expect("an api error").to_string();
-        assert!(
-            message.starts_with(&format!("{quoted} has 4 dimensions")),
-            "{message}"
+        assert_eq!(
+            message,
+            format!(
+                "Y and X are both dimension 2 of {quoted}; a slice draws two different dimensions"
+            )
         );
 
-        for (y, x, axis) in [(9usize, 3usize, "yDim 9"), (2, 9, "xDim 9")] {
+        // Placing a slice on an axis past the rank, or on one axis twice, is
+        // refused as `Session::place_slice` refuses it, word for word (#1804).
+        let session = fieldglass::Session::open(ERSST.to_vec()).expect("opens");
+        let index = session
+            .variables()
+            .iter()
+            .position(|v| v.name == var.name)
+            .expect("the session lists it");
+        let index = u32::try_from(index).expect("a small index");
+        for (y, x) in [(9usize, 3usize), (2, 9), (2, 2)] {
             let err = match handle.slice_placed(&var, y, x) {
-                Ok(_) => panic!("{axis} is past the rank"),
+                Ok(_) => panic!("({y}, {x}) is not an axis pair of {quoted}"),
                 Err(err) => err,
             };
-            let message = err.api().expect("an api error").to_string();
-            assert!(
-                message.contains(&format!("{axis} out of range for {quoted}")),
-                "{message}"
-            );
+            let api = err.api().expect("an api error");
+            let session_err = session
+                .place_slice(index, y as u32, x as u32)
+                .expect_err("refused by the session too");
+            assert_eq!(api.code(), session_err.code(), "({y}, {x})");
+            assert_eq!(api.message(), session_err.message(), "({y}, {x})");
+            assert!(api.message().contains(&quoted), "{api}");
         }
     }
 
@@ -6201,15 +6035,17 @@ mod netcdf_slice_tests {
             .expect_err("one axis cannot be both");
         let rank = rank.api().expect("an api error").to_string();
         assert!(
-            rank.starts_with(&quoted),
-            "{rank} should start with {quoted}"
+            rank.contains(&format!("dimension 1 of {quoted};")),
+            "{rank} should name {quoted}"
         );
         let range = match handle.slice_placed(&var, 9, 2) {
             Ok(_) => panic!("yDim 9 is past the rank"),
             Err(err) => err.api().expect("an api error").to_string(),
         };
         assert!(
-            range.contains(&format!("out of range for {quoted}")),
+            range.ends_with(&format!(
+                "out of bounds for {quoted}, which has 3 dimensions"
+            )),
             "{range} should name {quoted}"
         );
 
@@ -6481,14 +6317,20 @@ mod netcdf_slice_tests {
         // the cached field and paints the identical image (#334).
         let h = grib2_handle(SPECTRAL_T63);
         assert!(
-            h.stream.values.lock().unwrap().is_empty(),
+            h.stream.values.lock().unwrap().entries.is_empty(),
             "nothing synthesized before the first render"
         );
         let a = h
             .render_grid(0, opts("source"))
             .expect("first spectral render");
         assert!(
-            h.stream.values.lock().unwrap().contains_key(&0),
+            h.stream
+                .values
+                .lock()
+                .unwrap()
+                .entries
+                .iter()
+                .any(|(k, _)| *k == 0),
             "the synthesized field is cached after the first render"
         );
         let b = h
@@ -11024,6 +10866,35 @@ mod grouped_metadata_name_tests {
     /// declined compound from `netcdf4_unsupported_type.nc`, moves it under
     /// `/PRODUCT` as the reader would spell it there, and maps the grouped
     /// file's metadata with it.
+    #[test]
+    fn a_variable_a_read_cannot_decode_is_on_the_page_as_not_decoded() {
+        // #1855: the library still lists the 12 scale-offset datasets; the
+        // page names them under Variables not decoded, after the two n-bit
+        // ones, and offers none of them for drawing.
+        let reader = NetcdfReader::from_bytes(
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/hdf5_szip2_cross_le.h5")
+                .to_vec(),
+        )
+        .expect("opens");
+        let page = dataset_meta_from(&reader);
+        let declined: Vec<&str> = page
+            .unsupported_variables
+            .iter()
+            .map(|u| u.name.as_str())
+            .collect();
+        assert_eq!(declined.len(), 14, "{declined:?}");
+        assert_eq!(declined[..2], ["Nbit_float_data_be", "Nbit_float_data_le"]);
+        assert!(declined[2..].iter().all(|n| n.starts_with("Scale_offset_")));
+        assert!(
+            page.unsupported_variables[2..]
+                .iter()
+                .all(|u| u.reason.contains("HDF5 filter id 6")),
+        );
+        let offered: Vec<&str> = page.variables.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(offered.len(), 10, "{offered:?}");
+        assert!(!offered.iter().any(|n| n.starts_with("Scale_offset_")));
+    }
+
     #[test]
     fn a_declined_variable_in_a_group_is_named_as_the_others_are() {
         let mixed = NetcdfReader::from_bytes(

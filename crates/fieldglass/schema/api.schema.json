@@ -613,7 +613,7 @@
       ]
     },
     "Error": {
-      "description": "Everything an API call can fail with.\n\nOne enum, not a per-operation family: a host maps errors once, and\n[`code`](Error::code) is the stable string it maps on. The `code` is part of\nthe API — a host may branch on it — while [`message`](Error::message) is\nprose and may be reworded.",
+      "description": "Everything an API call can fail with.\n\nOne enum, not a per-operation family: a host maps errors once, and\n[`code`](Error::code) is the stable string it maps on. The `code` and the\nfields are part of the API — a host may branch on them — while\n[`message`](Error::message) and `Display` are prose and may be reworded.\n\n# Text\n\n`Display` is this error's own sentence, lowercase and without a trailing\nperiod. When a reader's error is behind it, that error is the\n[`source`](std::error::Error::source) and `Display` does not repeat it, so\na report that walks the chain names each thing once.\n[`message`](Error::message) is the whole of it on one line, for a host that\nshows one string: what both hosts put in a thrown error's `message`.\n\nSo the reader's reason for a `decode` or `unsupported` error from a reader\nis in [`message`](Error::message) and in\n[`source`](std::error::Error::source), not in `Display`: a caller that\nprints `{e}` alone sees \"could not decode message 1, section 7, …\" and\nnot why. Print [`message`](Error::message), or walk the source chain.",
       "oneOf": [
         {
           "description": "The bytes are not a container this build can open.",
@@ -641,13 +641,25 @@
               "type": "string"
             },
             "detail": {
-              "description": "The underlying `core` error, rendered.",
+              "description": "The reader's reason, in its words.",
               "type": "string"
+            },
+            "location": {
+              "$ref": "#/$defs/ErrorLocation",
+              "default": {
+                "byteOffset": null,
+                "messageIndex": null,
+                "section": null,
+                "template": null,
+                "variable": null
+              },
+              "description": "Where in the file, as far as the reader and the session know.\nEmpty when read from an error written before it existed."
             }
           },
           "required": [
             "code",
-            "detail"
+            "detail",
+            "location"
           ],
           "type": "object"
         },
@@ -688,11 +700,23 @@
             "detail": {
               "description": "Which operation, and what about this message refuses it.",
               "type": "string"
+            },
+            "location": {
+              "$ref": "#/$defs/ErrorLocation",
+              "default": {
+                "byteOffset": null,
+                "messageIndex": null,
+                "section": null,
+                "template": null,
+                "variable": null
+              },
+              "description": "Where in the file, for a read a reader refused; empty for an\noperation the session refused itself."
             }
           },
           "required": [
             "code",
-            "detail"
+            "detail",
+            "location"
           ],
           "type": "object"
         },
@@ -738,6 +762,17 @@
               "minimum": 0,
               "type": "integer"
             },
+            "location": {
+              "$ref": "#/$defs/ErrorLocation",
+              "default": {
+                "byteOffset": null,
+                "messageIndex": null,
+                "section": null,
+                "template": null,
+                "variable": null
+              },
+              "description": "Which part of the file the read was for."
+            },
             "wanted": {
               "description": "How many were asked for.",
               "format": "uint64",
@@ -749,7 +784,8 @@
             "code",
             "at",
             "got",
-            "wanted"
+            "wanted",
+            "location"
           ],
           "type": "object"
         },
@@ -801,8 +837,96 @@
             "rangeRefusal"
           ],
           "type": "object"
+        },
+        {
+          "description": "A store's source was never given objects the call needs (#1171).\n\nNot a broken store, and not the fill value: the host has not fetched\nthem yet. A host fetches exactly [`keys`](Self::NotFetched::keys), gives\nthem to the source (one the store does not hold as absent, a 404), and\ncalls again. Only a store opened over a source that holds part of it\ncan produce this; a directory or a map answers every key itself.",
+          "properties": {
+            "code": {
+              "const": "not_fetched",
+              "type": "string"
+            },
+            "keys": {
+              "description": "The keys this read reached and the source was never given, each\nonce, in the order the read covers them. Once they are given, a\nretry may name more: a slice names its values' chunks first and the\nchunks of the coordinates that place them on the next try. A shard\nthe source holds only by range is named by its key.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "location": {
+              "$ref": "#/$defs/ErrorLocation",
+              "default": {
+                "byteOffset": null,
+                "messageIndex": null,
+                "section": null,
+                "template": null,
+                "variable": null
+              },
+              "description": "Which variable the call was reading, when it was one."
+            }
+          },
+          "required": [
+            "code",
+            "keys",
+            "location"
+          ],
+          "type": "object"
         }
       ]
+    },
+    "ErrorLocation": {
+      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::ErrorLocation`].",
+      "properties": {
+        "byteOffset": {
+          "description": "Where the failing part starts, within the bytes the reader was given:\nthe section's first byte when [`section`](Self::section) is known,\nelse the message's. For a reader opened on one message it counts from\nthat message's start, not the file's.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "messageIndex": {
+          "description": "The message's index, counting from 0, within the bytes the reader was\ngiven. For a reader opened on one message, such as a GRIB reader's\n`from_message_at` or a GRIB2 `MessagePrefix`, that is that message,\nso 0, not its index in the file.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "section": {
+          "description": "The section's number in its GRIB edition's own numbering.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "template": {
+          "description": "The template the section is unpacked by, as WMO writes it: `5.51`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "variable": {
+          "description": "The variable or array, by its name in the file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "messageIndex",
+        "byteOffset",
+        "section",
+        "template",
+        "variable"
+      ],
+      "type": "object"
     },
     "Expectation": {
       "description": "What the manifest line promised about the bytes in a [`PlanItem`]'s range.\n\nEvery field is optional because the dialects promise different things: a\nwgrib2 `.idx` states an abbreviation, a level and a forecast in NCEP's own\nvocabulary and no length at all, while an ECMWF `.index` states a length and\na `param` in ECMWF's. What they have in common is that each is a *claim* a\nconsumer can check.",
@@ -1768,7 +1892,7 @@
       "type": "object"
     },
     "LonLatIsoline": {
-      "description": "One level's isoline segments, placed on the Earth (#1750).\n\nThe same isolines `Isoline` gives in grid indices, traced the same way\nat the same levels, with each vertex turned into a longitude and\nlatitude in degrees. A host that draws its own map projects these with\nits own camera, whatever the grid's projection.\n\n**Longitude first**, as GeoJSON orders a position: each segment is\n`[lon0, lat0, lon1, lat1]`.\n\nA vertex at a whole grid index `(i, j)` is that grid point's own\nposition: the middle of the cell `render` paints as pixel `(i, j)`, the\npoint `probe` reads that cell's value at, and the point `warp` samples\nit at. Add no half cell. A vertex between grid points (one index\nfractional, as on every cell edge) is placed between the two by linear\ninterpolation of their positions.\n\nLongitudes are in `[-180, 180]`. A segment that crosses the ±180°\nmeridian comes back as two segments cut on it, one ending at `180` and\none starting at `-180` at the same latitude, so no segment jumps across\nthe map. On a global west-to-east grid the tracer also crosses the\ngrid's own seam, as the Node addon's contours do, so a line runs on\nround the globe there with no gap.\n\nBecause a cut segment comes back as two, a level can have more\nsegments here than the same level from `contours`. Don't pair the two\narrays index by index.\n\nTwo rare cases. A segment lying exactly along the ±180° meridian has\nboth ends at `-180`. A segment in a cell that contains a pole is placed\nby its two ends only, and is not cut where the line passes the pole.",
+      "description": "One level's isoline segments, placed on the Earth (#1750).\n\nThe same isolines `Isoline` gives in grid indices, traced the same way\nat the same levels, with each vertex turned into a longitude and\nlatitude in degrees. A host that draws its own map projects these with\nits own camera, whatever the grid's projection.\n\n**Longitude first**, as GeoJSON orders a position: each segment is\n`[lon0, lat0, lon1, lat1]`.\n\nA vertex at a whole grid index `(i, j)` is that grid point's own\nposition: the middle of the cell `render` paints as pixel `(i, j)`, the\npoint `probe` reads that cell's value at, and the point `warp` samples\nit at. Add no half cell. A vertex between grid points (one index\nfractional, as on every cell edge) is placed between the two by linear\ninterpolation of their positions.\n\nLongitudes are in `[-180, 180]`. A segment that crosses the ±180°\nmeridian comes back as two segments cut on it at the same latitude, one\nending on its own side (`180` or `-180`) and one starting on the other,\nso no segment jumps across the map. On a global west-to-east grid the tracer also crosses the\ngrid's own seam, as the Node addon's contours do, so a line runs on\nround the globe there with no gap.\n\nBecause a cut segment comes back as two, a level can have more\nsegments here than the same level from `contours`. Don't pair the two\narrays index by index.\n\nTwo rare cases. A segment lying exactly along the ±180° meridian has\nboth ends at `-180`. A segment in a cell that contains a pole is placed\nby its two ends only, and is not cut where the line passes the pole.",
       "properties": {
         "segments": {
           "description": "`[lon0, lat0, lon1, lat1]` per segment, in degrees, longitude first\nand in `[-180, 180]` (see the type).",
@@ -2151,6 +2275,15 @@
             "null"
           ]
         },
+        "derivedForecast": {
+          "default": null,
+          "description": "Which product of a whole ensemble the message is, when it is a\nderived forecast: GRIB2 templates 4.2 and 4.12 (§4 octet 35), named\nfrom Code Table 4.7, such as `Unweighted mean of all members` or\n`Spread of all members`, the names\n[`VectorMismatch::derived_forecast`] uses. An ensemble's mean and\nspread of one field can differ in nothing else, so a message list\nshows it, as it shows [`ensemble_member`](Self::ensemble_member)\n(#1850).\n\nWorded for display. A code the table leaves unassigned or to local\nuse reads as `Derived forecast 200`, and one coded missing (255) as\n`Derived forecast, kind missing`. A host that compares two kinds\nreads the code instead, [`MessageFingerprint`]'s\n`derived_forecast`.\n\n`None` for every other GRIB2 template, and for GRIB1, which states\nno derived forecast that this reads.\n\nAdded in 0.6.2, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`offset_hours`](Self::offset_hours). Every `MessageInfo` this\nversion returns carries it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.6.2"
+        },
         "ensembleMember": {
           "description": "Which member of an ensemble the message is: the perturbation number\nof GRIB2 templates 4.1 and 4.11 (§4 octet 36) and of the chemistry\nand aerosol members 4.41, 4.43, 4.45 and 4.47 (#1395). Two members\nof one field can differ in nothing else, so a message list shows it.\nThe same number as [`MessageFingerprint`]'s `ensemble_member`.\n\n`None` for any other GRIB2 template, and for GRIB1, which writes a\nmember in a center's own PDS extension rather than in octets FM 92\ndefines.",
           "format": "uint8",
@@ -2361,6 +2494,13 @@
             "null"
           ]
         },
+        "derivedForecast": {
+          "description": "As [`MessageInfo::derived_forecast`]. Added in 0.6.2.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "ensembleMember": {
           "description": "As [`MessageInfo::ensemble_member`].",
           "format": "uint8",
@@ -2547,6 +2687,7 @@
         "sizeLabel",
         "truncation",
         "ensembleMember",
+        "derivedForecast",
         "forecastHours",
         "offsetHours",
         "originatingCentre",
@@ -3768,6 +3909,13 @@
             "null"
           ]
         },
+        "coordinatesNotWritten": {
+          "description": "Which chunks of the coordinates the variable opens on the store\nnever wrote, and the fill value they read as, or `None` (#1305).\n\nA Zarr chunk the store holds no object for is the array's\n`fill_value`, as the Zarr spec says, and zarr-python leaves a\nchunk that is all fill unwritten on purpose. So a coordinate\nchunk the store never wrote is placed at its fill value: a\nlongitude chunk with fill 0 is a column at 0°, which is right when\nthe coordinate really is 0 there and a stripe at the prime\nmeridian when it is not. This says so beside the variable,\nwhichever it is: `the store holds no \"lon/c/0\", so those values\nof \"lon\" are its fill value, 0`, one clause per coordinate,\njoined by `; `. A fill value the coordinate's own `_FillValue` or\n`missing_value` calls missing is no position, and the slice is\nrefused instead.\n\nThe coordinates are the 1-D arrays of the two axes the variable\nopens on ([`Self::default_y_dim`] and [`Self::default_x_dim`]).\nA chunk is named only when the host gave the store its answer: a\nwhole store on disk, or a browser host's map with the chunk as\n`null` (a 404). One not yet fetched is not known to be unwritten\nand is not named, so a host that lists again after fetching\n`coordinateChunks` sees it. `None` for a NetCDF file, whose reader\ndoes not say which chunks were never written. The reader's prose,\nfor showing; it may be reworded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "defaultXDim": {
           "description": "The X half of [`Self::default_y_dim`], under the same rule: the\ndetected X, otherwise the last dimension that is neither time nor\nthe default Y.",
           "format": "uint32",
@@ -3829,7 +3977,7 @@
           "type": "string"
         },
         "notPlaced": {
-          "description": "Why the slice the variable opens on is not placed on the map,\nwhen a 1-D coordinate's values are the reason and\n[`Self::placed_by_name`] does not already say so, or `None`\n(#1727).\n\nA latitude has to lie in -90 to 90, and a 1-D longitude axis may\nrun at most twice around the globe and stay inside -720 to 720,\nhowever the axis was read: a bare `x` and `y` in meters that never\nhad attributes, or a `lat` stating `degrees_north` and holding\n2000. One clause per such coordinate, joined by `; `:\n`\"lat\" holds latitudes from -1000 to 1000, past the poles, so the\nfield is not placed on the map by it`. A coordinate read by its\nname because the reader lost its attributes is named in\n`placed_by_name` instead, with the same values, so a host showing\nboth shows each reason once.\n\nOnly the 1-D axes are judged here. A slice a 2-D coordinate pair\nspans is placed by the pair, which is read whole, and a listing\ndoes not read it. The reader's prose, for showing; it may be\nreworded.",
+          "description": "Why the slice the variable opens on is not placed on the map,\nwhen a 1-D coordinate's values are the reason and\n[`Self::placed_by_name`] does not already say so, or `None`\n(#1727).\n\nA latitude has to lie in -90 to 90, and a 1-D longitude axis may\nrun at most twice around the globe and stay inside -720 to 720,\nhowever the axis was read: a bare `x` and `y` in meters that never\nhad attributes, or a `lat` stating `degrees_north` and holding\n2000. One clause per such coordinate, joined by `; `:\n`\"lat\" holds latitudes from -1000 to 1000, past the poles, so the\nfield is not placed on the map by it`. A coordinate read by its\nname because the reader lost its attributes is named in\n`placed_by_name` instead, with the same values, so a host showing\nboth shows each reason once.\n\nOnly the 1-D axes are judged here. A slice a 2-D coordinate pair\nspans is placed by the pair, which is read whole, and a listing\ndoes not read it. The reader's prose, for showing; it may be\nreworded.\n\nA `lat` that states `degrees_north` or `standard_name =\n\"latitude\"` and holds 2000 is wrong per CF, and decoding the slice\nis refused as well (#1305); this still says why beside the\nvariable.\n\nA coordinate a read cannot decode, one\n[`crate::Session::undecodable`] names, is placed as if absent, and\neach one the slice was placed without has its own clause, `\"x\"\ncannot be decoded, so the field is not placed on the map by it`\n(#1855): a 1-D axis, either array of a 2-D pair, WRF's `XLAT` or\n`XLONG`, or a geostationary scan angle.",
           "type": [
             "string",
             "null"
@@ -3863,7 +4011,8 @@
         "detectedTimeDim",
         "attributesNotRead",
         "placedByName",
-        "notPlaced"
+        "notPlaced",
+        "coordinatesNotWritten"
       ],
       "type": "object"
     },
@@ -3950,7 +4099,7 @@
         },
         "referenceSpeed": {
           "default": null,
-          "description": "The speed the longest arrow stands for.\n\n`None` takes the fastest cell **that is drawn**, so the plot fills itself\nat any spacing — which also means a sparser spacing can report a slower\nreference, having skipped the fastest cell. State one to hold the scale\nstill across two renders a user is comparing.",
+          "description": "The speed the longest arrow stands for.\n\n`None` takes the fastest cell **the arrow spacing samples**, so the plot\nfills itself at any spacing — which also means a sparser spacing can\nreport a slower reference, having skipped the fastest cell. State one to\nhold the scale still across two renders a user is comparing.",
           "format": "double",
           "type": [
             "number",
@@ -4270,6 +4419,7 @@
       "DisplayField",
       "Dtype",
       "Error",
+      "ErrorLocation",
       "Field",
       "FullDetail",
       "Georef",
