@@ -426,9 +426,12 @@ pub fn open(
 /// `reduction` asks (a packing other than JPEG 2000, a bitmap, a reduced
 /// grid, or a grid family with no coarse grid), and for bytes that serve no
 /// level yet. Wait for the whole message and decode that. Throws
+/// `unsupported` too for a JPEG 2000 codestream that uses a feature the codec
+/// does not implement, or is past its size limits. The whole message gives
+/// the same answer, so don't wait for it. Throws
 /// `unsupported_format` for bytes that are not a GRIB message, and `decode`
-/// for a GRIB2 message that ends before section 7 or is damaged in sections 0
-/// to 6. A GRIB1 message has no prefix decode, so a partial one throws
+/// for a GRIB2 message that ends before section 7, is damaged in sections 0
+/// to 6, or holds a codestream that is broken as far as it goes. A GRIB1 message has no prefix decode, so a partial one throws
 /// `decode` as well.
 /// Free the field when you are done.
 #[wasm_bindgen(js_name = decodeDisplayPrefix)]

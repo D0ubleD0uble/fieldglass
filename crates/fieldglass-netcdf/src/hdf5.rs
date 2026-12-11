@@ -368,6 +368,19 @@ fn read_root_group_address<S: ByteSource + ?Sized>(
             "unsupported HDF5 offset size {o}"
         )));
     }
+    // Lengths take the same widths, and are checked the same way, before a
+    // length field fails to read later as an integer width (#1061).
+    let l = probe.length_size;
+    if l == 16 || l == 32 {
+        return Err(FieldglassError::UnsupportedSection(format!(
+            "HDF5 length size {l} is not read (only lengths of up to 8 bytes are)"
+        )));
+    }
+    if l == 0 || l > 8 {
+        return Err(FieldglassError::Parse(format!(
+            "unsupported HDF5 length size {l}"
+        )));
+    }
     // Offsets are from the superblock signature, at 0. Layouts:
     //   v0: 24 fixed bytes (through file-consistency flags), then 4 addresses
     //       (base/free-space/eof/driver) and the root symbol-table entry whose
@@ -378,7 +391,7 @@ fn read_root_group_address<S: ByteSource + ?Sized>(
     //   v1: as v0 but with 4 extra bytes (indexed-storage K + reserved).
     //   v2/3: 12 fixed bytes, then base/superblock-extension/eof addresses and
     //         the root-group object-header address.
-    // `o` is at most 8 and `l` at most 255, so the arithmetic cannot overflow.
+    // `o` and `l` are at most 8, so the arithmetic cannot overflow.
     let o64 = o as u64;
     let l64 = u64::from(probe.length_size);
     let addr_off = match probe.superblock_version {
@@ -637,6 +650,27 @@ mod tests {
             assert!(
                 matches!(err, FieldglassError::Parse(_)),
                 "size {o}: {err:?}"
+            );
+        }
+    }
+
+    /// Lengths take the offsets' widths: 16 and 32 bytes are valid and not
+    /// read, and any other width over 8 is not a length size (#1061).
+    #[test]
+    fn a_wide_length_size_is_unsupported_and_an_undefined_one_is_corrupt() {
+        let bytes = vec![0u8; 256];
+        for l in [16, 32] {
+            let err = read_root_group_address(&bytes, &Hdf5Probe::new(0, 8, l)).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("length size")),
+                "size {l}: {err:?}"
+            );
+        }
+        for l in [0, 9, 12] {
+            let err = read_root_group_address(&bytes, &Hdf5Probe::new(0, 8, l)).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::Parse(m) if m.contains("length size")),
+                "size {l}: {err:?}"
             );
         }
     }

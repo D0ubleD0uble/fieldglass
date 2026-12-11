@@ -3383,8 +3383,8 @@ impl Session {
     ///
     /// [`Error::UnsupportedFormat`] when the bytes are not a GRIB message.
     /// [`Error::Decode`] when they are a GRIB2 message that ends before §7 or
-    /// holds a §0 to §6 that does not parse, and for a codestream that does
-    /// not decode as far as it goes. A GRIB1 message has no prefix decode, so
+    /// holds a §0 to §6 that does not parse, and for a codestream that is
+    /// broken as far as it goes. A GRIB1 message has no prefix decode, so
     /// a partial one is read as a whole one and is [`Error::Decode`] too, as
     /// [`open_message_at`](Self::open_message_at) gives. For a partial GRIB2
     /// message,
@@ -3395,7 +3395,11 @@ impl Session {
     /// level past the codestream's pyramid, and a codestream whose image
     /// origin is not zero at the level served. [`Error::Unsupported`] too when
     /// the bytes serve no level yet, which more bytes answer. A host waits for
-    /// the whole message on either, then decodes it.
+    /// the whole message on either, then decodes it. [`Error::Unsupported`]
+    /// as well for a valid codestream this build reads at no level: one that
+    /// uses a JPEG 2000 feature the codec does not implement, or is past its
+    /// resource limits or the reader's sample limit (#1061). The whole
+    /// message gives the same answer, so a host need not wait for it.
     #[cfg(feature = "grib2")]
     pub fn decode_display_prefix(
         bytes: Vec<u8>,

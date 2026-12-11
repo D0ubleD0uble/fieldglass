@@ -67,9 +67,13 @@ pub fn open(env: Env, bytes: Uint8Array) -> napi::Result<Handle> {
 /// field, whatever `reduction` asks (a packing other than JPEG 2000, a bitmap,
 /// a reduced grid, or a grid family with no coarse grid), and for bytes that
 /// serve no level yet: wait for the whole message and decode that. Throws
-/// with `code: "unsupported_format"` for bytes that are not a GRIB message,
-/// and with `code: "decode"` for a GRIB2 message that ends before section 7
-/// or is damaged in sections 0 to 6. A GRIB1 message has no prefix decode,
+/// with `code: "unsupported"` too for a JPEG 2000 codestream that uses a
+/// feature the codec does not implement, or is past its size limits: the
+/// whole message gives the same answer, so don't wait for it. Throws with
+/// `code: "unsupported_format"` for bytes that are not a GRIB message, and
+/// with `code: "decode"` for a GRIB2 message that ends before section 7, is
+/// damaged in sections 0 to 6, or holds a codestream that is broken as far
+/// as it goes. A GRIB1 message has no prefix decode,
 /// so a partial one throws `decode` as well.
 #[napi(js_name = "decodeDisplayPrefix")]
 pub fn decode_display_prefix_for_js(
