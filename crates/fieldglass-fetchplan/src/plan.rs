@@ -207,6 +207,16 @@ pub struct Expectation {
     /// `None` for an expectation built by hand, whose words are read as a
     /// wgrib2 `.idx` would mean them, the vocabulary the builders document.
     pub dialect: Option<Dialect>,
+    /// Which field of its message the record is, counting from 1: the `k` of
+    /// a wgrib2 `N.k` line (#1840). `None` when the line names a whole message
+    /// (`N`), and for an ECMWF `.index`, which has no sub-message records.
+    ///
+    /// The fields of one message share its byte range and, often, its
+    /// parameter, level and forecast, so this is the claim that tells two
+    /// such fields apart when the rest of the line would hold for either.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
+    pub field_in_message: Option<u32>,
 }
 
 impl Expectation {
@@ -260,6 +270,13 @@ impl Expectation {
     #[must_use]
     pub fn with_total_length(mut self, total_length: u64) -> Self {
         self.total_length = Some(total_length);
+        self
+    }
+
+    /// State which field of its message the bytes should be, counting from 1.
+    #[must_use]
+    pub fn with_field_in_message(mut self, field: u32) -> Self {
+        self.field_in_message = Some(field);
         self
     }
 
@@ -403,6 +420,11 @@ pub enum Address {
         /// message `n`'s offset — so two items can carry the identical range
         /// and differ only here. 1-based, matching the `m` wgrib2 writes;
         /// `None` when the message holds a single field.
+        ///
+        /// The GRIB2 reader lists each field of such a message as its own
+        /// entry, so after a host opens the message's bytes alone (the
+        /// umbrella's `Session::open_message_at`), field `m` is entry `m - 1`,
+        /// and its `MessageInfo::field_in_message` is `m` (#1840).
         sub_index: Option<u32>,
     },
     /// A chunk of an array in a keyed store.

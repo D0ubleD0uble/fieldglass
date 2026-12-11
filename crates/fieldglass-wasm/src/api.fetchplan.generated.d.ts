@@ -40,6 +40,11 @@ export type Address =
      * message `n`'s offset — so two items can carry the identical range
      * and differ only here. 1-based, matching the `m` wgrib2 writes;
      * `None` when the message holds a single field.
+     *
+     * The GRIB2 reader lists each field of such a message as its own
+     * entry, so after a host opens the message's bytes alone (the
+     * umbrella's `Session::open_message_at`), field `m` is entry `m - 1`,
+     * and its `MessageInfo::field_in_message` is `m` (#1840).
      */
     subIndex: number | null;
   }
@@ -212,6 +217,16 @@ export interface Expectation {
    * wgrib2 `.idx` would mean them, the vocabulary the builders document.
    */
   dialect: Dialect | null;
+  /**
+   * Which field of its message the record is, counting from 1: the `k` of
+   * a wgrib2 `N.k` line (#1840). `None` when the line names a whole message
+   * (`N`), and for an ECMWF `.index`, which has no sub-message records.
+   *
+   * The fields of one message share its byte range and, often, its
+   * parameter, level and forecast, so this is the claim that tells two
+   * such fields apart when the rest of the line would hold for either.
+   */
+  fieldInMessage?: number | null;
 }
 
 /**

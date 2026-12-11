@@ -1,0 +1,47 @@
+{
+  "_comment": "TMP on a 4x3 grid; RH repeating sections 3 to 7 on a 5x2 grid; HGT repeating sections 2 to 7 (with ECMWF local definition 1) on the 4x3 grid again. Regenerate with tools/build_grib2_multi_field_fixtures.py.",
+  "eccodesOracle": "ecCodes Version 2.34.1",
+  "eccodesEncoder": "ecCodes Version 2.48.0",
+  "fields": [
+    [
+      250.0,
+      251.0,
+      252.0,
+      253.0,
+      254.0,
+      255.0,
+      256.0,
+      257.0,
+      258.0,
+      259.0,
+      260.0,
+      261.0
+    ],
+    [
+      10.0,
+      20.0,
+      30.0,
+      40.0,
+      50.0,
+      60.0,
+      70.0,
+      80.0,
+      90.0,
+      100.0
+    ],
+    [
+      700.0,
+      701.0,
+      702.0,
+      703.0,
+      704.0,
+      705.0,
+      706.0,
+      707.0,
+      708.0,
+      709.0,
+      710.0,
+      711.0
+    ]
+  ]
+}

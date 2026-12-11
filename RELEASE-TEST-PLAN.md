@@ -275,8 +275,8 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
 | `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
 | `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
-| `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 4 |
-| `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 4 |
+| `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 5 |
+| `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
 
 ---
 
@@ -616,7 +616,24 @@ Render on its one message.
 
 ---
 
-## 4. The render panel puts the map first (#1054)
+## 4. Every field of a multi-field GRIB2 message is listed (#1840)
+
+`F: crates/fieldglass-grib2/tests/fixtures/rap_multi_field_uv_925mb.grib2`, a
+real RAP message holding U then V at 925 hPa in one message (wgrib2 lists them
+`178.1` and `178.2`).
+
+- [ ] **priority: both winds are listed and draw differently.** Open the file
+      with *Open With…*, *Fieldglass Viewer*. The list has two rows, `#0`
+      UGRD and `#1` VGRD, both at the same level and time. Render each: the
+      two maps differ (V is not U again). Failure looks like one row, two
+      UGRD rows, or two identical maps.
+- [ ] **The pair draws arrows.** With U and V picked as the vector pair, the
+      arrows draw over the RAP domain with no pairing warning. Failure looks
+      like a "not a pair" or level/time mismatch note, or no arrows.
+
+---
+
+## 5. The render panel puts the map first (#1054)
 
 The layout itself is held by `map-first.test.ts`, which measures the map's
 place through every control change. What no test can judge is how the panel
