@@ -777,9 +777,9 @@ fn check_png_buffer(buf_size: usize, ds_len: usize) -> Result<(), FieldglassErro
 /// from the decoder straight into the output values through [`ScaleSink`],
 /// with no intermediate byte buffer. Any decoder error (a malformed or
 /// truncated stream, or a parameter set the codec refuses) is surfaced as
-/// [`FieldglassError::UnsupportedSection`] so an untrusted file degrades
-/// gracefully (the message is reported undecodable) rather than crashing the
-/// addon.
+/// [`FieldglassError::Parse`] so an untrusted file degrades gracefully (the
+/// message is reported undecodable) rather than crashing the addon. It was
+/// `UnsupportedSection` before #1061, which told a host the file was valid.
 ///
 /// The `ccsdsFlags` octet is libaec's flag byte, and two of its bits are read
 /// by GRIB2's rules rather than libaec's (ADR-0012 decision 5), because that is
@@ -830,8 +830,12 @@ fn decode_ccsds_packing(
             t.bits_per_value
         )));
     }
+    // Every codec error here is a stream or a parameter no valid 5.42 message
+    // holds: a truncated or invalid code, or a block size, interval or width
+    // CCSDS 121.0-B-3 does not define. So it is damage, not a feature this
+    // build lacks (#1061).
     let aec_error = |e: fieldglass_aec::AecError| {
-        FieldglassError::UnsupportedSection(format!("CCSDS packing: AEC decode failed: {e}"))
+        FieldglassError::Parse(format!("CCSDS packing: AEC decode failed: {e}"))
     };
     let flags = fieldglass_aec::Flags::from_bits_truncate(t.ccsds_flags)
         .difference(fieldglass_aec::Flags::PAD_RSI);
@@ -850,7 +854,7 @@ fn decode_ccsds_packing(
     // refuse it too, as a truncated stream, but only after the reservation.
     let most = params.max_samples(ds_payload.len());
     if present_count > most {
-        return Err(FieldglassError::UnsupportedSection(format!(
+        return Err(FieldglassError::Parse(format!(
             "CCSDS packing: §7 holds {} bytes, which code at most {most} values, \
              but {present_count} are present",
             ds_payload.len()
@@ -1223,18 +1227,42 @@ fn read_decomposition_levels(codestream: &[u8]) -> Option<u8> {
     coc.or(cod)
 }
 
+/// A `rust_j2k` error as the reader's, with `detail` as its text, the same at
+/// every level (#1061).
+///
+/// The codec's `Unsupported` is a valid feature it does not decode (an
+/// unsigned 32-bit component, which ISO/IEC 15444-1 allows up to 38 bits, or
+/// a tile COD with a wavelet per component), and its `Limit` is a resource
+/// guard a valid file may pass. Both are
+/// [`FieldglassError::UnsupportedSection`]. Every other error is a codestream
+/// that is broken: [`FieldglassError::Parse`]. The reader's own checks of
+/// what 5.40 carries (SOC, HTJ2K, one unsigned component) are `Parse` and
+/// are made before the codec runs.
+fn j2k_codec_error(detail: String, e: &rust_j2k::Error) -> FieldglassError {
+    match e {
+        rust_j2k::Error::Unsupported(_) | rust_j2k::Error::Limit(_) => {
+            FieldglassError::UnsupportedSection(detail)
+        }
+        _ => FieldglassError::Parse(detail),
+    }
+}
+
 /// Refuse a codestream that is not one unsigned scalar grid. The same two
 /// rules each decoder applies to the decoded image, applied to SIZ so a
 /// codestream that breaks them is refused before it is decoded.
+///
+/// Both are [`FieldglassError::Parse`]: template 5.40 codes the packed
+/// integers `X` of one field, which are unsigned, so such a codestream is not
+/// one a valid message holds, at any level (#1061, #1082).
 fn check_siz_kind(siz: &SizImage) -> Result<(), FieldglassError> {
     if siz.components != 1 {
-        return Err(FieldglassError::UnsupportedSection(format!(
+        return Err(FieldglassError::Parse(format!(
             "JPEG 2000 packing: codestream holds {} components but grid_jpeg is single-component",
             siz.components
         )));
     }
     if siz.signed {
-        return Err(FieldglassError::UnsupportedSection(
+        return Err(FieldglassError::Parse(
             "JPEG 2000 packing: signed component is unsupported".into(),
         ));
     }
@@ -1248,11 +1276,13 @@ fn check_siz_kind(siz: &SizImage) -> Result<(), FieldglassError> {
 /// PNG (5.41) / CCSDS (5.42).
 ///
 /// The codec is the pure-Rust [`rust_j2k`] crate (no C dependency, so the
-/// six-target `.vsix` cross-compile is preserved); see ADR-0001. Any decoder
-/// error — a malformed codestream, or a JPEG 2000 feature `rust_j2k` doesn't
-/// cover yet — is surfaced as [`FieldglassError::UnsupportedSection`] so an
-/// untrusted file degrades gracefully (the message is reported undecodable)
-/// rather than crashing the addon.
+/// six-target `.vsix` cross-compile is preserved); see ADR-0001. A decoder
+/// error is an error, never a panic, so an untrusted file degrades gracefully
+/// (the message is reported undecodable). A codestream past one of the
+/// codec's resource limits, or the reader's sample limit, is
+/// [`FieldglassError::UnsupportedSection`]: the file may be valid. Anything
+/// else, a §7 that is not a Part 1 codestream of one unsigned component or a
+/// codestream that is malformed, is [`FieldglassError::Parse`] (#1061).
 ///
 /// `rust_j2k` returns samples already DC-level-shifted into the unsigned range
 /// `[0, 2^bits-1]`, matching eccodes' `grid_jpeg`, which reads them as unsigned
@@ -1290,11 +1320,14 @@ fn decode_jpeg2000_packing(
         )));
     }
 
-    // A JP2 file would go around the SIZ check below (#1801). Every other
-    // codestream the codec refuses is `UnsupportedSection`, and so is this.
-    check_starts_with_soc(ds_payload).map_err(FieldglassError::UnsupportedSection)?;
-    // The codec's `Unsupported` before rust-j2k 0.5, and still refused (#1879).
-    check_not_htj2k(ds_payload).map_err(FieldglassError::UnsupportedSection)?;
+    // A JP2 file would go around the SIZ check below (#1801). It is not the
+    // codestream template 5.40 carries, so it is damage, as on the reduced
+    // path (#1061).
+    check_starts_with_soc(ds_payload).map_err(FieldglassError::Parse)?;
+    // The codec's `Unsupported` before rust-j2k 0.5, and still refused
+    // (#1879). Template 5.40 carries a Part 1 codestream, and HTJ2K is Part
+    // 15, so this too is not a codestream a valid message holds.
+    check_not_htj2k(ds_payload).map_err(FieldglassError::Parse)?;
 
     // Hold the image SIZ states to the field before decoding any of it (#848).
     // The same count the decoded samples are held to below, and for the same
@@ -1317,16 +1350,15 @@ fn decode_jpeg2000_packing(
     // above holds it to the present count, under the field cap (#1001), and so
     // under the reader's sample limit, which rust-j2k's default no longer is
     // (#1879).
-    let image = rust_j2k::decode(ds_payload).map_err(|e| {
-        FieldglassError::UnsupportedSection(format!("JPEG 2000 packing: decode failed: {e}"))
-    })?;
+    let image = rust_j2k::decode(ds_payload)
+        .map_err(|e| j2k_codec_error(format!("JPEG 2000 packing: decode failed: {e}"), &e))?;
 
     // `grid_jpeg` stores one scalar grid, so the codestream carries exactly one
     // component. A multi-component codestream is a different kind of image
     // (color, say); silently reading the first plane would misreport it as the
     // field, so reject it rather than guess which plane was meant.
     if image.components.len() != 1 {
-        return Err(FieldglassError::UnsupportedSection(format!(
+        return Err(FieldglassError::Parse(format!(
             "JPEG 2000 packing: codestream holds {} components but grid_jpeg is single-component",
             image.components.len()
         )));
@@ -1338,7 +1370,7 @@ fn decode_jpeg2000_packing(
     // make `rust_j2k` return negative samples, which the unsigned-offset
     // transform below would silently misread — so reject it rather than guess.
     if component.signed {
-        return Err(FieldglassError::UnsupportedSection(
+        return Err(FieldglassError::Parse(
             "JPEG 2000 packing: signed component is unsupported".into(),
         ));
     }
@@ -1387,18 +1419,18 @@ fn decode_jpeg2000_packing(
 /// for a level the codestream does not carry has asked for a field that does
 /// not exist.
 ///
-/// **Errors.** [`FieldglassError::UnsupportedSection`] only for a level this
+/// **Errors.** [`FieldglassError::UnsupportedSection`] for a level this
 /// codestream has no resolution for, which a lower level would serve: a
-/// `reduction` above the decomposition levels its COD states. Any other
-/// `Unsupported` the codec raises is a feature it does not decode at any level,
-/// and is [`FieldglassError::Parse`] like the rest (#1182). The other
-/// [`FieldglassError::UnsupportedSection`] is a SIZ image origin that is not
-/// zero, above `reduction` 0: a reduced level of such an image is not the
-/// coarse raster of the full field, and reduction 0 decodes it, so a lower
-/// level serves. A codestream that is broken, or is not the single unsigned component
-/// `grid_jpeg` writes, or does not match the §3 grid, is
-/// [`FieldglassError::Parse`]: no level would decode it, so a caller told
-/// "unsupported" and falling back to reduction zero would fail again (#1082).
+/// `reduction` above the decomposition levels its COD states, or a SIZ image
+/// origin that is not zero above `reduction` 0 (a reduced level of such an
+/// image is not the coarse raster of the full field, and reduction 0 decodes
+/// it). [`FieldglassError::UnsupportedSection`] too for a valid codestream no
+/// level decodes here, as at reduction 0 (#1061): a feature the codec does
+/// not decode (its `Unsupported`), and a codestream past the codec's resource
+/// guards (`Limit`) or the reader's sample limit. A codestream that is
+/// broken, or is not the single unsigned component `grid_jpeg` writes, or
+/// does not match the §3 grid, is [`FieldglassError::Parse`]: no level would
+/// decode it (#1082).
 ///
 /// The caller ([`crate::Grib2Reader::decode_message_raster_with`]) owns every
 /// precondition this relies on — no bitmap, a regular raster, plain scan order
@@ -1435,8 +1467,10 @@ pub(crate) fn decode_jpeg2000_reduced(
 /// packet of the coarsest resolution. More bytes are the answer to both.
 /// [`FieldglassError::Parse`] for a §7 that does not start with a codestream,
 /// an HTJ2K one, one whose main header or coarsest level the codec refuses as
-/// damaged, or one whose SIZ is not one unsigned component within the sample
-/// limit, as the reduced path does.
+/// damaged, or one whose SIZ is not one unsigned component, as the reduced
+/// path does. A feature the codec does not decode, or a codestream past its
+/// resource guards or the reader's sample limit, is
+/// [`FieldglassError::UnsupportedSection`], as at every level (#1061).
 pub(crate) fn jpeg2000_prefix_level(
     ds_prefix: &[u8],
     t: &Jpeg2000PackingTemplate,
@@ -1462,9 +1496,12 @@ pub(crate) fn jpeg2000_prefix_level(
     // damaged one, which no more bytes will mend.
     let header = rust_j2k::read_header(ds_prefix).map_err(|e| match e {
         rust_j2k::Error::Incomplete(_) => too_short("end inside the codestream's main header"),
-        other => FieldglassError::Parse(format!(
-            "JPEG 2000 packing: the partial codestream's main header does not read: {other}"
-        )),
+        other => j2k_codec_error(
+            format!(
+                "JPEG 2000 packing: the partial codestream's main header does not read: {other}"
+            ),
+            &other,
+        ),
     })?;
     if requested > header.max_reduction {
         return Ok(requested);
@@ -1473,19 +1510,18 @@ pub(crate) fn jpeg2000_prefix_level(
     // so the codestream is held to the reader's sample limit here (#1879), and
     // to the one unsigned component every level needs.
     if let Some(siz) = read_siz(ds_prefix, header.max_reduction) {
-        check_siz_kind(&siz).map_err(|e| match e {
-            FieldglassError::UnsupportedSection(detail) => FieldglassError::Parse(detail),
-            other => other,
-        })?;
-        check_sample_limit(&siz, header.max_reduction).map_err(FieldglassError::Parse)?;
+        check_siz_kind(&siz)?;
+        check_sample_limit(&siz, header.max_reduction)
+            .map_err(FieldglassError::UnsupportedSection)?;
     }
     let options = rust_j2k::DecodeOptions::default()
         .with_strict(false)
         .with_resolution_reduction(header.max_reduction);
     let probe = rust_j2k::decode_with(ds_prefix, &options).map_err(|e| {
-        FieldglassError::Parse(format!(
-            "JPEG 2000 packing: the partial codestream does not decode: {e}"
-        ))
+        j2k_codec_error(
+            format!("JPEG 2000 packing: the partial codestream does not decode: {e}"),
+            &e,
+        )
     })?;
     match probe.report.complete_reduction {
         Some(complete) => Ok(requested.max(complete)),
@@ -1560,10 +1596,7 @@ pub(crate) fn decode_jpeg2000_level(
         // A codestream that is not one `grid_jpeg` writes fails at every
         // resolution, so it is a decode failure here and not a refusal: see the
         // note on errors above.
-        check_siz_kind(&siz).map_err(|e| match e {
-            FieldglassError::UnsupportedSection(detail) => FieldglassError::Parse(detail),
-            other => other,
-        })?;
+        check_siz_kind(&siz)?;
         // A non-zero origin makes a reduced level ceil(x1 / 2^r) - ceil(x0 / 2^r),
         // which is not the coarse raster of the full field: some origins give a
         // different width, others the same width over the odd columns. The
@@ -1582,7 +1615,9 @@ pub(crate) fn decode_jpeg2000_level(
                 siz.width, siz.height
             )));
         }
-        check_sample_limit(&siz, reduction).map_err(FieldglassError::Parse)?;
+        // Past the limit at this level is a valid codestream too large to
+        // read here, as at reduction 0 (#1061).
+        check_sample_limit(&siz, reduction).map_err(FieldglassError::UnsupportedSection)?;
     }
 
     let image = rust_j2k::decode_with(
@@ -1595,19 +1630,18 @@ pub(crate) fn decode_jpeg2000_level(
         let detail =
             format!("JPEG 2000 packing: decode at resolution reduction {reduction} failed: {e}");
         // The codec refuses a reduction past a component's decomposition levels
-        // as `InvalidOptions` (it was `Unsupported` before rust-j2k 0.4, #1801).
-        // Its `Unsupported` is a feature it does not decode, which fails at
-        // every level, and a caller told "unsupported" would ask at reduction
-        // zero and fail again (#1182). So only a reduction beyond the levels
-        // the main header's COD states is "not at this level"; everything
-        // else, resource guards (`Limit`) included, is a decode failure.
+        // as `InvalidOptions` (it was `Unsupported` before rust-j2k 0.4, #1801),
+        // which is "not at this level" only when the main header's COD says
+        // the pyramid stops short of it (#1182). Its `Unsupported` and `Limit`
+        // are a valid codestream this build does not read, the same at every
+        // level (#1061), and the rest is broken.
         match e {
             rust_j2k::Error::InvalidOptions(_)
                 if read_decomposition_levels(ds_payload).is_some_and(|nl| reduction > nl) =>
             {
                 FieldglassError::UnsupportedSection(detail)
             }
-            _ => FieldglassError::Parse(detail),
+            other => j2k_codec_error(detail, &other),
         }
     })?;
 
@@ -3537,11 +3571,12 @@ mod tests {
     #[test]
     fn ccsds_packing_refuses_a_truncated_stream() {
         // Never a zero-filled tail (ADR-0012 decision 4, Q4).
+        // Damage, so `Parse`, not a valid stream this build lacks (#1061).
         let err = decode_values(&AEC_U16[..20], aec_template(12, 16, 2, 0.0, 0), None, 73)
             .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::UnsupportedSection(_)),
-            "expected UnsupportedSection, got: {err:?}"
+            matches!(err, FieldglassError::Parse(_)),
+            "expected Parse, got: {err:?}"
         );
         assert!(err.to_string().contains("CCSDS packing"), "got: {err}");
     }
@@ -3556,7 +3591,7 @@ mod tests {
         let err =
             decode_values(&AEC_U16[..20], template.clone(), None, 16_385).expect_err("must reject");
         assert!(
-            matches!(&err, FieldglassError::UnsupportedSection(m)
+            matches!(&err, FieldglassError::Parse(m)
                 if m.contains("§7 holds 20 bytes, which code at most 16384 values, but 16385")),
             "got: {err:?}"
         );
@@ -3566,10 +3601,11 @@ mod tests {
     }
 
     #[test]
-    fn ccsds_packing_maps_a_refused_parameter_set_to_unsupported() {
+    fn ccsds_packing_maps_a_refused_parameter_set_to_parse() {
         // An odd block size, an RSI above libaec's 4096, and the restricted set
         // at 6 bits: each an `AecError` from `Params::new`, and each surfaced as
-        // an undecodable message rather than a panic.
+        // an undecodable message rather than a panic. None is a parameter set
+        // CCSDS 121.0-B-3 defines, so each is damage, `Parse` (#1061).
         let odd_block = aec_template(12, 7, 2, 0.0, 0);
         let long_rsi = aec_template(12, 16, 4097, 0.0, 0);
         let restricted = DataRepresentationTemplate::Ccsds(CcsdsPackingTemplate {
@@ -3585,8 +3621,8 @@ mod tests {
         for template in [odd_block, long_rsi, restricted] {
             let err = decode_values(&AEC_U16, template, None, 73).expect_err("must reject");
             assert!(
-                matches!(err, FieldglassError::UnsupportedSection(_)),
-                "expected UnsupportedSection, got: {err:?}"
+                matches!(err, FieldglassError::Parse(_)),
+                "expected Parse, got: {err:?}"
             );
         }
     }
@@ -3655,9 +3691,9 @@ mod tests {
     #[test]
     fn ccsds_packing_degrades_on_malformed_stream() {
         // A payload that ends before the field does must surface as a
-        // recoverable UnsupportedSection error (graceful degradation), never a
-        // panic. (Arbitrary bytes are not enough: the codec stops at the count,
-        // and 17 bytes of text can hold 8 valid-looking samples.)
+        // recoverable `Parse` error (graceful degradation, and damage, #1061),
+        // never a panic. (Arbitrary bytes are not enough: the codec stops at
+        // the count, and 17 bytes of text can hold 8 valid-looking samples.)
         let err = decode_values(
             b"not an aec stream",
             ccsds_template(0.0, 0, 0, 16),
@@ -3666,8 +3702,8 @@ mod tests {
         )
         .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::UnsupportedSection(_)),
-            "expected UnsupportedSection, got: {err:?}"
+            matches!(err, FieldglassError::Parse(_)),
+            "expected Parse, got: {err:?}"
         );
         assert!(err.to_string().contains("CCSDS packing"), "got: {err}");
     }
@@ -3719,8 +3755,8 @@ mod tests {
 
     #[test]
     fn jpeg2000_packing_degrades_on_malformed_stream() {
-        // A non-J2K payload must surface as a recoverable UnsupportedSection
-        // error (graceful degradation), never a panic.
+        // A non-J2K payload must surface as a recoverable `Parse` error
+        // (graceful degradation, and damage, #1061), never a panic.
         let err = decode_values(
             b"not a j2k stream",
             jpeg2000_template(0.0, 0, 0, 16),
@@ -3729,8 +3765,8 @@ mod tests {
         )
         .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::UnsupportedSection(_)),
-            "expected UnsupportedSection, got: {err:?}"
+            matches!(err, FieldglassError::Parse(_)),
+            "expected Parse, got: {err:?}"
         );
         assert!(err.to_string().contains("JPEG 2000 packing"), "got: {err}");
     }
@@ -3747,8 +3783,8 @@ mod tests {
         let err = decode_values(codestream, jpeg2000_template(0.0, 0, 0, 8), None, 8)
             .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::UnsupportedSection(_)),
-            "expected UnsupportedSection, got: {err:?}"
+            matches!(err, FieldglassError::Parse(_)),
+            "expected Parse, got: {err:?}"
         );
         assert!(
             err.to_string().contains("3 components"),
@@ -4024,8 +4060,9 @@ mod reduced_jpeg2000_tests {
 
         let start = std::time::Instant::now();
         let err = decode_jpeg2000_packing(&payload, &template, None, 1).expect_err("not SOC");
+        // Not the codestream 5.40 carries, so damage at every level (#1061).
         assert!(
-            matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("SOC")),
+            matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
             "{err:?}"
         );
         for reduction in [0u8, 1, 5] {
@@ -4143,9 +4180,14 @@ mod reduced_jpeg2000_tests {
             matches!(&refusal, Err(rust_j2k::Error::Unsupported(_))),
             "expected the style refusal, got {refusal:?}"
         );
+        // The codec's `Unsupported` is `UnsupportedSection` at every level, as
+        // at reduction 0 (#1061).
         let err = decode_jpeg2000_reduced(&patched, &template, 1, 226, 169)
             .expect_err("a feature the codec does not decode");
-        assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
+        assert!(
+            matches!(err, FieldglassError::UnsupportedSection(_)),
+            "{err:?}"
+        );
     }
 
     /// Where the code-block style byte of the main header's COD sits: walk
@@ -4172,10 +4214,11 @@ mod reduced_jpeg2000_tests {
     const HTJ2K_4X8: &[u8] = include_bytes!("../tests/fixtures/htj2k_4x8_cleanup.j2k");
 
     /// An HTJ2K codestream is refused in 5.40 as fieldglass 0.6.1 refused it
-    /// (#1879), though rust-j2k 0.5 decodes it: the full decode as
-    /// `UnsupportedSection`, every level and a prefix as `Parse`, since no
-    /// level of it decodes. Each signal is enough alone: the CAP marker's
-    /// Part 15 bit, and the COD's code-block style bit 6.
+    /// (#1879), though rust-j2k 0.5 decodes it: the full decode, every level
+    /// and a prefix as `Parse`, since 5.40 carries a Part 1 codestream and no
+    /// level of it decodes (the full decode was `UnsupportedSection` before
+    /// #1061). Each signal is enough alone: the CAP marker's Part 15 bit, and
+    /// the COD's code-block style bit 6.
     #[test]
     fn an_htj2k_codestream_is_refused_before_the_codec_decodes_it() {
         let (_, mut template) = sections_of("jpeg2000_regular_latlon.grib2");
@@ -4216,7 +4259,7 @@ mod reduced_jpeg2000_tests {
             let full = decode_jpeg2000_packing(codestream, &template, None, 32)
                 .expect_err("HTJ2K in 5.40");
             assert!(
-                matches!(&full, FieldglassError::UnsupportedSection(m)
+                matches!(&full, FieldglassError::Parse(m)
                     if m.contains(names) && m.contains("HTJ2K")),
                 "{what}: {full:?}"
             );
@@ -4427,7 +4470,8 @@ mod reduced_jpeg2000_tests {
     }
 
     /// The level decode holds SIZ to the sample limit the same way, at the
-    /// level asked for, as a decode failure, like every other refusal there.
+    /// level asked for, and refuses it as the full decode does: a valid
+    /// codestream too large to read here (#1061).
     #[test]
     fn a_level_decode_over_the_sample_limit_by_area_is_refused() {
         let (_, template) = sections_of("jpeg2000_regular_latlon.grib2");
@@ -4436,7 +4480,7 @@ mod reduced_jpeg2000_tests {
             let err = decode_jpeg2000_level(&cs, &template, 0, 4_000, 4_000, strict)
                 .expect_err("over the limit");
             assert!(
-                matches!(&err, FieldglassError::Parse(m)
+                matches!(&err, FieldglassError::UnsupportedSection(m)
                     if m.contains("400000000 samples") && m.contains("sample limit")),
                 "strict {strict}: {err:?}"
             );
@@ -4447,7 +4491,8 @@ mod reduced_jpeg2000_tests {
     /// SIZ, so the sample limit holds the probe (#1879). A 20000 × 20000 image
     /// with no wavelet level asks the probe for 4 × 10^8 samples, which
     /// rust-j2k 0.5's default admits and 0.4's refused; the reader refuses it
-    /// as damaged, before anything is decoded.
+    /// as too large to read here, as every level does (#1061), before
+    /// anything is decoded.
     #[test]
     fn a_prefix_over_the_sample_limit_is_refused_before_it_is_probed() {
         let (_, template) = sections_of("jpeg2000_regular_latlon.grib2");
@@ -4469,7 +4514,7 @@ mod reduced_jpeg2000_tests {
         let start = std::time::Instant::now();
         let err = jpeg2000_prefix_level(&cs, &template, 0).expect_err("over the limit");
         assert!(
-            matches!(&err, FieldglassError::Parse(m) if m.contains("sample limit")),
+            matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("sample limit")),
             "{err:?}"
         );
         assert!(

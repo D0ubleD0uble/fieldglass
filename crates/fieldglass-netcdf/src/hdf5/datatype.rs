@@ -186,6 +186,13 @@ pub fn decode_reference(body: &[u8]) -> Result<ReferenceDatatype, FieldglassErro
     let kind = match read_uint_le(body, 1, 3)? & 0x0f {
         0 => ReferenceKind::Object,
         1 => ReferenceKind::DatasetRegion,
+        // The revised references of HDF5 1.12 (object, dataset region and
+        // attribute): valid, and not read here (#1061).
+        kind @ 2..=4 => {
+            return Err(FieldglassError::UnsupportedSection(format!(
+                "HDF5 reference type {kind} (a revised reference, HDF5 1.12) is not read"
+            )));
+        }
         other => {
             return Err(FieldglassError::Parse(format!(
                 "unsupported reference type {other}"
@@ -1155,6 +1162,21 @@ mod tests {
     fn rejects_region_reference_as_unsupported_kind() {
         let r = decode_reference(&structural(CLASS_REFERENCE, 0x01, 8, &[])).unwrap();
         assert_eq!(r.kind, ReferenceKind::DatasetRegion);
+    }
+
+    /// The revised references of HDF5 1.12 are valid and not read; a type
+    /// past them is not a reference type at all (#1061).
+    #[test]
+    fn a_revised_reference_is_unsupported_and_an_undefined_one_is_corrupt() {
+        for kind in 2..=4 {
+            let err = decode_reference(&structural(CLASS_REFERENCE, kind, 8, &[])).unwrap_err();
+            assert!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                "type {kind}: {err:?}"
+            );
+        }
+        let err = decode_reference(&structural(CLASS_REFERENCE, 5, 8, &[])).unwrap_err();
+        assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
     }
 
     #[test]

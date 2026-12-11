@@ -717,7 +717,12 @@ export type ApiError =
     detail: string;
   }
   /**
-   * The container opened but a section did not parse.
+   * The container opened but a section did not parse: the file is damaged
+   * or does not follow its format's specification.
+   *
+   * A section that is valid but stored in a way this build does not read,
+   * such as a packing template it does not decode, is `unsupported`
+   * instead (#1061).
    */
   | {
     code: "decode";
@@ -761,6 +766,11 @@ export type ApiError =
    * a chunk of its size may keep; or a slice across, or a line holding, an
    * axis of length 0, or a field with no cells, which has nothing to draw
    * (#1425).
+   *
+   * It is also a section the file stores validly in a way this build does
+   * not read: a packing template, a compression filter, a datatype or a
+   * layout version it does not decode (#1061). Those were `decode` before
+   * 0.7.0. A section that is damaged is still `decode`.
    */
   | {
     code: "unsupported";

@@ -112,6 +112,9 @@ impl DType {
             // NumPy writes `|` for a type with no byte order, and `=` for
             // "whatever the writer's host was". `=` in a stored file is
             // ambiguous by construction, so it is refused rather than guessed.
+            // Refused as a dtype this reader does not read, not as damage:
+            // NumPy, and so zarr-python, reads `=` as the reader's own order
+            // (#1061).
             '|' => None,
             other => {
                 return Err(FieldglassError::UnsupportedSection(format!(

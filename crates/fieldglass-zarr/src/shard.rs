@@ -451,10 +451,25 @@ impl ShardLayout {
                         .checked_add(crc32c::CHECKSUM_LEN)
                         .ok_or_else(overflow)?;
                 }
-                other => {
-                    return Err(FieldglassError::UnsupportedSection(format!(
+                // A compressor's output has no fixed size, which the
+                // specification forbids here, so the metadata is not valid
+                // (#1061).
+                other @ (crate::codec::Codec::Blosc
+                | crate::codec::Codec::Zlib
+                | crate::codec::Codec::Gzip
+                | crate::codec::Codec::Zstd
+                | crate::codec::Codec::Lz4) => {
+                    return Err(FieldglassError::Parse(format!(
                         "a shard index states codec {other:?}, whose encoded size is not \
                          fixed — the specification allows only fixed-size codecs there"
+                    )));
+                }
+                // Any other is one the specification may allow and this
+                // reader does not read there.
+                other => {
+                    return Err(FieldglassError::UnsupportedSection(format!(
+                        "a shard index states codec {other:?}, which is not read there \
+                         (only `bytes` and `crc32c` are)"
                     )));
                 }
             }
@@ -1024,10 +1039,8 @@ mod tests {
         let err = sharding
             .decode(&[0u8; 128], &shape(&[4, 4]), 1)
             .unwrap_err();
-        assert!(
-            matches!(err, FieldglassError::UnsupportedSection(_)),
-            "got {err:?}"
-        );
+        // The specification forbids it, so the metadata is not valid (#1061).
+        assert!(matches!(err, FieldglassError::Parse(_)), "got {err:?}");
     }
 
     #[test]

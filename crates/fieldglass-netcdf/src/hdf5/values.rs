@@ -88,9 +88,9 @@ pub fn read_dataset_region<S: ByteSource + ?Sized>(
 
 /// The refusal a read of the dataset whose object header is `header` would
 /// meet in its filter pipeline, found from the header alone: a filter id
-/// this build does not decode, or an szip whose parameters the codec does
-/// not take ([`FilterPipeline::check_reversible`], the check a chunk read
-/// makes).
+/// this build does not decode ([`FilterPipeline::check_reversible`], the
+/// check a chunk read makes). An szip whose parameters the codec does not
+/// take is damage, which the read reports (#1061).
 /// `None` when the pipeline is one a read undoes, and whenever the header
 /// cannot say for certain, which is left to the read (#1855).
 ///

@@ -768,6 +768,29 @@ message matches twice and the panel must ask which one. Copy it first:
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
+- **#1061, `unsupported` for a section Fieldglass doesn't read.** Mostly a
+  change to the code a thrown error carries, which the extension does not
+  show: it prints the error's `.message`, which is unchanged except that an
+  error that moved between kinds starts `parse error:` where it said
+  `unsupported section:`, or the other way round. Two things do show. The
+  extension branches on `unsupported` for a variable with a dimension of
+  length 0, so a compare whose other variable has such a dimension, and whose
+  failure is a filter or layout Fieldglass doesn't read, now says "nothing to
+  draw" instead of "render failed". And an HDF5 file holding a null-dataspace
+  dataset, which failed to open, now opens and names that dataset as stored
+  in a way Fieldglass doesn't read yet. Neither has a committed fixture, so
+  neither is a manual step. The code is covered by
+  `a_template_fieldglass_does_not_read_is_unsupported` and
+  `a_damaged_compressed_data_section_is_decode` in
+  `crates/fieldglass/tests/structured_errors.rs`, by
+  `decode_tells_an_unread_template_from_a_damaged_section` in
+  `crates/fieldglass-napi/src/handle.rs`, and by the conformance case
+  `error/unsupported_template`, which both hosts replay. The JPEG 2000 levels
+  are covered by `a_codestream_the_codec_does_not_decode_is_unsupported_at_every_level`
+  and `a_codestream_past_the_sample_limit_is_unsupported_at_every_level` in
+  `crates/fieldglass/tests/display_field.rs`, and the HDF5 moves by the
+  `..._is_unsupported_and_an_undefined_..._is_corrupt` tests in
+  `crates/fieldglass-netcdf/src/hdf5`.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

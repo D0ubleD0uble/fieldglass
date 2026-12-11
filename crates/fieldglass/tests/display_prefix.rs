@@ -144,6 +144,36 @@ fn a_refusal_is_unsupported_and_damage_is_decode() {
     }
 }
 
+/// A codestream the codec does not decode is `unsupported` from a prefix as
+/// from the whole message (#1061): it is not a level more bytes would reach,
+/// so a host need not wait. Here the main header's COD sets code-block style
+/// bit 7 without bit 6, a style the codec refuses at every level.
+#[test]
+fn a_codestream_the_codec_does_not_decode_is_unsupported_from_a_prefix() {
+    let mut rap = read(RAP);
+    // SOC, then `marker | Lseg | body` segments up to the COD; its style byte
+    // is marker (2), Lcod (2), Scod (1), SGcod (4), NL, xcb, ycb, then style.
+    let mut cod = RAP_CODESTREAM + 2;
+    while rap[cod..cod + 2] != [0xff, 0x52] {
+        assert_ne!(rap[cod..cod + 2], [0xff, 0x90], "the main header has a COD");
+        cod += 2 + usize::from(u16::from_be_bytes([rap[cod + 2], rap[cod + 3]]));
+    }
+    rap[cod + 12] |= 0x80;
+    for reduction in [0, 1, 5] {
+        let err = prefix(&rap, RAP_LEVEL_1, reduction).expect_err("a style the codec refuses");
+        assert_eq!(err.code(), "unsupported", "reduction {reduction}: {err:?}");
+        assert!(
+            err.message().contains("code-block style"),
+            "reduction {reduction}: {err:?}"
+        );
+    }
+    let err = Session::open(rap)
+        .expect("the sections still frame")
+        .decode_display(0, &options(1))
+        .expect_err("the whole message too");
+    assert_eq!(err.code(), "unsupported", "{err:?}");
+}
+
 /// A prefix's field draws: any session's `render_display` paints it over the
 /// full field's range, at the coarse size.
 #[test]
