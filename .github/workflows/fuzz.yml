@@ -10,6 +10,7 @@ on:
       - 'crates/fieldglass-grib2/**'
       - 'crates/fieldglass-netcdf/**'
       - 'crates/fieldglass-zarr/**'
+      - 'crates/fieldglass-geotiff/**'
       - 'crates/fieldglass-fetchplan/**'
       - '.github/workflows/fuzz.yml'
   pull_request:
@@ -20,6 +21,7 @@ on:
       - 'crates/fieldglass-grib2/**'
       - 'crates/fieldglass-netcdf/**'
       - 'crates/fieldglass-zarr/**'
+      - 'crates/fieldglass-geotiff/**'
       - 'crates/fieldglass-fetchplan/**'
       - '.github/workflows/fuzz.yml'
 
@@ -364,6 +366,56 @@ jobs:
         with:
           name: fuzz-artifacts-zarr-decode
           path: crates/fieldglass-zarr/fuzz/artifacts/
+          if-no-files-found: ignore
+
+  geotiff-parse:
+    name: GeoTIFF parse (cargo-fuzz, time-boxed)
+    needs: lockfiles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # cargo-fuzz needs the nightly libFuzzer sanitizer runtime; the normal
+      # gates stay on stable — the fuzz crate is excluded from the workspace so
+      # they never touch it.
+      - name: Set up Rust nightly
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: nightly
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/fieldglass-geotiff/fuzz
+
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-fuzz
+
+      # Time-boxed run seeded by the committed corpus (eleven TIFF and BigTIFF
+      # files: the ten fixtures and one input an earlier run found). Not the
+      # normal `cargo test` gate — this is a bounded smoke fuzz that asserts the
+      # structure reader neither panics nor hangs, and that every block it
+      # keeps lies inside the file.
+      #
+      # `--target` is pinned to the gnu host: left to its default, cargo-fuzz
+      # selects the musl target on the hosted runner, which can't link the
+      # ASan runtime against a static libc.
+      - name: Fuzz the GeoTIFF parse path
+        run: cargo fuzz run parse --target x86_64-unknown-linux-gnu -- -max_total_time=120 -timeout=10
+        working-directory: crates/fieldglass-geotiff/fuzz
+
+      # A timeout or crash leaves its input under artifacts/. Keep it, or the
+      # finding can't be reproduced: #1862 lost one this way.
+      - name: Upload fuzz artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts-geotiff-parse
+          path: crates/fieldglass-geotiff/fuzz/artifacts/
           if-no-files-found: ignore
 
   fetchplan-parse:
