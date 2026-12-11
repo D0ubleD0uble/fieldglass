@@ -1650,6 +1650,48 @@ export interface RealPanel {
   dispose(): void;
 }
 
+/** The answer (`gridReady` or `gridError`) to the last render the page asked
+ *  for since `from` in `panel.received`, once at least `asks` renders were
+ *  asked and `ready` (if given) accepts the last of them.
+ *
+ *  The host answers only the newest render of a panel: one asked while an
+ *  older is drawing supersedes it, and the older answer is dropped (#1060).
+ *  An older answer can still arrive if it was drawn before the newer request
+ *  came. So "the next answer" may be a stale one, and "one answer per
+ *  request" may never come; wait for the answer whose `seq` is the last
+ *  request's. `from` is `marked(panel)` taken before the requests: a page
+ *  loaded again counts `seq` from 1 again, so only what came after it is
+ *  looked at. */
+export async function answerToRender(
+  panel: RealPanel,
+  from: Mark,
+  what: string,
+  asks = 1,
+  ready?: (last: Msg) => boolean,
+): Promise<Msg> {
+  return waitUntil(() => {
+    const renders = panel.received
+      .slice(from.received)
+      .filter((m: Msg) => m && (m.type === "ready" || m.type === "rerenderRequest"));
+    const last = renders[renders.length - 1];
+    if (renders.length < asks || (ready && !ready(last))) return undefined;
+    return panel.sent
+      .slice(from.sent)
+      .find((m: Msg) => m && (m.type === "gridReady" || m.type === "gridError") && m.seq === last.seq);
+  }, what);
+}
+
+/** How many messages `panel` has received and sent so far. */
+export interface Mark {
+  received: number;
+  sent: number;
+}
+
+/** Where `panel`'s messages stand now, for `answerToRender`. */
+export function marked(panel: RealPanel): Mark {
+  return { received: panel.received.length, sent: panel.sent.length };
+}
+
 export async function waitUntil<T>(get: () => T | undefined, what: string, ms = 15_000): Promise<T> {
   const until = Date.now() + ms;
   for (;;) {

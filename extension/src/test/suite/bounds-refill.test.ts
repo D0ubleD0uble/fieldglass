@@ -13,7 +13,7 @@ import * as os from "os";
 import * as path from "path";
 
 import { loadNative } from "../../native";
-import { classicNetcdf, isType, type Msg, openEditor, openReal, provider, type RealPanel } from "./real-panel";
+import { answerToRender, classicNetcdf, marked, isType, type Msg, openEditor, openReal, provider, type RealPanel } from "./real-panel";
 
 const MANUAL = { selector: 'input[name="bounds-mode"][value="manual"]', checked: true };
 const AUTO = { selector: 'input[name="bounds-mode"][value="auto"]', checked: true };
@@ -41,6 +41,16 @@ function twoGridFile(): Buffer {
   );
 }
 
+/** Drive `steps`, each of which asks for a render, and the answer to the
+ *  last. Waiting for the next answer instead can catch a render asked
+ *  before, drawn late; and of two renders asked at once, the older may never
+ *  be answered (#1060). */
+async function draw(panel: RealPanel, steps: Parameters<RealPanel["drive"]>[0], what: string): Promise<Msg> {
+  const from = marked(panel);
+  await panel.drive(steps);
+  return answerToRender(panel, from, what, steps.length);
+}
+
 const box = (m: Msg) => [m.usedLatMin, m.usedLatMax, m.usedLonMin, m.usedLonMax];
 const shown = async (panel: RealPanel) => {
   const c = await panel.controls();
@@ -64,14 +74,10 @@ suite("The Manual Bounds fields follow the field drawn (#1514)", function () {
     const editor = await openEditor(p, file);
     const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: index[0] }));
     await panel.waitSent(isType("gridReady"), 0, "the first variable");
-    let from = panel.sent.length;
-    await panel.drive([EQUIRECT]);
-    const a = await panel.waitSent(drawnOrRefused, from, "Equirectangular");
+    const a = await draw(panel, [EQUIRECT], "Equirectangular");
     assert.strictEqual(a.type, "gridReady", `${a.error ?? ""}`);
     const pick = async (which: number) => {
-      from = panel.sent.length;
-      await panel.drive([{ id: "slice-variable", value: index[which] }]);
-      const m = await panel.waitSent(drawnOrRefused, from, `variable ${which}`);
+      const m = await draw(panel, [{ id: "slice-variable", value: index[which] }], `variable ${which}`);
       assert.strictEqual(m.type, "gridReady", `${m.error ?? ""}`);
       return m;
     };
@@ -86,9 +92,7 @@ suite("The Manual Bounds fields follow the field drawn (#1514)", function () {
       assert.notDeepStrictEqual(box(b), box(a), "another extent");
       assert.deepStrictEqual(await shown(panel), box(b), "the second variable's extent");
 
-      const from = panel.sent.length;
-      await panel.drive([MANUAL]);
-      const manual = await panel.waitSent(drawnOrRefused, from, "Manual");
+      const manual = await draw(panel, [MANUAL], "Manual");
       assert.strictEqual(manual.type, "gridReady", `${manual.error ?? ""}`);
       assert.deepStrictEqual(
         [manual.options.boundsLatMin, manual.options.boundsLatMax, manual.options.boundsLonMin, manual.options.boundsLonMax],
@@ -103,7 +107,7 @@ suite("The Manual Bounds fields follow the field drawn (#1514)", function () {
   test("a field the user typed survives a later switch on Auto; the others follow", async () => {
     const { panel, a, pick, close } = await twoGrids();
     try {
-      await panel.drive([{ id: "bounds-lat-min", value: 12 }]);
+      await draw(panel, [{ id: "bounds-lat-min", value: 12 }], "the typed field");
       const b = await pick(1);
       const now = await shown(panel);
       assert.strictEqual(now[0], 12, "the typed minimum latitude stays");
@@ -125,9 +129,7 @@ suite("The Manual Bounds fields follow the field drawn (#1514)", function () {
       const back = await pick(0);
       assert.deepStrictEqual(box(back), box(a));
       assert.deepStrictEqual(await shown(panel), box(a), "refilled after the restore");
-      from = panel.sent.length;
-      await panel.drive([MANUAL]);
-      await panel.waitSent(drawnOrRefused, from, "Manual");
+      await draw(panel, [MANUAL], "Manual");
       // A tab switch on Manual keeps the window, and a pick leaves it alone.
       // The show's own render is waited for, so the pick's wait is not
       // answered by it.
@@ -145,12 +147,10 @@ suite("The Manual Bounds fields follow the field drawn (#1514)", function () {
   test("a typed field stays through Manual and back to Auto", async () => {
     const { panel, pick, close } = await twoGrids();
     try {
-      await panel.drive([MANUAL, { id: "bounds-lat-min", value: 5 }]);
+      await draw(panel, [MANUAL, { id: "bounds-lat-min", value: 5 }], "Manual and a typed field");
       await pick(1);
       assert.strictEqual((await shown(panel))[0], 5, "typed on Manual stays");
-      const from = panel.sent.length;
-      await panel.drive([AUTO]);
-      const auto = await panel.waitSent(drawnOrRefused, from, "back to Auto");
+      const auto = await draw(panel, [AUTO], "back to Auto");
       assert.strictEqual(auto.type, "gridReady", `${auto.error ?? ""}`);
       assert.deepStrictEqual(box(auto).slice(1), [60.125, 100.125, 130.125], "the second variable's own extent");
       assert.strictEqual((await shown(panel))[0], 5, "a typed field stays after Auto too");
