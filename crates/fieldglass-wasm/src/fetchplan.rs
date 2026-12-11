@@ -180,7 +180,7 @@ pub fn http_range_header(
 #[wasm_bindgen(js_name = verifyEnvelope)]
 pub fn verify_envelope(
     #[wasm_bindgen(unchecked_param_type = "PlanItem")] item: JsValue,
-    bytes: &[u8],
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
 ) -> Result<f64, JsValue> {
     let item: PlanItem = required(item, "plan item")?;
     let declared = fieldglass::fetchplan::verify_envelope(&item, bytes).map_err(throw)?;
