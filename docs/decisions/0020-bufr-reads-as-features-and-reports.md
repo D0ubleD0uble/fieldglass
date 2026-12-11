@@ -1,7 +1,8 @@
 # 0020 — BUFR reads as features and reports, not as fields
 
-**Status:** Accepted (2026-12-10, the owner's four decisions on #1992).
-Written 2026-12-11. Governs the BUFR epic #1991: #1993, #1994, #1995, #1996,
+**Status:** Decisions 1 to 4 accepted 2026-12-10 (the owner's four answers
+on #1992). Decisions 5 to 9, and every rule elsewhere tagged "this record's
+call", proposed and pending the owner. Written 2026-12-11. Governs the BUFR epic #1991: #1993, #1994, #1995, #1996,
 #1997 and #1998, with #1999, #2000 and #2001 after them. Shares #1974
 (`Format::Bufr` detection, breaking) with the GeoTIFF epic.
 
@@ -22,7 +23,7 @@ except for section 1, as eccodes' definitions spell it out
 | --- | --- | --- | --- |
 | 0 | `BUFR`, total length (octets 5 to 7), edition (octet 8) | same | same |
 | 1 | Identification | 1-octet sub-center (5) and center (6), data category (9) and subcategory (10), master table version (11), local table version (12), year of century (13) to minute (17) | 2-octet center (5 to 6) and sub-center (7 to 8), data category (11), international (12) and local (13) subcategory, master table version (14), local table version (15), 4-digit year (16 to 17) to second (22) |
-| 2 | Optional local section, present when bit 1 of section 1's flag octet is set | same | same |
+| 2 | Optional local section, present when bit 1 of section 1's flag octet is set (WMO numbers bits from 1, the most significant) | same | same |
 | 3 | Number of data subsets (octets 5 to 6), flags (octet 7: bit 1 observed data, bit 2 compressed), then the descriptors, two octets each | same | same |
 | 4 | The data, a bit stream from octet 5 | same | same |
 | 5 | `7777` | same | same |
@@ -33,25 +34,40 @@ The data in section 4 can't be read without tables. Section 3 holds a list of
 descriptors, each 16 bits split as F (2 bits), X (6) and Y (8). F = 0 is an
 element from Table B, which gives its unit, scale, reference value and width
 in bits. F = 1 replicates the descriptors that follow, either a fixed number
-of times or a number read from the data (the delayed replication factors
-0 31 000, 0 31 001 and 0 31 002, and the repetition factors 0 31 011 and
-0 31 012). F = 2 is a Table C operator that changes how later elements are
-read. F = 3 is a Table D sequence that expands into other descriptors. So a
-message is decoded by expanding its descriptor list through Tables D and C
-and reading each element at the width Table B gives it, and those widths
-depend on the table version the message names. A missing value is an element
-with every bit set (the WMO binary guide, "Guide binary 1B").
+of times or a number read from the data. After a delayed replication factor
+(0 31 000, 0 31 001 or 0 31 002) the descriptors are read that many times.
+After a delayed repetition factor (0 31 011 or 0 31 012), "descriptor and
+data repetition", the data is read once and repeated that many times. F = 2
+is a Table C operator that changes how later elements are read. F = 3 is a
+Table D sequence that expands into other descriptors. So a message is decoded
+by expanding its descriptor list through Tables D and C and reading each
+element at the width Table B gives it, and those widths depend on the table
+version the message names.
+
+A missing value is an element with every bit set (the WMO binary guide,
+"Guide binary 1B"; the wording of the regulation itself in WMO-No. 306 was
+not checked for this record). There are exceptions, and eccodes 2.45.0 is the
+oracle for them here (`grib_bufr_descriptor_can_be_missing` in
+`src/eccodes/grib_bufr_descriptor.cc`): a 1-bit element and 0 31 031 (data
+present indicator) are never missing, because all ones is a real value for
+them.
 
 One message carries one or more data subsets, each one report: a station's
 observation, one sounding, one ensemble member's track. In a compressed
 message the values are stored element by element across subsets (a reference
-value, a 6-bit increment width, then one increment per subset) rather than
-subset by subset. Compression is a storage detail. A subset reads the same
-either way.
+value at the element's width, a 6-bit increment width, then one increment per
+subset at that width) rather than subset by subset. When the increment width
+is not zero, a subset whose increment is all ones is missing. When it is
+zero, no increments follow, every subset has the reference value, and all of
+them are missing if the reference is all ones. A character element counts its
+increment width in octets rather than bits (eccodes
+`src/eccodes/accessor/BufrDataArray.cc`, around lines 471 and 482, ECC-428).
+Compression is a storage detail. A subset reads the same either way.
 
 Two more facts from the Manual on Codes shape the error surface. Classes 48
 to 63 of Table B, and entries 192 to 255 in every class, are reserved for
-local use (Table B, notes 5 and 6), so a message that uses one can't be read
+local use (Table B, notes 5 and 6, read in WMO-No. 306 Vol I.2 Table B
+v33.0.0; the current edition was not checked), so a message that uses one can't be read
 with the WMO tables alone. Operator 2 06 YYY exists for that case: "YYY bits
 of data are described by the immediately following descriptor", which lets a
 reader skip a local element it doesn't know. It applies to element
@@ -98,12 +114,13 @@ That covers DWD's SYNOP, TEMP and ship reports and ECMWF's cyclone tracks.
 
 Out of scope, and so a reason rather than a decode:
 
-- 2 04 (associated fields) and the quality-control and bitmap operators
-  2 22 to 2 37. A message that uses one stops with a reason naming the
-  operator. They stay in #1999, unplanned.
+- 2 04 (associated fields) and the quality-control and bitmap operators.
+  In the owner's words: "The quality-control operators and bitmaps (204, 222
+  to 237) stay unplanned in #1999: a message that uses one stops with a clear
+  reason naming the operator."
 - Edition 2, local tables and NCEP PrepBUFR. They stay in #2000, unplanned.
-  A category 11 message, which carries tables rather than data, lists and is
-  not applied.
+
+So 2 04 is out although it falls in the range 2 01 to 2 08.
 
 ### 2. Each message decodes with the table version it names (owner decision 2, 2026-12-10)
 
@@ -135,13 +152,15 @@ The decoder reads each element with the definition for the message's master
 table version. The generator fails when a new release redefines an existing
 entry, so a change is reviewed rather than absorbed. Versions 31 and later
 come from `wmo-im/BUFR4` (MIT). Versions 2 to 30 exist only in eccodes'
-definitions (Apache-2.0). Both are recorded in `DATA_NOTICES` and in a
-`NOTICE` file in the new crate.
+definitions (Apache-2.0). Both are recorded in `DATA_NOTICES`, and,
+as this record's call, in a `NOTICE` file in the new crate as the GRIB crates
+have.
 
 A message that names a master table version newer than the build's latest
-decodes with the latest, and says so as data: its listing carries the version
-it named and the version used, and a host that sees them differ shows a note.
-A host never reads the wording to decide.
+decodes with the latest, and says so as data (this record's call, from the
+epic's "warn when a message names a newer one"): its listing carries the
+version it named and the version used, and a host that sees them differ
+shows a note. A host never reads the wording to decide.
 
 ### 3. A general features source, plus BUFR's own report view (owner decision 3, 2026-12-10)
 
@@ -181,7 +200,7 @@ conventions' "A format crate stays lightweight"). #1994's acceptance names
 the check: `cargo tree -p fieldglass-bufr` shows only `core`. The tables are
 compiled-in data, so they add bytes and no dependency. Table B, C and D are
 in a default `wmo-tables` feature. The code and flag tables (537 files,
-2.2 MB as eccodes' text for v44) go behind a `code-tables` feature, and #1993
+246,170 bytes as eccodes' text for v44) go behind a `code-tables` feature, and #1993
 measures what each adds to the wasm bundle against the 5% gate.
 
 The crate reads through `ByteSource` like the GRIB readers (ADR-0005) and
@@ -206,9 +225,16 @@ The provisional shape, all built in the umbrella with `api_type!`:
 - `Addressing::Features`, which a BUFR session answers. A message-addressed
   call (`message`, `decode`) or a variable-addressed one on a BUFR session
   is `wrong_addressing`, and a report or feature call on a GRIB or NetCDF
-  session is too. `Session::count()` answers 0 for a BUFR session, as it
-  does for an array dataset, because its documentation promises that every
-  index below it is a `message(i)`.
+  session is too. `Addressing`'s doc describes "the two shapes", and #1997
+  rewords it for a third.
+- `Session::count()` answers 0 for a BUFR session, as it does for an array
+  dataset (this record's call, pending the owner). Its doc says "How many messages the container
+  holds. Message indices run `0..count()`", and the browser module's says
+  "How many messages the file holds. Zero for a variable container". A BUFR
+  file does hold messages, so #1997 rewords both. Answering 0 keeps every
+  index below `count()` a valid `message(i)`, which returns a grid-shaped
+  `MessageInfo` a BUFR message can't fill. The BUFR message count is
+  `report_messages().len()`.
 - `Session::report_messages()`: one `ReportMessage` per BUFR message, read
   from sections 0 to 3 only. Index, offset and length, edition, center and
   sub-center, data category and subcategories, the master table version named
@@ -220,7 +246,11 @@ The provisional shape, all built in the umbrella with `api_type!`:
   entry is an element (descriptor, name, unit, value, and the code or flag
   meaning when the `code-tables` feature is on and the element is coded) or
   a replication (its descriptor, its count, and one list of entries per
-  repetition). A value is a number, a text or missing. Descriptors cross as
+  repetition). A value is a number, a text or missing. Text is the value of
+  a character element (CCITT IA5: a station name, a call sign), so it is
+  data, not a label. ADR-0006's "strings only for labels" keeps numbers from
+  crossing as strings, and a character element is text in the message
+  itself. Descriptors cross as
   the FXXYYY number (12101 for 0 12 101, 301001 for 3 01 001), which is how
   eccodes and the WMO tables key them; the name and unit are labels.
 
@@ -228,18 +258,28 @@ A report from a compressed message reads exactly as one from an uncompressed
 message. Operators are applied, not shown: an element read under 2 02 or
 2 07 carries its changed scale in its value, and an element skipped through
 2 06 is listed with its descriptor, its width and no value, so the reader
-can see it was there.
+can see it was there. When the descriptor after 2 06 YYY is one the tables
+define and its width, after the operators in force, is YYY, it decodes as
+usual; otherwise its YYY bits are skipped (this record's call, pending the owner).
 
 ### 7. The point feature, and how a host asks for one element across reports
 
 A host picks an element by descriptor and occurrence: `ElementKey {
-descriptor, rank }`, where `rank` counts from 1 the times that descriptor
-appears in the expanded subset. That separates a SYNOP's several
-temperatures at different heights, and it is close to eccodes' `#rank#key`
-rule, so a value a host draws can be checked against `bufr_dump`. eccodes
-ranks by key name rather than by descriptor, and a few descriptors share a
-name (0 05 001 and 0 05 002 are both `latitude`), so the oracle tests map
-between the two. A report that doesn't reach that rank has no value for it.
+descriptor, rank }` (this record's call, pending the owner). `rank` counts from 1, within one
+subset, the element descriptors of that number that carry a value in
+section 4. It doesn't count an element descriptor that only defines a new
+reference value under 2 03, a class 31 replication factor, an element skipped
+through 2 06, or a 2 05 character field, which has no descriptor of its own.
+Data repeated by 0 31 011 or 0 31 012 ranks each repetition. That separates a
+SYNOP's several temperatures at different heights. A report that doesn't
+reach that rank has no value for it.
+
+eccodes' `#rank#key` is the oracle's name for the same value, and it differs
+in two ways, so the oracle tests convert. It ranks by key name, and a few
+descriptors share a name (0 05 001 and 0 05 002 are both `latitude`). And in
+an uncompressed message with several subsets its rank runs across the whole
+message rather than restarting per subset
+(`src/eccodes/accessor/BufrDataArray.cc`, around lines 2295 and 2324).
 
 - `Session::report_elements()` lists the keys the file's reports carry, with
   name, unit and how many reports have a value, for the element picker.
@@ -249,9 +289,12 @@ between the two. A report that doesn't reach that rank has no value for it.
 - `Session::points(request)` returns `PointFeatures` for one `ElementKey`
   over every message in the file, or one message when the request names it.
   It is columnar, as ADR-0006 decision 2 asks of bulk data: latitude,
-  longitude and value columns (`Values`, so the element type follows the
-  source), a `u8` mask for a missing value, and the message index and subset
-  index of each point, which is what a host's hover asks `report` for.
+  longitude and value columns, a `u8` mask for a missing value, the message
+  index and subset index of each point (what a host's hover asks `report`
+  for), the number of reports left out for having no position, and each
+  skipped message's index and refusal. The values are `Values`, `f64` unless
+  the element provably fits `f32` (this record's call, pending the owner). A BUFR element in
+  general doesn't: 0 05 001 is 25 bits at scale 5.
 
 A report has a position when it carries a latitude (0 05 001 or 0 05 002)
 and a longitude (0 06 001 or 0 06 002). A report without one is left out of
@@ -265,25 +308,56 @@ the host's (#1998), over the same lon/lat projection the overlays use.
 Nothing is dropped silently. A message the reader can't decode still lists
 from sections 0 to 3, and every other message in the file decodes normally.
 A refusal names its cause and, where there is one, the descriptor. Most
-causes show in the expanded descriptor list, so the listing carries them;
-the replication mismatch and some size bounds only show while section 4 is
-read, so they arrive as the error of `report` or `points` instead:
+causes show in the expanded descriptor list, so the listing carries them.
+The rest only show while section 4 is read, so they arrive as the error of
+`report` or `points` instead.
 
-- an operator out of scope (2 04, 2 21, 2 22 to 2 43), named;
-- a local descriptor (class 48 to 63, or entry 192 to 255) with no preceding
-  2 06, or any descriptor the message's table version doesn't define;
+Valid and out of scope, refused as `unsupported`:
+
+- an operator out of scope, named: 2 04 and 2 22 to 2 37 (decision 1), and
+  2 21 and 2 41 to 2 43 (this record's call, pending the owner);
+- a descriptor the build's tables don't define, with no 2 06 before it,
+  which covers every local descriptor (class 48 to 63, or entry 192 to 255).
+  This replaces "a descriptor the message's table version doesn't define",
+  which decision 2's generated data can't answer: it records how a defined
+  entry changed, not which version first defined it (this record's call, pending the owner);
+- a tables message, data category 11, which lists and is not applied
+  (this record's call, pending the owner);
+- an edition other than 3 or 4, which lists as an unsupported edition
+  (this record's call, pending the owner). An edition 2 message states its total length in octets
+  5 to 7 and is stepped over by it. An edition 0 or 1 message doesn't
+  (octets 5 to 7 are section 1's length, eccodes `boot_edition_1.def`), so
+  the reader resyncs by scanning for the next `BUFR`;
+- a size past an `output_limits` bound: a replication count, the total of
+  expanded descriptors, the Table D depth, or subsets times elements. That
+  is `unsupported` rather than corrupt, as for an HDF5 listing past its cap
+  (ADR-0016).
+
+Malformed, refused as `decode` (this record's call, pending the owner):
+
+- section lengths that disagree, or no `7777`;
+- zero subsets;
 - a compressed message whose subsets disagree on a delayed replication count
   (#1996);
-- a size past an `output_limits` bound, which is `unsupported` rather than
-  corrupt, as for an HDF5 listing past its cap (ADR-0016);
-- an edition other than 3 or 4, or a tables message (category 11).
+- 2 07 nested with 2 01, 2 02 or 2 03, which Table C note 4 forbids;
+- a numeric element whose width, after 2 01 and 2 07, is 0 or less, or more
+  than 64 bits;
+- an increment width in a compressed message larger than the element's
+  width;
+- a 2 03 new reference value that doesn't fit in 64 bits. The operator
+  allows widths up to 255 bits and writes a negative reference as sign and
+  magnitude, and the reader reads both.
 
-`report` and `points` on a refused message fail with `unsupported` for a
-message that is valid and out of scope, and `decode` for one that is
-malformed (section lengths that disagree, no `7777`). A whole-file `points`
-skips refused messages and returns their indices beside the points, so the
-host can say "3 messages not drawn" and why. The shape of the refusal's
-structured context follows #1072, as ADR-0019's refusal does.
+2 08 allows up to 255 characters, and the reader reads them. Table C note 10
+says operators "shall not be applied to Table B, Class 31 entries", so a
+replication factor read while 2 01 or 2 02 is in force is read at its Table
+B width, as the note says, not refused.
+
+`report` and `points` on a refused message fail with the code above. A
+whole-file `points` skips refused messages and returns each one's index and
+refusal beside the points, so the host can say "3 messages not drawn" and
+why. The shape of the refusal's structured context follows #1072, as
+ADR-0019 (#419) does for its refusal.
 
 ### 9. Oracles
 
@@ -292,7 +366,7 @@ is the oracle for header keys, the expanded descriptors and values.
 pybufrkit (MIT) is a second opinion where the two disagree, and where both
 disagree with the Manual on Codes the Manual wins, with the evidence
 recorded as for every other format. Fixtures are real DWD SYNOP and TEMP
-files (licence to confirm), an ECMWF tropical-cyclone track (CC BY 4.0, only
+files (license to confirm), an ECMWF tropical-cyclone track (CC BY 4.0, only
 available while a storm is active), and hand-built cases encoded with
 eccodes for each operator.
 
@@ -353,13 +427,17 @@ eccodes for each operator.
 These came up while writing this record, and none of the four decisions
 answers them. They are left for the owner or the implementing issue:
 
-- Whether 2 21 ("data not present") and 2 41 to 2 43 (events and
-  categorical forecasts) get the same refusal as the quality-control
-  operators. Decision 1's scope is a list of what is read, so decision 8
-  refuses them, but the owner named only 2 04 and 2 22 to 2 37.
-- What a master table version older than any the build knows (below v2)
-  does: refuse, or decode with the oldest and say so. And whether master
-  table number 10 (oceanography) is refused or read.
+- Every rule tagged "this record's call" above. The most consequential are
+  the element key and its rank (decision 7), `count()` answering 0
+  (decision 6), and the refusal list of decision 8, which also refuses 2 21
+  and 2 41 to 2 43 though the owner named only 2 04 and 2 22 to 2 37.
+- What a master table version the build has no tables for does: those
+  below 2, and 3, 4 and 5, which eccodes has no copy of either. Refuse, or
+  decode with the nearest and say so. And whether master table number 10
+  (oceanography) is refused or read.
+- Edition 3 stores only the year of the century, and eccodes assumes the
+  21st (`typicalCentury=21` in `section.1.3.def`), so a v2 to v12 archive
+  from the 1990s reads as the 2090s. Which century, or both shown, is open.
 - Where a report with several positions sits on the map. A cyclone track
   carries one per forecast step. This record takes the first latitude and
   longitude in the subset until the trajectory view of #2000.
@@ -373,16 +451,17 @@ answers them. They are left for the owner or the implementing issue:
   and `#[non_exhaustive]`, which a caller can read and can't construct. This
   record reads "private fields" as the rule for `fieldglass-bufr`'s own types
   and keeps the DTO convention.
-- Whether the npm package's default entry carries `code-tables` or leaves
-  it to `@fieldglass/wasm/full`, beside Zarr and the fetch planner (#1158).
-  #1993's measurement decides how much is at stake.
+- Feature gating. Whether `bufr` joins the umbrella's default features,
+  which can't be taken back once published (`crates/fieldglass/Cargo.toml`,
+  the note on `default`). Whether BUFR, and separately `code-tables`, ship in
+  the npm package's default entry or only in `@fieldglass/wasm/full`, beside
+  Zarr and the fetch planner (#1158); #1993's measurement says how much is
+  at stake. And, if the BUFR DTOs are gated, how
+  `tools/gen_api_declarations.py` splits the declarations.
 - How a code-table element colors the map: as a category, or on the numeric
   ramp. A text element can't be colored and isn't offered.
 - Whether units from Table B are typeset like GRIB's (ADR-0007) or shown as
   the table spells them.
-- The element key itself. Decision 7's descriptor and rank is this record's
-  design for the question #1992 asked, not one of the owner's four answers,
-  and so is `Session::count()` answering 0 for a BUFR session (decision 6).
 
 ## When to revisit
 
@@ -416,4 +495,4 @@ change, not to relax the check.
   #1996, #1997, #1998, #1999, #2000, #2001, #1974, #1871 (npm enum growth),
   #1072 (structured errors).
 - ADR-0005, ADR-0006, ADR-0007, ADR-0010, ADR-0011, ADR-0016, ADR-0018,
-  ADR-0019.
+  and ADR-0019 (#419, the ICON grid record).

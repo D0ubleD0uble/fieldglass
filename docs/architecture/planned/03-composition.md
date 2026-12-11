@@ -459,7 +459,8 @@ classDiagram
         +Values values
         +Vec~u8~ mask
         +Vec~u32~ message, subset
-        skipped messages and their reasons
+        +u32 positionless, reports with no position
+        skipped, each message index with its refusal
     }
     Session o-- BufrReader : one of, per open
     Session ..> ReportMessage

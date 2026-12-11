@@ -46,6 +46,7 @@ in both: the camelCase of its `Session` name.
 | list | `count()`, `message(index)`, `messageListing(index)`, `variables()`, `dimensions()`, `leftOut()`, `undrawable()`, `undecodable()` |
 | ask about a pair | `vectorPairing(u, v)`, `vectorMismatch(u, v)` |
 | decode | `decode(index, { dtype })`, `decodeSlice({ variable, yDim, xDim, sliceIndices }, { dtype })`, `decodeLine({ variable, alongDim, sliceIndices }, { dtype })`, `decodeDisplay(index, { reduction, dtype })` |
+| read reports (BUFR, #1997) | `reportMessages()`, `report(message, subset)`, `reportElements()`, `featureTypes()`, `points({ element, message })` |
 | release | `close()`, which is also `[Symbol.dispose]`, so `using` works |
 
 The return types are each host's own, because the bulk buffers are (ADR-0006

@@ -67,8 +67,8 @@ on all four container readers, on `core` and on `fetchplan`. Each reader
 depends on `core` and on no other reader. Each host depends only on
 `fieldglass`. The `fetchplan` → `zarr` edge exists for the metadata parser
 (#686) and takes the crate with its codecs turned off, which is the same
-arrangement as `fieldglass` → `core`. Only `fieldglass-verify` (#205) is still
-planned.
+arrangement as `fieldglass` → `core`. Only `fieldglass-verify` (#205) and
+`fieldglass-bufr` (#1994, below) are still planned.
 
 `fieldglass-aec` is a codec crate, not a reader. It sits below the format
 crates, beside `core`, and depends on neither
