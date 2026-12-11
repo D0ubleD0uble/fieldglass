@@ -751,6 +751,24 @@ fn a_predictor_tiff_does_not_define_or_misapplies_is_refused() {
     );
 }
 
+/// A color map or JPEG makes an image imagery whatever its photometric
+/// interpretation says, here none.
+#[test]
+fn a_color_map_or_jpeg_is_imagery_without_its_photometric() {
+    let mut mapped = strip_entries(4, 1, 1, 1);
+    mapped.push(e(320, SHORT, &[0; 768]));
+    let jpeg = strip_entries(4, 1, 1, 7);
+    for (entries, why) in [(mapped, "color map"), (jpeg, "JPEG-compressed")] {
+        let bytes = with_strips(CLASSIC_LE, &entries, &[vec![0; 4]]);
+        let err = first_error(&bytes);
+        assert!(
+            matches!(err.kind(), FieldglassError::UnsupportedSection(m)
+                if m.contains("not a data field") && m.contains(why)),
+            "{why}: {err}"
+        );
+    }
+}
+
 #[test]
 fn a_compression_this_crate_does_not_decode_is_named() {
     for (code, name) in [
