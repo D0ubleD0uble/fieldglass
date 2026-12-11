@@ -641,12 +641,13 @@ first.
   the catalog still left free chunks in the heap the operation ran on: a dummy
   copy of the three szip inputs moved all 196 rows, `grib2-5.41-L/decode` by
   104,000 (#1774). So the bench now reads the corpus and the catalog on a
-  thread of its own, which glibc gives its own arena, and leaks what it
-  returns; the same dummy input then moved no row by more than 1% of its
-  tolerance, about what two runs of the same corpus differ by. The 40,000
-  floor covers the remaining jump and nothing bigger: most injected faults in the next section
-  moved their rows by far more, and the one that stayed inside the 2%
-  tolerance on one sharded-store row still failed bytes read. The heap tier is
+  thread of its own, which glibc serves from an arena other than the main
+  thread's, and leaks what it returns; the same dummy input then moved no row
+  by more than 1% of its tolerance, about what two runs of the same corpus
+  differ by. The 40,000 floor covers the remaining jump and nothing bigger:
+  most injected faults in the next section moved their rows by far more, and
+  the one that stayed inside the 2% tolerance on one sharded-store row still
+  failed bytes read. The heap tier is
   not affected either way: dhat counts the sizes requested, which no allocator
   state changes, and the `measure` binary does not trim.
 - **wasm memory** is allowed one 64 KiB page either way, the unit linear memory

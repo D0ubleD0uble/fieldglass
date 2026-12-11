@@ -7,11 +7,18 @@
 //! input moved unrelated rows: #764's szip input moved four `place` rows by
 //! about 34,000 instructions with no reader code changed.
 //!
-//! So both run on a thread of their own. glibc gives each new thread its own
-//! arena, so what they allocate never lands in the measuring thread's heap, and
-//! what they return is leaked rather than freed later on the measuring thread.
-//! The measuring thread allocates the same few blocks to start and join the
-//! thread whatever the corpus holds; the test below holds it to that.
+//! So both run on a thread of their own. glibc keeps `main_arena` for the main
+//! thread and serves every other thread from other arenas, so what the worker
+//! allocates never lands in the measuring thread's heap, and what it returns is
+//! leaked rather than freed later on the measuring thread. The measuring thread
+//! allocates the same few blocks to start and join the thread whatever the
+//! corpus holds; the test below holds it to that.
+//!
+//! One path still crosses threads: glibc's dynamic mmap and trim thresholds are
+//! process-wide, so a worker freeing an mmapped block (128 KiB or more) would
+//! raise them for the main thread too. The worker's largest blocks are the
+//! `corpus.json` text (26,650 bytes today) and the catalog's `Vec` (196
+//! scenarios, under 16 KiB), well short of that.
 
 use std::thread;
 
