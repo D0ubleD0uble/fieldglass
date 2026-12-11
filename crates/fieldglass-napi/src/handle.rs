@@ -2441,6 +2441,28 @@ mod tests {
         assert_eq!(code(&e), Some("invalid_option"), "{e}");
     }
 
+    /// A template the addon does not decode to a grid throws `unsupported`,
+    /// and a damaged data section still throws `decode` (#1061).
+    #[test]
+    fn decode_tells_an_unread_template_from_a_damaged_section() {
+        const BIFOURIER: &[u8] =
+            include_bytes!("../../fieldglass-grib2/tests/fixtures/bifourier_ellipse_ieee32.grib2");
+        let handle = Handle::from_vec(BIFOURIER.to_vec()).expect("opens");
+        let e = handle.decode(0, None).expect_err("bi-Fourier has no grid");
+        assert_eq!(code(&e), Some("unsupported"), "{e}");
+
+        // Bits per value raised to 32, so §7 is too short for the field.
+        let mut damaged = GRIB2.to_vec();
+        let mut at = 16;
+        while damaged[at + 4] != 5 {
+            at += u32::from_be_bytes(damaged[at..at + 4].try_into().unwrap()) as usize;
+        }
+        damaged[at + 19] = 32;
+        let handle = Handle::from_vec(damaged).expect("opens");
+        let e = handle.decode(0, None).expect_err("§7 is short");
+        assert_eq!(code(&e), Some("decode"), "{e}");
+    }
+
     #[test]
     fn only_a_grib1_file_takes_a_p1_edit() {
         let grib1 = Handle::from_vec(GRIB1.to_vec()).expect("opens");

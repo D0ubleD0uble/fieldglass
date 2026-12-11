@@ -98,8 +98,9 @@ eccodes' encoder wrote; ADR-0012 decision 5 has the evidence.
 
 The guardrails the first external decoder shipped behind still hold: the AEC
 payload decode is self-contained in `decode_ccsds_packing`, any decoder error is
-surfaced as `UnsupportedSection` so an untrusted file degrades gracefully
-rather than crashing the addon, and the committed eccodes oracle test is the
+surfaced as an error so an untrusted file degrades gracefully rather than
+crashing the addon (as `Parse` since #1061, which keeps `UnsupportedSection`
+for a valid file this build does not read), and the committed eccodes oracle test is the
 standing GRIB2 backstop. The codec is also fuzzed in its own crate.
 
 `libaec-sys` (BSD-2, C) remains the documented fallback **only** if the owned
@@ -131,8 +132,10 @@ set out to protect.
 Like the first 5.42 decoder, it is young (v0.2.0, single maintainer), so #116 ships it behind
 the same guardrails: the version is pinned exactly and `cargo deny check` stays
 in the gate; the codec call is kept self-contained in `decode_jpeg2000_packing`
-so it stays swappable; and any decoder error is surfaced as `UnsupportedSection`
-so an untrusted file degrades gracefully rather than crashing the addon. The
+so it stays swappable; and any decoder error is surfaced as an error so an
+untrusted file degrades gracefully rather than crashing the addon. Since #1061
+that error is `Parse`, except a codec resource limit, which is
+`UnsupportedSection`. The
 committed eccodes oracle test is the standing correctness backstop.
 
 `openjpeg-sys` (C) remains the documented fallback **only** if `rust-j2k` later

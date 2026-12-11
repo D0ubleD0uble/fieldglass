@@ -649,6 +649,16 @@ Render on its one message.
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
+- **#1061, `unsupported` for a section Fieldglass doesn't read.** A change to
+  the code a thrown error carries, which the extension does not show: it
+  prints the error's text, which is unchanged, and branches on `unsupported`
+  only for a variable with a dimension of length 0. The code is covered by
+  `a_template_fieldglass_does_not_read_is_unsupported` and
+  `a_damaged_compressed_data_section_is_decode` in
+  `crates/fieldglass/tests/structured_errors.rs`, by
+  `decode_tells_an_unread_template_from_a_damaged_section` in
+  `crates/fieldglass-napi/src/handle.rs`, and by the conformance case
+  `error/unsupported_template`, which both hosts replay.
 
 ## Recording the outcome
 

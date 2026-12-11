@@ -463,9 +463,11 @@ fn sharded_behind(before: Value) -> String {
 #[test]
 fn a_codec_before_sharding_that_is_not_a_transpose_is_refused() {
     let gzip = sharded_behind(serde_json::json!([{"name": "gzip"}]));
+    // A bytes-to-bytes codec there is a chain the specification does not
+    // allow, so the metadata is not valid: `Parse`, not unsupported (#1061).
     let err = ChunkDecoder::from_v3_metadata(&gzip).unwrap_err();
     assert!(
-        matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("before `sharding_indexed`")),
+        matches!(&err, FieldglassError::Parse(m) if m.contains("before `sharding_indexed`")),
         "{err:?}"
     );
     let store = ZarrStore::open(MemoryObjects::from_iter([(
@@ -474,10 +476,7 @@ fn a_codec_before_sharding_that_is_not_a_transpose_is_refused() {
     )]))
     .expect("opens");
     let plan = store.shard_indexes("", &[0..4, 0..4]);
-    assert!(
-        matches!(plan, Err(FieldglassError::UnsupportedSection(_))),
-        "{plan:?}"
-    );
+    assert!(matches!(plan, Err(FieldglassError::Parse(_))), "{plan:?}");
 
     for order in [serde_json::json!([0, 0]), serde_json::json!([1, 0, 2])] {
         let bad = sharded_behind(

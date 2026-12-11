@@ -229,6 +229,7 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/short_read",
     "error/unsupported",
     "error/unsupported_format",
+    "error/unsupported_template",
     "error/wrong_addressing",
     // A line's refusals (#172): the three a slice has, plus an axis to read
     // along that the variable does not have.

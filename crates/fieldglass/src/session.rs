@@ -3325,12 +3325,14 @@ impl Session {
             #[cfg(feature = "grib2")]
             Reader::Grib2(r) => {
                 let i = self.check_index(index)?;
-                let raster = r
-                    .decode_message_raster_with(
-                        i,
-                        fieldglass_grib2::DecodeOptions::new(options.reduction),
-                    )
-                    .map_err(display_refusal)?;
+                // The reader refuses a level a message has no coarse field
+                // for as `UnsupportedSection`, which is `unsupported`: ask at
+                // reduction zero. A codestream that does not decode is
+                // `Parse` there, and `decode` here.
+                let raster = r.decode_message_raster_with(
+                    i,
+                    fieldglass_grib2::DecodeOptions::new(options.reduction),
+                )?;
                 Ok(grib2_display_field(&r.messages[i], &raster, &decode))
             }
             #[cfg(feature = "grib1")]
@@ -3406,9 +3408,8 @@ impl Session {
             return Self::open_message_at(bytes, 0)?.decode_display(0, options);
         }
         let prefix = fieldglass_grib2::MessagePrefix::parse(bytes)?;
-        let raster = prefix
-            .decode_display(fieldglass_grib2::DecodeOptions::new(options.reduction))
-            .map_err(display_refusal)?;
+        let raster =
+            prefix.decode_display(fieldglass_grib2::DecodeOptions::new(options.reduction))?;
         let decode = DecodeOptions::new(options.dtype.clone());
         Ok(grib2_display_field(prefix.message(), &raster, &decode))
     }
@@ -5185,36 +5186,6 @@ fn grib1_scan(msg: &fieldglass_grib1::Grib1Message) -> Scan {
     match msg.gds.as_ref().and_then(|gds| gds.scanning_mode()) {
         Some(m) => decoded_scan(m.i_negative, m.j_positive),
         None => Scan::north_down(),
-    }
-}
-
-/// A reduced decode's error as a display decode reports it.
-///
-/// The reader's refusals are `UnsupportedSection`, which the general mapping
-/// files under `decode`, a corrupt file. A message that has no coarse field is
-/// a valid one asked for something it cannot give, and the caller's answer is
-/// to ask at reduction zero, which is what `unsupported` means. The reader
-/// keeps `UnsupportedSection` for exactly those refusals; a codestream that
-/// does not decode is `Parse` there, and stays `decode` here.
-#[cfg(feature = "grib2")]
-fn display_refusal(e: fieldglass_core::FieldglassError) -> Error {
-    let refused = matches!(
-        e.kind(),
-        fieldglass_core::FieldglassError::UnsupportedSection(_)
-    );
-    match Error::from(e) {
-        // The same reason, place and source, under the code a host falls
-        // back on.
-        Error::Decode {
-            detail,
-            location,
-            cause,
-        } if refused => Error::Unsupported {
-            detail,
-            location,
-            cause,
-        },
-        other => other,
     }
 }
 
