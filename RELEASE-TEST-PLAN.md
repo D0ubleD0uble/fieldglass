@@ -586,8 +586,9 @@ small, and it is *not* a substitute for the per-feature sections below it.
   nothing in the extension or the npm package calls it yet, so there is
   nothing to open or look at. `crates/fieldglass-geotiff/tests/gdal_oracle.rs`
   compares its reading of thirteen GDAL-written layouts with `gdalinfo -json`
-  and GDAL's block offsets, and `tests/malformed.rs` holds each refusal. The
-  manual check arrives with the extension wiring (#1980).
+  and GDAL's block offsets, and `tests/malformed.rs` holds each refusal and
+  each fault it reads past. The manual check arrives with the extension
+  wiring (#1980).
 
 ## Recording the outcome
 

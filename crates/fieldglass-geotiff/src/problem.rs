@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use fieldglass_core::ErrorLocation;
+
 /// Something wrong in a file that did not stop it being read, and what the
 /// reader did about it.
 ///
@@ -14,6 +16,8 @@ use std::fmt;
 #[non_exhaustive]
 pub struct Problem {
     pub(crate) ifd: usize,
+    /// Where that IFD starts.
+    pub(crate) offset: u64,
     pub(crate) tag: Option<u16>,
     pub(crate) action: Action,
     pub(crate) message: String,
@@ -24,6 +28,15 @@ impl Problem {
     #[must_use]
     pub fn ifd(&self) -> usize {
         self.ifd
+    }
+
+    /// Where it is, in the terms an error gives a place: the IFD's index as
+    /// the message, and the byte the IFD starts at. See
+    /// [`FieldglassError::location`](fieldglass_core::FieldglassError::location)
+    /// and the [crate docs](crate#where-an-error-is).
+    #[must_use]
+    pub fn location(&self) -> ErrorLocation {
+        crate::parse::ifd_location(self.ifd, self.offset)
     }
 
     /// The tag it concerns, if it concerns one.

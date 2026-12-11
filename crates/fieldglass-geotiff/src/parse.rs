@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use fieldglass_core::bytes::read_exact;
-use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
+use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
 
 use crate::ifd::{
     BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, TiffVariant, ValueLocation,
@@ -83,6 +83,23 @@ fn parse_error(message: String) -> FieldglassError {
     FieldglassError::Parse(format!("TIFF: {message}"))
 }
 
+/// Where in a TIFF an error or a [`Problem`] is (#1072).
+///
+/// A TIFF has no messages or sections in GRIB's sense, so the mapping is
+/// this crate's: each IFD counts as a message, by its index in the chain
+/// (an IFD is one raster, as a GRIB message is), and the byte offset is
+/// where that IFD starts. The section and template stay empty; a section
+/// number is a `u8` and a chain may hold 65,536 IFDs. The header is byte 0
+/// of no message.
+pub(crate) fn ifd_location(index: usize, offset: u64) -> ErrorLocation {
+    ErrorLocation::message(index).at_offset(offset)
+}
+
+/// The header, for an error in it.
+fn header_location() -> ErrorLocation {
+    ErrorLocation::default().at_offset(0)
+}
+
 /// Reads numbers in the file's byte order.
 #[derive(Clone, Copy)]
 pub(crate) struct Endian(pub(crate) ByteOrder);
@@ -150,14 +167,16 @@ pub(crate) fn read_header<S: ByteSource + ?Sized>(source: &S) -> Result<Header, 
                 return Err(parse_error(format!(
                     "a BigTIFF header is 16 bytes and the file has {}",
                     head.len()
-                )));
+                ))
+                .at(header_location()));
             }
             let (offset_size, reserved) = (e.u16(&head[4..6]), e.u16(&head[6..8]));
             if offset_size != 8 || reserved != 0 {
                 return Err(parse_error(format!(
                     "a BigTIFF header gives an offset size of 8 and then 0; this one gives \
                      {offset_size} and {reserved}"
-                )));
+                ))
+                .at(header_location()));
             }
             Ok(Header {
                 order,
@@ -184,7 +203,8 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     if header.first_ifd == 0 {
         return Err(parse_error(
             "the header's first IFD offset is 0, so the file holds no image".to_owned(),
-        ));
+        )
+        .at(header_location()));
     }
     let mut ifds: Vec<Ifd> = Vec::new();
     let mut problems = Vec::new();
@@ -192,29 +212,40 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     let budget = Budget::for_size(source.size());
     let mut next = header.first_ifd;
     while next != 0 {
+        // Both refusals are about the last IFD's next offset, so they are
+        // located there. The first IFD is never refused here: `seen` is empty
+        // and `MAX_IFDS` is not 0.
+        let at_last = || {
+            ifds.last().map_or_else(header_location, |last: &Ifd| {
+                ifd_location(last.index, last.offset)
+            })
+        };
         if ifds.len() == MAX_IFDS {
-            return Err(parse_error(format!(
-                "more than {MAX_IFDS} IFDs in one chain"
-            )));
+            return Err(
+                parse_error(format!("more than {MAX_IFDS} IFDs in one chain")).at(at_last()),
+            );
         }
         if !seen.insert(next) {
             return Err(parse_error(format!(
                 "IFD {} points back to the IFD at offset {next}, which would loop forever",
                 ifds.len().saturating_sub(1)
-            )));
+            ))
+            .at(at_last()));
         }
+        let here = ifd_location(ifds.len(), next);
         match read_ifd(source, header, &budget, ifds.len(), next) {
             Ok((ifd, found)) => {
                 next = ifd.next_offset;
                 problems.extend(found);
                 ifds.push(ifd);
             }
-            Err(Stop::Fatal(err)) => return Err(err),
+            Err(Stop::Fatal(err)) => return Err(err.at(here)),
             Err(Stop::Malformed(message)) => match ifds.last() {
-                None => return Err(parse_error(message)),
+                None => return Err(parse_error(message).at(here)),
                 Some(last) => {
                     problems.push(Problem {
                         ifd: last.index,
+                        offset: last.offset,
                         tag: None,
                         action: Action::ChainEnded,
                         message: format!(
@@ -397,6 +428,7 @@ fn read_ifd<S: ByteSource + ?Sized>(
         .into_iter()
         .map(|(tag, action, message)| Problem {
             ifd: index,
+            offset: at,
             tag,
             action,
             message,

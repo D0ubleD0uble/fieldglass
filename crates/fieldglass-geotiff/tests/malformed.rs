@@ -10,13 +10,24 @@ mod common;
 
 use common::*;
 use fieldglass_core::testing::CutOff;
-use fieldglass_geotiff::{Action, Block, ByteRange, FieldglassError, Tiff, ValueLocation};
+use fieldglass_geotiff::{
+    Action, Block, ByteRange, ByteSource, ErrorLocation, FieldglassError, Tiff, ValueLocation,
+};
 
 fn refusal(bytes: &[u8]) -> String {
     match Tiff::read(bytes) {
         Ok(tiff) => panic!("read a malformed file: {tiff:?}"),
-        Err(FieldglassError::Parse(message)) => message,
-        Err(other) => panic!("expected a parse refusal, got {other:?}"),
+        Err(err) => match err.kind() {
+            FieldglassError::Parse(message) => message.clone(),
+            _ => panic!("expected a parse refusal, got {err:?}"),
+        },
+    }
+}
+
+fn error(bytes: &[u8]) -> FieldglassError {
+    match Tiff::read(bytes) {
+        Ok(tiff) => panic!("read a malformed file: {tiff:?}"),
+        Err(err) => err,
     }
 }
 
@@ -57,6 +68,7 @@ fn a_file_that_is_not_a_tiff_is_invalid_magic() {
         b"II\x2c\0\x08\0\0\0",
         b"MI*\0\x08\0\0\0",
     ] {
+        // Not a TIFF, so there is no place in one to name.
         match Tiff::read(bytes) {
             Err(FieldglassError::InvalidMagic { .. }) => {}
             other => panic!("{bytes:?}: expected InvalidMagic, got {other:?}"),
@@ -332,10 +344,16 @@ fn a_size_of_the_wrong_type_is_refused() {
 fn a_transfer_that_runs_short_is_a_short_read_not_a_parse_error() {
     let built = valid(CLASSIC_LE);
     let cut = built.ifds[0] + 4;
-    match Tiff::read(&CutOff::new(built.bytes.clone(), cut)) {
-        Err(FieldglassError::ShortRead { .. }) => {}
-        other => panic!("expected ShortRead, got {other:?}"),
-    }
+    let err = error_from(&CutOff::new(built.bytes.clone(), cut));
+    assert!(
+        matches!(err.kind(), FieldglassError::ShortRead { .. }),
+        "expected ShortRead, got {err:?}"
+    );
+    // Located at the IFD being read when the source ran short.
+    assert_eq!(
+        err.location(),
+        Some(&ErrorLocation::message(0).at_offset(built.ifds[0]))
+    );
 }
 
 #[test]
@@ -649,11 +667,11 @@ fn more_block_addresses_than_the_cap_are_unsupported() {
         built.set_count(ifd, 2, cap);
         // At the cap, the array is only past the end of the file.
         assert!(!matches!(
-            Tiff::read(&built.bytes[..]),
+            Tiff::read(&built.bytes[..]).map_err(|e| e.into_parts().1),
             Err(FieldglassError::UnsupportedSection(_))
         ));
         built.set_count(ifd, 2, cap + 1);
-        match Tiff::read(&built.bytes[..]) {
+        match Tiff::read(&built.bytes[..]).map_err(|e| e.into_parts().1) {
             Err(FieldglassError::UnsupportedSection(message)) => {
                 assert!(message.contains("16777217 block addresses"), "{message}");
             }
@@ -789,4 +807,51 @@ fn missing_byte_counts_with_an_empty_bits_per_sample_read_as_one_bit() {
     let spec = CLASSIC_LE;
     let empty = [e(258, SHORT, &[])];
     assert_eq!(computed(&without_byte_counts(spec, 4, 2, &empty)), [2]);
+}
+
+fn error_from<S: ByteSource + ?Sized>(source: &S) -> FieldglassError {
+    match Tiff::read(source) {
+        Ok(tiff) => panic!("read a malformed file: {tiff:?}"),
+        Err(err) => err,
+    }
+}
+
+#[test]
+fn errors_and_problems_say_which_ifd_they_are_in() {
+    // An IFD is a message, by its index in the chain, at the byte it starts.
+    let mut built = two(CLASSIC_LE);
+    built.set_entry_count(0, 1000);
+    let err = error(&built.bytes);
+    let at_first = ErrorLocation::message(0).at_offset(built.ifds[0]);
+    assert_eq!(err.location(), Some(&at_first));
+    assert!(
+        err.to_string()
+            .ends_with(&format!("(at message 0, byte {})", built.ifds[0])),
+        "{err}"
+    );
+
+    // A loop is located at the IFD whose next offset makes it.
+    let mut built = two(BIG_BE);
+    let first = built.ifds[0];
+    built.set_next(1, first);
+    let at_second = ErrorLocation::message(1).at_offset(built.ifds[1]);
+    assert_eq!(error(&built.bytes).location(), Some(&at_second));
+
+    // The header is byte 0 of no message.
+    let mut built = valid(CLASSIC_LE);
+    built.put(4, 0, 4);
+    let header = error(&built.bytes);
+    assert_eq!(header.location().unwrap().message_index, None);
+    assert_eq!(header.location().unwrap().byte_offset, Some(0));
+
+    // A problem says where it is the same way: here the second IFD, whose
+    // next offset is past the end.
+    let mut built = two(CLASSIC_LE);
+    let len = built.bytes.len() as u64;
+    built.set_next(1, len);
+    let tiff = read(&built.bytes);
+    assert_eq!(
+        tiff.problems()[0].location(),
+        ErrorLocation::message(1).at_offset(built.ifds[1])
+    );
 }

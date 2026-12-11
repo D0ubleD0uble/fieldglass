@@ -87,6 +87,18 @@
 //! ask for a great deal of memory. An IFD with more than 16,777,216 block
 //! addresses is [`FieldglassError::UnsupportedSection`]. A file that is not a
 //! TIFF at all is [`FieldglassError::InvalidMagic`].
+//!
+//! # Where an error is
+//!
+//! An error from [`Tiff::read`] carries an [`ErrorLocation`]
+//! ([`FieldglassError::location`]; match on [`FieldglassError::kind`] to see
+//! past it), and so does each [`Problem`] ([`Problem::location`]). A TIFF has
+//! no messages or sections in GRIB's sense, so each IFD counts as a message,
+//! by its index in the chain, and the byte offset is where that IFD starts.
+//! The section and template are empty. An error in the header, or in the
+//! header's first IFD offset, is at byte 0 of no message. A loop or a chain
+//! past 65,536 IFDs is located at the IFD whose next offset caused it. A file
+//! that is not a TIFF has no location.
 
 mod ifd;
 mod image;
@@ -94,7 +106,7 @@ mod parse;
 mod problem;
 pub mod tag;
 
-pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
+pub use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
 pub use ifd::{
     Block, BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, SampleType, TiffVariant,
     ValueLocation,
