@@ -375,7 +375,7 @@ classDiagram
         +ScaleMode scale
         +[u8; 4] masked_rgba
         +build(colormap, reversed, min, max, scale) Palette
-        +normalise(v) f32 — shader-facing
+        +normalize(v) f32 — shader-facing
         +index(v) u8 — what the CPU painter emits
         +paint(values, mask, w, h, flip_y) RGBA
         +paint_counted(...) RGBA and PaintCounts, one pass

@@ -29,6 +29,7 @@ const THEMES = [
 
 /** Every button the slice panel writes. */
 const IDS = [
+  "cancel-work",
   "export-png",
   "export-csv",
   "anim-first",

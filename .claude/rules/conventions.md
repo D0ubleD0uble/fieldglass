@@ -199,10 +199,6 @@ default local/cloud gate is the Rust gates above plus `tsc --noEmit` and eslint.
 - One spec-derived name was published before this rule in American spelling:
   the module `fieldglass_core::center_tables` (0.6.0). It stays until it can
   gain a `centre_tables` name with `center_tables` kept as a deprecated alias.
-- A name of ours that isn't a spec term and was published on crates.io with
-  British spelling keeps it until the next breaking release renames it with a
-  CHANGELOG entry: today `normalise_lon`, `Palette::normalise`,
-  `SpatialIndex::centre` and `SeamSplit::Meridian { centre_deg }`.
 - Released CHANGELOG sections are left as they shipped.
 
 ## GRIB2 packing modes table = single source of truth

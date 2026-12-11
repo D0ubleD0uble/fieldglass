@@ -25,6 +25,14 @@
 //   written again for the picked message, or by a `gridError`. A pick made
 //   while none is awaited is ignored: the page offers the picker only while
 //   one is.
+// - A request that a newer one of the same kind replaced while it was still
+//   on its way is not answered (#1060). The page counts only its latest
+//   request of each kind, by `seq`, so nothing waits for the older answer.
+//   Nor is one whose page was replaced while it ran (#1202). A request the
+//   user canceled (`cancel`) is answered, saying so.
+//
+// The decoding and drawing run off the extension host's thread (#1060), so
+// an answer comes back later than its request, in the order they finish.
 
 import type * as vscode from "vscode";
 
@@ -162,6 +170,12 @@ export interface ExportCsvRequest extends FromPage {
   slice?: SliceSpec;
 }
 
+/** `cancel`: stop what the panel is drawing (#1060). Each request in flight
+ *  is answered as canceled, and the picture on screen stays. */
+export interface CancelRequest extends FromPage {
+  type: "cancel";
+}
+
 /** `exportPng`: save the image the page composited. */
 export interface ExportPngRequest extends FromPage {
   type: "exportPng";
@@ -185,7 +199,8 @@ export type PanelRequest =
   | FieldRequest
   | PickMessageRequest
   | ExportCsvRequest
-  | ExportPngRequest;
+  | ExportPngRequest
+  | CancelRequest;
 
 // Keyed by every request type, so a type added to `PanelRequest` and left out
 // here, or one dropped from here, does not compile.
@@ -203,6 +218,7 @@ const REQUEST_TYPE_SET = {
   exportCsv: true,
   exportSliceCsv: true,
   exportPng: true,
+  cancel: true,
 } as const satisfies Record<PanelRequest["type"], true>;
 
 const REQUEST_TYPES: ReadonlySet<string> = new Set(Object.keys(REQUEST_TYPE_SET));
@@ -224,6 +240,13 @@ interface MaybeHandleGone {
   handleGone?: true;
 }
 
+/** The user canceled the request (#1060): set on an answer that carries
+ *  nothing for that reason. Not a failure: the page shows no error for it,
+ *  and keeps what it drew before. */
+interface MaybeCanceled {
+  canceled?: true;
+}
+
 /** `overlayReady`: the requested layers, projected onto the raster. */
 export interface OverlayReadyReply {
   type: "overlayReady";
@@ -233,7 +256,7 @@ export interface OverlayReadyReply {
 }
 
 /** `overlayError`: the overlay could not be projected, and why. */
-export interface OverlayErrorReply extends MaybeHandleGone {
+export interface OverlayErrorReply extends MaybeHandleGone, MaybeCanceled {
   type: "overlayError";
   messageIndex: number;
   seq?: number;
@@ -250,7 +273,7 @@ export interface ContourReadyReply {
 }
 
 /** `contourError`: no contours, and why. */
-export interface ContourErrorReply extends MaybeHandleGone {
+export interface ContourErrorReply extends MaybeHandleGone, MaybeCanceled {
   type: "contourError";
   messageIndex: number;
   seq?: number;
@@ -272,7 +295,7 @@ export type VectorResultReply =
     pairNames: [string, string];
     mismatch: VectorMismatch | null;
   }
-  | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone);
+  | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone & MaybeCanceled);
 
 /** `probeResult`: the field under a clicked pixel (#172), or `null`. */
 export interface ProbeResultReply extends MaybeHandleGone {
@@ -283,7 +306,7 @@ export interface ProbeResultReply extends MaybeHandleGone {
 }
 
 /** `zonalResult`: the field's zonal mean (#240), or why there is none. */
-export interface ZonalResultReply extends MaybeHandleGone {
+export interface ZonalResultReply extends MaybeHandleGone, MaybeCanceled {
   type: "zonalResult";
   seq?: number;
   messageIndex: number;
@@ -385,8 +408,11 @@ export interface PanelSubject {
   /** The handle changed under the page: decide what the new file holds for
    *  the panel. Whether `req` is served after all. */
   adopt(current: Handle, req: PanelRequest): boolean;
-  /** Draw what a `ready` or `rerenderRequest` asks for, or say why not. */
-  render(req: RenderRequest): GridReadyMessage | GridErrorMessage;
+  /** Draw what a `ready` or `rerenderRequest` asks for, or say why not.
+   *  Rejects with a superseded `CanceledError` (off-thread.ts) when a newer
+   *  request replaced this one, as every async method here does: nobody
+   *  waits for its answer. */
+  render(req: RenderRequest, signal: AbortSignal): Promise<GridReadyMessage | GridErrorMessage>;
   /** Why a request that reads the field is not served while the panel has a
    *  file: a GRIB panel waits for a message to be picked (#959). `null` when
    *  it is served. */
@@ -394,9 +420,9 @@ export interface PanelSubject {
   /** The field `req` names. */
   field(req: FieldRequest): RequestedField;
   /** The arrows of a u/v pair. A GRIB panel's only. */
-  vectors?(reader: Handle, req: VectorRequest): VectorResultReply;
+  vectors?(reader: Handle, req: VectorRequest, signal: AbortSignal): Promise<VectorResultReply>;
   /** The line through a probed cell. A slice panel's only. */
-  line?(reader: Handle, req: LineRequest): LineResultReply;
+  line?(reader: Handle, req: LineRequest, signal: AbortSignal): Promise<LineResultReply>;
   /** An axis's coordinate values. A slice panel's only. */
   axis?(reader: Handle, req: AxisRequest): AxisResultReply;
   /** Draw the picked message, or say why not; `null` when the page is written

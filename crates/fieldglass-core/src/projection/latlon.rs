@@ -212,7 +212,7 @@ pub(super) fn latlon_inverse_within(
 /// The longitude walks the *eastward* span, so a grid that crosses the
 /// antimeridian (`lon_last` numerically below `lon_first`) marches east like
 /// the inverse reads it, rather than doubling back west. It is returned in the
-/// grid's own frame and may exceed 360°; see [`super::normalise_lon`].
+/// grid's own frame and may exceed 360°; see [`super::normalize_lon`].
 pub fn latlon_point(p: &LatLonParams, i: u32, j: u32) -> Option<(f64, f64)> {
     if p.ni < 2 || p.nj < 2 {
         return None;

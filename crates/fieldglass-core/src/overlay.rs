@@ -406,7 +406,7 @@ impl RunState {
         // vertex on ±180 keeps its rim and does not read as a full-turn jump
         // from its same-rim neighbor.
         let dlon = match self.seam {
-            SeamSplit::Meridian { centre_deg } => Some(wrap_to_seam_span(lon - centre_deg, 180.0)),
+            SeamSplit::Meridian { center_deg } => Some(wrap_to_seam_span(lon - center_deg, 180.0)),
             _ => None,
         };
         let crosses_seam = match self.seam {

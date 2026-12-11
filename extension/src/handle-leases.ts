@@ -21,6 +21,10 @@ export interface Closable {
 export class HandleLeases<H extends Closable> {
   private readonly holders = new Map<H, Set<object>>();
 
+  /** `closed` hears of each handle this closes: the worker thread that runs
+   *  the long calls closes its own handle on the same file then (#1060). */
+  constructor(private readonly closed?: (handle: H) => void) {}
+
   hold(handle: H, holder: object): void {
     let held = this.holders.get(handle);
     if (!held) this.holders.set(handle, (held = new Set()));
@@ -40,6 +44,7 @@ export class HandleLeases<H extends Closable> {
       // the same, and nothing that held it is left to report to.
       console.error("[Fieldglass] Handle.close failed:", err);
     }
+    this.closed?.(handle);
   }
 
   /** How many holders `handle` has, for tests. */

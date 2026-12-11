@@ -21,7 +21,9 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import { CSV_FIELD_A_NOTE } from "../../render-panel";
 import {
+  answerToRender,
   classicNetcdf,
+  marked,
   extensionPath,
   isType,
   type Msg,
@@ -309,19 +311,15 @@ suite("The rails, the readouts and the CSV export follow the slice drawn (#1145)
       await panel.waitSent(isType("gridReady"), 0, "the first render");
       const single = await click(panel, 0.5, "one field");
       assert.ok(typeof single.read?.value === "number" && single.read.value !== 0, "the field reads a value");
-      const asked = panel.received.length;
-      const drew = panel.sent.filter(isType("gridReady")).length;
+      const before = marked(panel);
       await panel.drive([
         { id: "compare-op", value: "a_minus_b" },
         { id: "compare-field-b", value: 1 },
       ]);
-      // Every render the two controls asked for has been drawn.
-      await waitUntil(() => {
-        const renders = panel.received.slice(asked).filter(isType("rerenderRequest"));
-        const last = renders[renders.length - 1];
-        if (last?.compare?.messageIndexB !== 1) return undefined;
-        return panel.sent.filter(isType("gridReady")).length >= drew + renders.length ? true : undefined;
-      }, "the difference map");
+      // The render the second control asked for has been drawn. The first's
+      // answer is dropped if the second came while it was drawing (#1060).
+      const difference = await answerToRender(panel, before, "the difference map", 2, (last) => last.compare?.messageIndexB === 1);
+      assert.strictEqual(difference.type, "gridReady", `${difference.error ?? ""}`);
       const diff = await click(panel, 0.5, "the difference");
       assert.strictEqual(diff.read?.value, 0, "a message less itself is zero");
 

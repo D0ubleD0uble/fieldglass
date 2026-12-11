@@ -78,6 +78,33 @@ now:
 once, and an abort rejects with `signal.reason`. Neither host may declare a
 reserved name before #1085, and the same checker fails if one does.
 
+Until then the extension runs its long calls in a `worker_threads` worker that
+loads the addon itself (#1060), with no change to Rust. The worker opens its
+own handle on each file from the same bytes or store directory, and runs one
+call at a time. The provider reaches it through one interface,
+`OffThread.run(handle, method, args, signal)`, with the same `{ signal }`
+rules, so an `AsyncTask` binding can take the worker's place without touching
+a call site. A call that a newer one of the same kind replaced is left to
+finish, and its answer is dropped. Cancel rejects at once, and ends the worker
+when it is running the canceled call or one that a newer call replaced. Node
+cannot interrupt native code, so the ended worker still runs its call to the
+end before its thread exits. The next call starts at once in a new worker,
+which opens the files again, beside the ended one. When a second worker would
+be ended while one is still finishing, the next waits up to 5 seconds for the
+first to exit, then stops waiting for it and counts it as left running. Two
+may be left running; beyond that, calls fail with an error that says a
+canceled drawing is still running and suggests Reload Window, rather than
+wait for ever. The `AsyncTask` step's cooperative cancel flag is what stops
+the work itself. Listing a file
+(`count`, `messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on
+the host's thread, reading what the handle indexed when it opened.
+
+There is one worker, and one queue, for every panel and every CSV export in
+the window. A long export holds up the renders of every panel until it ends,
+and a panel's Cancel does not reach it; only the export's own notification
+does, once it has run 10 seconds. Per-panel queues, or a second worker for
+exports, are left for later.
+
 ## One window of a Zarr store
 
 A store is many objects, and the browser fetches only the ones a view needs.
@@ -236,7 +263,7 @@ These notes shape the two hosts:
   R32F texture upload is a downcast the app asks for explicitly.
 - Color. It's decided once, in Rust: `Palette` feeds both the CPU painter and
   the GPU lookup, and the app's `readPixels` is tested against `render()`. The
-  tolerance is one lookup-table entry, not zero, because `Palette::normalise`
+  tolerance is one lookup-table entry, not zero, because `Palette::normalize`
   narrows to `f32`, and that moves the index for about six positions in a
   million against `Palette::index`, the exact byte the painter writes.
 

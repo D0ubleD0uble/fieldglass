@@ -378,7 +378,7 @@ fn a_center_reads_back_the_position_it_was_built_from() {
     for j in 0..13u32 {
         for i in 0..17u32 {
             let k = (j as usize) * 17 + i as usize;
-            let (lat, lon) = ix.centre(i, j).expect("every center is finite");
+            let (lat, lon) = ix.center(i, j).expect("every center is finite");
             assert!(
                 (lat - lats[k]).abs() < 1e-9 && (lon - lons[k]).abs() < 1e-9,
                 "({i},{j}): read ({lat}, {lon}), built from ({}, {})",
@@ -387,8 +387,8 @@ fn a_center_reads_back_the_position_it_was_built_from() {
             );
         }
     }
-    assert_eq!(ix.centre(17, 0), None, "off the east edge");
-    assert_eq!(ix.centre(0, 13), None, "off the north edge");
+    assert_eq!(ix.center(17, 0), None, "off the east edge");
+    assert_eq!(ix.center(0, 13), None, "off the north edge");
 }
 
 /// The longitude comes back normalized, because a unit vector has no turn.
@@ -402,8 +402,8 @@ fn a_center_normalizes_a_longitude_the_file_wrote_unwrapped() {
     let lats = vec![10.0, 10.0];
     let lons = vec![370.0, 1019.0];
     let ix = SpatialIndex::new(2, 1, &lats, &lons).expect("index builds");
-    let (_, first) = ix.centre(0, 0).expect("finite");
-    let (_, second) = ix.centre(1, 0).expect("finite");
+    let (_, first) = ix.center(0, 0).expect("finite");
+    let (_, second) = ix.center(1, 0).expect("finite");
     assert!((first - 10.0).abs() < 1e-9, "370° is 10°, got {first}");
     // 1019 = 2·360 + 299; 299° normalizes to -61°.
     assert!(
@@ -418,8 +418,8 @@ fn a_center_the_file_left_missing_reports_no_position() {
     let (mut lats, lons) = lattice(4, 3, (-10.0, 10.0), (-10.0, 10.0));
     lats[5] = f64::NAN;
     let ix = SpatialIndex::new(4, 3, &lats, &lons).expect("index builds");
-    assert_eq!(ix.centre(1, 1), None, "cell 5 is (i=1, j=1)");
-    assert!(ix.centre(0, 1).is_some(), "its neighbor is fine");
+    assert_eq!(ix.center(1, 1), None, "cell 5 is (i=1, j=1)");
+    assert!(ix.center(0, 1).is_some(), "its neighbor is fine");
 }
 
 /// A regional grid's box is the box its cells occupy.
@@ -503,7 +503,7 @@ fn the_lookup_geometry_forwards_and_bounds_like_its_index() {
     let (lats, lons) = lattice(8, 6, (-20.0, 20.0), (30.0, 70.0));
     let ix = SpatialIndex::new(8, 6, &lats, &lons).expect("index builds");
     let geometry = GridGeometry::Lookup(ix.clone());
-    assert_eq!(geometry.forward(3, 2), ix.centre(3, 2));
+    assert_eq!(geometry.forward(3, 2), ix.center(3, 2));
     assert!(geometry.forward(3, 2).is_some(), "an interior cell");
     assert_eq!(geometry.lonlat_bbox(), ix.lonlat_bbox());
     assert!(geometry.lonlat_bbox().is_some(), "a placeable grid");
