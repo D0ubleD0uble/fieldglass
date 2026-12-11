@@ -115,6 +115,8 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       console.log(`[#1060] canceled render answered ${canceledInMs.toFixed(0)} ms after Cancel`);
       assert.strictEqual(answer.type, "gridError", "the render was not drawn");
       assert.strictEqual(answer.canceled, true, "it says it was canceled");
+      // At once, not when the render would have ended (about a second).
+      assert.ok(canceledInMs < 400, `answered ${canceledInMs.toFixed(0)} ms after Cancel`);
       const after = await panel.drive([]);
       assert.strictEqual(after.busy?.shown, false, "the busy line is gone");
       assert.match(after.status, /^Canceled\./, "the status line says it was canceled");

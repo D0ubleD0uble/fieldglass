@@ -4,8 +4,11 @@
 // extension in the window on one thread, so a render that takes seconds froze
 // all of them. The owner's decision on #1060: a worker thread that owns the
 // addon now, and napi `AsyncTask`s later. The worker needs no change to Rust,
-// and Cancel can always work, because ending the worker ends whatever it was
-// running. Its files are opened again in the next worker.
+// and Cancel can always work: the call rejects at once, the worker is ended,
+// and its files are opened again in the next one. Node cannot interrupt native
+// code, so the ended worker runs its call to the end before its thread exits
+// (a Mollweide render canceled 100 ms in exited about a second later); it
+// holds a core until then, and nothing waits for it.
 //
 // The provider calls through {@link OffThread} alone: a request in, a promise
 // out, and an `AbortSignal` to cancel it. An `AsyncTask` binding can replace
@@ -265,8 +268,8 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
     this.settle(job, false, reason);
     // Superseded: the worker runs it to its end, which `pump` waits for.
     if (isSuperseded(reason)) return;
-    // Canceled: the only way to stop a synchronous native call is to end the
-    // thread it runs on.
+    // Canceled: a synchronous native call cannot be stopped, so its thread is
+    // given up on, and the calls that wait go to a new one at once.
     this.running = null;
     this.retire();
     this.pump();

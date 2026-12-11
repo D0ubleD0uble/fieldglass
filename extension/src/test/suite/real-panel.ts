@@ -360,7 +360,7 @@ export interface PanelButton {
   wantBorder: string;
   /** Computed opacity of a disabled copy of it. */
   disabledOpacity: string;
-  /** Computed opacity as found. */
+  /** Computed opacity of an enabled copy of it. */
   opacity: string;
   /** Whether it is the page's focused element, and its computed outline. */
   focused: boolean;
@@ -560,11 +560,14 @@ function panelButtons() {
   };
   const out = Array.from(document.querySelectorAll('button')).map((b) => {
     const s = getComputedStyle(b);
-    const opacity = s.opacity;
-    // A disabled copy beside it: toggling the real button would blur it.
+    // An enabled and a disabled copy beside it: toggling the real button
+    // would blur it, and one (Cancel, #1060) is disabled until there is
+    // something to cancel.
     const copy = b.cloneNode(true);
-    copy.disabled = true;
     b.after(copy);
+    copy.disabled = false;
+    const opacity = getComputedStyle(copy).opacity;
+    copy.disabled = true;
     const disabledOpacity = getComputedStyle(copy).opacity;
     copy.remove();
     return {

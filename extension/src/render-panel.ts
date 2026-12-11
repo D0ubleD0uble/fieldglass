@@ -8656,7 +8656,6 @@ export function renderImagePanelHtml(
       font-size: 0.85rem;
       animation: busy-in 0s 80ms both;
     }
-    .busy[hidden] { display: none; }
     @keyframes busy-in { from { visibility: hidden; } to { visibility: visible; } }
     .busy-bar {
       position: relative;
