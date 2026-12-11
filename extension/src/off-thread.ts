@@ -5,11 +5,11 @@
 // all of them. The owner's decision on #1060: a worker thread that owns the
 // addon now, and napi `AsyncTask`s later. The worker needs no change to Rust,
 // and Cancel can always work: the call rejects at once, the worker is ended,
-// and its files are opened again in the next one. Node cannot interrupt native
-// code, so the ended worker runs its call to the end before its thread exits
-// (a Mollweide render canceled 100 ms in exited about a second later). The
-// next worker starts once it has exited, so one canceled call at most holds a
-// core and a copy of the files.
+// and the next call starts at once in a new one, which opens its files again.
+// Node cannot interrupt native code, so the ended worker runs its call to the
+// end before its thread exits (a Mollweide render canceled 100 ms in exited
+// about a second later). How many may be left doing that is bounded: see
+// {@link WorkerOffThread}.
 //
 // The provider calls through {@link OffThread} alone: a request in, a promise
 // out, and an `AbortSignal` to cancel it. An `AsyncTask` binding can replace
@@ -163,10 +163,30 @@ export interface WorkerLike {
   on(event: "exit", listener: (code: number) => void): unknown;
 }
 
-// `canceled` and `worker_stopped` are the host's own codes. Rust's
-// `Error::code()` names neither, and must not: a host tells these apart from
-// the addon's refusals by the code alone. `closed` is the addon's own code,
-// used here for the same refusal.
+// `canceled`, `worker_stopped` and `worker_stuck` are the host's own codes.
+// Rust's `Error::code()` names none of them, and must not: a host tells these
+// apart from the addon's refusals by the code alone. `closed` is the addon's
+// own code, used here for the same refusal.
+
+/** How long a new worker waits for an ended one to exit, when another ended
+ *  one is still finishing its call, before it stops waiting for it. */
+export const ENDED_WORKER_WAIT_MS = 5_000;
+
+/** How many ended workers may be left running, untracked, before calls are
+ *  refused rather than started beside them. */
+export const MAX_LEAKED_WORKERS = 2;
+
+/** Calls are refused: canceled drawings are still running in threads that
+ *  did not exit, and starting more beside them would pile up. */
+export function workerStuck(): Error {
+  return Object.assign(
+    new Error(
+      "A canceled drawing is still running and holds up the next one. " +
+        "Run Developer: Reload Window to stop it.",
+    ),
+    { code: "worker_stuck" },
+  );
+}
 
 /** The worker stopped without being asked to: it threw outside a call, or its
  *  thread ended. The call it was running rejects with this. */
@@ -197,7 +217,17 @@ interface Live {
   worker: WorkerLike;
   /** The files this worker has been told to open. */
   opened: Set<number>;
+  /** Ended, and no longer waited for: it did not exit in time. */
+  leaked?: boolean;
 }
+
+/** Start a timer, and return what stops it. A stand-in in the unit tests. */
+export type SetTimer = (run: () => void, ms: number) => () => void;
+
+const realTimer: SetTimer = (run, ms) => {
+  const t = setTimeout(run, ms);
+  return () => clearTimeout(t);
+};
 
 /** {@link OffThread} over one worker thread that owns the addon.
  *
@@ -212,9 +242,15 @@ interface Live {
  *  next.
  *
  *  An ended worker finishes its native call before its thread exits, holding
- *  a core and its own copy of each file it opened. At most one may be left
- *  doing that: while it is, no new worker starts, and the calls wait (the
- *  caller of the canceled one already has its answer).
+ *  a core and its own copy of each file it opened. One may do that beside the
+ *  live worker, so the calls after a Cancel start at once. When a second
+ *  would be ended while one still is, the next worker waits for the first to
+ *  exit, for {@link ENDED_WORKER_WAIT_MS} at most; then it stops waiting for
+ *  it (the worker is counted as leaked, and logged) and goes on. A leaked
+ *  worker that exits later is no longer counted. With
+ *  {@link MAX_LEAKED_WORKERS} leaked and two more ending, calls are refused
+ *  with {@link workerStuck} until one of them exits, rather than waiting for
+ *  ever.
  */
 export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> {
   private readonly files = new Map<H, number>();
@@ -224,12 +260,22 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
   private readonly waiting: Job[] = [];
   private running: Job | null = null;
   private live: Live | null = null;
-  /** A worker that was ended and has not exited yet. */
-  private ending: Live | null = null;
+  /** Workers that were ended and have not exited yet, oldest first. */
+  private readonly ending: Live[] = [];
+  /** Ended workers no longer waited for, still running. */
+  private leaked = 0;
+  /** Stops the wait for the oldest ending worker, while one runs. */
+  private stopWait: (() => void) | null = null;
+  /** Calls are refused with {@link workerStuck}. */
+  private stuck = false;
   private disposed = false;
 
-  /** `spawn` starts a worker: `native-worker.js` in a `Worker`, or a stand-in. */
-  constructor(private readonly spawn: () => WorkerLike) {}
+  /** `spawn` starts a worker: `native-worker.js` in a `Worker`, or a stand-in.
+   *  `setTimer` is a stand-in clock for the tests. */
+  constructor(
+    private readonly spawn: () => WorkerLike,
+    private readonly setTimer: SetTimer = realTimer,
+  ) {}
 
   register(handle: H, source: HandleSource): void {
     if (this.files.has(handle)) return;
@@ -283,7 +329,14 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
     const jobs = [...(this.running ? [this.running] : []), ...this.waiting.splice(0)];
     this.running = null;
     this.retire();
+    this.stopWait?.();
+    this.stopWait = null;
     for (const job of jobs) this.settle(job, false, closedHandle());
+  }
+
+  /** How many ended workers are no longer waited for, for tests. */
+  get leakedWorkers(): number {
+    return this.leaked;
   }
 
   /** How many calls wait or run, for tests. */
@@ -325,8 +378,16 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
 
   /** Send the next call, if the worker is free. */
   private pump(): void {
-    // An ended worker still finishing its call: the next starts once it exits.
-    if (this.running || this.disposed || this.ending) return;
+    if (this.running || this.disposed) return;
+    if (this.ending.length >= 2) {
+      // Two ended workers still finishing: no third thread until one exits.
+      if (this.stuck) {
+        for (const job of this.waiting.splice(0)) this.settle(job, false, workerStuck());
+        return;
+      }
+      this.waitForOldest();
+      return;
+    }
     const job = this.waiting.shift();
     if (!job) return;
     const source = this.sources.get(job.file);
@@ -377,8 +438,20 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
     };
     worker.on("error", (err) => stopped(err.message));
     worker.on("exit", (code) => {
-      if (this.ending === live) {
-        this.ending = null;
+      if (live.leaked) {
+        live.leaked = false;
+        this.leaked -= 1;
+        this.stuck = false;
+        this.pump();
+        return;
+      }
+      const at = this.ending.indexOf(live);
+      if (at >= 0) {
+        this.ending.splice(at, 1);
+        // The wait was for the oldest; a new one starts if it is still due.
+        this.stopWait?.();
+        this.stopWait = null;
+        this.stuck = false;
         this.pump();
         return;
       }
@@ -400,6 +473,33 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
       // Already gone.
       return;
     }
-    this.ending = live;
+    this.ending.push(live);
+  }
+
+  /** Wait for the oldest ended worker to exit, for {@link ENDED_WORKER_WAIT_MS}
+   *  at most. Then stop waiting for it, unless {@link MAX_LEAKED_WORKERS} are
+   *  already left running: then refuse the calls until one exits. */
+  private waitForOldest(): void {
+    if (this.stopWait) return;
+    const oldest = this.ending[0];
+    this.stopWait = this.setTimer(() => {
+      this.stopWait = null;
+      if (this.ending[0] !== oldest) {
+        this.pump();
+        return;
+      }
+      if (this.leaked < MAX_LEAKED_WORKERS) {
+        this.ending.shift();
+        oldest.leaked = true;
+        this.leaked += 1;
+        console.warn(
+          `[Fieldglass] a canceled drawing's thread did not exit within ${ENDED_WORKER_WAIT_MS} ms; ` +
+            `no longer waiting for it (${this.leaked} left running)`,
+        );
+      } else {
+        this.stuck = true;
+      }
+      this.pump();
+    }, ENDED_WORKER_WAIT_MS);
   }
 }

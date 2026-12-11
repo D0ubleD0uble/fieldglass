@@ -16,6 +16,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
+import { loadNative } from "../../native";
 import { afterDelayCancellable } from "../../provider";
 import { CanceledError, isCanceled } from "../../off-thread";
 import { extensionPath, type Msg, openEditor, openReal, pageNumberOf, provider, type RealPanel, waitUntil } from "./real-panel";
@@ -185,6 +186,22 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       const after = await panel.drive([]);
       assert.ok(!/^Contours:/.test(after.contourStatus), `no contour error is shown: "${after.contourStatus}"`);
       assert.notStrictEqual(after.contourKey, "No contours drawn", "the key does not say none were drawn");
+
+      // The next render asks for the contours again, though it moves nothing
+      // they depend on (a color map only): the canceled ones were never drawn.
+      const native = loadNative();
+      assert.ok(native, "native binding required");
+      const current = (await panel.controls())["picker-colormap"];
+      const other = native.colormaps().find((c) => c.name !== current);
+      assert.ok(other, "a second color map to choose");
+      const again = panel.sent.length;
+      await panel.drive([{ id: "picker-colormap", value: other.name }]);
+      const redrawn = await panel.waitSent(
+        (m: Msg) => m.type === "contourReady" || m.type === "contourError",
+        again,
+        "the contours asked for again after the cancel",
+      );
+      assert.strictEqual(redrawn.type, "contourReady", "the contours are drawn again");
     } finally {
       close();
     }

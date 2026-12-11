@@ -5498,8 +5498,13 @@ export function renderImagePanelHtml(
           // An answer to a request that has since been superseded is dropped.
           if (msg.seq !== vectorSeq) return;
           vectorAsked = 0;
-          // Canceled (#1060): not a refusal; the arrows on screen stay.
-          if (msg.canceled) return;
+          // Canceled (#1060): not a refusal; the arrows on screen stay, and
+          // the next render asks again (the arrows are asked with the
+          // overlay, when its key moves).
+          if (msg.canceled) {
+            lastOverlayKey = null;
+            return;
+          }
           lastVectors = msg.error ? null : msg;
           // An answer for the arrows on screen starts the room. A refusal
           // leaves it as it was: the row still has the wording it had.
@@ -5589,8 +5594,12 @@ export function renderImagePanelHtml(
           if (msg.seq !== contourSeq) return;
           contourAsked = 0;
           // Canceled (#1060): not a failure, so the key does not say none
-          // were drawn; the isolines on screen stay.
-          if (msg.canceled) return;
+          // were drawn; the isolines on screen stay, and the next render asks
+          // again, whatever it moved.
+          if (msg.canceled) {
+            lastContourKey = null;
+            return;
+          }
           lastContour = null;
           contourFailed = true;
           drawOverlay();
