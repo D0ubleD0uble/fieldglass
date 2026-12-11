@@ -17,7 +17,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { afterDelayCancellable } from "../../provider";
+import { afterDelayCancellable, type FieldglassEditorProvider } from "../../provider";
 import { CanceledError, isCanceled } from "../../off-thread";
 import { extensionPath, type Msg, openEditor, openReal, pageNumberOf, provider, type RealPanel, waitUntil } from "./real-panel";
 
@@ -47,6 +47,37 @@ async function askRender(panel: RealPanel, seq: number, options: object): Promis
 }
 
 const answering = (seq: number) => (m: Msg) => (m.type === "gridReady" || m.type === "gridError") && m.seq === seq;
+
+/** Hold every call to `p`'s drawing thread until `release`, as a machine too
+ *  slow to answer before Cancel would. A held call whose signal aborts
+ *  rejects with its reason at once, as `OffThread.run` promises; released,
+ *  the calls still held go on to the drawing thread. */
+function holdDrawing(p: FieldglassEditorProvider): { held(): number; release(): void } {
+  const offThread = p.offThread;
+  const run = offThread.run;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (offThread as any).run = async (...call: Parameters<typeof run>) => {
+    const signal = call[3];
+    held += 1;
+    await new Promise<void>((resolve) => {
+      void released.then(resolve);
+      signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+    signal?.throwIfAborted();
+    return run.apply(offThread, call);
+  };
+  return {
+    held: () => held,
+    release: () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      delete (offThread as any).run;
+      release();
+    },
+  };
+}
 
 /** The longest the host's thread went without running a 10 ms timer while
  *  `during` ran, and how long `during` took. */
@@ -187,16 +218,24 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       await panel.drive([{ id: "overlay-contours", checked: true }]);
       await panel.waitSent(contourAnswer, from, "the first contours");
       from = panel.sent.length;
-      // A slow render, and the contours asked for again behind it: both wait
-      // on the drawing thread when Cancel is pressed.
-      await recolor();
-      await panel.drive([{ id: "overlay-contours", checked: false }, { id: "overlay-contours", checked: true }]);
-      await panel.drive([{ id: "cancel-work", click: true }]);
-      const contour = await panel.waitSent(
-        (m: Msg) => m.type === "contourReady" || m.type === "contourError",
-        from,
-        "the canceled contours' answer",
-      );
+      // A render, and the contours asked for again behind it: both are held
+      // off the drawing thread until Cancel is pressed, so neither can end
+      // first however fast the machine.
+      const asked = panel.received.length;
+      const hold = holdDrawing(await provider());
+      let contour: Msg;
+      try {
+        await recolor();
+        await panel.drive([{ id: "overlay-contours", checked: false }, { id: "overlay-contours", checked: true }]);
+        await waitUntil(
+          () => (hold.held() >= 2 ? true : undefined),
+          `the render and the contours held (asked: ${panel.received.slice(asked).map((m) => m.type)})`,
+        );
+        await panel.drive([{ id: "cancel-work", click: true }]);
+        contour = await panel.waitSent(contourAnswer, from, "the canceled contours' answer");
+      } finally {
+        hold.release();
+      }
       assert.strictEqual(contour.type, "contourError");
       assert.strictEqual(contour.canceled, true, "it says it was canceled");
       const after = await panel.drive([]);

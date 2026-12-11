@@ -2193,7 +2193,7 @@ export class FieldglassEditorProvider
           post(reply);
         }, (err: unknown) => {
           if (isSuperseded(err)) return;
-          console.error(`[Fieldglass] ${kind} failed:`, err);
+          console.error("[Fieldglass] %s failed:", kind, err);
         })
         .finally(() => {
           if (inFlight.get(kind) === asked) inFlight.delete(kind);
