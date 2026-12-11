@@ -485,3 +485,25 @@ flowchart LR
     end
     verify["fieldglass-verify #205"] -. proves .-> kernel
 ```
+
+## BUFR adds a reader and no seam
+
+`fieldglass-bufr` (#1994,
+[ADR-0020](../../decisions/0020-bufr-reads-as-features-and-reports.md))
+reads through the existing `ByteSource`, as the GRIB readers do, and
+implements none of the dispatch traits above. Its data isn't a grid, so it
+has no `GridGeometry` conversion and no `ArraySource`, and `Session` reaches
+it through a reader arm of its own (#1997). Its surface, with provisional
+names:
+
+| Method | What it does | Issue |
+| --- | --- | --- |
+| `BufrReader::from_source(source)` | Scans for `BUFR` messages and reads sections 0 to 3 of each, recording offsets | #1994 |
+| `message_count()`, `message(i)` | One message's identification, table versions, subset count, flags, and refusal if sections 0 to 3 show one | #1994 |
+| `expanded_descriptors(i)` | The descriptor list after Table D expansion, with replication structure, bounded by `output_limits` | #1994 |
+| `subset(i, s)` | One subset's entries, uncompressed or compressed alike | #1995, #1996 |
+| `element_values(i, key)` | One element across a message's subsets, for the point feature | #1995, #1996 |
+
+The tables sit behind it as compiled data, keyed by master table version
+(#1993), not as a trait. A host can't supply its own tables in 0.7.0; local
+tables are #2000.

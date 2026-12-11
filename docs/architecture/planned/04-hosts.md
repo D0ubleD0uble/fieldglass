@@ -46,6 +46,7 @@ in both: the camelCase of its `Session` name.
 | list | `count()`, `message(index)`, `messageListing(index)`, `variables()`, `dimensions()`, `leftOut()`, `undrawable()`, `undecodable()` |
 | ask about a pair | `vectorPairing(u, v)`, `vectorMismatch(u, v)` |
 | decode | `decode(index, { dtype })`, `decodeSlice({ variable, yDim, xDim, sliceIndices }, { dtype })`, `decodeLine({ variable, alongDim, sliceIndices }, { dtype })`, `decodeDisplay(index, { reduction, dtype })` |
+| read reports (BUFR, #1997) | `reportMessages()`, `report(message, subset)`, `reportElements()`, `featureTypes()`, `points({ element, message })` |
 | release | `close()`, which is also `[Symbol.dispose]`, so `using` works |
 
 The return types are each host's own, because the bulk buffers are (ADR-0006
@@ -296,3 +297,24 @@ These notes shape the two hosts:
   (`serde_json` of the same DTOs, #254), and a C ABI (`#[repr(C)]` on types
   that already qualify) are each one more binding of `Session`, not a new
   layer in this diagram.
+
+## A BUFR file: the report table and stations on the map
+
+A BUFR file opens to a table rather than a map
+([ADR-0020](../../decisions/0020-bufr-reads-as-features-and-reports.md),
+decision 4). The host reads `addressing()` once, sees `features`, and lists
+the file with `reportMessages()`. Each message opens to its reports, one row
+per element with its descriptor, name, value, unit and code meaning, and a
+replicated block nested under its count. A message with a refusal shows its
+reason in the list instead of its reports.
+
+Picking an element in the table asks `points({ element })` for that element
+across every report in the file. The extension draws the points with a
+position over the existing map and overlays, through the same lon/lat path the
+overlays take, colored through the same `Palette` a field uses, and shows the
+full report on hover by asking `report(message, subset)` for the point under
+the cursor (#1998). The browser module returns the same `PointFeatures` and
+the app draws them its own way. Neither host decodes anything itself, and
+neither keeps a value cache for BUFR: the reader keeps the offsets it found,
+so a second `report` call costs one subset. A skew-T for a sounding and track
+lines for a cyclone are later views (#2000).

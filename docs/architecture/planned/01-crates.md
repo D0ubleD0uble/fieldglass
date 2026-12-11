@@ -33,6 +33,7 @@ flowchart TB
         grib2["fieldglass-grib2"]
         netcdf["fieldglass-netcdf<br/><i>view built on the array model</i>"]
         zarr["fieldglass-zarr<br/><i>store walker, one metadata parser, codecs behind a feature</i>"]
+        bufr["fieldglass-bufr #1994<br/><i>WMO BUFR observations, tables behind features</i>"]
     end
     fetchplan["fieldglass-fetchplan<br/><i>manifests in, chunk plan out; no I/O</i>"]
     aec["fieldglass-aec<br/><i>CCSDS 121.0 decoder + libsz szip; no workspace dependencies</i>"]
@@ -56,7 +57,7 @@ flowchart TB
     classDef planned stroke-dasharray: 6 4
     classDef external fill:none,stroke-dasharray: 2 3
     classDef group fill:none
-    class verify planned
+    class verify,bufr planned
     class app,ext external
     class consumers,hosts,containers group
 ```
@@ -66,8 +67,8 @@ on all four container readers, on `core` and on `fetchplan`. Each reader
 depends on `core` and on no other reader. Each host depends only on
 `fieldglass`. The `fetchplan` → `zarr` edge exists for the metadata parser
 (#686) and takes the crate with its codecs turned off, which is the same
-arrangement as `fieldglass` → `core`. Only `fieldglass-verify` (#205) is still
-planned.
+arrangement as `fieldglass` → `core`. Only `fieldglass-verify` (#205) and
+`fieldglass-bufr` (#1994, below) are still planned.
 
 `fieldglass-aec` is a codec crate, not a reader. It sits below the format
 crates, beside `core`, and depends on neither
@@ -112,3 +113,16 @@ or a `ByteSource` for a file. #114 (files of several gigabytes) is the same
 seam applied to a local file. A `fieldglass-array` crate doesn't appear
 either: the model stays a module in `core` until something wants it without
 the geometry (ADR-0010 decision 1).
+
+### BUFR joins as a fifth reader
+
+`fieldglass-bufr` (#1994) reads WMO BUFR observations
+([ADR-0020](../../decisions/0020-bufr-reads-as-features-and-reports.md)). It
+sits in the container box with the other readers and follows the same rules:
+it depends on `core` alone, and `cargo tree -p fieldglass-bufr` is the check.
+Its WMO tables are generated data compiled into the crate (#1993), Tables B,
+C and D in a default `wmo-tables` feature and the code and flag tables behind
+`code-tables`, so they add bytes and no dependency. The umbrella takes it
+behind a `bufr` feature (#1997), and the hosts reach it only through
+`Session`. Until it ships, the sentence above that names four readers still
+describes the workspace.
