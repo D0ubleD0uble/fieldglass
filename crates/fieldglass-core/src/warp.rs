@@ -97,7 +97,12 @@ const WEB_MERCATOR_MAX_LAT: f64 = 85.051_128_779_806_59;
 const POLAR_STEREO_EQUATOR_RHO: f64 = 2.0;
 
 /// Resampling method when warping into the output raster.
+///
+/// `#[non_exhaustive]`, so a later release can add a method without a breaking
+/// change. A `match` outside this crate needs a wildcard arm;
+/// [`Resampling::as_str`] names every method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Resampling {
     /// Take the nearest source cell's value unchanged.
     Nearest,
@@ -107,6 +112,14 @@ pub enum Resampling {
 }
 
 impl Resampling {
+    /// Stable lowercase name, for a caption that says how a map was drawn.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Resampling::Nearest => "nearest",
+            Resampling::Bilinear => "bilinear",
+        }
+    }
+
     /// What a `method` request actually becomes on a grid that reports `grid`.
     ///
     /// [`warp`] applies this before resampling, so a caller that wants to
@@ -1922,6 +1935,13 @@ fn sample_at(
 mod tests {
     use super::*;
     use crate::projection::{LatLonParams, latlon_inverse};
+
+    /// The names a render caption has always shown.
+    #[test]
+    fn each_method_has_its_caption_name() {
+        assert_eq!(Resampling::Nearest.as_str(), "nearest");
+        assert_eq!(Resampling::Bilinear.as_str(), "bilinear");
+    }
 
     /// Build a source grid whose value at `(i, j)` is `j * 100 + i` — the
     /// pattern makes warp behavior transparent to inspect.

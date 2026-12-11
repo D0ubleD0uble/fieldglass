@@ -622,6 +622,7 @@ impl HealpixTemplate {
 /// `Unsupported` so callers can still expose section-header fields and a
 /// useful name without erroring out.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub enum GridTemplate {
     /// §3.0 — regular latitude/longitude.
     LatLon(LatLonTemplate),

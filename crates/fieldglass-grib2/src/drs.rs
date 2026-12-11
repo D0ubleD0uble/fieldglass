@@ -663,6 +663,7 @@ pub struct SecondOrderPackingTemplate {
 /// Not `Copy`: [`RunLengthPackingTemplate`] carries a heap-allocated
 /// level-value table.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum DataRepresentationTemplate {
     /// §5.0 — simple packing.
     Simple(SimplePackingTemplate),

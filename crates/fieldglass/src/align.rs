@@ -235,6 +235,8 @@ pub(crate) fn describe(g: &GridGeometry) -> String {
             }
             (fieldglass_core::PlaneUnits::Degrees, _) => "deg",
             (fieldglass_core::PlaneUnits::Metres, _) => "m",
+            // A unit core adds later; the numbers still tell grids apart.
+            _ => "(other units)",
         };
         out.push_str(&format!(" from ({}, {}) {units}", a.x0, a.y0));
         match (a.dx, a.dy) {

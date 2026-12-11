@@ -25,11 +25,7 @@ use std::{collections::HashMap, sync::Mutex};
 use fieldglass_core::cf::SlicePlacement;
 use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex, detect_from_bytes};
 #[cfg(feature = "render")]
-use fieldglass_core::{
-    LonLatBox, Resampling, SourceGrid, TargetRaster,
-    colormap::{Palette, ScaleMode},
-    warp,
-};
+use fieldglass_core::{LonLatBox, Resampling, SourceGrid, TargetRaster, colormap::Palette, warp};
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 use fieldglass_core::{
     array::{ArraySource, AttributeValue, CfUnpacking, ElementType, attribute},
@@ -801,8 +797,9 @@ fn build_field(
     }
 }
 
-/// Enough for [`detect_from_bytes`] to tell a GRIB edition (`"GRIB"` plus the
-/// edition octet) or a classic NetCDF file (`"CDF"` plus the version byte).
+/// Enough for [`detect_from_bytes`] to tell a GRIB or BUFR edition (`"GRIB"` or
+/// `"BUFR"` plus the edition octet), a TIFF header (four bytes) or a classic
+/// NetCDF file (`"CDF"` plus the version byte).
 /// Opening from a source reads this much and not the file (#709). A NetCDF-4
 /// file with a userblock has its HDF5 signature further in (#936), so
 /// `Session::open_source` looks for it at the offsets it may sit at when this
@@ -910,10 +907,17 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
             "`{called}` found no container this build knows in the bytes at the offset it was \
              given"
         ),
-        other => format!(
-            "`{called}` opens a message stream, and these bytes are {other:?}; a keyed store \
-             opens with `Session::open_store`"
+        CoreFormat::GeoTiff => format!(
+            "`{called}` opens one GRIB message, and these bytes are TIFF, which this build \
+             has no reader for"
         ),
+        CoreFormat::Bufr => format!(
+            "`{called}` opens one GRIB message, and these bytes are BUFR, which this build \
+             has no reader for"
+        ),
+        // A GRIB edition this build was compiled without, or a format core
+        // learns to detect later.
+        other => format!("`{called}` found {other:?}; this build has no reader for it"),
     };
     Error::UnsupportedFormat { detail }
 }
@@ -2650,9 +2654,28 @@ impl Session {
                         .to_string(),
                 });
             }
+            // Detected, and no reader in this release opens it yet (#1975,
+            // #1991). Named, so the refusal says what the file is.
+            CoreFormat::GeoTiff => {
+                return Err(Error::UnsupportedFormat {
+                    detail: "TIFF; this build has no GeoTIFF reader".to_string(),
+                });
+            }
+            CoreFormat::Bufr => {
+                return Err(Error::UnsupportedFormat {
+                    detail: "BUFR; this build has no BUFR reader".to_string(),
+                });
+            }
             CoreFormat::Unknown => {
                 return Err(Error::UnsupportedFormat {
                     detail: "the bytes match no container this build knows".to_string(),
+                });
+            }
+            // `Format` is `#[non_exhaustive]`: a format core learns to detect
+            // before this crate opens it is still named in the refusal.
+            other => {
+                return Err(Error::UnsupportedFormat {
+                    detail: format!("{other:?}; this build has no reader for it"),
                 });
             }
         };
@@ -5000,7 +5023,8 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
     // the cell showing the point nearest the pixel (#1759).
     let inverse = match Resampling::from_grid(geometry.resampling(), method) {
         Resampling::Nearest => geometry.reduced_inverse_at(field.georef.points_per_row.as_deref()),
-        Resampling::Bilinear => geometry.inverse_at(),
+        // Every method but nearest reads the fractional index.
+        _ => geometry.inverse_at(),
     };
     let source = SourceGrid {
         ni: field.ni,
@@ -5085,7 +5109,7 @@ fn build_palette(
         options.min,
         options.max,
         options.center,
-        scale == ScaleMode::Log10,
+        scale.is_logarithmic(),
     )?;
     let (min, max) = range.paint_domain();
     Ok((

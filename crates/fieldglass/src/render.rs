@@ -1554,7 +1554,8 @@ fn with_warp_target<R>(
     // the fractional index, so it keeps the regular map.
     let inverse = match Resampling::from_grid(geometry.resampling(), resolved.resampling) {
         Resampling::Nearest => geometry.reduced_inverse_at(source.points_per_row),
-        Resampling::Bilinear => geometry.inverse_at(),
+        // Every method but nearest reads the fractional index.
+        _ => geometry.inverse_at(),
     };
 
     let grid = SourceGrid {
@@ -1585,14 +1586,11 @@ fn with_warp_target<R>(
 /// request would name a blend that never happened (#445).
 #[cfg(feature = "render")]
 fn warp_summary(source: &Source<'_>, target_kind: WarpTarget, method: Resampling) -> String {
-    let resample_label = match method {
-        Resampling::Nearest => "nearest",
-        Resampling::Bilinear => "bilinear",
-    };
     format!(
-        "{} → {} ({resample_label})",
+        "{} → {} ({})",
         source_projection_summary(source),
         target_kind.label(),
+        method.as_str(),
     )
 }
 
@@ -1928,10 +1926,10 @@ impl WarpMemo {
                 (px, py),
             ));
         };
-        // A bilinear plan keeps the fractional index, whose nearest cell on a
-        // reduced grid is the nearest column's and not always the nearest
-        // point's, which is the one a probe names (#1759).
-        if planned.key.method == Resampling::Bilinear && source.points_per_row.is_some() {
+        // A plan for any method but nearest keeps the fractional index, whose
+        // nearest cell on a reduced grid is the nearest column's and not always
+        // the nearest point's, which is the one a probe names (#1759).
+        if planned.key.method != Resampling::Nearest && source.points_per_row.is_some() {
             return Ok(probe_by_inverse(
                 &planned.built,
                 (placed, source.points_per_row),
@@ -2999,7 +2997,7 @@ fn contours_through(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale == ScaleMode::Log10,
+        resolved.scale.is_logarithmic(),
     )?;
     let Some((used_min, used_max)) = range.used() else {
         return Ok(ProjectedPolylines::default());

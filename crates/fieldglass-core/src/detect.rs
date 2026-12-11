@@ -13,6 +13,18 @@
 //!   that, up to 16 KiB ([`HDF5_SIGNATURE_OFFSETS`]). [`find_hdf5_signature`]
 //!   does that search over any [`ByteSource`], and the NetCDF reader uses the
 //!   same search, so detection and the reader agree on which files are HDF5.
+//! - TIFF starts with a byte-order mark, `II` or `MM`, and then 42 for a
+//!   classic TIFF or 43 for BigTIFF, in that byte order. A GeoTIFF is a TIFF
+//!   file. In this release detection reads only that header, not the
+//!   georeferencing.
+//! - BUFR starts with the four letters `BUFR`, and its eighth byte is the
+//!   edition. This release takes editions 0 to 4 as BUFR.
+//!
+//! In this release every signature but HDF5's is looked for at byte 0 only,
+//! so a GRIB or BUFR message behind leading bytes, such as a WMO abbreviated
+//! heading, isn't found, and a file that starts with one format and holds
+//! another further in reads as the one it starts with. A later release may
+//! look past leading bytes.
 //!
 //! [`detect_from_bytes`] looks at no more than the first [`DETECT_WINDOW`]
 //! bytes. A host that reads only the start of a file should pass at least
@@ -86,7 +98,13 @@ pub fn find_hdf5_signature<S: ByteSource + ?Sized>(
 }
 
 /// What the leading bytes of a file turned out to be.
+///
+/// `#[non_exhaustive]`: a later release may add a format without a breaking
+/// change, so a `match` needs a wildcard arm. A format may be detected before
+/// a reader for it exists, so a variant here doesn't promise that anything in
+/// the workspace opens it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Format {
     /// WMO FM 92 GRIB edition 1.
     Grib1,
@@ -94,16 +112,25 @@ pub enum Format {
     Grib2,
     /// NetCDF, either the classic layout or NetCDF-4 / HDF5.
     NetCdf,
-    /// None of the above — the caller has no reader for these bytes.
+    /// None of the others: the caller has no reader for these bytes.
     Unknown,
+    // Later formats go after `Unknown`, so its discriminant never moves.
+    /// A TIFF file, classic or BigTIFF, which is what a GeoTIFF or a Cloud
+    /// Optimized GeoTIFF is. In this release it is told from the header
+    /// alone, so a TIFF with no georeferencing is this too, and the reader
+    /// decides what it can place.
+    GeoTiff,
+    /// WMO FM 94 BUFR. In this release, editions 0 to 4 are detected; the
+    /// reader decides which editions it reads.
+    Bufr,
 }
 
 /// Detect format from the first bytes of a file.
 /// Returns `Unknown` if the bytes don't match any known magic sequence.
 ///
-/// GRIB and classic NetCDF are told by their first eight bytes. An HDF5 file
-/// may put its signature after a userblock, as far as [`DETECT_WINDOW`] in, so
-/// a prefix shorter than that misses one that does.
+/// In this release GRIB, BUFR, TIFF and classic NetCDF are told by their first
+/// eight bytes. An HDF5 file may put its signature after a userblock, as far as
+/// [`DETECT_WINDOW`] in, so a prefix shorter than that misses one that does.
 ///
 /// ```
 /// use fieldglass_core::{Format, detect_from_bytes};
@@ -120,9 +147,27 @@ pub fn detect_from_bytes(bytes: &[u8]) -> Format {
             _ => Format::Unknown,
         };
     }
+    // BUFR: the same rule as GRIB, read at byte 0. Section 0 is "BUFR", the
+    // total length in three octets, and the edition at offset 7. Editions 0 to
+    // 4 are BUFR, and the reader decides which it reads.
+    if bytes.len() >= 8 && &bytes[0..4] == b"BUFR" {
+        return match bytes[7] {
+            0..=4 => Format::Bufr,
+            _ => Format::Unknown,
+        };
+    }
     // NetCDF classic / 64-bit offset / CDF-5: "CDF\x01", "CDF\x02", "CDF\x05"
     if bytes.len() >= 4 && &bytes[0..3] == b"CDF" && matches!(bytes[3], 1 | 2 | 5) {
         return Format::NetCdf;
+    }
+    // TIFF: the byte-order mark, "II" little-endian or "MM" big-endian, then
+    // 42 (classic) or 43 (BigTIFF) as a 16-bit number in that order. What the
+    // file holds past the header is the reader's question.
+    if matches!(
+        bytes.get(..4),
+        Some(b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+")
+    ) {
+        return Format::GeoTiff;
     }
     // NetCDF-4 / HDF5: "\x89HDF\r\n\x1a\n", at byte 0 or after a userblock.
     // A slice cannot fail to read, so the error arm is unreachable.
@@ -171,6 +216,12 @@ fn detect_format_from_extension(file_path: &str) -> Format {
     }
     if lower.ends_with(".nc") || lower.ends_with(".nc4") || lower.ends_with(".netcdf") {
         return Format::NetCdf;
+    }
+    if lower.ends_with(".tif") || lower.ends_with(".tiff") {
+        return Format::GeoTiff;
+    }
+    if lower.ends_with(".bufr") {
+        return Format::Bufr;
     }
     Format::Unknown
 }
@@ -267,6 +318,125 @@ mod tests {
         assert_eq!(find_hdf5_signature(&Vec::<u8>::new()).unwrap(), None);
     }
 
+    /// A classic TIFF header in each byte order: the byte-order mark, then
+    /// 42 in that order, then the first IFD's offset. The little-endian one is
+    /// the first eight bytes of a 2x2 grayscale TIFF Pillow writes.
+    const TIFF_LE: &[u8] = b"II*\0\x08\0\0\0";
+    const TIFF_BE: &[u8] = b"MM\0*\0\0\0\x08";
+    /// BigTIFF: 43 in place of 42, an offset size of 8, then the first IFD's
+    /// offset in eight bytes.
+    const BIGTIFF_LE: &[u8] = b"II+\0\x08\0\0\0\x10\0\0\0\0\0\0\0";
+    const BIGTIFF_BE: &[u8] = b"MM\0+\0\x08\0\0\0\0\0\0\0\0\0\x10";
+
+    #[test]
+    fn classic_tiff_in_either_byte_order_is_geotiff() {
+        assert_eq!(detect_from_bytes(TIFF_LE), Format::GeoTiff);
+        assert_eq!(detect_from_bytes(TIFF_BE), Format::GeoTiff);
+    }
+
+    #[test]
+    fn bigtiff_in_either_byte_order_is_geotiff() {
+        assert_eq!(detect_from_bytes(BIGTIFF_LE), Format::GeoTiff);
+        assert_eq!(detect_from_bytes(BIGTIFF_BE), Format::GeoTiff);
+    }
+
+    #[test]
+    fn a_tiff_with_no_georeferencing_is_still_geotiff() {
+        // A plain image: one IFD with width, height and one strip offset, and
+        // no GeoKeyDirectory (tag 34735). Detection reads only the header, so
+        // it says TIFF, and the GeoTIFF reader decides whether it can place it.
+        let mut plain = TIFF_LE.to_vec();
+        plain.extend_from_slice(&3u16.to_le_bytes()); // three entries
+        for (tag, value) in [(256u16, 2u32), (257, 2), (273, 50)] {
+            plain.extend_from_slice(&tag.to_le_bytes());
+            plain.extend_from_slice(&3u16.to_le_bytes()); // SHORT
+            plain.extend_from_slice(&1u32.to_le_bytes());
+            plain.extend_from_slice(&value.to_le_bytes());
+        }
+        plain.extend_from_slice(&[0; 4]); // no next IFD
+        plain.extend_from_slice(&[0; 4]); // the 2x2 pixels
+        assert_eq!(detect_from_bytes(&plain), Format::GeoTiff);
+    }
+
+    #[test]
+    fn a_byte_order_mark_needs_its_own_magic() {
+        // The magic in the other byte order, the wrong number either side of
+        // 42 and 43, the two byte-order letters mixed, and a header cut short
+        // of its magic.
+        for bytes in [
+            &b"II\0*\x08\0\0\0"[..],
+            b"MM*\0\0\0\0\x08",
+            b"II\x29\0\x08\0\0\0",
+            b"II\x2c\0\x08\0\0\0",
+            b"MM\0\x29\0\0\0\x08",
+            b"MM\0\x2c\0\0\0\x08",
+            b"IM*\0\x08\0\0\0",
+            b"MI\0*\0\0\0\x08",
+            b"II*",
+            b"MM\0",
+        ] {
+            assert_eq!(detect_from_bytes(bytes), Format::Unknown, "{bytes:?}");
+        }
+    }
+
+    /// Section 0 of a BUFR message: `BUFR`, the total length in three octets,
+    /// and the edition. The first eight bytes of eccodes' `BUFR3.tmpl` and
+    /// `BUFR4.tmpl` samples, each a 231-byte message.
+    fn bufr_section_0(edition: u8) -> [u8; 8] {
+        [b'B', b'U', b'F', b'R', 0, 0, 0xe7, edition]
+    }
+
+    #[test]
+    fn bufr_editions_3_and_4_are_bufr() {
+        assert_eq!(detect_from_bytes(&bufr_section_0(3)), Format::Bufr);
+        assert_eq!(detect_from_bytes(&bufr_section_0(4)), Format::Bufr);
+    }
+
+    #[test]
+    fn every_assigned_bufr_edition_is_bufr_and_no_other() {
+        // Editions 0 to 2 are BUFR the reader lists as unsupported, so they
+        // have to reach it; 5 and up are not assigned.
+        for edition in 0..=2 {
+            assert_eq!(detect_from_bytes(&bufr_section_0(edition)), Format::Bufr);
+        }
+        for edition in [5, 0xff] {
+            assert_eq!(
+                detect_from_bytes(&bufr_section_0(edition)),
+                Format::Unknown,
+                "edition {edition}"
+            );
+        }
+        // "BUFR" alone: the edition octet is not there to read.
+        assert_eq!(detect_from_bytes(b"BUFR"), Format::Unknown);
+        assert_eq!(detect_from_bytes(&bufr_section_0(4)[..7]), Format::Unknown);
+        assert_eq!(detect_from_bytes(b"bufr\0\0\xe7\x04"), Format::Unknown);
+    }
+
+    #[test]
+    fn the_signature_at_byte_zero_wins_over_one_further_in() {
+        // A GRIB message whose bytes later spell out a BUFR one, and the
+        // reverse: detection reads byte 0 for both, so neither is taken for
+        // the other however the rest of the file looks.
+        let mut grib_first = b"GRIB\0\0\x20\x02".to_vec();
+        grib_first.extend_from_slice(&bufr_section_0(4));
+        assert_eq!(detect_from_bytes(&grib_first), Format::Grib2);
+        let mut bufr_first = bufr_section_0(4).to_vec();
+        bufr_first.extend_from_slice(b"GRIB\0\0\x20\x02");
+        assert_eq!(detect_from_bytes(&bufr_first), Format::Bufr);
+        // A message behind leading bytes, such as a WMO abbreviated heading,
+        // is not detected, for BUFR as for GRIB.
+        let mut behind = b"ISMD01 EDZW 110000\r\r\n".to_vec();
+        behind.extend_from_slice(&bufr_section_0(4));
+        assert_eq!(detect_from_bytes(&behind), Format::Unknown);
+        let mut behind = b"HTXA50 KWBC 110000\r\r\n".to_vec();
+        behind.extend_from_slice(b"GRIB\0\0\x20\x02");
+        assert_eq!(detect_from_bytes(&behind), Format::Unknown);
+        // A TIFF header at byte 0 wins over an HDF5 signature after it.
+        let mut tiff_first = signature_at(512, 1024);
+        tiff_first[..8].copy_from_slice(TIFF_LE);
+        assert_eq!(detect_from_bytes(&tiff_first), Format::GeoTiff);
+    }
+
     #[test]
     fn short_and_unrecognized_buffers_are_unknown() {
         assert!(matches!(detect_from_bytes(b""), Format::Unknown));
@@ -336,6 +506,23 @@ mod fs_tests {
         bytes[2048..2056].copy_from_slice(&HDF5_SIGNATURE);
         let file = temp_file(".bin", &bytes);
         assert!(matches!(detect_format(path_of(&file)), Format::NetCdf));
+    }
+
+    #[test]
+    fn tiff_and_bufr_extensions_are_a_fallback_too() {
+        let file = temp_file(".TIF", b"not a data file");
+        assert_eq!(detect_format(path_of(&file)), Format::GeoTiff);
+        assert_eq!(
+            detect_format("/nonexistent/fieldglass/x.tiff"),
+            Format::GeoTiff
+        );
+        assert_eq!(
+            detect_format("/nonexistent/fieldglass/x.bufr"),
+            Format::Bufr
+        );
+        // The bytes still win over the name.
+        let file = temp_file(".tif", b"BUFR\0\0\xe7\x04");
+        assert_eq!(detect_format(path_of(&file)), Format::Bufr);
     }
 
     #[test]

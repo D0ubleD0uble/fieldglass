@@ -3264,8 +3264,10 @@ export interface SliceRequest {
  * The container a session was opened from.
  *
  * Named for the source rather than `Format` so it does not collide with
- * `core`'s detection enum, which also answers NetCDF and "unknown" — this
- * one enumerates only what a session can actually be.
+ * `core`'s detection enum. That one also answers "unknown", and can name
+ * a format no session opens yet; this one enumerates only what a session
+ * can actually be. Zarr is here and not there, because a store is opened
+ * rather than detected.
  *
  * **Not gated by the format features (#552).** It is the wire vocabulary a
  * host compares strings against, and dropping a variant with its decoder
