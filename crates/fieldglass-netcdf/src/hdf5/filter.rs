@@ -327,9 +327,10 @@ impl FilterPipeline {
 
     /// Refuse, before any filter runs, what [`Self::reverse`] cannot undo for
     /// a chunk whose mask is `filter_mask`: an szip whose parameters the codec
-    /// does not take, then a filter id it does not decode. Both are
-    /// [`FieldglassError::UnsupportedSection`], except an szip carrying the
-    /// wrong number of parameters, which is [`FieldglassError::Parse`].
+    /// does not take, then a filter id it does not decode. A filter id is
+    /// [`FieldglassError::UnsupportedSection`]. An szip's parameters, of the
+    /// wrong number or outside what szip defines, are
+    /// [`FieldglassError::Parse`], since no valid file states them (#1061).
     ///
     /// The one check both a chunk read and the listing make, so a dataset the
     /// listing declines for its filter is declined with the words a read of
@@ -691,9 +692,10 @@ const SZIP_MAX_GROWTH: usize = 33;
 ///   ([`SzParams::max_decompressed_len`]), so a short stream declaring a
 ///   large chunk allocates nothing for it (#975).
 ///
-/// Parameters `fieldglass_aec` does not accept are
-/// [`FieldglassError::UnsupportedSection`]; a stream that does not decode to
-/// exactly the prefix's length is [`FieldglassError::Parse`].
+/// Parameters `fieldglass_aec` does not accept, and a stream that does not
+/// decode to exactly the prefix's length, are [`FieldglassError::Parse`]; an
+/// output too large for this target to count is
+/// [`FieldglassError::UnsupportedSection`].
 fn unszip(
     data: &[u8],
     cd_values: &[u32],
@@ -761,20 +763,25 @@ fn szip_params(cd_values: &[u32]) -> Result<SzParams, FieldglassError> {
     SzParams::new(mask, bpp, ppb, pps).map_err(szip_error)
 }
 
-/// Map a codec error onto the reader's: a parameter set the codec does not
-/// take is an unsupported file, anything else is a corrupt one.
+/// Map a codec error onto the reader's: an output too large for this target
+/// to count is a valid file this build does not read, and anything else is a
+/// corrupt one.
+///
+/// A parameter set the codec does not take is corrupt too (#1061): the
+/// codec takes every set libsz and libaec define, and `H5Pset_szip` writes no
+/// other, so no valid file states one.
 fn szip_error(e: AecError) -> FieldglassError {
     match e {
+        AecError::OutputTooLarge { .. } => {
+            FieldglassError::UnsupportedSection(format!("HDF5 szip filter: {e}"))
+        }
         AecError::BitsPerPixel(_)
         | AecError::PixelsPerBlock(_)
         | AecError::PixelsPerScanline(_)
         | AecError::BitsPerSample(_)
         | AecError::BlockSize(_)
         | AecError::Rsi(_)
-        | AecError::Restricted(_)
-        | AecError::OutputTooLarge { .. } => {
-            FieldglassError::UnsupportedSection(format!("HDF5 szip filter: {e}"))
-        }
+        | AecError::Restricted(_) => FieldglassError::Parse(format!("HDF5 szip filter: {e}")),
         _ => FieldglassError::Parse(format!("szip decompress failed: {e}")),
     }
 }
@@ -1595,17 +1602,15 @@ mod tests {
         }
     }
 
-    /// A parameter set the codec does not take is an unsupported file, not a
-    /// corrupt one: 7 pixels per block is odd, 48 bits per pixel is neither
-    /// 1–32 nor 64.
+    /// A parameter set the codec does not take is a corrupt file, not an
+    /// unsupported one (#1061): 7 pixels per block is odd, 48 bits per pixel
+    /// is neither 1–32 nor 64, and a scanline of 0 or past 4096 pixels is
+    /// outside szip's range. libhdf5 writes none of them.
     #[test]
-    fn szip_parameters_outside_the_codec_are_unsupported() {
+    fn szip_parameters_outside_the_codec_are_corrupt() {
         for cd in [[0, 7, 8, 1], [0, 2, 48, 1], [0, 2, 8, 0], [0, 2, 8, 5000]] {
             let r = unszip(&szip_chunk(3), &cd, Some(3), MAX_DECOMPRESSED_CHUNK);
-            assert!(
-                matches!(r, Err(FieldglassError::UnsupportedSection(_))),
-                "{cd:?}: {r:?}"
-            );
+            assert!(matches!(r, Err(FieldglassError::Parse(_))), "{cd:?}: {r:?}");
         }
     }
 
@@ -2187,8 +2192,8 @@ mod tests {
     }
 
     /// szip's parameters are checked before any filter runs, since they bound
-    /// the codec before it: a set the codec does not take is unsupported,
-    /// and the deflate bomb behind it is never inflated.
+    /// the codec before it: a set the codec does not take is refused as
+    /// corrupt, and the deflate bomb behind it is never inflated.
     #[test]
     fn szip_parameters_are_checked_before_the_codec_ahead_of_it() {
         let pipeline = FilterPipeline {
@@ -2202,7 +2207,7 @@ mod tests {
         };
         let err = pipeline.reverse(zlib_bomb(), 0, 1, 64).unwrap_err();
         assert!(
-            matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("szip")),
+            matches!(&err, FieldglassError::Parse(m) if m.contains("szip")),
             "{err:?}"
         );
         // Skipped for this chunk, its parameters do not matter.
