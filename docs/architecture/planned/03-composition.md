@@ -42,7 +42,7 @@ classDiagram
     GridTemplate --> UnstructuredTemplate
     class Session {
         +attach_grid(bytes) planned #420
-        index memo per grid UUID, reference and point count
+        index memo per grid UUID, grid number, reference and point count
     }
     class Placement {
         <<enum>>
@@ -57,9 +57,11 @@ classDiagram
     Session ..> Placement : grid_unresolved until coordinates match
 ```
 
-A field with no coordinates decodes as N x 1 and lists as `grid_unresolved`,
-with its grid UUID, grid number and model name in a field beside the
-placement rather than inside it (ADR-0019 decision 8). Once coordinates
+A field with no coordinates decodes as one row of N cells and lists as
+`grid_unresolved`, with its grid UUID, grid number, reference number and model
+name in a field beside the placement rather than inside it (ADR-0019 D8).
+Until then its geometry carries the UUID, grid number and reference number,
+so two unresolved fields from different meshes never combine (D9). Once coordinates
 match, the same field is `placed` and draws through `GridGeometry::Lookup`.
 `fieldglass-grib2` reads the template and the values and links nothing new.
 Reading an ICON grid NetCDF instead of CLAT/CLON (#1988) needs the umbrella's

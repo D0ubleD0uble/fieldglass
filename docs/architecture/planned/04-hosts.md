@@ -145,12 +145,15 @@ An ICON field names its grid and leaves the coordinates to another file
 The split is the same as ADR-0005's: the host finds the bytes, and the
 session decides whether they fit. Both hosts take the same bytes-in call
 (`attachGrid`, provisional, #420), and the session matches by the grid's
-UUID, reference number and point count, never by a file name or a table.
+UUID, grid number, reference number and point count, never by a file name
+or a table.
 
-The extension looks in order: CLAT and CLON already in the file, coordinates
-already attached, the UUID-to-file association it remembers in
-`globalStorageUri`, sibling files in the same folder (headers only), and a
-file the user picks with Choose grid file... (#1987). It reads the
+The session itself finds CLAT and CLON already in the file, and coordinates
+already attached. After that the extension looks in order: the UUID-to-file
+association it remembers in `globalStorageUri` (dropped if the file no longer
+matches), sibling files in the same folder (headers only), and files the user
+picks with Choose grid file... (#1987), which accepts more than one file
+because DWD publishes CLAT and CLON separately. It reads the
 `grid_unresolved` placement to decide to offer that, never the refusal's
 text. A grid NetCDF of up to 1.86 GB is read by range through a file-backed
 source rather than handed over whole (#1988).

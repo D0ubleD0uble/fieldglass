@@ -2,17 +2,19 @@
 
 **Status:** Accepted (2026-12-10, the owner's four decisions on #419). Written
 2026-12-11. Governs the ICON epic #1984: #1985, #1986, #420, #1987 and #1988,
-with #1989 and #1990 after them.
+with #1989 and #1990 after them. D3, D8 and D9 below are this record's own
+calls, pending the owner's acknowledgement, and the API note under
+Consequences corrects the wording of owner decision 3.
 
 ## Context
 
 ICON is DWD's model, run on a mesh of spherical triangles. DWD publishes it
 worldwide and free under CC BY 4.0, and since its 2026 open-data move
 (#1942) ICON-D2 and the new ICON-EU nest are published only on that native
-mesh. GDAL can't open those files, and most people remap
-them with CDO before any other tool can read them. Fieldglass lists their
-messages today and does nothing else with them, because `gds.rs` reads grid
-template 3.101 as `GridTemplate::Unsupported(101)`.
+mesh. GDAL can't open those files, and most people remap them with CDO before
+any other tool can read them. Fieldglass lists their messages today and does
+nothing else with them, because `gds.rs` reads grid template 3.101 as
+`GridTemplate::Unsupported(101)`.
 
 GRIB2 grid definition template 3.101, "General unstructured grid", carries no
 coordinates at all. After the common part of section 3 it holds four fields:
@@ -25,28 +27,32 @@ coordinates at all. After the common part of section 3 it holds four fields:
 | 20–35 | UUID of the horizontal grid, 16 bytes | `uuidOfHGrid` |
 
 The WMO notes (as NCEP reproduces them) explain the reference number. One
-mesh has several dependent grids, the cell centers, the polygon vertices and
-the edge midpoints, and each has its own coordinates. So a message names its
-mesh by the UUID and the grid number, and names which of the mesh's point sets
-its values sit on by the reference number. The coordinates themselves are
-identical for every message on that mesh, which is why the format leaves them
+mesh has several dependent grids, such as the cell centers, the polygon
+vertices and the edge midpoints, and each has its own coordinates. So a
+message names its mesh by the UUID and the grid number, and names which of the
+mesh's point sets its values sit on by the reference number. Which number
+means which point set is the originating center's convention, not WMO's:
+ECMWF's ocean grids in eccodes (`localConcepts/ecmf/unstructuredGridSubtype.def`)
+number theirs T, U, V, W, F, C and N, from 1 to 7. The coordinates themselves
+are identical for every message on a mesh, which is why the format leaves them
 out: ICON's global grid has 2,949,120 cells, and repeating their positions in
 every message would be most of the file.
 
 So the coordinates have to come from somewhere else, and choosing where is a
-product decision rather than a decode one. There are two published sources:
+product decision rather than a decode one. DWD publishes two sources:
 
-- **DWD's CLAT and CLON messages.** Ordinary GRIB2 messages on template 3.101,
+- **CLAT and CLON messages.** Ordinary GRIB2 messages on template 3.101,
   parameters 0/191/1 (geographical latitude) and 0/191/2 (geographical
   longitude), published beside every other field under
   `https://opendata.dwd.de/weather/nwp/v1/m/<model>/p/{CLAT,CLON}/r/<run>/s/`.
-  They are small: CCSDS-packed at 16 bits, which keeps positions to about
-  27 m on D2 and 430 m on the global grid. D2's CLAT for the 00 UTC run of
-  2026-12-11 is 585,941 bytes.
+  Each is its own file, and both are named `PT000H00M.grib2`. They are small:
+  CCSDS-packed at 16 bits, which keeps positions to about 27 m on D2 and
+  430 m on the global grid. D2's CLAT for the 00 UTC run of 2026-12-11 is
+  585,941 bytes and its CLON 586,465.
 - **The ICON grid NetCDF files.** They hold `clat` and `clon` in radians, the
   vertices and the neighbor tables, and the grid's UUID and number as
   attributes. They are 342 MB to 1.86 GB each. MPI-M hosts them, and their
-  licence is unverified (related MPI-M data is CC BY-NC-SA).
+  license is unverified (related MPI-M data is CC BY-NC-SA).
 
 One D2 run, read with eccodes 2.34.1 (`grib_ls`, `grib_dump -O`) on
 2026-12-11, shows what a matcher has to tell apart:
@@ -80,12 +86,19 @@ all work through it for NetCDF swaths and tripolar meshes.
 
 ## Decision
 
+The owner answered four questions on #419 on 2026-12-10; they are called
+owner decisions 1 to 4 here. The same day the owner accepted the scoping
+comment's answers on resolution order, cache, layer split and hosts "as
+proposed". This record's decisions are numbered D1 to D10, and each says
+which of those it comes from. D3, D8 and D9 come from neither: they are this
+record's calls, pending the owner's acknowledgement.
+
 Names below are provisional, in the sense of
 [`docs/architecture/planned/README.md`](../architecture/planned/README.md):
 the implementing issue may rename them, and a name the codebase already uses
 wins over a new one.
 
-### 1. Two coordinate sources, both in 0.7.0 (owner decision 1, 2026-12-10)
+### D1. Two coordinate sources, both in 0.7.0 (owner decision 1)
 
 A grid's cell positions come from either of:
 
@@ -94,57 +107,79 @@ A grid's cell positions come from either of:
   range, never the whole file (#1988). Its vertices are read later, by the
   same rule, for the exact triangles of #1989.
 
-Both are matched to fields the same way (decision 3). Fieldglass bundles no
+Both are matched to fields the same way (D3). Fieldglass bundles no
 coordinates for any grid.
 
-### 2. The order coordinates are looked for in
+### D2. The order coordinates are looked for in (scoping proposal, accepted)
 
 1. CLAT and CLON messages already in the same file.
 2. Coordinates already attached to the session (`Session::attach_grid`).
 3. The host's remembered association from a grid's UUID to a file.
 4. Sibling files in the same folder, read for their headers only. The
    extension does this; the browser host has no folder to look in.
-5. A file the user picks.
-6. Later, an opt-in download (#1990, deferred; decision 6).
+5. Files the user picks. The picker accepts more than one file, because DWD
+   publishes CLAT and CLON separately.
+6. Later, an opt-in download (#1990, deferred; D6).
 
-The first two happen inside `Session`. The last four are a host's, and they
-end in the host handing bytes to step 2.
+Steps 1 and 2 happen inside `Session`. Steps 3 to 6 are a host's, and each
+ends in the host handing bytes to step 2.
 
-A small table from grid number to model name (47 is ICON-D2, 62 the EU nest,
-26 global, for center 78) may name a grid in a message. It is never used to
-match coordinates to a field. DWD regridded ICON-EU in 2026, so a table can be
-out of date, and content can't.
+A remembered association (step 3) that no longer passes the match of D3, for
+example because the file was replaced, is dropped, and resolution falls
+through to step 4.
 
-### 3. A field and its coordinates match on three things
+A CLAT without its CLON, or the reverse, is held by the session until its
+partner arrives, from the same file or a later attach. Until then the grid
+stays unresolved.
 
-Coordinates answer for a field when all three agree:
+A small table from grid number to model name, keyed by center as well (for
+center 78: 47 is ICON-D2, 62 the EU nest, 26 global), may name a grid in a
+message. It is never used to match coordinates to a field. DWD regridded
+ICON-EU in 2026, so a table can be out of date, and content can't.
 
-- the `uuidOfHGrid` (for the NetCDF, its `uuidOfHGrid` attribute),
-- the number of grid in reference (CLAT and CLON carry their own; the NetCDF's
-  `clat`/`clon` are the cell centers, reference 1),
-- the point count.
+### D3. A field and its coordinates match on four things (this record's call)
 
-The grid number is checked as well and reported in a mismatch, but the UUID is
-what identifies the mesh. Coordinates that match on UUID and disagree on the
-point count are refused with a reason, not drawn.
+Owner decision 1 says coordinates are matched "by `uuidOfHGrid` and the grid
+number". This record widens that key, pending the owner's acknowledgement,
+because the D2 `ELAT` file above shares both with `CLAT` and is a different
+set of points. Coordinates answer for a field when all four agree:
 
-### 4. Where the work is done
+- `uuidOfHGrid` (for the NetCDF, its `uuidOfHGrid` attribute),
+- `numberOfGridUsed` (for the NetCDF, its `number_of_grid_used` attribute),
+- `numberOfGridInReference`. CLAT and CLON carry their own. For the NetCDF,
+  `clat`/`clon` are the cell centers, which DWD numbers 1; that is DWD's
+  convention, and the NetCDF source is read only for DWD's grids,
+- the point count, which is section 3's `numberOfDataPoints`, not the count
+  of decoded values. For the NetCDF it is the length of the cell dimension.
+
+A mismatch on any of the four refuses the pair, with a reason naming the field
+that differs. On `attach_grid`, coordinates that match no field in the
+session return an error naming the field of the key that differs, and the
+messages stay `grid_unresolved`.
+
+CLAT and CLON are recognized only from center 78 in the first release.
+ECMWF's eccodes concepts give 0/191/1 and 0/191/2 on 3.101 the names
+"Latitude on T grid" and "Longitude on T grid", among others, for its ocean
+grids; reading those as coordinates is out of scope until someone asks.
+
+### D4. Where the work is done (scoping proposal, accepted)
 
 - `fieldglass-grib2` parses 3.101 into its own template with the shape of the
   Earth, `number_of_grid_used`, `number_of_grid_in_reference`,
-  `uuid_of_h_grid` and the point count, and decodes the values as N x 1
-  through the existing packings (#1985). It also recognizes CLAT and CLON as
-  coordinates for their grid. It links nothing new, and it holds no URL.
+  `uuid_of_h_grid` and the point count, and decodes the values as one row of
+  N cells (`ni` = N, `nj` = 1) through the existing packings (#1985). It also
+  recognizes CLAT and CLON as coordinates for their grid. It links nothing
+  new, and it holds no URL.
 - `fieldglass-core` gains only a flag that a lookup grid has no rows and
   columns, so contours and vectors are refused on it (#1986). That is a defect
-  today for any 1 x N lookup grid, not only ICON's. Core adds no dependency
-  (conventions, "A format crate stays lightweight").
-- The `fieldglass` umbrella matches coordinates to fields (decision 3), builds
-  the `SpatialIndex` over the matched centers, and memoizes it per grid key in
-  the session (decision 5). Drawing is by nearest cell, through the existing
-  `GridGeometry::Lookup` warp (#420). Reading a grid NetCDF needs the umbrella's
-  `netcdf` feature beside `grib2`; `fieldglass-grib2` never links the NetCDF
-  reader.
+  today for any lookup grid that is one row of cells, not only ICON's. Core
+  adds no dependency (conventions, "A format crate stays lightweight").
+- The `fieldglass` umbrella matches coordinates to fields (D3), builds the
+  `SpatialIndex` over the matched centers, and memoizes it per grid key in the
+  session (D5). Drawing is by nearest cell, through the existing
+  `GridGeometry::Lookup` warp (#420). Reading a grid NetCDF needs the
+  umbrella's `netcdf` feature beside `grib2`; `fieldglass-grib2` never links
+  the NetCDF reader.
 - Hosts own discovery and policy: which files to look at, what to remember,
   what to ask the user.
 
@@ -152,12 +187,20 @@ Decode stays independent of rendering. A 3.101 field decodes with no
 coordinates at all, and coordinates change only where its cells are drawn
 (conventions, "Decode is decoupled from rendering").
 
-### 5. What is cached, and where
+### D5. What is cached, and where (scoping proposal, accepted)
 
-The index lives in memory, memoized per grid key in `Session`, for the reasons
-ADR-0011 memoizes a placement: it is a pure function of the coordinates, it is
-bounded by the number of grids rather than by use (every field on D2 shares
-one), and every host needs it. Nothing is written to disk by the crates.
+The index lives in memory, memoized per grid key (the four fields of D3) in
+`Session`, for the reasons ADR-0011 memoizes a placement: it is a pure
+function of the coordinates, it is bounded by the number of grids rather than
+by use (every field on D2 shares one), and every host needs it. Nothing is
+written to disk by the crates.
+
+The memo is per session, and that has a cost. DWD publishes each step of a
+run as its own file, so a user who opens all 48 steps of a D2 run opens 48
+sessions and builds the 542,040-cell index 48 times, holding each until its
+session closes. In the browser, wasm memory grows and never shrinks. Sharing
+one attached grid, behind an `Arc`, across sessions is a later option and is
+not part of 0.7.0.
 
 Only the host persists anything. The extension keeps the UUID-to-file
 associations in its `globalStorageUri`, with a command that clears them
@@ -166,12 +209,12 @@ downloaded CLAT/CLON go in the same place under the same Clear command.
 
 Offline changes nothing, because no step makes a request.
 
-### 6. No network access in 0.7.0 (owner decision 2, 2026-12-10)
+### D6. No network access in 0.7.0 (owner decision 2)
 
 Fieldglass makes no network request for an ICON grid in 0.7.0. When a grid is
 missing, the host names it (number and model) and says, as text, where DWD
 publishes its CLAT and CLON (the `weather/nwp/v1/m/<model>/p/{CLAT,CLON}/`
-layout), and offers to pick a file. The crates hold no URL; the host writes
+layout), and offers to pick files. The crates hold no URL; the host writes
 that text.
 
 The opt-in download stays deferred as #1990. When it comes it is never
@@ -181,7 +224,7 @@ answers on HTTP only, unless the file's SHA-256 is pinned. The browser host
 can't fetch from opendata.dwd.de directly in any case, because the server
 sends no CORS headers; a browser app needs its own proxy.
 
-### 7. A new `grid_unresolved` state (owner decision 3, 2026-12-10)
+### D7. A new `grid_unresolved` state (owner decision 3)
 
 A 3.101 field whose coordinates are not available reports a new placement,
 `Placement::GridUnresolved`, spelled `grid_unresolved` on the wire. It is
@@ -194,14 +237,20 @@ separate from `unsupported`. The meaning of each:
 - `predefined_unresolved` (GRIB1 only): the message names a catalog grid this
   build doesn't have. Like `unsupported`, only a build can fix it.
 
-The state carries the grid's `uuidOfHGrid`, its grid number and reference
-number, and the model name where the table of decision 2 knows it. These
-travel in a field beside `placement`, not inside the enum value (decision 8),
-on `MessageInfo` and `MessageListing` at least, and on `Georef` and
-`ListedGrid` if the implementer finds a host that needs them there. The
-field is `null` for every grid that is not 3.101. A field present for a
-resolved 3.101 grid too is the natural reading, so the panel can name the
-grid it drew with; #1985 decides.
+Where it is reported. `MessageInfo::placement` and
+`MessageListing::placement` report it. So do `Georef::placement` and
+`ListedGrid::placement`, because a 3.101 grid is described (its shape and its
+identity are known) and only its positions are missing, and `Placement::of`
+answers it from the geometry of D9. That is unlike `predefined_unresolved`,
+whose documentation promises a `Georef` never reports it because no grid is
+known at all; that promise is unchanged.
+
+The state carries the grid's `uuidOfHGrid`, its grid number, its reference
+number and the model name where the table of D2 knows it. These travel in a
+sibling of `placement`, not inside the enum value (D8), on `MessageInfo` and
+`MessageListing`. The sibling is `null` for every grid that is not 3.101.
+The UUID is spelled on the wire in lowercase, hyphenated 8-4-4-4-12, as in
+the Context above.
 
 What a `grid_unresolved` message does:
 
@@ -218,29 +267,45 @@ What a `grid_unresolved` message does:
   "Choose grid file..." (#1987). No host reads the refusal's wording to decide
   anything.
 
-Once coordinates are attached for its grid key, the same message reports
-`placed`, and a host lists it again to see that. Attaching only ever adds, so
-nothing already drawn changes.
+Once coordinates matching its key are attached, the same message reports
+`placed`, and a host lists it again to see that. Attaching adds a source.
+Which source wins when two match the same key is not settled here (see the
+last section).
 
-### 8. The identifying data sits beside the state, not inside it
+### D8. The identifying data sits beside the state, not inside it (this record's call)
 
 `Placement` is `Copy`, a plain string on the wire, and has a published
 `Placement::ALL` and `as_str`. A variant that carried the UUID and model would
 make it an object on the wire and lose `Copy`, and every host would change how
 it reads `placement`. #574 already settled the same question for `Georef`:
 the corners stay a plain value, and `placement` beside them says which absence
-a `null` is. So `grid_unresolved` is a unit variant, and the grid's identity
-is its own sibling field.
+a `null` is. By that analogy `grid_unresolved` is a unit variant, and the
+grid's identity is its own sibling field. Owner decision 3 says the state
+"carries" the identity and doesn't say how; this is the reading this record
+takes, pending the owner's acknowledgement.
 
-### 9. The test fixture is real DWD data (owner decision 4, 2026-12-10)
+### D9. An unresolved grid still has an identity (this record's call)
 
-The fixture is one real ICON-D2 field plus its CLAT and CLON, about 1.8 MB,
-from DWD open data under CC BY 4.0 ("Source: Deutscher Wetterdienst"), with
-the URL, the run time and the SHA-256 of each file in `tests/fixtures/NOTICE.md`
-(#1985). The global grid, about 5 MB, stays a `tools/fetch_samples.sh` sample.
-No MPI-M grid NetCDF is committed until its licence is confirmed; #1988 tests
-with a small synthetic file of the same layout and checks the real D2 grid
-locally, recording that in its PR.
+Until coordinates arrive, the geometry of a 3.101 grid carries a fingerprint
+of (`uuidOfHGrid`, `numberOfGridUsed`, `numberOfGridInReference`), whether as
+a new `GridGeometry` arm or inside the existing `Unsupported` one (#1985
+decides). The reason is the alignment gate. `align::aligned` compares an
+`Unsupported` geometry by its label when it has no declared geometry, so two
+3.101 fields from different meshes with the same point count would line up by
+a label like `unsupported(3.101)` alone, which is the class of bug #962 was.
+Combining or comparing two `grid_unresolved` fields value by value is allowed
+only when their fingerprints are equal, and refused otherwise.
+
+### D10. The test fixture is real DWD data (owner decision 4)
+
+The fixture is one real ICON-D2 field plus its CLAT and CLON, about 2 MB
+(the files above are 585,941, 586,465 and 795,391 bytes), from DWD open data
+under CC BY 4.0 ("Source: Deutscher Wetterdienst"), with the URL, the run time
+and the SHA-256 of each file in `tests/fixtures/NOTICE.md` (#1985). The global
+grid, about 5 MB, stays a `tools/fetch_samples.sh` sample. No MPI-M grid
+NetCDF is committed until its license is confirmed; #1988 tests with a small
+synthetic file of the same layout and checks the real D2 grid locally,
+recording that in its PR.
 
 The oracles are eccodes 2.34.1 for values (with `.eccodes.ref.json`
 snapshots, as for every GRIB fixture), CDO `remapnn` with `setgrid` for the
@@ -257,17 +322,18 @@ must agree with CLAT/CLON within their 16-bit packing.
   release can teach the user where the file is instead.
 - **The grid NetCDF only, or CLAT/CLON only.** CLAT/CLON are small and sit
   beside the data, so they suit most users; the grid file is exact and carries
-  the vertices the triangle drawing needs. The owner took both (decision 1).
+  the vertices the triangle drawing needs. The owner took both (owner
+  decision 1).
 - **Reusing `unsupported`.** It would tell the user the build can't read the
   file when one more file would draw it, and a host could only tell the two
   apart by reading the template label.
 - **Reusing `predefined_unresolved`.** Its documentation promises that only
   `MessageInfo::placement` reports it and that a `Georef` never does, and its
   fix is a catalog in the build, not a file from the user.
-- **A variant carrying data.** Decision 8.
-- **Matching on the UUID alone, or on a table.** The D2 `ELAT` file shows
-  why the reference number and the point count are part of the key; DWD's
-  2026 regrid shows why a table can't be.
+- **A variant carrying data.** D8.
+- **Matching on the UUID and grid number alone, or on a table.** The D2
+  `ELAT` file shows why the reference number and the point count are part of
+  the key; DWD's 2026 regrid shows why a table can't be.
 - **Matching in each host.** It would be written twice and drift, which is
   what ADR-0006 exists to stop. The host finds files; the session decides
   whether they fit.
@@ -279,12 +345,16 @@ must agree with CLAT/CLON within their 16-bit packing.
 
 ## Consequences
 
-- **API.** `Placement` gains `GridUnresolved`. The enum is
-  `#[non_exhaustive]`, so a downstream `match` already has a wildcard and
-  keeps compiling. Two items do change, though: `Placement::ALL` is typed
-  `[Placement; 5]` and becomes `[Placement; 6]`, and the `as_str` doc lists
-  the five spellings. Changing a public constant's type is a break under
-  ADR-0018, so this lands in 0.7.0, which is a minor, and the PR says so.
+- **Rust API: this is a break, which contradicts the wording of owner
+  decision 3.** That decision calls the new value non-breaking for Rust
+  because `Placement` is `#[non_exhaustive]`. The enum part is true: a
+  downstream `match` already has a wildcard and keeps compiling. But
+  `Placement::ALL` is typed `[Placement; 5]` and becomes `[Placement; 6]`,
+  and the `as_str` doc lists the five spellings. Changing a public constant's
+  type is a break under ADR-0018. This needs the owner's acknowledgement. It
+  is allowed in 0.7.0, which is a minor: #1985 carries the `breaking` label,
+  and #1072, the first breaking PR of 0.7.0, raises
+  `tools/semver-release-type`.
 - **npm.** A new enum value on a returned type is allowed (#1871). Callers
   already have to handle a value they don't know, and the extension's
   `unrenderableReason` has a default case. The sibling field is a new output
@@ -295,9 +365,9 @@ must agree with CLAT/CLON within their 16-bit packing.
   a subject in each state: a D2 field alone (`grid_unresolved`) and one with
   CLAT/CLON attached (`placed`). A host must forward the new field.
 - **A session is no longer only a function of one file.** After
-  `attach_grid`, a message's placement depends on what was attached. ADR-0011's
-  purity argument still holds per grid key, because attaching adds entries and
-  never changes one. A host lists again after it attaches.
+  `attach_grid`, a message's placement depends on what was attached. A host
+  lists again after it attaches. ADR-0011's purity argument holds per grid
+  key only once the precedence question below is settled.
 - **Range reading of a grid NetCDF needs a host source.** `attach_grid(bytes)`
   suits CLAT/CLON. A 1.86 GB grid file needs the `ByteSource` form, mirroring
   `Session::open_source`, and the extension has no file-backed `ByteSource`
@@ -311,39 +381,48 @@ must agree with CLAT/CLON within their 16-bit packing.
 
 ## Not settled here
 
-These came up while writing this record and none of the four decisions
-answers them. They are left for the owner or the implementing issue:
+None of the four owner decisions answers these. They are left for the owner
+or the implementing issue:
 
 - Which source wins when two match the same grid key, for example CLAT/CLON
-  in the file (16-bit) and an attached grid NetCDF (exact). The order in
-  decision 2 says the in-file pair; precision would say the NetCDF.
-- Whether a session can drop attached coordinates, or only gain them. This
-  record assumes only gain, and a host reopens to forget.
-- Whether the model-name table is keyed on the grid number (coarse, and a
-  number could be reused) or on the UUID (exact, and needs every UUID).
+  in the file (16-bit) and an attached grid NetCDF (exact). The order in D2
+  says the in-file pair; precision would say the NetCDF.
+- What happens when two candidate files for one key are found in the same
+  folder, and how deep the folder scan of D2 step 4 goes.
+- Whether a session can drop attached coordinates, or only gain them.
+- Whether the model-name table is keyed on the center and grid number
+  (coarse, and a number could be reused) or on the UUID (exact, and needs
+  every UUID).
 - Whether the sibling field also sits on `Georef` and `ListedGrid`, and
-  whether it is present for a resolved 3.101 grid (decision 7 leans yes).
+  whether it is present for a resolved 3.101 grid, so the panel can name the
+  grid it drew with.
 
 ## When to revisit
 
-If a second center publishes 3.101 data with a different way of naming its
-coordinates. If DWD starts putting coordinates in the data files, step 1 of
-decision 2 already covers it. And when #1990 is taken up, decision 6 is the
-starting point, not a constraint to work around.
+A second center's convention already exists: ECMWF numbers its ocean grids'
+reference points 1 to 7 and names 0/191/1 and 0/191/2 on them. Revisit D3
+when someone asks for a non-DWD 3.101 file, or when a center publishes 3.101
+data with coordinates in a different form. If DWD starts putting coordinates
+in the data files, step 1 of D2 already covers it. When #1990 is taken up, D6
+is the starting point, not a constraint to work around. If memory across many
+open steps of one run becomes a complaint, the shared attached grid of D5 is
+the next step.
 
 ## References
 
 - WMO GRIB2 grid definition template 3.101, as reproduced by NCEP:
   <https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-101.shtml>
-- eccodes `definitions/grib2/templates/template.3.101.def` (2.45.0 source tree)
-  and eccodes 2.34.1 `grib_ls` / `grib_dump -O` on the D2 files above.
+- eccodes `definitions/grib2/templates/template.3.101.def` and
+  `localConcepts/ecmf/unstructuredGrid{Type,Subtype}.def` (2.45.0 source
+  tree), and eccodes 2.34.1 `grib_ls` / `grib_dump -O` on the D2 files above.
 - DWD open data, ICON-D2 parameters:
   <https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/>, read 2026-12-11.
 - DWD terms of use, "Re-use is permitted solely under the terms of the
   Creative Commons license BY 4.0":
   <https://www.dwd.de/EN/service/legal_notice/legal_notice_node.html>, linked
   from <https://opendata.dwd.de/README.txt>.
-- #419 (this record, its scoping comment and decisions 1 to 4), epic #1984,
-  #1985, #1986, #420, #1987, #1988, #1989, #1990, #1871 (npm enum growth),
-  #574 (sibling rather than wrapper), #1072 (structured errors).
+- #419 (this record, its scoping comment and owner decisions 1 to 4), epic
+  #1984, #1985, #1986, #420, #1987, #1988, #1989, #1990, #1871 (npm enum
+  growth), #574 (sibling rather than wrapper), #962 (grids aligned by label),
+  #1072 (structured errors).
 - ADR-0005, ADR-0006, ADR-0011, ADR-0018.
