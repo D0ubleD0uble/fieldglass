@@ -110,6 +110,9 @@ pub enum Format {
     Grib2,
     /// NetCDF, either the classic layout or NetCDF-4 / HDF5.
     NetCdf,
+    /// None of the others: the caller has no reader for these bytes.
+    Unknown,
+    // Later formats go after `Unknown`, so its discriminant never moves.
     /// A TIFF file, classic or BigTIFF, which is what a GeoTIFF or a Cloud
     /// Optimized GeoTIFF is. Told from the header alone, so a TIFF with no
     /// georeferencing is this too, and the reader decides what it can place.
@@ -117,8 +120,6 @@ pub enum Format {
     /// WMO FM 94 BUFR, any edition from 0 to 4. The reader decides which
     /// editions it reads.
     Bufr,
-    /// None of the above: the caller has no reader for these bytes.
-    Unknown,
 }
 
 /// Detect format from the first bytes of a file.
