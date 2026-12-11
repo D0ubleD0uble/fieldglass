@@ -1,5 +1,5 @@
 //! Reads the structure of TIFF, BigTIFF and GeoTIFF files from the bytes you
-//! hand it.
+//! hand it, and decodes the samples of their strips and tiles.
 //!
 //! A TIFF file is a header and a chain of image file directories (IFDs). Each
 //! IFD describes one image: its size, how its samples are stored, and where
@@ -51,12 +51,42 @@
 //! # Ok::<(), fieldglass_geotiff::FieldglassError>(())
 //! ```
 //!
+//! # Decoding samples
+//!
+//! [`Ifd::read_region`] reads a region of bands, rows and columns, and returns
+//! its [`Samples`] band by band, row by row, whatever the planar
+//! configuration. It reads only the blocks the region touches, announced in
+//! one [`ByteSource::prefetch`] batch. [`Ifd::read_block`] and
+//! [`Ifd::decode_block`] do the same for one strip or tile, the second from
+//! bytes the caller already holds.
+//!
+//! - Compression: none, LZW, Deflate (8 and 32946), PackBits and ZSTD. The
+//!   four compressed ones need the `codecs` feature, which is on by default;
+//!   without it only uncompressed blocks decode, and this crate depends on
+//!   `fieldglass-core` alone.
+//! - Predictor: none, horizontal differencing (2), and floating point (3).
+//! - Samples: 8-, 16-, 32- and 64-bit integers, signed and unsigned, and 32-
+//!   and 64-bit floating point, the same type for every band.
+//! - Strips and tiles, chunky and planar. A tile that runs past the image's
+//!   edge is cut to the image, and an unwritten block reads as GDAL reads
+//!   it: the `GDAL_NODATA` value, or 0.
+//!
+//! Each block decodes to at most what it holds (a tile, or a strip of
+//! `rows_per_strip` rows), and no block may hold more than
+//! [`MAX_BLOCK_BYTES`]. A stream that decodes to more, or to less than its
+//! block needs, is refused, so a few bytes can't ask for a great deal of
+//! memory.
+//!
+//! Imagery is not decoded (owner decision on #1975): an RGB, palette, YCbCr
+//! or other color image, or a JPEG-compressed one, is refused with that
+//! reason, though its structure is all here. [`Ifd::decode_refusal`] says
+//! what a decode of an IFD would refuse, before reading anything.
+//!
 //! # What it doesn't do
 //!
-//! It doesn't decode pixels, and it doesn't turn the GeoTIFF tags into a
-//! coordinate reference system. Imagery (RGB, palette, JPEG) is read like any
-//! other TIFF: its structure is all here, and only its pixels are out of
-//! scope.
+//! It doesn't turn the GeoTIFF tags into a coordinate reference system, and
+//! it doesn't decode one-bit transparency masks, 16- or 24-bit floating
+//! point, or the compressions above that it doesn't list.
 //!
 //! It doesn't fetch anything. It reads through [`ByteSource`], announcing each
 //! batch of ranges with [`ByteSource::prefetch`] before reading them, so the
@@ -71,14 +101,18 @@
 //!   `GDAL_METADATA`, any tag this crate doesn't read) whose value runs past
 //!   the end of the file or has the wrong type is ignored, and its entry kept;
 //! - a next-IFD offset after the first IFD that leads to an IFD that can't
-//!   be read, to one already read (a loop), or past 65,536 IFDs ends the
+//!   be read, to one already read (a loop), or past [`MAX_IFDS`] ends the
 //!   chain at the IFD that holds it;
 //! - missing byte counts for one strip or tile per plane are computed, as
 //!   libtiff computes them, and so is the count of an image's one strip when
 //!   libtiff judges the stored one wrong: 0, or, uncompressed, past the end
 //!   of the file or short of the image's rows. libtiff's check of more than
 //!   two strips ("Wrong StripByteCounts") is not made: GDAL loads block
-//!   addresses lazily, and libtiff skips the check then.
+//!   addresses lazily, and libtiff skips the check then. The stored counts
+//!   stay in [`Blocks::byte_counts`], and the computed ones are in
+//!   [`Blocks::computed_byte_counts`];
+//! - a `ColorMap` or `JPEGTables` that libtiff would ignore (see
+//!   [`Ifd::has_color_map`] and [`Ifd::jpeg_tables`]) reads as absent.
 //!
 //! What the image can't be read without is refused with
 //! [`FieldglassError::Parse`], naming the IFD and what is wrong: the first
@@ -90,9 +124,10 @@
 //! are reached: IFDs that overlap or share their values so much that reading
 //! them would take more than twice the file's size, which is how a small file
 //! could otherwise ask for a great deal of memory, and an IFD with more than
-//! 16,777,216 block addresses, which is
-//! [`FieldglassError::UnsupportedSection`]. A file that is not a
-//! TIFF at all is [`FieldglassError::InvalidMagic`].
+//! [`MAX_BLOCKS`] block addresses, which is
+//! [`FieldglassError::UnsupportedSection`]. A file shorter than its header
+//! is [`FieldglassError::Parse`] when its first four bytes are a TIFF's, and
+//! a file that is not a TIFF at all is [`FieldglassError::InvalidMagic`].
 //!
 //! # Where an error is
 //!
@@ -104,22 +139,28 @@
 //! The section and template are empty. An error in the header, or in the
 //! header's first IFD offset, is at byte 0 of no message. An error reading
 //! an IFD, the read budget's included, is at that IFD. A file that is not a
-//! TIFF has no location. This mapping is the crate's own (#1976), recorded
-//! here because nothing in TIFF fixes it. The error's text says what is
-//! wrong and leaves where to the location, which its `Display` appends.
+//! TIFF has no location. An error decoding a block is at the IFD the block
+//! belongs to, and its text names the block by its index in TIFF order. This
+//! mapping is the crate's own (#1976), recorded here because nothing in TIFF
+//! fixes it. The error's text says what is wrong and leaves where to the
+//! location, which its `Display` appends.
 
+mod codec;
+mod decode;
 mod ifd;
 mod image;
 mod parse;
 mod problem;
 pub mod tag;
 
+pub use decode::{DecodedBlock, MAX_BLOCK_BYTES, Samples};
 pub use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
 pub use ifd::{
     Block, BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, SampleType, TiffVariant,
     ValueLocation,
 };
-pub use image::{Image, Overview};
+pub use image::{Image, MAX_OVERVIEWS, Overview};
+pub use parse::{MAX_BLOCKS, MAX_IFDS};
 pub use problem::{Action, Problem};
 
 /// The parsed structure of one TIFF file: its header, every IFD, and how the
@@ -202,7 +243,8 @@ impl Tiff {
     }
 
     /// IFDs that belong to no image, by GDAL's rules ([`Image`]): an overview
-    /// with a different number of samples from its image or past the thirtieth,
+    /// with a different number of samples from its image or past
+    /// [`MAX_OVERVIEWS`],
     /// and a mask with no image or earlier overview of its size to cover, or
     /// one GDAL would not read as a mask.
     #[must_use]

@@ -3,7 +3,9 @@
 Every `.tif` here is the same real 64 x 48 crop of a CHIRPS precipitation
 file, rewritten by GDAL in a different layout, by
 `tools/build_geotiff_fixtures.py` in the repository root. None of the bytes
-were written by this repository.
+were written by this repository. The three-band fixtures go through a VRT
+that scales the crop three ways (as is; halved plus 3.25; times -2 plus
+1000), so each band differs from the others.
 
 ## The source
 
@@ -47,14 +49,15 @@ image at a fixed tag for any command-line tool the wheel lacks.
   `sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3`),
   the same GDAL version as the wheel. It runs `gdal_translate` and `gdaladdo`
   to write the fixtures and `gdalinfo -json` for the `*.gdal.ref.json`
-  oracles. The image also has `gdaltransform` and `gdallocationinfo` for the
+  oracles.
+- The wheel also reads every sample (`*.values.ref.json`, #1977). The image also has `gdaltransform` and `gdallocationinfo` for the
   later GeoTIFF issues. The container runs with no network, and with
   `GDAL_PAM_ENABLED=NO` so no `.aux.xml` sidecar adds to what GDAL reports.
 
 The builder checks both versions and stops on a mismatch. The tests need
 neither: the fixtures and oracles are committed. A rebuild is byte-identical.
 
-Each fixture has two oracles:
+Each fixture has two oracles, and each data fixture a third:
 
 - `<name>.gdal.ref.json`: `gdalinfo -json <name>.tif`, verbatim.
 - `<name>.blocks.ref.json`: for the image and each overview, its size, and
@@ -64,6 +67,22 @@ Each fixture has two oracles:
   internal mask, read from `GetMaskBand()` with the Docker image's own
   `osgeo.gdal`, since rasterio does not reach a mask band's metadata. It is
   `null` where GDAL's mask is not a mask IFD (no-data, alpha or all-valid).
+- `<name>.values.ref.json`: for the image and each overview, every sample of
+  every band as rasterio 1.5.2 (GDAL 3.12.2) `DatasetReader.read` returns
+  it, row by row. A `float32` or `float64` sample is written as its IEEE 754
+  bits, so the comparison is exact and a NaN compares too. GDAL reads an
+  unwritten (sparse) block as the no-data value, or 0 without one. Not
+  written for the three imagery fixtures, whose pixels the crate refuses to
+  decode (owner decision 1 on #1975), nor for the one-bit masks.
+
+The decode matches GDAL on every sample of every data fixture. Where GDAL
+and the specifications could disagree, they don't on this matrix: the
+predictors follow TIFF 6.0 section 14 and Adobe's TIFF Technical Note 3, and
+libtiff applies them as written. One place the crate is stricter than
+libtiff, by choice rather than by disagreement: libtiff stops decoding a
+block once it has the bytes it needs and never looks at the rest, so a
+stream that would go on past its block, or is corrupt after that point,
+still reads. The crate refuses both (`tests/decode.rs`).
 
 ## The matrix
 
@@ -82,6 +101,14 @@ Each fixture has two oracles:
 | `rgb_jpeg_ycbcr` | 16 x 16 tiles | Byte x 3 | JPEG, YCbCr | 1 | `JPEGTables` |
 | `rgba_u8_deflate` | strips | Byte x 4 | Deflate | 1 | photometric RGB, unassociated alpha |
 | `palette_u8` | strips | Byte | LZW | 1 | photometric palette, `ColorMap` |
+| `strips_le_u8_deflate_pred2` | classic, II, strips of 7 (last 6) | Byte | Deflate | 2 | |
+| `tiles_be_u64_zstd_pred2` | classic, MM, 32 x 32 tiles | UInt64 | ZSTD | 2 | |
+| `strips_be_i64_lzw_pred2` | classic, MM, strips of 20 | Int64 | LZW | 2 | no-data -9999 |
+| `strips_le_f32_lzw_pred2` | classic, II, strips of 16 | Float32 | LZW | 2 | differencing on the samples' bits |
+| `tiles_le_f32_sparse_nodata` | classic, II, 16 x 16 tiles | Float32 | LZW | 1 | `SPARSE_OK` with no-data -9999: the unwritten block reads as -9999 |
+| `chunky_tiles_f32_3band_lzw_pred3` | chunky, 48 x 16 tiles | Float32 x 3 | LZW | 3 | three different bands |
+| `planar_strips_be_f64_3band_deflate_pred3` | planar, MM, strips of 11 (last 4) | Float64 x 3 | Deflate | 3 | three different bands |
+| `chunky_tiles_be_i32_3band_deflate_pred2` | chunky, MM, 16 x 32 tiles | Int32 x 3 | Deflate | 2 | three different bands |
 
 The integer and Byte fixtures are GDAL's casts of the precipitation values
 (clamped to the type's range), so they are real values in a type GDAL wrote,

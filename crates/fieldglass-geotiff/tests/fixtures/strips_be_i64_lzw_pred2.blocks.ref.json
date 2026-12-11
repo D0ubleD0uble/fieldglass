@@ -1,0 +1,36 @@
+{
+  "levels": [
+    {
+      "bands": [
+        {
+          "block": [
+            64,
+            20
+          ],
+          "blocks": [
+            [
+              650,
+              1747
+            ],
+            [
+              2397,
+              1510
+            ],
+            [
+              3907,
+              625
+            ]
+          ]
+        }
+      ],
+      "mask": null,
+      "overview": null,
+      "size": [
+        64,
+        48
+      ]
+    }
+  ],
+  "mask_oracle": "ghcr.io/osgeo/gdal@sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3 osgeo.gdal, GetMaskBand(), TIFF metadata domain",
+  "oracle": "rasterio 1.5.2, GDAL 3.12.2, TIFF metadata domain"
+}

@@ -270,6 +270,9 @@ pub struct Blocks {
     pub(crate) planes: u64,
     pub(crate) offsets: Vec<u64>,
     pub(crate) byte_counts: Vec<u64>,
+    /// The counts used in place of `byte_counts`, one per block, when they
+    /// were computed ([`Action::ByteCountsComputed`](crate::Action::ByteCountsComputed)).
+    pub(crate) computed: Option<Vec<u64>>,
 }
 
 impl Blocks {
@@ -319,7 +322,12 @@ impl Blocks {
         if index >= self.len() {
             return None;
         }
-        let (offset, count) = (self.offsets[index], self.byte_counts[index]);
+        // Checked when the IFD was read: the counts in use cover every block.
+        let count = match &self.computed {
+            Some(computed) => computed[index],
+            None => self.byte_counts[index],
+        };
+        let offset = self.offsets[index];
         Some(if offset == 0 || count == 0 {
             Block::Sparse
         } else {
@@ -351,9 +359,25 @@ impl Blocks {
     }
 
     /// The byte-counts array exactly as stored, like [`offsets`](Self::offsets).
+    /// Empty when the IFD has none.
+    ///
+    /// These are not always the counts [`get`](Self::get) uses: see
+    /// [`computed_byte_counts`](Self::computed_byte_counts).
     #[must_use]
     pub fn byte_counts(&self) -> &[u64] {
         &self.byte_counts
+    }
+
+    /// The byte counts used in place of the stored ones, one per block, when
+    /// this crate computed them as libtiff does: because the IFD has none, or
+    /// because its one strip's stored count looks wrong to libtiff. `None`
+    /// when [`get`](Self::get) uses the stored counts. Each time, a
+    /// [`Problem`](crate::Problem) with
+    /// [`Action::ByteCountsComputed`](crate::Action::ByteCountsComputed) says
+    /// so.
+    #[must_use]
+    pub fn computed_byte_counts(&self) -> Option<&[u64]> {
+        self.computed.as_deref()
     }
 }
 
@@ -433,6 +457,8 @@ pub struct Ifd {
     pub(crate) index: usize,
     pub(crate) offset: u64,
     pub(crate) next_offset: u64,
+    /// The file's, which the decode needs.
+    pub(crate) byte_order: ByteOrder,
     pub(crate) entries: Vec<Entry>,
     pub(crate) new_subfile_type: u32,
     pub(crate) width: u64,
@@ -445,6 +471,10 @@ pub struct Ifd {
     pub(crate) planar_configuration: u16,
     pub(crate) predictor: u16,
     pub(crate) extra_samples: Vec<u16>,
+    /// Whether the `ColorMap` was readable: see [`Ifd::has_color_map`].
+    pub(crate) color_map: bool,
+    /// Whether the `JPEGTables` were readable: see [`Ifd::jpeg_tables`].
+    pub(crate) jpeg_tables: bool,
     pub(crate) blocks: Blocks,
     pub(crate) geo: GeoTags,
     pub(crate) gdal_nodata: Option<String>,
@@ -594,29 +624,32 @@ impl Ifd {
 
     /// Whether the IFD has a `ColorMap` (320), as a palette image does.
     ///
-    /// A `ColorMap` whose values run past the end of the file is ignored, as
-    /// GDAL ignores it, and so is `false` here.
+    /// A `ColorMap` libtiff ignores is ignored here too, and listed in
+    /// [`Tiff::problems`](crate::Tiff::problems) as
+    /// [`Action::TagIgnored`](crate::Action::TagIgnored): one whose values
+    /// run past the end of the file, of a type that is not an integer, or
+    /// without the three times 2<sup>bits</sup> values the bits per sample
+    /// call for (and so any at 24 bits or more). Then this is `false`, as if
+    /// the tag were absent.
     #[must_use]
     pub fn has_color_map(&self) -> bool {
-        self.readable(tag::COLOR_MAP).is_some()
+        self.color_map
     }
 
     /// Where the `JPEGTables` (347) are, for a JPEG image that has them.
     ///
-    /// `JPEGTables` whose values run past the end of the file are ignored, as
-    /// GDAL ignores them, and so are `None` here; never
-    /// [`ValueLocation::PastEnd`].
+    /// `JPEGTables` that can't be read are ignored, and listed in
+    /// [`Tiff::problems`](crate::Tiff::problems) as
+    /// [`Action::TagIgnored`](crate::Action::TagIgnored): values that run
+    /// past the end of the file, a type other than `UNDEFINED` or `BYTE`
+    /// (TIFF Technical Note 2 gives `UNDEFINED`), or no values at all. Then
+    /// this is `None`, as if the tag were absent, and never
+    /// [`ValueLocation::PastEnd`] or [`ValueLocation::Unsized`].
     #[must_use]
     pub fn jpeg_tables(&self) -> Option<&ValueLocation> {
-        self.readable(tag::JPEG_TABLES).map(|e| &e.location)
-    }
-
-    /// The first entry with this tag, unless its values run past the end of
-    /// the file, which [`Action::TagIgnored`](crate::Action::TagIgnored)
-    /// treats as absent.
-    fn readable(&self, tag: u16) -> Option<&Entry> {
-        self.entry(tag)
-            .filter(|e| !matches!(e.location, ValueLocation::PastEnd(_)))
+        self.jpeg_tables
+            .then(|| self.entry(tag::JPEG_TABLES).map(|e| &e.location))
+            .flatten()
     }
 
     /// The strip or tile grid and every block's address.

@@ -446,10 +446,16 @@ fn geotiff_reads_through_a_caller_supplied_byte_source() {
     );
     let image = &tiff.images()[0];
     assert_eq!(image.overviews().len(), 2);
-    let Some(Block::At(range)) = tiff.ifds()[image.ifd()].blocks().get(0) else {
+    let ifd = &tiff.ifds()[image.ifd()];
+    let Some(Block::At(range)) = ifd.blocks().get(0) else {
         panic!("the first block is stored");
     };
     let _: fieldglass_geotiff::ByteRange = range;
+    // Its samples decode through the same source (#1977).
+    let samples = ifd
+        .read_region(&source, &[0..1, 0..ifd.height(), 0..ifd.width()])
+        .expect("the COG's samples decode");
+    assert!(matches!(samples, fieldglass_geotiff::Samples::F32(ref v) if v.len() == 64 * 48));
 }
 
 #[test]
