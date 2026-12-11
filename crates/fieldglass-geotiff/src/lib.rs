@@ -64,19 +64,34 @@
 //!
 //! # Malformed files
 //!
-//! A file that says something untrue about itself is refused with
-//! [`FieldglassError::Parse`], naming the IFD and what is wrong, rather than
-//! read in part: an IFD or a tag value or a block past the end of the file, an
-//! IFD chain that loops or runs past 65,536 IFDs, an IFD of more than 65,535
-//! entries, a missing size or block array, fewer block addresses than the
-//! image has blocks. So is a file whose IFDs overlap or share their values so
-//! much that reading them would take more than twice the file's size, which
-//! is how a small file could otherwise ask for a great deal of memory. A file
-//! that is not a TIFF at all is [`FieldglassError::InvalidMagic`].
+//! What GDAL reads past, this crate reads past too, and lists in
+//! [`Tiff::problems`] with what it did instead:
+//!
+//! - a tag the image can be read without (the GeoTIFF tags, `GDAL_NODATA`,
+//!   `GDAL_METADATA`, any tag this crate doesn't read) whose value runs past
+//!   the end of the file or has the wrong type is ignored, and its entry kept;
+//! - an IFD after the first that can't be read ends the chain at the IFD
+//!   before it;
+//! - missing byte counts for one strip or tile per plane are computed, as
+//!   libtiff computes them.
+//!
+//! What the image can't be read without is refused with
+//! [`FieldglassError::Parse`], naming the IFD and what is wrong: the first
+//! IFD past the end of the file or unreadable, its size, sample layout or
+//! block arrays missing or wrong, a value of one of those past the end of the
+//! file, fewer block addresses than the image has blocks, a block past the
+//! end of the file. So are limits on work and memory, wherever in the chain
+//! they are reached: a chain that loops or runs past 65,536 IFDs, and IFDs
+//! that overlap or share their values so much that reading them would take
+//! more than twice the file's size, which is how a small file could otherwise
+//! ask for a great deal of memory. An IFD with more than 16,777,216 block
+//! addresses is [`FieldglassError::UnsupportedSection`]. A file that is not a
+//! TIFF at all is [`FieldglassError::InvalidMagic`].
 
 mod ifd;
 mod image;
 mod parse;
+mod problem;
 pub mod tag;
 
 pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
@@ -85,6 +100,7 @@ pub use ifd::{
     ValueLocation,
 };
 pub use image::{Image, Overview};
+pub use problem::{Action, Problem};
 
 /// The parsed structure of one TIFF file: its header, every IFD, and how the
 /// IFDs group into images.
@@ -100,6 +116,7 @@ pub struct Tiff {
     ifds: Vec<Ifd>,
     images: Vec<Image>,
     unattached: Vec<usize>,
+    problems: Vec<Problem>,
 }
 
 impl Tiff {
@@ -113,12 +130,14 @@ impl Tiff {
     /// # Errors
     ///
     /// [`FieldglassError::InvalidMagic`] for a file that doesn't start with a
-    /// TIFF header, [`FieldglassError::Parse`] for one that is malformed (see
-    /// the [crate docs](crate#malformed-files)), and whatever the source
-    /// returns when a read fails.
+    /// TIFF header, [`FieldglassError::Parse`] for one that is malformed in a
+    /// way it can't be read past, [`FieldglassError::UnsupportedSection`] for
+    /// an IFD with more blocks than this reader keeps in memory (see the
+    /// [crate docs](crate#malformed-files)), and whatever the source returns
+    /// when a read fails.
     pub fn read<S: ByteSource + ?Sized>(source: &S) -> Result<Self, FieldglassError> {
         let header = parse::read_header(source)?;
-        let ifds = parse::read_ifds(source, &header)?;
+        let (ifds, problems) = parse::read_ifds(source, &header)?;
         let (images, unattached) = image::group(&ifds);
         Ok(Self {
             byte_order: header.order,
@@ -127,6 +146,7 @@ impl Tiff {
             ifds,
             images,
             unattached,
+            problems,
         })
     }
 
@@ -161,11 +181,19 @@ impl Tiff {
         &self.images
     }
 
-    /// IFDs that belong to no image: an overview before any image, or with a
-    /// different number of samples or a larger size than the image before
-    /// it, and a mask with no image or overview of its size to cover.
+    /// IFDs that belong to no image, by GDAL's rules ([`Image`]): an overview
+    /// with a different number of samples from its image or past the thirtieth,
+    /// and a mask with no image or earlier overview of its size to cover, or
+    /// one GDAL would not read as a mask.
     #[must_use]
     pub fn unattached_ifds(&self) -> &[usize] {
         &self.unattached
+    }
+
+    /// What was wrong in the file but read past, in chain order. Empty for a
+    /// well-formed file. See the [crate docs](crate#malformed-files).
+    #[must_use]
+    pub fn problems(&self) -> &[Problem] {
+        &self.problems
     }
 }

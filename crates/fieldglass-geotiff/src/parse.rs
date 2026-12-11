@@ -15,6 +15,7 @@ use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
 use crate::ifd::{
     BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, TiffVariant, ValueLocation,
 };
+use crate::problem::{Action, Problem};
 use crate::tag;
 
 /// The most IFDs one file may chain. GDAL writes a few dozen at most (an image,
@@ -169,17 +170,24 @@ pub(crate) fn read_header<S: ByteSource + ?Sized>(source: &S) -> Result<Header, 
 }
 
 /// Walk the chain from the header's first IFD to the one whose next offset is
-/// zero.
+/// zero, or to the last one that can be read.
+///
+/// The first IFD must read, or the file is refused. A later one that can't be
+/// read ends the chain at the IFD before it, with a [`Problem`] saying why;
+/// GDAL stops scanning at the same place. A loop, a chain past [`MAX_IFDS`], a
+/// walk over its read budget, too many blocks and a failing source are
+/// refused wherever they happen.
 pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     source: &S,
     header: &Header,
-) -> Result<Vec<Ifd>, FieldglassError> {
+) -> Result<(Vec<Ifd>, Vec<Problem>), FieldglassError> {
     if header.first_ifd == 0 {
         return Err(parse_error(
             "the header's first IFD offset is 0, so the file holds no image".to_owned(),
         ));
     }
-    let mut ifds = Vec::new();
+    let mut ifds: Vec<Ifd> = Vec::new();
+    let mut problems = Vec::new();
     let mut seen = BTreeSet::new();
     let budget = Budget::for_size(source.size());
     let mut next = header.first_ifd;
@@ -195,15 +203,53 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
                 ifds.len().saturating_sub(1)
             )));
         }
-        let ifd = read_ifd(source, header, &budget, ifds.len(), next)?;
-        next = ifd.next_offset;
-        ifds.push(ifd);
+        match read_ifd(source, header, &budget, ifds.len(), next) {
+            Ok((ifd, found)) => {
+                next = ifd.next_offset;
+                problems.extend(found);
+                ifds.push(ifd);
+            }
+            Err(Stop::Fatal(err)) => return Err(err),
+            Err(Stop::Malformed(message)) => match ifds.last() {
+                None => return Err(parse_error(message)),
+                Some(last) => {
+                    problems.push(Problem {
+                        ifd: last.index,
+                        tag: None,
+                        action: Action::ChainEnded,
+                        message: format!(
+                            "its next IFD offset, {next}, leads to an IFD that can't be read, \
+                             so the chain ends here: {message}"
+                        ),
+                    });
+                    break;
+                }
+            },
+        }
     }
-    Ok(ifds)
+    Ok((ifds, problems))
+}
+
+/// Why an IFD was not read.
+enum Stop {
+    /// The IFD itself is wrong. Refused for the first IFD; for a later one,
+    /// the chain ends before it.
+    Malformed(String),
+    /// Refused wherever it happens: the source failed, or a limit on work or
+    /// memory was reached.
+    Fatal(FieldglassError),
+}
+
+impl From<FieldglassError> for Stop {
+    fn from(err: FieldglassError) -> Self {
+        Self::Fatal(err)
+    }
 }
 
 /// The sizes of the parts of an IFD for one variant.
 struct Shape {
+    /// Bytes in the header.
+    header: u64,
     /// Bytes in the entry count.
     count: u64,
     /// Bytes in one entry.
@@ -218,12 +264,14 @@ impl Shape {
     fn of(variant: TiffVariant) -> Self {
         match variant {
             TiffVariant::Classic => Self {
+                header: 8,
                 count: 2,
                 entry: 12,
                 inline: 4,
                 next: 4,
             },
             TiffVariant::BigTiff => Self {
+                header: 16,
                 count: 8,
                 entry: 20,
                 inline: 8,
@@ -233,20 +281,38 @@ impl Shape {
     }
 }
 
+/// The most strips or tiles one IFD may address, counting every plane.
+///
+/// GDAL's own limit is 2^31 - 1 blocks, which it can afford because libtiff
+/// loads block addresses lazily; libtiff loads an address array of more than
+/// 100 MiB (13,107,200 entries) eagerly only when the file is larger still.
+/// This crate keeps every offset and byte count in memory, 16 bytes a block,
+/// so 2^24 blocks hold it to 256 MiB however large a remote file says it is.
+pub(crate) const MAX_BLOCKS: u64 = 1 << 24;
+
+/// The tags that hold an address array.
+const ARRAY_TAGS: [u16; 4] = [
+    tag::STRIP_OFFSETS,
+    tag::STRIP_BYTE_COUNTS,
+    tag::TILE_OFFSETS,
+    tag::TILE_BYTE_COUNTS,
+];
+
 fn read_ifd<S: ByteSource + ?Sized>(
     source: &S,
     header: &Header,
     budget: &Budget,
     index: usize,
     at: u64,
-) -> Result<Ifd, FieldglassError> {
+) -> Result<(Ifd, Vec<Problem>), Stop> {
     let size = source.size();
     let e = Endian(header.order);
     let shape = Shape::of(header.variant);
-    let here = |message: String| parse_error(format!("IFD {index} at offset {at}: {message}"));
+    let here = |message: String| format!("IFD {index} at offset {at}: {message}");
+    let malformed = |message: String| Stop::Malformed(here(message));
 
     let count_range = inside(at, shape.count, size)
-        .ok_or_else(|| here(format!("starts past the end of the {size}-byte file")))?;
+        .ok_or_else(|| malformed(format!("starts past the end of the {size}-byte file")))?;
     budget.spend(count_range.len, size)?;
     let count_bytes = fetch(source, count_range)?;
     let count = match header.variant {
@@ -254,29 +320,45 @@ fn read_ifd<S: ByteSource + ?Sized>(
         TiffVariant::BigTiff => e.u64(&count_bytes),
     };
     if count > MAX_ENTRIES {
-        return Err(here(format!(
+        return Err(malformed(format!(
             "claims {count} entries, more than the {MAX_ENTRIES} an IFD may hold"
         )));
     }
     // `count <= MAX_ENTRIES`, so neither product can overflow.
     let body_len = count * shape.entry + shape.next;
     let body_range = inside(count_range.start + shape.count, body_len, size).ok_or_else(|| {
-        here(format!(
+        malformed(format!(
             "{count} entries and the next-IFD offset run past the end of the {size}-byte file"
         ))
     })?;
     budget.spend(body_range.len, size)?;
     let body = fetch(source, body_range)?;
 
-    let mut entries = Vec::with_capacity(count as usize);
-    for raw in body[..(count * shape.entry) as usize].chunks_exact(shape.entry as usize) {
-        entries.push(read_entry(raw, e, &shape, size).map_err(here)?);
-    }
+    let entries: Vec<Entry> = body[..(count * shape.entry) as usize]
+        .chunks_exact(shape.entry as usize)
+        .map(|raw| read_entry(raw, e, &shape, size))
+        .collect();
     let next_at = (count * shape.entry) as usize;
     let next_offset = match header.variant {
         TiffVariant::Classic => u64::from(e.u32(&body[next_at..])),
         TiffVariant::BigTiff => e.u64(&body[next_at..]),
     };
+
+    // Before anything is read into memory from them.
+    for t in ARRAY_TAGS {
+        if let Some(entry) = first(&entries, t)
+            && entry.count > MAX_BLOCKS
+        {
+            let message = here(format!(
+                "tag {t} holds {} block addresses, more than the {MAX_BLOCKS} this reader keeps \
+                 in memory",
+                entry.count
+            ));
+            return Err(Stop::Fatal(FieldglassError::UnsupportedSection(format!(
+                "TIFF: {message}"
+            ))));
+        }
+    }
 
     // One batch for every out-of-line value this crate reads.
     let wanted: Vec<ByteRange> = READ_TAGS
@@ -298,11 +380,29 @@ fn read_ifd<S: ByteSource + ?Sized>(
         source,
         entries: &entries,
         e,
+        size,
     };
-    build_ifd(&values, index, at, next_offset, size).map_err(|err| match err {
-        Problem::Bad(message) => here(message),
-        Problem::Source(err) => err,
-    })
+    let layout = Layout {
+        index,
+        offset: at,
+        next_offset,
+        size,
+        shape: &shape,
+    };
+    let (ifd, found) = build_ifd(&values, &layout).map_err(|err| match err {
+        Fault::Bad(message) => malformed(message),
+        Fault::Source(err) => Stop::Fatal(err),
+    })?;
+    let problems = found
+        .into_iter()
+        .map(|(tag, action, message)| Problem {
+            ifd: index,
+            tag,
+            action,
+            message,
+        })
+        .collect();
+    Ok((ifd, problems))
 }
 
 /// The tags whose values are read when the IFD is.
@@ -339,7 +439,10 @@ fn first(entries: &[Entry], tag: u16) -> Option<&Entry> {
     entries.iter().find(|e| e.tag == tag)
 }
 
-fn read_entry(raw: &[u8], e: Endian, shape: &Shape, size: u64) -> Result<Entry, String> {
+/// One entry as the file wrote it. Never fails: a value that runs past the
+/// end of the file is kept as [`ValueLocation::PastEnd`] and judged by whoever
+/// reads it.
+fn read_entry(raw: &[u8], e: Endian, shape: &Shape, size: u64) -> Entry {
     let tag = e.u16(&raw[0..2]);
     let field_type = FieldType::from_code(e.u16(&raw[2..4]));
     let (count, value) = match shape.count {
@@ -349,9 +452,7 @@ fn read_entry(raw: &[u8], e: Endian, shape: &Shape, size: u64) -> Result<Entry, 
     let location = match field_type.size() {
         None => ValueLocation::Unsized,
         Some(width) => {
-            let len = width.checked_mul(count).ok_or_else(|| {
-                format!("tag {tag} claims {count} values, more bytes than a file can hold")
-            })?;
+            let len = width.saturating_mul(count);
             if len <= shape.inline {
                 ValueLocation::Inline(value[..len as usize].to_vec())
             } else {
@@ -359,37 +460,35 @@ fn read_entry(raw: &[u8], e: Endian, shape: &Shape, size: u64) -> Result<Entry, 
                     4 => u64::from(e.u32(value)),
                     _ => e.u64(value),
                 };
-                ValueLocation::At(inside(offset, len, size).ok_or_else(|| {
-                    format!(
-                        "tag {tag}'s {len} bytes of values at offset {offset} run past the end \
-                         of the {size}-byte file"
-                    )
-                })?)
+                match inside(offset, len, size) {
+                    Some(range) => ValueLocation::At(range),
+                    None => ValueLocation::PastEnd(ByteRange::new(offset, len)),
+                }
             }
         }
     };
-    Ok(Entry {
+    Entry {
         tag,
         field_type,
         count,
         location,
-    })
+    }
 }
 
 /// Why building an IFD stopped: the file is wrong, or the source failed.
-enum Problem {
+enum Fault {
     Bad(String),
     Source(FieldglassError),
 }
 
-impl From<FieldglassError> for Problem {
+impl From<FieldglassError> for Fault {
     fn from(err: FieldglassError) -> Self {
         Self::Source(err)
     }
 }
 
-fn bad<T>(message: String) -> Result<T, Problem> {
-    Err(Problem::Bad(message))
+fn bad<T>(message: String) -> Result<T, Fault> {
+    Err(Fault::Bad(message))
 }
 
 /// Reads the values of one IFD's entries.
@@ -397,6 +496,7 @@ struct Values<'a, S: ?Sized> {
     source: &'a S,
     entries: &'a [Entry],
     e: Endian,
+    size: u64,
 }
 
 impl<S: ByteSource + ?Sized> Values<'_, S> {
@@ -404,10 +504,11 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
         first(self.entries, tag)
     }
 
-    fn bytes(&self, entry: &Entry) -> Result<Cow<'_, [u8]>, Problem> {
+    fn bytes(&self, entry: &Entry) -> Result<Cow<'_, [u8]>, Fault> {
         Ok(match &entry.location {
             ValueLocation::Inline(bytes) => Cow::Owned(bytes.clone()),
             ValueLocation::At(range) => read_exact(self.source, *range)?,
+            ValueLocation::PastEnd(range) => return bad(past_end(entry, *range, self.size)),
             ValueLocation::Unsized => {
                 return bad(format!(
                     "tag {} has the unknown type {}",
@@ -419,7 +520,7 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
     }
 
     /// Every value of an unsigned-integer tag.
-    fn unsigned(&self, tag: u16) -> Result<Option<Vec<u64>>, Problem> {
+    fn unsigned(&self, tag: u16) -> Result<Option<Vec<u64>>, Fault> {
         let Some(entry) = self.entry(tag) else {
             return Ok(None);
         };
@@ -452,7 +553,7 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
 
     /// The single value of an unsigned-integer tag; a count other than one
     /// is refused, since which value was meant is not knowable.
-    fn one(&self, tag: u16) -> Result<Option<u64>, Problem> {
+    fn one(&self, tag: u16) -> Result<Option<u64>, Fault> {
         match self.unsigned(tag)? {
             None => Ok(None),
             Some(values) if values.len() == 1 => Ok(Some(values[0])),
@@ -464,7 +565,7 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
     }
 
     /// A single value that must fit 16 bits.
-    fn short(&self, tag: u16, default: u16) -> Result<u16, Problem> {
+    fn short(&self, tag: u16, default: u16) -> Result<u16, Fault> {
         match self.one(tag)? {
             None => Ok(default),
             Some(v) => u16::try_from(v)
@@ -473,7 +574,7 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
     }
 
     /// Every value of a tag that must fit 16 bits each.
-    fn shorts(&self, tag: u16) -> Result<Option<Vec<u16>>, Problem> {
+    fn shorts(&self, tag: u16) -> Result<Option<Vec<u16>>, Fault> {
         let Some(values) = self.unsigned(tag)? else {
             return Ok(None);
         };
@@ -488,7 +589,7 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
     }
 
     /// Every value of a numeric tag, as `f64`.
-    fn numbers(&self, tag: u16) -> Result<Option<Vec<f64>>, Problem> {
+    fn numbers(&self, tag: u16) -> Result<Option<Vec<f64>>, Fault> {
         let Some(entry) = self.entry(tag) else {
             return Ok(None);
         };
@@ -530,7 +631,7 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
 
     /// A text tag up to its first NUL. Bytes that are not UTF-8 become U+FFFD,
     /// so they show in the text rather than vanishing from it.
-    fn text(&self, tag: u16) -> Result<Option<String>, Problem> {
+    fn text(&self, tag: u16) -> Result<Option<String>, Fault> {
         let Some(entry) = self.entry(tag) else {
             return Ok(None);
         };
@@ -547,15 +648,74 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
         let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
         Ok(Some(String::from_utf8_lossy(&bytes[..end]).into_owned()))
     }
+
+    /// Read a tag the image can be read without. A value that can't be read
+    /// becomes `None` and a [`Problem`] instead of a refusal, as GDAL ignores
+    /// it. A value past the end of the file is already listed with every
+    /// such entry, so it is not listed twice.
+    fn optional<T>(
+        &self,
+        tag: u16,
+        read: Result<Option<T>, Fault>,
+        found: &mut Vec<Found>,
+    ) -> Result<Option<T>, Fault> {
+        match read {
+            Ok(value) => Ok(value),
+            Err(Fault::Bad(_))
+                if matches!(
+                    self.entry(tag).map(|e| &e.location),
+                    Some(ValueLocation::PastEnd(_))
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(Fault::Bad(message)) => {
+                found.push((Some(tag), Action::TagIgnored, message));
+                Ok(None)
+            }
+            Err(source) => Err(source),
+        }
+    }
 }
 
-fn build_ifd<S: ByteSource + ?Sized>(
-    v: &Values<'_, S>,
+/// What a value past the end of the file is, in words.
+fn past_end(entry: &Entry, range: ByteRange, size: u64) -> String {
+    let tag = entry.tag;
+    match entry
+        .field_type
+        .size()
+        .and_then(|w| w.checked_mul(entry.count))
+    {
+        None => format!(
+            "tag {tag} claims {} values, more bytes than a file can hold",
+            entry.count
+        ),
+        Some(len) => format!(
+            "tag {tag}'s {len} bytes of values at offset {} run past the end of the \
+             {size}-byte file",
+            range.start
+        ),
+    }
+}
+
+/// A problem found while building an IFD, before its index is attached.
+type Found = (Option<u16>, Action, String);
+
+/// Where an IFD is and what holds it.
+struct Layout<'a> {
     index: usize,
     offset: u64,
     next_offset: u64,
     size: u64,
-) -> Result<Ifd, Problem> {
+    shape: &'a Shape,
+}
+
+fn build_ifd<S: ByteSource + ?Sized>(
+    v: &Values<'_, S>,
+    at: &Layout<'_>,
+) -> Result<(Ifd, Vec<Found>), Fault> {
+    let size = at.size;
+    let mut found: Vec<Found> = Vec::new();
     let new_subfile_type = match v.one(tag::NEW_SUBFILE_TYPE)? {
         None => 0,
         Some(n) => {
@@ -564,10 +724,10 @@ fn build_ifd<S: ByteSource + ?Sized>(
     };
     let width = v
         .one(tag::IMAGE_WIDTH)?
-        .ok_or_else(|| Problem::Bad("no ImageWidth (256)".to_owned()))?;
+        .ok_or_else(|| Fault::Bad("no ImageWidth (256)".to_owned()))?;
     let height = v
         .one(tag::IMAGE_LENGTH)?
-        .ok_or_else(|| Problem::Bad("no ImageLength (257)".to_owned()))?;
+        .ok_or_else(|| Fault::Bad("no ImageLength (257)".to_owned()))?;
     if width == 0 || height == 0 {
         return bad(format!("the image is {width} x {height} pixels"));
     }
@@ -586,15 +746,25 @@ fn build_ifd<S: ByteSource + ?Sized>(
     } else {
         1
     };
+    let bits_per_sample = v.shorts(tag::BITS_PER_SAMPLE)?.unwrap_or_else(|| vec![1]);
+    let compression = v.short(tag::COMPRESSION, 1)?;
+    let photometric = match v.one(tag::PHOTOMETRIC_INTERPRETATION)? {
+        None => None,
+        Some(p) => Some(u16::try_from(p).or_else(|_| {
+            bad(format!(
+                "PhotometricInterpretation {p} does not fit 16 bits"
+            ))
+        })?),
+    };
 
     let tiled = v.entry(tag::TILE_WIDTH).is_some() || v.entry(tag::TILE_LENGTH).is_some();
     let (layout, across, down, offsets_tag, counts_tag) = if tiled {
         let tile_width = v
             .one(tag::TILE_WIDTH)?
-            .ok_or_else(|| Problem::Bad("TileLength without TileWidth".to_owned()))?;
+            .ok_or_else(|| Fault::Bad("TileLength without TileWidth".to_owned()))?;
         let tile_length = v
             .one(tag::TILE_LENGTH)?
-            .ok_or_else(|| Problem::Bad("TileWidth without TileLength".to_owned()))?;
+            .ok_or_else(|| Fault::Bad("TileWidth without TileLength".to_owned()))?;
         if tile_width == 0 || tile_length == 0 {
             return bad(format!("tiles are {tile_width} x {tile_length} pixels"));
         }
@@ -625,32 +795,64 @@ fn build_ifd<S: ByteSource + ?Sized>(
         )
     };
     let kind = if tiled { "tile" } else { "strip" };
-    let offsets = v
-        .unsigned(offsets_tag)?
-        .ok_or_else(|| Problem::Bad(format!("no {kind} offsets (tag {offsets_tag})")))?;
-    let byte_counts = v
-        .unsigned(counts_tag)?
-        .ok_or_else(|| Problem::Bad(format!("no {kind} byte counts (tag {counts_tag})")))?;
     // Checked: a width of 2^32 - 1 in one-pixel tiles is a product a hostile
-    // file can ask for. The comparison below then bounds it by the arrays the
+    // file can ask for. The comparisons below then bound it by the arrays the
     // file actually holds, so nothing is ever allocated from it.
     let blocks_needed = across
         .checked_mul(down)
         .and_then(|n| n.checked_mul(planes))
         .ok_or_else(|| {
-            Problem::Bad(format!(
+            Fault::Bad(format!(
                 "{across} x {down} {kind}s in {planes} planes overflow a 64-bit count"
             ))
         })?;
-    for (name, have) in [
-        ("offsets", offsets.len()),
-        ("byte counts", byte_counts.len()),
-    ] {
-        if (have as u64) < blocks_needed {
-            return bad(format!(
-                "{have} {kind} {name} for the {blocks_needed} {kind}s the image needs"
+    let offsets = v
+        .unsigned(offsets_tag)?
+        .ok_or_else(|| Fault::Bad(format!("no {kind} offsets (tag {offsets_tag})")))?;
+    if (offsets.len() as u64) < blocks_needed {
+        return bad(format!(
+            "{} {kind} offsets for the {blocks_needed} {kind}s the image needs",
+            offsets.len()
+        ));
+    }
+    let byte_counts = match v.unsigned(counts_tag)? {
+        Some(counts) => counts,
+        None => {
+            let shape = ImageShape {
+                width,
+                height,
+                layout,
+                planes,
+                samples_per_pixel,
+                // libtiff reads the first value; an empty array is 1 bit, as absent.
+                bits: bits_per_sample.first().copied().unwrap_or(1),
+                compression,
+                photometric,
+            };
+            let counts =
+                computed_byte_counts(v, at, &shape, &offsets, blocks_needed).map_err(|why| {
+                    Fault::Bad(format!("no {kind} byte counts (tag {counts_tag}); {why}"))
+                })?;
+            found.push((
+                Some(counts_tag),
+                Action::ByteCountsComputed,
+                format!(
+                    "no {kind} byte counts (tag {counts_tag}); computed as libtiff does: {}",
+                    counts
+                        .iter()
+                        .map(u64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
             ));
+            counts
         }
+    };
+    if (byte_counts.len() as u64) < blocks_needed {
+        return bad(format!(
+            "{} {kind} byte counts for the {blocks_needed} {kind}s the image needs",
+            byte_counts.len()
+        ));
     }
     // `blocks_needed <= offsets.len()`, so it fits `usize`.
     for i in 0..blocks_needed as usize {
@@ -663,34 +865,53 @@ fn build_ifd<S: ByteSource + ?Sized>(
     }
 
     let geo = GeoTags {
-        model_pixel_scale: v.numbers(tag::MODEL_PIXEL_SCALE)?,
-        model_tiepoint: v.numbers(tag::MODEL_TIEPOINT)?,
-        model_transformation: v.numbers(tag::MODEL_TRANSFORMATION)?,
-        key_directory: v.shorts(tag::GEO_KEY_DIRECTORY)?,
-        double_params: v.numbers(tag::GEO_DOUBLE_PARAMS)?,
-        ascii_params: v.text(tag::GEO_ASCII_PARAMS)?,
+        model_pixel_scale: v.optional(
+            tag::MODEL_PIXEL_SCALE,
+            v.numbers(tag::MODEL_PIXEL_SCALE),
+            &mut found,
+        )?,
+        model_tiepoint: v.optional(
+            tag::MODEL_TIEPOINT,
+            v.numbers(tag::MODEL_TIEPOINT),
+            &mut found,
+        )?,
+        model_transformation: v.optional(
+            tag::MODEL_TRANSFORMATION,
+            v.numbers(tag::MODEL_TRANSFORMATION),
+            &mut found,
+        )?,
+        key_directory: v.optional(
+            tag::GEO_KEY_DIRECTORY,
+            v.shorts(tag::GEO_KEY_DIRECTORY),
+            &mut found,
+        )?,
+        double_params: v.optional(
+            tag::GEO_DOUBLE_PARAMS,
+            v.numbers(tag::GEO_DOUBLE_PARAMS),
+            &mut found,
+        )?,
+        ascii_params: v.optional(
+            tag::GEO_ASCII_PARAMS,
+            v.text(tag::GEO_ASCII_PARAMS),
+            &mut found,
+        )?,
     };
+    let gdal_nodata = v.optional(tag::GDAL_NODATA, v.text(tag::GDAL_NODATA), &mut found)?;
+    let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
 
-    Ok(Ifd {
-        index,
-        offset,
-        next_offset,
+    let ifd = Ifd {
+        index: at.index,
+        offset: at.offset,
+        next_offset: at.next_offset,
         entries: v.entries.to_vec(),
         new_subfile_type,
         width,
         height,
         samples_per_pixel,
-        bits_per_sample: v.shorts(tag::BITS_PER_SAMPLE)?.unwrap_or_else(|| vec![1]),
+        bits_per_sample,
         sample_format: v.shorts(tag::SAMPLE_FORMAT)?.unwrap_or_else(|| vec![1]),
-        compression: v.short(tag::COMPRESSION, 1)?,
-        photometric: match v.one(tag::PHOTOMETRIC_INTERPRETATION)? {
-            None => None,
-            Some(p) => Some(u16::try_from(p).or_else(|_| {
-                bad(format!(
-                    "PhotometricInterpretation {p} does not fit 16 bits"
-                ))
-            })?),
-        },
+        compression,
+        photometric,
         planar_configuration,
         predictor: v.short(tag::PREDICTOR, 1)?,
         extra_samples: v.shorts(tag::EXTRA_SAMPLES)?.unwrap_or_default(),
@@ -703,7 +924,114 @@ fn build_ifd<S: ByteSource + ?Sized>(
             byte_counts,
         },
         geo,
-        gdal_nodata: v.text(tag::GDAL_NODATA)?,
-        gdal_metadata: v.text(tag::GDAL_METADATA)?,
-    })
+        gdal_nodata,
+        gdal_metadata,
+    };
+
+    // Every entry whose values run past the end: the ones the image needs
+    // refused the file above, so what is left is ignored, and said so once.
+    let mut problems: Vec<Found> = v
+        .entries
+        .iter()
+        .filter_map(|entry| match entry.location {
+            ValueLocation::PastEnd(range) => Some((
+                Some(entry.tag),
+                Action::TagIgnored,
+                past_end(entry, range, size),
+            )),
+            _ => None,
+        })
+        .collect();
+    problems.append(&mut found);
+    Ok((ifd, problems))
+}
+
+/// What computing missing byte counts needs to know about the image.
+struct ImageShape {
+    width: u64,
+    height: u64,
+    layout: BlockLayout,
+    planes: u64,
+    samples_per_pixel: u16,
+    bits: u16,
+    compression: u16,
+    photometric: Option<u16>,
+}
+
+/// The byte counts libtiff 4.7 (in GDAL 3.12) computes for an IFD that has
+/// none (`EstimateStripByteCounts` in `tif_dirread.c`), or why it doesn't.
+///
+/// libtiff computes them only for one strip or tile per plane, and not for
+/// old-style JPEG (6). Uncompressed, a block is its pixels' size. Compressed,
+/// each plane gets the space the file has after its header, this IFD and the
+/// IFD's out-of-line values, and the last block is cut at the end of the
+/// file. Uncompressed YCbCr is left out here: libtiff sizes it with chroma
+/// subsampling, which this crate does not read.
+fn computed_byte_counts<S: ByteSource + ?Sized>(
+    v: &Values<'_, S>,
+    at: &Layout<'_>,
+    image: &ImageShape,
+    offsets: &[u64],
+    blocks: u64,
+) -> Result<Vec<u64>, String> {
+    if blocks != image.planes {
+        return Err(format!(
+            "libtiff computes them only for one block per plane, and there are {blocks}"
+        ));
+    }
+    if image.compression == 6 {
+        return Err("libtiff does not compute them for old-style JPEG".to_owned());
+    }
+    let n = blocks as usize;
+    let size = at.size;
+    if image.compression != 1 {
+        let shape = at.shape;
+        let mut used =
+            shape.header + shape.count + v.entries.len() as u64 * shape.entry + shape.next;
+        for entry in v.entries {
+            let width = entry.field_type.size().ok_or_else(|| {
+                format!(
+                    "tag {} has the unknown type {}, so the space the IFD uses is unknown",
+                    entry.tag,
+                    entry.field_type.code()
+                )
+            })?;
+            let len = width
+                .checked_mul(entry.count)
+                .ok_or_else(|| "the IFD's values overflow a 64-bit size".to_owned())?;
+            if len > shape.inline {
+                used = used
+                    .checked_add(len)
+                    .ok_or_else(|| "the IFD's values overflow a 64-bit size".to_owned())?;
+            }
+        }
+        let mut space = size.saturating_sub(used) / blocks;
+        let last = offsets[n - 1];
+        let mut counts = vec![space; n];
+        if last.checked_add(space).is_none_or(|end| end > size) {
+            space = size.saturating_sub(last);
+            counts[n - 1] = space;
+        }
+        return Ok(counts);
+    }
+    if image.photometric == Some(6) && image.planes == 1 {
+        return Err("uncompressed YCbCr is sized with chroma subsampling".to_owned());
+    }
+    let samples = if image.planes == 1 {
+        u64::from(image.samples_per_pixel)
+    } else {
+        1
+    };
+    let (columns, rows) = match image.layout {
+        BlockLayout::Tiles { width, length } => (width, length),
+        BlockLayout::Strips { .. } => (image.width, image.height),
+    };
+    let row_bytes = columns
+        .checked_mul(u64::from(image.bits))
+        .and_then(|bits| bits.checked_mul(samples))
+        .map(|bits| bits.div_ceil(8));
+    match row_bytes.and_then(|r| r.checked_mul(rows)) {
+        Some(len) => Ok(vec![len; n]),
+        None => Err("the block's size overflows a 64-bit count".to_owned()),
+    }
 }

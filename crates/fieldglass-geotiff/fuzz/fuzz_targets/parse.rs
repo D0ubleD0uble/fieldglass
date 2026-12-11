@@ -35,8 +35,16 @@ fuzz_target!(|data: &[u8]| {
     }
     for image in tiff.images() {
         let _ = &tiff.ifds()[image.ifd()];
+        let _ = image.mask().map(|m| &tiff.ifds()[m]);
         for overview in image.overviews() {
             let _ = &tiff.ifds()[overview.ifd()];
+            let _ = overview.mask().map(|m| &tiff.ifds()[m]);
         }
+    }
+    for &i in tiff.unattached_ifds() {
+        let _ = &tiff.ifds()[i];
+    }
+    for problem in tiff.problems() {
+        let _ = (&tiff.ifds()[problem.ifd()], problem.to_string());
     }
 });

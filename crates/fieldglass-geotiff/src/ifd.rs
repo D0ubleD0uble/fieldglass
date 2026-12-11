@@ -143,6 +143,12 @@ pub enum ValueLocation {
     Inline(Vec<u8>),
     /// Elsewhere in the file. The range is checked to lie inside it.
     At(ByteRange),
+    /// Where the entry says its values are, but that runs past the end of the
+    /// file, so they are not read. A count too large for a 64-bit length
+    /// gives a length of `u64::MAX`. [`Tiff::problems`](crate::Tiff::problems)
+    /// lists the entry unless it is one the file can't be read without, in
+    /// which case the file is refused.
+    PastEnd(ByteRange),
     /// The type is unknown, so the value's length is too, and the field is
     /// skipped as TIFF 6.0 says.
     Unsized,
@@ -156,14 +162,36 @@ pub enum ValueLocation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Entry {
+    pub(crate) tag: u16,
+    pub(crate) field_type: FieldType,
+    pub(crate) count: u64,
+    pub(crate) location: ValueLocation,
+}
+
+impl Entry {
     /// The tag number; [`tag`](crate::tag) names the ones this crate reads.
-    pub tag: u16,
+    #[must_use]
+    pub fn tag(&self) -> u16 {
+        self.tag
+    }
+
     /// The type of its values.
-    pub field_type: FieldType,
-    /// How many values it holds.
-    pub count: u64,
+    #[must_use]
+    pub fn field_type(&self) -> FieldType {
+        self.field_type
+    }
+
+    /// How many values it holds, as the entry says.
+    #[must_use]
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
     /// Where those values are.
-    pub location: ValueLocation,
+    #[must_use]
+    pub fn location(&self) -> &ValueLocation {
+        &self.location
+    }
 }
 
 /// What one sample of a pixel is, when [`Ifd::sample_type`] can say.

@@ -4,7 +4,24 @@ use crate::ifd::Ifd;
 
 /// A full-resolution image, with the IFDs that serve it.
 ///
-/// Indices are into [`Tiff::ifds`](crate::Tiff::ifds).
+/// Indices are into [`Tiff::ifds`](crate::Tiff::ifds). IFDs are grouped the
+/// way GDAL 3.12's `GTiffDataset::ScanDirectories` groups them, in one pass
+/// in file order:
+///
+/// - The first IFD is an image, whatever its `NewSubfileType` says. After it,
+///   an IFD that is neither reduced-resolution nor a mask starts the next
+///   image (GDAL lists those as subdatasets).
+/// - A reduced-resolution IFD is an overview of the image before it if it has
+///   as many samples per pixel, up to 30 overviews. GDAL checks no size.
+/// - A full-resolution mask is that image's mask if the image has none yet.
+/// - A reduced-resolution mask is the mask of the first overview already seen
+///   with its size and no mask. One that comes before its overview fits
+///   none, as in GDAL.
+///
+/// A mask must also be the size of what it masks, have one sample or as many
+/// as the image, and be what GDAL reads as 8-bit unsigned: at most 8 bits,
+/// except signed 8-bit and floating point under 8 bits. An IFD that fits
+/// nothing is in [`Tiff::unattached_ifds`](crate::Tiff::unattached_ifds).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Image {
@@ -55,55 +72,49 @@ impl Overview {
     }
 }
 
-/// Group IFDs in the order GDAL and the COG layout write them.
-///
-/// An IFD that is neither reduced-resolution nor a mask starts an image. A
-/// reduced-resolution IFD is an overview of the image before it, if it has as
-/// many samples per pixel and is no larger. A mask is matched by size: a
-/// full-resolution mask to its image, a reduced-resolution one to the first
-/// overview of the same size still without a mask. Masks are matched after
-/// every overview is known, since a mask may come first in the file.
+/// The most overviews one image takes. GDAL stops at 30 "to avoid DoS"
+/// (`GTiffDataset::ScanDirectories`); a later one is left unattached here too.
+pub(crate) const MAX_OVERVIEWS: usize = 30;
+
+/// Group IFDs by the rules on [`Image`].
 ///
 /// Returns the images and the IFDs that fit none of them.
 pub(crate) fn group(ifds: &[Ifd]) -> (Vec<Image>, Vec<usize>) {
     let mut images: Vec<Image> = Vec::new();
-    // Which image each IFD falls after, for matching masks.
-    let mut owner: Vec<Option<usize>> = Vec::with_capacity(ifds.len());
     let mut unattached = Vec::new();
     for (i, ifd) in ifds.iter().enumerate() {
-        if !ifd.is_reduced_resolution() && !ifd.is_mask() {
+        let (reduced, mask) = (ifd.is_reduced_resolution(), ifd.is_mask());
+        if i == 0 || (!reduced && !mask) {
             images.push(Image {
                 ifd: i,
                 mask: None,
                 overviews: Vec::new(),
             });
-        } else if ifd.is_reduced_resolution() && !ifd.is_mask() {
-            match images.last_mut() {
-                Some(image) if fits_under(ifd, &ifds[image.ifd]) => {
-                    image.overviews.push(Overview { ifd: i, mask: None });
-                }
-                _ => unattached.push(i),
-            }
-        }
-        owner.push(images.len().checked_sub(1));
-    }
-    for (i, ifd) in ifds.iter().enumerate() {
-        if !ifd.is_mask() {
             continue;
         }
-        let image = owner[i].map(|n| &mut images[n]);
-        let attached = match image {
-            None => false,
-            Some(image) if !ifd.is_reduced_resolution() => {
-                let base = &ifds[image.ifd];
-                if image.mask.is_none() && same_size(ifd, base) {
-                    image.mask = Some(i);
-                    true
-                } else {
-                    false
-                }
+        // `i > 0`, so the first IFD made an image.
+        let Some(image) = images.last_mut() else {
+            unattached.push(i);
+            continue;
+        };
+        let base = &ifds[image.ifd];
+        let attached = if !mask {
+            let fits = ifd.samples_per_pixel == base.samples_per_pixel
+                && image.overviews.len() < MAX_OVERVIEWS;
+            if fits {
+                image.overviews.push(Overview { ifd: i, mask: None });
             }
-            Some(image) => match image
+            fits
+        } else if !masks(ifd, base) {
+            false
+        } else if !reduced {
+            let fits = image.mask.is_none() && same_size(ifd, base);
+            if fits {
+                image.mask = Some(i);
+            }
+            fits
+        } else {
+            match image
                 .overviews
                 .iter_mut()
                 .find(|o| o.mask.is_none() && same_size(ifd, &ifds[o.ifd]))
@@ -113,13 +124,12 @@ pub(crate) fn group(ifds: &[Ifd]) -> (Vec<Image>, Vec<usize>) {
                     true
                 }
                 None => false,
-            },
+            }
         };
         if !attached {
             unattached.push(i);
         }
     }
-    unattached.sort_unstable();
     (images, unattached)
 }
 
@@ -127,8 +137,18 @@ fn same_size(a: &Ifd, b: &Ifd) -> bool {
     a.width == b.width && a.height == b.height
 }
 
-fn fits_under(overview: &Ifd, base: &Ifd) -> bool {
-    overview.samples_per_pixel == base.samples_per_pixel
-        && overview.width <= base.width
-        && overview.height <= base.height
+/// Whether `mask` can be a mask of `base`: one sample or as many as `base`,
+/// and 8-bit unsigned to GDAL.
+fn masks(mask: &Ifd, base: &Ifd) -> bool {
+    (mask.samples_per_pixel == 1 || mask.samples_per_pixel == base.samples_per_pixel)
+        && is_byte_mask(mask)
+}
+
+/// Whether GDAL reads the IFD's samples as `GDT_Byte`: at most 8 bits, except
+/// signed 8-bit (`GDT_Int8`) and floating point under 8 bits (no GDAL type).
+/// GDAL reads only the first `BitsPerSample` and `SampleFormat`, as here.
+fn is_byte_mask(ifd: &Ifd) -> bool {
+    let bits = ifd.bits_per_sample.first().copied().unwrap_or(1);
+    let format = ifd.sample_format.first().copied().unwrap_or(1);
+    bits <= 8 && !(format == 2 && bits == 8) && !(format == 3 && bits < 8)
 }

@@ -60,7 +60,10 @@ Each fixture has two oracles:
 - `<name>.blocks.ref.json`: for the image and each overview, its size, and
   for each band its block size and every block's offset and byte count, from
   GDAL's `TIFF` metadata domain (`BLOCK_OFFSET_x_y`, `BLOCK_SIZE_x_y`). An
-  unwritten block is `[null, null]`.
+  unwritten block is `[null, null]`. Each level's `mask` is the same for the
+  internal mask, read from `GetMaskBand()` with the Docker image's own
+  `osgeo.gdal`, since rasterio does not reach a mask band's metadata. It is
+  `null` where GDAL's mask is not a mask IFD (no-data, alpha or all-valid).
 
 ## The matrix
 

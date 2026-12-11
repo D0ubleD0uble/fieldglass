@@ -27,6 +27,30 @@
           ]
         }
       ],
+      "mask": {
+        "block": [
+          32,
+          32
+        ],
+        "blocks": [
+          [
+            13286,
+            12
+          ],
+          [
+            13298,
+            12
+          ],
+          [
+            13310,
+            15
+          ],
+          [
+            13325,
+            15
+          ]
+        ]
+      },
       "overview": null,
       "size": [
         64,
@@ -48,6 +72,18 @@
           ]
         }
       ],
+      "mask": {
+        "block": [
+          128,
+          128
+        ],
+        "blocks": [
+          [
+            20072,
+            32
+          ]
+        ]
+      },
       "overview": 0,
       "size": [
         32,
@@ -69,6 +105,18 @@
           ]
         }
       ],
+      "mask": {
+        "block": [
+          128,
+          128
+        ],
+        "blocks": [
+          [
+            20104,
+            29
+          ]
+        ]
+      },
       "overview": 1,
       "size": [
         16,
@@ -76,5 +124,6 @@
       ]
     }
   ],
+  "mask_oracle": "ghcr.io/osgeo/gdal@sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3 osgeo.gdal, GetMaskBand(), TIFF metadata domain",
   "oracle": "rasterio 1.5.2, GDAL 3.12.2, TIFF metadata domain"
 }

@@ -16,14 +16,17 @@ CHIRPS data is in the public domain as registered with Creative Commons."
 Two oracles, both GDAL 3.12.2 (see NOTICE.md for why two installs):
 
 * `<name>.gdal.ref.json` is `gdalinfo -json <name>` verbatim, from the official
-  GDAL Docker image `ghcr.io/osgeo/gdal:ubuntu-small-3.12.2`. The PyPI wheel
+  GDAL Docker image `ghcr.io/osgeo/gdal:ubuntu-small-3.12.2`, by digest. The PyPI wheel
   ships no command-line tools, so `gdal_translate`, `gdaladdo` and `gdalinfo`
   run from the image.
 * `<name>.blocks.ref.json` is where GDAL says each block of each band of the
   full image and of every overview starts and how long it is, read through
   the `TIFF` metadata domain (`BLOCK_OFFSET_x_y` / `BLOCK_SIZE_x_y`) with the
   pinned `rasterio==1.5.2` wheel, which bundles GDAL 3.12.2. Its GDAL version
-  is asserted below, so a different wheel fails rather than writes.
+  is asserted below, so a different wheel fails rather than writes. The same
+  file holds each level's internal-mask blocks, read from `GetMaskBand()` with
+  the image's own `osgeo.gdal`, since rasterio does not reach a mask band's
+  metadata.
 
 Run from the repository root, with Docker and the pinned rasterio installed in
 the pre-commit Python environment:
@@ -55,7 +58,11 @@ SOURCE_URL = "https://data.chc.ucsb.edu/products/CHIRPS/v2.0/global_monthly/cogs
 SOURCE_NAME = "chirps-v2.0.2020.01.cog"
 SOURCE_SHA256 = "5f21b3f28eb8da71c1d56dc627ab28fbc34d6f7ddafec77444da98f5553eacf3"
 
-GDAL_IMAGE = "ghcr.io/osgeo/gdal:ubuntu-small-3.12.2"
+# `ghcr.io/osgeo/gdal:ubuntu-small-3.12.2`, pinned by digest so a re-pushed tag
+# can't change the oracle under the same name.
+GDAL_IMAGE = (
+    "ghcr.io/osgeo/gdal@sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3"
+)
 GDAL_VERSION = "3.12.2"
 RASTERIO_VERSION = "1.5.2"
 
@@ -155,16 +162,17 @@ def fetch_source() -> Path:
     return path
 
 
-def gdal(*args: str) -> str:
+def gdal(*args: str, config: bool = True) -> str:
     """Run one GDAL command-line tool in the pinned image, cwd = the fixtures."""
+    # No `.aux.xml` sidecars: what GDAL reports must come from the TIFF alone,
+    # since the sidecar is not committed and the reader never sees it. A GDAL
+    # tool takes it as `--config`; anything else, from the environment.
+    flags = ["--config", "GDAL_PAM_ENABLED", "NO"] if config else []
     cmd = [
         "docker", "run", "--rm", "--network", "none",
-        "--user", f"{os.getuid()}:{os.getgid()}",
+        "--user", f"{os.getuid()}:{os.getgid()}", "-e", "GDAL_PAM_ENABLED=NO",
         "-v", f"{CACHE}:/src:ro", "-v", f"{FIXTURES}:/out", "-w", "/out",
-        GDAL_IMAGE, args[0],
-        # No `.aux.xml` sidecars: what GDAL reports must come from the TIFF
-        # alone, since the sidecar is not committed and the reader never sees it.
-        "--config", "GDAL_PAM_ENABLED", "NO", *args[1:],
+        GDAL_IMAGE, args[0], *flags, *args[1:],
     ]
     return subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
@@ -231,10 +239,47 @@ def block_addresses(name: str) -> dict:
                         blocks.append([None if off is None else int(off), None if size is None else int(size)])
                 bands.append({"block": [bw, bh], "blocks": blocks})
             levels.append({"overview": level, "size": [src.width, src.height], "bands": bands})
+    for level, masks in zip(levels, mask_addresses(name), strict=True):
+        level["mask"] = masks
     return {
         "oracle": f"rasterio {RASTERIO_VERSION}, GDAL {GDAL_VERSION}, TIFF metadata domain",
+        "mask_oracle": f"{GDAL_IMAGE} osgeo.gdal, GetMaskBand(), TIFF metadata domain",
         "levels": levels,
     }
+
+
+# rasterio does not reach a mask band's metadata, so the internal mask's block
+# addresses come from the image's own GDAL Python bindings. Only a mask GDAL
+# reads from a mask IFD (flags exactly GMF_PER_DATASET) has addresses: a
+# no-data or all-valid mask is computed, and an alpha mask is a band already
+# in `bands`.
+MASK_SCRIPT = """
+import json, sys
+from osgeo import gdal
+gdal.UseExceptions()
+ds = gdal.Open(sys.argv[1])
+band = ds.GetRasterBand(1)
+levels = []
+for b in [band] + [band.GetOverview(i) for i in range(band.GetOverviewCount())]:
+    if band.GetMaskFlags() != gdal.GMF_PER_DATASET:
+        levels.append(None)
+        continue
+    m = b.GetMaskBand()
+    bw, bh = m.GetBlockSize()
+    blocks = []
+    for y in range(-(-m.YSize // bh)):
+        for x in range(-(-m.XSize // bw)):
+            off = m.GetMetadataItem(f"BLOCK_OFFSET_{x}_{y}", "TIFF")
+            size = m.GetMetadataItem(f"BLOCK_SIZE_{x}_{y}", "TIFF")
+            blocks.append([None if off is None else int(off), None if size is None else int(size)])
+    levels.append({"block": [bw, bh], "blocks": blocks})
+print(json.dumps(levels))
+"""
+
+
+def mask_addresses(name: str) -> list:
+    """Per level, the internal mask's block grid and addresses, or None."""
+    return json.loads(gdal("python3", "-c", MASK_SCRIPT, f"{name}.tif", config=False))
 
 
 def main() -> None:

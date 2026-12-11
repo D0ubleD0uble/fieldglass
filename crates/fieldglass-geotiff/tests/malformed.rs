@@ -10,7 +10,7 @@ mod common;
 
 use common::*;
 use fieldglass_core::testing::CutOff;
-use fieldglass_geotiff::{Block, ByteRange, FieldglassError, Tiff, ValueLocation};
+use fieldglass_geotiff::{Action, Block, ByteRange, FieldglassError, Tiff, ValueLocation};
 
 fn refusal(bytes: &[u8]) -> String {
     match Tiff::read(bytes) {
@@ -145,31 +145,6 @@ fn a_chain_longer_than_the_cap_is_refused() {
 }
 
 #[test]
-fn a_tag_value_past_the_end_is_refused() {
-    let spec = CLASSIC_LE;
-    let mut entries = strip_image(spec, 4, 2, 8);
-    entries.push(text(42113, "-9999"));
-    let mut built = build(spec, &[entries]);
-    assert_eq!(
-        Tiff::read(&built.bytes).unwrap().ifds()[0].gdal_nodata(),
-        Some("-9999")
-    );
-    let len = built.bytes.len() as u64;
-    built.set_value_field(0, 4, len - 2);
-    assert_refused(&built.bytes, "run past the end");
-}
-
-#[test]
-fn a_value_count_that_overflows_is_refused() {
-    let spec = BIG_LE;
-    let mut entries = strip_image(spec, 4, 2, 8);
-    entries.push(e(33550, DOUBLE, &[1f64.to_bits(), 1f64.to_bits(), 0]));
-    let mut built = build(spec, &[entries]);
-    built.set_count(0, 4, u64::MAX / 4);
-    assert_refused(&built.bytes, "more bytes than a file can hold");
-}
-
-#[test]
 fn a_missing_size_is_refused() {
     let spec = CLASSIC_LE;
     let mut entries = strip_image(spec, 4, 2, 8);
@@ -294,8 +269,11 @@ fn planar_configuration_two_needs_a_grid_per_sample() {
 #[test]
 fn missing_block_arrays_are_refused() {
     let spec = CLASSIC_LE;
+    // Byte counts are computed for one strip (see below), not for two.
     let mut entries = strip_image(spec, 4, 2, 8);
     entries.remove(3);
+    entries[2] = e(273, LONG, &[8, 9]);
+    entries.push(e(278, LONG, &[1]));
     assert_refused(&build(spec, &[entries]).bytes, "no strip byte counts");
     let mut entries = strip_image(spec, 4, 2, 8);
     entries.remove(2);
@@ -402,7 +380,7 @@ fn a_duplicate_tag_is_kept_and_the_first_wins() {
     let tiff = Tiff::read(&build(spec, &[entries]).bytes).unwrap();
     let ifd = &tiff.ifds()[0];
     assert_eq!(ifd.width(), 4);
-    assert_eq!(ifd.entries().iter().filter(|e| e.tag == 256).count(), 2);
+    assert_eq!(ifd.entries().iter().filter(|e| e.tag() == 256).count(), 2);
 }
 
 #[test]
@@ -412,8 +390,8 @@ fn an_unknown_field_type_is_kept_unsized_and_skipped() {
     entries.push(e(65000, 99, &[1, 2, 3]));
     let tiff = Tiff::read(&build(spec, &[entries]).bytes).unwrap();
     let entry = tiff.ifds()[0].entry(65000).unwrap();
-    assert_eq!(entry.location, ValueLocation::Unsized);
-    assert_eq!(entry.count, 3);
+    assert_eq!(entry.location(), &ValueLocation::Unsized);
+    assert_eq!(entry.count(), 3);
 }
 
 #[test]
@@ -455,9 +433,9 @@ fn sharing_arrays(ifds: usize) -> Vec<u8> {
     layout.extend(std::iter::repeat_n(small, ifds - 1));
     let mut built = build(spec, &layout);
     let first = Tiff::read(&built.bytes).unwrap();
-    let array = |tag| match first.ifds()[0].entry(tag).unwrap().location {
+    let array = |tag| match first.ifds()[0].entry(tag).unwrap().location() {
         ValueLocation::At(range) => range.start,
-        ref other => panic!("{other:?}"),
+        other => panic!("{other:?}"),
     };
     let (offsets, counts) = (array(273), array(279));
     for ifd in 1..ifds {
@@ -482,4 +460,333 @@ fn ifds_that_share_their_arrays_are_held_to_twice_the_file() {
     let ten = sharing_arrays(10);
     assert!(ten.len() < 40_000);
     assert_refused(&ten, "overlap or share their values");
+}
+
+fn read(bytes: &[u8]) -> Tiff {
+    Tiff::read(bytes).expect("the file reads, with problems")
+}
+
+/// Each problem as `(ifd, tag, action)`.
+fn problems(tiff: &Tiff) -> Vec<(usize, Option<u16>, Action)> {
+    tiff.problems()
+        .iter()
+        .map(|p| (p.ifd(), p.tag(), p.action()))
+        .collect()
+}
+
+#[test]
+fn a_value_the_image_needs_past_the_end_is_refused() {
+    // Two strips, so the offsets are out of line, then pointed past the end.
+    let spec = CLASSIC_LE;
+    let mut entries = strip_image(spec, 4, 2, 4);
+    entries.push(e(278, LONG, &[1]));
+    entries[2] = e(273, LONG, &[8, 12]);
+    entries[3] = e(279, LONG, &[4, 4]);
+    let mut built = build(spec, &[entries]);
+    read(&built.bytes);
+    let len = built.bytes.len() as u64;
+    built.set_value_field(0, 2, len - 4);
+    assert_refused(&built.bytes, "tag 273's 8 bytes of values at offset");
+}
+
+#[test]
+fn a_value_count_the_image_needs_that_overflows_is_refused() {
+    let spec = BIG_LE;
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.push(e(258, SHORT, &[8, 8, 8]));
+    let mut built = build(spec, &[entries]);
+    built.set_count(0, 4, u64::MAX);
+    assert_refused(&built.bytes, "more bytes than a file can hold");
+}
+
+#[test]
+fn a_tag_the_image_can_do_without_past_the_end_is_ignored_and_listed() {
+    let spec = BIG_LE;
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.push(text(42113, "-99999.5")); // nine bytes, out of line
+    entries.push(e(33550, DOUBLE, &[1f64.to_bits(), 1f64.to_bits(), 0]));
+    entries.push(e(65000, LONG, &[1, 2, 3])); // a private tag
+    let mut built = build(spec, &[entries]);
+    let tiff = read(&built.bytes);
+    assert_eq!(tiff.ifds()[0].gdal_nodata(), Some("-99999.5"));
+    assert!(tiff.problems().is_empty());
+
+    let len = built.bytes.len() as u64;
+    built.set_value_field(0, 4, len - 2);
+    built.set_count(0, 5, u64::MAX / 4); // more than a file can hold
+    built.set_value_field(0, 6, len);
+    let tiff = read(&built.bytes);
+    let ifd = &tiff.ifds()[0];
+    assert_eq!(ifd.gdal_nodata(), None);
+    assert_eq!(ifd.geo().model_pixel_scale(), None);
+    // Every entry is still there, with where it said its values were.
+    assert_eq!(
+        ifd.entry(42113).unwrap().location(),
+        &ValueLocation::PastEnd(ByteRange::new(len - 2, 9))
+    );
+    assert!(matches!(
+        ifd.entry(65000).unwrap().location(),
+        ValueLocation::PastEnd(_)
+    ));
+    assert_eq!(
+        problems(&tiff),
+        [
+            (0, Some(42113), Action::TagIgnored),
+            (0, Some(33550), Action::TagIgnored),
+            (0, Some(65000), Action::TagIgnored),
+        ]
+    );
+    let messages: Vec<String> = tiff.problems().iter().map(ToString::to_string).collect();
+    assert!(messages[0].contains("run past the end"), "{messages:?}");
+    assert!(
+        messages[1].contains("more bytes than a file can hold"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_tag_the_image_can_do_without_of_the_wrong_type_is_ignored_and_listed() {
+    let spec = CLASSIC_BE;
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.push(text(33550, "1 1 0")); // ModelPixelScale as text
+    entries.push(e(34735, DOUBLE, &[1f64.to_bits()])); // GeoKeyDirectory as a double
+    entries.push(e(42113, SHORT, &[0])); // GDAL_NODATA as a number
+    entries.push(e(42112, 99, &[1])); // GDAL_METADATA of an unknown type
+    let tiff = read(&build(spec, &[entries]).bytes);
+    let ifd = &tiff.ifds()[0];
+    assert!(ifd.geo().is_empty());
+    assert_eq!((ifd.gdal_nodata(), ifd.gdal_metadata()), (None, None));
+    assert_eq!(
+        problems(&tiff),
+        [
+            (0, Some(33550), Action::TagIgnored),
+            (0, Some(34735), Action::TagIgnored),
+            (0, Some(42113), Action::TagIgnored),
+            (0, Some(42112), Action::TagIgnored),
+        ]
+    );
+    assert!(
+        tiff.problems()[2]
+            .message()
+            .contains("where text is required")
+    );
+}
+
+#[test]
+fn a_tag_the_image_needs_of_the_wrong_type_is_still_refused() {
+    let spec = CLASSIC_LE;
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.push(e(259, DOUBLE, &[1f64.to_bits()]));
+    assert_refused(&build(spec, &[entries]).bytes, "tag 259 has type 12");
+}
+
+/// Two one-strip images, chained.
+fn two(spec: Spec) -> Built {
+    let built = build(
+        spec,
+        &[strip_image(spec, 4, 2, 8), strip_image(spec, 2, 1, 8)],
+    );
+    assert_eq!(read(&built.bytes).ifds().len(), 2);
+    built
+}
+
+fn chain_ended(bytes: &[u8], fragment: &str) {
+    let tiff = read(bytes);
+    assert_eq!(tiff.ifds().len(), 1);
+    assert_eq!(tiff.images().len(), 1);
+    assert_eq!(problems(&tiff), [(0, None, Action::ChainEnded)]);
+    let message = tiff.problems()[0].message();
+    assert!(message.contains(fragment), "{message:?} lacks {fragment:?}");
+}
+
+#[test]
+fn a_next_ifd_past_the_end_ends_the_chain() {
+    for spec in [CLASSIC_LE, BIG_BE] {
+        let mut built = two(spec);
+        let len = built.bytes.len() as u64;
+        built.set_next(0, len);
+        chain_ended(&built.bytes, "starts past the end");
+    }
+}
+
+#[test]
+fn a_next_ifd_that_cant_be_read_ends_the_chain() {
+    let mut built = two(CLASSIC_LE);
+    built.set_entry_count(1, 1000);
+    chain_ended(&built.bytes, "run past the end");
+
+    let spec = BIG_LE;
+    let built = build(
+        spec,
+        &[strip_image(spec, 4, 2, 8), strip_image(spec, 0, 1, 8)],
+    );
+    chain_ended(&built.bytes, "IFD 1 at offset");
+}
+
+#[test]
+fn a_first_ifd_that_cant_be_read_is_still_refused() {
+    let mut built = two(CLASSIC_LE);
+    built.set_entry_count(0, 1000);
+    assert_refused(&built.bytes, "IFD 0 at offset");
+}
+
+#[test]
+fn limits_are_refused_wherever_in_the_chain() {
+    // A loop from the second IFD is a refusal, not the end of the chain. So is
+    // the read budget (`ifds_that_share_their_arrays_are_held_to_twice_the_file`).
+    let mut built = two(CLASSIC_LE);
+    let first = built.ifds[0];
+    built.set_next(1, first);
+    assert_refused(&built.bytes, "loop");
+}
+
+#[test]
+fn more_block_addresses_than_the_cap_are_unsupported() {
+    let spec = BIG_LE;
+    let cap = 1 << 24;
+    for ifd in 0..2 {
+        let mut built = two(spec);
+        built.set_count(ifd, 2, cap);
+        // At the cap, the array is only past the end of the file.
+        assert!(!matches!(
+            Tiff::read(&built.bytes[..]),
+            Err(FieldglassError::UnsupportedSection(_))
+        ));
+        built.set_count(ifd, 2, cap + 1);
+        match Tiff::read(&built.bytes[..]) {
+            Err(FieldglassError::UnsupportedSection(message)) => {
+                assert!(message.contains("16777217 block addresses"), "{message}");
+            }
+            other => panic!("IFD {ifd}: expected UnsupportedSection, got {other:?}"),
+        }
+    }
+}
+
+/// A one-block-per-plane image of `width` x `height` with no byte counts,
+/// its block at the data area.
+fn without_byte_counts(spec: Spec, width: u64, height: u64, extra: &[E]) -> Vec<u8> {
+    let tiled = extra.iter().any(|e| e.tag == 322);
+    let mut entries = vec![
+        e(256, LONG, &[width]),
+        e(257, LONG, &[height]),
+        e(if tiled { 324 } else { 273 }, LONG, &[data(spec.big)]),
+    ];
+    entries.extend_from_slice(extra);
+    build(spec, &[entries]).bytes
+}
+
+fn computed(bytes: &[u8]) -> Vec<u64> {
+    let tiff = read(bytes);
+    let ifd = &tiff.ifds()[0];
+    let tag = if ifd.entry(322).is_some() { 325 } else { 279 };
+    assert_eq!(
+        problems(&tiff),
+        [(0, Some(tag), Action::ByteCountsComputed)]
+    );
+    ifd.blocks().byte_counts().to_vec()
+}
+
+#[test]
+fn missing_byte_counts_of_an_uncompressed_image_are_its_size() {
+    // GDAL 3.12.2 reports these same counts for files of these layouts.
+    let spec = CLASSIC_LE;
+    // 1 bit, 4 pixels a row: one byte a row, two rows.
+    assert_eq!(computed(&without_byte_counts(spec, 4, 2, &[])), [2]);
+    // Three 8-bit samples a pixel, chunky.
+    let rgb = [e(258, SHORT, &[8, 8, 8]), e(277, SHORT, &[3])];
+    assert_eq!(computed(&without_byte_counts(spec, 4, 2, &rgb)), [24]);
+    // A 16 x 16 tile of 1-bit samples, whatever the image's size: 2 bytes a row.
+    let tile = [
+        e(258, SHORT, &[1]),
+        e(322, LONG, &[16]),
+        e(323, LONG, &[16]),
+    ];
+    assert_eq!(computed(&without_byte_counts(spec, 4, 2, &tile)), [32]);
+}
+
+#[test]
+fn missing_byte_counts_of_a_planar_image_are_one_per_plane() {
+    let spec = CLASSIC_LE;
+    let mut entries = vec![
+        e(256, LONG, &[4]),
+        e(257, LONG, &[2]),
+        e(258, SHORT, &[16, 16]),
+        e(273, LONG, &[8, 24]),
+        e(277, SHORT, &[2]),
+        e(284, SHORT, &[2]),
+    ];
+    assert_eq!(computed(&build(spec, &[entries.clone()]).bytes), [16, 16]);
+    // Two strips a plane: libtiff computes nothing, so neither does this.
+    entries.push(e(278, LONG, &[1]));
+    entries[3] = e(273, LONG, &[8, 16, 24, 32]);
+    assert_refused(
+        &build(spec, &[entries]).bytes,
+        "only for one block per plane, and there are 4",
+    );
+}
+
+#[test]
+fn missing_byte_counts_of_a_compressed_image_are_the_space_left() {
+    // GDAL 3.12.2 reports the same count for a file of the first layout.
+    // libtiff: the file's size less the header, the IFD and its out-of-line
+    // values, cut at the end of the file.
+    let spec = CLASSIC_LE;
+    let lzw = [e(259, SHORT, &[5])];
+    let bytes = without_byte_counts(spec, 4, 2, &lzw);
+    let ifd_bytes = 2 + 4 * 12 + 4;
+    assert_eq!(computed(&bytes), [bytes.len() as u64 - 8 - ifd_bytes]);
+    // Out-of-line values count as used, here a five-value BitsPerSample.
+    let spec = BIG_BE;
+    let extra = [e(259, SHORT, &[5]), e(258, SHORT, &[8, 8, 8, 8, 8])];
+    let bytes = without_byte_counts(spec, 4, 2, &extra);
+    let ifd_bytes = 8 + 5 * 20 + 8 + 10;
+    assert_eq!(computed(&bytes), [bytes.len() as u64 - 16 - ifd_bytes]);
+}
+
+#[test]
+fn missing_byte_counts_libtiff_does_not_compute_are_refused() {
+    let spec = CLASSIC_LE;
+    assert_refused(
+        &without_byte_counts(spec, 4, 2, &[e(259, SHORT, &[6])]),
+        "old-style JPEG",
+    );
+    let ycbcr = [
+        e(258, SHORT, &[8, 8, 8]),
+        e(262, SHORT, &[6]),
+        e(277, SHORT, &[3]),
+    ];
+    assert_refused(
+        &without_byte_counts(spec, 4, 2, &ycbcr),
+        "chroma subsampling",
+    );
+}
+
+#[test]
+fn missing_compressed_byte_counts_are_split_by_plane_and_cut_at_the_end() {
+    // GDAL 3.12.2 reports 32 and 10 for the same layout.
+    let spec = CLASSIC_LE;
+    let planar = |last: u64| {
+        vec![
+            e(256, LONG, &[4]),
+            e(257, LONG, &[2]),
+            e(258, SHORT, &[8, 8]),
+            e(259, SHORT, &[5]),
+            e(273, LONG, &[8, last]),
+            e(277, SHORT, &[2]),
+            e(284, SHORT, &[2]),
+        ]
+    };
+    let len = build(spec, &[planar(0)]).bytes.len() as u64;
+    let bytes = build(spec, &[planar(len - 10)]).bytes;
+    // The header, 7 entries, and the offsets out of line.
+    let used = 8 + 2 + 7 * 12 + 4 + 8;
+    assert_eq!(computed(&bytes), [(len - used) / 2, 10]);
+}
+
+#[test]
+fn missing_byte_counts_with_an_empty_bits_per_sample_read_as_one_bit() {
+    // Found by the fuzzer: an empty BitsPerSample panicked here once.
+    let spec = CLASSIC_LE;
+    let empty = [e(258, SHORT, &[])];
+    assert_eq!(computed(&without_byte_counts(spec, 4, 2, &empty)), [2]);
 }

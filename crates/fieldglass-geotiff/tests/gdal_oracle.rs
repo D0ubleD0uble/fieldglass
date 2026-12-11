@@ -228,8 +228,9 @@ fn every_block_address_matches_gdal() {
             "{}: levels",
             f.name
         );
-        let ifds = std::iter::once(image.ifd()).chain(image.overviews().iter().map(|o| o.ifd()));
-        for (level, ifd) in levels.iter().zip(ifds) {
+        let ifds = std::iter::once((image.ifd(), image.mask()))
+            .chain(image.overviews().iter().map(|o| (o.ifd(), o.mask())));
+        for (level, (ifd, mask)) in levels.iter().zip(ifds) {
             let ifd = &tiff.ifds()[ifd];
             let what = format!("{} IFD {}", f.name, ifd.index());
             assert_eq!(pair(&level["size"]), size(ifd), "{what}: size");
@@ -242,27 +243,71 @@ fn every_block_address_matches_gdal() {
                 } else {
                     0
                 };
-                let blocks = ifd.blocks();
-                let mut ours = Vec::new();
-                for row in 0..blocks.down() {
-                    for col in 0..blocks.across() {
-                        ours.push(match blocks.at(plane, row, col).unwrap() {
-                            Block::At(r) => [Some(r.start), Some(r.len)],
-                            Block::Sparse => [None, None],
-                            other => panic!("unexpected block {other:?}"),
-                        });
-                    }
-                }
-                let gdal: Vec<[Option<u64>; 2]> = band["blocks"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|p| [p[0].as_u64(), p[1].as_u64()])
-                    .collect();
-                assert_eq!(ours, gdal, "{what} band {}: blocks", b + 1);
+                assert_eq!(
+                    grid(ifd, plane),
+                    gdal_grid(&band["blocks"]),
+                    "{what} band {}: blocks",
+                    b + 1
+                );
+            }
+            // GDAL has a mask band read from a mask IFD exactly where this
+            // crate grouped one, and its blocks are the same.
+            let gdal_mask = &level["mask"];
+            assert_eq!(mask.is_some(), !gdal_mask.is_null(), "{what}: mask");
+            if let Some(mask) = mask {
+                let mask = &tiff.ifds()[mask];
+                assert_eq!(
+                    pair(&gdal_mask["block"]),
+                    block_size(mask),
+                    "{what}: mask block"
+                );
+                assert_eq!(
+                    grid(mask, 0),
+                    gdal_grid(&gdal_mask["blocks"]),
+                    "{what}: mask blocks"
+                );
             }
         }
     }
+}
+
+/// One plane's blocks, row by row, as the oracle lists them.
+fn grid(ifd: &Ifd, plane: u64) -> Vec<[Option<u64>; 2]> {
+    let blocks = ifd.blocks();
+    let mut ours = Vec::new();
+    for row in 0..blocks.down() {
+        for col in 0..blocks.across() {
+            ours.push(match blocks.at(plane, row, col).unwrap() {
+                Block::At(r) => [Some(r.start), Some(r.len)],
+                Block::Sparse => [None, None],
+                other => panic!("unexpected block {other:?}"),
+            });
+        }
+    }
+    ours
+}
+
+fn gdal_grid(blocks: &Value) -> Vec<[Option<u64>; 2]> {
+    blocks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| [p[0].as_u64(), p[1].as_u64()])
+        .collect()
+}
+
+#[test]
+fn the_mask_comparison_is_not_vacuous() {
+    // The image and both overviews of the mask fixture have mask blocks.
+    let f = fixture("tiles_le_f32_mask_overviews");
+    let oracle: Value = serde_json::from_str(f.blocks).unwrap();
+    let masks = oracle["levels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| !l["mask"].is_null())
+        .count();
+    assert_eq!(masks, 3);
 }
 
 #[test]
@@ -366,7 +411,9 @@ fn imagery_reports_photometric_samples_and_tables() {
     assert!(ifd.has_color_map());
     // Three 16-bit channels of 2^8 entries.
     assert_eq!(
-        ifd.entry(fieldglass_geotiff::tag::COLOR_MAP).unwrap().count,
+        ifd.entry(fieldglass_geotiff::tag::COLOR_MAP)
+            .unwrap()
+            .count(),
         768
     );
     assert!(ifd.jpeg_tables().is_none());
