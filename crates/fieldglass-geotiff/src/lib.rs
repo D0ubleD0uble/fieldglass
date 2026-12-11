@@ -74,7 +74,11 @@
 //!   be read, to one already read (a loop), or past 65,536 IFDs ends the
 //!   chain at the IFD that holds it;
 //! - missing byte counts for one strip or tile per plane are computed, as
-//!   libtiff computes them.
+//!   libtiff computes them, and so is the count of an image's one strip when
+//!   libtiff judges the stored one wrong: 0, or, uncompressed, past the end
+//!   of the file or short of the image's rows. libtiff's check of more than
+//!   two strips ("Wrong StripByteCounts") is not made: GDAL loads block
+//!   addresses lazily, and libtiff skips the check then.
 //!
 //! What the image can't be read without is refused with
 //! [`FieldglassError::Parse`], naming the IFD and what is wrong: the first

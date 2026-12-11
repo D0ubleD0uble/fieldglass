@@ -249,7 +249,10 @@ pub enum Block {
     At(ByteRange),
     /// Never written: its offset or its byte count is zero. GDAL writes these
     /// for blocks that hold nothing but the no-data value when asked to
-    /// (`SPARSE_OK`), and reads them back as no-data.
+    /// (`SPARSE_OK`), and reads them back as no-data. An image's one strip
+    /// with a real offset and a count of 0 is not one of these: its count is
+    /// computed, as libtiff does (see
+    /// [`Action::ByteCountsComputed`](crate::Action::ByteCountsComputed)).
     Sparse,
 }
 

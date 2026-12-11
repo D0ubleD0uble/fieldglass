@@ -80,7 +80,9 @@ pub enum Action {
     /// libtiff's limit on IFDs is higher, so GDAL reads on past 65,536.
     ChainEnded,
     /// The IFD has one strip or tile per plane and no byte counts for them,
-    /// so the counts were computed as libtiff computes them. For an
+    /// or one strip whose stored count libtiff judges wrong (0; or,
+    /// uncompressed, past the end of the file or short of the image's rows).
+    /// The counts were computed as libtiff computes them. For an
     /// uncompressed image that is exact. For a compressed one it is an upper
     /// bound: the space the file has after its header and this IFD, split
     /// between the planes and cut at the end of the file.

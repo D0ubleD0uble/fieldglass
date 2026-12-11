@@ -266,12 +266,21 @@ fn missing_block_arrays_are_refused() {
 
 #[test]
 fn a_block_past_the_end_is_refused() {
+    // Compressed, so libtiff keeps the stored count of its one strip.
     let spec = CLASSIC_LE;
-    let len = build(spec, &[strip_image(spec, 4, 2, 8)]).bytes.len() as u64;
-    assert_refused(
-        &build(spec, &[strip_image(spec, 4, 2, len)]).bytes,
-        "strip 0 is",
-    );
+    let image = |len: u64| {
+        let mut entries = strip_image(spec, 4, 2, len);
+        entries.push(e(259, SHORT, &[5]));
+        entries
+    };
+    let len = build(spec, &[image(8)]).bytes.len() as u64;
+    assert_refused(&build(spec, &[image(len)]).bytes, "strip 0 is");
+    // Two strips, so it is not second-guessed uncompressed either.
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.push(e(278, LONG, &[1]));
+    entries[2] = e(273, LONG, &[8, 9]);
+    entries[3] = e(279, LONG, &[1, 10_000]);
+    assert_refused(&build(spec, &[entries]).bytes, "strip 1 is");
 }
 
 #[test]
@@ -785,6 +794,111 @@ fn missing_byte_counts_share_the_whole_file_when_values_claim_more() {
     );
     assert_eq!(len, 194);
     assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [97, 97]);
+}
+
+/// The one strip's byte count after reading, and the problem listed.
+fn recomputed(bytes: &[u8]) -> (u64, String) {
+    let tiff = read(bytes);
+    assert_eq!(
+        problems(&tiff),
+        [(0, Some(279), Action::ByteCountsComputed)]
+    );
+    let message = tiff.problems()[0].message().to_owned();
+    (tiff.ifds()[0].blocks().byte_counts()[0], message)
+}
+
+/// A one-strip 4 x 4 image of 8-bit samples, its strip at the data area.
+fn one_strip(spec: Spec, count: u64, extra: &[E]) -> Vec<u8> {
+    let mut entries = strip_image(spec, 4, 4, count);
+    entries.push(e(258, SHORT, &[8]));
+    entries.extend_from_slice(extra);
+    build(spec, &[entries]).bytes
+}
+
+#[test]
+fn a_one_strip_count_of_zero_is_computed() {
+    // GDAL 3.12.2 reads this strip's 16 bytes, warning "Bogus
+    // StripByteCounts field, ignoring and calculating from imagelength".
+    let spec = CLASSIC_LE;
+    let (count, message) = recomputed(&one_strip(spec, 0, &[]));
+    assert_eq!(count, 16);
+    assert!(message.contains("it is 0"), "{message}");
+    // Compressed too: the space left, as for a missing count.
+    let bytes = one_strip(spec, 0, &[e(259, SHORT, &[5])]);
+    let ifd_bytes = 2 + 6 * 12 + 4;
+    assert_eq!(recomputed(&bytes).0, bytes.len() as u64 - 8 - ifd_bytes);
+}
+
+#[test]
+fn a_one_strip_count_short_of_its_rows_is_computed() {
+    // GDAL 3.12.2 gives this strip a BLOCK_SIZE of 16, not the stored 2.
+    let spec = CLASSIC_LE;
+    let (count, message) = recomputed(&one_strip(spec, 2, &[]));
+    assert_eq!(count, 16);
+    assert!(message.contains("fewer than the 16"), "{message}");
+    // Compressed, a short count is kept.
+    let tiff = read(&one_strip(spec, 2, &[e(259, SHORT, &[5])]));
+    assert!(tiff.problems().is_empty());
+    assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [2]);
+    // As is the exact count, and a longer one inside the file.
+    for count in [16, 20] {
+        let tiff = read(&one_strip(spec, count, &[]));
+        assert!(tiff.problems().is_empty());
+        assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [count]);
+    }
+}
+
+#[test]
+fn a_one_strip_count_past_the_end_is_computed() {
+    // GDAL 3.12.2 gives this strip a BLOCK_SIZE of 16 too.
+    let spec = BIG_LE;
+    let len = one_strip(spec, 16, &[]).len() as u64;
+    let (count, message) = recomputed(&one_strip(spec, len, &[]));
+    assert_eq!(count, 16);
+    assert!(message.contains("run past the end"), "{message}");
+}
+
+#[test]
+fn a_stored_count_libtiff_keeps_is_kept() {
+    let spec = CLASSIC_LE;
+    // Old-style JPEG is never second-guessed.
+    let tiff = read(&one_strip(spec, 0, &[e(259, SHORT, &[6])]));
+    assert!(tiff.problems().is_empty());
+    assert_eq!(tiff.ifds()[0].blocks().get(0), Some(Block::Sparse));
+    // Nor is a tile.
+    let tile = [e(322, LONG, &[16]), e(323, LONG, &[16])];
+    let mut entries = vec![
+        e(256, LONG, &[4]),
+        e(257, LONG, &[4]),
+        e(258, SHORT, &[8]),
+        e(324, LONG, &[data(spec.big)]),
+        e(325, LONG, &[0]),
+    ];
+    entries.extend_from_slice(&tile);
+    let tiff = read(&build(spec, &[entries]).bytes);
+    assert!(tiff.problems().is_empty());
+    // Nor a strip with no offset: that one is sparse.
+    let mut entries = strip_image(spec, 4, 4, 0);
+    entries[2] = e(273, LONG, &[0]);
+    let tiff = read(&build(spec, &[entries]).bytes);
+    assert!(tiff.problems().is_empty());
+}
+
+#[test]
+fn a_bad_count_libtiff_cant_compute_is_refused() {
+    // Uncompressed YCbCr is sized with chroma subsampling.
+    let ycbcr = |count: u64| {
+        let mut entries = strip_image(CLASSIC_LE, 4, 4, count);
+        entries.push(e(258, SHORT, &[8, 8, 8]));
+        entries.extend_from_slice(&[e(262, SHORT, &[6]), e(277, SHORT, &[3])]);
+        build(CLASSIC_LE, &[entries]).bytes
+    };
+    assert_refused(&ycbcr(0), "looks wrong: it is 0; uncompressed YCbCr");
+    // So its rows aren't checked either: 24 bytes is right for 4 x 4 pixels
+    // at the default 2 x 2 subsampling, though full rows would take 48.
+    let tiff = read(&ycbcr(24));
+    assert!(tiff.problems().is_empty());
+    assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [24]);
 }
 
 #[test]

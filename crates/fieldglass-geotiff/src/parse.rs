@@ -843,20 +843,47 @@ fn build_ifd<S: ByteSource + ?Sized>(
             offsets.len()
         ));
     }
+    let shape = ImageShape {
+        width,
+        height,
+        layout,
+        planes,
+        samples_per_pixel,
+        // libtiff reads the first value; an empty array is 1 bit, as absent.
+        bits: bits_per_sample.first().copied().unwrap_or(1),
+        compression,
+        photometric,
+    };
     let byte_counts = match v.unsigned(counts_tag)? {
+        // libtiff second-guesses a stored count only for one strip, not
+        // tiled, and never for old-style JPEG. It skips its check of more
+        // than two strips ("Wrong StripByteCounts") when it loads block
+        // addresses lazily, as it does in GDAL, so that one is not made here.
+        Some(mut counts) if !tiled && blocks_needed == 1 && compression != 6 => {
+            let stored = (offsets[0], counts.first().copied().unwrap_or(0));
+            if let Some(why) = bogus_byte_count(&shape, stored.0, stored.1, size) {
+                let computed = computed_byte_counts(v, at, &shape, &offsets, 1).map_err(|e| {
+                    Fault::Bad(format!(
+                        "the strip byte count (tag {counts_tag}) looks wrong: {why}; {e}"
+                    ))
+                })?;
+                found.push((
+                    Some(counts_tag),
+                    Action::ByteCountsComputed,
+                    format!(
+                        "the strip byte count looks wrong: {why}; computed as libtiff does: {}",
+                        computed[0]
+                    ),
+                ));
+                match counts.first_mut() {
+                    Some(first) => *first = computed[0],
+                    None => counts = computed,
+                }
+            }
+            counts
+        }
         Some(counts) => counts,
         None => {
-            let shape = ImageShape {
-                width,
-                height,
-                layout,
-                planes,
-                samples_per_pixel,
-                // libtiff reads the first value; an empty array is 1 bit, as absent.
-                bits: bits_per_sample.first().copied().unwrap_or(1),
-                compression,
-                photometric,
-            };
             let counts =
                 computed_byte_counts(v, at, &shape, &offsets, blocks_needed).map_err(|why| {
                     Fault::Bad(format!("no {kind} byte counts (tag {counts_tag}); {why}"))
@@ -974,6 +1001,52 @@ fn build_ifd<S: ByteSource + ?Sized>(
     Ok((ifd, problems))
 }
 
+/// Why libtiff 4.7 (in GDAL 3.12) ignores the stored byte count of an
+/// image's one strip and computes it instead (`ByteCountLooksBad` in
+/// `tif_dirread.c`), or `None` when it keeps it.
+///
+/// The strip must have an offset. A count of 0 looks wrong whatever the
+/// compression. Uncompressed, so does a count that runs past the end of the
+/// file, or one smaller than the image's rows. That last check is skipped
+/// for uncompressed YCbCr, whose rows libtiff sizes with chroma subsampling.
+fn bogus_byte_count(image: &ImageShape, offset: u64, count: u64, size: u64) -> Option<String> {
+    if offset == 0 {
+        return None;
+    }
+    if count == 0 {
+        return Some("it is 0".to_owned());
+    }
+    if image.compression != 1 {
+        return None;
+    }
+    if offset <= size && count > size - offset {
+        return Some(format!(
+            "{count} bytes at offset {offset} run past the end of the {size}-byte file"
+        ));
+    }
+    if image.photometric == Some(6) && image.planes == 1 {
+        return None;
+    }
+    let samples = if image.planes == 1 {
+        u64::from(image.samples_per_pixel)
+    } else {
+        1
+    };
+    let need = image
+        .width
+        .checked_mul(u64::from(image.bits))
+        .and_then(|bits| bits.checked_mul(samples))
+        .map(|bits| bits.div_ceil(8))
+        .and_then(|row| row.checked_mul(image.height));
+    match need {
+        None => Some("the image's rows overflow a 64-bit size".to_owned()),
+        Some(need) if count < need => Some(format!(
+            "{count} bytes are fewer than the {need} the image's rows take"
+        )),
+        Some(_) => None,
+    }
+}
+
 /// What computing missing byte counts needs to know about the image.
 struct ImageShape {
     width: u64,
@@ -987,7 +1060,8 @@ struct ImageShape {
 }
 
 /// The byte counts libtiff 4.7 (in GDAL 3.12) computes for an IFD that has
-/// none (`EstimateStripByteCounts` in `tif_dirread.c`), or why it doesn't.
+/// none, or whose one strip's count it judges wrong (`EstimateStripByteCounts`
+/// in `tif_dirread.c`), or why it doesn't.
 ///
 /// libtiff computes them only for one strip or tile per plane, and not for
 /// old-style JPEG (6). Uncompressed, a block is its pixels' size. Compressed,
