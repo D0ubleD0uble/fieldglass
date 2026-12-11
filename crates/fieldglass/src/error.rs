@@ -185,7 +185,19 @@ pub struct ErrorLocation {
     /// given. For a reader opened on one message, such as a GRIB reader's
     /// `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
     /// so 0, not its index in the file.
+    ///
+    /// For a GRIB2 message that carries several fields this is the entry's
+    /// index, the one [`crate::Session::count`] counts and a host decodes by,
+    /// and [`field_in_message`](Self::field_in_message) says which field.
     pub message_index: Option<u32>,
+    /// Which field of a GRIB2 message that carries several, counting from 1,
+    /// as [`crate::MessageInfo::field_in_message`] and wgrib2's `N.k` count
+    /// them (#1840). `None` for a message of one field.
+    ///
+    /// A `u16`, which keeps [`Error`] as small as it was before this field:
+    /// a message of more than 65,535 fields is not one a producer writes, and
+    /// a field past that is `None` here, as a message index past `u32` is.
+    pub field_in_message: Option<u16>,
     /// Where the failing part starts, within the bytes the reader was given:
     /// the section's first byte when [`section`](Self::section) is known,
     /// else the message's. For a reader opened on one message it counts from
@@ -228,12 +240,14 @@ impl ErrorLocation {
     fn fill_from(&mut self, outer: ErrorLocation) {
         let ErrorLocation {
             message_index,
+            field_in_message,
             byte_offset,
             section,
             template,
             variable,
         } = outer;
         self.message_index = self.message_index.or(message_index);
+        self.field_in_message = self.field_in_message.or(field_in_message);
         self.byte_offset = self.byte_offset.or(byte_offset);
         self.section = self.section.or(section);
         self.template = self.template.take().or(template);
@@ -247,6 +261,7 @@ impl From<fieldglass_core::ErrorLocation> for ErrorLocation {
             // A message index past `u32` is not one a host can ask for; the
             // session counts messages in `u32` too.
             message_index: l.message_index.and_then(|i| u32::try_from(i).ok()),
+            field_in_message: l.field_in_message.and_then(|k| u16::try_from(k).ok()),
             byte_offset: l.byte_offset,
             section: l.section,
             template: l.template,
@@ -261,6 +276,7 @@ impl std::fmt::Display for ErrorLocation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut core = fieldglass_core::ErrorLocation::default();
         core.message_index = self.message_index.map(|i| i as usize);
+        core.field_in_message = self.field_in_message.map(u32::from);
         core.byte_offset = self.byte_offset;
         core.section = self.section;
         core.template.clone_from(&self.template);

@@ -39,6 +39,7 @@ interface Thrown {
   cause?: unknown;
   location?: {
     messageIndex?: unknown;
+    fieldInMessage?: unknown;
     byteOffset?: unknown;
     section?: unknown;
     template?: unknown;
@@ -80,6 +81,8 @@ suite("Structured errors (#1072)", () => {
       assert.strictEqual(thrown.code, "decode");
       assert.deepStrictEqual(thrown.location, {
         messageIndex: 1,
+        // A message of one field: `null`, not 1 (#1840).
+        fieldInMessage: null,
         byteOffset: ds,
         section: 7,
         template: "5.0",

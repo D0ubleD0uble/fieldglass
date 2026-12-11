@@ -918,8 +918,10 @@ impl Handle {
         self.addressing().map_err(|e| e.throw(&env))
     }
 
-    /// How many messages the file holds: `message(i)` answers for every `i`
-    /// below it. Zero for a variable container.
+    /// How many entries the file holds, one per field of every message, so a
+    /// GRIB2 message that carries several fields is several entries (#1840):
+    /// `message(i)` answers for every `i` below it. Zero for a variable
+    /// container.
     #[napi(js_name = "count")]
     pub fn count_for_js(&self, env: Env) -> napi::Result<u32> {
         self.count().map_err(|e| e.throw(&env))

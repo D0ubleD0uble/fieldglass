@@ -381,7 +381,7 @@ fn a_reduced_grid_whose_raster_exceeds_the_cap_is_refused_before_expansion() {
 
     let bytes = splice_reduced_gds(FIXTURE_REDUCED, &widths, stored);
     let reader = Grib2Reader::from_bytes(bytes).expect("the framing is well-formed");
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     assert_eq!(
         gds.points_per_row().map(<[u32]>::len),
         Some(ROWS as usize),

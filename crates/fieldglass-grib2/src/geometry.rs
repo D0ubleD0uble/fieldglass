@@ -229,7 +229,7 @@ mod tests {
     fn section_from(path: &str, message: usize) -> GridDefinitionSection {
         let bytes = std::fs::read(path).expect("fixture");
         let reader = crate::Grib2Reader::from_bytes(bytes).expect("parse");
-        reader.messages[message].gds.clone()
+        (*reader.messages[message].gds).clone()
     }
 
     /// Every fixture the crate ships: the geometry's own `dims()` must agree
@@ -251,7 +251,7 @@ mod tests {
                 continue;
             };
             for msg in &reader.messages {
-                let geom = GridGeometry::from(&msg.gds);
+                let geom = GridGeometry::from(&*msg.gds);
                 if matches!(geom, GridGeometry::Unsupported { .. }) {
                     continue;
                 }
@@ -524,7 +524,7 @@ mod tests {
             reader.messages[0].gds.points_per_row().is_some(),
             "{path}: still reduced"
         );
-        let geom = GridGeometry::from(&reader.messages[0].gds);
+        let geom = GridGeometry::from(&*reader.messages[0].gds);
         (reader, geom)
     }
 
@@ -546,7 +546,7 @@ mod tests {
                     continue;
                 }
                 seen += 1;
-                let geom = GridGeometry::from(&msg.gds);
+                let geom = GridGeometry::from(&*msg.gds);
                 assert!(
                     !matches!(geom, GridGeometry::Unsupported { .. }),
                     "{}: a global reduced grid was declined as {:?}",
