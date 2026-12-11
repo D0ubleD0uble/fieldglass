@@ -292,15 +292,15 @@ pub enum SeamSplit {
     /// targets, where a chord between two on-disc points stays on the near
     /// hemisphere.
     None,
-    /// Break where a segment crosses the seam meridian at `centre_deg ± 180°`,
+    /// Break where a segment crosses the seam meridian at `center_deg ± 180°`,
     /// tested on the two vertices' center-relative longitudes (split when they
     /// differ by more than 180°). Exact for any map — it never looks at pixels,
     /// so a tapered map (Mollweide narrows below half-width near the poles) is
     /// handled the same as a rectangular one. Used by the world targets and by
     /// lat/lon-box windows short of a full turn.
     Meridian {
-        /// The map's central meridian; the seam is at `centre_deg ± 180°`.
-        centre_deg: f64,
+        /// The map's central meridian; the seam is at `center_deg ± 180°`.
+        center_deg: f64,
     },
     /// Break on a greater-than-half-raster-width jump in pixel x. The source
     /// projection only: its raster is the rectangular grid laid straight in, so
@@ -1228,7 +1228,7 @@ impl ForwardMap for MollweidePrepared {
         // its ±180. The deg→rad→deg round-trip is not bit-exact, but the
         // > 180° test has whole-degree margins.
         SeamSplit::Meridian {
-            centre_deg: self.lon0_rad * RAD2DEG,
+            center_deg: self.lon0_rad * RAD2DEG,
         }
     }
 }
@@ -1503,7 +1503,7 @@ impl ForwardMap for RobinsonPrepared {
 
     fn seam_split(&self) -> SeamSplit {
         SeamSplit::Meridian {
-            centre_deg: self.lon0_rad * RAD2DEG,
+            center_deg: self.lon0_rad * RAD2DEG,
         }
     }
 }
@@ -1670,7 +1670,7 @@ impl ForwardMap for EqualEarthPrepared {
 
     fn seam_split(&self) -> SeamSplit {
         SeamSplit::Meridian {
-            centre_deg: self.lon0_rad * RAD2DEG,
+            center_deg: self.lon0_rad * RAD2DEG,
         }
     }
 }
@@ -1768,7 +1768,7 @@ fn box_seam(full_turn: bool, lon_mid: f64) -> SeamSplit {
         SeamSplit::PixelWrap
     } else {
         SeamSplit::Meridian {
-            centre_deg: lon_mid,
+            center_deg: lon_mid,
         }
     }
 }

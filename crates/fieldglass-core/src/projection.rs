@@ -48,7 +48,7 @@
 //! - [`PlaneAffine`] and [`PlaneUnits`] say where a grid sits in its own
 //!   projection plane, and in what units.
 //! - [`GridResampling`] says which kinds of resampling a grid allows.
-//! - [`normalise_lon`] wraps a longitude into the range −180 to 180, and
+//! - [`normalize_lon`] wraps a longitude into the range −180 to 180, and
 //!   [`is_oblate_spheroid`] checks that two axis lengths describe an Earth a
 //!   projection can be built on.
 
@@ -904,13 +904,13 @@ pub(crate) fn enclosing_lon_arc(lons: &mut [f64]) -> (f64, f64) {
 // every family's forward map shares live here.
 //
 // Longitudes come back as the underlying geometry produces them (they may sit
-// outside [-180, 180]); [`normalise_lon`] is there for callers that want the
+// outside [-180, 180]); [`normalize_lon`] is there for callers that want the
 // conventional range.
 
 /// Wrap a longitude into `[-180, 180)`. The forward maps return longitudes in
 /// whatever range the grid's own corners imply (a 0..360 grid keeps 0..360);
 /// an exporter that wants the conventional range applies this.
-pub fn normalise_lon(lon: f64) -> f64 {
+pub fn normalize_lon(lon: f64) -> f64 {
     // `rem_euclid` lands in [0, 360), so the shift lands in [-180, 180): the
     // half-open convention, with +180° folding onto -180°.
     (lon + 180.0).rem_euclid(360.0) - 180.0
@@ -1480,7 +1480,7 @@ impl GridGeometry {
             Self::Geostationary(p) => GeostationaryProjector::new(*p).grid_point_lonlat(i, j),
             // Answered from the index's own centers (#445). The longitude
             // comes back normalized to [-180, 180]; see `SpatialIndex::center`.
-            Self::Lookup(ix) => ix.centre(i, j),
+            Self::Lookup(ix) => ix.center(i, j),
             Self::Unsupported { .. } => None,
         }
     }
@@ -1541,7 +1541,7 @@ impl GridGeometry {
                 let proj = GeostationaryProjector::new(*p);
                 bounded!(move |i, j| proj.grid_point_lonlat(i, j))
             }
-            Self::Lookup(ix) => bounded!(move |i, j| ix.centre(i, j)),
+            Self::Lookup(ix) => bounded!(move |i, j| ix.center(i, j)),
             Self::Unsupported { .. } => Box::new(|_, _| None),
         }
     }
@@ -3040,7 +3040,7 @@ mod tests {
         // Eastward span = 100 - 180 + 360 = 280°, so the last column is at
         // 180 + 280 = 460° ≡ 100°. The raw value keeps the grid's own frame.
         assert!(near(lon_last, 460.0, 1e-9), "lon_last {lon_last}");
-        assert!(near(normalise_lon(lon_last), 100.0, 1e-9));
+        assert!(near(normalize_lon(lon_last), 100.0, 1e-9));
         assert_round_trips(
             p.ni,
             p.nj,
@@ -3278,7 +3278,7 @@ mod tests {
         );
         let (lat, lon) = polar.grid_point_lonlat(0, 0);
         assert!(
-            near(lat, 27.203, 1e-6) && near(normalise_lon(lon), -135.213, 1e-6),
+            near(lat, 27.203, 1e-6) && near(normalize_lon(lon), -135.213, 1e-6),
             "({lat},{lon})"
         );
     }
@@ -3419,12 +3419,12 @@ mod tests {
 
     #[test]
     fn normalize_lon_wraps_into_the_conventional_range() {
-        assert!(near(normalise_lon(460.0), 100.0, 1e-12));
-        assert!(near(normalise_lon(-190.0), 170.0, 1e-12));
-        assert!(near(normalise_lon(0.0), 0.0, 1e-12));
+        assert!(near(normalize_lon(460.0), 100.0, 1e-12));
+        assert!(near(normalize_lon(-190.0), 170.0, 1e-12));
+        assert!(near(normalize_lon(0.0), 0.0, 1e-12));
         // The half-open convention: +180 folds onto -180, and stays there.
-        assert!(near(normalise_lon(180.0), -180.0, 1e-12));
-        assert!(near(normalise_lon(-180.0), -180.0, 1e-12));
+        assert!(near(normalize_lon(180.0), -180.0, 1e-12));
+        assert!(near(normalize_lon(-180.0), -180.0, 1e-12));
     }
 
     #[test]

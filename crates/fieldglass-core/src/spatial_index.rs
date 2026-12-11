@@ -242,7 +242,7 @@ impl SpatialIndex {
     /// [-180, 180], because a unit vector does not remember which turn it was
     /// built from. A file that writes its longitudes as 74°..1019° (RTOFS does)
     /// reads back as the same positions on the globe, not the same numbers.
-    pub fn centre(&self, i: u32, j: u32) -> Option<(f64, f64)> {
+    pub fn center(&self, i: u32, j: u32) -> Option<(f64, f64)> {
         if i >= self.ni || j >= self.nj {
             return None;
         }

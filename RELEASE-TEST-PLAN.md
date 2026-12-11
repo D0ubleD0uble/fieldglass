@@ -644,6 +644,11 @@ Render on its one message.
   The build is the check: every match in the workspace compiles, and the
   eccodes oracle tests in `fieldglass-grib1` and `fieldglass-grib2` panic on a
   template they have no arm for rather than skip it.
+- **#1968, four renamed Rust names.** A rename of `normalize_lon`,
+  `Palette::normalize`, `SpatialIndex::center` and
+  `SeamSplit::Meridian { center_deg }` that no host surface shows. The
+  compiler checks every caller, and `cargo semver-checks` lists these four
+  among the `fieldglass-core` breaks.
 
 ## Recording the outcome
 

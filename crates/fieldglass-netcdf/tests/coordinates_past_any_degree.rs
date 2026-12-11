@@ -329,13 +329,13 @@ fn a_latitude_cell_outside_its_valid_range_has_no_position() {
     };
     let committed = index(&Moved::new(MIRS, &pair.lat, |v| v));
     assert!(
-        committed.centre(0, 0).is_some(),
+        committed.center(0, 0).is_some(),
         "the premise: (0, 0) is placed"
     );
     let stray = index(&Moved::new(MIRS, &pair.lat, |v| v).first_cell(95.0));
-    assert_eq!(stray.centre(0, 0), None);
+    assert_eq!(stray.center(0, 0), None);
     // The rest are where they were.
-    assert_eq!(stray.centre(1, 0), committed.centre(1, 0));
+    assert_eq!(stray.center(1, 0), committed.center(1, 0));
 }
 
 /// A pair whose every latitude cell is missing places nothing (#1727): an

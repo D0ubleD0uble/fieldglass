@@ -263,7 +263,7 @@ These notes shape the two hosts:
   R32F texture upload is a downcast the app asks for explicitly.
 - Color. It's decided once, in Rust: `Palette` feeds both the CPU painter and
   the GPU lookup, and the app's `readPixels` is tested against `render()`. The
-  tolerance is one lookup-table entry, not zero, because `Palette::normalise`
+  tolerance is one lookup-table entry, not zero, because `Palette::normalize`
   narrows to `f32`, and that moves the index for about six positions in a
   million against `Palette::index`, the exact byte the painter writes.
 

@@ -3332,7 +3332,7 @@ fn rows_run_south_to_north(index: &SpatialIndex) -> Option<bool> {
     }
     let row_mean = |j: u32| {
         let lats: Vec<f64> = (0..ni)
-            .filter_map(|i| index.centre(i, j))
+            .filter_map(|i| index.center(i, j))
             .map(|(lat, _)| lat)
             .collect();
         (!lats.is_empty()).then(|| lats.iter().sum::<f64>() / lats.len() as f64)
@@ -7907,7 +7907,7 @@ mod planar_geolocation_tests {
         );
         move |i, j| {
             place(i, j).map(|(lat, lon)| {
-                // The half-open [-180, 180) fold, as `core::normalise_lon`
+                // The half-open [-180, 180) fold, as `core::normalize_lon`
                 // spells it.
                 (
                     lat,
@@ -9181,7 +9181,7 @@ mod curvilinear_render_tests {
             let (mut dropped, mut moved, mut worst) = (0u32, 0u32, 0.0f64);
             for j in 0..nj {
                 for i in 0..ni {
-                    let Some((lat, lon)) = index.centre(i, j) else {
+                    let Some((lat, lon)) = index.center(i, j) else {
                         continue; // a cell the file left without a position
                     };
                     let Some(found) = index.nearest(lat, lon) else {
@@ -9189,7 +9189,7 @@ mod curvilinear_render_tests {
                         continue;
                     };
                     let (fi, fj) = (found.i as u32, found.j as u32);
-                    let Some((flat, flon)) = index.centre(fi, fj) else {
+                    let Some((flat, flon)) = index.center(fi, fj) else {
                         moved += 1;
                         continue;
                     };
@@ -9288,7 +9288,7 @@ mod curvilinear_render_tests {
         // 60, column 4 is 85 — both still above row 0, but the fold is what
         // makes a one-sample rule fragile rather than wrong here.
         assert!(
-            index.centre(4, nj - 1).expect("centre").0 > index.centre(0, nj - 1).expect("centre").0
+            index.center(4, nj - 1).expect("center").0 > index.center(0, nj - 1).expect("center").0
         );
     }
 
