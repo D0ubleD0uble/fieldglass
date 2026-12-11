@@ -1,7 +1,8 @@
-// The fields that show only while their toggle is on keep their room but are
-// invisible while it is off (#1260). `spacing-hidden` was styled for the
-// graticule spacing and the Bounds fields only, so the contour interval box
-// showed with Contours unticked. Read through the real panel's computed style.
+// The fields that show only while their toggle is on are hidden while it is
+// off (#1260). The rule was once styled for the graticule spacing and the
+// Bounds fields only, so the contour interval box showed with Contours
+// unticked; every control now takes it from one function (controlStates,
+// #1054). Read through the real panel's layout.
 
 import * as assert from "assert";
 import * as path from "path";
@@ -68,6 +69,12 @@ suite("Toggle-dependent fields hide with their toggle (#1260)", () => {
       await panel.waitSent(isType("gridReady"), from, "the render after a second hide and show");
       state = await panel.drive([]);
       assert.strictEqual(state.fieldVisibility["graticule-spacing-label"], "hidden", "Graticule off, shown again");
+      // Bounds is a row of the lat/lon warps only.
+      from = panel.sent.length;
+      await panel.drive([{ id: "picker-projection", value: "equirectangular" }]);
+      await panel.waitSent(isType("gridReady"), from, "the render on equirectangular");
+      state = await panel.drive([]);
+      assert.strictEqual(state.fieldVisibility["bounds-manual-fields"], "hidden", "Bounds Auto");
       state = await panel.drive([{ selector: 'input[name="bounds-mode"][value="manual"]', checked: true }]);
       assert.strictEqual(state.fieldVisibility["bounds-manual-fields"], "visible", "Bounds Manual");
       state = await panel.drive([{ selector: 'input[name="bounds-mode"][value="auto"]', checked: true }]);

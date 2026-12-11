@@ -275,7 +275,9 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
 | `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
 | `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
-| `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 5 |
+| `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 5 |
+| `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
+| `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
 
 ---
 
@@ -613,6 +615,8 @@ Render on its one message.
       looks like the old text with no place after it, the place said twice,
       or a message number that is not the one clicked.
 
+---
+
 ## 4. Every field of a multi-field GRIB2 message is listed (#1840)
 
 `F: crates/fieldglass-grib2/tests/fixtures/rap_multi_field_uv_925mb.grib2`, a
@@ -628,7 +632,107 @@ real RAP message holding U then V at 925 hPa in one message (wgrib2 lists them
       arrows draw over the RAP domain with no pairing warning. Failure looks
       like a "not a pair" or level/time mismatch note, or no arrows.
 
-## 5. An unnamed sub-center reads `Sub-center` (#1684)
+---
+
+## 5. The render panel puts the map first (#1054)
+
+The layout itself is held by `map-first.test.ts`, which measures the map's
+place through every control change. What no test can judge is how the panel
+looks, so the checks marked **priority** are the ones to look at in the dark,
+light and high-contrast themes (*Preferences: Color Theme*).
+
+**`B: samples/0.6.0/gfs_wind.grib2`.** Two messages, 10 m u and v, so Compare
+has a Field B and Arrows has a pair. Render message 0, in an editor group
+about 1400 px wide.
+
+- [ ] **priority: The map and its color bar are on top.** Under the heading
+      (two or three one-line rows) come the map and its color bar, side by
+      side, the color bar as tall as the map. The controls are in a drawer on
+      the right, with the sections Data, Color, Projection, Overlays, Compare
+      and Animate. The status line, the Zonal average and Line plot boxes are
+      under the map. Look at it in the dark, light and high-contrast themes.
+      Failure looks like a control row above the map, a color bar shorter
+      than the map, text or borders that cannot be told from the background
+      in one of the themes, or a drawer that runs past the window's bottom
+      with no scroll bar.
+- [ ] **Nothing under or beside the map moves it.** Note where the map's top
+      edge sits against the editor's tab bar. Then tick Line plot and click
+      the map, tick Zonal average, tick Contours, Graticule and Arrows, pick
+      `Difference (A − B)` in Compare, and pick another colormap. After each,
+      the map's top edge is where it was. Failure looks like the map jumping
+      down by a line (20 to 50 px) as a row or plot appears.
+- [ ] **A hidden field leaves no gap.** In Overlays, tick and untick
+      Graticule: its spacing field appears beside it and goes again, and the
+      rows under it close up. Do the same with Arrows (the V component and
+      arrow spacing) and with Compare (Field B). Failure looks like an empty
+      band left in the drawer where the field was.
+- [ ] **Sections close one by one and are remembered.** Close Overlays and
+      Compare by clicking their names. Change the colormap, which makes Color
+      the section last used. Click another editor tab and come back, then
+      run *Developer: Reload Webviews*: each time Overlays and Compare are
+      still closed, Color is open, and the colormap is kept. Now close Color
+      itself, close the drawer with the Controls button and open it again:
+      Color stays closed, since you closed it after using it. Failure looks
+      like a closed section opening again on its own, or the drawer opening
+      on a section you closed.
+- [ ] **The Controls button hides the drawer and gives the map its room.**
+      Click Controls: the drawer goes, leaving only the button, and the map
+      widens into the room. Click it again: the drawer is back as you left
+      it. The button can be reached with Tab and pressed with Enter or Space.
+- [ ] **The drawer scrolls on its own.** With every section open, put the
+      mouse over the drawer and turn the wheel past its bottom. The drawer
+      scrolls to its end and stops there; the page and the map do not move.
+      Tab through the drawer to its last control (in Animate): the drawer
+      scrolls to it, the map stays.
+- [ ] **A narrow panel puts the drawer under the map.** Make the editor group
+      narrower than about 640 px (split the editor, or drag the sash). The
+      map stays at the top, now full width, and the drawer sits under it as a
+      sheet across the panel. No control runs past the sheet's right edge.
+      The Controls button hides and shows the sheet. Failure looks like the
+      drawer squeezed beside a thin map, or controls cut off at the right.
+
+**`S: samples/mirs_swath.nc`, `TPW`.** It has controls this grid cannot use
+(see the regression floor), so the "Not available for this grid" line shows.
+
+- [ ] **priority: The reasons open over the map.** Note the map's top edge,
+      then open `Not available for this grid` under the heading. The list of
+      reasons opens over the map's top, readable on its own background in
+      all three themes, and the map does not move down. Close it: nothing has
+      moved. Failure looks like the map pushed down by the list, or the list
+      text drawn straight onto the map's colors.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`,
+copied.** One message, so two copies of it make a file where the drawn
+message matches twice and the panel must ask which one. Copy it first:
+`cp crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2 samples/0.6.0/pick.grib2`.
+
+- [ ] **A pick awaited shows the picker, and the focus comes back to
+      Controls.** Open `pick.grib2`, render message `#0`, and close the drawer
+      with Controls. Close the `pick.grib2` editor tab (keep the render panel
+      open), write two copies over the file
+      (`cat crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2{,} > samples/0.6.0/pick.grib2`),
+      and open `pick.grib2` again. Bring the render panel to the front and
+      toggle Flip Y axis (it is in the closed drawer: open the drawer, toggle
+      it, close the drawer). The heading reads `No message drawn`, and the
+      drawer opens by itself on Data with the Message picker focused. Pick
+      `#1`. The message is drawn, the drawer closes again as you left it, and
+      pressing Space opens it: the focus is on Controls. Failure looks like
+      the picker hidden in a closed drawer, the drawer left open after the
+      pick, or Space doing nothing because the focus fell to the page.
+- [ ] **A refused pick leaves no focus behind.** Close the `pick.grib2` tab
+      and the render panel, copy the single file over `pick.grib2` again, and
+      go through the check above up to the Message picker being focused.
+      Then, instead of picking, close the `pick.grib2` editor tab, empty the file
+      (`: > samples/0.6.0/pick.grib2`), and open it again; the panel says the
+      file cannot be read. Pick `#1` from the list it still shows: it is
+      refused with the same error, and nothing is drawn. Now run *Developer:
+      Reload Webviews*. Pressing Space does not toggle the drawer: the page
+      written again was not handed the focus of a pick that never drew.
+      Delete `pick.grib2` afterwards.
+
+---
+
+## 6. An unnamed sub-center reads `Sub-center` (#1684)
 
 `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1`, Météo-France
 (center 85) with sub-center 105, which WMO Common Code Table C-12 does not name
@@ -636,8 +740,8 @@ under it.
 
 - [ ] **The Center column spells it the American way.** Open the file with
       *Open With…*, *Fieldglass Viewer*. Message `#0`'s Center cell reads
-      `… Météo-France (Sub-center 105)`. Failure looks like `Sub-centre 105`,
-      as 0.6 showed it, or no sub-center at all.
+      `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
+      `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
 
 ## No manual check
 
