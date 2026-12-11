@@ -649,7 +649,7 @@ pub(crate) fn check_after_sharding(after: &[Codec]) -> Result<(), FieldglassErro
         )
     }) {
         Some(step) => Err(FieldglassError::Parse(format!(
-            "a Zarr v3 array states codec {} after `sharding_indexed`, where the \
+            "a codec chain states codec {} after `sharding_indexed`, where the \
              specification allows only bytes-to-bytes codecs",
             step.name()
         ))),
@@ -733,17 +733,30 @@ pub(crate) fn compose_transposes(
 ) -> Result<Option<Vec<usize>>, FieldglassError> {
     let mut composed: Option<Vec<usize>> = None;
     for step in before {
-        // Every other codec this crate parses is array→bytes or bytes→bytes,
-        // and the specification puts only array→array codecs before the one
-        // array→bytes codec, so a chain naming one here is not valid (#1061).
-        // An array→array codec this crate does not read is refused when its
-        // name is parsed.
-        let Codec::Transpose { order } = step else {
-            return Err(FieldglassError::Parse(format!(
-                "a Zarr v3 array states codec {} before `sharding_indexed`, where the \
-                 specification allows only array-to-array codecs",
-                step.name()
-            )));
+        let order = match step {
+            Codec::Transpose { order } => order,
+            // An array→array codec, so valid here per the specification, but
+            // read today only from a Zarr v2 array's filters, which has no
+            // sharding codec to stand before (#1833).
+            Codec::FixedScaleOffset(_) => {
+                return Err(FieldglassError::UnsupportedSection(
+                    "a `fixedscaleoffset` filter before `sharding_indexed` is not read; \
+                     only `transpose` is read there"
+                        .to_string(),
+                ));
+            }
+            // Every other codec this crate parses is array→bytes or
+            // bytes→bytes, and the specification puts only array→array codecs
+            // before the one array→bytes codec, so a chain naming one here is
+            // not valid (#1061). An array→array codec this crate does not
+            // read is refused when its name is parsed.
+            _ => {
+                return Err(FieldglassError::Parse(format!(
+                    "a Zarr v3 array states codec {} before `sharding_indexed`, where \
+                     the specification allows only array-to-array codecs",
+                    step.name()
+                )));
+            }
         };
         check_permutation(order, rank)?;
         // The earlier steps' stored axis `order[k]` became this step's stored
@@ -1017,7 +1030,8 @@ mod tests {
     }
 
     /// A `fixedscaleoffset` step is array→array, so a sharding codec may not
-    /// have one after it, and only a `transpose` is read before it.
+    /// have one after it, and only a `transpose` is read before it. Neither
+    /// refusal calls the filter, which only a v2 array holds, a v3 codec.
     #[test]
     fn a_value_filter_is_refused_beside_a_sharding_codec() {
         let chain = CodecChain::from_v2(
@@ -1029,12 +1043,12 @@ mod tests {
         .unwrap();
         let err = check_after_sharding(chain.steps()).unwrap_err();
         assert!(
-            matches!(&err, FieldglassError::Parse(m) if m.contains("`fixedscaleoffset`")),
+            matches!(&err, FieldglassError::Parse(m) if m.contains("`fixedscaleoffset`") && !m.contains("v3")),
             "{err:?}"
         );
         let err = compose_transposes(chain.steps(), 2).unwrap_err();
         assert!(
-            matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("`fixedscaleoffset`")),
+            matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("`fixedscaleoffset`") && !m.contains("v3")),
             "{err:?}"
         );
     }
