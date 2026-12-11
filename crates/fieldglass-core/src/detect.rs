@@ -124,9 +124,9 @@ pub enum Format {
 /// Detect format from the first bytes of a file.
 /// Returns `Unknown` if the bytes don't match any known magic sequence.
 ///
-/// GRIB, BUFR, TIFF and classic NetCDF are told by their first eight bytes. An HDF5 file
-/// may put its signature after a userblock, as far as [`DETECT_WINDOW`] in, so
-/// a prefix shorter than that misses one that does.
+/// GRIB, BUFR, TIFF and classic NetCDF are told by their first eight bytes.
+/// An HDF5 file may put its signature after a userblock, as far as
+/// [`DETECT_WINDOW`] in, so a prefix shorter than that misses one that does.
 ///
 /// ```
 /// use fieldglass_core::{Format, detect_from_bytes};

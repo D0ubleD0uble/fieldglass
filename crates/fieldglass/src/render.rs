@@ -1554,7 +1554,8 @@ fn with_warp_target<R>(
     // the fractional index, so it keeps the regular map.
     let inverse = match Resampling::from_grid(geometry.resampling(), resolved.resampling) {
         Resampling::Nearest => geometry.reduced_inverse_at(source.points_per_row),
-        Resampling::Bilinear => geometry.inverse_at(),
+        // Every method but nearest reads the fractional index.
+        _ => geometry.inverse_at(),
     };
 
     let grid = SourceGrid {
@@ -1585,14 +1586,11 @@ fn with_warp_target<R>(
 /// request would name a blend that never happened (#445).
 #[cfg(feature = "render")]
 fn warp_summary(source: &Source<'_>, target_kind: WarpTarget, method: Resampling) -> String {
-    let resample_label = match method {
-        Resampling::Nearest => "nearest",
-        Resampling::Bilinear => "bilinear",
-    };
     format!(
-        "{} → {} ({resample_label})",
+        "{} → {} ({})",
         source_projection_summary(source),
         target_kind.label(),
+        method.as_str(),
     )
 }
 

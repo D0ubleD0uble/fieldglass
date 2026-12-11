@@ -42,7 +42,13 @@ use crate::colormap_tables::COLORMAPS;
 /// How a colormap is meant to be read: a sequential ramp runs low → high, a
 /// diverging one runs from one hue through a neutral midpoint to another and
 /// suits anomalies and differences.
+///
+/// `#[non_exhaustive]`, so a later release can add a kind, such as a stepped
+/// palette with fixed breaks (#1748), without a breaking change. A `match`
+/// outside this crate needs a wildcard arm; [`ColormapKind::as_str`] names
+/// every kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ColormapKind {
     /// A ramp read low → high.
     Sequential,
@@ -65,9 +71,14 @@ impl ColormapKind {
 /// orders of magnitude (precipitation, AOD, chlorophyll) get resolvable color
 /// across their whole range. Under `Log10` a non-positive value has no
 /// logarithm and paints as missing (see [`scale_position`]).
+///
+/// `#[non_exhaustive]`, so a later release can add a scale without a breaking
+/// change. A caller that transforms values itself, as a shader host does,
+/// calls [`ScaleMode::transform`] rather than matching on the mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[non_exhaustive]
 pub enum ScaleMode {
     /// Color position is the value's position in the range.
     #[default]
@@ -84,6 +95,16 @@ impl ScaleMode {
             ScaleMode::Linear => "linear",
             ScaleMode::Log10 => "log10",
         }
+    }
+
+    /// `v` in the space this scale interpolates over, or `None` when it has no
+    /// place there: a non-finite value under any scale, and under
+    /// [`ScaleMode::Log10`] a non-positive one, which has no logarithm.
+    ///
+    /// The rule [`scale_position`] applies before it rebases and clamps, for a
+    /// host that does those two steps itself.
+    pub fn transform(self, v: f64) -> Option<f64> {
+        transformed(v, self)
     }
 }
 
@@ -1214,6 +1235,27 @@ mod tests {
         // Simpler check: the alpha byte of the top-left flipped pixel is
         // still 255 (it's a present cell).
         assert_eq!(flipped[3], 255);
+    }
+
+    /// The public transform is the rule `scale_position` applies: a shader
+    /// host that transforms with it and then rebases agrees with the painter.
+    #[test]
+    fn transform_is_the_rule_scale_position_rebases() {
+        assert_eq!(ScaleMode::Linear.transform(-3.5), Some(-3.5));
+        assert_eq!(ScaleMode::Log10.transform(100.0), Some(2.0));
+        assert_eq!(ScaleMode::Log10.transform(0.0), None);
+        assert_eq!(ScaleMode::Log10.transform(-1.0), None);
+        for scale in [ScaleMode::Linear, ScaleMode::Log10] {
+            assert_eq!(scale.transform(f64::NAN), None);
+            assert_eq!(scale.transform(f64::INFINITY), None);
+            let (t0, t1) = transformed_domain(1.0, 1000.0, scale);
+            for v in [0.5, 1.0, 7.0, 999.0, 5000.0] {
+                let rebased = scale
+                    .transform(v)
+                    .map(|tv| ((tv - t0) / (t1 - t0)).clamp(0.0, 1.0));
+                assert_eq!(rebased, scale_position(v, 1.0, 1000.0, scale), "{v}");
+            }
+        }
     }
 
     #[test]

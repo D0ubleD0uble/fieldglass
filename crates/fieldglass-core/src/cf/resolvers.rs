@@ -226,6 +226,7 @@ pub struct WrfLambertGrid {
 /// decide which `XLAT`/`XLONG` corners to read before invoking a resolver
 /// (Mercator is the only one that needs the far corner).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WrfMapProj {
     /// `MAP_PROJ == 1`.
     Lambert,

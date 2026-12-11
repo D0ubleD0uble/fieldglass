@@ -2388,6 +2388,7 @@ impl GridGeometry {
 /// [`GridGeometry::proj4`] names for the same grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub enum PlaneUnits {
     /// `x` is a longitude and `y` a latitude, both in degrees.
     Degrees,

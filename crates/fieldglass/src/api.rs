@@ -2591,15 +2591,20 @@ impl Georef {
         // included, rather than a plausible-looking zero (#870). A rotated
         // lat/lon grid has a plane — its own rotated frame, measured in
         // degrees — so it reports one.
-        let affine = geom.plane_affine().map(|a| Affine {
-            x0: a.x0,
-            y0: a.y0,
-            dx: a.dx,
-            dy: a.dy,
-            units: match a.units {
-                PlaneUnits::Metres => AxisUnits::Metres,
-                PlaneUnits::Degrees => AxisUnits::Degrees,
-            },
+        // A plane in units the wire has no word for yet reports nothing,
+        // like a grid with no plane, rather than numbers in the wrong units.
+        let affine = geom.plane_affine().and_then(|a| {
+            Some(Affine {
+                x0: a.x0,
+                y0: a.y0,
+                dx: a.dx,
+                dy: a.dy,
+                units: match a.units {
+                    PlaneUnits::Metres => AxisUnits::Metres,
+                    PlaneUnits::Degrees => AxisUnits::Degrees,
+                    _ => return None,
+                },
+            })
         });
         // Walked once and read twice: the extent is what `placement` asks
         // about, and the perimeter walk is the expensive half of this call.

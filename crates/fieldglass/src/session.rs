@@ -2671,11 +2671,16 @@ impl Session {
                     detail: "BUFR; this build has no BUFR reader".to_string(),
                 });
             }
-            // `Format` is `#[non_exhaustive]`: a format core learns to detect
-            // before this crate opens it is refused like an unknown one.
-            _ => {
+            CoreFormat::Unknown => {
                 return Err(Error::UnsupportedFormat {
                     detail: "the bytes match no container this build knows".to_string(),
+                });
+            }
+            // `Format` is `#[non_exhaustive]`: a format core learns to detect
+            // before this crate opens it is still named in the refusal.
+            other => {
+                return Err(Error::UnsupportedFormat {
+                    detail: format!("{other:?}; this build has no reader for it"),
                 });
             }
         };
@@ -5009,7 +5014,8 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
     // the cell showing the point nearest the pixel (#1759).
     let inverse = match Resampling::from_grid(geometry.resampling(), method) {
         Resampling::Nearest => geometry.reduced_inverse_at(field.georef.points_per_row.as_deref()),
-        Resampling::Bilinear => geometry.inverse_at(),
+        // Every method but nearest reads the fractional index.
+        _ => geometry.inverse_at(),
     };
     let source = SourceGrid {
         ni: field.ni,

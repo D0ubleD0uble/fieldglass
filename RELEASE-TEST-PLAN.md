@@ -632,6 +632,13 @@ Render on its one message.
   the refusal by `crates/fieldglass/tests/detected_without_a_reader.rs`, and
   the addon's token by `format_token_tests` in `crates/fieldglass-napi`. The
   GeoTIFF and BUFR readers bring their own checks.
+- **#1966, `ColormapKind` and other core enums are `#[non_exhaustive]`.** A
+  Rust API change with no behavior to see. The shader host now transforms
+  values through `ScaleMode::transform`.
+  `the_shader_arithmetic_matches_the_cpu_painter` in
+  `crates/fieldglass/tests/decode_and_color.rs` holds the shader to the CPU
+  painter, and `transform_is_the_rule_scale_position_rebases` in core holds
+  the transform to `scale_position`.
 
 ## Recording the outcome
 
