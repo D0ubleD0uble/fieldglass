@@ -9,13 +9,15 @@
 //! Every scenario in the catalog is one benchmark. Gungraun runs `prepare` as
 //! setup, outside the instrumented function, and the benchmark hands the
 //! prepared scenario back so its output is dropped outside it too: the count is
-//! the operation's and nothing else's. `prepare` ends by settling glibc's heap
-//! ([`settle_heap`]), so the allocator work preparation leaves behind is done
-//! before the count starts rather than inside it.
+//! the operation's and nothing else's. The corpus and the catalog are read on
+//! another thread ([`isolated`]), so the heap the operation starts from does
+//! not depend on how many inputs the corpus holds. `prepare` ends by settling
+//! glibc's heap ([`settle_heap`]), so the allocator work preparation leaves
+//! behind is done before the count starts rather than inside it.
 
 use std::hint::black_box;
 
-use fieldglass_perf::{Corpus, Prepared, Via, catalog};
+use fieldglass_perf::{Corpus, Prepared, Via, isolated};
 use gungraun::Callgrind;
 use gungraun::prelude::*;
 
@@ -23,29 +25,25 @@ use gungraun::prelude::*;
 /// position, so `tools/check_perf_gate.py` maps positions back through this
 /// same list, which `run.sh` writes out with `--list`.
 ///
-/// The list is leaked rather than owned. Gungraun drops what is left of it
-/// after `prepare` returns and before the operation starts, and anything freed
-/// there would undo [`settle_heap`]. A leaked slice frees nothing.
+/// Gungraun builds this list in the measured process too. It is read on
+/// another thread and leaked ([`isolated::scenario_ids`]), so a list that grows
+/// with the corpus leaves nothing in the heap the operation runs on, and
+/// nothing is freed when Gungraun drops what is left of it.
 fn scenario_ids() -> &'static [&'static str] {
-    let corpus = Corpus::from_env().expect("the corpus named by FIELDGLASS_PERF_CORPUS");
-    let ids: Vec<&'static str> = catalog(&corpus)
-        .into_iter()
-        .map(|s| &*s.id.leak())
-        .collect();
-    ids.leak()
+    isolated::scenario_ids(corpus)
+}
+
+fn corpus() -> Corpus {
+    Corpus::from_env().expect("the corpus named by FIELDGLASS_PERF_CORPUS")
 }
 
 fn prepare(id: &&'static str) -> Prepared {
-    let prepared = {
-        let corpus = Corpus::from_env().expect("the corpus named by FIELDGLASS_PERF_CORPUS");
-        let scenario = catalog(&corpus)
-            .into_iter()
-            .find(|s| s.id == *id)
-            .expect("an id from scenario_ids");
-        Prepared::new(&corpus, &scenario, Via::Memory)
-    };
-    // Last, once the corpus and the catalog are freed: nothing is freed
-    // between here and the operation.
+    // The corpus and the catalog live on another thread's heap, so this
+    // scenario's preparation starts from the same heap however many inputs the
+    // corpus holds (#1774).
+    let (corpus, scenario) = isolated::scenario(corpus, id);
+    let prepared = Prepared::new(corpus, scenario, Via::Memory);
+    // Last: nothing is freed between here and the operation.
     settle_heap();
     prepared
 }
