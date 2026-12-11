@@ -429,3 +429,57 @@ fn rows_per_strip_past_the_height_means_one_strip() {
     );
     assert_eq!(blocks.len(), 1);
 }
+
+/// IFD 0 has 4000 one-row strips. Every IFD after it starts as a one-strip
+/// image and is then pointed at IFD 0's offset and byte-count arrays, which is
+/// how a small file asks to be decoded into many copies of one large array.
+fn sharing_arrays(ifds: usize) -> Vec<u8> {
+    const ROWS: u64 = 4000;
+    let spec = CLASSIC_LE;
+    let at = data(spec.big);
+    let big = vec![
+        e(256, LONG, &[1]),
+        e(257, LONG, &[ROWS]),
+        e(273, LONG, &vec![at; ROWS as usize]),
+        e(278, LONG, &[1]),
+        e(279, LONG, &vec![1; ROWS as usize]),
+    ];
+    let small = vec![
+        e(256, LONG, &[1]),
+        e(257, LONG, &[1]),
+        e(273, LONG, &[at]),
+        e(278, LONG, &[1]),
+        e(279, LONG, &[1]),
+    ];
+    let mut layout = vec![big];
+    layout.extend(std::iter::repeat_n(small, ifds - 1));
+    let mut built = build(spec, &layout);
+    let first = Tiff::read(&built.bytes).unwrap();
+    let array = |tag| match first.ifds()[0].entry(tag).unwrap().location {
+        ValueLocation::At(range) => range.start,
+        ref other => panic!("{other:?}"),
+    };
+    let (offsets, counts) = (array(273), array(279));
+    for ifd in 1..ifds {
+        built.set_value_field(ifd, 1, ROWS);
+        built.set_count(ifd, 2, ROWS);
+        built.set_value_field(ifd, 2, offsets);
+        built.set_count(ifd, 4, ROWS);
+        built.set_value_field(ifd, 4, counts);
+    }
+    built.bytes
+}
+
+#[test]
+fn ifds_that_share_their_arrays_are_held_to_twice_the_file() {
+    // Two sharing is within the budget, and reads as written: the arrays are
+    // where the file says.
+    let two = sharing_arrays(2);
+    let tiff = Tiff::read(&two).unwrap();
+    assert_eq!(tiff.ifds()[1].blocks().len(), 4000);
+    // Ten would read the 32,000-byte pair ten times from a file of about
+    // 33,000 bytes.
+    let ten = sharing_arrays(10);
+    assert!(ten.len() < 40_000);
+    assert_refused(&ten, "overlap or share their values");
+}

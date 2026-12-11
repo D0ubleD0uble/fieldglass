@@ -69,8 +69,10 @@
 //! read in part: an IFD or a tag value or a block past the end of the file, an
 //! IFD chain that loops or runs past 65,536 IFDs, an IFD of more than 65,535
 //! entries, a missing size or block array, fewer block addresses than the
-//! image has blocks. A file that is not a TIFF at all is
-//! [`FieldglassError::InvalidMagic`].
+//! image has blocks. So is a file whose IFDs overlap or share their values so
+//! much that reading them would take more than twice the file's size, which
+//! is how a small file could otherwise ask for a great deal of memory. A file
+//! that is not a TIFF at all is [`FieldglassError::InvalidMagic`].
 
 mod ifd;
 mod image;

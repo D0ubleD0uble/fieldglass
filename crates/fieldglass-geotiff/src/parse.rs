@@ -6,6 +6,7 @@
 //! therefore makes three requests per IFD and never one per tag.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use fieldglass_core::bytes::read_exact;
@@ -25,6 +26,47 @@ pub(crate) const MAX_IFDS: usize = 65_536;
 /// 16 bits, so this is its natural limit too; libtiff refuses a larger BigTIFF
 /// count the same way.
 pub(crate) const MAX_ENTRIES: u64 = 65_535;
+
+/// Bytes the whole walk may read beyond twice the file's size.
+const READ_SLACK: u64 = 64 << 10;
+
+/// How many bytes the IFD walk may still read.
+///
+/// A writer puts each IFD and each of its values in its own place in the file,
+/// so the walk reads each byte of the file at most once. A hostile file can
+/// instead point many IFDs at one large value, or start IFDs a few bytes apart
+/// so their entries overlap, and have a small file decode into far more memory
+/// than it holds (every offset becomes a `u64`, every entry an [`Entry`]). The
+/// walk is therefore held to twice the file's size, plus [`READ_SLACK`], which
+/// no file whose parts are where TIFF puts them comes near.
+struct Budget {
+    left: Cell<u64>,
+    limit: u64,
+}
+
+impl Budget {
+    fn for_size(size: u64) -> Self {
+        let limit = size.saturating_mul(2).saturating_add(READ_SLACK);
+        Self {
+            left: Cell::new(limit),
+            limit,
+        }
+    }
+
+    fn spend(&self, bytes: u64, size: u64) -> Result<(), FieldglassError> {
+        match self.left.get().checked_sub(bytes) {
+            Some(left) => {
+                self.left.set(left);
+                Ok(())
+            }
+            None => Err(parse_error(format!(
+                "the IFDs would read more than {} bytes of a {size}-byte file; they overlap \
+                 or share their values",
+                self.limit
+            ))),
+        }
+    }
+}
 
 /// What the header says.
 pub(crate) struct Header {
@@ -139,6 +181,7 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     }
     let mut ifds = Vec::new();
     let mut seen = BTreeSet::new();
+    let budget = Budget::for_size(source.size());
     let mut next = header.first_ifd;
     while next != 0 {
         if ifds.len() == MAX_IFDS {
@@ -152,7 +195,7 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
                 ifds.len().saturating_sub(1)
             )));
         }
-        let ifd = read_ifd(source, header, ifds.len(), next)?;
+        let ifd = read_ifd(source, header, &budget, ifds.len(), next)?;
         next = ifd.next_offset;
         ifds.push(ifd);
     }
@@ -193,6 +236,7 @@ impl Shape {
 fn read_ifd<S: ByteSource + ?Sized>(
     source: &S,
     header: &Header,
+    budget: &Budget,
     index: usize,
     at: u64,
 ) -> Result<Ifd, FieldglassError> {
@@ -203,6 +247,7 @@ fn read_ifd<S: ByteSource + ?Sized>(
 
     let count_range = inside(at, shape.count, size)
         .ok_or_else(|| here(format!("starts past the end of the {size}-byte file")))?;
+    budget.spend(count_range.len, size)?;
     let count_bytes = fetch(source, count_range)?;
     let count = match header.variant {
         TiffVariant::Classic => u64::from(e.u16(&count_bytes)),
@@ -220,6 +265,7 @@ fn read_ifd<S: ByteSource + ?Sized>(
             "{count} entries and the next-IFD offset run past the end of the {size}-byte file"
         ))
     })?;
+    budget.spend(body_range.len, size)?;
     let body = fetch(source, body_range)?;
 
     let mut entries = Vec::with_capacity(count as usize);
@@ -242,6 +288,10 @@ fn read_ifd<S: ByteSource + ?Sized>(
         })
         .collect();
     if !wanted.is_empty() {
+        budget.spend(
+            wanted.iter().fold(0u64, |n, r| n.saturating_add(r.len)),
+            size,
+        )?;
         source.prefetch(&wanted)?;
     }
     let values = Values {
