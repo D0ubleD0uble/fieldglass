@@ -10,8 +10,10 @@ import * as assert from "assert";
 
 import {
   CanceledError,
+  fromWire,
   isCanceled,
   isSuperseded,
+  toWire,
   WorkerOffThread,
   type FromWorker,
   type OffThreadHandle,
@@ -23,6 +25,10 @@ import {
 class FakeWorker implements WorkerLike {
   readonly got: ToWorker[] = [];
   terminated = false;
+  exited = false;
+  /** Busy in a native call that ending the worker cannot stop: it exits
+   *  only when {@link finish} is called. */
+  blocking = false;
   private readonly listeners: Record<string, Array<(arg: never) => void>> = { message: [], error: [], exit: [] };
 
   postMessage(message: ToWorker): void {
@@ -33,7 +39,14 @@ class FakeWorker implements WorkerLike {
   terminate(): void {
     this.terminated = true;
     // A real worker says it exited once it has.
-    queueMicrotask(() => this.emit("exit", 1));
+    if (!this.blocking) queueMicrotask(() => this.finish());
+  }
+
+  /** The native call returns, and an ended worker's thread exits. */
+  finish(): void {
+    if (!this.terminated || this.exited) return;
+    this.exited = true;
+    this.emit("exit", 1);
   }
 
   on(event: string, listener: (arg: never) => void): this {
@@ -77,10 +90,15 @@ function handle(): OffThreadHandle {
   };
 }
 
-function setUp(): { client: WorkerOffThread<OffThreadHandle>; workers: FakeWorker[]; h: OffThreadHandle } {
+function setUp(blocking = false): {
+  client: WorkerOffThread<OffThreadHandle>;
+  workers: FakeWorker[];
+  h: OffThreadHandle;
+} {
   const workers: FakeWorker[] = [];
   const client = new WorkerOffThread<OffThreadHandle>(() => {
     const w = new FakeWorker();
+    w.blocking = blocking;
     workers.push(w);
     return w;
   });
@@ -181,7 +199,8 @@ suite("Off-thread native calls (#1060)", () => {
     const { err } = await running;
     assert.ok(isCanceled(err) && !isSuperseded(err), "rejected at once as canceled");
     assert.ok(workers[0].terminated, "the worker running it was ended");
-    assert.strictEqual(workers.length, 2, "the waiting call started a new worker");
+    await tick();
+    assert.strictEqual(workers.length, 2, "once it exited, the waiting call started a new worker");
     assert.deepStrictEqual(
       workers[1].got.map((m) => m.kind),
       ["open", "call"],
@@ -209,6 +228,74 @@ suite("Off-thread native calls (#1060)", () => {
     assert.strictEqual(workers[0].calls().length, 2, "then runs on the same worker");
     workers[0].answer("new picture");
     assert.strictEqual(await newer, "new picture");
+  });
+
+  test("a cancel after a supersede ends the worker still busy with the superseded call", async () => {
+    const { client, workers, h } = setUp();
+    const first = new AbortController();
+    const second = new AbortController();
+    const old = outcome(client.run(h, "renderGrid", [0, {}] as never, first.signal));
+    const newer = outcome(client.run(h, "renderGrid", [1, {}] as never, second.signal));
+    first.abort(new CanceledError(true));
+    second.abort(new CanceledError());
+    assert.ok(isSuperseded((await old).err));
+    assert.ok(isCanceled((await newer).err));
+    assert.ok(workers[0].terminated, "nobody waits for its call, so the worker is ended");
+    await tick();
+    const next = client.run(h, "probePixel", [0, {}, 1, 1] as never);
+    assert.strictEqual(workers.length, 2, "the next call does not wait for the abandoned one");
+    assert.strictEqual(workers[1].calls()[0].method, "probePixel");
+    workers[1].answer("probe");
+    assert.strictEqual(await next, "probe");
+  });
+
+  test("rapid cancels leave at most one ended worker alive; the next starts when it exits", async () => {
+    const { client, workers, h } = setUp(true);
+    const alive = () => workers.filter((w) => !w.exited).length;
+    let most = 0;
+    for (let i = 0; i < 6; i++) {
+      const asked = new AbortController();
+      const p = outcome(client.run(h, "renderGrid", [i, {}] as never, asked.signal));
+      await tick();
+      asked.abort(new CanceledError());
+      assert.ok(isCanceled((await p).err), `cancel ${i} answers at once`);
+      await tick();
+      most = Math.max(most, alive());
+    }
+    assert.ok(most <= 2, `at most two workers alive, saw ${most}`);
+    assert.strictEqual(workers.length, 1, "no worker starts while the ended one still runs");
+    const next = client.run(h, "probePixel", [0, {}, 1, 1] as never);
+    await tick();
+    assert.strictEqual(workers.length, 1, "the next call waits for it");
+    workers[0].finish();
+    await tick();
+    assert.strictEqual(workers.length, 2, "and starts in a new worker once it exits");
+    assert.strictEqual(workers[1].calls()[0].method, "probePixel");
+    workers[1].answer("probe");
+    assert.strictEqual(await next, "probe");
+  });
+
+  test("an error crosses the thread with its name, code and causes", () => {
+    const inner = Object.assign(new Error("bad section 5"), { code: "invalid_data" });
+    const outer = Object.assign(new Error("render failed"), { code: "decode" });
+    Object.defineProperty(outer, "cause", { value: inner });
+    outer.name = "FieldglassError";
+    // Through a structured clone, as `postMessage` sends it.
+    const back = fromWire(structuredClone(toWire(outer)));
+    assert.strictEqual(back.message, "render failed");
+    assert.strictEqual(back.name, "FieldglassError");
+    assert.strictEqual((back as { code?: string }).code, "decode");
+    const cause = (back as { cause?: unknown }).cause;
+    assert.ok(cause instanceof Error, "the cause is an Error again");
+    assert.strictEqual(cause.message, "bad section 5");
+    assert.strictEqual((cause as { code?: string }).code, "invalid_data");
+    assert.ok(!Object.keys(back).includes("cause"), "cause is not enumerable, as Error makes it");
+    // A loop is cut, not followed for ever.
+    const looped = new Error("a");
+    Object.defineProperty(looped, "cause", { value: looped });
+    let depth = 0;
+    for (let w = toWire(looped).cause; w; w = w.cause) depth++;
+    assert.ok(depth > 0 && depth <= 4, `cut at depth ${depth}`);
   });
 
   test("a worker that dies fails its running call, and the next call gets a new worker", async () => {

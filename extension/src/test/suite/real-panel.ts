@@ -191,8 +191,18 @@ export interface PageState {
   playDisabled: boolean;
   /** The line that says the panel is drawing, with its Cancel (#1060): whether
    *  it is up (it shows 80 ms later, by CSS), what it says, and whether Cancel
-   *  can be pressed. `null` for a page without one. */
-  busy: { shown: boolean; text: string; cancelEnabled: boolean } | null;
+   *  can be pressed. `visibility` is its computed visibility; `showDelayMs`
+   *  the delay its show animation waits from the moment it is put up, and
+   *  `showDone` whether that delay has passed (`null` and `false` while it
+   *  is hidden). `null` for a page without one. */
+  busy: {
+    shown: boolean;
+    text: string;
+    cancelEnabled: boolean;
+    visibility: string;
+    showDelayMs: number | null;
+    showDone: boolean;
+  } | null;
   /** A GRIB panel's message picker, offered when its message is gone from a
    *  file that changed (#959): every message offered, `null` while hidden,
    *  and the one chosen (`""` for none). */
@@ -1010,6 +1020,14 @@ const DRIVER = `
           shown: !byId('busy').hidden,
           text: byId('busy-text') ? byId('busy-text').textContent : '',
           cancelEnabled: !!byId('cancel-work') && !byId('cancel-work').disabled,
+          visibility: getComputedStyle(byId('busy')).visibility,
+          ...(() => {
+            const a = byId('busy').getAnimations()[0];
+            return {
+              showDelayMs: a ? Number(a.effect.getTiming().delay) : null,
+              showDone: !!a && a.playState === 'finished',
+            };
+          })(),
         } : null,
         canvasVisibility: byId('canvas').style.visibility,
         image: boxOf(byId('canvas')),

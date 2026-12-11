@@ -7,8 +7,9 @@
 // and Cancel can always work: the call rejects at once, the worker is ended,
 // and its files are opened again in the next one. Node cannot interrupt native
 // code, so the ended worker runs its call to the end before its thread exits
-// (a Mollweide render canceled 100 ms in exited about a second later); it
-// holds a core until then, and nothing waits for it.
+// (a Mollweide render canceled 100 ms in exited about a second later). The
+// next worker starts once it has exited, so one canceled call at most holds a
+// core and a copy of the files.
 //
 // The provider calls through {@link OffThread} alone: a request in, a promise
 // out, and an `AbortSignal` to cancel it. An `AsyncTask` binding can replace
@@ -106,12 +107,14 @@ export type ToWorker =
   | { kind: "close"; file: number }
   | { kind: "call"; id: number; file: number; method: OffThreadMethod; args: unknown[] };
 
-/** An error as it crosses the thread: its message, and its own fields (the
- *  addon's `code`, a render's `rangeRefusal`), which a structured clone of an
- *  `Error` drops. */
+/** An error as it crosses the thread: its message, its name, its own fields
+ *  (the addon's `code`, a render's `rangeRefusal`) and its `cause`, which a
+ *  structured clone of an `Error` drops or flattens. */
 export interface WireError {
   message: string;
+  name?: string;
   fields: Record<string, unknown>;
+  cause?: WireError;
 }
 
 /** What the worker posts back: the answer to call `id`. */
@@ -119,14 +122,32 @@ export type FromWorker =
   | { id: number; ok: true; value: unknown }
   | { id: number; ok: false; error: WireError };
 
-export function toWire(err: unknown): WireError {
+/** How many `cause`s deep an error crosses the thread; a deeper chain, or a
+ *  loop, is cut there. */
+const WIRE_CAUSE_DEPTH = 4;
+
+export function toWire(err: unknown, depth = 0): WireError {
   if (!(err instanceof Error)) return { message: String(err), fields: {} };
-  const fields = Object.fromEntries(Object.entries(err).filter(([key]) => key !== "stack"));
-  return { message: err.message, fields };
+  const fields = Object.fromEntries(
+    Object.entries(err).filter(([key]) => key !== "stack" && key !== "cause" && key !== "name"),
+  );
+  const wire: WireError = { message: err.message, fields };
+  if (err.name !== "Error") wire.name = err.name;
+  const cause = (err as { cause?: unknown }).cause;
+  if (cause !== undefined && depth < WIRE_CAUSE_DEPTH) wire.cause = toWire(cause, depth + 1);
+  return wire;
 }
 
+// When #1072 gives the addon's failures a `FieldglassError` class, an error
+// that crossed the thread must be rebuilt as one here, not as a plain `Error`.
 export function fromWire(wire: WireError): Error {
-  return Object.assign(new Error(wire.message), wire.fields);
+  const err = Object.assign(new Error(wire.message), wire.fields);
+  if (wire.name) err.name = wire.name;
+  if (wire.cause) {
+    // Not enumerable, as `new Error(message, { cause })` makes it.
+    Object.defineProperty(err, "cause", { value: fromWire(wire.cause), writable: true, configurable: true });
+  }
+  return err;
 }
 
 // ---------------------------------------------------------------------------
@@ -141,6 +162,11 @@ export interface WorkerLike {
   on(event: "error", listener: (err: Error) => void): unknown;
   on(event: "exit", listener: (code: number) => void): unknown;
 }
+
+// `canceled` and `worker_stopped` are the host's own codes. Rust's
+// `Error::code()` names neither, and must not: a host tells these apart from
+// the addon's refusals by the code alone. `closed` is the addon's own code,
+// used here for the same refusal.
 
 /** The worker stopped without being asked to: it threw outside a call, or its
  *  thread ended. The call it was running rejects with this. */
@@ -179,9 +205,16 @@ interface Live {
  *  sent the call it is to run now. Aborting a call that waits removes it.
  *  Aborting the call the worker is running ends the worker, unless a newer
  *  call superseded it: then the worker runs it to its end and its answer is
- *  dropped. A worker that ends, asked to or not, is replaced at the next call,
- *  and that one opens its files again from their sources. The call it was
- *  running is not sent again: a call that ended a worker could end the next.
+ *  dropped. A cancel also ends a worker still busy with such a call, since
+ *  nobody waits for it. A worker that ends, asked to or not, is replaced at the
+ *  next call, and that one opens its files again from their sources. The call
+ *  it was running is not sent again: a call that ended a worker could end the
+ *  next.
+ *
+ *  An ended worker finishes its native call before its thread exits, holding
+ *  a core and its own copy of each file it opened. At most one may be left
+ *  doing that: while it is, no new worker starts, and the calls wait (the
+ *  caller of the canceled one already has its answer).
  */
 export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> {
   private readonly files = new Map<H, number>();
@@ -191,6 +224,8 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
   private readonly waiting: Job[] = [];
   private running: Job | null = null;
   private live: Live | null = null;
+  /** A worker that was ended and has not exited yet. */
+  private ending: Live | null = null;
   private disposed = false;
 
   /** `spawn` starts a worker: `native-worker.js` in a `Worker`, or a stand-in. */
@@ -262,17 +297,22 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
     if (at >= 0) {
       this.waiting.splice(at, 1);
       this.settle(job, false, reason);
+    } else if (job === this.running) {
+      this.settle(job, false, reason);
+    } else {
       return;
     }
-    if (job !== this.running) return;
-    this.settle(job, false, reason);
     // Superseded: the worker runs it to its end, which `pump` waits for.
     if (isSuperseded(reason)) return;
-    // Canceled: a synchronous native call cannot be stopped, so its thread is
-    // given up on, and the calls that wait go to a new one at once.
-    this.running = null;
-    this.retire();
-    this.pump();
+    // Canceled. A call the worker runs that nobody waits for any more (this
+    // one, or one a newer call superseded before this cancel) is given up
+    // on: a synchronous native call cannot be stopped, so its thread is
+    // ended, and the calls that wait go to a new one.
+    if (this.running?.settled) {
+      this.running = null;
+      this.retire();
+      this.pump();
+    }
   }
 
   private settle(job: Job, ok: boolean, value: unknown): void {
@@ -285,7 +325,8 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
 
   /** Send the next call, if the worker is free. */
   private pump(): void {
-    if (this.running || this.disposed) return;
+    // An ended worker still finishing its call: the next starts once it exits.
+    if (this.running || this.disposed || this.ending) return;
     const job = this.waiting.shift();
     if (!job) return;
     const source = this.sources.get(job.file);
@@ -335,12 +376,20 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
       this.pump();
     };
     worker.on("error", (err) => stopped(err.message));
-    worker.on("exit", (code) => stopped(`exit code ${code}`));
+    worker.on("exit", (code) => {
+      if (this.ending === live) {
+        this.ending = null;
+        this.pump();
+        return;
+      }
+      stopped(`exit code ${code}`);
+    });
     this.live = live;
     return live;
   }
 
-  /** End the worker, which takes its open files with it. */
+  /** End the worker, which takes its open files with it once its thread
+   *  exits. */
   private retire(): void {
     const live = this.live;
     this.live = null;
@@ -349,6 +398,8 @@ export class WorkerOffThread<H extends OffThreadHandle> implements OffThread<H> 
       void live.worker.terminate();
     } catch {
       // Already gone.
+      return;
     }
+    this.ending = live;
   }
 }

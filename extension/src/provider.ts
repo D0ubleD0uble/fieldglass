@@ -384,7 +384,6 @@ export class FieldglassEditorProvider
     let handle: Handle;
     try {
       handle = native.openStore(storeUri.fsPath);
-      this.offThread.register(handle, { store: storeUri.fsPath });
     } catch (err) {
       await reportProblem("error", couldNotOpen("Zarr store", name, storeUri.fsPath, err));
       return;
@@ -393,6 +392,9 @@ export class FieldglassEditorProvider
     try {
       const variables = listVariables(native, handle);
       if (variables.length > 0) {
+        // Registered only once it is kept, so a store with nothing to draw,
+        // closed below, leaves nothing behind (#1060).
+        this.offThread.register(handle, { store: storeUri.fsPath });
         this._zarrHandlesByStore.set(storeUri.toString(), handle);
         this.openZarrRenderPanel(storeUri, variables[0].index);
         return;
@@ -1199,6 +1201,8 @@ export class FieldglassEditorProvider
         return false;
       }
       picking = compareFields;
+      // A render still running for the old message would name it again.
+      gate.supersede();
       // The tab no longer names the message either.
       panel.title = composeTabTitle("pick a message", source);
       gate.keep(current);
@@ -1345,7 +1349,7 @@ export class FieldglassEditorProvider
         };
       } catch (err) {
         unlessSuperseded(err);
-        return { type: "vectorResult", seq: req.seq, messageIndex, error: errorText(err) };
+        return { type: "vectorResult", seq: req.seq, messageIndex, error: errorText(err), ...canceledMark(err) };
       }
     };
 
@@ -1877,6 +1881,8 @@ export class FieldglassEditorProvider
         // document be read again into bytes that do not open, the panel has
         // no file, not the old one (#1338).
         gate.outdate();
+        // A render still running for the old variable would name it again.
+        gate.supersede();
         refusal = `The ${subject.container} ${subject.noun} no longer has a variable to draw.`;
         lost = name;
         panel.title = composeTabTitle("pick a variable", subject.source);
@@ -2195,6 +2201,14 @@ export class FieldglassEditorProvider
           hidden.end();
         });
     };
+    // A page written again, or one whose file changed under it, supersedes
+    // everything asked of it before: those answers would be dropped or wrong,
+    // and the work must not name the panel, or move what it shows, after the
+    // file change or the new page's own request has (#1060).
+    const rewrites = gate.onSuperseded(() => {
+      for (const asked of inFlight.values()) asked.abort(new CanceledError(true));
+      inFlight.clear();
+    });
     let axisAsks = 0;
     let closed = false;
     const listening = panel.webview.onDidReceiveMessage((m: unknown) => {
@@ -2249,6 +2263,7 @@ export class FieldglassEditorProvider
       dispose: () => {
         closed = true;
         listening.dispose();
+        rewrites.dispose();
         // Nobody is left to answer; a call the worker is running ends with it.
         for (const asked of inFlight.values()) asked.abort(new CanceledError());
         inFlight.clear();
@@ -2435,6 +2450,23 @@ export class PanelHandleGate<H> {
     this.adopt(handle);
     this.written += 1;
     this.awaitingReady = true;
+    this.supersede();
+  }
+
+  private readonly supersededListeners = new Set<() => void>();
+
+  /** Call `listener` each time what was asked of the page so far is no longer
+   *  wanted (#1060): the page is written again, or the panel answers that its
+   *  changed file has nothing to draw until something is picked. */
+  onSuperseded(listener: () => void): { dispose(): void } {
+    this.supersededListeners.add(listener);
+    return { dispose: () => this.supersededListeners.delete(listener) };
+  }
+
+  /** What was asked of the page so far is no longer wanted: its answers must
+   *  not name the panel or move what it shows. */
+  supersede(): void {
+    for (const listener of [...this.supersededListeners]) listener();
   }
 
   /** The page stays as it is, and its numbers are read from `handle`'s file
@@ -2512,6 +2544,12 @@ function unlessSuperseded(err: unknown): void {
   if (isSuperseded(err)) throw err;
 }
 
+/** `{ canceled: true }` when the user canceled the request `err` ends (#1060),
+ *  so the page shows no error for it; nothing otherwise. */
+function canceledMark(err: unknown): { canceled?: true } {
+  return isCanceled(err) ? { canceled: true } : {};
+}
+
 // Project the requested overlay layers (coastline / graticule) onto the
 // raster for the current options and post the pixel-space runs back. The
 // forward projection runs in Rust (`projectOverlay`); this never decodes
@@ -2548,7 +2586,7 @@ async function projectOverlay(
     // Correlate the failure with the in-flight request (`seq`) so the
     // panel can resolve it and re-arm the overlay, rather than dead-ending
     // with an advanced `overlaySeq`/`lastOverlayKey` and a blank overlay.
-    return { type: "overlayError", messageIndex: asked.index, seq: req.seq, error: errorText(err) };
+    return { type: "overlayError", messageIndex: asked.index, seq: req.seq, error: errorText(err), ...canceledMark(err) };
   }
 }
 
@@ -2570,7 +2608,7 @@ async function projectContours(
     return { type: "contourReady", messageIndex: asked.index, seq: req.seq, xy: c.xy, segLengths: c.segLengths };
   } catch (err) {
     unlessSuperseded(err);
-    return { type: "contourError", messageIndex: asked.index, seq: req.seq, error: errorText(err) };
+    return { type: "contourError", messageIndex: asked.index, seq: req.seq, error: errorText(err), ...canceledMark(err) };
   }
 }
 
@@ -2612,7 +2650,14 @@ async function zonal(
     return { type: "zonalResult", seq: req.seq, messageIndex: asked.index, result, error: null };
   } catch (err) {
     unlessSuperseded(err);
-    return { type: "zonalResult", seq: req.seq, messageIndex: asked.index, result: null, error: errorText(err) };
+    return {
+      type: "zonalResult",
+      seq: req.seq,
+      messageIndex: asked.index,
+      result: null,
+      error: errorText(err),
+      ...canceledMark(err),
+    };
   }
 }
 

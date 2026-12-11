@@ -5036,6 +5036,9 @@ export function renderImagePanelHtml(
           if (msg.seq !== overlaySeq) return; // stale: a newer request superseded it
           overlayAsked = 0;
           lastOverlayKey = null;
+          // Canceled (#1060): not a failure. The lines on screen stay, and the
+          // next render asks again.
+          if (msg.canceled) return;
           clearOverlay();
           setOverlayStatus('Overlay error: ' + (msg.error || 'projection failed'));
         }
@@ -5495,6 +5498,8 @@ export function renderImagePanelHtml(
           // An answer to a request that has since been superseded is dropped.
           if (msg.seq !== vectorSeq) return;
           vectorAsked = 0;
+          // Canceled (#1060): not a refusal; the arrows on screen stay.
+          if (msg.canceled) return;
           lastVectors = msg.error ? null : msg;
           // An answer for the arrows on screen starts the room. A refusal
           // leaves it as it was: the row still has the wording it had.
@@ -5583,6 +5588,9 @@ export function renderImagePanelHtml(
         function handleContourError(msg) {
           if (msg.seq !== contourSeq) return;
           contourAsked = 0;
+          // Canceled (#1060): not a failure, so the key does not say none
+          // were drawn; the isolines on screen stay.
+          if (msg.canceled) return;
           lastContour = null;
           contourFailed = true;
           drawOverlay();
@@ -6350,6 +6358,8 @@ export function renderImagePanelHtml(
         function handleZonalResult(msg) {
           if (msg.seq !== lineSeq) return;
           if (!zonalOn()) return;
+          // Canceled (#1060): the plot on screen stays.
+          if (msg.canceled) return;
           setAxisPickerHidden(true);
           // A refusal says why — a rotated or projected grid has no latitude
           // circles to average along — rather than leaving an empty plot.

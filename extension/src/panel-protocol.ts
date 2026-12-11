@@ -240,6 +240,13 @@ interface MaybeHandleGone {
   handleGone?: true;
 }
 
+/** The user canceled the request (#1060): set on an answer that carries
+ *  nothing for that reason. Not a failure: the page shows no error for it,
+ *  and keeps what it drew before. */
+interface MaybeCanceled {
+  canceled?: true;
+}
+
 /** `overlayReady`: the requested layers, projected onto the raster. */
 export interface OverlayReadyReply {
   type: "overlayReady";
@@ -249,7 +256,7 @@ export interface OverlayReadyReply {
 }
 
 /** `overlayError`: the overlay could not be projected, and why. */
-export interface OverlayErrorReply extends MaybeHandleGone {
+export interface OverlayErrorReply extends MaybeHandleGone, MaybeCanceled {
   type: "overlayError";
   messageIndex: number;
   seq?: number;
@@ -266,7 +273,7 @@ export interface ContourReadyReply {
 }
 
 /** `contourError`: no contours, and why. */
-export interface ContourErrorReply extends MaybeHandleGone {
+export interface ContourErrorReply extends MaybeHandleGone, MaybeCanceled {
   type: "contourError";
   messageIndex: number;
   seq?: number;
@@ -288,7 +295,7 @@ export type VectorResultReply =
     pairNames: [string, string];
     mismatch: VectorMismatch | null;
   }
-  | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone);
+  | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone & MaybeCanceled);
 
 /** `probeResult`: the field under a clicked pixel (#172), or `null`. */
 export interface ProbeResultReply extends MaybeHandleGone {
@@ -299,7 +306,7 @@ export interface ProbeResultReply extends MaybeHandleGone {
 }
 
 /** `zonalResult`: the field's zonal mean (#240), or why there is none. */
-export interface ZonalResultReply extends MaybeHandleGone {
+export interface ZonalResultReply extends MaybeHandleGone, MaybeCanceled {
   type: "zonalResult";
   seq?: number;
   messageIndex: number;

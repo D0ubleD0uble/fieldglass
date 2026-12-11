@@ -11,6 +11,8 @@
 // National Blend of Models field, whose Mollweide map takes about a second.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
@@ -103,6 +105,17 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       assert.strictEqual(during.busy.text, "Drawing…");
       assert.strictEqual(during.busy.cancelEnabled, true, "and Cancel can be pressed");
       console.log(`[#1060] busy line read back ${reported.toFixed(0)} ms after the request`);
+      // On screen, not only unhidden: it waits out a short delay from the
+      // moment the request goes out, under the 100 ms the issue allows, and
+      // is visible once that has passed.
+      assert.ok(
+        during.busy.showDelayMs !== null && during.busy.showDelayMs < 100,
+        `shown ${during.busy.showDelayMs} ms after the request`,
+      );
+      let up: (typeof during)["busy"] = during.busy;
+      for (let i = 0; i < 50 && up && !up.showDone; i++) up = (await panel.drive([])).busy;
+      assert.ok(up?.showDone, "the busy line's show delay passed while the render ran");
+      assert.strictEqual(up.visibility, "visible", "the busy line is visible once its delay has passed");
 
       const pressed = performance.now();
       await panel.drive([{ id: "cancel-work", click: true }]);
@@ -148,6 +161,77 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       );
     } finally {
       close();
+    }
+  });
+
+  test("a canceled contour request is not shown as a failure", async () => {
+    const { panel, close } = await nbmPanel();
+    try {
+      await panel.drive([{ id: "overlay-contours", checked: true }]);
+      await panel.waitSent((m: Msg) => m.type === "contourReady" || m.type === "contourError", 0, "the first contours");
+      const from = panel.sent.length;
+      // A slow render, and the contours asked for again behind it: both wait
+      // on the drawing thread when Cancel is pressed.
+      await panel.drive([{ id: "picker-projection", value: "mollweide" }]);
+      await panel.drive([{ id: "overlay-contours", checked: false }, { id: "overlay-contours", checked: true }]);
+      await panel.drive([{ id: "cancel-work", click: true }]);
+      const contour = await panel.waitSent(
+        (m: Msg) => m.type === "contourReady" || m.type === "contourError",
+        from,
+        "the canceled contours' answer",
+      );
+      assert.strictEqual(contour.type, "contourError");
+      assert.strictEqual(contour.canceled, true, "it says it was canceled");
+      const after = await panel.drive([]);
+      assert.ok(!/^Contours:/.test(after.contourStatus), `no contour error is shown: "${after.contourStatus}"`);
+      assert.notStrictEqual(after.contourKey, "No contours drawn", "the key does not say none were drawn");
+    } finally {
+      close();
+    }
+  });
+
+  test("a render still running when its file changes does not rename the panel, before or after a pick", async () => {
+    const p = await provider();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1060-"));
+    const file = path.join(dir, "changing.grib2");
+    fs.copyFileSync(NBM(), file);
+    let editor = await openEditor(p, file);
+    const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+    try {
+      await panel.waitSent((m: Msg) => m.type === "gridReady", 0, "the first render");
+      const before = panel.title();
+      // The slowest render (Robinson, about 1.8 s), then the file changes
+      // under it to one without its message.
+      await askRender(panel, 900, { ...SLOW, projection: "robinson" });
+      editor.close();
+      fs.copyFileSync(
+        path.join(extensionPath(), "src", "test", "fixtures", "regular_latlon_surface.grib2"),
+        file,
+      );
+      editor = await openEditor(p, file);
+      // The next request finds the message gone and offers the new file's.
+      let from = panel.sent.length;
+      await askRender(panel, 901, QUICK);
+      const refused = await panel.waitSent(answering(901), from, "the refusal after the change");
+      assert.ok(refused.pickMessages, "the new file's messages are offered");
+      const picking = panel.title();
+      assert.match(picking, /^pick a message/, "the tab asks for a pick");
+      // Long enough for the old render to have ended in the worker: it does
+      // not name the panel after the message that is gone.
+      await new Promise((r) => setTimeout(r, 2_500));
+      assert.strictEqual(panel.title(), picking, "the old render did not rename the panel while it waits on a pick");
+      // A pick names the panel after the picked message.
+      from = panel.sent.length;
+      await panel.sendAsPage({ type: "pickMessage", page: pageNumberOf(panel.html()), messageIndex: 0 });
+      const picked = panel.title();
+      assert.notStrictEqual(picked, before, "the pick renamed the panel");
+      await new Promise((r) => setTimeout(r, 500));
+      assert.strictEqual(panel.title(), picked, "nothing asked before the pick named the panel again");
+      assert.deepStrictEqual(panel.sent.filter(answering(900)), [], "the old render was never answered");
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
