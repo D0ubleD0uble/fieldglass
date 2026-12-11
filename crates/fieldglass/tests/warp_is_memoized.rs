@@ -434,7 +434,7 @@ fn with_fill_value_centers(geometry: &GridGeometry, fill: &[usize]) -> GridGeome
     let (mut lats, mut lons) = (Vec::new(), Vec::new());
     for j in 0..nj {
         for i in 0..ni {
-            let (lat, lon) = index.centre(i, j).unwrap_or((f64::NAN, f64::NAN));
+            let (lat, lon) = index.center(i, j).unwrap_or((f64::NAN, f64::NAN));
             lats.push(lat);
             lons.push(lon);
         }

@@ -430,12 +430,12 @@ fn a_lookup_grid_inverts_every_cell_to_its_own_position() {
     let mut worst = 0.0f64;
     for j in 0..nj {
         for i in 0..ni {
-            let (lat, lon) = ix.centre(i, j).expect("every center is finite");
+            let (lat, lon) = ix.center(i, j).expect("every center is finite");
             let found = ix
                 .nearest(lat, lon)
                 .unwrap_or_else(|| panic!("({i},{j}) at ({lat}, {lon}) was not found"));
             let (flat, flon) = ix
-                .centre(found.i as u32, found.j as u32)
+                .center(found.i as u32, found.j as u32)
                 .expect("the cell it found has a position");
             let separation = central_angle((lat, lon), (flat, flon)).to_degrees();
             worst = worst.max(separation);

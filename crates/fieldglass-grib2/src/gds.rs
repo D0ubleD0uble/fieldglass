@@ -14,7 +14,7 @@ use crate::section::{SectionHeader, parse_section_header};
 use fieldglass_core::{
     CornerPair, FieldglassError, GeostationaryParams, GridFingerprint, GridGeometry,
     LambertAzimuthalParams, LambertParams, PolarStereoParams, StoredRuns, TransverseMercatorParams,
-    bits::sign_magnitude_to_i64, is_oblate_spheroid, normalise_lon, signed_grid_increments,
+    bits::sign_magnitude_to_i64, is_oblate_spheroid, normalize_lon, signed_grid_increments,
 };
 
 /// Section number for the Grid Definition Section.
@@ -921,7 +921,7 @@ impl PolarStereographicTemplate {
 fn derived_last_point(geom: &GridGeometry) -> Option<(f64, f64)> {
     let (ni, nj) = geom.dims()?;
     geom.forward(ni.checked_sub(1)?, nj.checked_sub(1)?)
-        .map(|(lat, lon)| (lat, normalise_lon(lon)))
+        .map(|(lat, lon)| (lat, normalize_lon(lon)))
 }
 
 impl GridDefinitionSection {
@@ -1288,7 +1288,7 @@ impl GridDefinitionSection {
     /// and the placement are one answer by construction (#1011).
     fn derived_corners(&self) -> Option<CornerPair> {
         GridGeometry::from(self).corner_pair().map(|c| CornerPair {
-            lon_last: normalise_lon(c.lon_last),
+            lon_last: normalize_lon(c.lon_last),
             ..c
         })
     }
