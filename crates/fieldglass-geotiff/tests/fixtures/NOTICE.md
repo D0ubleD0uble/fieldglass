@@ -78,7 +78,12 @@ Each fixture has two oracles, and each data fixture a third:
 The decode matches GDAL on every sample of every data fixture. Where GDAL
 and the specifications could disagree, they don't on this matrix: the
 predictors follow TIFF 6.0 section 14 and Adobe's TIFF Technical Note 3, and
-libtiff applies them as written. One place the crate is stricter than
+libtiff applies them as written. libtiff applies them only with a codec that
+takes one (LZW, Deflate, ZSTD and others it has), never to uncompressed or
+PackBits blocks, and GDAL ignores `PREDICTOR` for those when it writes; TIFF
+6.0 does not say either way. The crate follows libtiff, since that is how
+every reader the files are written for reads them (`hand/predictor_ignored`
+below). One place the crate is stricter than
 libtiff, by choice rather than by disagreement: libtiff stops decoding a
 block once it has the bytes it needs and never looks at the rest, so a
 stream that would go on past its block, or is corrupt after that point,
@@ -109,11 +114,38 @@ still reads. The crate refuses both (`tests/decode.rs`).
 | `chunky_tiles_f32_3band_lzw_pred3` | chunky, 48 x 16 tiles | Float32 x 3 | LZW | 3 | three different bands |
 | `planar_strips_be_f64_3band_deflate_pred3` | planar, MM, strips of 11 (last 4) | Float64 x 3 | Deflate | 3 | three different bands |
 | `chunky_tiles_be_i32_3band_deflate_pred2` | chunky, MM, 16 x 32 tiles | Int32 x 3 | Deflate | 2 | three different bands |
+| `cog_f32_zstd22` | COG, 16 x 16 tiles | Float32 | ZSTD level 22 | 1 | every tile's frame states a 128 MiB window |
 
 The integer and Byte fixtures are GDAL's casts of the precipitation values
 (clamped to the type's range), so they are real values in a type GDAL wrote,
 not synthetic ones. The palette fixture goes through a VRT that scales by 0.6
 and attaches a 256-entry color table.
+
+## `hand/`: built byte by byte
+
+Two files are not GDAL's: `tools/build_geotiff_fixtures.py` writes them
+byte by byte, for cases GDAL never writes but reads all the same, and its
+pinned rasterio wheel (GDAL 3.12.2) gives each `<name>.values.ref.json`,
+every sample of every IFD, opened as `GTIFF_DIR:n:`. They are in their own
+directory so the structure oracles above, which expect one GDAL-written
+image per file, don't take them.
+
+- `predictor_ignored.tif`: five one-row images whose `Predictor` libtiff
+  never applies. Float64 with horizontal differencing, two UInt16 bands
+  with differencing, the floating-point predictor on Int16 and on Byte, all
+  uncompressed, and Byte with differencing under PackBits. GDAL reads each
+  as stored (Float64 1, 0, 0, not 1, 1, 1). libtiff runs the predictor only
+  inside the codecs that set it up (`TIFFPredictorInit`: LZW, Deflate,
+  ZSTD and others), and GDAL's GTiff driver says `PREDICTOR` is ignored
+  for `COMPRESS=NONE`.
+- `nodata_casts.tif`: 32 images of 2 x 2 samples, every block unwritten,
+  each with a `GDAL_NODATA` its sample type can't hold as written: halves
+  (rounded away from zero), values past the type (clamped), `nan` (0 for
+  integers), text with a number at its front (`1e3x` reads as 1000),
+  64-bit integers past `i64` and `u64` and negative for `u64` (as `strtoll`
+  and `strtoull` read them), and doubles past `f32`. The last were thought
+  to clamp to the largest float; GDAL gives infinity, as a plain cast does,
+  and so does the crate.
 
 Malformed files are not committed here. They are built in code from valid
 ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).

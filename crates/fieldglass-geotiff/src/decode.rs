@@ -10,7 +10,10 @@
 //!    The floating-point predictor (3, Adobe's TIFF Technical Note 3) adds
 //!    each byte of the row to the byte a pixel before it, then gathers each
 //!    sample's bytes back from the planes the writer spread them across,
-//!    most significant first, whatever the file's byte order.
+//!    most significant first, whatever the file's byte order. Only LZW,
+//!    Deflate and ZSTD blocks have one: libtiff runs no predictor over
+//!    uncompressed or PackBits blocks, so the parser reads the tag there as
+//!    1 and lists it ([`Ifd::predictor`]).
 //! 3. Read the samples in the file's byte order, or most significant byte
 //!    first after predictor 3.
 //! 4. Lay them out band by band, row by row, and cut away the padding of a
@@ -29,9 +32,13 @@ use crate::parse::ifd_location;
 
 /// The most bytes one strip or tile may decode to: 256 MiB, the NetCDF
 /// reader's limit on one HDF5 chunk. A block is decoded whole, so a larger
-/// one is refused before it is read, as
-/// [`ArrayError::ChunkTooLarge`]; the file is not at fault. GDAL's own COGs
-/// use tiles of 512 x 512, 2 MiB of `f64`.
+/// one is refused before it is read; the file is not at fault. A block is
+/// also held to the most samples one field may hold
+/// ([`fieldglass_core::array::MAX_FIELD_POINTS`], 64 Mi), checked first, as
+/// [`ArrayError::FieldTooLarge`]. At 64 Mi samples of four bytes or fewer
+/// that comes before this limit, so only a block of 64-bit samples reaches
+/// this one, as [`ArrayError::ChunkTooLarge`]. GDAL's own COGs use tiles of
+/// 512 x 512, 2 MiB of `f64`.
 pub const MAX_BLOCK_BYTES: u64 = 256 << 20;
 
 /// The most bytes a compressed block may be stored as: twice
@@ -755,9 +762,11 @@ impl Ifd {
     /// this crate does not decode. Each is
     /// [`FieldglassError::UnsupportedSection`]. A predictor TIFF does not
     /// define, or the floating-point predictor on integers, is
-    /// [`FieldglassError::Parse`], and a block larger than
-    /// [`MAX_BLOCK_BYTES`] is [`ArrayError::ChunkTooLarge`]
-    /// ([`FieldglassError::Array`]).
+    /// [`FieldglassError::Parse`]. A block of more samples than one field
+    /// may hold is [`ArrayError::FieldTooLarge`], and one of more than
+    /// [`MAX_BLOCK_BYTES`] bytes [`ArrayError::ChunkTooLarge`], checked in
+    /// that order (see [`MAX_BLOCK_BYTES`]); both are
+    /// [`FieldglassError::Array`].
     #[must_use]
     pub fn decode_refusal(&self) -> Option<FieldglassError> {
         self.plan().err()

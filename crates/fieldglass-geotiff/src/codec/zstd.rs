@@ -1,26 +1,35 @@
 //! ZSTD (compression 50000): one zstd frame (RFC 8878) per block, as libtiff's
 //! `tif_zstd.c` writes it.
 //!
-//! `fieldglass-zarr`'s `zstd::decompress_into`, copied: two ceilings, because
-//! a frame asks for memory two ways. The window is sized from the frame
-//! header before any output exists, so it is held to
-//! [`output_limits::zstd_window_limit`] of the block; the output is held to
-//! the block itself.
+//! Adapted from `fieldglass-zarr`'s `zstd::decompress_into`, with two
+//! ceilings, because a frame asks for memory two ways: the window, sized
+//! from the frame header before any output exists, and the output, held to
+//! the block.
+//!
+//! The window ceiling is not scaled to the block, as the Zarr crate's is.
+//! libtiff compresses each block as a stream with no pledged size, so the
+//! frame states the window of its compression level whatever the block
+//! holds: at `ZSTD_LEVEL` 20 to 22, the COG driver's `LEVEL=22` among them,
+//! GDAL writes 32 MiB and 128 MiB windows for tiles of a few KiB. libzstd,
+//! and so GDAL, accepts any window up to 128 MiB (`ZSTD_WINDOWLOG_LIMIT_DEFAULT`,
+//! 27), so this reader does too.
+//!
+//! The cost is memory: `ruzstd` allocates the window up front, so decoding
+//! one such block holds up to about 128 MiB however small it is, beside the
+//! block itself. The output still stops at the block.
 
 use fieldglass_core::FieldglassError;
-use fieldglass_core::array::ArrayError;
 use fieldglass_core::output_limits;
 use ruzstd::decoding::errors::FrameDecoderError;
 
-/// The largest window any frame may ask for, whatever the block: the Zarr
-/// crate's bound, ours rather than `ruzstd`'s 128 MiB default, so a version
-/// bump can't widen it.
-const MAX_WINDOW: u64 = 64 << 20;
+/// The largest window a frame may ask for: libzstd's default limit, 2^27
+/// bytes. Ours rather than `ruzstd`'s default, so a version bump can't widen
+/// it.
+const MAX_WINDOW: u64 = 1 << 27;
 
 /// Decompress one zstd frame to at most `limit` bytes.
 pub(super) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
-    let window = output_limits::zstd_window_limit(limit, MAX_WINDOW);
-    let decoder = ruzstd::decoding::StreamingDecoder::new_with_max_window_size(data, window)
+    let decoder = ruzstd::decoding::StreamingDecoder::new_with_max_window_size(data, MAX_WINDOW)
         .map_err(|e| match e {
             FrameDecoderError::WindowSizeTooBig { requested, .. } => {
                 // A single-segment frame's window is its whole content, so
@@ -30,12 +39,12 @@ pub(super) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fieldglas
                 {
                     super::past_limit("ZSTD", limit)
                 } else {
-                    ArrayError::WindowTooLarge {
-                        codec: "zstd",
-                        window: requested,
-                        limit: window,
-                    }
-                    .into()
+                    FieldglassError::UnsupportedSection(format!(
+                        "TIFF: a ZSTD block asks to keep {} MiB of history while it decodes, \
+                         more than the {} MiB libzstd (and so GDAL) accepts by default",
+                        requested.div_ceil(1 << 20),
+                        MAX_WINDOW >> 20
+                    ))
                 }
             }
             e => FieldglassError::Parse(format!("TIFF: a ZSTD block's frame header: {e}")),

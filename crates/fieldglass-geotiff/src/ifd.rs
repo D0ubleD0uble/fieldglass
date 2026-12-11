@@ -610,7 +610,10 @@ impl Ifd {
         self.planar_configuration
     }
 
-    /// `Predictor` (317): 1 when absent.
+    /// `Predictor` (317): 1 when absent, and 1 for an uncompressed or
+    /// PackBits image, whose blocks libtiff never runs a predictor over.
+    /// A predictor other than 1 there is listed as
+    /// [`Action::TagIgnored`](crate::Action::TagIgnored).
     #[must_use]
     pub fn predictor(&self) -> u16 {
         self.predictor

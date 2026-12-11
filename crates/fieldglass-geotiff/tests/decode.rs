@@ -57,6 +57,7 @@ const DATA: &[Fixture] = &[
     fixture!("chunky_tiles_f32_3band_lzw_pred3"),
     fixture!("planar_strips_be_f64_3band_deflate_pred3"),
     fixture!("chunky_tiles_be_i32_3band_deflate_pred2"),
+    fixture!("cog_f32_zstd22"),
 ];
 
 /// The imagery fixtures, refused by decision (#1975).
@@ -198,8 +199,8 @@ fn values_equal_gdals_on_every_data_fixture() {
             compared += 1;
         }
     }
-    // 18 images and 4 overviews; uncompressed only without `codecs`.
-    let expected = if cfg!(feature = "codecs") { 22 } else { 2 };
+    // 19 images and 4 overviews; uncompressed only without `codecs`.
+    let expected = if cfg!(feature = "codecs") { 23 } else { 2 };
     assert_eq!(compared, expected);
 }
 
@@ -717,11 +718,39 @@ fn a_block_larger_than_the_limits_is_refused_before_it_is_read() {
             .decode_refusal()
             .is_none()
     );
-    // 65,536 x 1,025 bytes: 67,174,400 samples, past the 64 Mi one field holds.
-    let bytes = one_big_strip(65_536, 1_025, 8, 1);
-    let err = Tiff::read(&Huge(&bytes)).unwrap().ifds()[0]
-        .decode_refusal()
-        .unwrap();
+    // Past the 64 Mi samples one field holds, which is checked first, so
+    // samples of four bytes or fewer never reach the byte limit:
+    // 65,536 x 1,025 bytes, and 8,192 x 8,193 floats (268,468,224 bytes).
+    for bytes in [
+        one_big_strip(65_536, 1_025, 8, 1),
+        one_big_strip(8_192, 8_193, 32, 3),
+    ] {
+        let err = Tiff::read(&Huge(&bytes)).unwrap().ifds()[0]
+            .decode_refusal()
+            .unwrap();
+        assert!(
+            matches!(
+                err.kind(),
+                FieldglassError::Array(ArrayError::FieldTooLarge { .. })
+            ),
+            "{err:?}"
+        );
+    }
+    // A 1 x 1 image in one 16,384 x 16,384 tile: the tile, not the image,
+    // is what is decoded, so it is the tile that is refused.
+    let tile = vec![
+        e(256, LONG, &[1]),
+        e(257, LONG, &[1]),
+        e(258, SHORT, &[8]),
+        e(259, SHORT, &[8]),
+        e(322, LONG, &[16_384]),
+        e(323, LONG, &[16_384]),
+        e(324, LONG, &[8]),
+        e(325, LONG, &[1]),
+    ];
+    let bytes = build(CLASSIC_LE, &[tile]).bytes;
+    let tiff = Tiff::read(&bytes[..]).unwrap();
+    let err = tiff.ifds()[0].decode_refusal().unwrap();
     assert!(
         matches!(
             err.kind(),
@@ -733,7 +762,10 @@ fn a_block_larger_than_the_limits_is_refused_before_it_is_read() {
 
 #[test]
 fn a_predictor_tiff_does_not_define_or_misapplies_is_refused() {
-    let mut ints = strip_entries(4, 1, 1, 1);
+    // Deflate: a codec libtiff runs the predictor for. On uncompressed and
+    // PackBits blocks the tag is ignored (`a_predictor_on_blocks_libtiff_
+    // runs_none_over_is_ignored_as_gdal_ignores_it`).
+    let mut ints = strip_entries(4, 1, 1, 8);
     ints.push(e(317, SHORT, &[3]));
     let bytes = with_strips(CLASSIC_LE, &ints, &[vec![0; 4]]);
     let err = first_error(&bytes);
@@ -741,7 +773,7 @@ fn a_predictor_tiff_does_not_define_or_misapplies_is_refused() {
         matches!(err.kind(), FieldglassError::Parse(m) if m.contains("floating-point predictor")),
         "{err}"
     );
-    let mut unknown = strip_entries(4, 1, 1, 1);
+    let mut unknown = strip_entries(4, 1, 1, 8);
     unknown.push(e(317, SHORT, &[4]));
     let bytes = with_strips(CLASSIC_LE, &unknown, &[vec![0; 4]]);
     let err = first_error(&bytes);
@@ -749,6 +781,73 @@ fn a_predictor_tiff_does_not_define_or_misapplies_is_refused() {
         matches!(err.kind(), FieldglassError::Parse(m) if m.contains("predictor 4")),
         "{err}"
     );
+}
+
+/// A hand-built file (`tests/fixtures/hand/`) and GDAL's samples for each of
+/// its IFDs.
+struct Hand {
+    tif: &'static [u8],
+    values: &'static str,
+}
+
+macro_rules! hand {
+    ($name:literal) => {
+        Hand {
+            tif: include_bytes!(concat!("fixtures/hand/", $name, ".tif")),
+            values: include_str!(concat!("fixtures/hand/", $name, ".values.ref.json")),
+        }
+    };
+}
+
+/// Every IFD of a hand-built file decodes to GDAL's samples.
+fn equals_gdal_per_ifd(hand: &Hand) -> Tiff {
+    let tiff = Tiff::read(hand.tif).unwrap();
+    let reference: Value = serde_json::from_str(hand.values).unwrap();
+    let ifds = reference["ifds"].as_array().unwrap();
+    assert_eq!(tiff.ifds().len(), ifds.len());
+    for (i, (ifd, gdal)) in tiff.ifds().iter().zip(ifds).enumerate() {
+        if !decodable_here(ifd) {
+            continue;
+        }
+        assert_eq!(
+            gdal["type"],
+            numpy_type(ifd.sample_type().unwrap()),
+            "IFD {i}"
+        );
+        let samples = ifd.read_region(hand.tif, &whole(ifd)).unwrap();
+        assert_eq!(exact(&samples), oracle(gdal), "IFD {i}");
+    }
+    tiff
+}
+
+/// libtiff runs a predictor only inside the codecs that take one, never over
+/// uncompressed or PackBits blocks, so GDAL reads those samples as stored,
+/// whatever `Predictor` says: horizontal differencing on doubles and on two
+/// bands, the floating-point predictor on integers, differencing under
+/// PackBits. The tag is ignored, and said so.
+#[test]
+fn a_predictor_on_blocks_libtiff_runs_none_over_is_ignored_as_gdal_ignores_it() {
+    let tiff = equals_gdal_per_ifd(&hand!("predictor_ignored"));
+    for (i, ifd) in tiff.ifds().iter().enumerate() {
+        assert_eq!(ifd.predictor(), 1, "IFD {i}");
+        assert!(ifd.decode_refusal().is_none(), "IFD {i}");
+        assert!(
+            tiff.problems().iter().any(|p| p.ifd() == i
+                && p.tag() == Some(317)
+                && p.action() == fieldglass_geotiff::Action::TagIgnored),
+            "IFD {i}: {:?}",
+            tiff.problems()
+        );
+    }
+}
+
+/// An unwritten block reads as GDAL fills it: its no-data text cast to the
+/// sample type, rounded half away from zero and clamped for integers, NaN
+/// to 0, 64-bit integers parsed as integers (`strtoll`/`strtoull`), and a
+/// float out of `f32`'s range to infinity, as GDAL gives it.
+#[test]
+fn every_no_data_cast_equals_gdals() {
+    equals_gdal_per_ifd(&hand!("nodata_casts"));
 }
 
 /// A color map or JPEG makes an image imagery whatever its photometric

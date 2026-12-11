@@ -982,6 +982,7 @@ fn build_ifd<S: ByteSource + ?Sized>(
     let color_map = usable(v, tag::COLOR_MAP, color_map_fault(shape.bits), &mut found);
     let jpeg_tables = usable(v, tag::JPEG_TABLES, jpeg_tables_fault, &mut found);
     let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
+    let predictor = predictor(v.short(tag::PREDICTOR, 1)?, compression, &mut found);
 
     let ifd = Ifd {
         index: at.index,
@@ -998,7 +999,7 @@ fn build_ifd<S: ByteSource + ?Sized>(
         compression,
         photometric,
         planar_configuration,
-        predictor: v.short(tag::PREDICTOR, 1)?,
+        predictor,
         extra_samples: v.shorts(tag::EXTRA_SAMPLES)?.unwrap_or_default(),
         color_map,
         jpeg_tables,
@@ -1102,6 +1103,31 @@ fn color_map_fault(bits: u16) -> impl Fn(&Entry) -> Option<String> {
             )
         })
     }
+}
+
+/// The predictor, or 1 where libtiff ignores the tag: it wires the
+/// predictor into its LZW, Deflate, ZSTD and other compressing codecs
+/// (`TIFFPredictorInit`), never into uncompressed or PackBits blocks, and GDAL
+/// writes `PREDICTOR` only with a codec that takes it. Ignoring it there is
+/// listed.
+fn predictor(stored: u16, compression: u16, found: &mut Vec<Found>) -> u16 {
+    let blocks = match compression {
+        1 => "uncompressed",
+        32773 => "PackBits",
+        _ => return stored,
+    };
+    if stored != 1 {
+        found.push((
+            Some(tag::PREDICTOR),
+            Action::TagIgnored,
+            format!(
+                "tag {} is predictor {stored} on {blocks} blocks, which no predictor \
+                 applies to; ignored, as libtiff ignores it",
+                tag::PREDICTOR
+            ),
+        ));
+    }
+    1
 }
 
 /// What is wrong with `JPEGTables`: a type other than `UNDEFINED` (TIFF

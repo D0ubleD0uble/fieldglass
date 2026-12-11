@@ -63,8 +63,12 @@
 //! - Compression: none, LZW, Deflate (8 and 32946), PackBits and ZSTD. The
 //!   four compressed ones need the `codecs` feature, which is on by default;
 //!   without it only uncompressed blocks decode, and this crate depends on
-//!   `fieldglass-core` alone.
-//! - Predictor: none, horizontal differencing (2), and floating point (3).
+//!   `fieldglass-core` alone. A ZSTD block may state a window of up to
+//!   128 MiB, as libzstd allows and GDAL writes at its highest levels, and
+//!   decoding it then holds that much memory however small the block.
+//! - Predictor: none, horizontal differencing (2), and floating point (3),
+//!   on LZW, Deflate and ZSTD blocks. On uncompressed and PackBits blocks
+//!   the tag is ignored and listed, as libtiff ignores it.
 //! - Samples: 8-, 16-, 32- and 64-bit integers, signed and unsigned, and 32-
 //!   and 64-bit floating point, the same type for every band.
 //! - Strips and tiles, chunky and planar. A tile that runs past the image's
