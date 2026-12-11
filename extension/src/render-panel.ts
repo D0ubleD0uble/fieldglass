@@ -7638,7 +7638,9 @@ export function renderImagePanelHtml(
                 : undefined,
             // The controls drawer (#1054), which saveDrawer also keeps.
             drawer: drawerState,
-            focusAfterPick: pickFocusPending ? true : undefined,
+            // Only while a pick is on its way, so a page written for any
+            // other reason finds no such key.
+            ...(pickFocusPending ? { focusAfterPick: true } : {}),
           });
         }
 
@@ -8383,6 +8385,14 @@ export function renderImagePanelHtml(
             syncKeptPicture();
             afterKeptReady(msg);
           } else if (msg.type === 'gridError') {
+            // A pick answered with a refusal leaves this page in place, so
+            // no page written later is owed the picker's focus.
+            if (pickFocusPending) {
+              pickFocusPending = false;
+              const kept = Object.assign({}, vscode.getState() || {});
+              delete kept.focusAfterPick;
+              vscode.setState(kept);
+            }
             const latest = typeof msg.seq !== 'number' || msg.seq >= renderSeq;
             handleGridError(msg);
             // The answer to the last request refused or failed: the picture

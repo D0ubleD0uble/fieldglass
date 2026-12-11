@@ -434,6 +434,36 @@ suite("Map-first render panel (#1054)", () => {
     }
   });
 
+  test("a pick the provider refuses owes no later page the picker's focus", async function () {
+    this.timeout(120_000);
+    const { panel, gone, dropFile, close } = await goneMessagePanel(fixture("regular_latlon_surface.grib2"));
+    try {
+      await change(panel, [{ id: "drawer-toggle", click: true }], false);
+      await gone();
+      const picking = await settled(panel);
+      assert.strictEqual(picking.focusedId, "message-pick", "the picker has the focus");
+      // With no file to read it from, the pick is refused: the page stays.
+      await dropFile();
+      let from = panel.sent.length;
+      await panel.drive([{ id: "message-pick", value: 1 }]);
+      const refused = await panel.waitSent(isType("gridError"), from, "the refused pick");
+      assert.ok(refused.error, "refused");
+      const after = await settled(panel);
+      assert.ok(!after.layout.savedKeys.includes("focusAfterPick"), `nothing is saved for a later page: ${after.layout.savedKeys}`);
+      // A page written later for its own reason is not handed the focus as
+      // though a pick had just drawn (the drawer's button). The pick it
+      // still waits for gives the picker the focus, as any pick awaited does.
+      from = panel.sent.length;
+      panel.rebuild();
+      await panel.waitSent((m) => m.type === "gridReady" || m.type === "gridError", from, "the answer to the rebuilt page");
+      const rebuilt = await settled(panel);
+      assert.notStrictEqual(rebuilt.focusedId, "drawer-toggle", "the rebuilt page does not move the focus to the drawer's button");
+      assert.ok(!rebuilt.layout.savedKeys.includes("focusAfterPick"), "and nothing is left saved");
+    } finally {
+      close();
+    }
+  });
+
   test("a slice panel's variable pick opens the drawer on the picker, and gives the focus back to the button", async function () {
     this.timeout(120_000);
     const netcdf = (name: string) => path.join(extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures", name);

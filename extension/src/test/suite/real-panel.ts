@@ -2229,6 +2229,10 @@ export function decodePng(png: Buffer): { width: number; height: number; rgba: U
 export async function goneMessagePanel(fixture: string): Promise<{
   panel: RealPanel;
   gone(): Promise<void>;
+  /** Write the file over with bytes that do not open, and open it again, so
+   *  the panel has no file to read a pick from (#1508). Resolves once the
+   *  panel has said so. */
+  dropFile(): Promise<void>;
   close(): void;
 }> {
   const p = await provider();
@@ -2251,6 +2255,13 @@ export async function goneMessagePanel(fixture: string): Promise<{
       const refused = await panel.waitSent(isType("gridError"), from, "the refusal");
       assert.ok(refused.pickMessages, `the messages are offered: ${JSON.stringify(refused)}`);
       await panel.drive([]);
+    },
+    async dropFile() {
+      editor.close();
+      fs.writeFileSync(file, Buffer.alloc(0));
+      const from = panel.sent.length;
+      editor = await openEditor(p, file);
+      await panel.waitSent(isType("gridError"), from, "the refusal of the file that does not open");
     },
     close() {
       panel.dispose();
