@@ -2659,10 +2659,10 @@ mod tests {
             derived_forecast: None,
             // Identification `verify_message` does not read.
             forecast_hours: None,
-            offset_hours: None,
             originating_centre: String::new(),
             originating_centre_code: None,
             sub_centre: None,
+            sub_centre_code: None,
             identification: crate::api::Identification::Grib2 {
                 discipline: String::new(),
                 production_status: String::new(),
@@ -3760,7 +3760,7 @@ mod tests {
         // recognized by its name as before.
         assert_eq!(check("ENS=+3", &named(None)), None);
         let mut unnamed = named(None);
-        unnamed.originating_centre = "Centre 98".into();
+        unnamed.originating_centre = "Center 98".into();
         assert_eq!(check("ENS=+3", &unnamed), Some("ensemble"));
         // A form `Ensemble.c` does not print is not compared.
         assert_eq!(check("ENS=?", &template1(3, 1)), None);

@@ -275,6 +275,7 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
 | `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
 | `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
+| `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 5 |
 
 ---
 
@@ -627,6 +628,17 @@ real RAP message holding U then V at 925 hPa in one message (wgrib2 lists them
       arrows draw over the RAP domain with no pairing warning. Failure looks
       like a "not a pair" or level/time mismatch note, or no arrows.
 
+## 5. An unnamed sub-center reads `Sub-center` (#1684)
+
+`F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1`, Météo-France
+(center 85) with sub-center 105, which WMO Common Code Table C-12 does not name
+under it.
+
+- [ ] **The Center column spells it the American way.** Open the file with
+      *Open With…*, *Fieldglass Viewer*. Message `#0`'s Center cell reads
+      `… Météo-France (Sub-center 105)`. Failure looks like `Sub-centre 105`,
+      as 0.6 showed it, or no sub-center at all.
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -664,6 +676,15 @@ real RAP message holding U then V at 925 hPa in one message (wgrib2 lists them
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
+
+- **#1684, one `forecast_hours` contract.** The extension shows the
+  `forecast` text, which does not change, and reads no `forecastHours`.
+  `crates/fieldglass/tests/forecast_hours_contract.rs` holds the number in
+  both editions through `Session::message`, against every GRIB2 fixture's
+  eccodes `forecastTime`, and the conformance suite's `lead_hours/*` cases
+  hold each host to it. `subCentreCode` is pinned by
+  `crates/fieldglass/tests/unknown_codes.rs` and
+  `extension/src/test/suite/api-wire.test.ts`.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

@@ -36,7 +36,8 @@
 //! [`compare`] requires an object to have exactly the recorded key set. An
 //! output DTO may gain a field in a compatible release (ADR-0018), and the
 //! recording gains its key at the same time. Since 0.6.0, for example, the
-//! `*/message` cases gained `originatingCentreCode` and `offsetHours`. So a
+//! `*/message` cases gained `originatingCentreCode`, and since 0.7.0
+//! `subCentreCode`. So a
 //! host that replays the suite through its own DTO layer must forward every
 //! field the DTO carries, new ones included, or it fails on upgrade. That
 //! failure is the suite doing its job: it says the host drops data the API
@@ -1310,13 +1311,13 @@ pub fn cases() -> Vec<Case> {
         });
     }
 
-    // The two hours numbers of a message, where they differ (#1694). Every
-    // other recorded message has `forecastHours` equal to `offsetHours`, so a
-    // host that sent one number under both keys would pass the cases above.
-    // `lead_hours.grib1` (`tools/build_conformance_lead_time_fixture.py`) is a
-    // GRIB1 analysis at P1 6 (6 against 0) and an unnamed time range at P1 12
-    // (12 against `null`); the 4.44 message states 70,000 minutes, which one
-    // truncates to 1166 hours and the other rounds to 1167.
+    // The hours of a message where they are not its lead in hours as written
+    // (#1694, #1684). Every other recorded GRIB1 message is a forecast, whose
+    // start is its P1, so a host that sent P1 in hours would pass the cases
+    // above. `lead_hours.grib1` (`tools/build_conformance_lead_time_fixture.py`)
+    // is a GRIB1 analysis at P1 6 (0, not 6) and an unnamed time range at
+    // P1 12 (`null`, not 12); the 4.44 message states 70,000 minutes, which
+    // rounds to 1167 hours, not 1166.
     let lead_hours = "fieldglass/tests/fixtures/lead_hours.grib1".to_string();
     for (id, fixture, index) in [
         ("lead_hours/analysis/message", lead_hours.clone(), 0),

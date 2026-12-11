@@ -2303,7 +2303,7 @@
         },
         "derivedForecast": {
           "default": null,
-          "description": "Which product of a whole ensemble the message is, when it is a\nderived forecast: GRIB2 templates 4.2 and 4.12 (§4 octet 35), named\nfrom Code Table 4.7, such as `Unweighted mean of all members` or\n`Spread of all members`, the names\n[`VectorMismatch::derived_forecast`] uses. An ensemble's mean and\nspread of one field can differ in nothing else, so a message list\nshows it, as it shows [`ensemble_member`](Self::ensemble_member)\n(#1850).\n\nWorded for display. A code the table leaves unassigned or to local\nuse reads as `Derived forecast 200`, and one coded missing (255) as\n`Derived forecast, kind missing`. A host that compares two kinds\nreads the code instead, [`MessageFingerprint`]'s\n`derived_forecast`.\n\n`None` for every other GRIB2 template, and for GRIB1, which states\nno derived forecast that this reads.\n\nAdded in 0.6.2, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`offset_hours`](Self::offset_hours). Every `MessageInfo` this\nversion returns carries it.",
+          "description": "Which product of a whole ensemble the message is, when it is a\nderived forecast: GRIB2 templates 4.2 and 4.12 (§4 octet 35), named\nfrom Code Table 4.7, such as `Unweighted mean of all members` or\n`Spread of all members`, the names\n[`VectorMismatch::derived_forecast`] uses. An ensemble's mean and\nspread of one field can differ in nothing else, so a message list\nshows it, as it shows [`ensemble_member`](Self::ensemble_member)\n(#1850).\n\nWorded for display. A code the table leaves unassigned or to local\nuse reads as `Derived forecast 200`, and one coded missing (255) as\n`Derived forecast, kind missing`. A host that compares two kinds\nreads the code instead, [`MessageFingerprint`]'s\n`derived_forecast`.\n\n`None` for every other GRIB2 template, and for GRIB1, which states\nno derived forecast that this reads.\n\nAdded in 0.6.2, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code). Every `MessageInfo` this\nversion returns carries it.",
           "type": [
             "string",
             "null"
@@ -2322,7 +2322,7 @@
         },
         "fieldInMessage": {
           "default": null,
-          "description": "Which field of its message this entry is, counting from 1, as the\n`k` of a wgrib2 sidecar's `N.k` counts it (#1840).\n\nA GRIB2 message may carry several fields, repeating its sections 2\nto 7, 3 to 7 or 4 to 7 (WMO FM 92 regulation 92.1.3), and each field\nis its own entry, with its own [`index`](Self::index). NCEP's RAP\nwrites the U and V winds at a level this way. The entries of one\nmessage share [`offset_bytes`](Self::offset_bytes) and\n[`total_length_bytes`](Self::total_length_bytes), so a host holding\nthat message's bytes alone (`Session::open_message_at`) decodes\nfield `k` as its entry `k - 1`. `1` for a message of one field,\nwhich every GRIB1 message is.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`offset_hours`](Self::offset_hours). Every `MessageInfo` this\nversion returns carries it.",
+          "description": "Which field of its message this entry is, counting from 1, as the\n`k` of a wgrib2 sidecar's `N.k` counts it (#1840).\n\nA GRIB2 message may carry several fields, repeating its sections 2\nto 7, 3 to 7 or 4 to 7 (WMO FM 92 regulation 92.1.3), and each field\nis its own entry, with its own [`index`](Self::index). NCEP's RAP\nwrites the U and V winds at a level this way. The entries of one\nmessage share [`offset_bytes`](Self::offset_bytes) and\n[`total_length_bytes`](Self::total_length_bytes), so a host holding\nthat message's bytes alone (`Session::open_message_at`) decodes\nfield `k` as its entry `k - 1`. `1` for a message of one field,\nwhich every GRIB1 message is.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code). Every `MessageInfo` this\nversion returns carries it.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -2336,14 +2336,14 @@
           "description": "What makes this message the same message in another copy of its\nfile (#959). A host that holds a message from a file that has since\nchanged finds it again by comparing this: see [`MessageFingerprint`]."
         },
         "forecast": {
-          "description": "Forecast time relative to `reference_time`, rendered the same way in\nboth GRIB editions: `\"+6h\"` for a whole number of hours, `\"+30min\"`\nor `\"+90s\"` for a shorter step, and `\"+6 month\"` for a unit with no\nfixed length. An average or other statistic says what it covers\ninstead, in both editions: `\"0–24h accum\"` and `\"analysis\"` in\nGRIB1, and in GRIB2 the window and statistical process of a\ntemplate with a time-range loop (`\"0–6h accum\"`, `\"6–12h min\"`),\nor every time range as the message states it where one window\ndoes not describe them. `None` for a GRIB2 product template that\ncarries no forecast time.",
+          "description": "Forecast time relative to `reference_time`, rendered the same way in\nboth GRIB editions: `\"+6h\"` for a whole number of hours, `\"+30min\"`\nor `\"+90s\"` for a shorter step, and `\"+6 month\"` for a unit with no\nfixed length. An average or other statistic says what it covers\ninstead, in both editions: `\"0–24h accum\"` and `\"analysis\"` in\nGRIB1, and in GRIB2 the window and statistical process of a\ntemplate with a time-range loop (`\"0–6h accum\"`, `\"6–12h min\"`),\nor every time range as the message states it where one window\ndoes not describe them. `None` for a GRIB2 product template that\ncarries no forecast time.\n\nHuman-readable text, not a stable format: its wording, the examples\nabove included, can change in any release. Code that needs the\nlead reads [`forecast_hours`](Self::forecast_hours), and the time\nfields of [`fingerprint`](Self::fingerprint) hold the message's own\ncodes.",
           "type": [
             "string",
             "null"
           ]
         },
         "forecastHours": {
-          "description": "Forecast lead time in whole hours, `None` for a template that states\nnone.\n\nThe format crates' own `forecast_hours`, as in 0.6.0 (#1694). For\nGRIB1 that is the time unit and P1 converted to hours, rounded to\nthe nearest hour, whatever the time-range indicator says, and\n`None` for a unit with no fixed length in hours (month, year,\ndecade, normal, century), the missing unit (255) and a code ON388\nTable 4 does not name. For GRIB2 it is the forecast time converted\nto hours, a sub-hour lead truncated toward zero, and `None` for the\ncalendar units (month, year, decade, normal, century), the missing\nunit and every code Code Table 4.4 reserves or leaves to local use.\nIn both editions those units have no hours at a lead of 0 either.\nA host that wants where a statistic or an analysis starts reads\n[`offset_hours`](Self::offset_hours).\n\n[`forecast`](Self::forecast) is the same fact rendered for display\n(\"+6h\", an averaging interval, \"analysis\"); this is the number, for\na host that sorts or animates by it.",
+          "description": "The hours from the reference time to the start of what the message\ndescribes, the same contract in both GRIB editions (#1684): the\nformat crates' `forecast_hours`, which\n`fieldglass_core::lead_time` states for both.\n\nThat is a forecast's lead, 0 for an analysis or a statistic over\nanalyses from the reference time, and the start of the period for\na product over one: P1 for a GRIB1 period from P1 to P2, −P1 for\nGRIB1's codes 6 and 7, which start before the reference time, and\nthe forecast time for a GRIB2 statistic, which is where its window\nstarts. So a 0–6h accumulation is 0 and a 12–36h one 12;\n[`forecast`](Self::forecast) says where a window ends. A lead that\nis not a whole number of hours rounds to the nearest hour, a half\nhour away from zero, so 30 minutes is 1.\n\nA lead of 0 is 0 hours in any unit that is not missing. `None` for\na template that states none, for any other lead in a time unit with\nno fixed length (a month, a year) or one its table reserves or\nleaves to local use, for any lead in a missing time unit, 0\nincluded (a GRIB1 analysis still has its 0), and for a GRIB1\ntime-range code that its center's Code Table 5 does not name.\n`None` too for a GRIB1 statistic over products whose step between\nthem comes to zero or less, or a period that runs backwards, which\n[`forecast`](Self::forecast) shows as its raw P1 and P2; where the\nmessage's N is 1, a statistic over one product whose step is 0 is\nthat product and has its hours (#1623). A GRIB2 statistic that\n[`forecast`](Self::forecast) shows raw keeps its start, since GRIB2\ndefines its forecast time as the start of the overall interval\nwhatever its time ranges say.\n\nChanged in 0.7.0. Before it, GRIB1's was P1 in hours whatever the\ntime-range indicator said, and GRIB2's truncated a sub-hour lead\nand had no hours for a lead of 0 in a unit with no fixed length;\nthis number was `offset_hours`, which is gone. The PDS's P1 as\nwritten is in [`fingerprint`](Self::fingerprint).\n\n[`forecast`](Self::forecast) is the same fact rendered for display;\nthis is the number, for a host that sorts or animates by it.",
           "format": "int32",
           "type": [
             "integer",
@@ -2391,18 +2391,8 @@
           "minimum": 0,
           "type": "integer"
         },
-        "offsetHours": {
-          "default": null,
-          "description": "The hours from the reference time to the start of what the message\ndescribes, the same rule in both GRIB editions. That is a\nforecast's lead, 0 for an analysis or a statistic over analyses\nfrom the reference time, and the start of the period for a product\nover one: P1 for a GRIB1 period from P1 to P2, and the forecast\ntime for a GRIB2 statistic, which is where its window starts, so a\n0–6h accumulation is 0 and a 12–36h one 12. A sub-hour offset\nrounds to the nearest hour, a half hour away from zero, so 30\nminutes is 1.\n\nAn offset of 0 is 0 hours in any unit that is not missing. `None`\nfor a template that states none, for any other offset in a time\nunit with no fixed length (a month, a year), for any offset in a\nmissing time unit, 0 included (a GRIB1 analysis still has its 0),\nand for a GRIB1 time-range code that its center's Code Table 5\ndoes not name. `None` too for a GRIB1 statistic over products\nwhose step between them comes to zero or less, which\n[`forecast`](Self::forecast) shows as its raw P1 and P2, or, where\nthe message's N is 1, as that one product (#1623). A GRIB2\nstatistic that [`forecast`](Self::forecast) shows raw keeps its\nstart, since GRIB2 defines its forecast time as the start of the\noverall interval whatever its time ranges say.\n\nAdded in 0.6.1, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code). Every\n`MessageInfo` this version returns carries it (#1694).",
-          "format": "int32",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "x-fieldglass-added-in": "0.6.1"
-        },
         "originatingCentre": {
-          "description": "The originating center, named from the CCT common code table, or\n`Centre <n>` when the table has no entry.",
+          "description": "The originating center, named from the CCT common code table, for\ndisplay. A center the table has no entry for reads as `Center <n>`.\n\nHuman-readable text, not a stable format: the table's names and\nthis wording can change in any release. Code that asks which center\nwrote a message reads\n[`originating_centre_code`](Self::originating_centre_code).",
           "type": "string"
         },
         "originatingCentreCode": {
@@ -2451,11 +2441,23 @@
           ]
         },
         "subCentre": {
-          "description": "The sub-center, named from WMO Common Code Table C-12 under the\noriginating center, or `Sub-centre <n>` when the table has no entry.\n`None` only for code 0, which GRIB uses to mean there is no\nsub-center — the common case.",
+          "description": "The sub-center, named from WMO Common Code Table C-12 under the\noriginating center, for display. A sub-center the table has no\nentry for reads as `Sub-center <n>`. `None` only for code 0, which\nGRIB uses to mean there is no sub-center — the common case.\n\nHuman-readable text, not a stable format, as\n[`originating_centre`](Self::originating_centre) is. Code that asks\nwhich sub-center wrote a message reads\n[`sub_centre_code`](Self::sub_centre_code).",
           "type": [
             "string",
             "null"
           ]
+        },
+        "subCentreCode": {
+          "default": null,
+          "description": "The sub-center's number, as the message writes it (GRIB2 §1 octets\n8-9, GRIB1 PDS octet 26), under the originating center: 0 when\nthere is none, which [`sub_centre`](Self::sub_centre) leaves\n`None`.\n\nWhat a check that asks which sub-center wrote a message reads,\nrather than [`sub_centre`](Self::sub_centre). Always set by\n[`crate::Session::message`]. `None` only for a `MessageInfo` a host\nkept from an earlier version, which has no such key.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code). Every\n`MessageInfo` this version returns carries it.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.7.0"
         },
         "supports": {
           "$ref": "#/$defs/GridSupport",
@@ -2617,14 +2619,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "offsetHours": {
-          "description": "As [`MessageInfo::offset_hours`].",
-          "format": "int32",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
         "originatingCentre": {
           "description": "As [`MessageInfo::originating_centre`].",
           "type": "string"
@@ -2676,6 +2670,16 @@
           "description": "As [`MessageInfo::sub_centre`].",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "subCentreCode": {
+          "description": "As [`MessageInfo::sub_centre_code`]. Added in 0.7.0.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -2736,10 +2740,10 @@
         "ensembleMember",
         "derivedForecast",
         "forecastHours",
-        "offsetHours",
         "originatingCentre",
         "originatingCentreCode",
         "subCentre",
+        "subCentreCode",
         "identification",
         "fingerprint",
         "totalLengthBytes",

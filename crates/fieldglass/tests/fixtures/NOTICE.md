@@ -452,24 +452,30 @@ octet 21 (time-range indicator) rewritten, by
 `tools/build_conformance_lead_time_fixture.py` (rerun it to regenerate; it
 needs only the standard library). Every other octet, the grid and the packed
 values included, is the source message's. It gives the conformance suite two
-messages whose `forecastHours` and `offsetHours` differ, which no other
-committed GRIB1 file has (#1694):
+messages whose `forecastHours` is not P1 in hours, which no other committed
+GRIB1 file has (#1694, #1684): an analysis starts at the reference time
+whatever P1 holds, and a code its center's Code Table 5 does not name has no
+hours. Before 0.7.0 these were `offsetHours`, and `forecastHours` was P1 in
+hours (6 and 12).
 
-| Message | Time range | P1 | `forecastHours` | `offsetHours` |
-|---|---|---|---|---|
-| 0 | 1, an analysis | 6 | 6 | 0 |
-| 1 | 200, which ECMWF's Code Table 5 does not name | 12 | 12 | `null` |
+| Message | Time range | P1 | `forecastHours` |
+|---|---|---|---|
+| 0 | 1, an analysis | 6 | 0 |
+| 1 | 200, which ECMWF's Code Table 5 does not name | 12 | `null` |
 
 376 bytes, SHA-256
 `9dcb4aa360caa64c409f0d023dee121ad57d8f513611a15bc7b8c4f176cc4fbc`.
 `the_lead_hours_fixture_is_the_builders_output` in
-`tests/forecast_hours_keeps_0_6_0.rs` rebuilds these bytes from the source and
+`tests/forecast_hours_contract.rs` rebuilds these bytes from the source and
 asserts they are the committed file's.
 
 eccodes 2.34.1 (`grib_ls -p centre,timeRangeIndicator,P1,P2,unitOfTimeRange,stepRange`)
 reads message 0 as `ecmf`, time range 1, P1 6, P2 0, hours, `stepRange` 6, and
 message 1 as time range 200, P1 12, with "Unknown stepType=[200]" and no
 `stepRange`, which agrees that code 200 names nothing ECMWF's table defines.
+Message 0 is a known divergence from eccodes: Code Table 5 defines code 1 as
+an analysis for P1 = 0 and gives a nonzero P1 no meaning, so fieldglass puts
+it at the reference time, where eccodes takes P1 as the step.
 
 ## Built statistical fixtures
 
