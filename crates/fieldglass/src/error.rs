@@ -274,6 +274,13 @@ impl PartialEq for Cause {
     }
 }
 
+// `Error` was unwind-safe before it kept a cause, and a caller may hold one
+// across `catch_unwind`. The cause is never changed once made, so a panic
+// cannot leave it half-written; only `FieldglassError::Io`'s boxed inner error
+// keeps the compiler from seeing that.
+impl std::panic::UnwindSafe for Cause {}
+impl std::panic::RefUnwindSafe for Cause {}
+
 impl Error {
     /// [`Self::Closed`] for `what`.
     pub fn closed(what: impl Into<String>) -> Self {
@@ -744,6 +751,14 @@ mod tests {
         assert!(e.source().is_none());
         assert_eq!(e.to_string(), "the manifest is not JSON");
         assert_eq!(e.message(), "the manifest is not JSON");
+    }
+
+    /// Keeping a cause took none of the auto traits 0.6 `Error` had.
+    #[test]
+    fn an_error_is_still_send_sync_and_unwind_safe() {
+        fn traits<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+        traits::<Error>();
+        traits::<Cause>();
     }
 
     /// The keys cross as an array, and read back.
