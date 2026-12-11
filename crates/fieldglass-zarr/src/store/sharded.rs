@@ -177,7 +177,34 @@ impl<O: ObjectSource> ZarrStore<O> {
         array: &str,
         region: &[Range<u64>],
     ) -> Result<Vec<String>, FieldglassError> {
-        owed(&self.objects, self.stored(array)?, region)
+        Ok(owed(&self.objects, self.stored(array)?, region)?
+            .iter()
+            .map(Owed::describe)
+            .collect())
+    }
+
+    /// The keys of what a read of `region` of `array` needs that the source
+    /// was never given, as data: each key once, in the order the read covers
+    /// them. A shard given by range is named by its key when ranges of it are
+    /// missing, so a host that fetches every key named here has what the read
+    /// needs. Empty when the read has everything (#1171).
+    ///
+    /// [`unfetched_for`](Self::unfetched_for) words the same answer for a
+    /// person, with the byte ranges.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`inner_chunk_ranges`](Self::inner_chunk_ranges).
+    pub fn unfetched_keys_for(
+        &self,
+        array: &str,
+        region: &[Range<u64>],
+    ) -> Result<Vec<String>, FieldglassError> {
+        Ok(Owed::keys(&owed(
+            &self.objects,
+            self.stored(array)?,
+            region,
+        )?))
     }
 }
 
@@ -388,13 +415,41 @@ fn describe(key: &str, range: ByteRange) -> String {
     )
 }
 
+/// One thing a read needs that the source was never given: a whole object, or
+/// a range of a shard the source holds only in part.
+pub(super) struct Owed {
+    key: String,
+    range: Option<ByteRange>,
+}
+
+impl Owed {
+    /// Worded for a refusal: `"key"`, or `bytes 10..20 of "key"`.
+    fn describe(&self) -> String {
+        match self.range {
+            None => format!("{:?}", self.key),
+            Some(range) => describe(&self.key, range),
+        }
+    }
+
+    /// The keys, each once, in order (#1171).
+    pub(super) fn keys(owed: &[Owed]) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        for o in owed {
+            if !keys.contains(&o.key) {
+                keys.push(o.key.clone());
+            }
+        }
+        keys
+    }
+}
+
 /// What a read of `region` of `array` needs that `objects` was never given
 /// (see [`ZarrStore::unfetched_for`]).
 pub(super) fn owed<O: ObjectSource>(
     objects: &O,
     array: &StoredArray,
     region: &[Range<u64>],
-) -> Result<Vec<String>, FieldglassError> {
+) -> Result<Vec<Owed>, FieldglassError> {
     let covering = array.meta.grid().chunks_covering(region)?;
     let keys = keys_of(array, &covering)?;
     let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
@@ -412,11 +467,18 @@ pub(super) fn owed_of<O: ObjectSource>(
     covering: &[Vec<u64>],
     keys: &[String],
     unfetched: &[String],
-) -> Result<Vec<String>, FieldglassError> {
+) -> Result<Vec<Owed>, FieldglassError> {
     if unfetched.is_empty() {
         return Ok(Vec::new());
     }
-    let whole = |keys: &[String]| keys.iter().map(|k| format!("{k:?}")).collect();
+    let whole = |keys: &[String]| {
+        keys.iter()
+            .map(|k| Owed {
+                key: k.clone(),
+                range: None,
+            })
+            .collect()
+    };
     // Only a shard can be read in part.
     let Some(sharded) = Sharded::of(array)? else {
         return Ok(whole(unfetched));
@@ -430,11 +492,17 @@ pub(super) fn owed_of<O: ObjectSource>(
         let index = match sharded.index_of(objects, key)? {
             Held::Absent => continue,
             Held::Owed(None) => {
-                out.push(format!("{key:?}"));
+                out.push(Owed {
+                    key: key.clone(),
+                    range: None,
+                });
                 continue;
             }
             Held::Owed(Some(at)) => {
-                out.push(describe(key, at));
+                out.push(Owed {
+                    key: key.clone(),
+                    range: Some(at),
+                });
                 continue;
             }
             Held::Read(index) => index,
@@ -449,7 +517,10 @@ pub(super) fn owed_of<O: ObjectSource>(
             objects
                 .unfetched_ranges(&wanted)
                 .into_iter()
-                .map(|(key, range)| describe(&key, range)),
+                .map(|(key, range)| Owed {
+                    key,
+                    range: Some(range),
+                }),
         );
     }
     Ok(out)

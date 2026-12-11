@@ -314,7 +314,7 @@ fn a_wrapped_shard_is_never_read_by_range() {
     assert_eq!(owed, ["\"gzip/c/0/0\"", "\"gzip/c/1/0\""]);
     let err = store.read_region("gzip", &region).unwrap_err();
     assert!(
-        matches!(&err, FieldglassError::Parse(m) if m.contains("\"gzip/c/0/0\"") && m.contains("never given")),
+        matches!(err.kind(), FieldglassError::NotFetched { keys } if keys == &["gzip/c/0/0", "gzip/c/1/0"]),
         "{err:?}"
     );
 }

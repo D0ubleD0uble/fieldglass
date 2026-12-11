@@ -60,7 +60,7 @@ fn truncated_message_returns_parse_error() {
         panic!("truncated buffer must error");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected FieldglassError::Parse, got {err:?}"
     );
 }
@@ -76,7 +76,7 @@ fn missing_7777_trailer_returns_parse_error() {
     let Err(err) = Grib2Reader::from_bytes(buf) else {
         panic!("trailer-corrupt buffer must error");
     };
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error, got {err:?}");
     };
     assert!(
@@ -112,7 +112,7 @@ fn implausible_total_length_returns_parse_error() {
         panic!("implausible total length must error, not panic");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -136,7 +136,7 @@ fn total_length_overflowing_u64_returns_parse_error() {
         panic!("u64-overflowing total length must error, not panic");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -183,7 +183,7 @@ fn oversized_bms_section_length_returns_parse_error() {
         panic!("oversized BMS length must error, not panic");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -202,7 +202,7 @@ fn oversized_ds_section_length_returns_parse_error() {
         panic!("oversized DS length must error, not panic");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -245,7 +245,7 @@ fn grid_dimensions_disagreeing_with_num_data_points_rejected_before_allocation()
     let err = reader
         .decode_message_values(0)
         .expect_err("dimensions/num_data_points mismatch must error, not OOM");
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error, got {err:?}");
     };
     assert!(
@@ -301,7 +301,7 @@ fn the_grid_cap_is_the_core_field_cap_to_the_point() {
     let err = reader
         .decode_message_values(0)
         .expect_err("one point past the cap must be refused, not allocated");
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error, got {err:?}");
     };
     assert!(
@@ -343,7 +343,7 @@ fn dimensions_disagreeing_with_num_data_points_are_refused_under_the_cap() {
     let err = reader
         .decode_message_values(0)
         .expect_err("dimensions/num_data_points mismatch must error, not allocate");
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error, got {err:?}");
     };
     assert!(
@@ -392,7 +392,7 @@ fn a_reduced_grid_whose_raster_exceeds_the_cap_is_refused_before_expansion() {
     let err = reader
         .decode_message_values(0)
         .expect_err("an over-cap raster must error, not allocate");
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error, got {err:?}");
     };
     assert!(
@@ -510,7 +510,7 @@ fn a_spectral_truncation_past_the_cap_is_refused_rather_than_allocated() {
         panic!("a truncation past the cap must be refused");
     };
     assert!(
-        matches!(&err, FieldglassError::Parse(m) if m.contains("exceeds the cap")),
+        matches!(err.kind(), FieldglassError::Parse(m) if m.contains("exceeds the cap")),
         "{err}"
     );
 }

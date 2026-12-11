@@ -253,7 +253,7 @@ pub use combine::{
     CombineOp, CombinedFullDetail, combine_cell, combine_full_detail, combine_ops,
     combine_truncation, combine_values, op_from_wire,
 };
-pub use error::Error;
+pub use error::{Cause, Error, Location};
 /// Pixel-space runs, which `render::overlay_polylines` and
 /// `render::contour_polylines` return — named so a host can take the return
 /// value apart. Named in prose: the first is behind `render`, the second behind

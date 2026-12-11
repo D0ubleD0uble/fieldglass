@@ -1,13 +1,31 @@
 //! One error type for the whole API surface (ADR-0006 decision 2).
+//!
+//! An [`Error`] says what kind of failure it is ([`Error::code`], stable),
+//! where in the file it happened when a reader knows ([`Error::location`]),
+//! and what a caller can do about it ([`Error::help`]). A failure that came
+//! from a reader keeps that reader's error as its
+//! [`source`](std::error::Error::source), and its own text does not repeat it
+//! (#1072).
+
+use std::sync::Arc;
 
 use fieldglass_core::FieldglassError;
 
 /// Everything an API call can fail with.
 ///
 /// One enum, not a per-operation family: a host maps errors once, and
-/// [`code`](Error::code) is the stable string it maps on. The `code` is part of
-/// the API — a host may branch on it — while [`message`](Error::message) is
-/// prose and may be reworded.
+/// [`code`](Error::code) is the stable string it maps on. The `code` and the
+/// fields are part of the API — a host may branch on them — while
+/// [`message`](Error::message) and `Display` are prose and may be reworded.
+///
+/// # Text
+///
+/// `Display` is this error's own sentence, lowercase and without a trailing
+/// period. When a reader's error is behind it, that error is the
+/// [`source`](std::error::Error::source) and `Display` does not repeat it, so
+/// a report that walks the chain names each thing once.
+/// [`message`](Error::message) is the whole of it on one line, for a host that
+/// shows one string: what both hosts put in a thrown error's `message`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[non_exhaustive]
@@ -20,8 +38,16 @@ pub enum Error {
     },
     /// The container opened but a section did not parse.
     Decode {
-        /// The underlying `core` error, rendered.
+        /// The reader's reason, in its words.
         detail: String,
+        /// Where in the file, as far as the reader and the session know.
+        location: Location,
+        /// The reader's error itself, for
+        /// [`source`](std::error::Error::source). Not on the wire: a host
+        /// carries [`detail`](Self::Decode::detail) and its own `cause`.
+        #[serde(skip)]
+        #[cfg_attr(feature = "schema", schemars(skip))]
+        cause: Cause,
     },
     /// A message index outside `0..count()`.
     NoSuchMessage {
@@ -48,6 +74,14 @@ pub enum Error {
     Unsupported {
         /// Which operation, and what about this message refuses it.
         detail: String,
+        /// Where in the file, for a read a reader refused; empty for an
+        /// operation the session refused itself.
+        location: Location,
+        /// The reader's error, for a read a reader refused. Not on the wire,
+        /// as [`Error::Decode`]'s.
+        #[serde(skip)]
+        #[cfg_attr(feature = "schema", schemars(skip))]
+        cause: Cause,
     },
     /// The call belongs to the other addressing mode: a message index asked of
     /// a variable dataset, or a slice asked of a message stream.
@@ -76,6 +110,8 @@ pub enum Error {
         got: u64,
         /// How many were asked for.
         wanted: u64,
+        /// Which part of the file the read was for.
+        location: Location,
     },
     /// A call on something the caller already closed: a handle, a decoded
     /// field, a display grid.
@@ -98,6 +134,144 @@ pub enum Error {
         #[serde(default, rename = "rangeRefusal")]
         range_refusal: Option<crate::api::RangeRefusal>,
     },
+    /// A store's source was never given objects the call needs (#1171).
+    ///
+    /// Not a broken store, and not the fill value: the host has not fetched
+    /// them yet. A host fetches exactly [`keys`](Self::NotFetched::keys), gives
+    /// them to the source (one the store does not hold as absent, a 404), and
+    /// calls again. Only a store opened over a source that holds part of it
+    /// can produce this; a directory or a map answers every key itself.
+    NotFetched {
+        /// Every key the call needs and the source was never given, each once,
+        /// in the order the read covers them. A shard the source holds only by
+        /// range is named by its key.
+        keys: Vec<String>,
+        /// Which variable the call was reading, when it was one.
+        location: Location,
+    },
+}
+
+/// Where in a file an error happened, as the hosts carry it (#1072).
+///
+/// Every field is `null` when nothing said: a GRIB reader knows the message,
+/// the section and its byte offset, and for a data section the template it
+/// unpacks; a session reading arrays knows the variable. The same fields say
+/// where a validator's finding is (#2003). Built from the reader's
+/// [`fieldglass_core::Location`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct Location {
+    /// The message's index in the file, counting from 0.
+    pub message_index: Option<u32>,
+    /// Where the failing part starts in the file: the section's first byte
+    /// when [`section`](Self::section) is known, else the message's.
+    pub byte_offset: Option<u64>,
+    /// The section's number in its GRIB edition's own numbering.
+    pub section: Option<u8>,
+    /// The template the section is unpacked by, as WMO writes it: `5.51`.
+    pub template: Option<String>,
+    /// The variable or array, by its name in the file.
+    pub variable: Option<String>,
+}
+
+impl Location {
+    /// A location in message `index`.
+    #[must_use]
+    pub fn message(index: u32) -> Self {
+        Self {
+            message_index: Some(index),
+            ..Self::default()
+        }
+    }
+
+    /// A location in the variable or array `name`.
+    #[must_use]
+    pub fn variable(name: impl Into<String>) -> Self {
+        Self {
+            variable: Some(name.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Whether nothing is known.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Fill each field this location does not know from `outer`.
+    fn fill_from(&mut self, outer: Location) {
+        let Location {
+            message_index,
+            byte_offset,
+            section,
+            template,
+            variable,
+        } = outer;
+        self.message_index = self.message_index.or(message_index);
+        self.byte_offset = self.byte_offset.or(byte_offset);
+        self.section = self.section.or(section);
+        self.template = self.template.take().or(template);
+        self.variable = self.variable.take().or(variable);
+    }
+}
+
+impl From<fieldglass_core::Location> for Location {
+    fn from(l: fieldglass_core::Location) -> Self {
+        Self {
+            // A message index past `u32` is not one a host can ask for; the
+            // session counts messages in `u32` too.
+            message_index: l.message_index.and_then(|i| u32::try_from(i).ok()),
+            byte_offset: l.byte_offset,
+            section: l.section,
+            template: l.template,
+            variable: l.variable,
+        }
+    }
+}
+
+impl std::fmt::Display for Location {
+    /// `variable "t2m"`, or `message 3, section 7, template 5.0, byte 1234`,
+    /// naming only what is known.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut core = fieldglass_core::Location::default();
+        core.message_index = self.message_index.map(|i| i as usize);
+        core.byte_offset = self.byte_offset;
+        core.section = self.section;
+        core.template.clone_from(&self.template);
+        core.variable.clone_from(&self.variable);
+        // One rendering for both, so a reader's error and the session's say
+        // a place in the same words.
+        std::fmt::Display::fmt(&core, f)
+    }
+}
+
+/// The reader's error behind an [`Error`], kept for
+/// [`source`](std::error::Error::source) (#1072).
+///
+/// Shared rather than owned so the error stays `Clone`. It is not on the wire,
+/// and two causes always compare equal: an `Error` is equal to another when
+/// what crosses to a host is, which is also what makes one read back from JSON
+/// equal to the one written.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct Cause(Option<Arc<FieldglassError>>);
+
+impl Cause {
+    /// The reader's error, if the session kept one.
+    #[must_use]
+    pub fn get(&self) -> Option<&FieldglassError> {
+        self.0.as_deref()
+    }
+}
+
+impl PartialEq for Cause {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Error {
@@ -115,10 +289,112 @@ impl Error {
         }
     }
 
+    /// [`Self::Decode`] with `detail` and nothing behind it, for a failure the
+    /// session or a host found itself.
+    pub fn decode(detail: impl Into<String>) -> Self {
+        Self::Decode {
+            detail: detail.into(),
+            location: Location::default(),
+            cause: Cause::default(),
+        }
+    }
+
+    /// [`Self::Unsupported`] with `detail`, for an operation the session
+    /// refuses itself.
+    pub fn unsupported(detail: impl Into<String>) -> Self {
+        Self::Unsupported {
+            detail: detail.into(),
+            location: Location::default(),
+            cause: Cause::default(),
+        }
+    }
+
+    /// [`Self::ShortRead`] of `got` of `wanted` bytes at `at`.
+    pub fn short_read(at: u64, got: u64, wanted: u64) -> Self {
+        Self::ShortRead {
+            at,
+            got,
+            wanted,
+            location: Location::default(),
+        }
+    }
+
+    /// [`Self::NotFetched`] for `keys`.
+    pub fn not_fetched(keys: Vec<String>) -> Self {
+        Self::NotFetched {
+            keys,
+            location: Location::default(),
+        }
+    }
+
     /// The refused color range this error carries, if it is one (#1155).
     pub fn range_refusal(&self) -> Option<&crate::api::RangeRefusal> {
         match self {
             Self::InvalidOption { range_refusal, .. } => range_refusal.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Where in the file this happened, for the codes that can say:
+    /// `decode`, `unsupported`, `short_read` and `not_fetched`. Its fields
+    /// are `None` where nothing said.
+    pub fn location(&self) -> Option<&Location> {
+        match self {
+            Self::Decode { location, .. }
+            | Self::Unsupported { location, .. }
+            | Self::ShortRead { location, .. }
+            | Self::NotFetched { location, .. } => Some(location),
+            _ => None,
+        }
+    }
+
+    /// This error, with each place `outer` names that it does not know
+    /// already: what the session adds to a reader's error, such as the
+    /// message it was asked for. A code with no [`location`](Self::location)
+    /// is returned as it is, and so is a `decode` or `unsupported` error the
+    /// session raised itself rather than a reader, whose text already names
+    /// what it is about.
+    #[must_use]
+    pub fn at(mut self, outer: Location) -> Self {
+        match &mut self {
+            Self::Decode {
+                location,
+                cause: Cause(Some(_)),
+                ..
+            }
+            | Self::Unsupported {
+                location,
+                cause: Cause(Some(_)),
+                ..
+            }
+            | Self::ShortRead { location, .. }
+            | Self::NotFetched { location, .. } => location.fill_from(outer),
+            _ => {}
+        }
+        self
+    }
+
+    /// What a caller can do about it, in a sentence, for the codes that have
+    /// one thing to do. `None` when there is nothing to do but report it.
+    ///
+    /// Prose, like [`message`](Self::message): pick an action by
+    /// [`code`](Self::code), and show this beside it.
+    pub fn help(&self) -> Option<String> {
+        match self {
+            Self::ShortRead { .. } => {
+                Some("the transfer came back short; read the file again".to_string())
+            }
+            Self::NotFetched { .. } => Some(
+                "fetch the keys named, give them to the source (one the store does not \
+                 hold as absent), and call again"
+                    .to_string(),
+            ),
+            Self::NoSuchMessage { count, .. } => Some(if *count == 0 {
+                "the file holds no messages".to_string()
+            } else {
+                format!("ask for a message from 0 to {}", count - 1)
+            }),
+            Self::Closed { .. } => Some("open or decode it again".to_string()),
             _ => None,
         }
     }
@@ -135,46 +411,119 @@ impl Error {
             Self::ShortRead { .. } => "short_read",
             Self::InvalidOption { .. } => "invalid_option",
             Self::Closed { .. } => "closed",
+            Self::NotFetched { .. } => "not_fetched",
         }
     }
 
-    /// Human-readable prose. Not stable; branch on [`code`](Self::code).
+    /// The whole of it on one line, for a host that shows one string: the
+    /// reader's reason and where it happened. Not stable; branch on
+    /// [`code`](Self::code).
     pub fn message(&self) -> String {
         match self {
-            Self::UnsupportedFormat { detail } => {
-                format!("not a container this build can open: {detail}")
+            Self::Decode {
+                detail, location, ..
             }
-            Self::Decode { detail } => detail.clone(),
-            Self::ShortRead { at, got, wanted } => {
-                format!("the source served {got} of {wanted} bytes at {at}; the transfer was short")
-            }
-            Self::NoSuchMessage { index, count } => {
-                format!("message {index} is out of range; the file holds {count}")
-            }
-            Self::Unsupported { detail } => detail.clone(),
-            Self::WrongAddressing { expected, detail } => {
-                format!("this session is addressed by {expected}: {detail}")
-            }
-            Self::InvalidOption { detail, .. } => detail.clone(),
-            Self::Closed { what } => format!("this {what} was closed; open or decode it again"),
+            | Self::Unsupported {
+                detail, location, ..
+            } => with_place(detail.clone(), location),
+            _ => self.to_string(),
         }
+    }
+}
+
+/// `text`, then the place in parentheses when there is one.
+fn with_place(text: String, location: &Location) -> String {
+    if location.is_empty() {
+        text
+    } else {
+        format!("{text} (at {location})")
     }
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message())
+        let text = match self {
+            Self::UnsupportedFormat { detail } => {
+                format!("not a container this build can open: {detail}")
+            }
+            // The reader's reason is the source: say only what failed and
+            // where.
+            Self::Decode {
+                location,
+                cause: Cause(Some(_)),
+                ..
+            } => decode_failed("could not decode", location),
+            Self::Unsupported {
+                location,
+                cause: Cause(Some(_)),
+                ..
+            } => decode_failed("refused to read", location),
+            Self::Decode {
+                detail, location, ..
+            }
+            | Self::Unsupported {
+                detail, location, ..
+            } => with_place(detail.clone(), location),
+            Self::ShortRead {
+                at,
+                got,
+                wanted,
+                location,
+            } => with_place(
+                format!(
+                    "the source served {got} of {wanted} bytes at {at}; the transfer was short"
+                ),
+                location,
+            ),
+            Self::NoSuchMessage { index, count } => {
+                format!("message {index} is out of range; the file holds {count}")
+            }
+            Self::WrongAddressing { expected, detail } => {
+                format!("this session is addressed by {expected}: {detail}")
+            }
+            Self::InvalidOption { detail, .. } => detail.clone(),
+            Self::Closed { what } => format!("this {what} was closed; open or decode it again"),
+            Self::NotFetched { keys, location } => with_place(
+                FieldglassError::NotFetched { keys: keys.clone() }.to_string(),
+                location,
+            ),
+        };
+        f.write_str(&text)
     }
 }
 
-impl std::error::Error for Error {}
+/// `could not decode message 3, section 7, byte 1234`, or `could not decode
+/// the file` when nothing says where.
+fn decode_failed(what: &str, location: &Location) -> String {
+    if location.is_empty() {
+        format!("{what} the file")
+    } else {
+        format!("{what} {location}")
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Decode { cause, .. } | Self::Unsupported { cause, .. } => {
+                cause.get().map(|e| e as &(dyn std::error::Error + 'static))
+            }
+            _ => None,
+        }
+    }
+}
 
 impl From<FieldglassError> for Error {
     fn from(e: FieldglassError) -> Self {
+        // The place is lifted out into `location`, and the error behind it is
+        // the source, so neither is said twice (#1072).
+        let (place, kind) = e.into_parts();
+        let location = Location::from(place);
         // A short read keeps its shape across the boundary. Folding it into
         // `Decode` — which is what happened before #707 gave it a variant — told
         // a host its file was corrupt when its transfer was truncated, and those
-        // call for opposite responses. A variable past the whole-variable
+        // call for opposite responses. Keys a store's source was never given
+        // keep theirs too, as data (#1171). A variable past the whole-variable
         // budget, a read past the one-field cap, or a chunk decoding to or
         // stored as more than one chunk may decode to, is a valid file asked
         // for too much at once, not a corrupt one, so it is `Unsupported`
@@ -183,21 +532,31 @@ impl From<FieldglassError> for Error {
         // local heap that libhdf5 reads (#987), and a zstd frame stating a
         // window larger than its chunk's decoder keeps (#989). Everything else
         // is still the long tail.
-        match e {
-            FieldglassError::ShortRead { at, got, wanted } => Self::ShortRead { at, got, wanted },
-            FieldglassError::Array(
-                too_large @ (fieldglass_core::array::ArrayError::VariableTooLarge { .. }
+        match kind {
+            FieldglassError::ShortRead { at, got, wanted } => Self::ShortRead {
+                at,
+                got,
+                wanted,
+                location,
+            },
+            FieldglassError::NotFetched { keys } => Self::NotFetched { keys, location },
+            too_large @ FieldglassError::Array(
+                fieldglass_core::array::ArrayError::VariableTooLarge { .. }
                 | fieldglass_core::array::ArrayError::FieldTooLarge { .. }
                 | fieldglass_core::array::ArrayError::ChunkTooLarge { .. }
                 | fieldglass_core::array::ArrayError::StoredChunkTooLarge { .. }
                 | fieldglass_core::array::ArrayError::ListingTooLarge { .. }
                 | fieldglass_core::array::ArrayError::SharedStorage { .. }
-                | fieldglass_core::array::ArrayError::WindowTooLarge { .. }),
+                | fieldglass_core::array::ArrayError::WindowTooLarge { .. },
             ) => Self::Unsupported {
                 detail: too_large.to_string(),
+                location,
+                cause: Cause(Some(Arc::new(too_large))),
             },
             other => Self::Decode {
                 detail: other.to_string(),
+                location,
+                cause: Cause(Some(Arc::new(other))),
             },
         }
     }
@@ -224,9 +583,7 @@ impl From<fieldglass_fetchplan::FetchPlanError> for Error {
             | E::TimeOutOfRange { .. }
             | E::OffsetPastEnd { .. }
             | E::UnfetchableRange { .. } => Self::invalid_option(e.to_string()),
-            other => Self::Decode {
-                detail: other.to_string(),
-            },
+            other => Self::decode(other.to_string()),
         }
     }
 }
@@ -234,6 +591,7 @@ impl From<fieldglass_fetchplan::FetchPlanError> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::error::Error as _;
 
     /// One of every variant.
     ///
@@ -246,20 +604,17 @@ mod tests {
     fn one_of_each() -> Vec<Error> {
         let all = vec![
             Error::UnsupportedFormat { detail: "x".into() },
-            Error::Decode { detail: "x".into() },
+            Error::decode("x"),
             Error::NoSuchMessage { index: 3, count: 1 },
-            Error::Unsupported { detail: "x".into() },
-            Error::ShortRead {
-                at: 4,
-                got: 7,
-                wanted: 8,
-            },
+            Error::unsupported("x"),
+            Error::short_read(4, 7, 8),
             Error::WrongAddressing {
                 expected: "variables".into(),
                 detail: "x".into(),
             },
             Error::invalid_option("x"),
             Error::closed("handle"),
+            Error::not_fetched(vec!["t/0.0".into()]),
         ];
         for e in &all {
             match e {
@@ -270,7 +625,8 @@ mod tests {
                 | Error::WrongAddressing { .. }
                 | Error::ShortRead { .. }
                 | Error::Closed { .. }
-                | Error::InvalidOption { .. } => {}
+                | Error::InvalidOption { .. }
+                | Error::NotFetched { .. } => {}
             }
         }
         all
@@ -299,6 +655,111 @@ mod tests {
                 "{e:?}"
             );
             assert!(!e.message().is_empty());
+            // Both hosts copy every field onto the thrown JS `Error`, so none
+            // may be one a JS error already has or one they set themselves.
+            for taken in ["message", "name", "stack", "cause", "help"] {
+                assert!(json.get(taken).is_none(), "{taken} in {json}");
+            }
+            // Lowercase, and no trailing period (C-GOOD-ERR).
+            let text = e.to_string();
+            assert!(!text.ends_with('.'), "{text}");
+            assert!(!text.starts_with(char::is_uppercase), "{text}");
         }
+    }
+
+    /// Each reader error maps to its own code: a mutation of the mapping (a
+    /// short read folded into `decode`, the keys of an unfetched read dropped
+    /// into prose, a too-large read called corrupt) fails here.
+    #[test]
+    fn each_reader_error_keeps_its_code() {
+        use fieldglass_core::array::ArrayError;
+        let cases: Vec<(FieldglassError, &str)> = vec![
+            (FieldglassError::Parse("p".into()), "decode"),
+            (FieldglassError::UnsupportedSection("5.99".into()), "decode"),
+            (
+                FieldglassError::ShortRead {
+                    at: 1,
+                    got: 2,
+                    wanted: 3,
+                },
+                "short_read",
+            ),
+            (
+                FieldglassError::NotFetched {
+                    keys: vec!["a".into()],
+                },
+                "not_fetched",
+            ),
+            (
+                FieldglassError::Array(ArrayError::VariableTooLarge {
+                    elements: 1,
+                    element_bytes: 2,
+                    bytes: 2,
+                    limit: 1,
+                }),
+                "unsupported",
+            ),
+        ];
+        for (e, code) in cases {
+            let text = e.to_string();
+            let located = e.at(fieldglass_core::Location::section(7, 99).in_message(2));
+            let api = Error::from(located);
+            assert_eq!(api.code(), code, "{text}");
+            let location = api.location().expect("a reader error says where");
+            assert_eq!(location.message_index, Some(2), "{text}");
+            assert_eq!(location.section, Some(7), "{text}");
+            assert_eq!(location.byte_offset, Some(99), "{text}");
+        }
+    }
+
+    /// The reader's error is the source, its text is not repeated in the
+    /// error's own, and the one-line message has both.
+    #[test]
+    fn a_reader_error_is_the_source_and_is_said_once() {
+        let reader = FieldglassError::Parse("bitmap is 3 bytes short".into())
+            .at(fieldglass_core::Location::section(6, 120).in_message(0));
+        let e = Error::from(reader).at(Location::message(9));
+        assert_eq!(
+            e.to_string(),
+            "could not decode message 0, section 6, byte 120"
+        );
+        let source = e.source().expect("the reader's error");
+        assert_eq!(source.to_string(), "parse error: bitmap is 3 bytes short");
+        assert!(
+            source.downcast_ref::<FieldglassError>().is_some(),
+            "the typed error, not its text"
+        );
+        assert_eq!(
+            e.message(),
+            "parse error: bitmap is 3 bytes short (at message 0, section 6, byte 120)"
+        );
+        // The session's message index does not overwrite the reader's own.
+        assert_eq!(e.location().and_then(|l| l.message_index), Some(0));
+    }
+
+    /// An error with nothing behind it says its detail itself.
+    #[test]
+    fn an_error_with_no_source_says_its_detail() {
+        let e = Error::decode("the manifest is not JSON");
+        assert!(e.source().is_none());
+        assert_eq!(e.to_string(), "the manifest is not JSON");
+        assert_eq!(e.message(), "the manifest is not JSON");
+    }
+
+    /// The keys cross as an array, and read back.
+    #[test]
+    fn not_fetched_carries_its_keys_as_data() {
+        let e = Error::from(FieldglassError::NotFetched {
+            keys: vec!["t/0.0".into(), "t/0.1".into()],
+        })
+        .at(Location::variable("t"));
+        let json = serde_json::to_value(&e).expect("serialize");
+        assert_eq!(json["code"], "not_fetched");
+        assert_eq!(json["keys"], serde_json::json!(["t/0.0", "t/0.1"]));
+        assert_eq!(json["location"]["variable"], "t");
+        assert_eq!(json["location"]["messageIndex"], serde_json::Value::Null);
+        let back: Error = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back, e);
+        assert!(e.help().is_some());
     }
 }

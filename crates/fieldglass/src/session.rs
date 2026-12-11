@@ -69,7 +69,7 @@ use crate::api::MessageFingerprint;
 use crate::api::AxisValues;
 #[cfg(feature = "analysis")]
 use crate::combine::CombineOp;
-use crate::error::Error;
+use crate::error::{Error, Location};
 
 /// How a decode should be shaped.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1458,9 +1458,9 @@ fn check_index_in_axis(
 /// since the file is valid and the caller asked for nothing wrong.
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 fn empty_axis(array: &str, d: usize, dim_name: &str) -> Error {
-    Error::Unsupported {
-        detail: format!("nothing to draw: {dim_name:?} (dimension {d} of {array:?}) has length 0"),
-    }
+    Error::unsupported(format!(
+        "nothing to draw: {dim_name:?} (dimension {d} of {array:?}) has length 0"
+    ))
 }
 
 /// Check a slice against its axes before its plane is read: the two drawn
@@ -1733,15 +1733,13 @@ pub fn line_through_combined(
     } else {
         let line_b = line_through(source, b.0, along_dim, b.1, &exact)?;
         if line_a.dimension != line_b.dimension || n != line_b.mask.len() {
-            return Err(Error::Unsupported {
-                detail: format!(
-                    "the two lines of a combined line run along the same axis; `a` runs along \
+            return Err(Error::unsupported(format!(
+                "the two lines of a combined line run along the same axis; `a` runs along \
                      {:?} ({n} points), `b` along {:?} ({} points)",
-                    line_a.dimension,
-                    line_b.dimension,
-                    line_b.mask.len()
-                ),
-            });
+                line_a.dimension,
+                line_b.dimension,
+                line_b.mask.len()
+            )));
         }
         let values_b = line_b.values.to_f64();
         points_a
@@ -2942,6 +2940,26 @@ impl Session {
             .map(MessageListing::from)
     }
 
+    /// The variable at `variable`, as a place an error names (#1072): its name,
+    /// or nothing for a message stream or an index past the end.
+    #[cfg_attr(
+        not(any(feature = "netcdf", feature = "zarr")),
+        allow(unused_variables, clippy::unused_self)
+    )]
+    fn variable_location(&self, variable: u32) -> Location {
+        match &self.reader {
+            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            Reader::Arrays(a) => renderable_arrays(a.source.group())
+                .get(variable as usize)
+                .map_or_else(Location::default, |var| {
+                    Location::variable(var.name.clone())
+                }),
+            // Unreachable in a build with arrays alone.
+            #[allow(unreachable_patterns)]
+            _ => Location::default(),
+        }
+    }
+
     /// [`message`](Self::message), with `called` the call a refusal names.
     fn message_called(&self, index: u32, called: &str) -> Result<MessageInfo, Error> {
         // Asked before the index is range-checked: against a variable dataset
@@ -2995,6 +3013,12 @@ impl Session {
     /// `size_label` is `"T63"`, not `720×361` — so the message list still
     /// describes the file rather than describing Fieldglass.
     pub fn decode(&self, index: u32, options: &DecodeOptions) -> Result<Field, Error> {
+        self.decode_message(index, options)
+            .map_err(|e| e.at(Location::message(index)))
+    }
+
+    /// [`decode`](Self::decode), before its error says which message.
+    fn decode_message(&self, index: u32, options: &DecodeOptions) -> Result<Field, Error> {
         // Before the range check, for the reason `message` explains.
         #[cfg(any(feature = "netcdf", feature = "zarr"))]
         if matches!(self.reader, Reader::Arrays(_)) {
@@ -3073,8 +3097,10 @@ impl Session {
                     #[cfg(feature = "grib1")]
                     Reader::Grib1(r) => {
                         let msg = &r.messages[i];
-                        let gds = msg.gds.as_ref().ok_or_else(|| Error::Unsupported {
-                            detail: "the message carries no grid description".to_string(),
+                        let gds = msg.gds.as_ref().ok_or_else(|| {
+                            Error::unsupported(
+                                "the message carries no grid description".to_string(),
+                            )
                         })?;
                         let geometry = GridGeometry::from(gds);
                         (
@@ -3119,17 +3145,18 @@ impl Session {
                         .then(|| self.declared_raster(i))
                         .flatten()
                 })
-                .ok_or_else(|| Error::Unsupported {
-                    detail: format!("a {} field has no raster to decode onto", geometry.label()),
+                .ok_or_else(|| {
+                    Error::unsupported(format!(
+                        "a {} field has no raster to decode onto",
+                        geometry.label()
+                    ))
                 })?;
             let expected = (ni as usize).saturating_mul(nj as usize);
             if raw.len() != expected {
-                return Err(Error::Decode {
-                    detail: format!(
-                        "decoded {} values for a {ni}×{nj} grid, which needs {expected}",
-                        raw.len()
-                    ),
-                });
+                return Err(Error::decode(format!(
+                    "decoded {} values for a {ni}×{nj} grid, which needs {expected}",
+                    raw.len()
+                )));
             }
             let mut field = build_field(
                 &raw, ni, nj, &geometry, scan, &declared, parameter, units, options,
@@ -3235,6 +3262,17 @@ impl Session {
         index: u32,
         options: &DisplayDecodeOptions,
     ) -> Result<DisplayField, Error> {
+        self.decode_display_message(index, options)
+            .map_err(|e| e.at(Location::message(index)))
+    }
+
+    /// [`decode_display`](Self::decode_display), before its error says which
+    /// message.
+    fn decode_display_message(
+        &self,
+        index: u32,
+        options: &DisplayDecodeOptions,
+    ) -> Result<DisplayField, Error> {
         // Before anything else, for the reason `decode` gives, and naming this
         // call rather than `decode`.
         #[cfg(any(feature = "netcdf", feature = "zarr"))]
@@ -3275,14 +3313,12 @@ impl Session {
             #[cfg(feature = "grib1")]
             Reader::Grib1(_) => {
                 self.check_index(index)?;
-                Err(Error::Unsupported {
-                    detail: format!(
-                        "resolution reduction {} was asked of a GRIB1 message, and only \
+                Err(Error::unsupported(format!(
+                    "resolution reduction {} was asked of a GRIB1 message, and only \
                          GRIB2 JPEG 2000 (§5.40) carries the resolution pyramid a reduced \
                          decode reads; decode it at reduction 0",
-                        options.reduction
-                    ),
-                })
+                    options.reduction
+                )))
             }
             #[cfg(any(feature = "netcdf", feature = "zarr"))]
             Reader::Arrays(_) => Err(wrong_addressing(
@@ -3642,11 +3678,25 @@ impl Session {
     // sees a signature it cannot use. Kept in the signature regardless: the API
     // a host compiles against must not change shape with the feature set, or a
     // build without NetCDF would not be the same crate.
+    pub fn decode_slice(
+        &self,
+        variable: u32,
+        y_dim: u32,
+        x_dim: u32,
+        slice_indices: &[u32],
+        options: &DecodeOptions,
+    ) -> Result<Field, Error> {
+        self.decode_slice_unlocated(variable, y_dim, x_dim, slice_indices, options)
+            .map_err(|e| e.at(self.variable_location(variable)))
+    }
+
+    /// [`decode_slice`](Self::decode_slice), before its error says which
+    /// variable.
     #[cfg_attr(
         not(any(feature = "netcdf", feature = "zarr")),
         allow(unused_variables)
     )]
-    pub fn decode_slice(
+    fn decode_slice_unlocated(
         &self,
         variable: u32,
         y_dim: u32,
@@ -3738,6 +3788,19 @@ impl Session {
     /// length 0, which has no index to hold (#1425); and a decode failure from
     /// the container.
     pub fn decode_line(
+        &self,
+        variable: u32,
+        along_dim: u32,
+        indices: &[u32],
+        options: &DecodeOptions,
+    ) -> Result<Line, Error> {
+        self.decode_line_unlocated(variable, along_dim, indices, options)
+            .map_err(|e| e.at(self.variable_location(variable)))
+    }
+
+    /// [`decode_line`](Self::decode_line), before its error says which
+    /// variable.
+    fn decode_line_unlocated(
         &self,
         variable: u32,
         along_dim: u32,
@@ -3857,6 +3920,14 @@ impl Session {
     /// [`axis_values`] reports.
     #[cfg(any(feature = "netcdf", feature = "zarr"))]
     pub fn axis_values(&self, variable: u32, dim: u32) -> Result<AxisValues, Error> {
+        self.axis_values_unlocated(variable, dim)
+            .map_err(|e| e.at(self.variable_location(variable)))
+    }
+
+    /// [`axis_values`](Self::axis_values), before its error says which
+    /// variable.
+    #[cfg(any(feature = "netcdf", feature = "zarr"))]
+    fn axis_values_unlocated(&self, variable: u32, dim: u32) -> Result<AxisValues, Error> {
         match &self.reader {
             #[cfg(feature = "grib1")]
             Reader::Grib1(_) => Err(wrong_addressing(
@@ -3911,6 +3982,18 @@ impl Session {
     /// axes are the same or outside the variable's rank; and a decode failure
     /// when the container cannot say where the cells are.
     pub fn place_slice(&self, variable: u32, y_dim: u32, x_dim: u32) -> Result<PlacedSlice, Error> {
+        self.place_slice_unlocated(variable, y_dim, x_dim)
+            .map_err(|e| e.at(self.variable_location(variable)))
+    }
+
+    /// [`place_slice`](Self::place_slice), before its error says which
+    /// variable.
+    fn place_slice_unlocated(
+        &self,
+        variable: u32,
+        y_dim: u32,
+        x_dim: u32,
+    ) -> Result<PlacedSlice, Error> {
         // With no array container compiled there is no slice to place, and every
         // arm below refuses — so the arguments are genuinely unused in that build.
         // The same shape `decode` uses for the mirror case.
@@ -3988,6 +4071,13 @@ impl Session {
     /// that carries no grid description, which is the same refusal `decode`
     /// gives it.
     pub fn place_message(&self, index: u32) -> Result<Georef, Error> {
+        self.place_message_unlocated(index)
+            .map_err(|e| e.at(Location::message(index)))
+    }
+
+    /// [`place_message`](Self::place_message), before its error says which
+    /// message.
+    fn place_message_unlocated(&self, index: u32) -> Result<Georef, Error> {
         // Before the range check, for the reason `message` explains.
         #[cfg(any(feature = "netcdf", feature = "zarr"))]
         if matches!(self.reader, Reader::Arrays(_)) {
@@ -4025,8 +4115,8 @@ impl Session {
                 #[cfg(feature = "grib1")]
                 Reader::Grib1(r) => {
                     let msg = &r.messages[i];
-                    let gds = msg.gds.as_ref().ok_or_else(|| Error::Unsupported {
-                        detail: "the message carries no grid description".to_string(),
+                    let gds = msg.gds.as_ref().ok_or_else(|| {
+                        Error::unsupported("the message carries no grid description")
                     })?;
                     // `raster_bounds`, not `bounds`: this is where the values
                     // land, and a reduced grid's values land on the widened
@@ -4367,6 +4457,18 @@ impl Session {
     /// slice; [`Error::NoSuchMessage`] past the end; and whatever decoding the
     /// message raises.
     pub fn probe_message(
+        &self,
+        index: u32,
+        lat: f64,
+        lon: f64,
+    ) -> Result<Option<MessageProbe>, Error> {
+        self.probe_message_unlocated(index, lat, lon)
+            .map_err(|e| e.at(Location::message(index)))
+    }
+
+    /// [`probe_message`](Self::probe_message), before its error says which
+    /// message.
+    fn probe_message_unlocated(
         &self,
         index: u32,
         lat: f64,
@@ -4840,8 +4942,11 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
         // states once — in `core`, for both hosts — that a periodic grid's
         // window runs the full turn rather than stopping at its last declared
         // column (#571).
-        None => geometry.render_window().ok_or_else(|| Error::Unsupported {
-            detail: format!("a {} grid states no extent to warp onto", geometry.label()),
+        None => geometry.render_window().ok_or_else(|| {
+            Error::unsupported(format!(
+                "a {} grid states no extent to warp onto",
+                geometry.label()
+            ))
         })?,
     };
     let LonLatBox {
@@ -4991,12 +5096,10 @@ fn paint_cells(
     // throws on a zero side (#1425). A slice across an empty axis is refused
     // before this, by name; this is for a field that came any other way.
     if field.ni == 0 || field.nj == 0 {
-        return Err(Error::Unsupported {
-            detail: format!(
-                "nothing to draw: the field is {} columns by {} rows",
-                field.ni, field.nj
-            ),
-        });
+        return Err(Error::unsupported(format!(
+            "nothing to draw: the field is {} columns by {} rows",
+            field.ni, field.nj
+        )));
     }
     let (palette, range) = build_palette(extremes, options)?;
     let values = field.values.to_f64();
@@ -5010,12 +5113,10 @@ fn paint_cells(
         .checked_mul(field.nj as usize)
         .and_then(|px| px.checked_mul(4));
     if Some(rgba.len()) != expected {
-        return Err(Error::Unsupported {
-            detail: format!(
-                "a {}×{} RGBA raster does not fit this target's address space",
-                field.ni, field.nj
-            ),
-        });
+        return Err(Error::unsupported(format!(
+            "a {}×{} RGBA raster does not fit this target's address space",
+            field.ni, field.nj
+        )));
     }
     Ok(Raster {
         rgba,
@@ -5073,11 +5174,23 @@ fn grib1_scan(msg: &fieldglass_grib1::Grib1Message) -> Scan {
 /// does not decode is `Parse` there, and stays `decode` here.
 #[cfg(feature = "grib2")]
 fn display_refusal(e: fieldglass_core::FieldglassError) -> Error {
-    match e {
-        fieldglass_core::FieldglassError::UnsupportedSection(detail) => {
-            Error::Unsupported { detail }
-        }
-        other => Error::from(other),
+    let refused = matches!(
+        e.kind(),
+        fieldglass_core::FieldglassError::UnsupportedSection(_)
+    );
+    match Error::from(e) {
+        // The same reason, place and source, under the code a host falls
+        // back on.
+        Error::Decode {
+            detail,
+            location,
+            cause,
+        } if refused => Error::Unsupported {
+            detail,
+            location,
+            cause,
+        },
+        other => other,
     }
 }
 

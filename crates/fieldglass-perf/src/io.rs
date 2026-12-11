@@ -68,6 +68,13 @@ impl ObjectSource for SharedObjects {
     fn prefetch(&self, keys: &[&str]) -> Result<(), FieldglassError> {
         self.0.prefetch(keys)
     }
+
+    // Forwarded, as `ObjectSource::unfetched` asks of every wrapper, so
+    // wrapping a source that holds part of a store never reads a key it was
+    // not given as the fill value (#1171).
+    fn unfetched(&self, keys: &[&str]) -> Vec<String> {
+        self.0.unfetched(keys)
+    }
 }
 
 /// A range recording, whatever it wraps.

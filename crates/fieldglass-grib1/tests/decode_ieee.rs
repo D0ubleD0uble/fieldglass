@@ -97,7 +97,7 @@ fn ieee_precision_128bit_is_rejected() {
     let err = reader
         .decode_message_values(0)
         .expect_err("128-bit precision rejected");
-    match err {
+    match err.kind() {
         fieldglass_core::FieldglassError::UnsupportedSection(msg) => {
             assert!(msg.contains("grid_ieee"), "msg = {msg:?}");
             assert!(msg.contains("128"), "msg names 128-bit: {msg:?}");

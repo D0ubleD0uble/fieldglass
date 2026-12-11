@@ -594,9 +594,7 @@ mod tests {
         // #574 two refusals of the same wording combined, which read two §3.20
         // grids stating `Dx = 0` over different places as one grid.
         let unplaceable = |detail: &str| Source {
-            geometry: Err(Error::Unsupported {
-                detail: detail.to_string(),
-            }),
+            geometry: Err(Error::unsupported(detail.to_string())),
             ni: 8,
             nj: 4,
             scan,

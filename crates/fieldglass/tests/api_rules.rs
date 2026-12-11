@@ -37,12 +37,12 @@ use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, CombineOpInfo, ContourOptions,
     DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error, Field,
     FullDetail, Georef, GridSupport, Identification, Isoline, LeftOutArray, LeftOutCause, Line,
-    LineRequest, ListedGrid, LonLatIsoline, MessageFingerprint, MessageInfo, MessageListing,
-    MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive, Probe, Projected,
-    RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster, RenderOptions,
-    ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
-    SurfaceCodes, TargetKind, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
-    Vertical, WarpOptions, WarpTarget, Warped,
+    LineRequest, ListedGrid, Location, LonLatIsoline, MessageFingerprint, MessageInfo,
+    MessageListing, MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive,
+    Probe, Projected, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster,
+    RenderOptions, ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation,
+    StatisticalStep, Stats, SurfaceCodes, TargetKind, Values, VariableInfo, VectorMismatch,
+    VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -184,6 +184,14 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("RangeEnd", Class::Wire, ""),
     // --- error.rs -----------------------------------------------------------
     ("Error", Class::Wire, ""),
+    // Where an error happened (#1072).
+    ("Location", Class::Wire, ""),
+    (
+        "Cause",
+        Class::Engine,
+        "the reader's error behind an `Error`, for `source()` in Rust; skipped on the wire, \
+         where a host carries the error's `detail` and builds its own `cause`",
+    ),
     // --- session.rs ---------------------------------------------------------
     ("DecodeOptions", Class::Wire, ""),
     ("DisplayDecodeOptions", Class::Wire, ""),
@@ -598,6 +606,7 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<RangeRefusalReason>();
     is_wire_shaped::<RangeEnd>();
     is_wire_shaped::<Error>();
+    is_wire_shaped::<Location>();
     is_wire_shaped::<DecodeOptions>();
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
@@ -783,6 +792,18 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<RangeRefusalReason>("RangeRefusalReason", r#""log10_not_positive""#);
     round_trip::<RangeEnd>("RangeEnd", r#""both""#);
     round_trip::<Error>("Error", r#"{"code":"no_such_message","index":1,"count":0}"#);
+    round_trip::<Error>(
+        "Error",
+        r#"{"code":"decode","detail":"x","location":{"messageIndex":1,"byteOffset":2154,"section":7,"template":"5.0","variable":null}}"#,
+    );
+    round_trip::<Error>(
+        "Error",
+        r#"{"code":"not_fetched","keys":["t/c/0/0"],"location":{"messageIndex":null,"byteOffset":null,"section":null,"template":null,"variable":"t"}}"#,
+    );
+    round_trip::<Location>(
+        "Location",
+        r#"{"messageIndex":null,"byteOffset":null,"section":null,"template":null,"variable":null}"#,
+    );
     round_trip::<Error>(
         "Error",
         r#"{"code":"invalid_option","detail":"x","rangeRefusal":{"reason":"inverted","end":"min","given":100000.0,"fieldMin":53502.3,"fieldMax":99919.6}}"#,
@@ -1035,6 +1056,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "Warped",
     "Raster",
     "Error",
+    "Location",
     "DecodeOptions",
     "DisplayDecodeOptions",
     "SliceRequest",
@@ -1113,24 +1135,17 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
         Error::UnsupportedFormat {
             detail: String::new(),
         },
-        Error::Decode {
-            detail: String::new(),
-        },
+        Error::decode(String::new()),
         Error::NoSuchMessage { index: 0, count: 0 },
-        Error::Unsupported {
-            detail: String::new(),
-        },
+        Error::unsupported(String::new()),
         Error::WrongAddressing {
             expected: String::new(),
             detail: String::new(),
         },
-        Error::ShortRead {
-            at: 0,
-            got: 0,
-            wanted: 0,
-        },
+        Error::short_read(0, 0, 0),
         Error::invalid_option(String::new()),
         Error::closed(String::new()),
+        Error::not_fetched(Vec::new()),
     ];
     let mut codes: Vec<String> = every_variant.iter().map(|e| e.code().to_string()).collect();
     codes.sort();
@@ -1164,6 +1179,7 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
                 | Error::ShortRead { .. }
                 | Error::InvalidOption { .. }
                 | Error::Closed { .. }
+                | Error::NotFetched { .. }
         );
         assert!(named, "an Error variant this test does not name: {e:?}");
     }
@@ -2166,6 +2182,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Values>("Values");
     check_schema::<Raster>("Raster");
     check_schema::<Error>("Error");
+    check_schema::<Location>("Location");
     check_schema::<RenderOptions>("RenderOptions");
     check_schema::<DecodeOptions>("DecodeOptions");
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
@@ -2246,6 +2263,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Values",
     "Raster",
     "Error",
+    "Location",
     "RenderOptions",
     "DecodeOptions",
     "DisplayDecodeOptions",
@@ -2583,7 +2601,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
-        Error, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        Error, Location, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
     );
     register!(returned ["fetchplan"]:
         PlanItem, PlanRange, Address, Expectation, ParameterId, LevelSpec, Surface, Candidate,

@@ -31,7 +31,9 @@ use fieldglass_core::bytes::{
     ByteRange, ByteSource, FileCursor, find_forward, read_at, read_exact, read_head,
 };
 use fieldglass_core::sht::SpectralTruncation;
-use fieldglass_core::{FieldglassError, GlobalGrid, GridGeometry, StoredRuns, SynthesizedField};
+use fieldglass_core::{
+    FieldglassError, GlobalGrid, GridGeometry, Location, StoredRuns, SynthesizedField,
+};
 use std::borrow::Cow;
 
 /// Hard cap on `ni · nj` for `decode_message_values`.
@@ -77,6 +79,21 @@ pub struct Grib2Message {
     pub bms_range: ByteRange,
     /// Byte range of the Data Section (Section 7) within the file.
     pub ds_range: ByteRange,
+}
+
+impl Grib2Message {
+    /// Where §6 is, for an error about the bitmap (#1072).
+    fn bitmap_location(&self) -> Location {
+        Location::section(BMS_SECTION_NUMBER, self.bms_range.start).in_message(self.message_index)
+    }
+
+    /// Where §7 is, and the §5 template its data is packed by, for an error
+    /// about the data (#1072).
+    fn data_location(&self) -> Location {
+        Location::section(DS_SECTION_NUMBER, self.ds_range.start)
+            .in_message(self.message_index)
+            .with_template(DRS_SECTION_NUMBER, self.drs.template_number)
+    }
 }
 
 /// Whether this grid stores meridians rather than parallels — §3 Flag Table
@@ -404,8 +421,10 @@ impl<S: ByteSource> Grib2Reader<S> {
         // §6 and §7 are one batch, so a remote source is asked once for the
         // message rather than once per section.
         let bms_bytes = self.prefetch_then_read(&[msg.bms_range, msg.ds_range])?;
-        let bms_header = parse_section_header(&bms_bytes)?;
-        let bms = parse_bit_map_with_header(&bms_bytes, bms_header, expected_count)?;
+        let bms_header =
+            parse_section_header(&bms_bytes).map_err(|e| e.at(msg.bitmap_location()))?;
+        let bms = parse_bit_map_with_header(&bms_bytes, bms_header, expected_count)
+            .map_err(|e| e.at(msg.bitmap_location()))?;
         let bitmap = if bms.has_inline_bitmap() {
             Some(bms.bitmap.as_slice())
         } else {
@@ -415,13 +434,15 @@ impl<S: ByteSource> Grib2Reader<S> {
         // §7 DS — strip the section header, hand the packed bytes to the
         // packing decoder selected by §5.
         let ds_bytes = read_exact(&self.source, msg.ds_range)?;
-        let ds_header = parse_section_header(&ds_bytes)?;
-        let ds_payload = parse_data_section_body(&ds_bytes, ds_header)?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_payload =
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
         // The DRS template is small for every packing except run-length, whose
         // level table is heap-allocated; `decode_message_values` runs once per
         // message render (not per point), so the clone is not on any hot path.
         let mut values =
-            decode_values(ds_payload, msg.drs.template.clone(), bitmap, expected_count)?;
+            decode_values(ds_payload, msg.drs.template.clone(), bitmap, expected_count)
+                .map_err(|e| e.at(msg.data_location()))?;
         // The runs the message stored, which is what both boustrophedonic
         // undos below step by — decided once here rather than re-derived by
         // each. `None` is the shape with no rows at all: HEALPix is one list of
@@ -791,18 +812,23 @@ impl<S: ByteSource> Grib2Reader<S> {
         // message, and for a prefix whose §7 reached its declared length.
         let (level, ds_payload, strict) = match ask {
             Ask::Exactly(reduction) => {
-                let ds_header = parse_section_header(&ds_bytes)?;
-                let payload = parse_data_section_body(&ds_bytes, ds_header)?;
+                let ds_header =
+                    parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+                let payload = parse_data_section_body(&ds_bytes, ds_header)
+                    .map_err(|e| e.at(msg.data_location()))?;
                 (reduction, payload, true)
             }
             // A §7 at its declared length holds every level there is, and what
             // it lacks more bytes will not bring, so it is decoded at the level
             // asked as the whole message's is, refusals included: an empty one
             // is a damaged message, not one still arriving.
-            Ask::Prefix(requested) => match partial_data_section_payload(&ds_bytes)? {
+            Ask::Prefix(requested) => match partial_data_section_payload(&ds_bytes)
+                .map_err(|e| e.at(msg.data_location()))?
+            {
                 (payload, true) => (requested, payload, true),
                 (payload, false) => (
-                    jpeg2000_prefix_level(payload, jpeg, requested)?,
+                    jpeg2000_prefix_level(payload, jpeg, requested)
+                        .map_err(|e| e.at(msg.data_location()))?,
                     payload,
                     false,
                 ),
@@ -818,12 +844,13 @@ impl<S: ByteSource> Grib2Reader<S> {
             .dims()
             .expect("a geometry `subsampled` answered for has dimensions");
         let values = if strict {
-            decode_jpeg2000_reduced(ds_payload, jpeg, level, coarse_ni, coarse_nj)?
+            decode_jpeg2000_reduced(ds_payload, jpeg, level, coarse_ni, coarse_nj)
         } else {
             // Not strict: the bytes end early, and the level was chosen so
             // that they hold all of it.
-            decode_jpeg2000_level(ds_payload, jpeg, level, coarse_ni, coarse_nj, false)?
-        };
+            decode_jpeg2000_level(ds_payload, jpeg, level, coarse_ni, coarse_nj, false)
+        }
+        .map_err(|e| e.at(msg.data_location()))?;
         ReducedRaster::new(values, coarse_ni, coarse_nj, coarse, level)
     }
 
@@ -882,8 +909,10 @@ impl<S: ByteSource> Grib2Reader<S> {
         }
 
         let bms_bytes = self.prefetch_then_read(&[msg.bms_range, msg.ds_range])?;
-        let bms_header = parse_section_header(&bms_bytes)?;
-        let bms = parse_bit_map_with_header(&bms_bytes, bms_header, expected_count)?;
+        let bms_header =
+            parse_section_header(&bms_bytes).map_err(|e| e.at(msg.bitmap_location()))?;
+        let bms = parse_bit_map_with_header(&bms_bytes, bms_header, expected_count)
+            .map_err(|e| e.at(msg.bitmap_location()))?;
         let bitmap = if bms.has_inline_bitmap() {
             Some(bms.bitmap.as_slice())
         } else {
@@ -891,9 +920,11 @@ impl<S: ByteSource> Grib2Reader<S> {
         };
 
         let ds_bytes = read_exact(&self.source, msg.ds_range)?;
-        let ds_header = parse_section_header(&ds_bytes)?;
-        let ds_payload = parse_data_section_body(&ds_bytes, ds_header)?;
-        let values = crate::matrix::decode_matrix_of_values(ds_payload, t, bitmap, expected_count)?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_payload =
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
+        let values = crate::matrix::decode_matrix_of_values(ds_payload, t, bitmap, expected_count)
+            .map_err(|e| e.at(msg.data_location()))?;
         Ok(MatrixField {
             ni: ni as usize,
             nj: nj as usize,
@@ -932,8 +963,9 @@ impl<S: ByteSource> Grib2Reader<S> {
         })?;
 
         let ds_bytes = self.prefetch_then_read(&[msg.ds_range])?;
-        let ds_header = parse_section_header(&ds_bytes)?;
-        let ds_payload = parse_data_section_body(&ds_bytes, ds_header)?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_payload =
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
 
         if let Some(t) = msg.drs.spectral_simple() {
             decode_spectral_simple(ds_payload, t, sh.j, sh.k, sh.m)
@@ -946,6 +978,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 msg.drs.template_name()
             )))
         }
+        .map_err(|e| e.at(msg.data_location()))
     }
 
     /// Synthesize a spherical-harmonic message onto a grid of your own, via
@@ -1300,10 +1333,12 @@ impl<S: ByteSource> Grib2Reader<S> {
         })?;
 
         let ds_bytes = self.prefetch_then_read(&[msg.ds_range])?;
-        let ds_header = parse_section_header(&ds_bytes)?;
-        let ds_payload = parse_data_section_body(&ds_bytes, ds_header)?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_payload =
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
 
         decode_bifourier(ds_payload, drs, bf, msg.drs.num_data_points as usize)
+            .map_err(|e| e.at(msg.data_location()))
     }
 }
 
@@ -1521,7 +1556,22 @@ fn read_message_at<S: ByteSource + ?Sized>(
 /// to here. What it may lack is the end: the trailing `7777` is not looked for
 /// when the message runs past the source, and §7's range is the bytes of it
 /// that are present, which may be fewer than its five-byte header.
+///
+/// A failure carries the message's index and offset, and for a section the
+/// section's number and offset, as a [`Location`] (#1072).
 fn read_message<S: ByteSource + ?Sized>(
+    source: &S,
+    offset: u64,
+    message_index: usize,
+    prefix: bool,
+) -> Result<Grib2Message, FieldglassError> {
+    read_sections(source, offset, message_index, prefix)
+        .map_err(|e| e.at(Location::message(message_index).at_offset(offset)))
+}
+
+/// [`read_message`]'s walk, before its failures are given the message's
+/// location.
+fn read_sections<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
     message_index: usize,
@@ -1534,7 +1584,7 @@ fn read_message<S: ByteSource + ?Sized>(
 
     if is.total_length < INDICATOR_SECTION_LEN as u64 + END_SECTION_LEN as u64 {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset} declares an impossibly small length {}",
+            "message at offset {offset} declares an impossibly small length {}",
             is.total_length
         )));
     }
@@ -1550,7 +1600,7 @@ fn read_message<S: ByteSource + ?Sized>(
         _ if prefix => size,
         _ => {
             return Err(FieldglassError::Parse(format!(
-                "Message at offset {offset} claims length {} but only {} bytes remain",
+                "message at offset {offset} claims length {} but only {} bytes remain",
                 is.total_length,
                 size.saturating_sub(offset)
             )));
@@ -1563,7 +1613,7 @@ fn read_message<S: ByteSource + ?Sized>(
     // ever loosened.
     if msg_end < END_SECTION_LEN as u64 {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset} ends before its trailing 7777 marker"
+            "message at offset {offset} ends before its trailing 7777 marker"
         )));
     }
 
@@ -1572,7 +1622,7 @@ fn read_message<S: ByteSource + ?Sized>(
     let whole = offset.checked_add(is.total_length) == Some(msg_end);
     if whole && &*read_at(source, msg_end - END_SECTION_LEN as u64, END_SECTION_LEN)? != b"7777" {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset} is missing trailing 7777 marker"
+            "message at offset {offset} is missing trailing 7777 marker"
         )));
     }
 
@@ -1589,13 +1639,14 @@ fn read_message<S: ByteSource + ?Sized>(
     let ids_header = section_header(&mut cursor)?;
     if ids_header.number != IDS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: expected IDS (section {IDS_SECTION_NUMBER}) \
+            "message at offset {offset}: expected IDS (section {IDS_SECTION_NUMBER}) \
              immediately after IS, got section {}",
             ids_header.number
         )));
     }
-    let ids =
-        parse_identification_with_header(section_bytes(&mut cursor, ids_header)?, ids_header)?;
+    let at = cursor.position();
+    let ids = parse_identification_with_header(section_bytes(&mut cursor, ids_header)?, ids_header)
+        .map_err(|e| e.at(Location::section(IDS_SECTION_NUMBER, at)))?;
     // Every `parse_*_with_header` below has held its declared length to the
     // bytes left in the message, so each skip stays inside it.
     cursor.skip(ids_header.length as usize)?;
@@ -1606,7 +1657,9 @@ fn read_message<S: ByteSource + ?Sized>(
     let lus_range = {
         let next = section_header(&mut cursor)?;
         if next.number == LUS_SECTION_NUMBER {
-            let lus = parse_local_use_with_header(section_bytes(&mut cursor, next)?, next)?;
+            let at = cursor.position();
+            let lus = parse_local_use_with_header(section_bytes(&mut cursor, next)?, next)
+                .map_err(|e| e.at(Location::section(LUS_SECTION_NUMBER, at)))?;
             let range = ByteRange::new(cursor.position(), u64::from(lus.section_length));
             cursor.skip(lus.section_length as usize)?;
             Some(range)
@@ -1619,39 +1672,45 @@ fn read_message<S: ByteSource + ?Sized>(
     let gds_header = section_header(&mut cursor)?;
     if gds_header.number != GDS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: expected GDS (section {GDS_SECTION_NUMBER}), \
+            "message at offset {offset}: expected GDS (section {GDS_SECTION_NUMBER}), \
              got section {}",
             gds_header.number
         )));
     }
+    let at = cursor.position();
     let gds =
-        parse_grid_definition_with_header(section_bytes(&mut cursor, gds_header)?, gds_header)?;
+        parse_grid_definition_with_header(section_bytes(&mut cursor, gds_header)?, gds_header)
+            .map_err(|e| e.at(Location::section(GDS_SECTION_NUMBER, at)))?;
     cursor.skip(gds_header.length as usize)?;
 
     // §4 PDS — required by the WMO spec in every message.
     let pds_header = section_header(&mut cursor)?;
     if pds_header.number != PDS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: expected PDS (section {PDS_SECTION_NUMBER}), \
+            "message at offset {offset}: expected PDS (section {PDS_SECTION_NUMBER}), \
              got section {}",
             pds_header.number
         )));
     }
+    let at = cursor.position();
     let pds =
-        parse_product_definition_with_header(section_bytes(&mut cursor, pds_header)?, pds_header)?;
+        parse_product_definition_with_header(section_bytes(&mut cursor, pds_header)?, pds_header)
+            .map_err(|e| e.at(Location::section(PDS_SECTION_NUMBER, at)))?;
     cursor.skip(pds_header.length as usize)?;
 
     // §5 DRS — required by the WMO spec in every message.
     let drs_header = section_header(&mut cursor)?;
     if drs_header.number != DRS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: expected DRS (section {DRS_SECTION_NUMBER}), \
+            "message at offset {offset}: expected DRS (section {DRS_SECTION_NUMBER}), \
              got section {}",
             drs_header.number
         )));
     }
+    let at = cursor.position();
     let drs =
-        parse_data_representation_with_header(section_bytes(&mut cursor, drs_header)?, drs_header)?;
+        parse_data_representation_with_header(section_bytes(&mut cursor, drs_header)?, drs_header)
+            .map_err(|e| e.at(Location::section(DRS_SECTION_NUMBER, at)))?;
     cursor.skip(drs_header.length as usize)?;
 
     // §6 BMS — required by spec (its "indicator" byte signals
@@ -1660,7 +1719,7 @@ fn read_message<S: ByteSource + ?Sized>(
     let bms_header = section_header(&mut cursor)?;
     if bms_header.number != BMS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: expected BMS (section {BMS_SECTION_NUMBER}), \
+            "message at offset {offset}: expected BMS (section {BMS_SECTION_NUMBER}), \
              got section {}",
             bms_header.number
         )));
@@ -1672,7 +1731,7 @@ fn read_message<S: ByteSource + ?Sized>(
     // the source at decode time.
     if u64::from(bms_header.length) > cursor.remaining() {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: BMS declares length {} but only {} bytes remain",
+            "message at offset {offset}: BMS declares length {} but only {} bytes remain",
             bms_header.length,
             cursor.remaining()
         )));
@@ -1704,7 +1763,7 @@ fn read_message<S: ByteSource + ?Sized>(
     let ds_header = section_header(&mut cursor)?;
     if ds_header.number != DS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: expected DS (section {DS_SECTION_NUMBER}), \
+            "message at offset {offset}: expected DS (section {DS_SECTION_NUMBER}), \
              got section {}",
             ds_header.number
         )));
@@ -1717,7 +1776,7 @@ fn read_message<S: ByteSource + ?Sized>(
     };
     if ds_len > cursor.remaining() {
         return Err(FieldglassError::Parse(format!(
-            "Message at offset {offset}: DS declares length {} but only {} bytes remain",
+            "message at offset {offset}: DS declares length {} but only {} bytes remain",
             ds_header.length,
             cursor.remaining()
         )));

@@ -613,7 +613,7 @@
       ]
     },
     "Error": {
-      "description": "Everything an API call can fail with.\n\nOne enum, not a per-operation family: a host maps errors once, and\n[`code`](Error::code) is the stable string it maps on. The `code` is part of\nthe API — a host may branch on it — while [`message`](Error::message) is\nprose and may be reworded.",
+      "description": "Everything an API call can fail with.\n\nOne enum, not a per-operation family: a host maps errors once, and\n[`code`](Error::code) is the stable string it maps on. The `code` and the\nfields are part of the API — a host may branch on them — while\n[`message`](Error::message) and `Display` are prose and may be reworded.\n\n# Text\n\n`Display` is this error's own sentence, lowercase and without a trailing\nperiod. When a reader's error is behind it, that error is the\n[`source`](std::error::Error::source) and `Display` does not repeat it, so\na report that walks the chain names each thing once.\n[`message`](Error::message) is the whole of it on one line, for a host that\nshows one string: what both hosts put in a thrown error's `message`.",
       "oneOf": [
         {
           "description": "The bytes are not a container this build can open.",
@@ -641,13 +641,18 @@
               "type": "string"
             },
             "detail": {
-              "description": "The underlying `core` error, rendered.",
+              "description": "The reader's reason, in its words.",
               "type": "string"
+            },
+            "location": {
+              "$ref": "#/$defs/Location",
+              "description": "Where in the file, as far as the reader and the session know."
             }
           },
           "required": [
             "code",
-            "detail"
+            "detail",
+            "location"
           ],
           "type": "object"
         },
@@ -688,11 +693,16 @@
             "detail": {
               "description": "Which operation, and what about this message refuses it.",
               "type": "string"
+            },
+            "location": {
+              "$ref": "#/$defs/Location",
+              "description": "Where in the file, for a read a reader refused; empty for an\noperation the session refused itself."
             }
           },
           "required": [
             "code",
-            "detail"
+            "detail",
+            "location"
           ],
           "type": "object"
         },
@@ -738,6 +748,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "location": {
+              "$ref": "#/$defs/Location",
+              "description": "Which part of the file the read was for."
+            },
             "wanted": {
               "description": "How many were asked for.",
               "format": "uint64",
@@ -749,7 +763,8 @@
             "code",
             "at",
             "got",
-            "wanted"
+            "wanted",
+            "location"
           ],
           "type": "object"
         },
@@ -799,6 +814,32 @@
             "code",
             "detail",
             "rangeRefusal"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A store's source was never given objects the call needs (#1171).\n\nNot a broken store, and not the fill value: the host has not fetched\nthem yet. A host fetches exactly [`keys`](Self::NotFetched::keys), gives\nthem to the source (one the store does not hold as absent, a 404), and\ncalls again. Only a store opened over a source that holds part of it\ncan produce this; a directory or a map answers every key itself.",
+          "properties": {
+            "code": {
+              "const": "not_fetched",
+              "type": "string"
+            },
+            "keys": {
+              "description": "Every key the call needs and the source was never given, each once,\nin the order the read covers them. A shard the source holds only by\nrange is named by its key.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "location": {
+              "$ref": "#/$defs/Location",
+              "description": "Which variable the call was reading, when it was one."
+            }
+          },
+          "required": [
+            "code",
+            "keys",
+            "location"
           ],
           "type": "object"
         }
@@ -1764,6 +1805,61 @@
         "affine",
         "periodicX",
         "scan"
+      ],
+      "type": "object"
+    },
+    "Location": {
+      "description": "Where in a file an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::Location`].",
+      "properties": {
+        "byteOffset": {
+          "description": "Where the failing part starts in the file: the section's first byte\nwhen [`section`](Self::section) is known, else the message's.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "messageIndex": {
+          "description": "The message's index in the file, counting from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "section": {
+          "description": "The section's number in its GRIB edition's own numbering.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "template": {
+          "description": "The template the section is unpacked by, as WMO writes it: `5.51`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "variable": {
+          "description": "The variable or array, by its name in the file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "messageIndex",
+        "byteOffset",
+        "section",
+        "template",
+        "variable"
       ],
       "type": "object"
     },
@@ -4306,6 +4402,7 @@
       "Line",
       "LineRequest",
       "ListedGrid",
+      "Location",
       "LonLatIsoline",
       "MessageFingerprint",
       "MessageInfo",

@@ -580,13 +580,10 @@ fn read_v2_level<O: ObjectSource>(
             owed.extend(objects.unfetched(&[zattrs]));
         }
     }
+    // The keys as data, so a host fetches them and opens again (#1171). One
+    // the store does not hold is given as absent (a 404).
     if !owed.is_empty() {
-        let named: Vec<String> = owed.iter().map(|k| format!("{k:?}")).collect();
-        return Err(FieldglassError::Parse(format!(
-            "this store's source was never given {}, which holds a node's dimension names and \
-             CF attributes: fetch it, and give it as absent (a 404) when the store has none",
-            named.join(", ")
-        )));
+        return Err(FieldglassError::NotFetched { keys: owed });
     }
     Ok(())
 }
@@ -1081,12 +1078,12 @@ fn read<O: ObjectSource>(
     let ranged = objects.unfetched(&refs);
     if !ranged.is_empty() {
         let owed = sharded::owed_of(objects, array, region, &covering, &keys, &ranged)?;
+        // The keys as data, so a host fetches them and reads again (#1171).
+        // One the store does not hold is given as absent (a 404).
         if !owed.is_empty() {
-            return Err(FieldglassError::Parse(format!(
-                "this read needs {}, which the store's source was never given: fetch them, \
-                 and give one the store does not hold (a 404) as absent",
-                owed.join(", ")
-            )));
+            return Err(FieldglassError::NotFetched {
+                keys: sharded::Owed::keys(&owed),
+            });
         }
     }
     objects.prefetch(&refs)?;
