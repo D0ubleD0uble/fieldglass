@@ -101,7 +101,8 @@
 //! header's first IFD offset, is at byte 0 of no message. An error reading
 //! an IFD, the read budget's included, is at that IFD. A file that is not a
 //! TIFF has no location. This mapping is the crate's own (#1976), recorded
-//! here because nothing in TIFF fixes it.
+//! here because nothing in TIFF fixes it. The error's text says what is
+//! wrong and leaves where to the location, which its `Display` appends.
 
 mod ifd;
 mod image;

@@ -532,6 +532,34 @@ fn a_tag_the_image_can_do_without_past_the_end_is_ignored_and_listed() {
 }
 
 #[test]
+fn an_ignored_color_map_or_jpeg_tables_reads_as_absent() {
+    let spec = CLASSIC_LE;
+    let mut entries = strip_image(spec, 4, 2, 4);
+    entries.push(e(320, SHORT, &[0; 6])); // a 1-bit palette, out of line
+    entries.push(e(347, 7, &[0; 16])); // JPEGTables, out of line
+    let mut built = build(spec, &[entries]);
+    let tiff = read(&built.bytes);
+    let ifd = &tiff.ifds()[0];
+    assert!(ifd.has_color_map());
+    assert!(matches!(ifd.jpeg_tables(), Some(ValueLocation::At(_))));
+
+    let len = built.bytes.len() as u64;
+    built.set_value_field(0, 4, len - 2);
+    built.set_value_field(0, 5, len);
+    let tiff = read(&built.bytes);
+    let ifd = &tiff.ifds()[0];
+    assert!(!ifd.has_color_map());
+    assert_eq!(ifd.jpeg_tables(), None);
+    assert_eq!(
+        problems(&tiff),
+        [
+            (0, Some(320), Action::TagIgnored),
+            (0, Some(347), Action::TagIgnored),
+        ]
+    );
+}
+
+#[test]
 fn a_tag_the_image_can_do_without_of_the_wrong_type_is_ignored_and_listed() {
     let spec = CLASSIC_BE;
     let mut entries = strip_image(spec, 4, 2, 8);
@@ -607,14 +635,21 @@ fn a_next_ifd_that_cant_be_read_ends_the_chain() {
         spec,
         &[strip_image(spec, 4, 2, 8), strip_image(spec, 0, 1, 8)],
     );
-    chain_ended(&built.bytes, "IFD 1 at offset");
+    chain_ended(&built.bytes, "the image is 0 x 1 pixels");
 }
 
 #[test]
 fn a_first_ifd_that_cant_be_read_is_still_refused() {
     let mut built = two(CLASSIC_LE);
     built.set_entry_count(0, 1000);
-    assert_refused(&built.bytes, "IFD 0 at offset");
+    assert_refused(
+        &built.bytes,
+        "1000 entries and the next-IFD offset run past",
+    );
+    assert_eq!(
+        error(&built.bytes).location().and_then(|l| l.message_index),
+        Some(0)
+    );
 }
 
 #[test]
@@ -718,6 +753,38 @@ fn missing_byte_counts_of_a_compressed_image_are_the_space_left() {
     let bytes = without_byte_counts(spec, 4, 2, &extra);
     let ifd_bytes = 8 + 5 * 20 + 8 + 10;
     assert_eq!(computed(&bytes), [bytes.len() as u64 - 16 - ifd_bytes]);
+}
+
+#[test]
+fn missing_byte_counts_share_the_whole_file_when_values_claim_more() {
+    // libtiff: when the header, the IFD and its out-of-line values claim more
+    // than the file, every plane gets the file's size split between them.
+    // GDAL 3.12.2 reports 97 and 97 for this 194-byte file.
+    let spec = CLASSIC_LE;
+    let at = data(spec.big);
+    let entries = vec![
+        e(256, LONG, &[4]),
+        e(257, LONG, &[2]),
+        e(258, SHORT, &[8, 8]),
+        e(259, SHORT, &[8]),
+        e(273, LONG, &[at, at]),
+        e(277, SHORT, &[2]),
+        e(284, SHORT, &[2]),
+        e(65000, LONG, &[1, 2, 3]), // a private tag
+    ];
+    let mut built = build(spec, &[entries]);
+    built.set_count(0, 7, 100_000); // 400,000 bytes, past the end
+    let len = built.bytes.len() as u64;
+    let tiff = read(&built.bytes);
+    assert_eq!(
+        problems(&tiff),
+        [
+            (0, Some(65000), Action::TagIgnored),
+            (0, Some(279), Action::ByteCountsComputed),
+        ]
+    );
+    assert_eq!(len, 194);
+    assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [97, 97]);
 }
 
 #[test]

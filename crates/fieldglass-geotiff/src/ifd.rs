@@ -146,8 +146,9 @@ pub enum ValueLocation {
     /// Where the entry says its values are, but that runs past the end of the
     /// file, so they are not read. A count too large for a 64-bit length
     /// gives a length of `u64::MAX`. [`Tiff::problems`](crate::Tiff::problems)
-    /// lists the entry unless it is one the file can't be read without, in
-    /// which case the file is refused.
+    /// lists the entry unless it is one the IFD can't be read without. Then
+    /// the first IFD is refused, and for an IFD after the first the chain
+    /// ends before it instead.
     PastEnd(ByteRange),
     /// The type is unknown, so the value's length is too, and the field is
     /// skipped as TIFF 6.0 says.
@@ -589,15 +590,30 @@ impl Ifd {
     }
 
     /// Whether the IFD has a `ColorMap` (320), as a palette image does.
+    ///
+    /// A `ColorMap` whose values run past the end of the file is ignored, as
+    /// GDAL ignores it, and so is `false` here.
     #[must_use]
     pub fn has_color_map(&self) -> bool {
-        self.entry(tag::COLOR_MAP).is_some()
+        self.readable(tag::COLOR_MAP).is_some()
     }
 
     /// Where the `JPEGTables` (347) are, for a JPEG image that has them.
+    ///
+    /// `JPEGTables` whose values run past the end of the file are ignored, as
+    /// GDAL ignores them, and so are `None` here; never
+    /// [`ValueLocation::PastEnd`].
     #[must_use]
     pub fn jpeg_tables(&self) -> Option<&ValueLocation> {
-        self.entry(tag::JPEG_TABLES).map(|e| &e.location)
+        self.readable(tag::JPEG_TABLES).map(|e| &e.location)
+    }
+
+    /// The first entry with this tag, unless its values run past the end of
+    /// the file, which [`Action::TagIgnored`](crate::Action::TagIgnored)
+    /// treats as absent.
+    fn readable(&self, tag: u16) -> Option<&Entry> {
+        self.entry(tag)
+            .filter(|e| !matches!(e.location, ValueLocation::PastEnd(_)))
     }
 
     /// The strip or tile grid and every block's address.

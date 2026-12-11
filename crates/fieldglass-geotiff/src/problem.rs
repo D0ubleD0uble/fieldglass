@@ -10,8 +10,8 @@ use fieldglass_core::ErrorLocation;
 /// A TIFF is refused only when what it needs to be read at all is wrong: the
 /// header, the first IFD, an image's size or block addresses. Everything else
 /// that GDAL reads past, this crate reads past too, and says so here rather
-/// than dropping it silently. The cases and their wording follow GDAL's and
-/// libtiff's warnings for the same files.
+/// than dropping it silently. The cases follow GDAL's and libtiff's warnings
+/// for the same files; the wording is this crate's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Problem {
@@ -76,7 +76,8 @@ pub enum Action {
     /// The IFD's next-IFD offset leads to nothing this reader can read: an
     /// IFD that can't be read, one already read (a loop), or one past the
     /// 65,536 a chain may hold. The chain ends at this IFD and every IFD
-    /// before it is kept. GDAL stops at the same place.
+    /// before it is kept. GDAL stops at the same place, except at the cap:
+    /// libtiff's limit on IFDs is higher, so GDAL reads on past 65,536.
     ChainEnded,
     /// The IFD has one strip or tile per plane and no byte counts for them,
     /// so the counts were computed as libtiff computes them. For an

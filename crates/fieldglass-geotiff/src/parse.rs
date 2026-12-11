@@ -334,17 +334,15 @@ fn read_ifd<S: ByteSource + ?Sized>(
     let size = source.size();
     let e = Endian(header.order);
     let shape = Shape::of(header.variant);
-    let here = |message: String| format!("IFD {index} at offset {at}: {message}");
-    let malformed = |message: String| Stop::Malformed(here(message));
 
     if at < shape.header {
-        return Err(malformed(format!(
+        return Err(Stop::Malformed(format!(
             "starts inside the {}-byte header",
             shape.header
         )));
     }
     let count_range = inside(at, shape.count, size)
-        .ok_or_else(|| malformed(format!("starts past the end of the {size}-byte file")))?;
+        .ok_or_else(|| Stop::Malformed(format!("starts past the end of the {size}-byte file")))?;
     budget.spend(count_range.len, size)?;
     let count_bytes = fetch(source, count_range)?;
     let count = match header.variant {
@@ -352,14 +350,14 @@ fn read_ifd<S: ByteSource + ?Sized>(
         TiffVariant::BigTiff => e.u64(&count_bytes),
     };
     if count > MAX_ENTRIES {
-        return Err(malformed(format!(
+        return Err(Stop::Malformed(format!(
             "claims {count} entries, more than the {MAX_ENTRIES} an IFD may hold"
         )));
     }
     // `count <= MAX_ENTRIES`, so neither product can overflow.
     let body_len = count * shape.entry + shape.next;
     let body_range = inside(count_range.start + shape.count, body_len, size).ok_or_else(|| {
-        malformed(format!(
+        Stop::Malformed(format!(
             "{count} entries and the next-IFD offset run past the end of the {size}-byte file"
         ))
     })?;
@@ -381,13 +379,10 @@ fn read_ifd<S: ByteSource + ?Sized>(
         if let Some(entry) = first(&entries, t)
             && entry.count > MAX_BLOCKS
         {
-            let message = here(format!(
-                "tag {t} holds {} block addresses, more than the {MAX_BLOCKS} this reader keeps \
-                 in memory",
-                entry.count
-            ));
             return Err(Stop::Fatal(FieldglassError::UnsupportedSection(format!(
-                "TIFF: {message}"
+                "TIFF: tag {t} holds {} block addresses, more than the {MAX_BLOCKS} this \
+                 reader keeps in memory",
+                entry.count
             ))));
         }
     }
@@ -422,7 +417,7 @@ fn read_ifd<S: ByteSource + ?Sized>(
         shape: &shape,
     };
     let (ifd, found) = build_ifd(&values, &layout).map_err(|err| match err {
-        Fault::Bad(message) => malformed(message),
+        Fault::Bad(message) => Stop::Malformed(message),
         Fault::Source(err) => Stop::Fatal(err),
     })?;
     let problems = found
@@ -1038,7 +1033,11 @@ fn computed_byte_counts<S: ByteSource + ?Sized>(
                     .ok_or_else(|| "the IFD's values overflow a 64-bit size".to_owned())?;
             }
         }
-        let mut space = size.saturating_sub(used) / blocks;
+        // libtiff: `if (filesize < space) space = filesize; else space =
+        // filesize - space;`, so values that claim more than the file leave
+        // the whole file to share.
+        let total = if size < used { size } else { size - used };
+        let mut space = total / blocks;
         let last = offsets[n - 1];
         let mut counts = vec![space; n];
         if last.checked_add(space).is_none_or(|end| end > size) {

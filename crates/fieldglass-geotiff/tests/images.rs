@@ -90,6 +90,30 @@ fn the_first_ifd_is_an_image_whatever_its_subfile_type() {
 }
 
 #[test]
+fn only_a_plain_ifd_or_a_page_starts_an_image() {
+    // GDAL lists an IFD as a subdataset only when its NewSubfileType is 0 or
+    // FILETYPE_PAGE, and ignores one with other bits that is neither an
+    // overview nor a mask.
+    let s = CLASSIC_LE;
+    let built = build(
+        s,
+        &[
+            ifd(s, 8, 8, 0, 1),
+            ifd(s, 8, 8, 8, 1),  // an unknown bit
+            ifd(s, 8, 8, 2, 1),  // a page
+            ifd(s, 4, 4, 1, 1),  // its overview
+            ifd(s, 8, 8, 10, 1), // a page with an unknown bit
+        ],
+    );
+    let tiff = Tiff::read(&built.bytes).unwrap();
+    assert_eq!(
+        groups(&tiff),
+        [(0, None, vec![]), (2, None, vec![(3, None)])]
+    );
+    assert_eq!(tiff.unattached_ifds(), [1, 4]);
+}
+
+#[test]
 fn an_overview_is_matched_by_samples_not_size() {
     // GDAL checks the band count of an overview, not its size.
     let s = CLASSIC_LE;

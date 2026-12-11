@@ -4,13 +4,14 @@ use crate::ifd::Ifd;
 
 /// A full-resolution image, with the IFDs that serve it.
 ///
-/// Indices are into [`Tiff::ifds`](crate::Tiff::ifds). IFDs are grouped the
-/// way GDAL 3.12's `GTiffDataset::ScanDirectories` groups them, in one pass
-/// in file order:
+/// Indices are into [`Tiff::ifds`](crate::Tiff::ifds). IFDs are grouped in
+/// one pass in file order, by the rules of GDAL 3.12's
+/// `GTiffDataset::ScanDirectories`:
 ///
 /// - The first IFD is an image, whatever its `NewSubfileType` says. After it,
-///   an IFD that is neither reduced-resolution nor a mask starts the next
-///   image (GDAL lists those as subdatasets).
+///   an IFD whose `NewSubfileType` is 0 or 2 (a page) starts the next image
+///   (GDAL lists those as subdatasets). One with other bits that is neither
+///   reduced-resolution nor a mask fits nothing, and GDAL ignores it too.
 /// - A reduced-resolution IFD is an overview of the image before it if it has
 ///   as many samples per pixel, up to 30 overviews. GDAL checks no size.
 /// - A full-resolution mask is that image's mask if the image has none yet.
@@ -22,6 +23,13 @@ use crate::ifd::Ifd;
 /// as the image, and be what GDAL reads as 8-bit unsigned: at most 8 bits,
 /// except signed 8-bit and floating point under 8 bits. An IFD that fits
 /// nothing is in [`Tiff::unattached_ifds`](crate::Tiff::unattached_ifds).
+///
+/// Where this differs from GDAL: an overview or mask goes to the nearest
+/// image before it, so each page of a multi-page file keeps its own, where
+/// GDAL's scan of the file does not group them by page. And only the main IFD
+/// chain is read: IFDs reached through `SubIFDs` (330), as libvips writes
+/// pyramids with `--subifd`, are not followed, so their overviews and masks
+/// are not found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Image {
@@ -84,12 +92,17 @@ pub(crate) fn group(ifds: &[Ifd]) -> (Vec<Image>, Vec<usize>) {
     let mut unattached = Vec::new();
     for (i, ifd) in ifds.iter().enumerate() {
         let (reduced, mask) = (ifd.is_reduced_resolution(), ifd.is_mask());
-        if i == 0 || (!reduced && !mask) {
+        if i == 0 || (!reduced && !mask && matches!(ifd.new_subfile_type, 0 | 2)) {
             images.push(Image {
                 ifd: i,
                 mask: None,
                 overviews: Vec::new(),
             });
+            continue;
+        }
+        if !reduced && !mask {
+            // Bits GDAL gives no meaning, so no image takes it.
+            unattached.push(i);
             continue;
         }
         // `i > 0`, so the first IFD made an image.
