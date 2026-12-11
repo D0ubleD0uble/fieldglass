@@ -251,7 +251,8 @@ EDITIONS: tuple[Edition, ...] = (
                 "png_local_40010.grib2",
                 # A §6 of 254 after one of 255: Code Table 6.0 applies the
                 # earlier bitmap the 255 did not replace, and eccodes 2.34.1
-                # applies the 255, then fails "wrong size for values" (#1840).
+                # applies the 255, then fails "Geoiterator: numberOfPoints !=
+                # size(values)" (#1840).
                 "multi_field_bitmap_254_after_none.grib2",
             }
         ),

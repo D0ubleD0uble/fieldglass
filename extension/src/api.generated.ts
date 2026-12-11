@@ -1002,6 +1002,16 @@ export interface Expectation {
    * wgrib2 `.idx` would mean them, the vocabulary the builders document.
    */
   dialect: Dialect | null;
+  /**
+   * Which field of its message the record is, counting from 1: the `k` of
+   * a wgrib2 `N.k` line (#1840). `None` when the line names a whole message
+   * (`N`), and for an ECMWF `.index`, which has no sub-message records.
+   *
+   * The fields of one message share its byte range and, often, its
+   * parameter, level and forecast, so this is the claim that tells two
+   * such fields apart when the rest of the line would hold for either.
+   */
+  fieldInMessage?: number | null;
 }
 
 /**

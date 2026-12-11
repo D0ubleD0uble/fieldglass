@@ -253,7 +253,10 @@ fn a_repeat_cut_short_before_the_end_section_is_refused() {
     let at = e.location().expect("located");
     assert_eq!(at.message_index, Some(1), "the second field's entry");
     assert_eq!(at.field_in_message, Some(2), "{at}");
-    assert!(at.to_string().contains("field 2"), "{at}");
+    assert!(
+        at.to_string().contains("entry 1 (field 2 of its message)"),
+        "{at}"
+    );
 
     // Read straight from its offset, as a sidecar's range is, it is refused
     // the same way.

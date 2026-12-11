@@ -3150,7 +3150,7 @@ impl Session {
                     #[cfg(feature = "grib2")]
                     Reader::Grib2(r) => {
                         let msg = &r.messages[i];
-                        let geometry = GridGeometry::from(&msg.gds);
+                        let geometry = GridGeometry::from(&*msg.gds);
                         (
                             r.decode_message_raster(i)?,
                             geometry,
@@ -4172,7 +4172,7 @@ impl Session {
                 Reader::Grib2(r) => {
                     let msg = &r.messages[i];
                     Ok(Georef::from_container(
-                        &GridGeometry::from(&msg.gds),
+                        &GridGeometry::from(&*msg.gds),
                         grib2_scan(msg),
                         &msg.gds.template_name(),
                         msg.gds.raster_bounds(),
@@ -6012,7 +6012,7 @@ fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) ->
         None => (None, None),
     };
     let grid = Georef::from_container(
-        &GridGeometry::from(&msg.gds),
+        &GridGeometry::from(&*msg.gds),
         grib2_scan(msg),
         &msg.gds.template_name(),
         msg.gds.bounds(),

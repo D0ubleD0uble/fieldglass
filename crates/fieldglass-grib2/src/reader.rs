@@ -36,6 +36,7 @@ use fieldglass_core::{
     ErrorLocation, FieldglassError, GlobalGrid, GridGeometry, StoredRuns, SynthesizedField,
 };
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// Hard cap on `ni · nj` for `decode_message_values`.
 ///
@@ -45,22 +46,6 @@ use std::borrow::Cow;
 /// 67 M and 200 M points was accepted by this edition and refused by the other
 /// (#707). Now it cannot disagree.
 const MAX_GRID_POINTS: usize = fieldglass_core::MAX_FIELD_POINTS;
-
-/// How many bytes of §3 one message's fields may copy between them.
-///
-/// Every field of a message that carries several holds the §3 that applies to
-/// it (#1840), so a repeat of sections 4 to 7 copies the last one. A real
-/// message repeats a few times over a §3 of a few hundred bytes. A hostile one
-/// could put a megabyte-long reduced-grid `PL` list in §3 and then a hundred
-/// thousand 66-byte repeats after it: 6.6 MB of file asking for 100 GB of
-/// copies. Past this budget the message is refused rather than read. 256 MiB is
-/// a thousand fields over the largest reduced grid an operational centre writes
-/// (an O1280's `PL` list is about 10 KB) many times over.
-#[cfg(not(test))]
-const MAX_INHERITED_GDS_BYTES: u64 = 256 << 20;
-/// Small under test, so the refusal can be reached with a small message.
-#[cfg(test)]
-const MAX_INHERITED_GDS_BYTES: u64 = 4096;
 
 /// Parsed metadata for one field of a GRIB2 message: one entry of a
 /// [`Grib2Reader`]. Surfaces §0–§5 inline (the fixed-size fields); §6 (BMS)
@@ -104,7 +89,13 @@ pub struct Grib2Message {
     pub lus_range: Option<ByteRange>,
     /// Parsed Grid Definition Section (Section 3) — required by spec. The
     /// last one seen in the message up to this field.
-    pub gds: GridDefinitionSection,
+    ///
+    /// Shared, not copied: every field a §3 applies to holds the same `Arc`, so
+    /// a message that repeats sections 4 to 7 many times after a large §3 (a
+    /// reduced grid's `PL` list can be megabytes) costs a pointer per field,
+    /// not a copy of the grid (#1840). It dereferences to the section, so
+    /// `message.gds.template` and `&message.gds` read as they did.
+    pub gds: Arc<GridDefinitionSection>,
     /// Parsed Product Definition Section (Section 4) — required by spec.
     pub pds: ProductDefinitionSection,
     /// Parsed Data Representation Section (Section 5) — required by spec.
@@ -129,7 +120,8 @@ pub struct Grib2Message {
 
 impl Grib2Message {
     /// Which entry this is, and for a field of a message that carries several,
-    /// which field (#1072, #1840).
+    /// which field (#1072, #1840). Its `Display` is how an error names the
+    /// entry: `message 3`, or `entry 3 (field 2 of its message)`.
     fn entry_location(&self) -> ErrorLocation {
         let at = ErrorLocation::message(self.message_index);
         if self.multi_field {
@@ -703,7 +695,7 @@ impl<S: ByteSource> Grib2Reader<S> {
             .messages
             .get(message_index)
             .ok_or_else(|| FieldglassError::out_of_range(message_index, self.messages.len()))?;
-        let geometry = GridGeometry::from(&msg.gds);
+        let geometry = GridGeometry::from(&*msg.gds);
         let reduction = options.reduction;
 
         if reduction == 0 {
@@ -737,7 +729,7 @@ impl<S: ByteSource> Grib2Reader<S> {
             .messages
             .get(message_index)
             .ok_or_else(|| FieldglassError::out_of_range(message_index, self.messages.len()))?;
-        let geometry = GridGeometry::from(&msg.gds);
+        let geometry = GridGeometry::from(&*msg.gds);
 
         // The raster question comes first, and it is the reason: a message with
         // no rectangle at all has no coarse one either, whatever its packing,
@@ -936,7 +928,8 @@ impl<S: ByteSource> Grib2Reader<S> {
             .ok_or_else(|| FieldglassError::out_of_range(message_index, self.messages.len()))?;
         let t = msg.drs.matrix_simple().ok_or_else(|| {
             FieldglassError::UnsupportedSection(format!(
-                "message {message_index} uses §5 packing {}, not grid_simple_matrix (5.1)",
+                "{} uses §5 packing {}, not grid_simple_matrix (5.1)",
+                msg.entry_location(),
                 msg.drs.template_name()
             ))
         })?;
@@ -1018,8 +1011,9 @@ impl<S: ByteSource> Grib2Reader<S> {
 
         let sh = msg.gds.spherical_harmonic().ok_or_else(|| {
             FieldglassError::UnsupportedSection(format!(
-                "message {message_index} is a {} grid, not spherical-harmonic coefficients — \
+                "{} is a {} grid, not spherical-harmonic coefficients — \
                  use `decode_message_values`",
+                msg.entry_location(),
                 msg.gds.template_name()
             ))
         })?;
@@ -1381,8 +1375,9 @@ impl<S: ByteSource> Grib2Reader<S> {
 
         let bf = msg.gds.bifourier().ok_or_else(|| {
             FieldglassError::UnsupportedSection(format!(
-                "message {message_index} is a {} grid, not bi-Fourier coefficients — \
+                "{} is a {} grid, not bi-Fourier coefficients — \
                  use `decode_message_values`",
+                msg.entry_location(),
                 msg.gds.template_name()
             ))
         })?;
@@ -1647,7 +1642,7 @@ struct Inherited {
     /// §2, when the message has had one.
     lus_range: Option<ByteRange>,
     /// §3, which the first field must carry.
-    gds: Option<GridDefinitionSection>,
+    gds: Option<Arc<GridDefinitionSection>>,
     /// The last §6 that carried a bitmap (an indicator other than 254 and
     /// 255), and the point count of the grid it was defined on: what an
     /// indicator of 254 applies.
@@ -1748,8 +1743,6 @@ fn read_sections<S: ByteSource + ?Sized>(
         bitmap: None,
     };
     let mut fields: Vec<Grib2Message> = Vec::new();
-    // §3 bytes the fields have copied so far: see `MAX_INHERITED_GDS_BYTES`.
-    let mut gds_copied: u64 = 0;
     loop {
         let field = u32::try_from(fields.len() + 1).unwrap_or(u32::MAX);
         let entry = first_index + fields.len();
@@ -1769,19 +1762,13 @@ fn read_sections<S: ByteSource + ?Sized>(
         } else {
             read?
         };
-        let gds = inherited
-            .gds
-            .as_ref()
-            .expect("read_field requires §3 in the first field");
-        gds_copied = gds_copied.saturating_add(u64::from(gds.section_length));
-        if gds_copied > MAX_INHERITED_GDS_BYTES {
-            return Err(FieldglassError::Parse(format!(
-                "message at offset {offset}: {field} fields would copy {gds_copied} bytes of \
-                 section 3 between them, past the {MAX_INHERITED_GDS_BYTES}-byte budget"
-            ))
-            .at(ErrorLocation::message(entry).in_field(field)));
-        }
-        let gds = gds.clone();
+        // An `Arc` clone: the fields a §3 applies to share it.
+        let gds = Arc::clone(
+            inherited
+                .gds
+                .as_ref()
+                .expect("read_field requires §3 in the first field"),
+        );
         fields.push(Grib2Message {
             message_index: entry,
             field_in_message: field,
@@ -1901,7 +1888,7 @@ fn read_field<S: ByteSource + ?Sized>(
         let at = cursor.position();
         let gds = parse_grid_definition_with_header(section_bytes(cursor, next)?, next)
             .map_err(|e| e.at(ErrorLocation::section(GDS_SECTION_NUMBER, at)))?;
-        inherited.gds = Some(gds);
+        inherited.gds = Some(Arc::new(gds));
         cursor.skip(next.length as usize)?;
         next = repeat_header(cursor, offset, field, PDS_SECTION_NUMBER, end_section)?;
     }
@@ -2020,46 +2007,4 @@ fn read_field<S: ByteSource + ?Sized>(
     }
     let ds_range = ByteRange::new(cursor.position(), ds_len);
     Ok((pds, drs, bms_range, ds_range))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A message whose fields would copy more §3 bytes between them than the
-    /// budget allows is refused, naming the field that crossed it, and one
-    /// under it is read.
-    #[test]
-    fn repeats_past_the_section_3_copy_budget_are_refused() {
-        let base = std::fs::read("tests/fixtures/multi_field_repeat_4_7.grib2").unwrap();
-        // §1 and §3, then the first field's §4 to §7, then `n` repeats of the
-        // second field's §4 to §7.
-        let mut pos = 16;
-        let mut sections = Vec::new();
-        while &base[pos..pos + 4] != b"7777" {
-            let len = u32::from_be_bytes(base[pos..pos + 4].try_into().unwrap()) as usize;
-            sections.push((base[pos + 4], pos, len));
-            pos += len;
-        }
-        let gds_len = sections[1].2 as u64;
-        let head_end = sections[5].1 + sections[5].2;
-        let repeat = &base[sections[6].1..pos];
-        let message = |n: usize| {
-            let mut m = base[..head_end].to_vec();
-            for _ in 0..n {
-                m.extend_from_slice(repeat);
-            }
-            m.extend_from_slice(b"7777");
-            let total = m.len() as u64;
-            m[8..16].copy_from_slice(&total.to_be_bytes());
-            m
-        };
-        let fit = (MAX_INHERITED_GDS_BYTES / gds_len) as usize;
-        let ok = Grib2Reader::from_bytes(message(fit - 1)).expect("within the budget");
-        assert_eq!(ok.message_count(), fit);
-        let e = Grib2Reader::from_bytes(message(fit)).expect_err("past the budget");
-        assert!(e.to_string().contains("budget"), "{e}");
-        let field = u32::try_from(fit + 1).unwrap();
-        assert_eq!(e.location().and_then(|l| l.field_in_message), Some(field));
-    }
 }

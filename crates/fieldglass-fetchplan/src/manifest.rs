@@ -252,8 +252,10 @@ pub trait Manifest {
                     continue;
                 }
                 // The kept representative addresses the whole message, so it
-                // must not claim to be field 1 of it.
+                // must not claim to be field 1 of it, in its address or in
+                // what it expects.
                 *sub_index = None;
+                item.expectation.field_in_message = None;
             }
             out.push(item);
         }

@@ -165,7 +165,7 @@ fn grib2_octahedral_grid_decodes_and_places() {
         "crates/fieldglass-grib2/tests/fixtures/octahedral_gaussian_o32.grib2",
     ))
     .expect("the fixture parses");
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
 
     let (ni, nj) = gds.dimensions().expect("a reduced grid reports its raster");
     let raster = reader.decode_message_raster(0).expect("the raster decodes");

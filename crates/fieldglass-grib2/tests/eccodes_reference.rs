@@ -830,9 +830,10 @@ const NO_ECCODES_SNAPSHOT: &[(&str, &str)] = &[
     (
         "multi_field_bitmap_254_after_none.grib2",
         "a §6 of 254 after one of 255: Code Table 6.0 applies the bitmap defined \
-         before the 255, and eccodes 2.34.1 applies the 255 and fails with \"wrong \
-         size for values\" (#1840). Decode is cross-checked against eccodes' decode \
-         of each field's standalone message in `multi_field.rs`.",
+         before the 255, and eccodes 2.34.1 applies the 255 and fails with \
+         \"Geoiterator: numberOfPoints != size(values) (12!=9)\" (#1840). Decode is \
+         cross-checked against eccodes' decode of each field's standalone message in \
+         `multi_field.rs`.",
     ),
 ];
 

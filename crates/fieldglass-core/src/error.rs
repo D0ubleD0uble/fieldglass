@@ -304,18 +304,21 @@ impl ErrorLocation {
 
 impl std::fmt::Display for ErrorLocation {
     /// `message 3, section 7, template 5.0, byte 1234`, naming only what is
-    /// known, or `an unknown place` when nothing is. A field of a message
-    /// that carries several reads `message 3, field 2, section 7, …`.
+    /// known, or `an unknown place` when nothing is.
+    ///
+    /// For a field of a message that carries several, the index counts
+    /// fields, not messages, so it is named an entry and the field is said
+    /// beside it: `entry 3 (field 2 of its message), section 7, …` (#1840).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut parts = Vec::new();
         if let Some(v) = &self.variable {
             parts.push(format!("variable {v:?}"));
         }
-        if let Some(i) = self.message_index {
-            parts.push(format!("message {i}"));
-        }
-        if let Some(k) = self.field_in_message {
-            parts.push(format!("field {k}"));
+        match (self.message_index, self.field_in_message) {
+            (Some(i), Some(k)) => parts.push(format!("entry {i} (field {k} of its message)")),
+            (Some(i), None) => parts.push(format!("message {i}")),
+            (None, Some(k)) => parts.push(format!("field {k} of its message")),
+            (None, None) => {}
         }
         if let Some(s) = self.section {
             parts.push(format!("section {s}"));

@@ -964,6 +964,17 @@
           ],
           "description": "Which sidecar dialect made these claims, and so whose vocabulary\n[`abbreviation`](Self::abbreviation) and [`level`](Self::level) are in.\n\nChecking a decoded message against the claims needs it (#1093). An\nECMWF `.index` names its parameters in MARS short names (`2t`), which a\ndecoder reading WMO tables names otherwise (`TMP`), and its `sfc` is\nevery single-level field, not the ground: 2-metre temperature is `sfc`.\n`None` for an expectation built by hand, whose words are read as a\nwgrib2 `.idx` would mean them, the vocabulary the builders document."
         },
+        "fieldInMessage": {
+          "default": null,
+          "description": "Which field of its message the record is, counting from 1: the `k` of\na wgrib2 `N.k` line (#1840). `None` when the line names a whole message\n(`N`), and for an ECMWF `.index`, which has no sub-message records.\n\nThe fields of one message share its byte range and, often, its\nparameter, level and forecast, so this is the claim that tells two\nsuch fields apart when the rest of the line would hold for either.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.7.0"
+        },
         "forecast": {
           "description": "The forecast field as the manifest renders it: `anl`, `6 hour fcst`,\n`0-1 hour acc fcst`, or an ECMWF `step` in hours.",
           "type": [

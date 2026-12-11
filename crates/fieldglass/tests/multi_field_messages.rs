@@ -12,7 +12,7 @@
 //! `rap.20261106/rap.t12z.awp130pgrbf06.grib2`. [`RAP_SIDECAR`] is the
 //! published sidecar's lines around it, verbatim.
 
-use fieldglass::fetchplan::{Manifest, PlanRange, Wgrib2Idx, verify_message};
+use fieldglass::fetchplan::{Expectation, Manifest, PlanRange, Wgrib2Idx, verify_message};
 use fieldglass::{DecodeOptions, Session, VectorPairing};
 use fieldglass_core::FieldglassError;
 use fieldglass_core::bytes::{ByteRange, ByteSource};
@@ -184,6 +184,57 @@ fn a_sidecar_line_n_k_is_entry_k_minus_one_of_its_message() {
     }
 }
 
+/// Two fields of one message on the same parameter, level and forecast are
+/// told apart by the `k` of the sidecar line, which nothing else on the line
+/// can do.
+#[test]
+fn a_sidecar_line_names_one_of_two_alike_fields_by_k() {
+    // The 4-to-7 fixture with its first field's sections 4 to 7 written twice:
+    // two U winds at 925 hPa, alike in everything but their place.
+    let base = read(SYNTHETIC);
+    let mut pos = 16;
+    let mut fours = Vec::new();
+    while &base[pos..pos + 4] != b"7777" {
+        let len = u32::from_be_bytes(base[pos..pos + 4].try_into().unwrap()) as usize;
+        if base[pos + 4] == 4 {
+            fours.push(pos);
+        }
+        pos += len;
+    }
+    let first = &base[fours[0]..fours[1]];
+    let mut bytes = base[..fours[0]].to_vec();
+    bytes.extend_from_slice(first);
+    bytes.extend_from_slice(first);
+    bytes.extend_from_slice(b"7777");
+    let total = bytes.len() as u64;
+    bytes[8..16].copy_from_slice(&total.to_be_bytes());
+
+    let session = Session::open(bytes).expect("opens");
+    assert_eq!(session.count(), 2);
+    let infos = [session.message(0).unwrap(), session.message(1).unwrap()];
+    let abbreviation = infos[0].abbreviation.clone().expect("named");
+    assert_eq!(
+        infos[1].abbreviation.as_deref(),
+        Some(abbreviation.as_str())
+    );
+    assert_eq!(infos[0].level, infos[1].level);
+
+    let line = Expectation::new()
+        .with_abbreviation(abbreviation)
+        .with_level("925 mb");
+    // Without `k` the line holds for either field.
+    for info in &infos {
+        verify_message(&line, info).expect("the same parameter and level");
+    }
+    for k in 1..=2u32 {
+        let line = line.clone().with_field_in_message(k);
+        let (mine, other) = if k == 1 { (0, 1) } else { (1, 0) };
+        verify_message(&line, &infos[mine]).expect("field k");
+        let e = verify_message(&line, &infos[other]).expect_err("the other field");
+        assert!(e.to_string().contains("fieldInMessage"), "{e}");
+    }
+}
+
 /// A host that holds one message's bytes and nothing else, as the browser host
 /// does after a range fetch, opens them as a file and gets every field.
 #[test]
@@ -229,5 +280,8 @@ fn an_error_in_a_later_field_names_it() {
     let at = e.location().expect("located");
     assert_eq!(at.message_index, Some(1));
     assert_eq!(at.field_in_message, Some(2));
-    assert!(e.to_string().contains("message 1, field 2"), "{e}");
+    assert!(
+        e.to_string().contains("entry 1 (field 2 of its message)"),
+        "{e}"
+    );
 }
