@@ -8,6 +8,9 @@
 // provider's answers.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import * as zlib from "zlib";
 import * as vscode from "vscode";
 
@@ -159,8 +162,8 @@ export interface PageState {
   status: string;
   /** The contour, arrow, overlay and export lines (#1051), each its own. */
   contourStatus: string;
-  /** The computed `visibility` of each field the panel shows or hides as its
-   *  toggle changes (`spacing-hidden`, #1260), by element id. */
+  /** Whether each field the panel shows or hides as its toggle changes
+   *  (#1260) is on screen, `visible` or `hidden`, by element id. */
   fieldVisibility: Record<"graticule-spacing-label" | "contour-interval-label" | "contours-only-label" | "bounds-manual-fields", string | null>;
   vectorStatus: string;
   overlayStatus: string;
@@ -170,6 +173,10 @@ export interface PageState {
   /** The refused color range shown under the min/max fields (#1155), `null`
    *  while none is on screen. */
   rangeNote: string | null;
+  /** The Log₁₀ box: ticked, disabled, and its tooltip. */
+  logBox: { checked: boolean; disabled: boolean; title: string } | null;
+  /** The keyboard focus's id, '' when it has none. */
+  focusedId: string;
   /** The note over a picture a failed or refused render left on screen
    *  (#1509), `null` while none is shown. */
   keptNote: string | null;
@@ -221,15 +228,16 @@ export interface PageState {
   /** Whether the Compare row is on screen, `null` when the panel has none. */
   compareShown: boolean | null;
   /** Field B's picker in the Compare row (#1715): a GRIB panel's message
-   *  picker with its label, or a slice panel's Field B steppers. Its computed
-   *  `visibility`, that of every control in it, and its box (kept while
-   *  hidden). `rowHeight` is one control row of it: its tallest control or
+   *  picker with its label, or a slice panel's Field B steppers. Whether it
+   *  is on screen (`visible` or `hidden`), the same of every control in it,
+   *  and its box (empty while hidden). `rowHeight` is one control row of it: its tallest control or
    *  piece of text plus its own padding and border. `steppers` counts a slice
    *  panel's Field B steppers, and `cut` those not wholly inside its box.
    *  `null` when the panel has no Compare row. */
   compareFieldBControl: { visibility: string; controls: string[]; box: Box; rowHeight: number; steppers: number; cut: number } | null;
-  /** The computed `visibility` of the Vectors row's V component and arrow
-   *  spacing (#1715), by element id, `null` where the panel has none. */
+  /** Whether the Vectors row's V component and arrow spacing (#1715) are on
+   *  screen, `visible` or `hidden`, by element id, `null` where the panel
+   *  has none. */
   vectorFieldVisibility: Record<"vector-field-v-label" | "vector-spacing-label", string | null>;
   /** Whether any pixel of the image is painted, and whether its color bar
    *  is on screen: false for both once a picture is cleared (#1237). */
@@ -242,6 +250,8 @@ export interface PageState {
    *  (`innerHeight`), which a tall image is held inside (#1226). */
   image: Box;
   viewportHeight: number;
+  /** The map-first layout (#1054). */
+  layout: PanelLayout;
   /** The row the image sits in, beside its Y rail: the width an image that
    *  is not fitted to the page's height fills (#1252). */
   plotRow: Box;
@@ -447,11 +457,9 @@ export interface SteppersState {
 export interface ToolbarLayout {
   /** Its content box: inside its border and padding. */
   box: Box;
-  /** Every row, group or control drawn past either side of `box`, a
-   *  control kept hidden with its room included. */
+  /** Every row, group or control drawn past either side of `box`. */
   outside: Array<{ what: string; box: Box }>;
-  /** The Bounds row's Manual fields, shown or keeping their room; `null`
-   *  while the Bounds row is not shown. */
+  /** The Bounds row's Manual fields, `null` while they are not shown. */
   boundsFields: Box | null;
   /** The tallest of the Bounds row's own controls (its radios and zoom
    *  buttons): one control row's height. */
@@ -491,6 +499,51 @@ export interface LinePlotState {
   caption: string;
   /** What the plot draws, in page pixels (#1043). */
   plot: LinePlotGeometry;
+}
+
+/** One section of the controls drawer (#1054). */
+export interface DrawerSectionState {
+  id: string;
+  label: string;
+  open: boolean;
+  /** Whether it takes up room on screen: a section with nothing to show for
+   *  the panel is not drawn. */
+  shown: boolean;
+  box: Box;
+}
+
+/** The map-first layout (#1054). */
+export interface PanelLayout {
+  /** The controls drawer, `null` on a page without one. */
+  drawer: {
+    box: Box;
+    /** The toggle's `aria-expanded`. */
+    expanded: string | null;
+    toggleTitle: string | null;
+    /** Whether the controls themselves are on screen. */
+    bodyShown: boolean;
+    scrollTop: number;
+    /** Its computed `overscroll-behavior-y`. */
+    overscroll: string;
+    sections: DrawerSectionState[];
+  } | null;
+  /** What the page saved of the drawer in its webview state, `null` for none. */
+  saved: { open: boolean; closed: string[]; last: string | null } | null;
+  /** Every key of the page's saved state. */
+  savedKeys: string[];
+  /** Boxes on the page, `null` for one not on screen. */
+  header: Box | null;
+  renderArea: Box | null;
+  status: Box | null;
+  /** The strip under the map that holds every status line. */
+  statusStrip: Box | null;
+  linePanel: Box | null;
+  toolbar: Box | null;
+  /** The id of every element on screen that comes before the map in the
+   *  page's order, outside it and not holding it. */
+  aboveMap: string[];
+  scrollY: number;
+  viewportWidth: number;
 }
 
 /** A box on the page, from `getBoundingClientRect`. */
@@ -691,6 +744,57 @@ const DRIVER = `
       const r = el.getBoundingClientRect();
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     }
+    // 'visible' when an element is drawn and visible, else 'hidden': hidden
+    // by its own hidden attribute or an ancestor's, or by visibility.
+    function seen(el) {
+      return el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' ? 'visible' : 'hidden';
+    }
+    // The map-first layout (#1054): the drawer, its sections, what the page
+    // saved of them, and where the pieces around the map sit. A page from
+    // before the drawer reports \`drawer: null\`.
+    function panelLayout() {
+      const drawer = byId('drawer');
+      const toggle = byId('drawer-toggle');
+      const body = byId('drawer-body');
+      const shownBox = (el) => (el && el.getClientRects().length > 0 ? boxOf(el) : null);
+      const saved = api && api.getState ? api.getState() : null;
+      return {
+        drawer: drawer ? {
+          box: boxOf(drawer),
+          expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
+          toggleTitle: toggle ? toggle.title : null,
+          bodyShown: !!body && body.getClientRects().length > 0,
+          scrollTop: drawer.scrollTop,
+          overscroll: getComputedStyle(drawer).overscrollBehaviorY,
+          sections: Array.from(document.querySelectorAll('.drawer-section')).map((el) => ({
+            id: el.dataset.section,
+            label: el.querySelector('summary') ? el.querySelector('summary').textContent : '',
+            open: el.open === true,
+            shown: el.getClientRects().length > 0,
+            box: boxOf(el),
+          })),
+        } : null,
+        saved: saved && saved.drawer ? saved.drawer : null,
+        savedKeys: saved ? Object.keys(saved) : [],
+        header: shownBox(byId('panel-header')),
+        renderArea: shownBox(byId('render-area')),
+        status: shownBox(byId('status')),
+        statusStrip: shownBox(byId('status-strip')),
+        linePanel: shownBox(byId('line-panel')),
+        toolbar: shownBox(document.querySelector('.toolbar')),
+        // What comes before the map in the page's order, by id.
+        aboveMap: (() => {
+          const area = byId('render-area');
+          if (!area) return [];
+          return Array.from(document.querySelectorAll('[id]'))
+            .filter((el) => el.getClientRects().length > 0 && !el.contains(area) && !area.contains(el)
+              && (el.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+            .map((el) => el.id);
+        })(),
+        scrollY: window.scrollY,
+        viewportWidth: window.innerWidth,
+      };
+    }
     const labelsIn = (root, selector) => Array.from(root.querySelectorAll(selector))
       .filter((el) => el.getClientRects().length > 0)
       .map((el) => ({ text: el.textContent, box: boxOf(el) }));
@@ -786,8 +890,7 @@ const DRIVER = `
     }
     // The toolbar as laid out (#1429): its content box, every control or
     // group in it that is drawn past that box, and the Bounds row's Manual
-    // fields beside the height of one of its controls. A control kept hidden
-    // with its room (.spacing-hidden) counts: its room is past the edge too.
+    // fields beside the height of one of its controls.
     function toolbarLayout() {
       const bar = document.querySelector('.toolbar');
       const r = bar.getBoundingClientRect();
@@ -806,11 +909,7 @@ const DRIVER = `
       // A line that scrolls sideways (the Bounds fields, #1429) is held to
       // the toolbar itself; what it holds is reached by scrolling it, and is
       // judged where focus scrolls it to, not here.
-      // Field B's steppers, hidden, are one line cut at its edge (#1715),
-      // held to the toolbar the same way: what is past its edge is not drawn.
-      // Named alone, so no other clipping box can hide a control past the edge.
-      const scrolls = (el) => /^(auto|scroll)$/.test(getComputedStyle(el).overflowX) ||
-        el.matches('#compare-dims.spacing-hidden');
+      const scrolls = (el) => /^(auto|scroll)$/.test(getComputedStyle(el).overflowX);
       const scrolled = (el) => {
         for (let up = el.parentElement; up && up !== bar; up = up.parentElement) if (scrolls(up)) return true;
         return false;
@@ -903,8 +1002,8 @@ const DRIVER = `
           const el = fieldB ? fieldB.closest('label') : byId('compare-dims');
           if (!el) return null;
           return {
-            visibility: getComputedStyle(el).visibility,
-            controls: Array.from(el.querySelectorAll('select, input')).map((c) => getComputedStyle(c).visibility),
+            visibility: seen(el),
+            controls: Array.from(el.querySelectorAll('select, input')).map(seen),
             box: boxOf(el),
             rowHeight: (() => {
               const cs = getComputedStyle(el);
@@ -925,7 +1024,7 @@ const DRIVER = `
         })(),
         vectorFieldVisibility: Object.fromEntries(
           ['vector-field-v-label', 'vector-spacing-label']
-            .map((id) => [id, byId(id) ? getComputedStyle(byId(id)).visibility : null])),
+            .map((id) => [id, byId(id) ? seen(byId(id)) : null])),
         canvasPainted: (() => {
           const canvas = byId('canvas');
           const ctx = canvas && canvas.width > 0 && canvas.height > 0 ? canvas.getContext('2d') : null;
@@ -938,7 +1037,7 @@ const DRIVER = `
         colorbarLabels: [byId('cb-min').textContent, byId('cb-max').textContent],
         overlayHidden: !!(overlays && overlays.hasAttribute('hidden')),
         vectorNote: vectors ? byId('vector-note').textContent : null,
-        vectorNoteShown: vectors ? getComputedStyle(byId('vector-note')).visibility === 'visible' : null,
+        vectorNoteShown: vectors ? seen(byId('vector-note')) === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0
@@ -992,13 +1091,17 @@ const DRIVER = `
         contourStatus: byId('contour-status').textContent,
         fieldVisibility: Object.fromEntries(
           ['graticule-spacing-label', 'contour-interval-label', 'contours-only-label', 'bounds-manual-fields']
-            .map((id) => [id, byId(id) ? getComputedStyle(byId(id)).visibility : null])),
+            .map((id) => [id, byId(id) ? seen(byId(id)) : null])),
         vectorStatus: byId('vector-status').textContent,
         overlayStatus: byId('overlay-status').textContent,
         exportStatus: byId('export-status').textContent,
         exportStatusClipped: clipped(byId('export-status')),
         rangeNote: byId('range-note') && byId('range-note').getClientRects().length > 0
           ? byId('range-note').textContent : null,
+        logBox: byId('scale-log')
+          ? { checked: byId('scale-log').checked, disabled: byId('scale-log').disabled, title: byId('scale-log').title }
+          : null,
+        focusedId: document.activeElement ? document.activeElement.id || '' : '',
         variableNote: byId('slice-variable-note') ? byId('slice-variable-note').textContent : null,
         keptNote: byId('kept-note') && byId('kept-note').getClientRects().length > 0
           ? byId('kept-note').textContent : null,
@@ -1032,6 +1135,7 @@ const DRIVER = `
         canvasVisibility: byId('canvas').style.visibility,
         image: boxOf(byId('canvas')),
         viewportHeight: window.innerHeight,
+        layout: panelLayout(),
         plotRow: boxOf(document.querySelector('.plot-row')),
         linePlot: linePlot(),
         rails: rails(),
@@ -2115,4 +2219,54 @@ export function decodePng(png: Buffer): { width: number; height: number; rgba: U
     rgba[i * 4 + 3] = channels === 4 ? rows[i * channels + 3] : 255;
   }
   return { width, height, rgba };
+}
+
+/** A GRIB panel drawn from a copy of `fixture`, whose message can then be
+ *  made to go: `gone()` writes the file over with two copies of it, so the
+ *  message drawn matches two and the provider offers the messages to pick
+ *  from (#959). Resolves once the panel's first render is sent; `gone`
+ *  resolves once the page has the offer. */
+export async function goneMessagePanel(fixture: string): Promise<{
+  panel: RealPanel;
+  gone(): Promise<void>;
+  /** Write the file over with bytes that do not open, and open it again, so
+   *  the panel has no file to read a pick from (#1508). Resolves once the
+   *  panel has said so. */
+  dropFile(): Promise<void>;
+  close(): void;
+}> {
+  const p = await provider();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-gone-"));
+  const file = path.join(dir, path.basename(fixture));
+  const bytes = fs.readFileSync(fixture);
+  fs.writeFileSync(file, bytes);
+  let editor = await openEditor(p, file);
+  const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+  await panel.waitSent(isType("gridReady"), 0, "the first render");
+  return {
+    panel,
+    async gone() {
+      editor.close();
+      fs.writeFileSync(file, Buffer.concat([bytes, bytes]));
+      editor = await openEditor(p, file);
+      const from = panel.sent.length;
+      // Any request now finds the message gone.
+      await panel.drive([{ id: "flip-y", checked: !(await panel.controls())["flip-y"] }]);
+      const refused = await panel.waitSent(isType("gridError"), from, "the refusal");
+      assert.ok(refused.pickMessages, `the messages are offered: ${JSON.stringify(refused)}`);
+      await panel.drive([]);
+    },
+    async dropFile() {
+      editor.close();
+      fs.writeFileSync(file, Buffer.alloc(0));
+      const from = panel.sent.length;
+      editor = await openEditor(p, file);
+      await panel.waitSent(isType("gridError"), from, "the refusal of the file that does not open");
+    },
+    close() {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }

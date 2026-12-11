@@ -4,7 +4,10 @@
 // Vectors row an empty second line once the arrows' answer landed, and Color
 // Range and the map moved down by it; unticking took it back. #1715 holds the
 // row still up to the answer, so the check here waits for the answer and for
-// the row's room to settle. And the V component started on the panel's own
+// the row's room to settle. The controls are in a drawer beside the map now
+// (#1054): ticking Arrows shows the V component and the spacing, which grows
+// the row, but the map stays, and the answer adds nothing to the row the tick
+// gave it. And the V component started on the panel's own
 // message, so the first tick drew u against itself under a "not a u/v pair"
 // note; it now starts on the message that pairs with it, where the file has
 // one.
@@ -132,32 +135,30 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
     try {
       // Picked, so this holds whatever V starts on.
       await panel.drive([{ id: "vector-field-v", value: 1 }]);
-      // 780 and 900 px: the arrow key does not fit on the row's line, so it
-      // wraps; the row holds that line before Arrows is ticked (#1926).
+      // The drawer is narrower than the page, so the arrow key wraps onto a
+      // second line at every width here; the row holds that line before the
+      // answer lands (#1926).
       for (const px of [1800, 1200, 900, 780]) {
         await panel.drive([pageWidth(px)]);
         const before = await settled(panel);
-        // The row is one line where everything fits on one (#1843), with
-        // Arrows off as well as on, and at 780 px it really does hold the
-        // key's second line, so the check there is not vacuous (#1926).
         // The fieldset's legend and padding sit on its controls: one line of
         // 19 px controls is a 42 px row and each further line adds 26 px, so
         // 2.5 controls falls between one line and two.
-        // The frame note takes the Lambert pair's row a second line, always.
-        if (px >= 1200 && source === GFS) {
-          assert.ok(before.vectorRow < 2.5 * before.control, `${px} px: the Vectors row is ${before.vectorRow} px, more than one line`);
-        }
-        if (px === 780 && source === GFS) {
+        if (source === GFS) {
           assert.ok(before.vectorRow > 2.5 * before.control, `${px} px: the Vectors row (${before.vectorRow} px) does not wrap, so this width tests nothing`);
         }
 
         for (const round of ["tick", "re-tick"]) {
+          // The answer is kept back, so the row is read as the tick left it.
+          const held = panel.hold(isType("vectorResult"));
           const from = panel.sent.length;
-          await panel.drive([{ id: "overlay-vectors", checked: true }]);
+          const ticked = where(await panel.drive([{ id: "overlay-vectors", checked: true }]));
+          assert.strictEqual(ticked.image, before.image, `${px} px, ${round}: Arrows on moved the map`);
+          await held.release();
           const on = await landed(panel, from, `${px} px, ${round}`);
           assert.strictEqual(on.vectorPairNote, "", `${px} px, ${round}: a u/v pair gets no note`);
           if (source === HRRR) assert.strictEqual(on.vectorNoteShown, true, `${px} px, ${round}: the frame note is shown`);
-          assert.deepStrictEqual(where(on), before, `${px} px, ${round}: Arrows on moved the rows or the map`);
+          assert.deepStrictEqual(where(on), ticked, `${px} px, ${round}: the arrows' answer moved the rows or the map`);
           const back = await panel.drive([{ id: "overlay-vectors", checked: false }]);
           assert.deepStrictEqual(where(back), before, `${px} px, ${round}: Arrows off moved the rows or the map at once`);
           assert.deepStrictEqual(await settled(panel), before, `${px} px, ${round}: Arrows off moved the rows or the map`);
@@ -174,13 +175,12 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
     const { panel, close } = await open(pair, 0);
     try {
       await panel.drive([{ id: "vector-field-v", value: 1 }]);
-      // One line for the pair, but not for the pair note as well.
       await panel.drive([pageWidth(1000)]);
-      const before = await settled(panel);
-      assert.ok(before.vectorRow < 2.5 * before.control, `the pair's row is one line: ${before.vectorRow} vs control ${before.control}`);
       let from = panel.sent.length;
       await panel.drive([{ id: "overlay-vectors", checked: true }]);
       await landed(panel, from, "the pair");
+      // The pair's row, arrows on, with no pair note.
+      const before = await settled(panel);
 
       // V on u itself: not a pair, so a note, and the row grows for it.
       from = panel.sent.length;
