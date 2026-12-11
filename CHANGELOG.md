@@ -9,6 +9,20 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 ### Fixed
 
 - **The extension's build and test tools use patched minimatch and glob.** It clears GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c. Those packages are development tools and are not in the extension package, so nothing you install changes.
+### Changed
+
+- **Errors say where in the file they happened.** A file that fails to decode now says which message, section, template, byte offset or variable the failure is in, as data as well as in the text: `parse error: … (at message 1, section 7, template 5.0, byte 1375)`. A Zarr read that needs objects the host has not fetched yet now fails with its own code, `not_fetched`, and lists the keys, so a page can fetch them and read again. Before, the keys were only in the message, under `invalid_option` or `decode`. Closes #1072 and #1171.
+
+#### Breaking changes
+
+For npm and Node users:
+
+- **A thrown error carries more fields, and one new code.** Errors from the npm package and the Node addon are named `FieldglassError`. Besides `code` and `rangeRefusal`, each now has every field of the error's JSON form, such as `location` (`messageIndex`, `byteOffset`, `section`, `template` and `variable`, each `null` when unknown) and `detail`, and `help`, a sentence on what to do or `null`. A failure with a reader's error behind it has that error as `cause`. The new code `not_fetched` has `keys`, an array of the keys to fetch. A Zarr read missing objects, which threw `invalid_option` from `planWindow` and `decodeWindow` and `decode` from other reads, now throws `not_fetched`, so code that branched on those codes for this case needs to branch on `not_fetched`. A read can name the chunks of its values first and the chunks of their coordinates on the next try, so fetch and retry until it succeeds.
+
+For Rust users:
+
+- **`fieldglass::Error`'s `Decode`, `Unsupported` and `ShortRead` variants gain fields**, `location` and, for the first two, `cause`, so a struct literal or a pattern without `..` no longer compiles. Build them with the new `Error::decode`, `Error::unsupported` and `Error::short_read`. The new `NotFetched { keys, location }` variant has the code `not_fetched`. `Error::location`, `Error::at` and `Error::help` are new, as are the `Location` and `Cause` types. `Error` now implements `source()`, which is the reader's `FieldglassError` for `decode` and `unsupported` errors from a reader. Its `Display` no longer repeats that error's text, and `Error::message` is the whole of it on one line.
+- **`FieldglassError` gains `Located` and `NotFetched`.** A GRIB reader returns its errors wrapped in `Located`, which says which message and section the error is in, so `match` on `FieldglassError::kind()` to see the error itself. `Location`, `FieldglassError::at`, `FieldglassError::location` and `FieldglassError::into_parts` are new in `fieldglass-core`. A Zarr store's read of objects its source was never given returns `NotFetched { keys }` in place of `Parse`, and `ZarrStore::unfetched_keys_for` gives the same keys before a read.
 
 ## [0.6.2] — 2026-12-10
 

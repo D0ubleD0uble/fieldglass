@@ -293,6 +293,9 @@ classDiagram
         <<shipped #464, crate fieldglass>>
         +code() stable
         +message()
+        +location() — #1072
+        +help() — #1072
+        +source() the reader error — #1072
     }
     class Georef {
         <<shipped #460>>
