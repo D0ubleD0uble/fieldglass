@@ -12,6 +12,7 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ### Changed
 
+- **The npm package's WebAssembly module uses reference types.** It is built with wasm-bindgen 0.2.130, which keeps the JavaScript values passed into the module in a WebAssembly table rather than a JavaScript array. Current browsers and Node.js 18 or later support this. Chrome before 96, Firefox before 79 and Safari before 15 can no longer load the module. The declared TypeScript types are unchanged. The module is about 0.4% larger (0.3% gzipped), and decoding a NetCDF-4 slice can take a few more 64 KiB pages of memory, or fewer.
 - **Errors say where in the file they happened.** A file that fails to decode now says which message, section, template, byte offset or variable the failure is in, as data as well as in the text: `parse error: … (at message 1, section 7, template 5.0, byte 1375)`. A Zarr read that needs objects the host has not fetched yet now fails with its own code, `not_fetched`, and lists the keys, so a page can fetch them and read again. Before, the keys were only in the message, under `invalid_option` or `decode`. Closes #1072 and #1171.
 
 ### Rust and JavaScript API

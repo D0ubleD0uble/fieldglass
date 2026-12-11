@@ -388,12 +388,21 @@ impl Handle {
     }
 }
 
+// The `unchecked_param_type` on each numeric slice parameter (`open`,
+// `decodeDisplayPrefix`, `verifyEnvelope`, `contours`, `contoursLonLat`) keeps
+// the declared type the typed array it was. wasm-bindgen 0.2.130 declares such
+// a slice as `Uint8Array | number[]`, which the glue accepts, but the published
+// type does not widen (#1965), and `open` and `decodeDisplayPrefix` keep the
+// signature the Node addon shares (`tools/check_js_api.py`).
+
 /// Open a container from its bytes. The format is detected from the bytes.
 ///
 /// The buffer is copied into linear memory; the caller may reuse or free its
 /// own immediately.
 #[wasm_bindgen]
-pub fn open(bytes: &[u8]) -> Result<Handle, JsValue> {
+pub fn open(
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
+) -> Result<Handle, JsValue> {
     let session = Session::open(bytes.to_vec()).map_err(throw)?;
     Ok(Handle {
         session: Some(session),
@@ -424,7 +433,7 @@ pub fn open(bytes: &[u8]) -> Result<Handle, JsValue> {
 /// Free the field when you are done.
 #[wasm_bindgen(js_name = decodeDisplayPrefix)]
 pub fn decode_display_prefix(
-    bytes: &[u8],
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
     #[wasm_bindgen(unchecked_optional_param_type = "DisplayDecodeOptions | null")] options: JsValue,
 ) -> Result<WasmDisplayField, JsValue> {
     let options: DisplayDecodeOptions = from_js(options)?;
@@ -976,7 +985,7 @@ impl Handle {
     pub fn contours(
         &self,
         field: &WasmField,
-        levels: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
         let options: ContourOptions = from_js(options)?;
@@ -1010,7 +1019,7 @@ impl Handle {
     pub fn contours_lon_lat(
         &self,
         field: &WasmField,
-        levels: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
         let options: ContourOptions = from_js(options)?;
