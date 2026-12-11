@@ -497,7 +497,7 @@ suite("Cross-sections", () => {
     for (const wiring of [
       /type: 'axisRequest', dim: dim/,
       /else if \(msg\.type === 'axisResult'\) handleAxisResult\(msg\);/,
-      /const CROSS_SECTION_HIDES = \['projection', 'resampling', 'overlay'\];/,
+      /const crossHides = \["projection", "resampling", "overlay"\];/,
       /animationFrameArrived\(msg\);\s*syncCrossSectionMode\(\);/,
     ]) {
       assert.ok(wiring.test(html), `the panel script wires ${wiring}`);
