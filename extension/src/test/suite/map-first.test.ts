@@ -221,6 +221,43 @@ suite("Map-first render panel (#1054)", () => {
     }
   });
 
+  test("the map opens at the same place whatever the header says, and the Not available list opens over it", async function () {
+    // The manual pass of 2026-11-04 saw the map jump 20 to 46 px as a render
+    // opened: the lines above it filled in and wrapped. The header holds one
+    // height, so every panel puts the map at the same place, with the
+    // "Not available" line or without it.
+    this.timeout(180_000);
+    const tops: Array<{ what: string; top: number; line: boolean }> = [];
+    let withLine: Opened | null = null;
+    try {
+      for (const [what, open] of [
+        ["a slice panel", slicePanel],
+        ["a GRIB2 lat/lon message", () => gribPanel("regular_latlon_surface.grib2")],
+        ["a GRIB1 polar message", () => gribPanel("cmc_wind_300_2010052400_p012.grib")],
+      ] as const) {
+        const opened = await open();
+        const state = await settled(opened.panel);
+        const line = !!state.unavailable && state.unavailable.display !== "none";
+        tops.push({ what, top: state.image.top, line });
+        if (line && withLine === null) withLine = opened;
+        else opened.close();
+      }
+      assert.ok(tops.some((t) => t.line) && tops.some((t) => !t.line), `one panel with the line, one without: ${JSON.stringify(tops)}`);
+      for (const t of tops) {
+        assert.ok(near(t.top, tops[0].top), `the map's top: ${JSON.stringify(tops)}`);
+      }
+      // Opened, the list of what is not available covers the map's top
+      // rather than push it down.
+      assert.ok(withLine, "a panel with the line");
+      const before = await settled(withLine.panel);
+      const opened = await change(withLine.panel, [{ selector: "#unavailable > summary", click: true }], false);
+      assert.strictEqual(opened.unavailable?.open, true, "the list is open");
+      assertMapStays(opened, before, "the Not available list opened");
+    } finally {
+      withLine?.close();
+    }
+  });
+
   test("the drawer toggles, gives the map its room, and is kept as it was left", async function () {
     this.timeout(120_000);
     const { panel, close } = await slicePanel();
