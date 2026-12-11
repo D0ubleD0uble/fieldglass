@@ -285,6 +285,7 @@ pub struct Template411 {
 /// [`ProductTemplate::Unsupported`] so callers can still expose section-
 /// header fields and a useful name without erroring.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum ProductTemplate {
     /// §4.0.
     HorizontalAnalysisForecast(Template40),

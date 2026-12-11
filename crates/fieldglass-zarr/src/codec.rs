@@ -35,6 +35,7 @@ use serde_json::Value;
 
 /// One stage of a chain, in the direction the encoder applied it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Codec {
     /// The blosc meta-compressor. Self-describing: its own header states the
     /// element size, the inner compressor and which shuffle ran, so the

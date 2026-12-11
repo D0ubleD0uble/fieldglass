@@ -393,6 +393,7 @@ impl LambertGrid {
 /// [`GridDescription::grid_type_name`] is the stable string the rest of
 /// the workspace keys on; matching on the variant gets the parameters.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum GridDescription {
     /// Grid type 0 — regular latitude/longitude.
     LatLon(LatLonGrid),

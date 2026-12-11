@@ -639,6 +639,11 @@ Render on its one message.
   `crates/fieldglass/tests/decode_and_color.rs` holds the shader to the CPU
   painter, and `transform_is_the_rule_scale_position_rebases` in core holds
   the transform to `scale_position`.
+- **#1824, `fieldglass_zarr::Codec` and the other crates' growing enums are
+  `#[non_exhaustive]`.** An attribute on Rust types, with no behavior to see.
+  The build is the check: every match in the workspace compiles, and the
+  eccodes oracle tests in `fieldglass-grib1` and `fieldglass-grib2` panic on a
+  template they have no arm for rather than skip it.
 
 ## Recording the outcome
 

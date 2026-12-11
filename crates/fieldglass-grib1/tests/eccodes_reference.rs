@@ -77,6 +77,7 @@ fn eccodes_grid_type(gds: &GridDescription) -> &'static str {
         GridDescription::LambertConformal(_) => "lambert",
         GridDescription::SphericalHarmonic(_) => "sh",
         GridDescription::Unsupported { .. } => "unsupported",
+        other => panic!("no grid-type name for {other:?}"),
     }
 }
 
@@ -377,6 +378,7 @@ fn grid_corner(msg: &Grib1Message) -> Option<GridCorner> {
         GridDescription::PolarStereographic(g) => Some((g.lat_first, g.lon_first, None, None)),
         GridDescription::LambertConformal(g) => Some((g.lat_first, g.lon_first, None, None)),
         GridDescription::SphericalHarmonic(_) | GridDescription::Unsupported { .. } => None,
+        other => panic!("no arm for {other:?}"),
     }
 }
 
@@ -390,6 +392,7 @@ fn resolution_flags(msg: &Grib1Message) -> Option<&fieldglass_grib1::gds::Resolu
         GridDescription::PolarStereographic(g) => Some(&g.resolution_flags),
         GridDescription::LambertConformal(g) => Some(&g.resolution_flags),
         GridDescription::SphericalHarmonic(_) | GridDescription::Unsupported { .. } => None,
+        other => panic!("no arm for {other:?}"),
     }
 }
 
@@ -403,6 +406,7 @@ fn scanning_mode(msg: &Grib1Message) -> Option<&fieldglass_grib1::gds::ScanningM
         GridDescription::PolarStereographic(g) => Some(&g.scanning_mode),
         GridDescription::LambertConformal(g) => Some(&g.scanning_mode),
         GridDescription::SphericalHarmonic(_) | GridDescription::Unsupported { .. } => None,
+        other => panic!("no arm for {other:?}"),
     }
 }
 
