@@ -6,6 +6,10 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The extension's build and test tools use patched minimatch and glob.** It clears GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c. Those packages are development tools and are not in the extension package, so nothing you install changes.
+
 ## [0.6.2] — 2026-12-10
 
 ### Added
