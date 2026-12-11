@@ -23,6 +23,7 @@ import { loadNative } from "../../native";
 import { DRAWER_SECTIONS } from "../../render-panel";
 import {
   extensionPath,
+  goneMessagePanel,
   isType,
   openEditor,
   openReal,
@@ -303,14 +304,20 @@ suite("Map-first render panel (#1054)", () => {
       assert.deepStrictEqual(sectionIds(back, (s) => s.shown && !s.open), ["overlays"], "Overlays is still closed");
       assert.deepStrictEqual(back.layout.saved, { open: true, closed: ["overlays"], last: "color" });
       assert.strictEqual((await panel.controls())["picker-colormap"], "plasma", "and the colormap is kept");
-      // Color closed too, then the drawer closed and opened: it opens on
-      // Color, the section last used, and leaves Overlays closed.
-      const folded = await change(panel, [{ selector: "#section-color > summary", click: true }], false);
-      assert.deepStrictEqual(sectionIds(folded, (s) => s.shown && !s.open).sort(), ["color", "overlays"]);
+      // The drawer closed and opened opens on Color, the section last used,
+      // and leaves Overlays closed.
       await change(panel, [{ id: "drawer-toggle", click: true }], false);
       const reopened = await change(panel, [{ id: "drawer-toggle", click: true }], false);
-      assert.deepStrictEqual(sectionIds(reopened, (s) => s.shown && !s.open), ["overlays"], "Color is open again");
+      assert.deepStrictEqual(sectionIds(reopened, (s) => s.shown && !s.open), ["overlays"], "Color is open");
       assert.deepStrictEqual(reopened.layout.saved, { open: true, closed: ["overlays"], last: "color" });
+      // Closing the section last used means the user is done with it: it is
+      // no longer the one the drawer reopens on, and stays closed.
+      const folded = await change(panel, [{ selector: "#section-color > summary", click: true }], false);
+      assert.deepStrictEqual(sectionIds(folded, (s) => s.shown && !s.open).sort(), ["color", "overlays"]);
+      assert.deepStrictEqual(folded.layout.saved, { open: true, closed: ["overlays", "color"], last: null });
+      await change(panel, [{ id: "drawer-toggle", click: true }], false);
+      const again = await change(panel, [{ id: "drawer-toggle", click: true }], false);
+      assert.deepStrictEqual(sectionIds(again, (s) => s.shown && !s.open).sort(), ["color", "overlays"], "Color stays closed");
       // Opening a section makes it the one last used, and a page written
       // again (an imported colormap rewrites every panel) keeps all of it.
       await change(panel, [{ selector: "#section-overlays > summary", click: true }], false);
@@ -318,8 +325,8 @@ suite("Map-first render panel (#1054)", () => {
       panel.rebuild();
       await panel.waitSent(isType("gridReady"), from, "the render after the rebuild");
       const rebuilt = await settled(panel);
-      assert.deepStrictEqual(rebuilt.layout.saved, { open: true, closed: [], last: "overlays" });
-      assert.deepStrictEqual(sectionIds(rebuilt, (s) => s.shown && !s.open), [], "every section open");
+      assert.deepStrictEqual(rebuilt.layout.saved, { open: true, closed: ["color"], last: "overlays" });
+      assert.deepStrictEqual(sectionIds(rebuilt, (s) => s.shown && !s.open), ["color"], "every section open but Color");
     } finally {
       close();
     }
@@ -342,6 +349,84 @@ suite("Map-first render panel (#1054)", () => {
       assert.ok(shut.layout.drawer && !shut.layout.drawer.bodyShown, "the controls are put away");
       assertMapStays(shut, narrow, "the sheet closed");
       await change(panel, [{ id: "drawer-toggle", click: true }, { id: "body", width: "" }], false);
+    } finally {
+      close();
+    }
+  });
+
+  test("a pick awaited opens the drawer on the picker, and leaves the user's choice saved", async function () {
+    this.timeout(120_000);
+    // Drawer closed, and Data closed with it: the picker is the only way out
+    // of "No message drawn", so the drawer shows it for the pick, and puts
+    // itself back as the user left it once something is drawn.
+    for (const closeData of [false, true]) {
+      const { panel, gone, close } = await goneMessagePanel(fixture("regular_latlon_surface.grib2"));
+      try {
+        if (closeData) await change(panel, [{ selector: "#section-data > summary", click: true }], false);
+        const shut = await change(panel, [{ id: "drawer-toggle", click: true }], false);
+        assert.strictEqual(shut.layout.saved?.open, false, "the user closed the drawer");
+        // The change that finds the message gone (Flip Y) is the user's.
+        await gone();
+        const picking = await settled(panel);
+        const saved = picking.layout.saved;
+        assert.strictEqual(saved?.open, false, "the drawer is still saved closed");
+        assert.strictEqual(saved.closed.includes("data"), closeData, "and Data as the user left it");
+        const drawer = picking.layout.drawer;
+        assert.ok(drawer && drawer.bodyShown, `${closeData}: the drawer is open for the pick`);
+        assert.ok(drawer.sections.some((s) => s.id === "data" && s.shown && s.open), `${closeData}: on the Data section`);
+        assert.ok(picking.messageOffers && picking.messageOffers.length > 0, "the messages are offered");
+        assert.strictEqual(picking.focusedId, "message-pick", `${closeData}: the picker has the focus`);
+        assert.deepStrictEqual(picking.layout.saved, saved, "and none of it is saved as the user's");
+        const from = panel.sent.length;
+        await panel.drive([{ id: "message-pick", value: 1 }]);
+        await panel.waitSent(isType("gridReady"), from, "the picked message");
+        const drawn = await settled(panel);
+        assert.ok(drawn.layout.drawer && !drawn.layout.drawer.bodyShown, `${closeData}: drawn, the drawer is closed again`);
+        assert.deepStrictEqual(drawn.layout.saved, saved);
+      } finally {
+        close();
+      }
+    }
+  });
+
+  test("the drawer fits the window and keeps its scrolling to itself", async function () {
+    this.timeout(120_000);
+    const { panel, close } = await slicePanel();
+    try {
+      const first = await settled(panel);
+      const drawer = first.layout.drawer;
+      assert.ok(drawer, "the page has a drawer");
+      assert.strictEqual(drawer.overscroll, "contain", "a wheel at its end does not scroll the page");
+      assert.ok(drawer.box.bottom <= first.viewportHeight + 0.5, `its bottom ${drawer.box.bottom} is in the window ${first.viewportHeight}`);
+      // Tab to its last control: the drawer scrolls to it, the page does not.
+      const focused = await change(panel, [{ id: "anim-loop", focus: true }], false);
+      assert.strictEqual(focused.focusedId, "anim-loop");
+      assert.ok((focused.layout.drawer?.scrollTop ?? 0) > 0, "the drawer scrolled to it");
+      assertMapStays(focused, first, "focus on the drawer's last control");
+    } finally {
+      close();
+    }
+  });
+
+  test("in a narrow panel the sheet stays put while a draw is under way", async function () {
+    this.timeout(120_000);
+    const { panel, close } = await slicePanel();
+    try {
+      const narrow = await change(panel, [{ id: "body", width: "440px" }], false);
+      assert.ok(narrow.layout.drawer, "the page has a drawer");
+      const gate = panel.hold(isType("gridReady"));
+      try {
+        await panel.drive([{ id: "picker-colormap", value: "plasma" }]);
+        await panel.pageTimer(300);
+        const busy = await panel.drive([]);
+        assert.ok(busy.busy?.shown && busy.busy.visibility === "visible", `the busy line shows: ${JSON.stringify(busy.busy)}`);
+        assert.ok(busy.layout.drawer && near(busy.layout.drawer.box.top, narrow.layout.drawer.box.top),
+          `the sheet moved from ${narrow.layout.drawer.box.top} to ${busy.layout.drawer?.box.top}`);
+        assertMapStays(busy, narrow, "a draw under way");
+      } finally {
+        await gate.release();
+      }
+      await panel.drive([{ id: "body", width: "" }]);
     } finally {
       close();
     }

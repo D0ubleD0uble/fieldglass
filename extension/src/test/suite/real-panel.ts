@@ -8,6 +8,9 @@
 // provider's answers.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import * as zlib from "zlib";
 import * as vscode from "vscode";
 
@@ -170,6 +173,10 @@ export interface PageState {
   /** The refused color range shown under the min/max fields (#1155), `null`
    *  while none is on screen. */
   rangeNote: string | null;
+  /** The Log₁₀ box: ticked, disabled, and its tooltip. */
+  logBox: { checked: boolean; disabled: boolean; title: string } | null;
+  /** The keyboard focus's id, '' when it has none. */
+  focusedId: string;
   /** The note over a picture a failed or refused render left on screen
    *  (#1509), `null` while none is shown. */
   keptNote: string | null;
@@ -516,6 +523,8 @@ export interface PanelLayout {
     /** Whether the controls themselves are on screen. */
     bodyShown: boolean;
     scrollTop: number;
+    /** Its computed `overscroll-behavior-y`. */
+    overscroll: string;
     sections: DrawerSectionState[];
   } | null;
   /** What the page saved of the drawer in its webview state, `null` for none. */
@@ -756,6 +765,7 @@ const DRIVER = `
           toggleTitle: toggle ? toggle.title : null,
           bodyShown: !!body && body.getClientRects().length > 0,
           scrollTop: drawer.scrollTop,
+          overscroll: getComputedStyle(drawer).overscrollBehaviorY,
           sections: Array.from(document.querySelectorAll('.drawer-section')).map((el) => ({
             id: el.dataset.section,
             label: el.querySelector('summary') ? el.querySelector('summary').textContent : '',
@@ -1088,6 +1098,10 @@ const DRIVER = `
         exportStatusClipped: clipped(byId('export-status')),
         rangeNote: byId('range-note') && byId('range-note').getClientRects().length > 0
           ? byId('range-note').textContent : null,
+        logBox: byId('scale-log')
+          ? { checked: byId('scale-log').checked, disabled: byId('scale-log').disabled, title: byId('scale-log').title }
+          : null,
+        focusedId: document.activeElement ? document.activeElement.id || '' : '',
         variableNote: byId('slice-variable-note') ? byId('slice-variable-note').textContent : null,
         keptNote: byId('kept-note') && byId('kept-note').getClientRects().length > 0
           ? byId('kept-note').textContent : null,
@@ -2205,4 +2219,43 @@ export function decodePng(png: Buffer): { width: number; height: number; rgba: U
     rgba[i * 4 + 3] = channels === 4 ? rows[i * channels + 3] : 255;
   }
   return { width, height, rgba };
+}
+
+/** A GRIB panel drawn from a copy of `fixture`, whose message can then be
+ *  made to go: `gone()` writes the file over with two copies of it, so the
+ *  message drawn matches two and the provider offers the messages to pick
+ *  from (#959). Resolves once the panel's first render is sent; `gone`
+ *  resolves once the page has the offer. */
+export async function goneMessagePanel(fixture: string): Promise<{
+  panel: RealPanel;
+  gone(): Promise<void>;
+  close(): void;
+}> {
+  const p = await provider();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-gone-"));
+  const file = path.join(dir, path.basename(fixture));
+  const bytes = fs.readFileSync(fixture);
+  fs.writeFileSync(file, bytes);
+  let editor = await openEditor(p, file);
+  const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+  await panel.waitSent(isType("gridReady"), 0, "the first render");
+  return {
+    panel,
+    async gone() {
+      editor.close();
+      fs.writeFileSync(file, Buffer.concat([bytes, bytes]));
+      editor = await openEditor(p, file);
+      const from = panel.sent.length;
+      // Any request now finds the message gone.
+      await panel.drive([{ id: "flip-y", checked: !(await panel.controls())["flip-y"] }]);
+      const refused = await panel.waitSent(isType("gridError"), from, "the refusal");
+      assert.ok(refused.pickMessages, `the messages are offered: ${JSON.stringify(refused)}`);
+      await panel.drive([]);
+    },
+    close() {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }

@@ -19,7 +19,7 @@ import * as path from "path";
 
 import { loadNative } from "../../native";
 import { type ControlFacts, controlStates } from "../../render-panel";
-import { extensionPath, isType, openEditor, openReal, provider } from "./real-panel";
+import { extensionPath, goneMessagePanel, isType, type Msg, openEditor, openReal, provider, type RealPanel } from "./real-panel";
 
 /** A field drawn on a map with every answer yes and every toggle off. */
 function facts(over: Partial<ControlFacts> = {}): ControlFacts {
@@ -223,5 +223,63 @@ suite("controlStates: one function decides which controls show (#1054)", () => {
       const inline = html.match(/[A-Za-z]+\.style\.visibility = /g) ?? [];
       assert.deepStrictEqual([...new Set(inline)].sort(), ["canvas.style.visibility = ", "cbMax.style.visibility = ", "cbMin.style.visibility = "]);
     }
+  });
+});
+
+// Log₁₀ is disabled only on an answer that says the field has no positive
+// floor. With no picture yet (a page loaded again, a message or variable to
+// pick), there is no answer, so the box keeps the last verdict: a page that
+// disabled it there asked for a linear map with the box still ticked.
+suite("Log₁₀ keeps its verdict while no picture is drawn (#1054)", function () {
+  this.timeout(120_000);
+  const fixture = () => path.join(extensionPath(), "src", "test", "fixtures", "regular_latlon_surface.grib2");
+
+  async function withLog(body: (panel: RealPanel, gone: () => Promise<void>) => Promise<void>): Promise<void> {
+    const { panel, gone, close } = await goneMessagePanel(fixture());
+    try {
+      const first = panel.sent.find(isType("gridReady"));
+      assert.ok(first && first.usedMin > 0, `the field has a positive floor: ${first?.usedMin}`);
+      const from = panel.sent.length;
+      await panel.drive([{ id: "scale-log", checked: true }]);
+      await panel.waitSent((m: Msg) => m.type === "gridReady" && m.options.scaleMode === "log10", from, "the log10 map");
+      await body(panel, gone);
+    } finally {
+      close();
+    }
+  }
+
+  const firstReady = (panel: RealPanel, from: number, what: string) =>
+    panel.waitSent(isType("gridReady"), from, what);
+
+  test("a hide and show draws log10 again, with the box ticked and usable", async () => {
+    await withLog(async (panel) => {
+      const from = panel.sent.length;
+      await panel.hideShow();
+      const back = await firstReady(panel, from, "the render after the show");
+      assert.strictEqual(back.options.scaleMode, "log10", "the page asks for log10 again");
+      const state = await panel.drive([]);
+      assert.deepStrictEqual(state.logBox && { checked: state.logBox.checked, disabled: state.logBox.disabled }, { checked: true, disabled: false });
+    });
+  });
+
+  test("picking an offered message draws it log10, with the box ticked and usable", async () => {
+    await withLog(async (panel, gone) => {
+      await gone();
+      let state = await panel.drive([]);
+      assert.deepStrictEqual(state.logBox && { checked: state.logBox.checked, disabled: state.logBox.disabled }, { checked: true, disabled: false }, "while the pick is awaited");
+      // Range set to Manual and back while it waits: Auto has no answer to
+      // judge by, so the verdict stands.
+      state = await panel.drive([
+        { selector: 'input[name="range-mode"][value="manual"]', checked: true },
+        { selector: 'input[name="range-mode"][value="auto"]', checked: true },
+      ]);
+      assert.deepStrictEqual(state.logBox && { checked: state.logBox.checked, disabled: state.logBox.disabled }, { checked: true, disabled: false }, "after a range-mode switch");
+      const from = panel.sent.length;
+      await panel.drive([{ id: "message-pick", value: 1 }]);
+      const picked = await firstReady(panel, from, "the picked message");
+      assert.strictEqual(picked.options.scaleMode, "log10", "the pick is drawn log10");
+      state = await panel.drive([]);
+      assert.deepStrictEqual(state.logBox && { checked: state.logBox.checked, disabled: state.logBox.disabled }, { checked: true, disabled: false });
+    });
   });
 });

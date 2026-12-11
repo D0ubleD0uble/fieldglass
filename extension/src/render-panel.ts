@@ -2944,10 +2944,12 @@ export function renderImagePanelHtml(
 
         // A GRIB panel is offering the messages of a changed file (#959).
         let messagesOffered = false;
-        // A render was refused for log₁₀ with no positive floor, and log was
-        // dropped: the box stays off until the next answer or range edit says
-        // whether it has a floor (updateLogAvailability).
-        let logRefused = false;
+        // Whether Log₁₀ has a positive floor, as last known. Only an answer, a
+        // typed minimum (updateLogAvailability) or a refusal for log₁₀ says;
+        // with no picture (a page loaded again, a pick awaited) nothing has, so
+        // the box keeps the last verdict. Enabled until something says no: a
+        // ticked box restored with the page must be asked for as log₁₀.
+        let logFloor = true;
 
         function controlFacts() {
           const el = (id) => document.getElementById(id);
@@ -2977,7 +2979,7 @@ export function renderImagePanelHtml(
             compare: !!(el('compare-op') || {}).value,
             lineAxes: !!SLICE && lineAxes().length > 0,
             animateAxes: !!animate && animate.options.length > 0,
-            logFloor: !logRefused && logHasPositiveFloor(),
+            logFloor: logFloor,
           };
         }
 
@@ -3834,6 +3836,7 @@ export function renderImagePanelHtml(
         // Play is off while the panel waits for a variable to be picked: a frame
         // would not be asked for, and playback would wait on it for good.
         function setAwaitingPick(on) {
+          const was = awaitingPick;
           awaitingPick = on;
           if (on) stopAnimation();
           // Whatever is picked next is drawn on its own range.
@@ -3844,6 +3847,16 @@ export function renderImagePanelHtml(
           // Play is disabled, and Compare, the arrows and the axis rows go
           // while nothing is drawn (syncControls).
           syncNothingDrawn();
+          // The picker is the way out of the wait, so the drawer shows it,
+          // open on Data, whatever the user left closed; that is not saved
+          // as their choice, and the drawer goes back to it once something
+          // is drawn. The picker takes the focus as the wait begins.
+          pickShown = on;
+          applyDrawer();
+          if (on && !was) {
+            const picker = document.getElementById(SLICE ? 'slice-variable' : 'message-pick');
+            if (picker && picker.getClientRects().length > 0) picker.focus();
+          }
         }
 
         // A slice panel's axis pickers, steppers and Animate row are put away
@@ -4537,6 +4550,14 @@ export function renderImagePanelHtml(
         // mode it's the last render's data minimum (echoed as usedMin) being
         // > 0. Log10 has no logarithm for a non-positive floor, so the toggle
         // is only offered when this holds.
+        // Whether Color Range is Manual with a minimum typed in.
+        function typedRangeMin() {
+          const mode = document.querySelector('input[name="range-mode"]:checked');
+          if (!mode || mode.value !== 'manual') return false;
+          const raw = readBound('range-min');
+          return raw !== undefined && raw !== '' && Number.isFinite(Number(raw));
+        }
+
         function logHasPositiveFloor() {
           const mode = document.querySelector('input[name="range-mode"]:checked');
           if (mode && mode.value === 'manual') {
@@ -4554,7 +4575,8 @@ export function renderImagePanelHtml(
         // hint on why it's off, and drop the check when it becomes unavailable
         // so a stale ✓ can't send a request Rust would reject.
         function updateLogAvailability() {
-          logRefused = false;
+          // No picture and no typed minimum: no new verdict.
+          if (lastPayload || typedRangeMin()) logFloor = logHasPositiveFloor();
           syncControls();
           const logEl = document.getElementById('scale-log');
           if (logEl && logEl.disabled && logEl.checked) logEl.checked = false;
@@ -4810,7 +4832,7 @@ export function renderImagePanelHtml(
           if (logEl && logEl.checked && refusal && refusal.reason === 'log10_not_positive'
             && !isManual) {
             logEl.checked = false;
-            logRefused = true;
+            logFloor = false;
             syncControls();
             requestRender();
             return;
@@ -7326,6 +7348,8 @@ export function renderImagePanelHtml(
           };
         }
         let drawerState = readDrawerState(vscode.getState());
+        // The drawer is shown open on Data while a pick is awaited (setAwaitingPick).
+        let pickShown = false;
 
         function saveDrawer() {
           const s = vscode.getState() || {};
@@ -7347,17 +7371,19 @@ export function renderImagePanelHtml(
           const body = document.getElementById('drawer-body');
           const toggle = document.getElementById('drawer-toggle');
           if (!drawer || !body || !toggle) return;
-          drawer.classList.toggle('closed', !drawerState.open);
-          body.hidden = !drawerState.open;
-          toggle.setAttribute('aria-expanded', drawerState.open ? 'true' : 'false');
-          toggle.title = drawerState.open ? ${JSON.stringify(DRAWER_HIDE_TITLE)} : ${JSON.stringify(DRAWER_SHOW_TITLE)};
+          // Open for a pick awaited (pickShown) as well as by the user.
+          const open = drawerState.open || pickShown;
+          drawer.classList.toggle('closed', !open);
+          body.hidden = !open;
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+          toggle.title = open ? ${JSON.stringify(DRAWER_HIDE_TITLE)} : ${JSON.stringify(DRAWER_SHOW_TITLE)};
           // The section last used is opened, so it is no longer a closed one.
           if (drawerState.open && drawerState.last !== null) {
             drawerState.closed = drawerState.closed.filter((id) => id !== drawerState.last);
           }
           for (const section of document.querySelectorAll('.drawer-section')) {
             const id = section.dataset.section;
-            section.open = id === drawerState.last || !drawerState.closed.includes(id);
+            section.open = (pickShown && id === 'data') || id === drawerState.last || !drawerState.closed.includes(id);
             // The page's own setting, which the toggle event that follows
             // must not take for the user's.
             section.dataset.applied = section.open ? 'open' : 'closed';
@@ -7375,7 +7401,11 @@ export function renderImagePanelHtml(
           const toggle = document.getElementById('drawer-toggle');
           if (toggle) {
             toggle.addEventListener('click', () => {
-              drawerState.open = !drawerState.open;
+              // The toggle acts on the drawer as shown, a pick's included,
+              // and the user's choice then stands.
+              const shown = drawerState.open || pickShown;
+              pickShown = false;
+              drawerState.open = !shown;
               applyDrawer();
               saveDrawer();
             });
@@ -7392,7 +7422,12 @@ export function renderImagePanelHtml(
               const id = section.dataset.section;
               const closed = drawerState.closed.filter((c) => c !== id);
               if (section.open) drawerState.last = id;
-              else closed.push(id);
+              else {
+                closed.push(id);
+                // Closed, the section last used is done with: the drawer
+                // reopens only on one the user left open.
+                if (drawerState.last === id) drawerState.last = null;
+              }
               drawerState.closed = closed;
               saveDrawer();
             });
@@ -7402,11 +7437,16 @@ export function renderImagePanelHtml(
             const used = (e) => {
               const id = sectionOf(e.target);
               if (id === null || id === drawerState.last) return;
+              // The picker, shown for a pick awaited, is not a section the
+              // user opened.
+              // Heard before the picker's own handler (capture), which ends
+              // the wait.
+              if (pickShown && e.target && (e.target.id === 'message-pick' || e.target.id === 'slice-variable')) return;
               drawerState.last = id;
               saveDrawer();
             };
-            body.addEventListener('change', used);
-            body.addEventListener('input', used);
+            body.addEventListener('change', used, true);
+            body.addEventListener('input', used, true);
           }
           applyDrawer();
           // The header's lines are cut short where the panel is too narrow
@@ -8455,14 +8495,23 @@ export function renderImagePanelHtml(
     }
     .map-pane { min-width: 0; }
     .drawer {
+      /* Inside the body's 1.5rem padding at both ends, so the drawer fits
+         the window and scrolling to its last control does not scroll the
+         page, and a wheel at either end of it stops there rather than
+         scroll the page and the map. */
       position: sticky;
-      top: 0;
+      top: 1.5rem;
       /* Whole pixels wide, so the Bounds fields, which scroll a page at a
          time, end on the drawer's edge and not a fraction past it. Wide
          enough at its narrowest for the Animate buttons on one line. */
       width: round(down, clamp(18rem, 34cqi, 26rem), 1px);
-      max-height: 100vh;
+      max-height: calc(100vh - 3rem);
       overflow-y: auto;
+      overscroll-behavior: contain;
+      /* Room for the scroll bar whether or not it shows, so controls that
+         make the drawer taller than the window do not narrow it and wrap
+         its rows. */
+      scrollbar-gutter: stable;
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
