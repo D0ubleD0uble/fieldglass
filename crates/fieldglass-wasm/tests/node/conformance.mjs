@@ -36,6 +36,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -312,6 +313,14 @@ function rasterObservation(raster) {
  *  browser façade gains a source-taking open (#114's large files, #247's range
  *  requests), the entry goes and the case starts comparing. */
 const CODES_NEEDING_A_TRANSPORT = new Set(['short_read']);
+
+/** Error codes only a store whose source holds part of it can produce.
+ *
+ *  Every suite subject is a file opened from bytes that hold all of it, so no
+ *  case can owe a key. `not_fetched` is proved through this binding by
+ *  `zarr.mjs`, which opens a store without a chunk, reads the keys off the
+ *  thrown error, fetches them and reads again (#1171). */
+const CODES_NEEDING_A_STORE = new Set(['not_fetched']);
 
 /** Suite ops this binding has no call for, each with the reason.
  *
@@ -666,7 +675,7 @@ for (const entry of suite.cases) {
 // that actually exposes it (`throw()` sets `e.code`). So the browser runner is
 // where "the codes are reachable through a binding" is really proved.
 const missingCodes = suite.errorCodes.filter(
-  (c) => !codesSeen.has(c) && !CODES_NEEDING_A_TRANSPORT.has(c),
+  (c) => !codesSeen.has(c) && !CODES_NEEDING_A_TRANSPORT.has(c) && !CODES_NEEDING_A_STORE.has(c),
 );
 if (missingCodes.length) {
   failures += 1;
@@ -894,6 +903,61 @@ let mismatchCount = 0;
       for (const line of lines.slice(0, 8)) console.error(`       ${line}`);
       if (lines.length > 8) console.error(`       … and ${lines.length - 8} more`);
     }
+  }
+}
+
+// A reader's failure crosses this binding as a structured error (#1072): the
+// stable `code`, where in the file as `location`, and the reader's own error as
+// `cause`, which the message carries once with the place after it. Two copies
+// of a simple-packing message, the second stating 32 bits per value (octet 20
+// of its §5), so its §7 is too short for its field.
+{
+  current = 'structured decode error (#1072)';
+  const one = new Uint8Array(
+    readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2')),
+  );
+  const two = new Uint8Array(one.length * 2);
+  two.set(one, 0);
+  two.set(one, one.length);
+  const view = new DataView(two.buffer);
+  const end = one.length + Number(view.getBigUint64(one.length + 8)) - 4;
+  const at = {};
+  for (let s = one.length + 16; s < end; s += view.getUint32(s)) at[two[s + 4]] = s;
+  two[at[5] + 19] = 32;
+  const handle = wasm.open(two);
+  let thrown;
+  try {
+    handle.decode(1, null);
+  } catch (e) {
+    thrown = e;
+  }
+  const lines = [];
+  const expectSame = (what, got, want) => {
+    if (!isDeepStrictEqual(got, want)) lines.push(`${what}: got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+  };
+  if (!(thrown instanceof Error)) lines.push(`decode(1) threw ${thrown}, not an Error`);
+  expectSame('name', thrown?.name, 'FieldglassError');
+  expectSame('code', thrown?.code, 'decode');
+  expectSame('location', thrown?.location, {
+    messageIndex: 1,
+    byteOffset: at[7],
+    section: 7,
+    template: '5.0',
+    variable: null,
+  });
+  expectSame('help', thrown?.help, null);
+  expectSame('rangeRefusal', thrown?.rangeRefusal, null);
+  if (!(thrown?.cause instanceof Error)) lines.push(`cause is ${thrown?.cause}, not an Error`);
+  expectSame('detail is the cause', thrown?.detail, thrown?.cause?.message);
+  const message = String(thrown?.message);
+  if (!message.startsWith(thrown?.cause?.message) || !message.includes('(at message 1, section 7')) {
+    lines.push(`message: ${message}`);
+  }
+  handle.free();
+  if (lines.length) {
+    failures += 1;
+    console.error(`FAIL ${current}`);
+    for (const line of lines) console.error(`       ${line}`);
   }
 }
 

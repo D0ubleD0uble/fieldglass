@@ -681,9 +681,24 @@ export type Dtype =
  * Everything an API call can fail with.
  *
  * One enum, not a per-operation family: a host maps errors once, and
- * `code` is the stable string it maps on. The `code` is part of
- * the API — a host may branch on it — while `message` is
- * prose and may be reworded.
+ * `code` is the stable string it maps on. The `code` and the
+ * fields are part of the API — a host may branch on them — while
+ * `message` and `Display` are prose and may be reworded.
+ *
+ * # Text
+ *
+ * `Display` is this error's own sentence, lowercase and without a trailing
+ * period. When a reader's error is behind it, that error is the
+ * `source` and `Display` does not repeat it, so
+ * a report that walks the chain names each thing once.
+ * `message` is the whole of it on one line, for a host that
+ * shows one string: what both hosts put in a thrown error's `message`.
+ *
+ * So the reader's reason for a `decode` or `unsupported` error from a reader
+ * is in `message` and in
+ * `source`, not in `Display`: a caller that
+ * prints `{e}` alone sees "could not decode message 1, section 7, …" and
+ * not why. Print `message`, or walk the source chain.
  */
 export type ApiError =
   /**
@@ -702,9 +717,14 @@ export type ApiError =
   | {
     code: "decode";
     /**
-     * The underlying `core` error, rendered.
+     * The reader's reason, in its words.
      */
     detail: string;
+    /**
+     * Where in the file, as far as the reader and the session know.
+     * Empty when read from an error written before it existed.
+     */
+    location: ErrorLocation;
   }
   /**
    * A message index outside `0..count()`.
@@ -743,6 +763,11 @@ export type ApiError =
      * Which operation, and what about this message refuses it.
      */
     detail: string;
+    /**
+     * Where in the file, for a read a reader refused; empty for an
+     * operation the session refused itself.
+     */
+    location: ErrorLocation;
   }
   /**
    * The call belongs to the other addressing mode: a message index asked of
@@ -787,6 +812,10 @@ export type ApiError =
      * How many were asked for.
      */
     wanted: number;
+    /**
+     * Which part of the file the read was for.
+     */
+    location: ErrorLocation;
   }
   /**
    * A call on something the caller already closed: a handle, a decoded
@@ -819,7 +848,69 @@ export type ApiError =
      * other option, so a host checks it before pointing at a control.
      */
     rangeRefusal: RangeRefusal | null;
+  }
+  /**
+   * A store's source was never given objects the call needs (#1171).
+   *
+   * Not a broken store, and not the fill value: the host has not fetched
+   * them yet. A host fetches exactly `keys`, gives
+   * them to the source (one the store does not hold as absent, a 404), and
+   * calls again. Only a store opened over a source that holds part of it
+   * can produce this; a directory or a map answers every key itself.
+   */
+  | {
+    code: "not_fetched";
+    /**
+     * The keys this read reached and the source was never given, each
+     * once, in the order the read covers them. Once they are given, a
+     * retry may name more: a slice names its values' chunks first and the
+     * chunks of the coordinates that place them on the next try. A shard
+     * the source holds only by range is named by its key.
+     */
+    keys: string[];
+    /**
+     * Which variable the call was reading, when it was one.
+     */
+    location: ErrorLocation;
   };
+
+/**
+ * Where an error happened, as the hosts carry it (#1072).
+ *
+ * Every field is `null` when nothing said: a GRIB reader knows the message,
+ * the section and its byte offset, and for a data section the template it
+ * unpacks; a session reading arrays knows the variable. The same fields say
+ * where a validator's finding is (#2003). Built from the reader's
+ * `ErrorLocation`.
+ */
+export interface ErrorLocation {
+  /**
+   * The message's index, counting from 0, within the bytes the reader was
+   * given. For a reader opened on one message, such as a GRIB reader's
+   * `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
+   * so 0, not its index in the file.
+   */
+  messageIndex: number | null;
+  /**
+   * Where the failing part starts, within the bytes the reader was given:
+   * the section's first byte when `section` is known,
+   * else the message's. For a reader opened on one message it counts from
+   * that message's start, not the file's.
+   */
+  byteOffset: number | null;
+  /**
+   * The section's number in its GRIB edition's own numbering.
+   */
+  section: number | null;
+  /**
+   * The template the section is unpacked by, as WMO writes it: `5.51`.
+   */
+  template: string | null;
+  /**
+   * The variable or array, by its name in the file.
+   */
+  variable: string | null;
+}
 
 /**
  * What the manifest line promised about the bytes in a `PlanItem`'s range.

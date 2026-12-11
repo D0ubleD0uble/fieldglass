@@ -163,11 +163,7 @@ pub fn candidates_at(
 /// not GRIB, or not the length the sidecar said, which is what a stale sidecar
 /// looks like — is [`Error::Decode`].
 pub fn verify_envelope(item: &PlanItem, bytes: &[u8]) -> Result<u64, Error> {
-    let short = |wanted: u64| Error::ShortRead {
-        at: item.range.offset(),
-        got: bytes.len() as u64,
-        wanted,
-    };
+    let short = |wanted: u64| Error::short_read(item.range.offset(), bytes.len() as u64, wanted);
     let asked = item.range.length();
     item.expectation
         .verify_envelope(bytes, &item.range)
@@ -186,9 +182,9 @@ pub fn verify_envelope(item: &PlanItem, bytes: &[u8]) -> Result<u64, Error> {
             // and is still too short is the sidecar's, and falls through.
             Mismatch::TooShort { need, .. } if asked.is_none() => short(need as u64),
             Mismatch::Truncated { declared, .. } => short(declared),
-            other => Error::Decode {
-                detail: format!("the fetched bytes are not what the plan promised: {other}"),
-            },
+            other => Error::decode(format!(
+                "the fetched bytes are not what the plan promised: {other}"
+            )),
         })
 }
 

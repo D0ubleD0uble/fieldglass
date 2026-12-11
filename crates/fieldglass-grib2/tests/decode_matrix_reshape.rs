@@ -100,7 +100,7 @@ fn an_all_absent_bitmap_with_a_huge_matrix_is_refused_before_allocating() {
         .decode_matrix_message(0)
         .expect_err("a field past the cell cap must be refused");
     assert!(
-        matches!(&err, fieldglass_grib2::FieldglassError::Parse(m) if m.contains("cell cap")),
+        matches!(err.kind(), fieldglass_grib2::FieldglassError::Parse(m) if m.contains("cell cap")),
         "got {err:?}"
     );
 }

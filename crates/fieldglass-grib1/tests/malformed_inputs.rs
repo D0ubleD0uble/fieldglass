@@ -60,7 +60,7 @@ fn truncated_message_returns_parse_error() {
         panic!("truncated buffer must error");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected FieldglassError::Parse, got {err:?}"
     );
 }
@@ -76,7 +76,7 @@ fn missing_7777_trailer_returns_parse_error() {
     let Err(err) = Grib1Reader::from_bytes(buf) else {
         panic!("trailer-corrupt buffer must error");
     };
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error");
     };
     assert!(
@@ -109,7 +109,7 @@ fn bms_empty_body_with_unused_trailing_returns_parse_error() {
     let bms = vec![0u8, 0, 6, 5, 0, 0];
     let err = parse_bitmap(&bms, 0).expect_err("empty body + nonzero trailing must error");
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -120,7 +120,7 @@ fn bms_unused_trailing_exceeds_body_returns_parse_error() {
     // Body = 1 byte = 8 bits; trailing = 200 makes the subtraction underflow.
     let bms = vec![0u8, 0, 7, 200, 0, 0, 0xFF];
     let err = parse_bitmap(&bms, 8).expect_err("oversize trailing must error");
-    assert!(matches!(err, FieldglassError::Parse(_)));
+    assert!(matches!(err.kind(), FieldglassError::Parse(_)));
 }
 
 /// Out-of-spec GDS regression: a header that declares `ni = nj = 65535`
@@ -141,7 +141,7 @@ fn oversized_grid_dimensions_rejected_by_cap() {
     let err = reader
         .decode_message_values(0)
         .expect_err("oversized dimensions must error");
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error, got {err:?}");
     };
     assert!(
@@ -161,7 +161,7 @@ fn implausible_total_length_returns_parse_error() {
         panic!("implausible total length must error, not panic");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -191,7 +191,7 @@ fn truncated_gds_length_field_returns_parse_error() {
         panic!("truncated GDS length field must error, not panic");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -205,7 +205,7 @@ fn truncated_bms_length_field_returns_parse_error() {
         panic!("truncated BMS length field must error, not panic");
     };
     assert!(
-        matches!(err, FieldglassError::Parse(_)),
+        matches!(err.kind(), FieldglassError::Parse(_)),
         "expected Parse error, got {err:?}"
     );
 }
@@ -318,7 +318,7 @@ fn a_reduced_grid_whose_raster_exceeds_the_cap_is_refused_before_expansion() {
     let err = reader
         .decode_message_values(0)
         .expect_err("an over-cap raster must error, not allocate");
-    let FieldglassError::Parse(msg) = err else {
+    let FieldglassError::Parse(msg) = err.kind() else {
         panic!("expected Parse error, got {err:?}");
     };
     assert!(
@@ -424,7 +424,7 @@ fn a_spectral_truncation_past_the_cap_is_refused_rather_than_allocated() {
         panic!("a truncation past the cap must be refused");
     };
     assert!(
-        matches!(&err, FieldglassError::Parse(m) if m.contains("exceeds the cap")),
+        matches!(err.kind(), FieldglassError::Parse(m) if m.contains("exceeds the cap")),
         "{err}"
     );
 }

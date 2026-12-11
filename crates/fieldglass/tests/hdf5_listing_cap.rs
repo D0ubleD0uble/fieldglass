@@ -22,7 +22,7 @@ const PAST_NAME_CAP: &[u8] =
 fn a_listing_past_the_name_cap_is_unsupported_not_a_decode_error() {
     let refused = Session::open(PAST_NAME_CAP.to_vec()).expect_err("past the name cap");
     assert_eq!(refused.code(), "unsupported", "{refused:?}");
-    let message = refused.to_string();
+    let message = refused.message();
     assert!(
         message.contains("bytes of path-qualified names")
             && message.contains("The file itself is fine"),
@@ -50,7 +50,7 @@ fn a_store_libhdf5_reads_is_unsupported_and_a_block_it_refuses_is_decode() {
     ] {
         let refused = Session::open(bytes.to_vec()).expect_err(name);
         assert_eq!(refused.code(), "unsupported", "{name}: {refused:?}");
-        let message = refused.to_string();
+        let message = refused.message();
         assert!(
             message.contains(store) && message.contains("The file itself is fine"),
             "{name}: {message}"

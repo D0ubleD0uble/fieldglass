@@ -61,7 +61,7 @@ fn a_slice_of_a_2_9_gb_variable_is_refused() {
     // A valid file asked for too much at once, not a corrupt one: `decode`
     // would tell a host the file is broken.
     assert_eq!(refused.code(), "unsupported", "{refused:?}");
-    let message = refused.to_string();
+    let message = refused.message();
     assert!(
         message.contains("asks for 146800704 values at once")
             && message.contains("more than the 67108864 one field may hold")
@@ -78,7 +78,7 @@ fn a_slice_past_the_field_cap_is_refused_inside_the_whole_variable_budget() {
     assert_eq!(refused.code(), "unsupported", "{refused:?}");
     assert!(
         refused
-            .to_string()
+            .message()
             .contains("asks for 100000000 values at once"),
         "{refused}"
     );
@@ -125,7 +125,7 @@ fn a_zarr_slice_past_the_field_cap_is_unsupported_too() {
     assert_eq!(refused.code(), "unsupported", "{refused:?}");
     assert!(
         refused
-            .to_string()
+            .message()
             .contains("asks for 100000000 values at once"),
         "{refused}"
     );
@@ -143,7 +143,7 @@ fn a_line_through_a_hostile_fixed_array_is_refused_not_allocated() {
     let refused = session
         .decode_line(index, 1, &[3, 0], &DecodeOptions::default())
         .expect_err("the index is refused");
-    assert!(refused_hostile_count(&refused.to_string()), "{refused}");
+    assert!(refused_hostile_count(&refused.message()), "{refused}");
 }
 
 /// The refusal a 2^34-entry Fixed Array meets: the chunk-grid cap, or on a
@@ -190,7 +190,7 @@ fn a_variable_in_chunks_too_large_to_decode_is_unsupported() {
             .expect_err("a line is refused");
         for refused in [slice, line] {
             assert_eq!(refused.code(), "unsupported", "{name}: {refused:?}");
-            let message = refused.to_string();
+            let message = refused.message();
             assert!(
                 message.contains(says) && message.contains("The file itself is fine"),
                 "{name}: {message}"
@@ -221,7 +221,7 @@ fn a_zstd_window_too_large_to_keep_is_unsupported() {
         .expect_err("a line is refused");
     for refused in [slice, line] {
         assert_eq!(refused.code(), "unsupported", "{refused:?}");
-        let message = refused.to_string();
+        let message = refused.message();
         assert!(
             message.contains("zstd chunks ask to keep 64.0 MiB of history")
                 && message.contains("more than the 8.0 MiB")

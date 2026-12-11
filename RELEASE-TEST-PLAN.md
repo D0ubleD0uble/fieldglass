@@ -274,6 +274,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_unsupported_type.nc` | 1 |
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
 | `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
+| `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
 
 ---
 
@@ -600,10 +601,30 @@ Render on its one message.
 
 ---
 
+## 3. Errors say where they happened (#1072)
+
+- [ ] **A decode failure names the message, section and byte.** Open
+      `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1`
+      with *Open With…*, *Fieldglass Viewer*, and click Render on message
+      `#0`. The panel's error reads `unsupported section: BDS uses
+      grid_simple_matrix with matrixOfValues set (NR=1, NC=2): …` as in
+      0.6.2, and now ends `(at message 0, section 4, byte 160)`. Failure
+      looks like the old text with no place after it, the place said twice,
+      or a message number that is not the one clicked.
+
 ## No manual check
 
-`[Unreleased]` entries, or parts of them, with no check above, and why. None
-yet.
+`[Unreleased]` entries, or parts of them, with no check above, and why.
+
+- **#1171, the `not_fetched` code.** Only a store opened in the browser
+  package from objects a page fetched can be short of keys; the extension
+  opens a whole folder, which answers every key. `tests/structured_errors.rs`
+  reads a store short of chunks, fetches the keys the error names and reads
+  again, and `crates/fieldglass-wasm/tests/node/zarr.mjs` does the same
+  through the built package. The fields a thrown error carries in both hosts
+  (`location`, `help`, `cause`) are covered by
+  `extension/src/test/suite/structured-errors.test.ts` and the browser
+  conformance run.
 
 ## Recording the outcome
 

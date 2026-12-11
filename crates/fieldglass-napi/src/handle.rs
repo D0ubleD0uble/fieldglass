@@ -206,9 +206,9 @@ impl NetcdfOpen {
     fn index_of(&self, variable: u32) -> Result<u32, RenderError> {
         match self.decode_index.get(variable as usize) {
             Some(Some(i)) => Ok(*i),
-            Some(None) => Err(Error::Unsupported {
-                detail: format!("variable {variable} has no plane this host reads"),
-            }
+            Some(None) => Err(Error::unsupported(format!(
+                "variable {variable} has no plane this host reads"
+            ))
             .into()),
             None => Err(Error::NoSuchMessage {
                 index: variable,
@@ -1448,11 +1448,11 @@ impl Handle {
     pub(crate) fn metadata(&self) -> Result<DatasetMeta, RenderError> {
         match self.inner()? {
             Inner::Netcdf(h) => Ok(h.metadata()),
-            _ => Err(Error::Unsupported {
-                detail: "`metadata` describes a NetCDF file, and this handle holds another \
+            _ => Err(Error::unsupported(
+                "`metadata` describes a NetCDF file, and this handle holds another \
                          container"
                     .to_string(),
-            }
+            )
             .into()),
         }
     }
@@ -1720,10 +1720,10 @@ impl Handle {
     pub(crate) fn set_p1(&self, index: u32, value: u32) -> Result<Vec<u8>, RenderError> {
         match self.inner()? {
             Inner::Grib1(h) => Ok(h.patched_p1_bytes(index, value)?),
-            _ => Err(Error::Unsupported {
-                detail: "`setP1` edits a GRIB1 message, and this handle holds another container"
+            _ => Err(Error::unsupported(
+                "`setP1` edits a GRIB1 message, and this handle holds another container"
                     .to_string(),
-            }
+            )
             .into()),
         }
     }

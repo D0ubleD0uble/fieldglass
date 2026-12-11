@@ -515,7 +515,9 @@ fn a_grid_whose_rows_are_not_latitude_circles_is_refused() {
         points_per_row: None,
     };
     match fieldglass::render::zonal_mean(&source, &[Some(1.0); 4], Some("t"), Some("K")) {
-        Err(Error::Unsupported { detail }) => assert!(detail.contains("rotated_ll"), "{detail}"),
+        Err(Error::Unsupported { detail, .. }) => {
+            assert!(detail.contains("rotated_ll"), "{detail}")
+        }
         other => panic!("a rotated grid must be refused, got {other:?}"),
     }
 }

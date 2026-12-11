@@ -152,6 +152,15 @@ fn every_error_code_is_both_listed_and_reachable() {
                 .map(str::to_string)
         })
         .collect();
+    // `not_fetched` needs a store whose source holds part of it, and every
+    // suite subject is a file a host opens from its bytes, which hold all of
+    // it. So it is proved reachable through `Session` by
+    // `tests/zarr_window.rs` and `tests/structured_errors.rs`, and through the
+    // browser module by `crates/fieldglass-wasm/tests/node/zarr.mjs`, rather
+    // than here (#1171). Named, so the exemption cannot quietly grow; when the
+    // suite gains a store subject, the entry goes and a case covers it.
+    const CODES_NEEDING_A_STORE: [&str; 1] = ["not_fetched"];
+    seen.extend(CODES_NEEDING_A_STORE.map(str::to_string));
     seen.sort();
     seen.dedup();
     assert_eq!(

@@ -10,6 +10,7 @@
 use std::ops::Range;
 use std::path::Path;
 
+use fieldglass_core::FieldglassError;
 use fieldglass_core::array::ArraySource;
 use fieldglass_core::bytes::{ByteRange, MemoryObjects, PrefetchedObjects};
 use fieldglass_core::testing::Recording;
@@ -191,18 +192,28 @@ fn a_window_plans_and_reads_exactly_the_inner_chunks_it_intersects() {
                 .collect();
             assert_eq!(got, want, "{name}: inner chunks");
 
-            // Before the inner chunks are fetched, a read names each one.
+            // Before the inner chunks are fetched, a read names each one's
+            // shard, as data (#1171).
             for region in &regions {
                 let owed = store.unfetched_for(variable, region).unwrap();
+                let keys = store.unfetched_keys_for(variable, region).unwrap();
                 let err = store.read_region(variable, region);
                 if owed.is_empty() {
                     // A region whose touched inner chunks are all absent.
                     assert!(err.is_ok(), "{name}");
+                    assert!(keys.is_empty(), "{name}");
                     continue;
                 }
-                let message = err.expect_err("owes the inner chunks").to_string();
+                let err = err.expect_err("owes the inner chunks");
+                let FieldglassError::NotFetched { keys: named, .. } = err.kind() else {
+                    panic!("{name}: expected NotFetched, got {err:?}");
+                };
+                assert_eq!(named, &keys, "{name}");
                 for item in &owed {
-                    assert!(message.contains(item), "{name}: {message} lacks {item}");
+                    assert!(
+                        keys.iter().any(|k| item.ends_with(&format!("{k:?}"))),
+                        "{name}: {item} is not under a named key {keys:?}"
+                    );
                 }
             }
 

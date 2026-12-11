@@ -277,7 +277,7 @@ fn a_decode_whose_sections_come_back_short_fails_cleanly() {
     source.arm();
     let err = reader.decode_message_values(0).expect_err("short sections");
     assert!(
-        matches!(err, FieldglassError::ShortRead { .. }),
+        matches!(err.kind(), FieldglassError::ShortRead { .. }),
         "a truncated transfer is its own error, not a malformed file: {err}"
     );
     assert!(reader.decode_message_raster(0).is_err());
@@ -296,5 +296,8 @@ fn a_short_indicator_read_at_an_offset_is_a_short_read() {
     let err = Grib2Reader::from_message_at(Short::new(file, at, 1), at)
         .map(|_| ())
         .expect_err("a truncated indicator read is no verdict");
-    assert!(matches!(err, FieldglassError::ShortRead { .. }), "{err}");
+    assert!(
+        matches!(err.kind(), FieldglassError::ShortRead { .. }),
+        "{err}"
+    );
 }
