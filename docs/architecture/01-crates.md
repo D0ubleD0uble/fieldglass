@@ -1,6 +1,6 @@
 # Architecture — Level 1: crates
 
-Ten crates in the workspace, one flow: a format crate parses its container and hands `core` the
+Eleven crates in the workspace, one flow: a format crate parses its container and hands `core` the
 same decoded field (`Vec<Option<f64>>` + grid geometry); `core` projects, warps,
 and renders it; a host binds the result to its language. `fieldglass-core` owns
 the shared traits and geometry and depends on nothing else in the workspace.
@@ -28,6 +28,7 @@ flowchart TD
     fetchplan["fieldglass-fetchplan<br/><i>manifests in, chunk plan out; no I/O, no clock</i>"]
     zarr["fieldglass-zarr<br/><i>array metadata + chunk codecs, decode only, no I/O</i>"]
     aec["fieldglass-aec<br/><i>CCSDS 121.0 (AEC) decoder; no workspace dependencies</i>"]
+    geotiff["fieldglass-geotiff<br/><i>TIFF / BigTIFF / GeoTIFF structure: IFDs, tags, block addresses</i>"]
 
     wasm --> fieldglass
     fieldglass --> grib1
@@ -45,6 +46,7 @@ flowchart TD
     grib2 --> aec
     netcdf --> core
     netcdf --> aec
+    geotiff --> core
 ```
 
 **No host has an edge to any crate but the umbrella.** A host is a binding
@@ -73,7 +75,7 @@ manifest to write a `match` — and a manifest line written for one type is
 written without `default-features = false`, which unifies `render` and `fs`
 back on for everything in the graph, the browser included. So each format crate
 re-exports exactly the `core` names that appear in its own public signatures.
-For example: the error type in all four; `GridGeometry` for the two GRIB
+For example: the error type in all five; `GridGeometry` for the two GRIB
 crates' `From` impls; `ByteRange` / `ByteSource` for the byte-access seam; in
 `grib2`, the three parameter structs a [§3 template](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_sect3.shtml) hands back by value
 (`LambertAzimuthalParams`, `TransverseMercatorParams`, `GeostationaryParams`);
@@ -83,7 +85,7 @@ The rule is *its own signatures*, not "whatever seems useful" — a re-export of
 something the crate does not itself hand back is core's API surface leaking
 through a second door, and `GridGeometry`'s own payload structs are the line:
 they are core's API, reached by destructuring rather than by name.
-`tests/crate-independence` is a package that depends on the four format crates
+`tests/crate-independence` is a package that depends on the five format crates
 and deliberately not on `core`, so the rule is checked by `cargo test
 --workspace` rather than remembered. That package catches a re-export that is
 *removed*; `tools/check_format_crate_reexports.py` (pre-commit) catches one that
@@ -236,6 +238,12 @@ rules that list the variables and place a slice are `fieldglass-core`'s
 `zarr` and opens a store directory with `openStore`; the browser module takes
 it only in its `@fieldglass/wasm/full` entry, so the default bundle doesn't
 pay for it (#659).
+
+**`fieldglass-geotiff` has no edge but `core`, and nothing depends on it
+yet.** It reads a TIFF's structure only: the IFD chain, every tag, and the
+address of every strip and tile, recorded so a later range plan needs no
+second parse (ADR-0005 decision 4). Pixel decode and the umbrella's
+`Session` come with the rest of the GeoTIFF epic (#1975).
 
 **`grib2 --> aec` and `netcdf --> aec` are codec edges, not format crates
 depending on another.**

@@ -1,0 +1,38 @@
+{
+  "levels": [
+    {
+      "bands": [
+        {
+          "block": [
+            32,
+            32
+          ],
+          "blocks": [
+            [
+              882,
+              3479
+            ],
+            [
+              4361,
+              1772
+            ],
+            [
+              6133,
+              1794
+            ],
+            [
+              7927,
+              571
+            ]
+          ]
+        }
+      ],
+      "overview": null,
+      "size": [
+        64,
+        48
+      ]
+    }
+  ],
+  "oracle": "rasterio 1.5.2, GDAL 3.12.2, TIFF metadata domain"
+}

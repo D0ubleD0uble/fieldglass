@@ -582,6 +582,13 @@ small, and it is *not* a substitute for the per-feature sections below it.
   `extension/src/test/suite/structured-errors.test.ts` and the browser
   conformance run.
 
+- **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
+  nothing in the extension or the npm package calls it yet, so there is
+  nothing to open or look at. `crates/fieldglass-geotiff/tests/gdal_oracle.rs`
+  compares its reading of thirteen GDAL-written layouts with `gdalinfo -json`
+  and GDAL's block offsets, and `tests/malformed.rs` holds each refusal. The
+  manual check arrives with the extension wiring (#1980).
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in

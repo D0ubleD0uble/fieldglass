@@ -1,0 +1,89 @@
+# Test fixture provenance
+
+Every `.tif` here is the same real 64 x 48 crop of a CHIRPS precipitation
+file, rewritten by GDAL in a different layout, by
+`tools/build_geotiff_fixtures.py` in the repository root. None of the bytes
+were written by this repository.
+
+## The source
+
+CHIRPS v2.0 global monthly precipitation, January 2020, final product, as the
+Climate Hazards Center publishes it as a cloud-optimized GeoTIFF:
+
+- URL: `https://data.chc.ucsb.edu/products/CHIRPS/v2.0/global_monthly/cogs/chirps-v2.0.2020.01.cog`
+- SHA-256: `5f21b3f28eb8da71c1d56dc627ab28fbc34d6f7ddafec77444da98f5553eacf3`
+  (25,616,039 bytes; the builder refuses any other)
+- 7200 x 2000 Float32, 0.05 degrees, EPSG:4326, LZW, 512 x 512 tiles, four
+  overviews.
+
+The crop is pixels 4552 to 4615 across and 1320 to 1367 down: 47.6E to 50.8E,
+16.0S to 18.4S, the east coast of Madagascar. Land and Indian Ocean both, so
+CHIRPS's -9999 over the sea is in every fixture. The source COG carries no
+`GDAL_NODATA` tag; the builder states -9999, the value CHIRPS documents for
+the sea, so the tag is in the matrix.
+
+**License.** CHIRPS is in the public domain. The Climate Hazards Center's
+CHIRPS page (https://www.chc.ucsb.edu/data/chirps) says: "To the extent
+possible under the law, Pete Peterson has waived all copyright and related or
+neighboring rights to CHIRPS. CHIRPS data is in the public domain as
+registered with Creative Commons." Citation: Funk, C., Peterson, P.,
+Landsfeld, M. et al. The climate hazards infrared precipitation with
+stations, a new environmental record for monitoring extremes. Sci Data 2,
+150066 (2015). https://doi.org/10.1038/sdata.2015.66
+
+## The oracle: GDAL 3.12.2
+
+Owner decision 4 on #1975: a pinned PyPI wheel first, the official GDAL Docker
+image at a fixed tag for any command-line tool the wheel lacks.
+
+- **Wheel: `rasterio==1.5.2`**, which bundles GDAL 3.12.2, installed in the
+  pre-commit Python environment (`python3 -m pip install rasterio==1.5.2`).
+  The `GDAL` package on PyPI has no binary wheel, only a source build against
+  a system libgdal, so rasterio is the wheel. It gives the Python API and the
+  `rio` command, but none of GDAL's own tools: no `gdalinfo`,
+  `gdal_translate`, `gdaladdo`, `gdaltransform` or `gdallocationinfo`. It
+  reads the block addresses (`*.blocks.ref.json`).
+- **Docker: `ghcr.io/osgeo/gdal:ubuntu-small-3.12.2`** (digest
+  `sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3`),
+  the same GDAL version as the wheel. It runs `gdal_translate` and `gdaladdo`
+  to write the fixtures and `gdalinfo -json` for the `*.gdal.ref.json`
+  oracles. The image also has `gdaltransform` and `gdallocationinfo` for the
+  later GeoTIFF issues. The container runs with no network, and with
+  `GDAL_PAM_ENABLED=NO` so no `.aux.xml` sidecar adds to what GDAL reports.
+
+The builder checks both versions and stops on a mismatch. The tests need
+neither: the fixtures and oracles are committed. A rebuild is byte-identical.
+
+Each fixture has two oracles:
+
+- `<name>.gdal.ref.json`: `gdalinfo -json <name>.tif`, verbatim.
+- `<name>.blocks.ref.json`: for the image and each overview, its size, and
+  for each band its block size and every block's offset and byte count, from
+  GDAL's `TIFF` metadata domain (`BLOCK_OFFSET_x_y`, `BLOCK_SIZE_x_y`). An
+  unwritten block is `[null, null]`.
+
+## The matrix
+
+| Fixture | Layout | Type | Compression | Predictor | Other |
+| --- | --- | --- | --- | --- | --- |
+| `strips_le_f32` | classic, II, strips of 10 rows (last 8) | Float32 | none | 1 | |
+| `tiles_be_f32_deflate_pred3` | classic, MM, 48 x 32 tiles (partial edges) | Float32 | Deflate | 3 | |
+| `bigtiff_le_tiles_f64_zstd_pred3` | BigTIFF, II, 32 x 32 tiles | Float64 | ZSTD | 3 | |
+| `bigtiff_be_strips_i16_lzw_pred2` | BigTIFF, MM, strips of 16 | Int16 | LZW | 2 | |
+| `cog_f32_deflate_overviews` | COG, 16 x 16 tiles | Float32 | Deflate | 1 | overviews 32 x 24 and 16 x 12 |
+| `tiles_le_f32_mask_overviews` | classic, II, 32 x 32 tiles | Float32 | PackBits | 1 | internal mask from the sea, two overviews by `gdaladdo`, each with its mask |
+| `planar_tiles_u16_2band` | planar configuration 2, 32 x 16 tiles | UInt16 x 2 | Deflate | 2 | a block grid per band |
+| `chunky_strips_i32_2band` | chunky, strips of 12 | Int32 x 2 | ZSTD | 1 | one extra sample |
+| `strips_le_i8_packbits` | classic, II, strips of 24 | Int8 | PackBits | 1 | no-data -128 |
+| `tiles_be_u32` | classic, MM, 16 x 16 tiles | UInt32 | none | 1 | `SPARSE_OK`: one all-sea block unwritten |
+| `rgb_jpeg_ycbcr` | 16 x 16 tiles | Byte x 3 | JPEG, YCbCr | 1 | `JPEGTables` |
+| `rgba_u8_deflate` | strips | Byte x 4 | Deflate | 1 | photometric RGB, unassociated alpha |
+| `palette_u8` | strips | Byte | LZW | 1 | photometric palette, `ColorMap` |
+
+The integer and Byte fixtures are GDAL's casts of the precipitation values
+(clamped to the type's range), so they are real values in a type GDAL wrote,
+not synthetic ones. The palette fixture goes through a VRT that scales by 0.6
+and attaches a 256-entry color table.
+
+Malformed files are not committed here. They are built in code from valid
+ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).
