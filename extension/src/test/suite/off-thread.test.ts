@@ -375,6 +375,85 @@ suite("Off-thread native calls (#1060)", () => {
     client.dispose();
   });
 
+  test("a left-running worker that exits while calls are refused lets them start again", async () => {
+    const { client, workers, h, timers } = setUp(true);
+    const cancelRunning = async (i: number) => {
+      const asked = new AbortController();
+      const p = outcome(client.run(h, "renderGrid", [i, {}] as never, asked.signal));
+      await tick();
+      asked.abort(new CanceledError());
+      assert.ok(isCanceled((await p).err), `cancel ${i}`);
+      await tick();
+    };
+    const answered = async (label: string) => {
+      const p = client.run(h, "probePixel", [0, {}, 1, 1] as never);
+      await tick();
+      if (timers.some((t) => !t.stopped)) fire(timers);
+      await tick();
+      workers[workers.length - 1].answer(label);
+      assert.strictEqual(await p, label);
+    };
+    // Two left running, two more ending: calls are refused.
+    await cancelRunning(0);
+    await cancelRunning(1);
+    await answered("c");
+    await cancelRunning(2);
+    await answered("d");
+    await cancelRunning(3);
+    const e = outcome(client.run(h, "probePixel", [0, {}, 1, 1] as never));
+    await tick();
+    fire(timers);
+    assert.strictEqual(((await e).err as { code?: string }).code, "worker_stuck", "the waiting call is refused");
+    const refused = await outcome(client.run(h, "probePixel", [0, {}, 1, 1] as never));
+    assert.strictEqual((refused.err as { code?: string }).code, "worker_stuck");
+    assert.strictEqual(client.leakedWorkers, 2);
+
+    // The first one left running exits at last: it is no longer counted,
+    // and the next call waits out the 5 s for an ending one, which is then
+    // left running in its place, and goes on.
+    workers[0].finish();
+    await tick();
+    assert.strictEqual(client.leakedWorkers, 1, "the exited one is no longer counted");
+    const spawned = workers.length;
+    let ended = false;
+    const next = client.run(h, "probePixel", [0, {}, 1, 1] as never);
+    void next.then(
+      () => (ended = true),
+      () => (ended = true),
+    );
+    await tick();
+    assert.ok(!ended, "the next call is not refused: it waits");
+    fire(timers);
+    await tick();
+    assert.strictEqual(workers.length, spawned + 1, "a new worker starts");
+    workers[workers.length - 1].answer("next");
+    assert.strictEqual(await next, "next");
+    client.dispose();
+  });
+
+  test("dispose during the wait for an ended worker stops the wait; nothing starts after", async () => {
+    const { client, workers, h, timers } = setUp(true);
+    for (let i = 0; i < 2; i++) {
+      const asked = new AbortController();
+      const p = outcome(client.run(h, "renderGrid", [i, {}] as never, asked.signal));
+      await tick();
+      asked.abort(new CanceledError());
+      await p;
+      await tick();
+    }
+    const waiting = outcome(client.run(h, "probePixel", [0, {}, 1, 1] as never));
+    await tick();
+    assert.strictEqual(timers.filter((t) => !t.stopped).length, 1, "the wait has begun");
+    client.dispose();
+    assert.strictEqual(((await waiting).err as { code?: string }).code, "closed");
+    assert.ok(timers.every((t) => t.stopped), "dispose stops the wait");
+    // Should a timer fire all the same, it starts nothing and throws nothing.
+    const spawned = workers.length;
+    for (const t of timers) assert.doesNotThrow(() => t.run());
+    await tick();
+    assert.strictEqual(workers.length, spawned, "no worker starts after dispose");
+  });
+
   test("an error crosses the thread with its name, code and causes", () => {
     const inner = Object.assign(new Error("bad section 5"), { code: "invalid_data" });
     const outer = Object.assign(new Error("render failed"), { code: "decode" });

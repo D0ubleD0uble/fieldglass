@@ -574,10 +574,10 @@ Render on its one message.
       Earth and press Cancel in the box before the map is drawn. The box goes
       at once, the status line reads `Canceled. The picture is the one drawn
       before.`, and the previous map stays. Pick Mollweide again at once: it
-      is drawn as usual, in about the time it took before, while the canceled
-      map finishes in the background. Failure looks like the new map arriving
-      after Cancel, no map being drawn after it, or the next map taking
-      twice as long.
+      starts drawing at once and is drawn as usual, while the canceled map
+      finishes in the background. Failure looks like the new map arriving
+      after Cancel, no map being drawn after it, or the next map waiting for
+      the canceled one to finish.
 - [ ] **Canceling again and again does not stall.** Switch Projection
       between Robinson and Mollweide and press Cancel after each, five times
       quickly. Every Cancel answers at once. Then pick Equal Earth and let it
