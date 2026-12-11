@@ -664,13 +664,15 @@ real RAP message holding U then V at 925 hPa in one message (wgrib2 lists them
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
-- **#1683, `Op::AxisValues` and the `#[non_exhaustive]` conformance types.**
-  The `conformance` feature is a test harness, with no behavior to see in the
-  extension or the npm package. `every_api_type_follows_the_rules` in
-  `crates/fieldglass/tests/api_rules.rs` holds the six types to the attribute,
-  and the 14 axis cases in `conformance/suite.json` run through
-  `crates/fieldglass/tests/conformance.rs` and `fieldglass-napi`'s
-  `conformance_host`.
+- **#1683, three new conformance operations and the `#[non_exhaustive]`
+  conformance types.** The `conformance` feature is a test harness, with no
+  behavior to see in the extension or the npm package.
+  `every_api_type_follows_the_rules` in `crates/fieldglass/tests/api_rules.rs`
+  holds the six types to the attribute. The 68 `axisValues`, `messageListing`
+  and `vectorMismatch` cases in `conformance/suite.json` run through
+  `crates/fieldglass/tests/conformance.rs`, `fieldglass-napi`'s
+  `conformance_host` and the browser runner `conformance.mjs`, which skips
+  `axisValues`.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

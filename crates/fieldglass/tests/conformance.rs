@@ -21,7 +21,7 @@
 //! ```
 //!
 //! This file records `conformance/suite.json`, and the unit tests of
-//! `src/conformance.rs` record the files of cases kept beside it, so the one
+//! `src/conformance.rs` record the cases kept beside it, so the one
 //! command records everything. `--test conformance` would record the suite
 //! alone, and without `--no-fail-fast` cargo stops after the unit tests fail
 //! and never reaches this file.
@@ -29,6 +29,8 @@
 //! The run fails afterwards on purpose: a run that re-recorded has verified
 //! nothing, and an environment with the variable left set must not be able to
 //! turn the suite into a no-op that re-baselines every diff it exists to catch.
+//! Verify with `cargo test -p fieldglass --features conformance`, with no test
+//! name filter: the filter above runs only one of this file's tests.
 
 // `conformance` is off by default (#927). A run that forgot it stops here with
 // the remedy, ahead of the unresolved import it also causes, and is never a
@@ -72,7 +74,8 @@ fn rerecord() {
     std::fs::write(SUITE_PATH, json).expect("the recording is writable");
     panic!(
         "{SUITE_PATH} rewritten from this run ({} cases). \
-         Unset {UPDATE_ENV} and run again to verify it.",
+         Unset {UPDATE_ENV} and verify it with \
+         `cargo test -p fieldglass --features conformance`, with no test name filter.",
         suite.cases.len()
     );
 }
@@ -228,6 +231,10 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // A colormap table sent beside a colormap name (#236): refused rather than
     // choosing one, by every host.
     "error/invalid_option_table_and_name",
+    // A listing's two refusals (#811): an index past the end, and a file
+    // addressed by variable.
+    "error/message_listing/no_such_message",
+    "error/message_listing/wrong_addressing",
     "error/no_such_message",
     // A truncated transfer, which is a different answer from a truncated file
     // (`error/decode` above) and the one a host can retry (#707). Reachable only
@@ -246,6 +253,7 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "ersst/decode_slice/no_such_variable",
     "ersst/decode_slice/same_axis",
     "ersst/decode_slice/short_slice_indices",
+    "ersst/vector_mismatch/past_the_end",
     "ersst/vector_pairing/past_the_end",
     "latlon/decode_line",
     "latlon/decode_slice",
@@ -261,6 +269,11 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "uv_grib1/vector_pairing/u_past_the_end",
     "uv_grib2/vector_pairing/past_the_end",
     "uv_grib2/vector_pairing/u_past_the_end",
+    // A vector mismatch asked past the end of either file, on either side
+    // (#1140).
+    "uv_mismatch_grib1/vector_mismatch/past_the_end",
+    "uv_mismatch_grib2/vector_mismatch/past_the_end",
+    "uv_mismatch_grib2/vector_mismatch/u_past_the_end",
 ];
 
 /// A case that stopped exercising its operation records a failure instead, and

@@ -417,6 +417,16 @@ function withHandle(caseSpec, handle) {
   if (op === 'vectorPairing') {
     return wire(handle.vectorPairing(args.index, args.indexV), `${current}: vectorPairing`);
   }
+  // A message as a list shows it (#811): `message(index)` without the grid's
+  // per-row point counts and engine geometry. Compared whole: the listing
+  // carries no `geometry` to drop.
+  if (op === 'messageListing') {
+    return wire(handle.messageListing(args.index), `${current}: messageListing`);
+  }
+  // Whether the arrows' u and v are at one level and one time (#1140).
+  if (op === 'vectorMismatch') {
+    return wire(handle.vectorMismatch(args.index, args.indexV), `${current}: vectorMismatch`);
+  }
   // What the listing leaves out and why (#1073): the same two lists the Node
   // addon's `leftOut()` and `undrawable()` return, held to one recording.
   if (op === 'leftOut') return wire(handle.leftOut(), `${current}: leftOut`);
@@ -638,6 +648,7 @@ if (!Array.isArray(suite.cases) || suite.cases.length === 0) {
 let failures = 0;
 const codesSeen = new Set();
 let notComparable = 0;
+const reached = new Map();
 for (const entry of suite.cases) {
   const { expect, ...caseSpec } = entry;
   if (!comparable(caseSpec)) {
@@ -647,6 +658,7 @@ for (const entry of suite.cases) {
     continue;
   }
   current = caseSpec.id;
+  reached.set(caseSpec.op, (reached.get(caseSpec.op) ?? 0) + 1);
   const observed = observe(caseSpec);
   if (observed && observed.error && typeof observed.error.code === 'string') {
     codesSeen.add(observed.error.code);
@@ -662,6 +674,18 @@ for (const entry of suite.cases) {
     console.error(`FAIL ${caseSpec.id}`);
     for (const line of lines.slice(0, 8)) console.error(`       ${line}`);
     if (lines.length > 8) console.error(`       … and ${lines.length - 8} more`);
+  }
+}
+
+// The ops that moved into the suite from files of their own (#1683), each with
+// its exact count, so a case that stops reaching this binding is noticed.
+for (const [op, want] of [
+  ['messageListing', 16],
+  ['vectorMismatch', 38],
+]) {
+  if ((reached.get(op) ?? 0) !== want) {
+    failures += 1;
+    console.error(`FAIL ${op}: ${reached.get(op) ?? 0} cases compared, not ${want}`);
   }
 }
 
@@ -738,8 +762,9 @@ for (const [file, edition, keys] of [
 
 // The combined probe (#815): `Handle.probeCombined(indexA, indexB, op, lat,
 // lon)`. Its cases are recorded beside the suite, in
-// `conformance/probe_combined.json`, because 0.6.0 published the Rust `Op` enum
-// without the variant and a patch cannot add it. A case has the suite's shape
+// `conformance/probe_combined.json`, and stay there until a follow-up moves them
+// into the Rust `Op` enum, because their arguments need a design choice: the
+// suite's `Case` and `Args` have no field for the two below. A case has the suite's shape
 // plus `indexB`, the second message, and `appended`, a second fixture opened
 // after the first in one handle: every GRIB fixture holds one message, so two
 // different messages are two files read as one. An op this runner has no
@@ -777,110 +802,6 @@ let combinedCount = 0;
         observed = wire(
           handle.probeCombined(args.index, caseSpec.indexB, args.combineOp, args.lat ?? 0, args.lon ?? 0),
           `${current}: probeCombined`,
-        );
-      } finally {
-        handle.free();
-      }
-    } catch (e) {
-      observed = {
-        error: { code: e && typeof e.code === 'string' ? e.code : null, hasMessage: Boolean(e && e.message) },
-      };
-    }
-    const lines = compare(expect, observed, suite.tolerance);
-    if (lines.length) {
-      failures += 1;
-      console.error(`FAIL ${current}`);
-      for (const line of lines.slice(0, 8)) console.error(`       ${line}`);
-      if (lines.length > 8) console.error(`       … and ${lines.length - 8} more`);
-    }
-  }
-}
-
-// The message listing (#811): `Handle.messageListing(index)`, `message(index)`
-// without the grid's per-row point counts and engine geometry. Its cases are
-// recorded beside the suite, in `conformance/message_listing.json`, because
-// 0.6.0 published the Rust `Op` enum without the variant and a patch cannot add
-// it. Compared whole: the listing carries no `geometry` to drop. An op this
-// runner has no adapter for is a failure, so a case added to the file is never
-// passed unrun.
-const LISTING = join(repoRoot, 'crates/fieldglass/conformance/message_listing.json');
-let listingCount = 0;
-{
-  if (!existsSync(LISTING)) {
-    console.error(`missing: ${LISTING}\n  it is committed; check out the repository`);
-    process.exit(1);
-  }
-  const listing = JSON.parse(readFileSync(LISTING, 'utf8'));
-  if (!Array.isArray(listing.cases) || listing.cases.length === 0) {
-    console.error('the message listing cases are empty — they would pass while checking nothing');
-    process.exit(1);
-  }
-  for (const entry of listing.cases) {
-    const { expect, ...caseSpec } = entry;
-    current = caseSpec.id;
-    listingCount += 1;
-    if (caseSpec.op !== 'messageListing') {
-      failures += 1;
-      console.error(`FAIL ${current}: no adapter for op ${caseSpec.op}`);
-      continue;
-    }
-    let observed;
-    try {
-      const handle = wasm.open(new Uint8Array(readFileSync(join(repoRoot, 'crates', caseSpec.fixture))));
-      try {
-        observed = wire(handle.messageListing(caseSpec.args.index), `${current}: messageListing`);
-      } finally {
-        handle.free();
-      }
-    } catch (e) {
-      observed = {
-        error: { code: e && typeof e.code === 'string' ? e.code : null, hasMessage: Boolean(e && e.message) },
-      };
-    }
-    const lines = compare(expect, observed, suite.tolerance);
-    if (lines.length) {
-      failures += 1;
-      console.error(`FAIL ${current}`);
-      for (const line of lines.slice(0, 8)) console.error(`       ${line}`);
-      if (lines.length > 8) console.error(`       … and ${lines.length - 8} more`);
-    }
-  }
-}
-
-// Whether the arrows' u and v are at one level and one time (#1140):
-// `Handle.vectorMismatch(u, v)`. Its cases are recorded beside the suite, in
-// `conformance/vector_mismatch.json`, because 0.6.0 published the Rust `Op`
-// enum without the variant and a patch cannot add it. Compared whole. An op
-// this runner has no adapter for is a failure, so a case added to the file is
-// never passed unrun.
-const MISMATCH = join(repoRoot, 'crates/fieldglass/conformance/vector_mismatch.json');
-let mismatchCount = 0;
-{
-  if (!existsSync(MISMATCH)) {
-    console.error(`missing: ${MISMATCH}\n  it is committed; check out the repository`);
-    process.exit(1);
-  }
-  const mismatch = JSON.parse(readFileSync(MISMATCH, 'utf8'));
-  if (!Array.isArray(mismatch.cases) || mismatch.cases.length === 0) {
-    console.error('the vector mismatch cases are empty — they would pass while checking nothing');
-    process.exit(1);
-  }
-  for (const entry of mismatch.cases) {
-    const { expect, ...caseSpec } = entry;
-    current = caseSpec.id;
-    mismatchCount += 1;
-    if (caseSpec.op !== 'vectorMismatch') {
-      failures += 1;
-      console.error(`FAIL ${current}: no adapter for op ${caseSpec.op}`);
-      continue;
-    }
-    let observed;
-    try {
-      const handle = wasm.open(new Uint8Array(readFileSync(join(repoRoot, 'crates', caseSpec.fixture))));
-      try {
-        observed = wire(
-          handle.vectorMismatch(caseSpec.args.index, caseSpec.args.indexV),
-          `${current}: vectorMismatch`,
         );
       } finally {
         handle.free();
@@ -967,8 +888,8 @@ if (undefinedValues.length) {
 }
 
 const label =
-  `${suite.cases.length} cases, ${combinedCount} combined probe cases, ${listingCount} listing cases, ` +
-  `${mismatchCount} vector mismatch cases, ` +
+  `${suite.cases.length} cases (${reached.get('messageListing') ?? 0} listing, ${reached.get('vectorMismatch') ?? 0} vector mismatch), ` +
+  `${combinedCount} combined probe cases, ` +
   `${suite.errorCodes.length} error codes` +
   (notComparable ? `, ${notComparable} asking for a transport or a call this binding has not` : '');
 if (failures) {
