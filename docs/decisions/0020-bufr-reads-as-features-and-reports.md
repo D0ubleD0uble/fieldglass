@@ -363,8 +363,8 @@ caps it at 63, and only a decoded value that overflows is refused.
 2 08 allows up to 255 characters, and the reader reads them. Table C note 10
 says data description operators "shall not be applied to Table B, Class 31
 entries", so a replication factor read while 2 01, 2 02, 2 03 or 2 07 is in
-force is read at its Table B width, as the note says, not refused. That is a
-known divergence from eccodes (decision 9).
+force is read with its Table B width and reference, as the note says, not
+refused. That is a known divergence from eccodes (decision 9).
 
 `report` and `points` on a refused message fail with the code above. A
 whole-file `points` skips refused messages and returns each one's index and
