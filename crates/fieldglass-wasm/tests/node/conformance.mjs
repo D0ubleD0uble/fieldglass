@@ -940,6 +940,8 @@ let mismatchCount = 0;
   expectSame('code', thrown?.code, 'decode');
   expectSame('location', thrown?.location, {
     messageIndex: 1,
+    // A message of one field: `null`, not 1 (#1840).
+    fieldInMessage: null,
     byteOffset: at[7],
     section: 7,
     template: '5.0',

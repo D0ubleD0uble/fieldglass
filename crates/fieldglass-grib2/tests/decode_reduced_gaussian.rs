@@ -44,7 +44,7 @@ fn the_pl_list_survives_the_parse_and_names_the_raster() {
         (OCTAHEDRAL, OCTAHEDRAL_PL.as_slice(), "O32", 144, 5248),
     ] {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("fixture parses");
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         assert_eq!(gds.points_per_row(), Some(pl), "{label}: PL list");
         // Named the way eccodes names it (`reduced_gg`) and the way GRIB1 does,
         // so the message table reads the same in both editions.
@@ -132,7 +132,7 @@ fn rows_sit_on_gaussian_parallels_and_span_the_full_circle() {
 
     for (bytes, label) in [(CLASSIC, "N32"), (OCTAHEDRAL, "O32")] {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("fixture parses");
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         let GridTemplate::Gaussian(t) = &gds.template else {
             panic!("{label}: expected a Gaussian template");
         };
@@ -161,7 +161,7 @@ fn the_expanded_raster_east_edge_is_derived_not_declared() {
         (OCTAHEDRAL, "O32", 357.1875, 357.5),
     ] {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("fixture parses");
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         let CornerPair {
             lon_first,
             lon_last,
@@ -211,7 +211,7 @@ fn the_expanded_raster_east_edge_is_derived_not_declared() {
 #[test]
 fn expansion_fills_the_raster_and_keeps_the_widest_rows_intact() {
     let reader = Grib2Reader::from_bytes(CLASSIC.to_vec()).expect("fixture parses");
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     let pl = gds.points_per_row().expect("a reduced grid");
     let (width, height) = gds.dimensions().expect("a raster shape");
     let values = reader.decode_message_values(0).expect("decodes");
@@ -255,7 +255,7 @@ fn expansion_fills_the_raster_and_keeps_the_widest_rows_intact() {
 fn decode_message_raster_fills_the_shape_dimensions_promises() {
     for (bytes, label, stored_count) in [(CLASSIC, "N32", 6114usize), (OCTAHEDRAL, "O32", 5248)] {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("fixture parses");
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         let (ni, nj) = gds.dimensions().expect("a raster shape");
 
         let stored = reader
@@ -301,7 +301,7 @@ fn decode_message_raster_fills_the_shape_dimensions_promises() {
 fn a_regular_grid_decodes_identically_through_both_entry_points() {
     const REGULAR: &[u8] = include_bytes!("fixtures/gfs_c255_latlon.grib2");
     let reader = Grib2Reader::from_bytes(REGULAR.to_vec()).expect("fixture parses");
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     assert!(
         gds.points_per_row().is_none(),
         "the premise: rows are uniform"

@@ -7,8 +7,12 @@
 //!   bits).
 //! - `1..=253` — predefined bitmap (rare; not used by NCEP / ECMWF
 //!   operational products).
-//! - `254` — reuse the bitmap from a previously defined message in the
-//!   same file. Requires cross-message state; surfaced as unsupported.
+//! - `254` — a bitmap defined earlier in the same message applies, which a
+//!   message that carries several fields uses (FM 92 regulation 92.1.3). The
+//!   reader resolves it when it scans the message, pointing the field's
+//!   `bms_range` at the §6 that defined the bitmap (#1840), so this module
+//!   sees that section. A 254 the reader could not resolve reaches the parser
+//!   here and is refused.
 //! - `255` — no bitmap; every grid point is present.
 //!
 //! Spec reference: WMO Manual on Codes Vol I.2 (FM 92 GRIB Edition 2),
@@ -26,7 +30,8 @@ pub const BMS_SECTION_NUMBER: u8 = 6;
 pub const BMS_INDICATOR_PRESENT: u8 = 0;
 
 /// "A bit-map previously defined in the same GRIB2 message is used."
-/// Requires cross-message state; not currently supported.
+/// [`crate::Grib2Reader`] resolves it to the section that defined the bitmap;
+/// the parser refuses one that reaches it unresolved.
 pub const BMS_INDICATOR_PREVIOUS: u8 = 254;
 
 /// "A bit-map is not present" — every grid point in §7 is real.
@@ -106,7 +111,8 @@ pub fn parse_bit_map_with_header(
         BMS_INDICATOR_NONE => Vec::new(),
         BMS_INDICATOR_PREVIOUS => {
             return Err(FieldglassError::UnsupportedSection(format!(
-                "BMS indicator {indicator} (reuse previous bitmap) is not supported"
+                "BMS indicator {indicator} applies a bitmap defined earlier in the same \
+                 message, and none earlier in it defines one for a grid of this size"
             )));
         }
         // 1..=253: predefined bitmap indexes. Surface as unsupported with
@@ -197,8 +203,9 @@ mod tests {
         buf.push(BMS_INDICATOR_PREVIOUS);
         let err = parse_bit_map(&buf, 1024).expect_err("must reject");
         assert!(
-            err.to_string().contains("reuse previous"),
-            "names reuse-previous, got: {err}",
+            err.to_string()
+                .contains("defined earlier in the same message"),
+            "names the earlier bitmap, got: {err}",
         );
     }
 

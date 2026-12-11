@@ -151,6 +151,7 @@ fn to_item(
             total_length: Some(length),
             qualifiers,
             dialect: Some(DIALECT),
+            field_in_message: None,
         },
     })
 }
