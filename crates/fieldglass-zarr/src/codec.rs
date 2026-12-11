@@ -92,16 +92,20 @@ pub enum Codec {
     ///   fetches each shard whole. A codec there that is not bytes→bytes is
     ///   refused when the metadata is read, as the specification forbids it.
     Sharding(Box<Sharding>),
-    /// numcodecs' `fixedscaleoffset` filter, from a Zarr v2 array's `filters`
-    /// (#1823, #1833): an array→array step that stores each element as an
+    /// numcodecs' `fixedscaleoffset` filter (#1823, #1833): an array→array
+    /// step that stores each element as an
     /// integer or float code, `round((x - offset) * scale)`.
     ///
     /// It changes the element type. It is handed
     /// [`dtype`](FixedScaleOffset::dtype) elements on encode and hands on
     /// [`astype`](FixedScaleOffset::astype) codes, so the steps after it in
-    /// the chain work on the codes. A Zarr v3 array that names
-    /// `numcodecs.fixedscaleoffset` is refused.
-    FixedScaleOffset(FixedScaleOffset),
+    /// the chain work on the codes.
+    ///
+    /// Today it is read only from a Zarr v2 array's `filters`; a Zarr v3
+    /// `numcodecs.fixedscaleoffset` codec is not read yet. Boxed, as
+    /// [`Sharding`](Self::Sharding) is, so that every other step stays as
+    /// small as it was.
+    FixedScaleOffset(Box<FixedScaleOffset>),
 }
 
 impl Codec {
@@ -383,7 +387,7 @@ impl CodecChain {
                         )));
                     }
                     handed = filter.astype;
-                    steps.push(Codec::FixedScaleOffset(filter));
+                    steps.push(Codec::FixedScaleOffset(Box::new(filter)));
                 } else {
                     steps.push(Codec::from_v2(filter, handed.size)?);
                 }
@@ -884,6 +888,18 @@ mod tests {
         let chain =
             CodecChain::from_v2(None, Some(&json!([{"id": "shuffle"}])), f64_dtype()).unwrap();
         assert_eq!(chain.steps(), &[Codec::Shuffle { element_size: 8 }]);
+    }
+
+    /// The filter's payload is boxed, so a `Codec` is no larger than its
+    /// widest inline variant, a `Vec`: every chain of every array holds a
+    /// `Vec<Codec>`, filtered or not, and the perf gate counts its bytes.
+    #[test]
+    fn a_codec_is_no_larger_than_a_vec() {
+        assert!(
+            std::mem::size_of::<Codec>() <= std::mem::size_of::<Vec<usize>>(),
+            "{} bytes",
+            std::mem::size_of::<Codec>()
+        );
     }
 
     /// Where each step of a chain that is a `fixedscaleoffset` filter sits.

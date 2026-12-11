@@ -30,15 +30,15 @@ use crate::dtype::{DType, Endian, ScalarKind};
 use fieldglass_core::FieldglassError;
 use serde_json::{Number, Value};
 
-/// One numcodecs `fixedscaleoffset` filter, read from a Zarr v2 array's
-/// `filters`: the stage [`Codec::FixedScaleOffset`](crate::Codec::FixedScaleOffset)
+/// One numcodecs `fixedscaleoffset` filter, today read only from a Zarr v2
+/// array's `filters`: the stage [`Codec::FixedScaleOffset`](crate::Codec::FixedScaleOffset)
 /// holds (#1833).
 ///
 /// On encode it is handed [`dtype`](Self::dtype) elements and hands on
 /// [`astype`](Self::astype) codes, `round((x - offset) * scale)`. Decode is
 /// `code / scale + offset`, cast to `dtype`, in numpy's arithmetic: see the
 /// [module documentation](self).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct FixedScaleOffset {
     /// The element type it decodes to.
