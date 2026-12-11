@@ -20,6 +20,53 @@ classDiagram
     GridTemplate --> HealpixTemplate
 ```
 
+## GRIB2 grid templates gain ICON's unstructured grid
+
+Template 3.101 names its grid and carries no coordinates
+([ADR-0019](../../decisions/0019-icon-grid-coordinates-come-from-outside-the-message.md)).
+`GridTemplate` gets a variant for it (#1985), and the umbrella gets the
+matching and one new placement. The coordinates arrive from the host as
+bytes, and the session keeps one index per grid. The names are the ADR's
+provisional ones.
+
+```mermaid
+classDiagram
+    direction LR
+    class UnstructuredTemplate {
+        <<planned #1985>>
+        +u8 shape_of_the_earth
+        +u32 number_of_grid_used
+        +u8 number_of_grid_in_reference
+        +bytes16 uuid_of_h_grid
+    }
+    GridTemplate --> UnstructuredTemplate
+    class Session {
+        +attach_grid(bytes) planned #420
+        index memo per grid UUID, grid number, reference and point count
+    }
+    class Placement {
+        <<enum>>
+        Placed
+        NoRaster
+        Unplaceable
+        Unsupported
+        PredefinedUnresolved
+        GridUnresolved planned #1985
+    }
+    Session ..> SpatialIndex : builds from matched CLAT and CLON
+    Session ..> Placement : grid_unresolved until coordinates match
+```
+
+A field with no coordinates decodes as one row of N cells and lists as
+`grid_unresolved`, with its grid UUID, grid number, reference number and model
+name in a field beside the placement rather than inside it (ADR-0019 D8).
+Until then its geometry carries the UUID, grid number and reference number,
+so two unresolved fields from different meshes never combine (D9). Once coordinates
+match, the same field is `placed` and draws through `GridGeometry::Lookup`.
+`fieldglass-grib2` reads the template and the values and links nothing new.
+Reading an ICON grid NetCDF instead of CLAT/CLON (#1988) needs the umbrella's
+`netcdf` feature, never the GRIB2 crate's.
+
 ## Core owns the geometry, and `MessageMeta` becomes a view
 
 This is the center of #464. Every format's typed grid description converts

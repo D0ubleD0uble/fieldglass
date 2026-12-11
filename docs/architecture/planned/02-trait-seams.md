@@ -107,7 +107,17 @@ These are the users of the lookup, in the order they were filed:
 | NetCDF 2-D coordinate (curvilinear) grids | #445 | [CF](https://cfconventions.org/cf-conventions/cf-conventions.html#_two_dimensional_latitude_longitude_coordinate_variables) `coordinates`, pointing at two 2-D latitude and longitude variables |
 | HEALPix [§3.150](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-150.shtml) | #442, #443 | `pix2ang` in core, turned into a latitude and longitude grid at decode, like spectral |
 | GRIB2 [§3.204](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-204.shtml) NCEP curvilinear | #418 | Latitude and longitude carried as two extra fields |
-| ICON [§3.101](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-101.shtml) unstructured | #420, #419 | A grid file outside the data file, with its ADR pending |
+| ICON [§3.101](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-101.shtml) unstructured | #420, #1988 | Outside the message: DWD's CLAT and CLON messages, or an ICON grid NetCDF, matched by grid UUID, grid number, reference number and point count ([ADR-0019](../../decisions/0019-icon-grid-coordinates-come-from-outside-the-message.md)) |
+
+ICON is the first user whose centers aren't in the file being drawn, so the
+index can't be built when the file opens. The umbrella's `Session` matches
+coordinates the host attaches (`attach_grid`, provisional, #420) to the
+fields on that grid, and memoizes one index per grid, the way ADR-0011
+memoizes a placement. Until then the field still decodes and reports the
+`grid_unresolved` placement. The lookup itself is unchanged, and so is its
+`NearestOnly` rule. A list of cells with no rows and columns also refuses
+contours and vectors (#1986), which ICON shares with any unstructured grid
+that reaches `Lookup`.
 
 ## The array model
 
