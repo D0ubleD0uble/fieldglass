@@ -136,6 +136,8 @@ fn assert_message_matches(
                 // Bi-Fourier coefficients likewise carry no earth shape.
                 GridTemplate::BiFourier(_) => true,
                 GridTemplate::Unsupported(_) => true, // can't check
+                // A template added later needs its own arm here.
+                other => panic!("shapeOfTheEarth: no arm for {other:?}"),
             },
             "numberOfDataPoints" => check_u64(key, expected, msg.gds.num_data_points as u64),
             // A reduced grid's `dimensions()` reports the raster its rows
@@ -675,6 +677,7 @@ fn packing_params(drs: &fieldglass_grib2::DataRepresentationSection) -> Option<P
         ),
         T::RunLength(t) => params(0.0, 0, t.decimal_scale_factor, t.bits_per_value),
         T::Ieee(_) | T::Unsupported(_) => None,
+        other => panic!("no packing-parameter arm for {other:?}"),
     }
 }
 

@@ -2386,8 +2386,15 @@ impl GridGeometry {
 
 /// The units a [`PlaneAffine`] is measured in — the axes of the CRS
 /// [`GridGeometry::proj4`] names for the same grid.
+///
+/// `#[non_exhaustive]`, so a later release can add a unit, such as the US
+/// survey foot of many state-plane CRSs, without a breaking change. The
+/// `fieldglass` umbrella reports these units to hosts as its `AxisUnits`, so a
+/// change that adds a variant here adds its `AxisUnits` value in the same
+/// change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub enum PlaneUnits {
     /// `x` is a longitude and `y` a latitude, both in degrees.
     Degrees,
