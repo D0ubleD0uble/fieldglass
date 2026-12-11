@@ -167,13 +167,29 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
 
   test("a canceled contour request is not shown as a failure", async () => {
     const { panel, close } = await nbmPanel();
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    /** Another color map than the one picked: a render that moves nothing
+     *  the contours depend on, and as slow as any on this map. */
+    const recolor = async () => {
+      const current = (await panel.controls())["picker-colormap"];
+      const other = native.colormaps().find((c) => c.name !== current);
+      assert.ok(other, "a second color map to choose");
+      await panel.drive([{ id: "picker-colormap", value: other.name }]);
+    };
+    const contourAnswer = (m: Msg) => m.type === "contourReady" || m.type === "contourError";
     try {
+      // Drawn on a world map, with its contours.
+      let from = panel.sent.length;
+      await panel.drive([{ id: "picker-projection", value: "mollweide" }]);
+      await panel.waitSent((m: Msg) => m.type === "gridReady", from, "the Mollweide map");
+      from = panel.sent.length;
       await panel.drive([{ id: "overlay-contours", checked: true }]);
-      await panel.waitSent((m: Msg) => m.type === "contourReady" || m.type === "contourError", 0, "the first contours");
-      const from = panel.sent.length;
+      await panel.waitSent(contourAnswer, from, "the first contours");
+      from = panel.sent.length;
       // A slow render, and the contours asked for again behind it: both wait
       // on the drawing thread when Cancel is pressed.
-      await panel.drive([{ id: "picker-projection", value: "mollweide" }]);
+      await recolor();
       await panel.drive([{ id: "overlay-contours", checked: false }, { id: "overlay-contours", checked: true }]);
       await panel.drive([{ id: "cancel-work", click: true }]);
       const contour = await panel.waitSent(
@@ -189,18 +205,9 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
 
       // The next render asks for the contours again, though it moves nothing
       // they depend on (a color map only): the canceled ones were never drawn.
-      const native = loadNative();
-      assert.ok(native, "native binding required");
-      const current = (await panel.controls())["picker-colormap"];
-      const other = native.colormaps().find((c) => c.name !== current);
-      assert.ok(other, "a second color map to choose");
       const again = panel.sent.length;
-      await panel.drive([{ id: "picker-colormap", value: other.name }]);
-      const redrawn = await panel.waitSent(
-        (m: Msg) => m.type === "contourReady" || m.type === "contourError",
-        again,
-        "the contours asked for again after the cancel",
-      );
+      await recolor();
+      const redrawn = await panel.waitSent(contourAnswer, again, "the contours asked for again after the cancel");
       assert.strictEqual(redrawn.type, "contourReady", "the contours are drawn again");
     } finally {
       close();
