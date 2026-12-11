@@ -440,6 +440,18 @@ repos:
         pass_filenames: false
 
       # ── Pre-push (slower) hooks
+      # The nightly sentinel (.github/workflows/sentinel.yml) runs this too, but
+      # only at night, so a PR that broke tools/sentinel.py merged green and
+      # the next night's run failed. Without the built addon the census
+      # section is skipped here; the nightly run still covers it.
+      - id: sentinel-selftest
+        name: nightly sentinel self-test
+        stages: [pre-push]
+        language: system
+        files: ^tools/(sentinel|test_sentinel)
+        entry: python3 tools/test_sentinel.py
+        pass_filenames: false
+
       - id: architecture-diagrams-selftest
         name: architecture diagram checker self-test
         stages: [pre-push]
