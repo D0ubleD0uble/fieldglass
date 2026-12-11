@@ -772,20 +772,27 @@ suite("A refused color range is shown at its fields (#1155)", function () {
       const state = await panel.drive([]);
       assert.strictEqual(state.rangeNote, null, "no note about a variable that no longer exists");
       assert.deepStrictEqual(state.rangeInvalid, []);
-      // Every ready or rerender asked is answered once, under its own seq, the
-      // refusals included. (The file stays without a variable, so a request of
-      // any other kind is answered with the same error, and has no render's seq
-      // to echo.)
+      // Every render answer comes under its own request's seq, the refusals
+      // included, at most once and in order, and the latest render asked is
+      // answered. One asked again before it was answered may go unanswered:
+      // the newer request supersedes it (#1060). (The file stays without a
+      // variable, so a request of any other kind is answered with the same
+      // error, and has no render's seq to echo.)
       const asked = panel.received
         .filter((m: Msg) => m.type === "ready" || m.type === "rerenderRequest")
         .map((m: Msg) => m.seq);
-      const answers = panel.sent.filter((m: Msg) => m.type === "gridReady" || m.type === "gridError");
+      const answered = panel.sent
+        .filter((m: Msg) => m.type === "gridReady" || m.type === "gridError")
+        .map((m: Msg) => m.seq)
+        .filter((s: unknown) => typeof s === "number");
       assert.ok(asked.length >= 5, `the renders were asked: ${asked.length}`);
-      assert.deepStrictEqual(
-        answers.map((m: Msg) => m.seq).filter((s: unknown) => typeof s === "number"),
-        asked,
-        "each render answer echoes its request's seq, in order",
-      );
+      let at = 0;
+      for (const seq of answered) {
+        at = asked.indexOf(seq, at);
+        assert.ok(at >= 0, `answer ${seq} echoes a request's seq, in order: asked ${asked}, answered ${answered}`);
+        at += 1;
+      }
+      assert.strictEqual(answered[answered.length - 1], asked[asked.length - 1], "the latest render asked is answered");
     } finally {
       panel.dispose();
       editor.close();
