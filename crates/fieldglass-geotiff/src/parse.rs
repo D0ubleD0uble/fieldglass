@@ -1,0 +1,1143 @@
+//! Reading the header and walking the IFD chain through a [`ByteSource`].
+//!
+//! Every read is announced to the source with [`ByteSource::prefetch`] first
+//! (ADR-0005): the header, then for each IFD its entry count, its entries,
+//! and in one batch the values of the tags this crate reads. A remote source
+//! therefore makes three requests per IFD and never one per tag.
+
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::collections::BTreeSet;
+
+use fieldglass_core::bytes::read_exact;
+use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+
+use crate::ifd::{
+    BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, TiffVariant, ValueLocation,
+};
+use crate::problem::{Action, Problem};
+use crate::tag;
+
+/// The most IFDs one file may chain. GDAL writes a few dozen at most (an image,
+/// its mask and their overviews); libtiff stops at 1,048,576. The bound is on
+/// work and memory: past it a chain is a fuzzer's, not a writer's.
+pub(crate) const MAX_IFDS: usize = 65_536;
+
+/// The most entries one BigTIFF IFD may hold. Classic TIFF stores the count in
+/// 16 bits, so this is its natural limit too; libtiff refuses a larger BigTIFF
+/// count the same way.
+pub(crate) const MAX_ENTRIES: u64 = 65_535;
+
+/// Bytes the whole walk may read beyond twice the file's size.
+const READ_SLACK: u64 = 64 << 10;
+
+/// How many bytes the IFD walk may still read.
+///
+/// A writer puts each IFD and each of its values in its own place in the file,
+/// so the walk reads each byte of the file at most once. A hostile file can
+/// instead point many IFDs at one large value, or start IFDs a few bytes apart
+/// so their entries overlap, and have a small file decode into far more memory
+/// than it holds (every offset becomes a `u64`, every entry an [`Entry`]). The
+/// walk is therefore held to twice the file's size, plus [`READ_SLACK`], which
+/// no file whose parts are where TIFF puts them comes near.
+struct Budget {
+    left: Cell<u64>,
+    limit: u64,
+}
+
+impl Budget {
+    fn for_size(size: u64) -> Self {
+        let limit = size.saturating_mul(2).saturating_add(READ_SLACK);
+        Self {
+            left: Cell::new(limit),
+            limit,
+        }
+    }
+
+    fn spend(&self, bytes: u64, size: u64) -> Result<(), FieldglassError> {
+        match self.left.get().checked_sub(bytes) {
+            Some(left) => {
+                self.left.set(left);
+                Ok(())
+            }
+            None => Err(parse_error(format!(
+                "the IFDs would read more than {} bytes of a {size}-byte file; they overlap \
+                 or share their values",
+                self.limit
+            ))),
+        }
+    }
+}
+
+/// What the header says.
+pub(crate) struct Header {
+    pub(crate) order: ByteOrder,
+    pub(crate) variant: TiffVariant,
+    pub(crate) first_ifd: u64,
+}
+
+/// The magic a TIFF file starts with, in the error a non-TIFF gets.
+const EXPECTED_MAGIC: &str = "a TIFF header (II*\\0, MM\\0*, II+\\0 or MM\\0+)";
+
+fn parse_error(message: String) -> FieldglassError {
+    FieldglassError::Parse(format!("TIFF: {message}"))
+}
+
+/// Where in a TIFF an error or a [`Problem`] is (#1072).
+///
+/// A TIFF has no messages or sections in GRIB's sense, so the mapping is
+/// this crate's: each IFD counts as a message, by its index in the chain
+/// (an IFD is one raster, as a GRIB message is), and the byte offset is
+/// where that IFD starts. The section and template stay empty; a section
+/// number is a `u8` and a chain may hold 65,536 IFDs. The header is byte 0
+/// of no message.
+pub(crate) fn ifd_location(index: usize, offset: u64) -> ErrorLocation {
+    ErrorLocation::message(index).at_offset(offset)
+}
+
+/// The header, for an error in it.
+fn header_location() -> ErrorLocation {
+    ErrorLocation::default().at_offset(0)
+}
+
+/// Reads numbers in the file's byte order.
+#[derive(Clone, Copy)]
+pub(crate) struct Endian(pub(crate) ByteOrder);
+
+impl Endian {
+    fn u16(self, b: &[u8]) -> u16 {
+        let a = [b[0], b[1]];
+        match self.0 {
+            ByteOrder::LittleEndian => u16::from_le_bytes(a),
+            ByteOrder::BigEndian => u16::from_be_bytes(a),
+        }
+    }
+
+    fn u32(self, b: &[u8]) -> u32 {
+        let a = [b[0], b[1], b[2], b[3]];
+        match self.0 {
+            ByteOrder::LittleEndian => u32::from_le_bytes(a),
+            ByteOrder::BigEndian => u32::from_be_bytes(a),
+        }
+    }
+
+    fn u64(self, b: &[u8]) -> u64 {
+        let a = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
+        match self.0 {
+            ByteOrder::LittleEndian => u64::from_le_bytes(a),
+            ByteOrder::BigEndian => u64::from_be_bytes(a),
+        }
+    }
+}
+
+/// The range, if it lies wholly inside a source of `size` bytes.
+fn inside(start: u64, len: u64, size: u64) -> Option<ByteRange> {
+    let range = ByteRange::new(start, len);
+    (range.end()? <= size).then_some(range)
+}
+
+fn fetch<'s, S: ByteSource + ?Sized>(
+    source: &'s S,
+    range: ByteRange,
+) -> Result<Cow<'s, [u8]>, FieldglassError> {
+    source.prefetch(&[range])?;
+    read_exact(source, range)
+}
+
+pub(crate) fn read_header<S: ByteSource + ?Sized>(source: &S) -> Result<Header, FieldglassError> {
+    let size = source.size();
+    let head = fetch(source, ByteRange::new(0, size.min(16)))?;
+    if head.len() < 8 {
+        return Err(FieldglassError::invalid_magic(EXPECTED_MAGIC, &head));
+    }
+    let order = match &head[..2] {
+        b"II" => ByteOrder::LittleEndian,
+        b"MM" => ByteOrder::BigEndian,
+        _ => return Err(FieldglassError::invalid_magic(EXPECTED_MAGIC, &head)),
+    };
+    let e = Endian(order);
+    match e.u16(&head[2..4]) {
+        42 => Ok(Header {
+            order,
+            variant: TiffVariant::Classic,
+            first_ifd: u64::from(e.u32(&head[4..8])),
+        }),
+        43 => {
+            if head.len() < 16 {
+                return Err(parse_error(format!(
+                    "a BigTIFF header is 16 bytes and the file has {}",
+                    head.len()
+                ))
+                .at(header_location()));
+            }
+            let (offset_size, reserved) = (e.u16(&head[4..6]), e.u16(&head[6..8]));
+            if offset_size != 8 || reserved != 0 {
+                return Err(parse_error(format!(
+                    "a BigTIFF header gives an offset size of 8 and then 0; this one gives \
+                     {offset_size} and {reserved}"
+                ))
+                .at(header_location()));
+            }
+            Ok(Header {
+                order,
+                variant: TiffVariant::BigTiff,
+                first_ifd: e.u64(&head[8..16]),
+            })
+        }
+        _ => Err(FieldglassError::invalid_magic(EXPECTED_MAGIC, &head)),
+    }
+}
+
+/// Walk the chain from the header's first IFD to the one whose next offset is
+/// zero, or to the last one that can be read.
+///
+/// The first IFD must read, or the file is refused. After it, a next offset
+/// that leads nowhere readable ends the chain at the IFD that holds it, with
+/// a [`Problem`] saying why, as GDAL's scan stops there: an IFD that can't be
+/// read, one already read (a loop), or one past [`MAX_IFDS`]. The read budget,
+/// too many blocks and a failing source are refused wherever they happen.
+pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
+    source: &S,
+    header: &Header,
+) -> Result<(Vec<Ifd>, Vec<Problem>), FieldglassError> {
+    if header.first_ifd == 0 {
+        return Err(parse_error(
+            "the header's first IFD offset is 0, so the file holds no image".to_owned(),
+        )
+        .at(header_location()));
+    }
+    let mut ifds: Vec<Ifd> = Vec::new();
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    let budget = Budget::for_size(source.size());
+    let mut next = header.first_ifd;
+    while next != 0 {
+        // Neither can stop the first IFD: `seen` is empty and `MAX_IFDS` is
+        // not 0, so there is always a last IFD to end the chain at.
+        let why = if ifds.len() == MAX_IFDS {
+            Some(format!(
+                "it would be IFD {MAX_IFDS}, past the {MAX_IFDS} one chain may hold"
+            ))
+        } else if !seen.insert(next) {
+            Some("that IFD was already read, so the chain would loop forever".to_owned())
+        } else {
+            None
+        };
+        let outcome = match why {
+            Some(why) => Err(Stop::Malformed(why)),
+            None => read_ifd(source, header, &budget, ifds.len(), next),
+        };
+        let here = ifd_location(ifds.len(), next);
+        match outcome {
+            Ok((ifd, found)) => {
+                next = ifd.next_offset;
+                problems.extend(found);
+                ifds.push(ifd);
+            }
+            Err(Stop::Fatal(err)) => return Err(err.at(here)),
+            Err(Stop::Malformed(message)) => match ifds.last() {
+                None => return Err(parse_error(message).at(here)),
+                Some(last) => {
+                    problems.push(Problem {
+                        ifd: last.index,
+                        offset: last.offset,
+                        tag: None,
+                        action: Action::ChainEnded,
+                        message: format!(
+                            "its next IFD offset, {next}, leads to no IFD this reader can \
+                             read, so the chain ends here: {message}"
+                        ),
+                    });
+                    break;
+                }
+            },
+        }
+    }
+    Ok((ifds, problems))
+}
+
+/// Why an IFD was not read.
+enum Stop {
+    /// The IFD itself is wrong. Refused for the first IFD; for a later one,
+    /// the chain ends before it.
+    Malformed(String),
+    /// Refused wherever it happens: the source failed, or a limit on work or
+    /// memory was reached.
+    Fatal(FieldglassError),
+}
+
+impl From<FieldglassError> for Stop {
+    fn from(err: FieldglassError) -> Self {
+        Self::Fatal(err)
+    }
+}
+
+/// The sizes of the parts of an IFD for one variant.
+struct Shape {
+    /// Bytes in the header.
+    header: u64,
+    /// Bytes in the entry count.
+    count: u64,
+    /// Bytes in one entry.
+    entry: u64,
+    /// Bytes in an entry's value field, and so the most stored inline.
+    inline: u64,
+    /// Bytes in the next-IFD offset.
+    next: u64,
+}
+
+impl Shape {
+    fn of(variant: TiffVariant) -> Self {
+        match variant {
+            TiffVariant::Classic => Self {
+                header: 8,
+                count: 2,
+                entry: 12,
+                inline: 4,
+                next: 4,
+            },
+            TiffVariant::BigTiff => Self {
+                header: 16,
+                count: 8,
+                entry: 20,
+                inline: 8,
+                next: 8,
+            },
+        }
+    }
+}
+
+/// The most strips or tiles one IFD may address, counting every plane.
+///
+/// GDAL's own limit is 2^31 - 1 blocks, which it can afford because libtiff
+/// loads block addresses lazily; libtiff loads an address array of more than
+/// 100 MiB (13,107,200 entries) eagerly only when the file is larger still.
+/// This crate keeps every offset and byte count in memory, 16 bytes a block,
+/// so 2^24 blocks hold it to 256 MiB however large a remote file says it is.
+pub(crate) const MAX_BLOCKS: u64 = 1 << 24;
+
+/// The tags that hold an address array.
+const ARRAY_TAGS: [u16; 4] = [
+    tag::STRIP_OFFSETS,
+    tag::STRIP_BYTE_COUNTS,
+    tag::TILE_OFFSETS,
+    tag::TILE_BYTE_COUNTS,
+];
+
+fn read_ifd<S: ByteSource + ?Sized>(
+    source: &S,
+    header: &Header,
+    budget: &Budget,
+    index: usize,
+    at: u64,
+) -> Result<(Ifd, Vec<Problem>), Stop> {
+    let size = source.size();
+    let e = Endian(header.order);
+    let shape = Shape::of(header.variant);
+
+    if at < shape.header {
+        return Err(Stop::Malformed(format!(
+            "starts inside the {}-byte header",
+            shape.header
+        )));
+    }
+    let count_range = inside(at, shape.count, size)
+        .ok_or_else(|| Stop::Malformed(format!("starts past the end of the {size}-byte file")))?;
+    budget.spend(count_range.len, size)?;
+    let count_bytes = fetch(source, count_range)?;
+    let count = match header.variant {
+        TiffVariant::Classic => u64::from(e.u16(&count_bytes)),
+        TiffVariant::BigTiff => e.u64(&count_bytes),
+    };
+    if count > MAX_ENTRIES {
+        return Err(Stop::Malformed(format!(
+            "claims {count} entries, more than the {MAX_ENTRIES} an IFD may hold"
+        )));
+    }
+    // `count <= MAX_ENTRIES`, so neither product can overflow.
+    let body_len = count * shape.entry + shape.next;
+    let body_range = inside(count_range.start + shape.count, body_len, size).ok_or_else(|| {
+        Stop::Malformed(format!(
+            "{count} entries and the next-IFD offset run past the end of the {size}-byte file"
+        ))
+    })?;
+    budget.spend(body_range.len, size)?;
+    let body = fetch(source, body_range)?;
+
+    let entries: Vec<Entry> = body[..(count * shape.entry) as usize]
+        .chunks_exact(shape.entry as usize)
+        .map(|raw| read_entry(raw, e, &shape, size))
+        .collect();
+    let next_at = (count * shape.entry) as usize;
+    let next_offset = match header.variant {
+        TiffVariant::Classic => u64::from(e.u32(&body[next_at..])),
+        TiffVariant::BigTiff => e.u64(&body[next_at..]),
+    };
+
+    // Before anything is read into memory from them.
+    for t in ARRAY_TAGS {
+        if let Some(entry) = first(&entries, t)
+            && entry.count > MAX_BLOCKS
+        {
+            return Err(Stop::Fatal(FieldglassError::UnsupportedSection(format!(
+                "TIFF: tag {t} holds {} block addresses, more than the {MAX_BLOCKS} this \
+                 reader keeps in memory",
+                entry.count
+            ))));
+        }
+    }
+
+    // One batch for every out-of-line value this crate reads.
+    let wanted: Vec<ByteRange> = READ_TAGS
+        .iter()
+        .filter_map(|&t| first(&entries, t))
+        .filter_map(|entry| match entry.location {
+            ValueLocation::At(range) => Some(range),
+            _ => None,
+        })
+        .collect();
+    if !wanted.is_empty() {
+        budget.spend(
+            wanted.iter().fold(0u64, |n, r| n.saturating_add(r.len)),
+            size,
+        )?;
+        source.prefetch(&wanted)?;
+    }
+    let values = Values {
+        source,
+        entries: &entries,
+        e,
+        size,
+    };
+    let layout = Layout {
+        index,
+        offset: at,
+        next_offset,
+        size,
+        shape: &shape,
+    };
+    let (ifd, found) = build_ifd(&values, &layout).map_err(|err| match err {
+        Fault::Bad(message) => Stop::Malformed(message),
+        Fault::Source(err) => Stop::Fatal(err),
+    })?;
+    let problems = found
+        .into_iter()
+        .map(|(tag, action, message)| Problem {
+            ifd: index,
+            offset: at,
+            tag,
+            action,
+            message,
+        })
+        .collect();
+    Ok((ifd, problems))
+}
+
+/// The tags whose values are read when the IFD is.
+const READ_TAGS: &[u16] = &[
+    tag::NEW_SUBFILE_TYPE,
+    tag::IMAGE_WIDTH,
+    tag::IMAGE_LENGTH,
+    tag::BITS_PER_SAMPLE,
+    tag::COMPRESSION,
+    tag::PHOTOMETRIC_INTERPRETATION,
+    tag::STRIP_OFFSETS,
+    tag::SAMPLES_PER_PIXEL,
+    tag::ROWS_PER_STRIP,
+    tag::STRIP_BYTE_COUNTS,
+    tag::PLANAR_CONFIGURATION,
+    tag::PREDICTOR,
+    tag::TILE_WIDTH,
+    tag::TILE_LENGTH,
+    tag::TILE_OFFSETS,
+    tag::TILE_BYTE_COUNTS,
+    tag::EXTRA_SAMPLES,
+    tag::SAMPLE_FORMAT,
+    tag::MODEL_PIXEL_SCALE,
+    tag::MODEL_TIEPOINT,
+    tag::MODEL_TRANSFORMATION,
+    tag::GEO_KEY_DIRECTORY,
+    tag::GEO_DOUBLE_PARAMS,
+    tag::GEO_ASCII_PARAMS,
+    tag::GDAL_METADATA,
+    tag::GDAL_NODATA,
+];
+
+fn first(entries: &[Entry], tag: u16) -> Option<&Entry> {
+    entries.iter().find(|e| e.tag == tag)
+}
+
+/// One entry as the file wrote it. Never fails: a value that runs past the
+/// end of the file is kept as [`ValueLocation::PastEnd`] and judged by whoever
+/// reads it.
+fn read_entry(raw: &[u8], e: Endian, shape: &Shape, size: u64) -> Entry {
+    let tag = e.u16(&raw[0..2]);
+    let field_type = FieldType::from_code(e.u16(&raw[2..4]));
+    let (count, value) = match shape.count {
+        2 => (u64::from(e.u32(&raw[4..8])), &raw[8..12]),
+        _ => (e.u64(&raw[4..12]), &raw[12..20]),
+    };
+    let location = match field_type.size() {
+        None => ValueLocation::Unsized,
+        Some(width) => {
+            let len = width.saturating_mul(count);
+            if len <= shape.inline {
+                ValueLocation::Inline(value[..len as usize].to_vec())
+            } else {
+                let offset = match shape.inline {
+                    4 => u64::from(e.u32(value)),
+                    _ => e.u64(value),
+                };
+                match inside(offset, len, size) {
+                    Some(range) => ValueLocation::At(range),
+                    None => ValueLocation::PastEnd(ByteRange::new(offset, len)),
+                }
+            }
+        }
+    };
+    Entry {
+        tag,
+        field_type,
+        count,
+        location,
+    }
+}
+
+/// Why building an IFD stopped: the file is wrong, or the source failed.
+enum Fault {
+    Bad(String),
+    Source(FieldglassError),
+}
+
+impl From<FieldglassError> for Fault {
+    fn from(err: FieldglassError) -> Self {
+        Self::Source(err)
+    }
+}
+
+fn bad<T>(message: String) -> Result<T, Fault> {
+    Err(Fault::Bad(message))
+}
+
+/// Reads the values of one IFD's entries.
+struct Values<'a, S: ?Sized> {
+    source: &'a S,
+    entries: &'a [Entry],
+    e: Endian,
+    size: u64,
+}
+
+impl<S: ByteSource + ?Sized> Values<'_, S> {
+    fn entry(&self, tag: u16) -> Option<&Entry> {
+        first(self.entries, tag)
+    }
+
+    fn bytes(&self, entry: &Entry) -> Result<Cow<'_, [u8]>, Fault> {
+        Ok(match &entry.location {
+            ValueLocation::Inline(bytes) => Cow::Owned(bytes.clone()),
+            ValueLocation::At(range) => read_exact(self.source, *range)?,
+            ValueLocation::PastEnd(range) => return bad(past_end(entry, *range, self.size)),
+            ValueLocation::Unsized => {
+                return bad(format!(
+                    "tag {} has the unknown type {}",
+                    entry.tag,
+                    entry.field_type.code()
+                ));
+            }
+        })
+    }
+
+    /// Every value of an unsigned-integer tag.
+    fn unsigned(&self, tag: u16) -> Result<Option<Vec<u64>>, Fault> {
+        let Some(entry) = self.entry(tag) else {
+            return Ok(None);
+        };
+        let e = self.e;
+        let width = match entry.field_type {
+            FieldType::Byte => 1,
+            FieldType::Short => 2,
+            FieldType::Long | FieldType::Ifd => 4,
+            FieldType::Long8 | FieldType::Ifd8 => 8,
+            other => {
+                return bad(format!(
+                    "tag {tag} has type {}, where an unsigned integer is required",
+                    other.code()
+                ));
+            }
+        };
+        let bytes = self.bytes(entry)?;
+        Ok(Some(
+            bytes
+                .chunks_exact(width)
+                .map(|b| match width {
+                    1 => u64::from(b[0]),
+                    2 => u64::from(e.u16(b)),
+                    4 => u64::from(e.u32(b)),
+                    _ => e.u64(b),
+                })
+                .collect(),
+        ))
+    }
+
+    /// The single value of an unsigned-integer tag; a count other than one
+    /// is refused, since which value was meant is not knowable.
+    fn one(&self, tag: u16) -> Result<Option<u64>, Fault> {
+        match self.unsigned(tag)? {
+            None => Ok(None),
+            Some(values) if values.len() == 1 => Ok(Some(values[0])),
+            Some(values) => bad(format!(
+                "tag {tag} holds {} values where one is required",
+                values.len()
+            )),
+        }
+    }
+
+    /// A single value that must fit 16 bits.
+    fn short(&self, tag: u16, default: u16) -> Result<u16, Fault> {
+        match self.one(tag)? {
+            None => Ok(default),
+            Some(v) => u16::try_from(v)
+                .or_else(|_| bad(format!("tag {tag} is {v}, which does not fit 16 bits"))),
+        }
+    }
+
+    /// Every value of a tag that must fit 16 bits each.
+    fn shorts(&self, tag: u16) -> Result<Option<Vec<u16>>, Fault> {
+        let Some(values) = self.unsigned(tag)? else {
+            return Ok(None);
+        };
+        values
+            .into_iter()
+            .map(|v| {
+                u16::try_from(v)
+                    .or_else(|_| bad(format!("tag {tag} holds {v}, which does not fit 16 bits")))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    }
+
+    /// Every value of a numeric tag, as `f64`.
+    fn numbers(&self, tag: u16) -> Result<Option<Vec<f64>>, Fault> {
+        let Some(entry) = self.entry(tag) else {
+            return Ok(None);
+        };
+        let e = self.e;
+        let ft = entry.field_type;
+        let width = match ft.size() {
+            Some(w) if !matches!(ft, FieldType::Ascii | FieldType::Undefined) => w as usize,
+            _ => {
+                return bad(format!(
+                    "tag {tag} has type {}, where numbers are required",
+                    ft.code()
+                ));
+            }
+        };
+        let bytes = self.bytes(entry)?;
+        Ok(Some(
+            bytes
+                .chunks_exact(width)
+                .map(|b| match ft {
+                    FieldType::Byte => f64::from(b[0]),
+                    FieldType::SByte => f64::from(b[0] as i8),
+                    FieldType::Short => f64::from(e.u16(b)),
+                    FieldType::SShort => f64::from(e.u16(b) as i16),
+                    FieldType::Long | FieldType::Ifd => f64::from(e.u32(b)),
+                    FieldType::SLong => f64::from(e.u32(b) as i32),
+                    FieldType::Float => f64::from(f32::from_bits(e.u32(b))),
+                    FieldType::Double => f64::from_bits(e.u64(b)),
+                    FieldType::Rational => f64::from(e.u32(b)) / f64::from(e.u32(&b[4..])),
+                    FieldType::SRational => {
+                        f64::from(e.u32(b) as i32) / f64::from(e.u32(&b[4..]) as i32)
+                    }
+                    FieldType::SLong8 => e.u64(b) as i64 as f64,
+                    // Long8, Ifd8.
+                    _ => e.u64(b) as f64,
+                })
+                .collect(),
+        ))
+    }
+
+    /// A text tag up to its first NUL. Bytes that are not UTF-8 become U+FFFD,
+    /// so they show in the text rather than vanishing from it.
+    fn text(&self, tag: u16) -> Result<Option<String>, Fault> {
+        let Some(entry) = self.entry(tag) else {
+            return Ok(None);
+        };
+        if !matches!(
+            entry.field_type,
+            FieldType::Ascii | FieldType::Byte | FieldType::Undefined
+        ) {
+            return bad(format!(
+                "tag {tag} has type {}, where text is required",
+                entry.field_type.code()
+            ));
+        }
+        let bytes = self.bytes(entry)?;
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        Ok(Some(String::from_utf8_lossy(&bytes[..end]).into_owned()))
+    }
+
+    /// Read a tag the image can be read without. A value that can't be read
+    /// becomes `None` and a [`Problem`] instead of a refusal, as GDAL ignores
+    /// it. A value past the end of the file is already listed with every
+    /// such entry, so it is not listed twice.
+    fn optional<T>(
+        &self,
+        tag: u16,
+        read: Result<Option<T>, Fault>,
+        found: &mut Vec<Found>,
+    ) -> Result<Option<T>, Fault> {
+        match read {
+            Ok(value) => Ok(value),
+            Err(Fault::Bad(_))
+                if matches!(
+                    self.entry(tag).map(|e| &e.location),
+                    Some(ValueLocation::PastEnd(_))
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(Fault::Bad(message)) => {
+                found.push((Some(tag), Action::TagIgnored, message));
+                Ok(None)
+            }
+            Err(source) => Err(source),
+        }
+    }
+}
+
+/// What a value past the end of the file is, in words.
+fn past_end(entry: &Entry, range: ByteRange, size: u64) -> String {
+    let tag = entry.tag;
+    match entry
+        .field_type
+        .size()
+        .and_then(|w| w.checked_mul(entry.count))
+    {
+        None => format!(
+            "tag {tag} claims {} values, more bytes than a file can hold",
+            entry.count
+        ),
+        Some(len) => format!(
+            "tag {tag}'s {len} bytes of values at offset {} run past the end of the \
+             {size}-byte file",
+            range.start
+        ),
+    }
+}
+
+/// A problem found while building an IFD, before its index is attached.
+type Found = (Option<u16>, Action, String);
+
+/// Where an IFD is and what holds it.
+struct Layout<'a> {
+    index: usize,
+    offset: u64,
+    next_offset: u64,
+    size: u64,
+    shape: &'a Shape,
+}
+
+fn build_ifd<S: ByteSource + ?Sized>(
+    v: &Values<'_, S>,
+    at: &Layout<'_>,
+) -> Result<(Ifd, Vec<Found>), Fault> {
+    let size = at.size;
+    let mut found: Vec<Found> = Vec::new();
+    let new_subfile_type = match v.one(tag::NEW_SUBFILE_TYPE)? {
+        None => 0,
+        Some(n) => {
+            u32::try_from(n).or_else(|_| bad(format!("NewSubfileType {n} does not fit 32 bits")))?
+        }
+    };
+    let width = v
+        .one(tag::IMAGE_WIDTH)?
+        .ok_or_else(|| Fault::Bad("no ImageWidth (256)".to_owned()))?;
+    let height = v
+        .one(tag::IMAGE_LENGTH)?
+        .ok_or_else(|| Fault::Bad("no ImageLength (257)".to_owned()))?;
+    if width == 0 || height == 0 {
+        return bad(format!("the image is {width} x {height} pixels"));
+    }
+    let samples_per_pixel = v.short(tag::SAMPLES_PER_PIXEL, 1)?;
+    if samples_per_pixel == 0 {
+        return bad("SamplesPerPixel is 0".to_owned());
+    }
+    let planar_configuration = v.short(tag::PLANAR_CONFIGURATION, 1)?;
+    if !matches!(planar_configuration, 1 | 2) {
+        return bad(format!(
+            "PlanarConfiguration is {planar_configuration}; TIFF defines only 1 and 2"
+        ));
+    }
+    let planes = if planar_configuration == 2 {
+        u64::from(samples_per_pixel)
+    } else {
+        1
+    };
+    let bits_per_sample = v.shorts(tag::BITS_PER_SAMPLE)?.unwrap_or_else(|| vec![1]);
+    let compression = v.short(tag::COMPRESSION, 1)?;
+    let photometric = match v.one(tag::PHOTOMETRIC_INTERPRETATION)? {
+        None => None,
+        Some(p) => Some(u16::try_from(p).or_else(|_| {
+            bad(format!(
+                "PhotometricInterpretation {p} does not fit 16 bits"
+            ))
+        })?),
+    };
+
+    let tiled = v.entry(tag::TILE_WIDTH).is_some() || v.entry(tag::TILE_LENGTH).is_some();
+    let (layout, across, down, offsets_tag, counts_tag) = if tiled {
+        let tile_width = v
+            .one(tag::TILE_WIDTH)?
+            .ok_or_else(|| Fault::Bad("TileLength without TileWidth".to_owned()))?;
+        let tile_length = v
+            .one(tag::TILE_LENGTH)?
+            .ok_or_else(|| Fault::Bad("TileWidth without TileLength".to_owned()))?;
+        if tile_width == 0 || tile_length == 0 {
+            return bad(format!("tiles are {tile_width} x {tile_length} pixels"));
+        }
+        (
+            BlockLayout::Tiles {
+                width: tile_width,
+                length: tile_length,
+            },
+            width.div_ceil(tile_width),
+            height.div_ceil(tile_length),
+            tag::TILE_OFFSETS,
+            tag::TILE_BYTE_COUNTS,
+        )
+    } else {
+        // Absent means the whole image is one strip (TIFF 6.0 gives the
+        // default as 2^32 - 1 rows).
+        let rows = v.one(tag::ROWS_PER_STRIP)?.unwrap_or(height);
+        if rows == 0 {
+            return bad("RowsPerStrip is 0".to_owned());
+        }
+        let rows_per_strip = rows.min(height);
+        (
+            BlockLayout::Strips { rows_per_strip },
+            1,
+            height.div_ceil(rows_per_strip),
+            tag::STRIP_OFFSETS,
+            tag::STRIP_BYTE_COUNTS,
+        )
+    };
+    let kind = if tiled { "tile" } else { "strip" };
+    // Checked: a width of 2^32 - 1 in one-pixel tiles is a product a hostile
+    // file can ask for. The comparisons below then bound it by the arrays the
+    // file actually holds, so nothing is ever allocated from it.
+    let blocks_needed = across
+        .checked_mul(down)
+        .and_then(|n| n.checked_mul(planes))
+        .ok_or_else(|| {
+            Fault::Bad(format!(
+                "{across} x {down} {kind}s in {planes} planes overflow a 64-bit count"
+            ))
+        })?;
+    let offsets = v
+        .unsigned(offsets_tag)?
+        .ok_or_else(|| Fault::Bad(format!("no {kind} offsets (tag {offsets_tag})")))?;
+    if (offsets.len() as u64) < blocks_needed {
+        return bad(format!(
+            "{} {kind} offsets for the {blocks_needed} {kind}s the image needs",
+            offsets.len()
+        ));
+    }
+    let shape = ImageShape {
+        width,
+        height,
+        layout,
+        planes,
+        samples_per_pixel,
+        // libtiff reads the first value; an empty array is 1 bit, as absent.
+        bits: bits_per_sample.first().copied().unwrap_or(1),
+        compression,
+        photometric,
+    };
+    let byte_counts = match v.unsigned(counts_tag)? {
+        // libtiff second-guesses a stored count only for one strip, not
+        // tiled, and never for old-style JPEG. It skips its check of more
+        // than two strips ("Wrong StripByteCounts") when it loads block
+        // addresses lazily, as it does in GDAL, so that one is not made here.
+        Some(mut counts) if !tiled && blocks_needed == 1 && compression != 6 => {
+            let stored = (offsets[0], counts.first().copied().unwrap_or(0));
+            if let Some(why) = bogus_byte_count(&shape, stored.0, stored.1, size) {
+                let computed = computed_byte_counts(v, at, &shape, &offsets, 1).map_err(|e| {
+                    Fault::Bad(format!(
+                        "the strip byte count (tag {counts_tag}) looks wrong: {why}; {e}"
+                    ))
+                })?;
+                found.push((
+                    Some(counts_tag),
+                    Action::ByteCountsComputed,
+                    format!(
+                        "the strip byte count looks wrong: {why}; computed as libtiff does: {}",
+                        computed[0]
+                    ),
+                ));
+                match counts.first_mut() {
+                    Some(first) => *first = computed[0],
+                    None => counts = computed,
+                }
+            }
+            counts
+        }
+        Some(counts) => counts,
+        None => {
+            let counts =
+                computed_byte_counts(v, at, &shape, &offsets, blocks_needed).map_err(|why| {
+                    Fault::Bad(format!("no {kind} byte counts (tag {counts_tag}); {why}"))
+                })?;
+            found.push((
+                Some(counts_tag),
+                Action::ByteCountsComputed,
+                format!(
+                    "no {kind} byte counts (tag {counts_tag}); computed as libtiff does: {}",
+                    counts
+                        .iter()
+                        .map(u64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
+            counts
+        }
+    };
+    if (byte_counts.len() as u64) < blocks_needed {
+        return bad(format!(
+            "{} {kind} byte counts for the {blocks_needed} {kind}s the image needs",
+            byte_counts.len()
+        ));
+    }
+    // `blocks_needed <= offsets.len()`, so it fits `usize`.
+    for i in 0..blocks_needed as usize {
+        let (start, len) = (offsets[i], byte_counts[i]);
+        if start != 0 && len != 0 && inside(start, len, size).is_none() {
+            return bad(format!(
+                "{kind} {i} is {len} bytes at offset {start}, past the end of the {size}-byte file"
+            ));
+        }
+    }
+
+    let geo = GeoTags {
+        model_pixel_scale: v.optional(
+            tag::MODEL_PIXEL_SCALE,
+            v.numbers(tag::MODEL_PIXEL_SCALE),
+            &mut found,
+        )?,
+        model_tiepoint: v.optional(
+            tag::MODEL_TIEPOINT,
+            v.numbers(tag::MODEL_TIEPOINT),
+            &mut found,
+        )?,
+        model_transformation: v.optional(
+            tag::MODEL_TRANSFORMATION,
+            v.numbers(tag::MODEL_TRANSFORMATION),
+            &mut found,
+        )?,
+        key_directory: v.optional(
+            tag::GEO_KEY_DIRECTORY,
+            v.shorts(tag::GEO_KEY_DIRECTORY),
+            &mut found,
+        )?,
+        double_params: v.optional(
+            tag::GEO_DOUBLE_PARAMS,
+            v.numbers(tag::GEO_DOUBLE_PARAMS),
+            &mut found,
+        )?,
+        ascii_params: v.optional(
+            tag::GEO_ASCII_PARAMS,
+            v.text(tag::GEO_ASCII_PARAMS),
+            &mut found,
+        )?,
+    };
+    let gdal_nodata = v.optional(tag::GDAL_NODATA, v.text(tag::GDAL_NODATA), &mut found)?;
+    let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
+
+    let ifd = Ifd {
+        index: at.index,
+        offset: at.offset,
+        next_offset: at.next_offset,
+        entries: v.entries.to_vec(),
+        new_subfile_type,
+        width,
+        height,
+        samples_per_pixel,
+        bits_per_sample,
+        sample_format: v.shorts(tag::SAMPLE_FORMAT)?.unwrap_or_else(|| vec![1]),
+        compression,
+        photometric,
+        planar_configuration,
+        predictor: v.short(tag::PREDICTOR, 1)?,
+        extra_samples: v.shorts(tag::EXTRA_SAMPLES)?.unwrap_or_default(),
+        blocks: Blocks {
+            layout,
+            across,
+            down,
+            planes,
+            offsets,
+            byte_counts,
+        },
+        geo,
+        gdal_nodata,
+        gdal_metadata,
+    };
+
+    // Every entry whose values run past the end: the ones the image needs
+    // refused the file above, so what is left is ignored, and said so once.
+    let mut problems: Vec<Found> = v
+        .entries
+        .iter()
+        .filter_map(|entry| match entry.location {
+            ValueLocation::PastEnd(range) => Some((
+                Some(entry.tag),
+                Action::TagIgnored,
+                past_end(entry, range, size),
+            )),
+            _ => None,
+        })
+        .collect();
+    problems.append(&mut found);
+    Ok((ifd, problems))
+}
+
+/// Why libtiff 4.7 (in GDAL 3.12) ignores the stored byte count of an
+/// image's one strip and computes it instead (`ByteCountLooksBad` in
+/// `tif_dirread.c`), or `None` when it keeps it.
+///
+/// The strip must have an offset. A count of 0 looks wrong whatever the
+/// compression. Uncompressed, so does a count that runs past the end of the
+/// file, or one smaller than the image's rows. That last check is skipped
+/// for uncompressed YCbCr, whose rows libtiff sizes with chroma subsampling.
+fn bogus_byte_count(image: &ImageShape, offset: u64, count: u64, size: u64) -> Option<String> {
+    if offset == 0 {
+        return None;
+    }
+    if count == 0 {
+        return Some("it is 0".to_owned());
+    }
+    if image.compression != 1 {
+        return None;
+    }
+    if offset <= size && count > size - offset {
+        return Some(format!(
+            "{count} bytes at offset {offset} run past the end of the {size}-byte file"
+        ));
+    }
+    if image.photometric == Some(6) && image.planes == 1 {
+        return None;
+    }
+    let samples = if image.planes == 1 {
+        u64::from(image.samples_per_pixel)
+    } else {
+        1
+    };
+    let need = image
+        .width
+        .checked_mul(u64::from(image.bits))
+        .and_then(|bits| bits.checked_mul(samples))
+        .map(|bits| bits.div_ceil(8))
+        .and_then(|row| row.checked_mul(image.height));
+    match need {
+        None => Some("the image's rows overflow a 64-bit size".to_owned()),
+        Some(need) if count < need => Some(format!(
+            "{count} bytes are fewer than the {need} the image's rows take"
+        )),
+        Some(_) => None,
+    }
+}
+
+/// What computing missing byte counts needs to know about the image.
+struct ImageShape {
+    width: u64,
+    height: u64,
+    layout: BlockLayout,
+    planes: u64,
+    samples_per_pixel: u16,
+    bits: u16,
+    compression: u16,
+    photometric: Option<u16>,
+}
+
+/// The byte counts libtiff 4.7 (in GDAL 3.12) computes for an IFD that has
+/// none, or whose one strip's count it judges wrong (`EstimateStripByteCounts`
+/// in `tif_dirread.c`), or why it doesn't.
+///
+/// libtiff computes them only for one strip or tile per plane, and not for
+/// old-style JPEG (6). Uncompressed, a block is its pixels' size. Compressed,
+/// each plane gets the space the file has after its header, this IFD and the
+/// IFD's out-of-line values, and the last block is cut at the end of the
+/// file. Uncompressed YCbCr is left out here: libtiff sizes it with chroma
+/// subsampling, which this crate does not read.
+fn computed_byte_counts<S: ByteSource + ?Sized>(
+    v: &Values<'_, S>,
+    at: &Layout<'_>,
+    image: &ImageShape,
+    offsets: &[u64],
+    blocks: u64,
+) -> Result<Vec<u64>, String> {
+    if blocks != image.planes {
+        return Err(format!(
+            "libtiff computes them only for one block per plane, and there are {blocks}"
+        ));
+    }
+    if image.compression == 6 {
+        return Err("libtiff does not compute them for old-style JPEG".to_owned());
+    }
+    let n = blocks as usize;
+    let size = at.size;
+    if image.compression != 1 {
+        let shape = at.shape;
+        let mut used =
+            shape.header + shape.count + v.entries.len() as u64 * shape.entry + shape.next;
+        for entry in v.entries {
+            let width = entry.field_type.size().ok_or_else(|| {
+                format!(
+                    "tag {} has the unknown type {}, so the space the IFD uses is unknown",
+                    entry.tag,
+                    entry.field_type.code()
+                )
+            })?;
+            let len = width
+                .checked_mul(entry.count)
+                .ok_or_else(|| "the IFD's values overflow a 64-bit size".to_owned())?;
+            if len > shape.inline {
+                used = used
+                    .checked_add(len)
+                    .ok_or_else(|| "the IFD's values overflow a 64-bit size".to_owned())?;
+            }
+        }
+        // libtiff: `if (filesize < space) space = filesize; else space =
+        // filesize - space;`, so values that claim more than the file leave
+        // the whole file to share.
+        let total = if size < used { size } else { size - used };
+        let mut space = total / blocks;
+        let last = offsets[n - 1];
+        let mut counts = vec![space; n];
+        if last.checked_add(space).is_none_or(|end| end > size) {
+            space = size.saturating_sub(last);
+            counts[n - 1] = space;
+        }
+        return Ok(counts);
+    }
+    if image.photometric == Some(6) && image.planes == 1 {
+        return Err("uncompressed YCbCr is sized with chroma subsampling".to_owned());
+    }
+    let samples = if image.planes == 1 {
+        u64::from(image.samples_per_pixel)
+    } else {
+        1
+    };
+    let (columns, rows) = match image.layout {
+        BlockLayout::Tiles { width, length } => (width, length),
+        BlockLayout::Strips { .. } => (image.width, image.height),
+    };
+    let row_bytes = columns
+        .checked_mul(u64::from(image.bits))
+        .and_then(|bits| bits.checked_mul(samples))
+        .map(|bits| bits.div_ceil(8));
+    match row_bytes.and_then(|r| r.checked_mul(rows)) {
+        Some(len) => Ok(vec![len; n]),
+        None => Err("the block's size overflows a 64-bit count".to_owned()),
+    }
+}

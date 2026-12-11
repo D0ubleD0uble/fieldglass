@@ -673,6 +673,14 @@ Render on its one message.
   `..._is_unsupported_and_an_undefined_..._is_corrupt` tests in
   `crates/fieldglass-netcdf/src/hdf5`.
 
+- **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
+  nothing in the extension or the npm package calls it yet, so there is
+  nothing to open or look at. `crates/fieldglass-geotiff/tests/gdal_oracle.rs`
+  compares its reading of thirteen GDAL-written layouts with `gdalinfo -json`
+  and GDAL's block offsets, and `tests/malformed.rs` holds each refusal and
+  each fault it reads past. The manual check arrives with the extension
+  wiring (#1980).
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
