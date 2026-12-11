@@ -1,8 +1,9 @@
 # Fieldglass roadmap
 
-Fieldglass is in the middle of a revamp of how the extension feels to use, which
-is the work for 0.7.0, and its next big step after that is opening remote and
-multi-gigabyte data from inside VS Code. This page says where it's going, and
+Fieldglass is in the middle of a revamp of how the extension feels to use, and
+0.7.0 pairs that with three new formats: GeoTIFF, ICON's native grid and BUFR.
+Its next big step after that is opening remote and multi-gigabyte data from
+inside VS Code. This page says where it's going, and
 why. Now is work in progress or next to start. Next is work whose shape I know
 but whose timing I don't. Later is direction, and it will change as I learn
 more.
@@ -50,7 +51,11 @@ up the rest of the work.
 - Wrapping ecCodes, netcdf-c, HDF5, GDAL or any C library. Fieldglass is pure
   Rust only.
 - A general GIS. Fieldglass places meteorological fields on a map. It doesn't
-  edit geometry or manage layers.
+  edit geometry, and it has no general layer stack: one colored field, plus
+  contours and arrows from any fields on the same grid, plus the reference
+  overlays, is in scope. Comparing two files works as two views of the same
+  place, not as layers. A GeoTIFF that holds a picture rather than data shows
+  its structure and where it sits on the map, but its pixels aren't drawn.
 - GRIB edition 3. The WMO shelved it, and Fieldglass detects the edition byte
   and reports it cleanly.
 - IEEE 128-bit floating point in GRIB2 ([precision 3](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_table5-7.shtml)). There's no known data
@@ -60,10 +65,11 @@ up the rest of the work.
 
 ## Now
 
-The 0.7.0 release is the UX revamp (#1052), and the items are in no particular
-order. The revamp aims to make opening a file show the field straight away,
-with the file's structure one glance away. I've decided the stories below. The
-rest of the epic's proposals aren't promised until I've decided them.
+The 0.7.0 release is the UX revamp (#1052) and three new formats, and the items
+are in no particular order. The revamp aims to make opening a file show the
+field straight away, with the file's structure one glance away. I've decided
+the stories below. The rest of the epic's proposals aren't promised until I've
+decided them.
 
 - The render panel puts the map and color bar first, filling the view, with the
   controls in a drawer beside it (a sheet at the bottom when the panel is
@@ -80,12 +86,51 @@ rest of the epic's proposals aren't promised until I've decided them.
   Copy View and Save View (#1528).
 - Variables and messages can be found by name, such as `t2m`, instead of by
   index (#1071).
+- Errors say what went wrong, why, and what to do next. In the library they
+  become structured data with a code and a cause, kept the same in every host
+  (#1072), including a "not fetched yet" error that tells a browser page which
+  pieces to fetch and retry (#1171). In the extension they get a three-part
+  message, an Output channel, and their own place in the panel (#1061).
+- The extension gets commands, menus, keybindings and a few settings for every
+  action (#1062), and a short walkthrough with a bundled sample file and
+  clearer screens for a file it can't open (#1069). Controls that can never
+  apply are hidden, and ones that are briefly unavailable say why (#1058).
+- The color bar becomes a real axis, with ticks, units and markers for values
+  out of range, the same in an exported PNG (#1064). Differences are drawn with
+  a map that diverges about zero, and directions with a cyclic one (#1972).
+  Every probe readout says how its value was obtained (#1973).
+- The panels follow the VS Code theme, including high contrast (#1056), work
+  from the keyboard and a screen reader (#1059), and name their source in
+  format-neutral words (#1057).
+- Two files on the same grid can be compared side by side, with linked zoom
+  and probe, or as a difference (#1070). Wind arrows can be drawn from any pair
+  of fields over any colored field, so temperature in color with wind arrows
+  on top works (#1048).
+- GeoTIFF opens (#1975). A raster of values gets the full treatment, and an
+  image shows its structure, metadata and footprint for anyone checking what
+  their software wrote.
+- ICON's native triangular grid opens (#1984, decided in #419), with its
+  coordinates from DWD's small CLAT and CLON files or the full grid file the
+  user supplies. Fieldglass doesn't download anything on its own.
+- BUFR opens (#1991, decided in #1992): editions 3 and 4, with each message
+  read against the WMO table version it names. A message shows as a table of
+  its reports, and stations draw on the map. Observations come through a
+  general model of points, time series, profiles and tracks that NetCDF
+  observation files can share later.
+- A format validator begins (#1971): the shape of its findings, and the GRIB2
+  rules first (#2003, #2004). It reports every rule a file breaks, where, with
+  a link to the rule, and what Fieldglass did about it.
 - 0.7.0 is a breaking release, so it carries the changes held back from the
   0.6 patches. Those are marking Zarr's `Codec` `#[non_exhaustive]` and then
   listing the `fixedscaleoffset` filter in it (#1824, #1833), bringing back
   the conformance suite's `AxisValues` operation with its types made
   non-exhaustive (#1683), settling one `forecast_hours` contract (#1684), and
-  reading the ensemble member from a GRIB1 file (#1793).
+  reading the ensemble member from a GRIB1 file (#1793). It also reads every
+  field of a multi-field GRIB2 message (#1840), replaces string and bool
+  options with typed ones (#1075), shrinks the format crates' public surface
+  (#1076), marks `Format` and `ColormapKind` non-exhaustive so new formats and
+  palettes can land in patches (#1974, #1966), and renames the four
+  British-spelled names (#1968).
 - One known difference from ecCodes, in how a padded GRIB1 bitmap section is
   read, will be recorded (#810). When the section's padding isn't counted in
   its header, ecCodes returns more values than grid points, and Fieldglass
@@ -115,16 +160,13 @@ Items with an issue or a clear scope come first.
 - GRIB2 [3.204](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-204.shtml), NCEP's local curvilinear grid (#418). It carries RTOFS ocean
   data, and ecCodes lacks the template. It would reuse the point lookup built
   for curvilinear NetCDF.
-- ICON native grids, GRIB2 [3.101](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp3-101.shtml) (#420, ADR #419). DWD publishes ICON
-  worldwide, free, at very large daily volume, and GDAL can't open it. It's the
-  largest "opens what nothing else opens" item left. The file doesn't carry
-  its own mesh, so an ADR on how to find it comes before any code, and the
-  work stays substantial after that.
 - HDF4 and HDF-EOS2 (#248), which many NASA EOS products use. szip, which they
   often use too, already decodes.
 - GRIB1 metadata editing (#46), the one interaction item 0.6.0 didn't ship.
-- More hosts, the bindings that let other programs call the library: PyO3
-  bindings (no issue filed yet) and a command-line tool (#254, #1074). Each
+- More hosts, the bindings that let other programs call the library: a
+  command-line tool (#1074), which starts right after 0.7.0 with `inventory`
+  and `inspect`, and PyO3 bindings (no issue filed yet). A Jupyter notebook
+  bridge is being researched in 0.7.0 (#1078). Each
   would be a binding over the one `fieldglass` crate
   ([ADR-0006](docs/decisions/0006-hosts-are-bindings-over-a-plain-data-api.md)),
   so adding one means handing over buffers and mapping errors.
@@ -135,13 +177,13 @@ Items with an issue or a clear scope come first.
 - NetCDF and HDF5 gaps: showing string and char data, paged array index
   blocks, and detecting HDF5 2.0's complex type.
 - More tables: [CF standard names](https://cfconventions.org/Data/cf-standard-names/current/build/cf-standard-name-table.html) for NetCDF, and JMA, KMA and BOM local tables.
-- BUFR, the WMO format used mainly for observations such as surface reports
-  and upper-air soundings. A message lists its contents as a sequence of
-  descriptors, looked up in WMO Tables B and D, and its data section holds
-  the values in that order. Opening it would need a decoder of its own and
-  those tables, which Fieldglass doesn't have yet. Of the existing work, the
-  originating-center table carries over, because WMO's Common Code Table
-  serves GRIB and BUFR alike.
+- After the first release of each new format: GeoTIFF range reads from a
+  cloud-optimized file and more projections (#1981, #1982, #1983), ICON's exact
+  triangles (#1989), BUFR's quality-control operators, local tables and
+  PrepBUFR (#1999, #2000), and NetCDF observation files through the same model
+  as BUFR (#2001).
+- The validator's checks for the other formats, and a view in the extension
+  that highlights the offending bytes (#1971).
 
 ## Why the work is ordered this way
 
@@ -163,8 +205,8 @@ another:
 
 Tables is largely done. The WMO master set and the ECMWF, DWD and NCEP local
 tables have landed, so a real file names its own fields. Geometry now supports
-the two families it was waiting on, HEALPix and curvilinear, which leaves ICON
-as the largest opportunity.
+the two families it was waiting on, HEALPix and curvilinear, and ICON, the
+largest opportunity left, is in 0.7.0.
 
 Containers is mostly built. What's left is the remote transports and
 streaming reads in the extension, which is why remote data leads Next.
@@ -238,4 +280,7 @@ filters and conventions are listed in
 - 2026-12-10, after 0.6.2: the browser package and szip items left Now, since
   #815, #811, #820 and #764 shipped. The UX revamp moved from Next to Now as
   the work for 0.7.0, limited to the stories I've decided, and the breaking
-  changes held for 0.7.0 joined it.
+  changes held for 0.7.0 joined it. Later the same day, after a round of
+  decisions: GeoTIFF, ICON and BUFR moved into Now, with the rest of the UX
+  stories I decided and the first validator work. The GIS non-goal now says
+  exactly what's in scope.
