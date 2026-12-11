@@ -108,13 +108,18 @@ export type ToWorker =
   | { kind: "call"; id: number; file: number; method: OffThreadMethod; args: unknown[] };
 
 /** An error as it crosses the thread: its message, its name, its own fields
- *  (the addon's `code`, a render's `rangeRefusal`) and its `cause`, which a
- *  structured clone of an `Error` drops or flattens. */
+ *  and its `cause`, which a structured clone of an `Error` drops or flattens.
+ *  The addon's errors (#1072) are `Error`s named `FieldglassError` whose
+ *  fields are their own: `code`, `location`, `keys`, `detail`, `help`,
+ *  `rangeRefusal`, and `cause`, an `Error` set as an ordinary property. */
 export interface WireError {
   message: string;
   name?: string;
   fields: Record<string, unknown>;
   cause?: WireError;
+  /** `cause` was an ordinary (enumerable) property, as the addon sets it,
+   *  not the hidden one `new Error(message, { cause })` makes. */
+  causeEnumerable?: boolean;
 }
 
 /** What the worker posts back: the answer to call `id`. */
@@ -134,18 +139,29 @@ export function toWire(err: unknown, depth = 0): WireError {
   const wire: WireError = { message: err.message, fields };
   if (err.name !== "Error") wire.name = err.name;
   const cause = (err as { cause?: unknown }).cause;
-  if (cause !== undefined && depth < WIRE_CAUSE_DEPTH) wire.cause = toWire(cause, depth + 1);
+  if (cause !== undefined && depth < WIRE_CAUSE_DEPTH) {
+    wire.cause = toWire(cause, depth + 1);
+    if (Object.prototype.propertyIsEnumerable.call(err, "cause")) wire.causeEnumerable = true;
+  }
   return wire;
 }
 
-// When #1072 gives the addon's failures a `FieldglassError` class, an error
-// that crossed the thread must be rebuilt as one here, not as a plain `Error`.
+/** The error `wire` was, rebuilt on this side in the same shape: an `Error`
+ *  with the same name, own fields and cause. The addon's `FieldglassError`
+ *  (#1072) is such an `Error`, not a class of its own, so nothing more is
+ *  needed for it; should it become a class, it is rebuilt as one here. */
 export function fromWire(wire: WireError): Error {
   const err = Object.assign(new Error(wire.message), wire.fields);
   if (wire.name) err.name = wire.name;
   if (wire.cause) {
-    // Not enumerable, as `new Error(message, { cause })` makes it.
-    Object.defineProperty(err, "cause", { value: fromWire(wire.cause), writable: true, configurable: true });
+    // An ordinary property when it was one (the addon's), else hidden, as
+    // `new Error(message, { cause })` makes it.
+    Object.defineProperty(err, "cause", {
+      value: fromWire(wire.cause),
+      writable: true,
+      configurable: true,
+      enumerable: wire.causeEnumerable === true,
+    });
   }
   return err;
 }

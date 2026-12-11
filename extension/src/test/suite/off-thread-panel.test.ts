@@ -17,7 +17,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { afterDelayCancellable, type FieldglassEditorProvider } from "../../provider";
+import { afterDelayCancellable, type FieldglassEditorProvider, resolveRerenderOptions } from "../../provider";
 import { CanceledError, isCanceled } from "../../off-thread";
 import { extensionPath, type Msg, openEditor, openReal, pageNumberOf, provider, type RealPanel, waitUntil } from "./real-panel";
 
@@ -333,6 +333,56 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
         }
       }
       close();
+    }
+  });
+});
+
+suite("An addon error from the drawing thread is the one the host's thread gets (#1060, #1072)", () => {
+  test("name, message, code, location, detail, help, rangeRefusal and cause all cross", async () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    // As in structured-errors.test.ts: two copies of a simple-packing
+    // message, the second stating 32 bits per value (§5 octet 20), so its §7
+    // is too short and decoding it fails with a place and a cause.
+    const one = fs.readFileSync(path.join(extensionPath(), "src", "test", "fixtures", "regular_latlon_surface.grib2"));
+    const two = new Uint8Array(one.length * 2);
+    two.set(one, 0);
+    two.set(one, one.length);
+    const view = new DataView(two.buffer);
+    let drs: number | undefined;
+    for (let at = one.length + 16; at < two.length - 4; at += view.getUint32(at)) {
+      if (two[at + 4] === 5) drs = at;
+    }
+    assert.ok(drs !== undefined, "the second message has a §5");
+    two[drs + 19] = 32;
+
+    const p = await provider();
+    const handle = native.open(two);
+    p.offThread.register(handle, { bytes: two });
+    const options = resolveRerenderOptions({});
+    try {
+      const caught = async (call: () => unknown) => {
+        try {
+          await call();
+        } catch (e) {
+          return e as Error & Record<string, unknown>;
+        }
+        assert.fail("the render of message 1 throws");
+      };
+      const here = await caught(() => handle.renderGrid(1, options));
+      const there = await caught(() => p.offThread.run(handle, "renderGrid", [1, options]));
+      assert.strictEqual(here.name, "FieldglassError", "the addon's error, on the host's thread");
+      assert.strictEqual(here.code, "decode");
+      assert.ok(there instanceof Error, "an Error from the drawing thread");
+      for (const key of ["name", "message", "code", "location", "detail", "help", "rangeRefusal"]) {
+        assert.deepStrictEqual(there[key], here[key], key);
+      }
+      assert.ok(here.cause instanceof Error && there.cause instanceof Error, "the cause is an Error on both");
+      assert.strictEqual((there.cause as Error).message, (here.cause as Error).message, "cause.message");
+      assert.deepStrictEqual(Object.keys(there).sort(), Object.keys(here).sort(), "the same own keys");
+    } finally {
+      p.offThread.forget(handle);
+      handle.close();
     }
   });
 });

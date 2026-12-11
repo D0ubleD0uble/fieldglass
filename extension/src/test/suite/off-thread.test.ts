@@ -477,6 +477,34 @@ suite("Off-thread native calls (#1060)", () => {
     assert.ok(depth > 0 && depth <= 4, `cut at depth ${depth}`);
   });
 
+  test("an addon error (#1072) crosses the thread with every field it has on the main thread", () => {
+    // Built as the addon throws one (`RenderError::throw`): an `Error` whose
+    // name, wire fields, `rangeRefusal`, `help` and `cause` are all ordinary
+    // properties set on it. `not_fetched` is the one with `keys`.
+    const thrown = new Error("the store's chunks c/0/0 and c/0/1 have not been fetched");
+    const set = (key: string, value: unknown) => Object.defineProperty(thrown, key, {
+      value, writable: true, enumerable: true, configurable: true,
+    });
+    set("name", "FieldglassError");
+    set("code", "not_fetched");
+    set("location", { messageIndex: null, byteOffset: null, section: null, template: null, variable: "air" });
+    set("keys", ["air/c/0/0", "air/c/0/1"]);
+    set("detail", "2 chunks");
+    set("rangeRefusal", null);
+    set("help", "Fetch the keys listed in `keys`, then ask again.");
+    set("cause", new Error("chunk air/c/0/0 is not in the store"));
+
+    const back = fromWire(structuredClone(toWire(thrown))) as Error & Record<string, unknown>;
+    assert.ok(back instanceof Error);
+    for (const key of ["name", "message", "code", "location", "keys", "detail", "rangeRefusal", "help"]) {
+      assert.deepStrictEqual(back[key], (thrown as unknown as Record<string, unknown>)[key], key);
+    }
+    assert.ok(back.cause instanceof Error, "the cause is an Error");
+    assert.strictEqual((back.cause as Error).message, "chunk air/c/0/0 is not in the store");
+    // The same own keys, in either order, as on the main thread.
+    assert.deepStrictEqual(Object.keys(back).sort(), Object.keys(thrown).sort());
+  });
+
   test("a worker that dies fails its running call, and the next call gets a new worker", async () => {
     const { client, workers, h } = setUp();
     const running = outcome(client.run(h, "renderGrid", [0, {}] as never));
