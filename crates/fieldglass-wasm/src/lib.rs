@@ -476,7 +476,10 @@ impl Handle {
         to_js(&self.session()?.addressing())
     }
 
-    /// How many messages the file holds. Zero for a variable container.
+    /// How many entries the file holds: one per field of every message, so a
+    /// GRIB2 message that carries several fields is several entries (#1840).
+    /// `message(i)` answers for every `i` below it, and its `fieldInMessage`
+    /// says which field. Zero for a variable container.
     pub fn count(&self) -> Result<u32, JsValue> {
         Ok(self.session()?.count())
     }

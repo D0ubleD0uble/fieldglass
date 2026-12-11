@@ -1166,7 +1166,32 @@ api_type! {
         pub index: u32,
         /// Byte offset of the message's first byte within the container, so a
         /// host can range-fetch this message alone on a later visit.
+        ///
+        /// For a field of a GRIB2 message that carries several, the message's
+        /// offset, which every field of it shares: see
+        /// [`field_in_message`](Self::field_in_message).
         pub offset_bytes: u64,
+        /// Which field of its message this entry is, counting from 1, as the
+        /// `k` of a wgrib2 sidecar's `N.k` counts it (#1840).
+        ///
+        /// A GRIB2 message may carry several fields, repeating its sections 2
+        /// to 7, 3 to 7 or 4 to 7 (WMO FM 92 regulation 92.1.3), and each field
+        /// is its own entry, with its own [`index`](Self::index). NCEP's RAP
+        /// writes the U and V winds at a level this way. The entries of one
+        /// message share [`offset_bytes`](Self::offset_bytes) and
+        /// [`total_length_bytes`](Self::total_length_bytes), so a host holding
+        /// that message's bytes alone (`Session::open_message_at`) decodes
+        /// field `k` as its entry `k - 1`. `1` for a message of one field,
+        /// which every GRIB1 message is.
+        ///
+        /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+        /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
+        /// the way in, and the declarations make it optional, as with
+        /// [`offset_hours`](Self::offset_hours). Every `MessageInfo` this
+        /// version returns carries it.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
+        pub field_in_message: Option<u32>,
         /// The parameter's name, under the same contract as
         /// [`Field::parameter`]: the table's name, or `Parameter <codes>`
         /// naming the codes no table in this build resolved. `None` for a GRIB2
@@ -1441,6 +1466,8 @@ api_type! {
         pub index: u32,
         /// As [`MessageInfo::offset_bytes`].
         pub offset_bytes: u64,
+        /// As [`MessageInfo::field_in_message`].
+        pub field_in_message: Option<u32>,
         /// As [`MessageInfo::parameter`].
         pub parameter: Option<String>,
         /// As [`MessageInfo::abbreviation`].
@@ -2360,6 +2387,7 @@ impl From<MessageInfo> for MessageListing {
         let MessageInfo {
             index,
             offset_bytes,
+            field_in_message,
             parameter,
             abbreviation,
             units,
@@ -2389,6 +2417,7 @@ impl From<MessageInfo> for MessageListing {
         Self {
             index,
             offset_bytes,
+            field_in_message,
             parameter,
             abbreviation,
             units,

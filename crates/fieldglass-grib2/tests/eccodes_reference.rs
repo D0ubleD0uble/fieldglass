@@ -61,9 +61,11 @@ fn snapshot_for(fixture: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse snapshot {}: {e}", path.display()))
 }
 
+/// `fields` is how many fields `msg`'s message carries (#1840).
 fn assert_message_matches(
     fixture: &str,
     msg: &fieldglass_grib2::Grib2Message,
+    fields: usize,
     snap: &serde_json::Map<String, Value>,
     raw_file_bytes: &[u8],
 ) {
@@ -87,6 +89,26 @@ fn assert_message_matches(
             // §0 Indicator
             "discipline" => check_u64(key, expected, msg.is.discipline as u64),
             "editionNumber" => check_u64(key, expected, msg.is.edition as u64),
+            // eccodes hands out each field of a multi-field message as a
+            // message of its own, rebuilt from the sections that apply to it,
+            // and its `totalLength` is that message's (#1840). The spec's is §0
+            // octets 9-16, which every field of the message shares, and
+            // `multi_field.rs` pins that. So the key is held to the rebuilt
+            // length here: §0, §1, the §2 to §7 that apply, and §8, which still
+            // checks every section length the reader recorded.
+            "totalLength" if fields > 1 => {
+                let lus = msg.lus_range.map_or(0, |r| r.len);
+                let rebuilt = 16
+                    + u64::from(msg.ids.section_length)
+                    + lus
+                    + u64::from(msg.gds.section_length)
+                    + u64::from(msg.pds.section_length)
+                    + u64::from(msg.drs.section_length)
+                    + msg.bms_range.len
+                    + msg.ds_range.len
+                    + 4;
+                check_u64(key, expected, rebuilt)
+            }
             "totalLength" => check_u64(key, expected, msg.is.total_length),
 
             // §1 Identification
@@ -744,7 +766,13 @@ fn assert_fixture_matches_snapshot(fixture: &str, bytes: &[u8]) {
         let snap_obj = msg_snap
             .as_object()
             .unwrap_or_else(|| panic!("{fixture}: snapshot message {i} is not an object"));
-        assert_message_matches(fixture, &reader.messages[i], snap_obj, bytes);
+        let msg = &reader.messages[i];
+        let fields = reader
+            .messages
+            .iter()
+            .filter(|m| m.byte_offset == msg.byte_offset)
+            .count();
+        assert_message_matches(fixture, msg, fields, snap_obj, bytes);
     }
 }
 
@@ -792,12 +820,22 @@ fn read_fixture(fixture: &str) -> Vec<u8> {
 /// other across languages, so [`the_exemption_list_has_no_stale_entries`]
 /// checks this one against the filesystem instead: an entry that has acquired
 /// a snapshot is an exemption that has outlived its reason.
-const NO_ECCODES_SNAPSHOT: &[(&str, &str)] = &[(
-    "png_local_40010.grib2",
-    "local template 5.40010, which eccodes has no definition for — it errors \
-     with \"No final 7777\". Decode is cross-checked against a different oracle \
-     in `decode_png.rs`.",
-)];
+const NO_ECCODES_SNAPSHOT: &[(&str, &str)] = &[
+    (
+        "png_local_40010.grib2",
+        "local template 5.40010, which eccodes has no definition for — it errors \
+         with \"No final 7777\". Decode is cross-checked against a different oracle \
+         in `decode_png.rs`.",
+    ),
+    (
+        "multi_field_bitmap_254_after_none.grib2",
+        "a §6 of 254 after one of 255: Code Table 6.0 applies the bitmap defined \
+         before the 255, and eccodes 2.34.1 applies the 255 and fails with \
+         \"Geoiterator: numberOfPoints != size(values) (12!=9)\" (#1840). Decode is \
+         cross-checked against eccodes' decode of each field's standalone message in \
+         `multi_field.rs`.",
+    ),
+];
 
 /// Every committed GRIB2 fixture is cross-checked against eccodes.
 ///

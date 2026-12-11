@@ -6148,7 +6148,7 @@ mod planar_geolocation_tests {
     fn grib2_geometry(path: &str) -> GridGeometry {
         let bytes = crate::test_fixtures::sibling(path);
         let reader = fieldglass_grib2::Grib2Reader::from_bytes(bytes).expect("grib2 parse");
-        GridGeometry::from(&reader.messages[0].gds)
+        GridGeometry::from(&*reader.messages[0].gds)
     }
 
     /// The geometry of message 0 of a GRIB1 fixture.

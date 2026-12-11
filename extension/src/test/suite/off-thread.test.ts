@@ -487,7 +487,7 @@ suite("Off-thread native calls (#1060)", () => {
     });
     set("name", "FieldglassError");
     set("code", "not_fetched");
-    set("location", { messageIndex: null, byteOffset: null, section: null, template: null, variable: "air" });
+    set("location", { messageIndex: null, fieldInMessage: null, byteOffset: null, section: null, template: null, variable: "air" });
     set("keys", ["air/c/0/0", "air/c/0/1"]);
     set("detail", "2 chunks");
     set("rangeRefusal", null);

@@ -13,6 +13,7 @@
         "expectation": {
           "abbreviation": "nsss",
           "dialect": "ecmwf_index",
+          "fieldInMessage": null,
           "forecast": "0",
           "level": "sfc",
           "levelSpec": {
@@ -48,6 +49,7 @@
         "expectation": {
           "abbreviation": "u",
           "dialect": "ecmwf_index",
+          "fieldInMessage": null,
           "forecast": "0",
           "level": "pl 500",
           "levelSpec": {
@@ -86,6 +88,7 @@
               "expectation": {
                 "abbreviation": "2t",
                 "dialect": "ecmwf_index",
+                "fieldInMessage": null,
                 "forecast": "0",
                 "level": "sfc",
                 "levelSpec": {
@@ -130,6 +133,7 @@
               "expectation": {
                 "abbreviation": "t",
                 "dialect": "ecmwf_index",
+                "fieldInMessage": null,
                 "forecast": "0",
                 "level": "pl 500",
                 "levelSpec": {
@@ -182,6 +186,7 @@
       "expectation": {
         "abbreviation": "RH",
         "dialect": "wgrib2_idx",
+        "fieldInMessage": null,
         "forecast": "anl",
         "level": "2 mb",
         "levelSpec": {
@@ -290,6 +295,7 @@
         "expectation": {
           "abbreviation": "PRMSL",
           "dialect": "wgrib2_idx",
+          "fieldInMessage": null,
           "forecast": "anl",
           "level": "mean sea level",
           "levelSpec": {
@@ -319,6 +325,7 @@
         "expectation": {
           "abbreviation": "VWSH",
           "dialect": "wgrib2_idx",
+          "fieldInMessage": null,
           "forecast": "anl",
           "level": "PV=-2e-06 (Km^2/kg/s) surface",
           "levelSpec": {
@@ -352,6 +359,7 @@
               "expectation": {
                 "abbreviation": "RH",
                 "dialect": "wgrib2_idx",
+                "fieldInMessage": null,
                 "forecast": "anl",
                 "level": "2 mb",
                 "levelSpec": {
@@ -391,6 +399,7 @@
               "expectation": {
                 "abbreviation": "RH",
                 "dialect": "wgrib2_idx",
+                "fieldInMessage": null,
                 "forecast": "anl",
                 "level": "2 mb",
                 "levelSpec": {
@@ -438,6 +447,7 @@
               "expectation": {
                 "abbreviation": "TMP",
                 "dialect": "wgrib2_idx",
+                "fieldInMessage": null,
                 "forecast": "anl",
                 "level": "2 m above ground",
                 "levelSpec": {
@@ -477,6 +487,7 @@
               "expectation": {
                 "abbreviation": "TMP",
                 "dialect": "wgrib2_idx",
+                "fieldInMessage": null,
                 "forecast": "anl",
                 "level": "2 m above ground",
                 "levelSpec": {
@@ -524,6 +535,7 @@
               "expectation": {
                 "abbreviation": "VWSH",
                 "dialect": "wgrib2_idx",
+                "fieldInMessage": null,
                 "forecast": "anl",
                 "level": "PV=-2e-06 (Km^2/kg/s) surface",
                 "levelSpec": {

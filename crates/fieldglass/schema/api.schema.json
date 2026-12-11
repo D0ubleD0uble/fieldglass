@@ -17,7 +17,7 @@
               "type": "string"
             },
             "subIndex": {
-              "description": "Which field *within* the message, when the message holds more than\none.\n\nwgrib2 numbers those records `n.m`, and every one of them shares\nmessage `n`'s offset — so two items can carry the identical range\nand differ only here. 1-based, matching the `m` wgrib2 writes;\n`None` when the message holds a single field.",
+              "description": "Which field *within* the message, when the message holds more than\none.\n\nwgrib2 numbers those records `n.m`, and every one of them shares\nmessage `n`'s offset — so two items can carry the identical range\nand differ only here. 1-based, matching the `m` wgrib2 writes;\n`None` when the message holds a single field.\n\nThe GRIB2 reader lists each field of such a message as its own\nentry, so after a host opens the message's bytes alone (the\numbrella's `Session::open_message_at`), field `m` is entry `m - 1`,\nand its `MessageInfo::field_in_message` is `m` (#1840).",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -648,6 +648,7 @@
               "$ref": "#/$defs/ErrorLocation",
               "default": {
                 "byteOffset": null,
+                "fieldInMessage": null,
                 "messageIndex": null,
                 "section": null,
                 "template": null,
@@ -705,6 +706,7 @@
               "$ref": "#/$defs/ErrorLocation",
               "default": {
                 "byteOffset": null,
+                "fieldInMessage": null,
                 "messageIndex": null,
                 "section": null,
                 "template": null,
@@ -766,6 +768,7 @@
               "$ref": "#/$defs/ErrorLocation",
               "default": {
                 "byteOffset": null,
+                "fieldInMessage": null,
                 "messageIndex": null,
                 "section": null,
                 "template": null,
@@ -856,6 +859,7 @@
               "$ref": "#/$defs/ErrorLocation",
               "default": {
                 "byteOffset": null,
+                "fieldInMessage": null,
                 "messageIndex": null,
                 "section": null,
                 "template": null,
@@ -885,8 +889,18 @@
             "null"
           ]
         },
+        "fieldInMessage": {
+          "description": "Which field of a GRIB2 message that carries several, counting from 1,\nas [`crate::MessageInfo::field_in_message`] and wgrib2's `N.k` count\nthem (#1840). `None` for a message of one field.\n\nA `u16`, which keeps [`Error`] as small as it was before this field:\na message of more than 65,535 fields is not one a producer writes, and\na field past that is `None` here, as a message index past `u32` is.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "messageIndex": {
-          "description": "The message's index, counting from 0, within the bytes the reader was\ngiven. For a reader opened on one message, such as a GRIB reader's\n`from_message_at` or a GRIB2 `MessagePrefix`, that is that message,\nso 0, not its index in the file.",
+          "description": "The message's index, counting from 0, within the bytes the reader was\ngiven. For a reader opened on one message, such as a GRIB reader's\n`from_message_at` or a GRIB2 `MessagePrefix`, that is that message,\nso 0, not its index in the file.\n\nFor a GRIB2 message that carries several fields this is the entry's\nindex, the one [`crate::Session::count`] counts and a host decodes by,\nand [`field_in_message`](Self::field_in_message) says which field.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -921,6 +935,7 @@
       },
       "required": [
         "messageIndex",
+        "fieldInMessage",
         "byteOffset",
         "section",
         "template",
@@ -948,6 +963,17 @@
             }
           ],
           "description": "Which sidecar dialect made these claims, and so whose vocabulary\n[`abbreviation`](Self::abbreviation) and [`level`](Self::level) are in.\n\nChecking a decoded message against the claims needs it (#1093). An\nECMWF `.index` names its parameters in MARS short names (`2t`), which a\ndecoder reading WMO tables names otherwise (`TMP`), and its `sfc` is\nevery single-level field, not the ground: 2-metre temperature is `sfc`.\n`None` for an expectation built by hand, whose words are read as a\nwgrib2 `.idx` would mean them, the vocabulary the builders document."
+        },
+        "fieldInMessage": {
+          "default": null,
+          "description": "Which field of its message the record is, counting from 1: the `k` of\na wgrib2 `N.k` line (#1840). `None` when the line names a whole message\n(`N`), and for an ECMWF `.index`, which has no sub-message records.\n\nThe fields of one message share its byte range and, often, its\nparameter, level and forecast, so this is the claim that tells two\nsuch fields apart when the rest of the line would hold for either.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.7.0"
         },
         "forecast": {
           "description": "The forecast field as the manifest renders it: `anl`, `6 hour fcst`,\n`0-1 hour acc fcst`, or an ECMWF `step` in hours.",
@@ -2294,6 +2320,17 @@
             "null"
           ]
         },
+        "fieldInMessage": {
+          "default": null,
+          "description": "Which field of its message this entry is, counting from 1, as the\n`k` of a wgrib2 sidecar's `N.k` counts it (#1840).\n\nA GRIB2 message may carry several fields, repeating its sections 2\nto 7, 3 to 7 or 4 to 7 (WMO FM 92 regulation 92.1.3), and each field\nis its own entry, with its own [`index`](Self::index). NCEP's RAP\nwrites the U and V winds at a level this way. The entries of one\nmessage share [`offset_bytes`](Self::offset_bytes) and\n[`total_length_bytes`](Self::total_length_bytes), so a host holding\nthat message's bytes alone (`Session::open_message_at`) decodes\nfield `k` as its entry `k - 1`. `1` for a message of one field,\nwhich every GRIB1 message is.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`offset_hours`](Self::offset_hours). Every `MessageInfo` this\nversion returns carries it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.7.0"
+        },
         "fingerprint": {
           "$ref": "#/$defs/MessageFingerprint",
           "description": "What makes this message the same message in another copy of its\nfile (#959). A host that holds a message from a file that has since\nchanged finds it again by comparing this: see [`MessageFingerprint`]."
@@ -2349,7 +2386,7 @@
           ]
         },
         "offsetBytes": {
-          "description": "Byte offset of the message's first byte within the container, so a\nhost can range-fetch this message alone on a later visit.",
+          "description": "Byte offset of the message's first byte within the container, so a\nhost can range-fetch this message alone on a later visit.\n\nFor a field of a GRIB2 message that carries several, the message's\noffset, which every field of it shares: see\n[`field_in_message`](Self::field_in_message).",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -2505,6 +2542,15 @@
           "description": "As [`MessageInfo::ensemble_member`].",
           "format": "uint8",
           "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fieldInMessage": {
+          "description": "As [`MessageInfo::field_in_message`].",
+          "format": "uint32",
           "minimum": 0,
           "type": [
             "integer",
@@ -2672,6 +2718,7 @@
       "required": [
         "index",
         "offsetBytes",
+        "fieldInMessage",
         "parameter",
         "abbreviation",
         "units",

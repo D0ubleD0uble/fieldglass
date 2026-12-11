@@ -39,6 +39,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": null,
@@ -187,6 +188,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 8192,
           "derivedForecast": null,
@@ -335,6 +337,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 6114,
           "derivedForecast": null,
@@ -483,6 +486,7 @@
         "abbreviation": "MSLET",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 6045,
           "derivedForecast": null,
@@ -631,6 +635,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 720,
           "derivedForecast": null,
@@ -779,6 +784,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": null,
@@ -927,6 +933,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": null,
@@ -1059,6 +1066,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 4160,
           "derivedForecast": null,
@@ -1188,6 +1196,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 192,
           "derivedForecast": null,
@@ -1317,6 +1326,7 @@
         "abbreviation": "2t",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dimensions": [
             8,
@@ -1453,6 +1463,7 @@
         "abbreviation": "WIND",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dimensions": [
             135,
@@ -1589,6 +1600,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 147840,
           "derivedForecast": null,
@@ -1721,6 +1733,7 @@
         "abbreviation": "VGRD",
         "derivedForecast": "Spread of all members",
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": 4,
@@ -1869,6 +1882,7 @@
         "abbreviation": "VGRD",
         "derivedForecast": "Derived forecast, kind missing",
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": 255,

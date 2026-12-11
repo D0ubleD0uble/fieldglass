@@ -1711,8 +1711,9 @@ pub type Grib1File = GribFile<std::sync::Arc<[u8]>>;
 pub type Grib2File = GribFile<()>;
 
 impl<B> GribFile<B> {
-    /// How many messages the file holds: `message(i)` answers for every `i`
-    /// below it. The browser host's `count()`, and `fieldglass::Session::count`.
+    /// How many entries the file holds, one per field of every message (#1840):
+    /// `message(i)` answers for every `i` below it. The browser host's
+    /// `count()`, and `fieldglass::Session::count`.
     pub fn count(&self) -> u32 {
         self.stream.session.count()
     }
