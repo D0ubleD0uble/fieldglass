@@ -138,6 +138,28 @@ coordinates place them, and any other placement is refused. It's built behind
 `fieldglass-wasm`'s `zarr` feature, and ships in the package's
 `@fieldglass/wasm/full` entry (#1158).
 
+## An ICON grid the file doesn't carry
+
+An ICON field names its grid and leaves the coordinates to another file
+([ADR-0019](../../decisions/0019-icon-grid-coordinates-come-from-outside-the-message.md)).
+The split is the same as ADR-0005's: the host finds the bytes, and the
+session decides whether they fit. Both hosts take the same bytes-in call
+(`attachGrid`, provisional, #420), and the session matches by the grid's
+UUID, reference number and point count, never by a file name or a table.
+
+The extension looks in order: CLAT and CLON already in the file, coordinates
+already attached, the UUID-to-file association it remembers in
+`globalStorageUri`, sibling files in the same folder (headers only), and a
+file the user picks with Choose grid file... (#1987). It reads the
+`grid_unresolved` placement to decide to offer that, never the refusal's
+text. A grid NetCDF of up to 1.86 GB is read by range through a file-backed
+source rather than handed over whole (#1988).
+
+The browser app passes whatever bytes its page has. opendata.dwd.de sends no
+CORS headers, so an app that wants DWD's files needs its own proxy. Neither
+host makes a network request for a grid in 0.7.0; the opt-in download is
+#1990, deferred.
+
 ## One field, from a bucket to a texture
 
 This is the sequence the browser runs for a single GRIB2 message. Every arrow
