@@ -83,14 +83,22 @@ own handle on each file from the same bytes or store directory, and runs one
 call at a time. The provider reaches it through one interface,
 `OffThread.run(handle, method, args, signal)`, with the same `{ signal }`
 rules, so an `AsyncTask` binding can take the worker's place without touching
-a call site. Cancel rejects at once and ends the worker, and the next call
-opens the files again in a new one. Node cannot interrupt native code, so the
-ended worker still runs its call to the end before its thread exits; the
-`AsyncTask` step's cooperative cancel flag is what stops the work itself. A call that a
-newer one of the same kind replaced is left to finish, and its answer is
-dropped. Listing a file (`count`, `messageListing`, `variables`, `sliceGrid`,
-`axisValues`) stays on the host's thread, reading what the handle indexed when
-it opened.
+a call site. A call that a newer one of the same kind replaced is left to
+finish, and its answer is dropped. Cancel rejects at once, and ends the worker
+when it is running the canceled call or one that a newer call replaced. Node
+cannot interrupt native code, so the ended worker still runs its call to the
+end before its thread exits. At most one ended worker is left doing that: the
+next worker starts, and opens the files again, once it has exited, so the
+calls after a Cancel wait for the rest of the canceled one. The `AsyncTask`
+step's cooperative cancel flag is what stops the work itself. Listing a file
+(`count`, `messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on
+the host's thread, reading what the handle indexed when it opened.
+
+There is one worker, and one queue, for every panel and every CSV export in
+the window. A long export holds up the renders of every panel until it ends,
+and a panel's Cancel does not reach it; only the export's own notification
+does, once it has run 10 seconds. Per-panel queues, or a second worker for
+exports, are left for later.
 
 ## One window of a Zarr store
 
