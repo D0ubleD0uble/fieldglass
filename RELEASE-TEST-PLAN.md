@@ -273,6 +273,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t63.grib2`, `bifourier_ellipse_ieee32.grib2` | 1 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_unsupported_type.nc` | 1 |
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
+| `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
 
 ---
 
@@ -551,6 +552,39 @@ small, and it is *not* a substitute for the per-feature sections below it.
       `Szip_float_data_be` both render, starting 0.333, 0.667, 1.0. Failure
       looks like a dataset that no longer renders, a `Scale_offset_*` with
       a Render button, or a reason in the Rust form `FloatLayout { … }`.
+
+## 2. A slow render does not freeze VS Code, and Cancel stops it (#1060)
+
+`F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2`. Its Mollweide
+map takes about a second to draw, long enough to watch. Open it and click
+Render on its one message.
+
+- [ ] **The panel says it is drawing, with Cancel.** Pick Mollweide in
+      Projection. Within a moment a box in the panel's top-right corner reads
+      `Drawing…`, with a moving bar and a Cancel button, and it goes when the
+      map is drawn. A map that draws in under about a tenth of a second
+      (switch back to Source projection) shows no box at all. Failure looks
+      like no box during the Mollweide draw, a box that stays after the map
+      is drawn, or the page moving down when it appears.
+- [ ] **VS Code answers while the map is drawn.** Pick Robinson, and at once
+      open the Command Palette (Ctrl+Shift+P) and type in it. It opens and
+      takes the typing while the map is still being drawn. Before 0.7.0 the
+      whole window froze until the map was done.
+- [ ] **Cancel stops the drawing and keeps the old picture.** Pick Equal
+      Earth and press Cancel in the box before the map is drawn. The box goes
+      at once, the status line reads `Canceled. The picture is the one drawn
+      before.`, and the previous map stays. Pick Mollweide again: it is drawn
+      as usual. Failure looks like the new map arriving after Cancel, or no
+      map being drawn after it.
+- [ ] **A hidden panel's drawing shows in the status bar.** Pick Robinson and
+      at once click another editor tab in the same group, so the panel is
+      hidden. The status bar shows a spinner with `Fieldglass: drawing` and
+      the panel's tab name until the map is done, then it goes. A panel on
+      screen never shows one.
+- [ ] A CSV export that runs past about 10 seconds offers Cancel in a
+      notification. **Cannot be made by eye** with a committed file: every
+      export here ends within a second. `off-thread-panel.test.ts` ("A long
+      export offers Cancel in a notification") covers it.
 
 ---
 

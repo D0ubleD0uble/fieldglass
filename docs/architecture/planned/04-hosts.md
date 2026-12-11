@@ -77,6 +77,21 @@ now:
 once, and an abort rejects with `signal.reason`. Neither host may declare a
 reserved name before #1085, and the same checker fails if one does.
 
+Until then the extension runs its long calls in a `worker_threads` worker that
+loads the addon itself (#1060), with no change to Rust. The worker opens its
+own handle on each file from the same bytes or store directory, and runs one
+call at a time. The provider reaches it through one interface,
+`OffThread.run(handle, method, args, signal)`, with the same `{ signal }`
+rules, so an `AsyncTask` binding can take the worker's place without touching
+a call site. Cancel rejects at once and ends the worker, and the next call
+opens the files again in a new one. Node cannot interrupt native code, so the
+ended worker still runs its call to the end before its thread exits; the
+`AsyncTask` step's cooperative cancel flag is what stops the work itself. A call that a
+newer one of the same kind replaced is left to finish, and its answer is
+dropped. Listing a file (`count`, `messageListing`, `variables`, `sliceGrid`,
+`axisValues`) stays on the host's thread, reading what the handle indexed when
+it opened.
+
 ## One window of a Zarr store
 
 A store is many objects, and the browser fetches only the ones a view needs.
