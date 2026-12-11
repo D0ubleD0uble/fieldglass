@@ -628,8 +628,8 @@ Render on its one message.
 - **#1968, four renamed Rust names.** A rename of `normalize_lon`,
   `Palette::normalize`, `SpatialIndex::center` and
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
-  compiler checks every caller, and `cargo semver-checks` lists exactly these
-  four as the break.
+  compiler checks every caller, and `cargo semver-checks` lists these four
+  among the `fieldglass-core` breaks.
 
 ## Recording the outcome
 
