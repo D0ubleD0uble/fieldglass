@@ -39,6 +39,11 @@ export type Address =
      * message `n`'s offset — so two items can carry the identical range
      * and differ only here. 1-based, matching the `m` wgrib2 writes;
      * `None` when the message holds a single field.
+     *
+     * The GRIB2 reader lists each field of such a message as its own
+     * entry, so after a host opens the message's bytes alone (the
+     * umbrella's `Session::open_message_at`), field `m` is entry `m - 1`,
+     * and its `MessageInfo::field_in_message` is `m` (#1840).
      */
     subIndex: number | null;
   }
@@ -712,7 +717,12 @@ export type ApiError =
     detail: string;
   }
   /**
-   * The container opened but a section did not parse.
+   * The container opened but a section did not parse: the file is damaged
+   * or does not follow its format's specification.
+   *
+   * A section that is valid but stored in a way this build does not read,
+   * such as a packing template it does not decode, is `unsupported`
+   * instead (#1061).
    */
   | {
     code: "decode";
@@ -756,6 +766,11 @@ export type ApiError =
    * a chunk of its size may keep; or a slice across, or a line holding, an
    * axis of length 0, or a field with no cells, which has nothing to draw
    * (#1425).
+   *
+   * It is also a section the file stores validly in a way this build does
+   * not read: a packing template, a compression filter, a datatype or a
+   * layout version it does not decode (#1061). Those were `decode` before
+   * 0.7.0. A section that is damaged is still `decode`.
    */
   | {
     code: "unsupported";
@@ -889,8 +904,22 @@ export interface ErrorLocation {
    * given. For a reader opened on one message, such as a GRIB reader's
    * `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
    * so 0, not its index in the file.
+   *
+   * For a GRIB2 message that carries several fields this is the entry's
+   * index, the one `Session::count` counts and a host decodes by,
+   * and `field_in_message` says which field.
    */
   messageIndex: number | null;
+  /**
+   * Which field of a GRIB2 message that carries several, counting from 1,
+   * as `MessageInfo::field_in_message` and wgrib2's `N.k` count
+   * them (#1840). `None` for a message of one field.
+   *
+   * A `u16`, which keeps `ApiError` as small as it was before this field:
+   * a message of more than 65,535 fields is not one a producer writes, and
+   * a field past that is `None` here, as a message index past `u32` is.
+   */
+  fieldInMessage: number | null;
   /**
    * Where the failing part starts, within the bytes the reader was given:
    * the section's first byte when `section` is known,
@@ -983,6 +1012,16 @@ export interface Expectation {
    * wgrib2 `.idx` would mean them, the vocabulary the builders document.
    */
   dialect: Dialect | null;
+  /**
+   * Which field of its message the record is, counting from 1: the `k` of
+   * a wgrib2 `N.k` line (#1840). `None` when the line names a whole message
+   * (`N`), and for an ECMWF `.index`, which has no sub-message records.
+   *
+   * The fields of one message share its byte range and, often, its
+   * parameter, level and forecast, so this is the claim that tells two
+   * such fields apart when the rest of the line would hold for either.
+   */
+  fieldInMessage?: number | null;
 }
 
 /**
@@ -2051,6 +2090,10 @@ export interface MessageInfo {
   /**
    * Byte offset of the message's first byte within the container, so a
    * host can range-fetch this message alone on a later visit.
+   *
+   * For a field of a GRIB2 message that carries several, the message's
+   * offset, which every field of it shares: see
+   * `field_in_message`.
    */
   offsetBytes: number;
   /**
@@ -2292,6 +2335,27 @@ export interface MessageInfo {
    */
   derivedForecast?: string | null;
   /**
+   * Which field of its message this entry is, counting from 1, as the
+   * `k` of a wgrib2 sidecar's `N.k` counts it (#1840).
+   *
+   * A GRIB2 message may carry several fields, repeating its sections 2
+   * to 7, 3 to 7 or 4 to 7 (WMO FM 92 regulation 92.1.3), and each field
+   * is its own entry, with its own `index`. NCEP's RAP
+   * writes the U and V winds at a level this way. The entries of one
+   * message share `offset_bytes` and
+   * `total_length_bytes`, so a host holding
+   * that message's bytes alone (`Session::open_message_at`) decodes
+   * field `k` as its entry `k - 1`. `1` for a message of one field,
+   * which every GRIB1 message is.
+   *
+   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
+   * the way in, and the declarations make it optional, as with
+   * `offset_hours`. Every `MessageInfo` this
+   * version returns carries it.
+   */
+  fieldInMessage?: number | null;
+  /**
    * The hours from the reference time to the start of what the message
    * describes, the same rule in both GRIB editions. That is a
    * forecast's lead, 0 for an analysis or a statistic over analyses
@@ -2369,6 +2433,10 @@ export interface MessageListing {
    * As `MessageInfo::offset_bytes`.
    */
   offsetBytes: number;
+  /**
+   * As `MessageInfo::field_in_message`.
+   */
+  fieldInMessage: number | null;
   /**
    * As `MessageInfo::parameter`.
    */

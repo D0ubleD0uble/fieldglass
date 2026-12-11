@@ -449,20 +449,24 @@ fn rap_with_cod_style(bits: u8) -> Vec<u8> {
 }
 
 /// The codec reports `Unsupported` for more than a reduction past the pyramid
-/// (#1182): here the COD's code-block style sets bit 7 without bit 6, a
-/// reserved Part 1 style it does not decode at any level. (Until rust-j2k 0.5
-/// the HTJ2K bit 6 was refused the same way; see the next test.) Asking at
-/// reduction zero is no answer, so the reply is `decode`, as it is at
-/// reduction zero, and a level the codestream does carry is not blamed on the
-/// level.
+/// (#1182): here the COD's code-block style sets bit 7 without bit 6, a style
+/// it does not decode at any level. (Until rust-j2k 0.5 the HTJ2K bit 6 was
+/// refused the same way; see the next test.) The codec's `Unsupported` is a
+/// feature it does not decode, not damage, so the reply is `unsupported` at
+/// every level, reduction zero and `decode` included (#1061), and a level the
+/// codestream does carry is not blamed on the level.
 #[test]
-fn a_codestream_the_codec_refuses_for_another_reason_is_a_decode_error() {
+fn a_codestream_the_codec_does_not_decode_is_unsupported_at_every_level() {
     let session = Session::open(rap_with_cod_style(0x80)).expect("the sections still frame");
+    let err = session
+        .decode(0, &DecodeOptions::default())
+        .expect_err("a code-block style the codec does not decode");
+    assert_eq!(err.code(), "unsupported", "decode: {err:?}");
     for reduce in [0, 1, 5] {
         let err = session
             .decode_display(0, &DisplayDecodeOptions::new(reduce))
             .expect_err("a code-block style the codec does not decode");
-        assert_eq!(err.code(), "decode", "reduce {reduce}: {err:?}");
+        assert_eq!(err.code(), "unsupported", "reduce {reduce}: {err:?}");
         // The premise: the codec's refusal is the style bit, not a damaged
         // header or the reader's HTJ2K refusal.
         assert!(err.message().contains("code-block style"), "{err:?}");
@@ -479,6 +483,49 @@ fn a_codestream_the_codec_refuses_for_another_reason_is_a_decode_error() {
     open(RAP)
         .decode_display(0, &DisplayDecodeOptions::new(5))
         .expect("the last level the pyramid carries");
+}
+
+/// The RAP message with its codestream's component sub-sampled by 128 on
+/// both axes and the image and tile grown to match, so the component is still
+/// the 451 × 337 grid but the image area is 128² times it, past the reader's
+/// JPEG 2000 sample limit at reductions 0 and 1. A valid codestream, too large
+/// to read here.
+fn rap_over_the_sample_limit() -> Vec<u8> {
+    rap_with_codestream(|cs| {
+        // SIZ: Xsiz at 8, Ysiz 12, XTsiz 24, YTsiz 28; component 0's XRsiz
+        // and YRsiz at 43 and 44.
+        for at in [8, 12, 24, 28] {
+            let v = u32::from_be_bytes(cs[at..at + 4].try_into().unwrap()) * 128;
+            cs[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        }
+        assert_eq!((cs[43], cs[44]), (1, 1), "the premise: not sub-sampled");
+        cs[43] = 128;
+        cs[44] = 128;
+    })
+}
+
+/// A codestream past the sample limit is `unsupported` from `decode` and from
+/// `decode_display` at every level that is past it, never `decode`: the file
+/// is valid and too large to read here, and a level does not change that
+/// (#1061).
+#[test]
+fn a_codestream_past_the_sample_limit_is_unsupported_at_every_level() {
+    let session = Session::open(rap_over_the_sample_limit()).expect("the sections still frame");
+    let err = session
+        .decode(0, &DecodeOptions::default())
+        .expect_err("past the sample limit");
+    assert_eq!(err.code(), "unsupported", "decode: {err:?}");
+    assert!(err.message().contains("sample limit"), "{err:?}");
+    for reduce in [0, 1] {
+        let err = session
+            .decode_display(0, &DisplayDecodeOptions::new(reduce))
+            .expect_err("past the sample limit");
+        assert_eq!(err.code(), "unsupported", "reduce {reduce}: {err:?}");
+        assert!(
+            err.message().contains("sample limit"),
+            "reduce {reduce}: {err:?}"
+        );
+    }
 }
 
 /// An HTJ2K codestream (ISO/IEC 15444-15) in template 5.40 is still refused at

@@ -121,6 +121,90 @@ fn a_damaged_section_at_open_names_the_message_and_section() {
     assert_eq!(location.byte_offset, Some(one.len() as u64), "{location:?}");
 }
 
+/// A valid message in a template Fieldglass does not decode to a grid is
+/// `unsupported`, not `decode` (#1061): bi-Fourier coefficients (5.53) have
+/// no inverse transform here. The reason, the place and the reader's error
+/// are the ones `decode` carried.
+#[test]
+fn a_template_fieldglass_does_not_read_is_unsupported() {
+    let bytes = std::fs::read("../fieldglass-grib2/tests/fixtures/bifourier_ellipse_ieee32.grib2")
+        .expect("the fixture");
+    let session = Session::open(bytes).expect("opens");
+    let err = session
+        .decode(0, &DecodeOptions::default())
+        .expect_err("bi-Fourier has no grid to decode onto");
+
+    assert_eq!(err.code(), "unsupported", "{err:?}");
+    assert!(matches!(err, Error::Unsupported { .. }), "{err:?}");
+    let location = err.location().expect("a reader's refusal says where");
+    assert_eq!(location.message_index, Some(0));
+    let source = err.source().expect("the reader's error is the source");
+    assert!(
+        matches!(
+            source.downcast_ref::<FieldglassError>(),
+            Some(FieldglassError::UnsupportedSection(_))
+        ),
+        "{source:?}"
+    );
+    assert!(err.message().contains("bi-Fourier"), "{}", err.message());
+
+    let json = serde_json::to_value(&err).expect("serialize");
+    assert_eq!(json["code"], "unsupported");
+    assert_eq!(json["location"]["messageIndex"], 0);
+    assert_eq!(json["detail"], source.to_string());
+}
+
+/// The fixture at `path` with the payload of its first §7 overwritten by
+/// `fill`, from the payload's first byte.
+fn with_data_overwritten(path: &str, fill: &[u8]) -> Vec<u8> {
+    let mut bytes = std::fs::read(path).expect("the fixture");
+    let found = sections(&bytes, 0);
+    let &(_, ds) = found.iter().find(|(n, _)| *n == 7).expect("a §7");
+    let len = u32::from_be_bytes(bytes[ds..ds + 4].try_into().unwrap()) as usize;
+    let payload = &mut bytes[ds + 5..ds + len];
+    for (b, f) in payload.iter_mut().zip(fill.iter().cycle()) {
+        *b = *f;
+    }
+    bytes
+}
+
+/// A damaged compressed data section is `decode`, not `unsupported`: no
+/// build reads it, so the code must not say "not read yet" (#1061). A CCSDS
+/// stream of zeros, and a JPEG 2000 §7 that is not a codestream, were both
+/// `UnsupportedSection` before the audit.
+#[test]
+fn a_damaged_compressed_data_section_is_decode() {
+    for (path, fill) in [
+        (
+            "../fieldglass-grib2/tests/fixtures/ccsds_regular_latlon.grib2",
+            &[0u8][..],
+        ),
+        (
+            "../fieldglass-grib2/tests/fixtures/jpeg2000_regular_latlon.grib2",
+            &[0u8][..],
+        ),
+    ] {
+        let session = Session::open(with_data_overwritten(path, fill)).expect("opens");
+        let err = session
+            .decode(0, &DecodeOptions::default())
+            .expect_err("the data section is damaged");
+        assert_eq!(err.code(), "decode", "{path}: {err:?}");
+        let source = err.source().expect("the reader's error is the source");
+        assert!(
+            matches!(
+                source.downcast_ref::<FieldglassError>(),
+                Some(FieldglassError::Parse(_))
+            ),
+            "{path}: {source:?}"
+        );
+        assert_eq!(
+            err.location().and_then(|l| l.section),
+            Some(7),
+            "{path}: {err:?}"
+        );
+    }
+}
+
 /// Every object of a store directory, keyed as a store names it.
 fn objects(root: &Path) -> Vec<(String, Vec<u8>)> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {

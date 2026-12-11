@@ -2,12 +2,13 @@
 //
 // With Compare `(off)`, Field B changes nothing on the map, but its picker
 // (a GRIB message, or a slice panel's steppers, not-dated note and all) still
-// showed. It now hides the way the graticule spacing does (#1260): it keeps its
-// room, so turning Compare on or off does not move the toolbar or the map
-// under it (#1228), and the Field B chosen before comes back with it. A slice
-// panel's steppers keep one control row of room and no more, as the Bounds
-// fields do (#1429). The Vectors row's V component and arrow spacing follow
-// Arrows the same way. Driven through the real panel and the real provider.
+// showed. It now hides with Compare off, and the Field B chosen before comes
+// back with it. It used to keep its room while hidden, so that turning Compare
+// on could not move the map under the toolbar (#1228, #1260); the controls are
+// in a drawer beside or under the map now (#1054), so hidden it takes no room
+// and the map still stays where it is. The Vectors row's V component and
+// arrow spacing follow Arrows the same way. Driven through the real panel and
+// the real provider.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -72,20 +73,17 @@ async function openSlice(file: string, variable: string): Promise<{ panel: RealP
   return { panel, close };
 }
 
-/** Where Field B's picker and the map sit, measured from the toolbar's top,
- *  with the toolbar's height: what must not move as Compare is toggled. The
- *  line above the toolbar can wrap differently with Compare on, so positions
- *  are taken from the toolbar, not the page. */
+/** What must not move as Compare is toggled: the map's corner (a difference
+ *  map's color bar has labels of other widths, which change the map's width,
+ *  as they always have) and the top of the controls. */
 function layout(state: PageState) {
-  const b = state.compareFieldBControl;
-  assert.ok(b, "the panel has Field B's picker");
-  const top = state.toolbar.box.top;
+  assert.ok(state.image, "the map is on screen");
   return {
-    fieldB: { left: b.box.left, top: b.box.top - top, right: b.box.right, bottom: b.box.bottom - top },
-    toolbarHeight: state.toolbar.box.bottom - top,
-    imageBelowToolbar: state.image.top - state.toolbar.box.bottom,
+    image: { left: state.image.left, top: state.image.top },
+    toolbarTop: state.toolbar.box.top,
   };
 }
+const sliceLayout = layout;
 
 function assertHidden(state: PageState, what: string): void {
   const b = state.compareFieldBControl;
@@ -93,7 +91,7 @@ function assertHidden(state: PageState, what: string): void {
   assert.strictEqual(b.visibility, "hidden", `${what}: Field B's picker is hidden`);
   assert.ok(b.controls.length > 0, `${what}: Field B's picker has controls`);
   assert.ok(b.controls.every((v) => v === "hidden"), `${what}: every Field B control is hidden: ${b.controls}`);
-  assert.ok(b.box.right - b.box.left > 0 && b.box.bottom - b.box.top > 0, `${what}: its room is kept`);
+  assert.ok(b.box.right - b.box.left === 0 && b.box.bottom - b.box.top === 0, `${what}: it takes no room`);
 }
 
 function assertShown(state: PageState, what: string): void {
@@ -104,17 +102,10 @@ function assertShown(state: PageState, what: string): void {
   assert.strictEqual(b.cut, 0, `${what}: every Field B stepper is shown whole`);
 }
 
-/** Hidden, Field B's steppers keep one control row of room and no more
- *  (#1429's rule for the Bounds fields), inside the toolbar. */
-function assertOneRow(state: PageState, what: string): void {
-  const b = state.compareFieldBControl;
-  assert.ok(b, `${what}: the panel has Field B's steppers`);
-  const height = b.box.bottom - b.box.top;
-  assert.ok(height <= b.rowHeight + 0.5, `${what}: the hidden steppers keep ${height} px, more than one row of ${b.rowHeight} px`);
-  assert.ok(
-    b.box.left >= state.toolbar.box.left - 0.5 && b.box.right <= state.toolbar.box.right + 0.5,
-    `${what}: the hidden steppers stay inside the toolbar`,
-  );
+/** A narrow page: nothing runs past the toolbar, and the page does not
+ *  scroll sideways. */
+function assertFits(state: PageState, what: string): void {
+  assert.deepStrictEqual(state.toolbar.outside, [], `${what}: no control runs past the toolbar`);
   assert.ok(!state.toolbar.pageScrollsSideways, `${what}: the page scrolls sideways`);
 }
 
@@ -140,7 +131,7 @@ async function stepFieldB(panel: RealPanel, dim: number, index: number): Promise
 suite("Field B's picker shows only while Compare is on (#1715)", function () {
   this.timeout(120_000);
 
-  test("GRIB: the Field B message picker hides with Compare off, keeps its room and its choice", async () => {
+  test("GRIB: the Field B message picker hides with Compare off and keeps its choice", async () => {
     const { panel, close } = await openTriple();
     try {
       const opened = await panel.drive([]);
@@ -185,50 +176,50 @@ suite("Field B's picker shows only while Compare is on (#1715)", function () {
     }
   });
 
-  test("slice panel: Field B's steppers hide with Compare off, keep their room and their indices", async () => {
+  test("slice panel: Field B's steppers hide with Compare off and keep their indices", async () => {
     const { panel, close } = await openSlice(SLICE(), "temperature");
     try {
       const opened = await panel.drive([]);
       assert.ok(opened.steppers && opened.steppers.fieldB.length > 0, "the variable has a Field B stepper");
       const dim = opened.steppers.fieldB[0].dim;
       assertHidden(opened, "Compare off as the panel opens");
-      const before = layout(opened);
+      const before = sliceLayout(opened);
 
       let { state } = await setOp(panel, "a_minus_b");
       assertShown(state, "Compare on");
-      assert.deepStrictEqual(layout(state), before, "turning Compare on moves nothing");
+      assert.deepStrictEqual(sliceLayout(state), before, "turning Compare on moves nothing");
 
       await stepFieldB(panel, dim, 1);
       // Field B's coordinate text follows its index, so its width does too:
       // what must not move is measured again at the new index.
-      const stepped = layout(await panel.drive([]));
+      const stepped = sliceLayout(await panel.drive([]));
 
       let compare: Msg;
       ({ state, compare } = await setOp(panel, ""));
       assert.strictEqual(compare, undefined, "Compare off asks for no Field B");
       assertHidden(state, "Compare off again");
       assert.strictEqual(state.steppers?.fieldB.find((s) => s.dim === dim)?.index, "1", "Field B's index is kept");
-      assert.deepStrictEqual(layout(state), stepped, "turning Compare off moves nothing");
+      assert.deepStrictEqual(sliceLayout(state), stepped, "turning Compare off moves nothing");
 
       ({ state, compare } = await setOp(panel, "a_minus_b"));
       assertShown(state, "Compare on again");
       assert.strictEqual(compare?.sliceIndicesB?.[dim], 1, "the render compares with the index set before");
-      assert.deepStrictEqual(layout(state), stepped, "turning Compare on again moves nothing");
+      assert.deepStrictEqual(sliceLayout(state), stepped, "turning Compare on again moves nothing");
     } finally {
       close();
     }
   });
 
-  test("a narrow slice panel: hidden, Field B keeps one control row; shown, every stepper", async () => {
+  test("a narrow slice panel: hidden, Field B takes no room; shown, every stepper", async () => {
     const { panel, close } = await openSlice(ERSST(), "sst");
     try {
-      // The hidden row stays one row at 450 px and below, where its steppers
-      // would wrap (#1729 widened what can wrap in them).
+      // At 450 px and below its steppers wrap when shown (#1729 widened what
+      // can wrap in them).
       let state = await panel.drive([]);
       for (const px of [450, 300, 200]) {
         state = await panel.drive([pageWidth(px)]);
         assertHidden(state, `${px} px, Compare off`);
-        assertOneRow(state, `${px} px, Compare off`);
+        assertFits(state, `${px} px, Compare off`);
       }
       state = await panel.drive([pageWidth(300)]);
       const hidden = state.compareFieldBControl;
@@ -239,14 +230,12 @@ suite("Field B's picker shows only while Compare is on (#1715)", function () {
       const shown = state.compareFieldBControl;
       assert.ok(shown);
       assert.strictEqual(shown.steppers, 2, "time and lev");
-      assert.ok(
-        shown.box.bottom - shown.box.top > hidden.box.bottom - hidden.box.top,
-        "shown, the steppers take more than the one row kept for them",
-      );
+      assert.ok(shown.box.bottom - shown.box.top > hidden.box.bottom - hidden.box.top, "shown, the steppers take room");
+      assertFits(state, "300 px, Compare on");
 
       ({ state } = await setOp(panel, ""));
       assertHidden(state, "300 px, Compare off again");
-      assertOneRow(state, "300 px, Compare off again");
+      assertFits(state, "300 px, Compare off again");
     } finally {
       close();
     }
@@ -256,7 +245,7 @@ suite("Field B's picker shows only while Compare is on (#1715)", function () {
     const { panel, close } = await openSlice(SLICE(), "temperature");
     try {
       let state = await panel.drive([pageWidth(300)]);
-      assertOneRow(state, "300 px, Compare off");
+      assertFits(state, "300 px, Compare off");
       assert.ok(state.steppers && state.steppers.fieldB.length > 0, "the variable has a Field B stepper");
       const dim = state.steppers.fieldB[0].dim;
       await setOp(panel, "a_minus_b");
@@ -265,7 +254,7 @@ suite("Field B's picker shows only while Compare is on (#1715)", function () {
       let compare: Msg;
       ({ state } = await setOp(panel, ""));
       assertHidden(state, "300 px, Compare off");
-      assertOneRow(state, "300 px, Compare off, stepped");
+      assertFits(state, "300 px, Compare off, stepped");
       assert.strictEqual(state.steppers?.fieldB.find((s) => s.dim === dim)?.index, "1", "Field B's index is kept");
 
       ({ state, compare } = await setOp(panel, "a_minus_b"));
@@ -284,10 +273,10 @@ suite("Field B's picker shows only while Compare is on (#1715)", function () {
 suite("The V component and arrow spacing show only while Arrows is on (#1715)", function () {
   this.timeout(120_000);
 
-  test("they hide with Arrows off, keep their room and the V component chosen", async () => {
+  test("they hide with Arrows off and keep the V component chosen", async () => {
     const hidden = { "vector-field-v-label": "hidden", "vector-spacing-label": "hidden" };
     const shown = { "vector-field-v-label": "visible", "vector-spacing-label": "visible" };
-    const where = (s: PageState) => ({ toolbar: s.toolbar.box, image: s.image.top });
+    const where = (s: PageState) => ({ toolbarTop: s.toolbar.box.top, image: s.image.top });
     const { panel, close } = await openTriple();
     try {
       let state = await panel.drive([]);

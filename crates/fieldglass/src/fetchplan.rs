@@ -354,6 +354,10 @@ impl ParameterResolver for TableResolver {
 ///   level N (type 151), or the soil layer whose bottom is level N, which is
 ///   how eccodes numbers one.
 /// * **Reference time**: the ten digits `YYYYMMDDHH` both spellings carry.
+/// * **Field in message** (#1840): the `k` of a wgrib2 `N.k` line against
+///   [`MessageInfo::field_in_message`], so of two fields of one message that
+///   share a parameter, level and forecast, the line names one. Not compared
+///   when either side leaves it out.
 /// * **Forecast window** (#1117): a wgrib2 `anl`, `N hour fcst` or
 ///   `a-b hour acc fcst` against the message's forecast time and statistical
 ///   process, in seconds, so `0-0 day` and `0-0 hour` are one window; an
@@ -440,6 +444,17 @@ impl ParameterResolver for TableResolver {
 /// message's forecast window and qualifiers are not compared either.
 pub fn verify_message(expect: &Expectation, info: &MessageInfo) -> Result<(), Mismatch> {
     let ecmwf = expect.dialect == Some(Dialect::EcmwfIndex);
+
+    if let Some(promised) = expect.field_in_message
+        && let Some(actual) = info.field_in_message
+        && promised != actual
+    {
+        return Err(Mismatch::Field {
+            field: "fieldInMessage",
+            expected: promised.to_string(),
+            actual: actual.to_string(),
+        });
+    }
 
     if let Some(promised) = expect.parameter
         && let Some(actual) = grib2_parameter(&info.fingerprint)
@@ -2623,6 +2638,7 @@ mod tests {
         MessageInfo {
             index: 0,
             offset_bytes: 0,
+            field_in_message: Some(1),
             parameter: Some("Temperature".into()),
             abbreviation: Some(abbrev.into()),
             units: Some("K".into()),

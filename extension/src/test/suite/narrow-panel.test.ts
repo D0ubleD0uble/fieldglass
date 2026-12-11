@@ -2,10 +2,9 @@
 //
 // At 300, 450 and 900 px every control in every toolbar row stays inside the
 // toolbar's box: none is pushed past its right edge, where the page would
-// scroll sideways to reach it. And the Bounds row's Manual fields, which keep
-// their room on Auto so a gesture that ticks Manual does not move the map
-// (#1228), keep no more than one control row of it: they stay on one line,
-// which scrolls sideways where the four do not fit.
+// scroll sideways to reach it. And the Bounds row's Manual fields take no more
+// than one control row: they stay on one line, which scrolls sideways where
+// the four do not fit. On Auto they are hidden and take none (#1054).
 //
 // Driven through the real panel, at the widths a user drags it to: each width
 // is the page's whole width, the body's padding included.
@@ -32,6 +31,11 @@ import {
 
 /** The widths the issue names, as the page's whole width. */
 const WIDTHS = [300, 450, 900];
+
+/** The page width with the widest toolbar: just under the width where the
+ *  controls move from the bottom sheet to the drawer beside the map
+ *  (#1054). At 900 px the toolbar is the drawer, a third of the panel. */
+const WIDE = 680;
 
 /** A body `width` that makes the page `px` wide: the body's padding is
  *  1.5rem a side. */
@@ -170,7 +174,7 @@ suite("The toolbar in a narrow panel (#1429)", function () {
         await panel.drive([{ selector: `input[name="range-mode"][value="${mode}"]`, checked: true }, bounds(mode)]);
         for (const px of WIDTHS) {
           const state = await panel.drive([pageWidth(px)]);
-          assert.ok(state.toolbar.boundsFields, `${px} px ${mode}: the Bounds row is shown`);
+          assert.strictEqual(!!state.toolbar.boundsFields, mode === "manual", `${px} px ${mode}: the Manual fields show on Manual only`);
           assertInsideToolbar(state, px, `${px} px, ${mode}`);
           if (mode === "manual") await assertBoundsReachable(panel, px);
         }
@@ -341,10 +345,14 @@ suite("The toolbar in a narrow panel (#1429)", function () {
     }
   });
 
-  test("the Bounds row's Manual fields keep one control row of room at 300, 450 and 900 px", async () => {
+  test("the Bounds row's Manual fields take one control row at 300, 450 and 900 px, and none on Auto", async () => {
     await onWindMap(async (panel) => {
       for (const px of WIDTHS) {
-        for (const mode of ["auto", "manual"]) {
+        await panel.drive([bounds("auto")]);
+        const auto = (await panel.drive([pageWidth(px)])).toolbar;
+        assert.ok(auto.controlHeight > 0, `${px} px auto: the Bounds row is laid out`);
+        assert.strictEqual(auto.boundsFields, null, `${px} px auto: the Manual fields are hidden`);
+        for (const mode of ["manual"]) {
           await panel.drive([bounds(mode)]);
           const bar = (await panel.drive([pageWidth(px)])).toolbar;
           assert.ok(bar.boundsFields && bar.controlHeight > 0, `${px} px ${mode}: the Bounds row is laid out`);
@@ -385,13 +393,13 @@ suite("The toolbar in a narrow panel (#1429)", function () {
       assert.strictEqual(bar.boundsScroll?.left, 0, "a notch back returns to lat");
       assert.strictEqual(bar.focusedId, "bounds-lat-min", "and focus with it");
 
-      bar = (await panel.drive([pageWidth(900), { id: "bounds-lat-min", focus: true }])).toolbar;
+      bar = (await panel.drive([pageWidth(WIDE), { id: "bounds-lat-min", focus: true }])).toolbar;
       // The line stops paging a frame after the resize, from its observer.
       for (let i = 0; i < 20 && (bar.boundsScroll?.room ?? 0) > 0; i++) {
         await new Promise((r) => setTimeout(r, 50));
         bar = (await panel.drive([])).toolbar;
       }
-      assert.strictEqual(bar.boundsScroll?.room, 0, "at 900 px the four fields fit");
+      assert.strictEqual(bar.boundsScroll?.room, 0, `at ${WIDE} px the four fields fit`);
       bar = (await panel.drive([{ id: "bounds-manual-fields", wheelY: 100 }])).toolbar;
       assert.strictEqual(bar.wheelPrevented, false, "and the wheel over them is left to scroll the page");
     });
@@ -571,7 +579,7 @@ suite("The toolbar in a narrow panel (#1429)", function () {
       await panel.drive([bounds("manual")]);
       const visible = (b: Box, strip: Box) => b.right > strip.left + 0.5 && b.left < strip.right - 0.5;
       const whole = (b: Box, strip: Box) => b.left >= strip.left - 0.5 && b.right <= strip.right + 0.5;
-      let bar = (await panel.drive([pageWidth(900)])).toolbar;
+      let bar = (await panel.drive([pageWidth(WIDE)])).toolbar;
       // The fade and the paging follow a resize observer and the scroll
       // event, which the page hears a frame after the layout: a read
       // repeats until it has.
@@ -602,15 +610,21 @@ suite("The toolbar in a narrow panel (#1429)", function () {
         }
       };
       const outcome: string[] = [];
-      for (const px of [900, 450, 300]) {
-        bar = (await panel.drive([pageWidth(px), { id: "bounds-lat-min", focus: true }])).toolbar;
+      for (const px of [WIDE, 900, 450, 300]) {
+        await panel.drive([pageWidth(px), { id: "bounds-lat-min", focus: true }]);
+        // The line pages or not from its resize observer, a frame after the
+        // resize: read before it, a line paged at the last width (the drawer
+        // at 900 px, #1054) looks settled at this one.
+        await new Promise((r) => setTimeout(r, 150));
+        bar = (await panel.drive([])).toolbar;
         await settled((b) => b.boundsPairs.every((p) => p.paged === (b.boundsScroll?.room ?? 0) > 0));
         const paged = bar.boundsPairs[0]?.paged ?? false;
         outcome.push(`${px}: ${paged ? "paged" : "all four"}`);
         assert.deepStrictEqual(bar.boundsPairs.map((p) => p.label), ["lat", "lon"]);
-        // Wide, all four always fit; at 300 px they never do. Between, it
-        // is whichever the page's font allows: all four whole, or paged.
-        if (px === 900) assert.ok(!paged, "900 px: all four fields side by side");
+        // With the widest toolbar all four always fit; at 300 px they never
+        // do. Between, and in the drawer beside the map at 900 px (#1054),
+        // it is whichever the page's font allows: all four whole, or paged.
+        if (px === WIDE) assert.ok(!paged, `${WIDE} px: all four fields side by side`);
         if (px === 300) assert.ok(paged, "300 px: a pair to a page");
         if (!paged) {
           const strip = bar.boundsFields;

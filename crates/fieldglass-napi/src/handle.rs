@@ -67,9 +67,13 @@ pub fn open(env: Env, bytes: Uint8Array) -> napi::Result<Handle> {
 /// field, whatever `reduction` asks (a packing other than JPEG 2000, a bitmap,
 /// a reduced grid, or a grid family with no coarse grid), and for bytes that
 /// serve no level yet: wait for the whole message and decode that. Throws
-/// with `code: "unsupported_format"` for bytes that are not a GRIB message,
-/// and with `code: "decode"` for a GRIB2 message that ends before section 7
-/// or is damaged in sections 0 to 6. A GRIB1 message has no prefix decode,
+/// with `code: "unsupported"` too for a JPEG 2000 codestream that uses a
+/// feature the codec does not implement, or is past its size limits: the
+/// whole message gives the same answer, so don't wait for it. Throws with
+/// `code: "unsupported_format"` for bytes that are not a GRIB message, and
+/// with `code: "decode"` for a GRIB2 message that ends before section 7, is
+/// damaged in sections 0 to 6, or holds a codestream that is broken as far
+/// as it goes. A GRIB1 message has no prefix decode,
 /// so a partial one throws `decode` as well.
 #[napi(js_name = "decodeDisplayPrefix")]
 pub fn decode_display_prefix_for_js(
@@ -918,8 +922,10 @@ impl Handle {
         self.addressing().map_err(|e| e.throw(&env))
     }
 
-    /// How many messages the file holds: `message(i)` answers for every `i`
-    /// below it. Zero for a variable container.
+    /// How many entries the file holds, one per field of every message, so a
+    /// GRIB2 message that carries several fields is several entries (#1840):
+    /// `message(i)` answers for every `i` below it. Zero for a variable
+    /// container.
     #[napi(js_name = "count")]
     pub fn count_for_js(&self, env: Env) -> napi::Result<u32> {
         self.count().map_err(|e| e.throw(&env))
@@ -2439,6 +2445,28 @@ mod tests {
             .decode(0, Some(json!({ "dtype": "f16" })))
             .expect_err("an unknown width");
         assert_eq!(code(&e), Some("invalid_option"), "{e}");
+    }
+
+    /// A template the addon does not decode to a grid throws `unsupported`,
+    /// and a damaged data section still throws `decode` (#1061).
+    #[test]
+    fn decode_tells_an_unread_template_from_a_damaged_section() {
+        const BIFOURIER: &[u8] =
+            include_bytes!("../../fieldglass-grib2/tests/fixtures/bifourier_ellipse_ieee32.grib2");
+        let handle = Handle::from_vec(BIFOURIER.to_vec()).expect("opens");
+        let e = handle.decode(0, None).expect_err("bi-Fourier has no grid");
+        assert_eq!(code(&e), Some("unsupported"), "{e}");
+
+        // Bits per value raised to 32, so §7 is too short for the field.
+        let mut damaged = GRIB2.to_vec();
+        let mut at = 16;
+        while damaged[at + 4] != 5 {
+            at += u32::from_be_bytes(damaged[at..at + 4].try_into().unwrap()) as usize;
+        }
+        damaged[at + 19] = 32;
+        let handle = Handle::from_vec(damaged).expect("opens");
+        let e = handle.decode(0, None).expect_err("§7 is short");
+        assert_eq!(code(&e), Some("decode"), "{e}");
     }
 
     #[test]

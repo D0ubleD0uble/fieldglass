@@ -99,7 +99,7 @@ fn reduction_zero_is_the_message_field() {
             );
             assert_eq!(
                 got.geometry(),
-                &GridGeometry::from(&r.messages[i].gds),
+                &GridGeometry::from(&*r.messages[i].gds),
                 "{fixture}[{i}]: reduction 0 carries the message's own geometry"
             );
         }
@@ -200,7 +200,7 @@ fn the_coarse_mean_tracks_the_full_field() {
 fn the_coarse_grid_places_the_points_it_keeps() {
     for fixture in JPEG2000_FIXTURES {
         let r = reader(fixture);
-        let source = GridGeometry::from(&r.messages[0].gds);
+        let source = GridGeometry::from(&*r.messages[0].gds);
         for reduction in 1u8..=2 {
             let step = 1u32 << reduction;
             let coarse = r
@@ -264,7 +264,7 @@ fn a_reduction_past_the_pyramid_is_refused() {
     );
     // Not the geometry declining: at reduction 6 the grid is still 8×6.
     assert!(
-        GridGeometry::from(&r.messages[0].gds)
+        GridGeometry::from(&*r.messages[0].gds)
             .subsampled(6)
             .is_some(),
         "the geometry is not what refused"
@@ -358,7 +358,9 @@ fn an_exotic_scan_order_is_refused() {
         (SCAN_J_CONSECUTIVE, "j-consecutive"),
     ] {
         let mut r = reader("jpeg2000_regular_latlon.grib2");
-        let GridTemplate::LatLon(t) = &mut r.messages[0].gds.template else {
+        let GridTemplate::LatLon(t) =
+            &mut std::sync::Arc::make_mut(&mut r.messages[0].gds).template
+        else {
             panic!("the fixture is a regular lat/lon grid")
         };
         t.scanning_mode |= flag;
@@ -494,7 +496,7 @@ fn with_all_present_bitmap(bytes: &[u8], points: usize) -> Vec<u8> {
 #[test]
 fn a_section_that_disagrees_with_itself_is_refused() {
     let mut r = reader("jpeg2000_regular_latlon.grib2");
-    r.messages[0].gds.num_data_points += 1;
+    std::sync::Arc::make_mut(&mut r.messages[0].gds).num_data_points += 1;
     let err = r
         .decode_message_raster_with(0, DecodeOptions::new(1))
         .expect_err("the section disagrees with its own template");
@@ -505,12 +507,13 @@ fn a_section_that_disagrees_with_itself_is_refused() {
     );
 
     let mut r = reader("jpeg2000_regular_latlon.grib2");
-    let GridTemplate::LatLon(t) = &mut r.messages[0].gds.template else {
+    let GridTemplate::LatLon(t) = &mut std::sync::Arc::make_mut(&mut r.messages[0].gds).template
+    else {
         panic!("the fixture is a regular lat/lon grid")
     };
     (t.ni, t.nj) = (20_000, 20_000);
     // Agreeing with itself, so the cap is what refuses and not the check above.
-    r.messages[0].gds.num_data_points = 400_000_000;
+    std::sync::Arc::make_mut(&mut r.messages[0].gds).num_data_points = 400_000_000;
     let err = r
         .decode_message_raster_with(0, DecodeOptions::new(1))
         .expect_err("400 million points is past the cap");

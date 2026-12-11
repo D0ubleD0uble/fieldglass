@@ -42,7 +42,12 @@ pub enum Error {
         /// What was detected instead, in prose.
         detail: String,
     },
-    /// The container opened but a section did not parse.
+    /// The container opened but a section did not parse: the file is damaged
+    /// or does not follow its format's specification.
+    ///
+    /// A section that is valid but stored in a way this build does not read,
+    /// such as a packing template it does not decode, is `unsupported`
+    /// instead (#1061).
     #[non_exhaustive]
     Decode {
         /// The reader's reason, in its words.
@@ -80,6 +85,11 @@ pub enum Error {
     /// a chunk of its size may keep; or a slice across, or a line holding, an
     /// axis of length 0, or a field with no cells, which has nothing to draw
     /// (#1425).
+    ///
+    /// It is also a section the file stores validly in a way this build does
+    /// not read: a packing template, a compression filter, a datatype or a
+    /// layout version it does not decode (#1061). Those were `decode` before
+    /// 0.7.0. A section that is damaged is still `decode`.
     #[non_exhaustive]
     Unsupported {
         /// Which operation, and what about this message refuses it.
@@ -185,7 +195,19 @@ pub struct ErrorLocation {
     /// given. For a reader opened on one message, such as a GRIB reader's
     /// `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
     /// so 0, not its index in the file.
+    ///
+    /// For a GRIB2 message that carries several fields this is the entry's
+    /// index, the one [`crate::Session::count`] counts and a host decodes by,
+    /// and [`field_in_message`](Self::field_in_message) says which field.
     pub message_index: Option<u32>,
+    /// Which field of a GRIB2 message that carries several, counting from 1,
+    /// as [`crate::MessageInfo::field_in_message`] and wgrib2's `N.k` count
+    /// them (#1840). `None` for a message of one field.
+    ///
+    /// A `u16`, which keeps [`Error`] as small as it was before this field:
+    /// a message of more than 65,535 fields is not one a producer writes, and
+    /// a field past that is `None` here, as a message index past `u32` is.
+    pub field_in_message: Option<u16>,
     /// Where the failing part starts, within the bytes the reader was given:
     /// the section's first byte when [`section`](Self::section) is known,
     /// else the message's. For a reader opened on one message it counts from
@@ -228,12 +250,14 @@ impl ErrorLocation {
     fn fill_from(&mut self, outer: ErrorLocation) {
         let ErrorLocation {
             message_index,
+            field_in_message,
             byte_offset,
             section,
             template,
             variable,
         } = outer;
         self.message_index = self.message_index.or(message_index);
+        self.field_in_message = self.field_in_message.or(field_in_message);
         self.byte_offset = self.byte_offset.or(byte_offset);
         self.section = self.section.or(section);
         self.template = self.template.take().or(template);
@@ -247,6 +271,7 @@ impl From<fieldglass_core::ErrorLocation> for ErrorLocation {
             // A message index past `u32` is not one a host can ask for; the
             // session counts messages in `u32` too.
             message_index: l.message_index.and_then(|i| u32::try_from(i).ok()),
+            field_in_message: l.field_in_message.and_then(|k| u16::try_from(k).ok()),
             byte_offset: l.byte_offset,
             section: l.section,
             template: l.template,
@@ -261,6 +286,7 @@ impl std::fmt::Display for ErrorLocation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut core = fieldglass_core::ErrorLocation::default();
         core.message_index = self.message_index.map(|i| i as usize);
+        core.field_in_message = self.field_in_message.map(u32::from);
         core.byte_offset = self.byte_offset;
         core.section = self.section;
         core.template.clone_from(&self.template);
@@ -559,8 +585,10 @@ impl From<FieldglassError> for Error {
         // rather than `Decode` (#847, #942, #970, #997). So is a file listing more objects or longer
         // names than one listing holds (#921), or sharing a dense store or a
         // local heap that libhdf5 reads (#987), and a zstd frame stating a
-        // window larger than its chunk's decoder keeps (#989). Everything else
-        // is still the long tail.
+        // window larger than its chunk's decoder keeps (#989). A section the
+        // reader does not read is `Unsupported` too: the file is valid and
+        // this build does not decode it, which `Decode` (a damaged file) would
+        // misreport (#1061). Everything else is still the long tail.
         match kind {
             FieldglassError::ShortRead { at, got, wanted } => Self::ShortRead {
                 at,
@@ -569,7 +597,7 @@ impl From<FieldglassError> for Error {
                 location,
             },
             FieldglassError::NotFetched { keys, .. } => Self::NotFetched { keys, location },
-            too_large @ FieldglassError::Array(
+            refused @ FieldglassError::Array(
                 fieldglass_core::array::ArrayError::VariableTooLarge { .. }
                 | fieldglass_core::array::ArrayError::FieldTooLarge { .. }
                 | fieldglass_core::array::ArrayError::ChunkTooLarge { .. }
@@ -577,10 +605,11 @@ impl From<FieldglassError> for Error {
                 | fieldglass_core::array::ArrayError::ListingTooLarge { .. }
                 | fieldglass_core::array::ArrayError::SharedStorage { .. }
                 | fieldglass_core::array::ArrayError::WindowTooLarge { .. },
-            ) => Self::Unsupported {
-                detail: too_large.to_string(),
+            )
+            | refused @ FieldglassError::UnsupportedSection(_) => Self::Unsupported {
+                detail: refused.to_string(),
                 location,
-                cause: Cause(Some(Arc::new(too_large))),
+                cause: Cause(Some(Arc::new(refused))),
             },
             other => Self::Decode {
                 detail: other.to_string(),
@@ -704,7 +733,10 @@ mod tests {
         use fieldglass_core::array::ArrayError;
         let cases: Vec<(FieldglassError, &str)> = vec![
             (FieldglassError::Parse("p".into()), "decode"),
-            (FieldglassError::UnsupportedSection("5.99".into()), "decode"),
+            (
+                FieldglassError::UnsupportedSection("5.99".into()),
+                "unsupported",
+            ),
             (
                 FieldglassError::ShortRead {
                     at: 1,
@@ -737,6 +769,45 @@ mod tests {
             assert_eq!(location.section, Some(7), "{text}");
             assert_eq!(location.byte_offset, Some(99), "{text}");
         }
+    }
+
+    /// A section the reader does not read is `unsupported`, not `decode`
+    /// (#1061), and keeps the reason, the place and the reader's error that
+    /// `decode` carried.
+    #[test]
+    fn an_unread_section_is_unsupported_and_keeps_what_decode_carried() {
+        let reader = FieldglassError::UnsupportedSection("DRS template 5.99".into())
+            .at(fieldglass_core::ErrorLocation::section(7, 120).in_message(3));
+        let e = Error::from(reader);
+        let Error::Unsupported {
+            detail, location, ..
+        } = &e
+        else {
+            panic!("not unsupported: {e:?}");
+        };
+        assert_eq!(detail, "unsupported section: DRS template 5.99");
+        assert_eq!(location.message_index, Some(3));
+        assert_eq!(location.section, Some(7));
+        assert_eq!(location.byte_offset, Some(120));
+        let source = e.source().expect("the reader's error");
+        assert!(
+            matches!(
+                source.downcast_ref::<FieldglassError>(),
+                Some(FieldglassError::UnsupportedSection(_))
+            ),
+            "{source:?}"
+        );
+        assert_eq!(
+            e.to_string(),
+            "refused to read message 3, section 7, byte 120"
+        );
+        assert_eq!(
+            e.message(),
+            "unsupported section: DRS template 5.99 (at message 3, section 7, byte 120)"
+        );
+        // A damaged section is still `decode`.
+        let damaged = Error::from(FieldglassError::Parse("bitmap short".into()));
+        assert_eq!(damaged.code(), "decode");
     }
 
     /// The reader's error is the source, its text is not repeated in the

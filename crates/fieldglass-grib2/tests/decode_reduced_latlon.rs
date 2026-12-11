@@ -67,7 +67,7 @@ fn section_3_offset(bytes: &[u8]) -> usize {
 #[test]
 fn the_grid_reads_as_a_reduced_lat_lon_grid() {
     let reader = reader(FIXTURE);
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     assert_eq!(gds.points_per_row(), Some(PL.as_slice()), "the PL list");
     // eccodes' `reduced_ll`, and the name GRIB1 gives the same grid.
     assert_eq!(gds.template_name(), "reduced_latlon");
@@ -107,7 +107,7 @@ fn decode_yields_every_stored_point_eccodes_decodes() {
 #[test]
 fn the_raster_places_every_point_where_eccodes_does() {
     let reader = reader(FIXTURE);
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     let raster = reader.decode_message_raster(0).expect("raster");
     let geometry = GridGeometry::from(gds);
     assert_eq!(
@@ -184,7 +184,7 @@ fn a_reduced_grid_without_a_usable_list_is_refused_by_name() {
         let mut bytes = FIXTURE.to_vec();
         bytes[s3 + octet] = byte;
         let reader = reader(&bytes);
-        let gds = &reader.messages[0].gds;
+        let gds = &*reader.messages[0].gds;
         assert_eq!(gds.dimensions(), None, "{found}: no size");
         assert!(
             matches!(GridGeometry::from(gds), GridGeometry::Unsupported { .. }),
@@ -211,7 +211,7 @@ fn a_count_coded_missing_is_named_not_printed() {
     let mut bytes = regular.to_vec();
     bytes[s3 + 34..s3 + 38].copy_from_slice(&u32::MAX.to_be_bytes());
     let reader = reader(&bytes);
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     assert_eq!(gds.dimensions(), None);
     assert!(matches!(
         GridGeometry::from(gds),
@@ -232,7 +232,7 @@ fn a_count_coded_missing_is_named_not_printed() {
     let mut bytes = FIXTURE.to_vec();
     bytes[s3 + 34..s3 + 38].copy_from_slice(&u32::MAX.to_be_bytes());
     let reduced = Grib2Reader::from_bytes(bytes).expect("parses");
-    let gds = &reduced.messages[0].gds;
+    let gds = &*reduced.messages[0].gds;
     assert_eq!(gds.dimensions(), None);
     assert!(matches!(
         GridGeometry::from(gds),
@@ -262,7 +262,7 @@ fn a_stated_ni_with_a_list_reads_as_regular_and_is_refused_on_the_count() {
     let mut bytes = FIXTURE.to_vec();
     bytes[s3 + 30..s3 + 34].copy_from_slice(&36u32.to_be_bytes());
     let reader = reader(&bytes);
-    let gds = &reader.messages[0].gds;
+    let gds = &*reader.messages[0].gds;
     assert_eq!(gds.template_name(), "latlon");
     assert_eq!(
         gds.points_per_row(),

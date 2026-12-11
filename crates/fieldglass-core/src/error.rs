@@ -189,7 +189,16 @@ pub struct ErrorLocation {
     /// given. For a reader opened on one message, such as a GRIB reader's
     /// `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
     /// so 0, not its index in the file.
+    ///
+    /// A GRIB2 message that carries several fields (FM 92 regulation 92.1.3)
+    /// is one entry per field, and this is the entry's index: the index a
+    /// caller decodes it by. [`field_in_message`](Self::field_in_message)
+    /// then says which field of its message that entry is.
     pub message_index: Option<usize>,
+    /// Which field of a GRIB2 message that carries several, counting from 1
+    /// as wgrib2's `N.k` does (#1840). `None` for a message of one field, and
+    /// for every format that has no such thing.
+    pub field_in_message: Option<u32>,
     /// Where the failing part starts, within the bytes the reader was given:
     /// the section's first byte when [`section`](Self::section) is known,
     /// else the message's. For a reader opened on one message it counts from
@@ -247,6 +256,13 @@ impl ErrorLocation {
         self
     }
 
+    /// This location, in field `field` of its message, counting from 1.
+    #[must_use]
+    pub fn in_field(mut self, field: u32) -> Self {
+        self.field_in_message = Some(field);
+        self
+    }
+
     /// This location, decoded by template `section.number`.
     #[must_use]
     pub fn with_template(mut self, section: u8, number: u16) -> Self {
@@ -267,12 +283,14 @@ impl ErrorLocation {
     pub fn fill_from(&mut self, outer: &ErrorLocation) {
         let ErrorLocation {
             message_index,
+            field_in_message,
             byte_offset,
             section,
             template,
             variable,
         } = outer;
         self.message_index = self.message_index.or(*message_index);
+        self.field_in_message = self.field_in_message.or(*field_in_message);
         self.byte_offset = self.byte_offset.or(*byte_offset);
         self.section = self.section.or(*section);
         if self.template.is_none() {
@@ -287,13 +305,20 @@ impl ErrorLocation {
 impl std::fmt::Display for ErrorLocation {
     /// `message 3, section 7, template 5.0, byte 1234`, naming only what is
     /// known, or `an unknown place` when nothing is.
+    ///
+    /// For a field of a message that carries several, the index counts
+    /// fields, not messages, so it is named an entry and the field is said
+    /// beside it: `entry 3 (field 2 of its message), section 7, …` (#1840).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut parts = Vec::new();
         if let Some(v) = &self.variable {
             parts.push(format!("variable {v:?}"));
         }
-        if let Some(i) = self.message_index {
-            parts.push(format!("message {i}"));
+        match (self.message_index, self.field_in_message) {
+            (Some(i), Some(k)) => parts.push(format!("entry {i} (field {k} of its message)")),
+            (Some(i), None) => parts.push(format!("message {i}")),
+            (None, Some(k)) => parts.push(format!("field {k} of its message")),
+            (None, None) => {}
         }
         if let Some(s) = self.section {
             parts.push(format!("section {s}"));

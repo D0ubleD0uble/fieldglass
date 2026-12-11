@@ -95,6 +95,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": null,
@@ -2293,6 +2294,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 8192,
           "derivedForecast": null,
@@ -4460,6 +4462,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 6114,
           "derivedForecast": null,
@@ -7249,6 +7252,7 @@
         "abbreviation": "MSLET",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 6045,
           "derivedForecast": null,
@@ -9451,6 +9455,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 720,
           "derivedForecast": null,
@@ -11649,6 +11654,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": null,
@@ -13804,6 +13810,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": null,
@@ -15646,6 +15653,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 4160,
           "derivedForecast": null,
@@ -17843,6 +17851,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 192,
           "derivedForecast": null,
@@ -20038,6 +20047,7 @@
         "abbreviation": "2t",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dimensions": [
             8,
@@ -22216,6 +22226,7 @@
         "abbreviation": "WIND",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dimensions": [
             135,
@@ -26471,6 +26482,7 @@
         "abbreviation": "TMP",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 147840,
           "derivedForecast": null,
@@ -30588,6 +30600,48 @@
       }
     },
     {
+      "id": "error/unsupported_template",
+      "fixture": "fieldglass-grib2/tests/fixtures/bifourier_ellipse_ieee32.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
       "id": "error/short_read",
       "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
       "op": "decode",
@@ -32625,6 +32679,7 @@
         "abbreviation": "2t",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dimensions": [
             8,
@@ -32762,6 +32817,7 @@
         "abbreviation": "2t",
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dimensions": [
             8,
@@ -32899,6 +32955,7 @@
         "abbreviation": null,
         "derivedForecast": null,
         "ensembleMember": null,
+        "fieldInMessage": 1,
         "fingerprint": {
           "dataPoints": 496,
           "derivedForecast": null,

@@ -1,0 +1,49 @@
+{
+  "_comment": "A bitmap (indicator 0), no bitmap (255), then a reuse (254), which per Code Table 6.0 is the first field's bitmap. eccodes 2.34.1 applies the 255 instead and fails, so each field's values are eccodes' decode of the standalone message it was spliced from (same section 7, same mask inline). Regenerate with tools/build_grib2_multi_field_fixtures.py.",
+  "eccodesOracle": "ecCodes Version 2.34.1",
+  "eccodesEncoder": "ecCodes Version 2.48.0",
+  "fields": [
+    [
+      1.0,
+      null,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      null,
+      8.0,
+      9.0,
+      10.0,
+      11.0,
+      null
+    ],
+    [
+      280.0,
+      281.0,
+      282.0,
+      283.0,
+      284.0,
+      285.0,
+      286.0,
+      287.0,
+      288.0,
+      289.0,
+      290.0,
+      291.0
+    ],
+    [
+      50.0,
+      null,
+      52.0,
+      53.0,
+      54.0,
+      55.0,
+      null,
+      57.0,
+      58.0,
+      59.0,
+      60.0,
+      null
+    ]
+  ]
+}
