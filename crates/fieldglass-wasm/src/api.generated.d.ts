@@ -1097,6 +1097,11 @@ export interface Georef {
  * or projected grid takes contours, arrows and the long CSV, and no
  * zonal mean, because its rows are not circles of latitude.
  *
+ * `contours` and `vectors` also need cells to join: a grid with a single
+ * row or column (a NetCDF slice on an axis of length one, a one-row
+ * lat/lon message, a lookup grid that is a list of cells) has positions
+ * and no neighbors, so both are `false` and `long_csv` is not.
+ *
  * Each answer is about the grid alone. A call can still be refused for
  * its other inputs: a u and a v that do not line up, values of the wrong
  * length.

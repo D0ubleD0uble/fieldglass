@@ -2503,29 +2503,24 @@ fn rows_are_latitude_circles(geometry: &GridGeometry) -> bool {
     )
 }
 
-/// Whether the grid's cells have neighbors: rows and columns to trace a line or
-/// lay an arrow across (#1986).
+/// Whether the grid has two rows and two columns or more, so that a contour or
+/// an arrow field has cells to join (#1986).
 ///
-/// A lookup grid is a list of cell centers, and a list with one row or one
-/// column (an unstructured mesh such as ICON, or any NetCDF whose coordinates
-/// share a single cell dimension) places every cell but joins none to
-/// another. A contour or an arrow field over it would be drawn in index space
-/// and mean nothing. The shape the lookup records is the answer, so no flag
-/// is kept beside it. A 2-D coordinate grid has two axes of at least two and
-/// keeps both. Every other family is a formula over a raster, so this asks
-/// nothing of it.
+/// A grid with a single row or column places its points and joins none of
+/// them to another: the tracer walks the gaps between rows and columns, and
+/// there are none, so a contour or an arrow field over it draws nothing. It
+/// reaches the display as a NetCDF slice on an axis of length one, a
+/// one-row lat/lon message, or a 1 × N lookup grid (ICON will reach this once
+/// #420 lands). The shape the geometry already records is the answer, so no
+/// flag is kept beside it, and it holds for every family that knows its
+/// dimensions. A family with no dimensions places nothing, and is refused
+/// by the gates before this is asked.
 fn has_cell_neighbors(geometry: &GridGeometry) -> bool {
-    match geometry {
-        GridGeometry::Lookup(ix) => {
-            let (ni, nj) = ix.dims();
-            ni >= 2 && nj >= 2
-        }
-        _ => true,
-    }
+    geometry.dims().is_none_or(|(ni, nj)| ni >= 2 && nj >= 2)
 }
 
-/// The refusal for a contour or an arrow field over a grid with no cell
-/// neighbors ([`has_cell_neighbors`]), worded from what the operation draws.
+/// The refusal for a contour or an arrow field over a grid with a single row or
+/// column ([`has_cell_neighbors`]), worded from what the operation draws.
 #[cfg(any(feature = "render", feature = "analysis"))]
 fn require_cell_neighbors(source: &Source<'_>, what: &str) -> Result<(), Error> {
     let geometry = source.placed()?;
@@ -2533,8 +2528,8 @@ fn require_cell_neighbors(source: &Source<'_>, what: &str) -> Result<(), Error> 
         return Ok(());
     }
     Err(Error::unsupported(format!(
-        "{what} need a grid with rows and columns, and this {} x {} grid is a list of cells \
-         with no neighbors to join",
+        "{what} need a grid with at least two rows and two columns, and this {} × {} grid \
+         has a single row or column, so there is nothing to join",
         source.ni, source.nj
     )))
 }
@@ -2564,8 +2559,8 @@ impl crate::api::GridSupport {
         // `Georef` a session builds.
         let reprojects = || require_reprojectable(geometry, geometry.label()).is_ok();
         let positions = has_forward_map(geometry) && reprojects();
-        // Contours and arrows join neighboring cells, which a list of cells
-        // (a lookup grid with one row or column) does not have (#1986).
+        // Contours and arrows join neighboring cells, which a grid with a
+        // single row or column does not have (#1986).
         let joins = positions && has_cell_neighbors(geometry);
         // The warp's own rule, not a list of families: `warp` downgrades
         // bilinear by the geometry's `resampling()` (#445), so a lookup grid
@@ -3002,8 +2997,9 @@ fn cut_at_antimeridian(ends: [(f64, f64); 2], out: &mut Vec<[f64; 4]>) {
 ///
 /// A range the render refuses, refused with the same error; an `interval`
 /// that would draw more than 2000 levels over the range, as
-/// [`Error::InvalidOption`] naming the interval and the count (#1484); and a
-/// grid with no position on a map.
+/// [`Error::InvalidOption`] naming the interval and the count (#1484); a
+/// grid with no position on a map; and [`Error::Unsupported`] for a grid with a
+/// single row or column, which has no cells to join (#1986).
 #[cfg(all(feature = "render", feature = "analysis"))]
 pub fn contour_polylines(
     source: &Source<'_>,
@@ -3377,7 +3373,8 @@ impl Default for VectorArrows {
 /// [`Error::Unsupported`] when the two sources do not line up, naming the
 /// property that differs as a refused combine does, and for a grid with no
 /// forward geolocation (the refusal names the families that have one, as the
-/// contour and CSV paths do). Also the reprojection refusals
+/// contour and CSV paths do), and for a grid with a single row or column,
+/// which has no cells to join (#1986). Also the reprojection refusals
 /// [`overlay_polylines`] reports, and [`Error::InvalidOption`] when a value
 /// array is not the size its source states.
 #[cfg(feature = "render")]
@@ -6401,6 +6398,69 @@ mod planar_geolocation_tests {
     /// pair arrive widened to their regular sibling, and `"curvilinear"` arrives
     /// as [`GridGeometry::Lookup`]. That mapping is the interesting half — it is
     /// where a row could quietly stop matching anything.
+    /// The pairs a host reads `GridSupport` by, for every family (#1986). The
+    /// panel names a grid that has the long CSV and no contours as one with a
+    /// single row or column, so a family that broke the pattern would show a
+    /// wrong reason; it breaks this test first.
+    #[test]
+    fn grid_support_pairs_hold_for_every_family() {
+        let mut grids: Vec<(String, GridGeometry)> = GEOLOCATABLE_GRIDS
+            .iter()
+            .map(|(key, _)| ((*key).to_string(), representative(key)))
+            .collect();
+        grids.push(("space_view".into(), representative("space_view")));
+        grids.push((
+            "unsupported".into(),
+            GridGeometry::Unsupported {
+                label: "x".into(),
+                declared: None,
+            },
+        ));
+        grids.push((
+            "one-row latlon".into(),
+            GridGeometry::LatLon(LatLonParams {
+                ni: 8,
+                nj: 1,
+                lat_first: 60.0,
+                lon_first: -10.0,
+                lat_last: 60.0,
+                lon_last: 25.0,
+            }),
+        ));
+        grids.push((
+            "one-column lookup".into(),
+            GridGeometry::Lookup(
+                SpatialIndex::new(1, 3, &[50.0, 49.0, 48.0], &[0.0, 0.0, 0.0])
+                    .expect("three finite centers build an index"),
+            ),
+        ));
+        for (name, geometry) in &grids {
+            let s = crate::api::GridSupport::of(geometry);
+            assert_eq!(
+                s.vectors, s.contours,
+                "{name}: arrows and contours go together"
+            );
+            assert!(!s.contours || s.long_csv, "{name}: contours need positions");
+            let short = geometry.dims().is_some_and(|(ni, nj)| ni < 2 || nj < 2);
+            if s.long_csv && !s.contours {
+                assert!(
+                    short,
+                    "{name}: long CSV without contours means a short side"
+                );
+            }
+            if short && s.long_csv {
+                assert!(!s.contours, "{name}");
+            }
+        }
+        assert!(
+            grids
+                .iter()
+                .any(|(_, g)| crate::api::GridSupport::of(g).long_csv
+                    && !crate::api::GridSupport::of(g).contours),
+            "the pattern is exercised"
+        );
+    }
+
     #[test]
     fn the_geolocatable_table_matches_the_dispatch() {
         if crate::test_fixtures::outside_workspace() {

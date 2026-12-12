@@ -857,11 +857,12 @@ export const NO_BILINEAR_REASON = "this grid places each cell by its own coordin
 export const SATELLITE_NOT_YET_REASON = "not yet supported for satellite-view grids.";
 
 /** Why a placed grid takes no contours or arrows although it takes the long CSV
- *  (#1986): it is a list of cells (a lookup grid with one row or one column, an
- *  unstructured mesh) with a position for each and no neighbors to join. The
- *  long CSV needs only positions, so a grid that has those and still lacks
- *  contours is this one; no flag is kept beside `GridSupport` for it. */
-export const NO_NEIGHBORS_REASON = "this grid is a list of cells with no rows and columns to join.";
+ *  (#1986): it has a single row or column, so each cell has a position and
+ *  there is nothing to join. The long CSV needs only positions, so a grid that
+ *  has those and still lacks contours is this one. Rust pins the pair in
+ *  `grid_support_pairs_hold_for_every_family`; no flag is kept beside
+ *  `GridSupport` for it. */
+export const NO_NEIGHBORS_REASON = "this grid has a single row or column, so there is nothing to join.";
 
 /** Why a field has no map projection but the source view, or `null` for one
  *  that can be reprojected (#960).

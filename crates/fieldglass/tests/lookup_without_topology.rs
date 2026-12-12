@@ -1,10 +1,10 @@
-//! A lookup grid that is a list of cells, with no rows and columns, offers no
-//! contours or arrows (#1986).
+//! A grid with a single row or column offers no contours or arrows (#1986).
 //!
-//! An unstructured mesh (ICON, any NetCDF whose coordinates share one cell
-//! dimension) reaches the display as a 1 x N [`GridGeometry::Lookup`]. It has
-//! positions but no neighbors, so a contour or an arrow field over it would be
-//! traced in index space and mean nothing. A 2-D curvilinear grid has both.
+//! Such a grid places its points and joins none of them to another, so a
+//! contour or an arrow field over it drew nothing. It is a NetCDF slice on an
+//! axis of length one, a one-row lat/lon message, or a 1 x N lookup grid (ICON
+//! will reach this once #420 lands). It keeps the long CSV, which needs
+//! positions only. A grid with two rows and two columns keeps both.
 //!
 //! The answers go through `GridSupport::of`, and each is held to what the
 //! operation it describes does, the way the conformance suite holds a real
@@ -14,7 +14,7 @@
 
 use fieldglass::render::{VectorOptions, contour_polylines, vector_polylines, zonal_mean};
 use fieldglass::{GridSupport, RenderOptions, Scan, Source};
-use fieldglass_core::{GridGeometry, SpatialIndex};
+use fieldglass_core::{GridGeometry, LatLonParams, SpatialIndex};
 
 /// A lookup grid of `ni x nj` cells strung along a diagonal.
 fn lookup(ni: u32, nj: u32) -> GridGeometry {
@@ -93,7 +93,7 @@ fn a_list_of_cells_refuses_contours_and_arrows_with_a_reason() {
         let why = contour_polylines(&src, &values, &options, None)
             .expect_err("no contours")
             .to_string();
-        assert!(why.contains("rows and columns"), "{why}");
+        assert!(why.contains("single row or column"), "{why}");
         let why = vector_polylines(
             &src,
             &values,
@@ -104,7 +104,7 @@ fn a_list_of_cells_refuses_contours_and_arrows_with_a_reason() {
         )
         .expect_err("no arrows")
         .to_string();
-        assert!(why.contains("rows and columns"), "{why}");
+        assert!(why.contains("single row or column"), "{why}");
     }
 }
 
@@ -112,5 +112,39 @@ fn a_list_of_cells_refuses_contours_and_arrows_with_a_reason() {
 fn a_2d_curvilinear_lookup_keeps_contours_and_arrows() {
     let geometry = lookup(4, 3);
     let supports = assert_agrees(&geometry, 4, 3);
+    assert!(supports.contours && supports.vectors && supports.long_csv);
+}
+
+/// A regular lat/lon grid of `ni x nj` cells.
+fn latlon(ni: u32, nj: u32) -> GridGeometry {
+    GridGeometry::LatLon(LatLonParams {
+        ni,
+        nj,
+        lat_first: 60.0,
+        lon_first: -10.0,
+        lat_last: if nj > 1 { 40.0 } else { 60.0 },
+        lon_last: if ni > 1 { 25.0 } else { -10.0 },
+    })
+}
+
+#[test]
+fn a_one_row_or_one_column_latlon_grid_refuses_both_and_keeps_the_long_csv() {
+    for (ni, nj) in [(12, 1), (1, 12)] {
+        let geometry = latlon(ni, nj);
+        let supports = assert_agrees(&geometry, ni, nj);
+        assert!(!supports.contours && !supports.vectors, "{ni} x {nj}");
+        assert!(supports.long_csv, "{ni} x {nj}");
+        let src = source(&geometry, ni, nj);
+        let why = contour_polylines(
+            &src,
+            &ramp(12),
+            &RenderOptions::new("source", "nearest"),
+            None,
+        )
+        .expect_err("no contours")
+        .to_string();
+        assert!(why.contains("single row or column"), "{why}");
+    }
+    let supports = assert_agrees(&latlon(8, 5), 8, 5);
     assert!(supports.contours && supports.vectors && supports.long_csv);
 }

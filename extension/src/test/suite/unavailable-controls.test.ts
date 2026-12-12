@@ -505,7 +505,7 @@ suite("Which controls a grid can't use, and why (#1036)", () => {
     assert.ok(!unplaced.some((g) => g.reason === NO_BILINEAR_REASON), "the projection's reason covers it");
   });
 
-  test("a list of cells lists Contours and Vectors as having no neighbors, not as a satellite view (#1986)", () => {
+  test("a grid with a single row or column lists Contours and Vectors as having nothing to join, not as a satellite view (#1986)", () => {
     const cells = {
       reprojectable: true,
       placement: "placed" as const,
