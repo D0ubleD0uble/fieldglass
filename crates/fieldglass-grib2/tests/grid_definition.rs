@@ -10,6 +10,33 @@ use fieldglass_grib2::{Grib2Reader, GridTemplate, lookup_earth_shape, lookup_gri
 
 const GFS_LATLON: &[u8] = include_bytes!("fixtures/gfs_c255_latlon.grib2");
 const ETA_LAMBERT: &[u8] = include_bytes!("fixtures/eta_lambert_msg0.grib2");
+const SOUTHERN_LAMBERT: &[u8] = include_bytes!("fixtures/southern_lambert.grib2");
+const SOUTHERN_LAMBERT_LATLON: &str = include_str!("fixtures/southern_lambert.grib2.latlon.json");
+
+/// A §3.30 grid on a cone that opens south (Latin1 -10, Latin2 -40, so the
+/// cone constant is negative) is placed where eccodes' `lambert_conformal`
+/// iterator puts every point. Before #1978 the inverse took θ in the wrong
+/// half-plane for such a cone and the grid's far corners landed hundreds of
+/// degrees of longitude away.
+#[test]
+fn a_southern_template_3_30_grid_geolocates_as_eccodes_does() {
+    let reader = Grib2Reader::from_bytes(SOUTHERN_LAMBERT.to_vec()).expect("parse");
+    let geometry = fieldglass_core::projection::GridGeometry::from(&*reader.messages[0].gds);
+    assert_eq!(geometry.kind(), "lambert");
+    let oracle: serde_json::Value = serde_json::from_str(SOUTHERN_LAMBERT_LATLON).unwrap();
+    let ni = u32::try_from(oracle["ni"].as_u64().unwrap()).unwrap();
+    let points = oracle["points_lat_lon"].as_array().unwrap();
+    assert_eq!(points.len(), 30);
+    for (k, point) in (0u32..).zip(points) {
+        let (i, j) = (k % ni, k / ni);
+        let (lat, lon) = (point[0].as_f64().unwrap(), point[1].as_f64().unwrap());
+        let (got_lat, got_lon) = geometry.forward(i, j).expect("on the grid");
+        assert!(
+            (got_lat - lat).abs() < 1e-8 && (got_lon - lon).abs() < 1e-8,
+            "({i}, {j}) placed at ({got_lat}, {got_lon}), eccodes says ({lat}, {lon})"
+        );
+    }
+}
 const ECMWF_GAUSSIAN: &[u8] = include_bytes!("fixtures/reduced_gaussian_pressure_level.grib2");
 const ROTATED_LATLON: &[u8] = include_bytes!("fixtures/rotated_latlon_surface.grib2");
 const POLAR_STEREO: &[u8] = include_bytes!("fixtures/polar_stereographic_surface.grib2");

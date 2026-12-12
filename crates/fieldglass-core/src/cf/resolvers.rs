@@ -16,6 +16,14 @@
 //! `geostationary`, with 1-D `x` and `y` scan-angle coordinates in radians as
 //! GOES imagery has them, into a [`GeostationaryGrid`].
 //!
+//! # CF projected mappings
+//!
+//! `cf_projected_crs` reads a CF `lambert_conformal_conic`,
+//! `polar_stereographic`, `transverse_mercator`,
+//! `lambert_azimuthal_equal_area` or `mercator` mapping as the projection
+//! parameters [`raster_geometry`](crate::projection::raster_geometry) places,
+//! the one function GeoTIFF's GeoKeys go through as well (#1978).
+//!
 //! # WRF
 //!
 //! WRF output doesn't follow CF. Its projection sits in global attributes:
@@ -38,7 +46,7 @@
 //! rule in [`CfUnpacking`], which masks fill values as well.
 
 use crate::array::{Attribute, AttributeValue, CfUnpacking, attribute};
-use crate::projection::is_oblate_spheroid;
+use crate::projection::{CrsParams, Earth, is_oblate_spheroid};
 
 /// A text attribute by name. A number stored under the name is not text.
 fn attr<'a>(attrs: &'a [Attribute], name: &str) -> Option<&'a str> {
@@ -172,19 +180,147 @@ pub fn resolve_cf_geostationary(
 fn scan_angle_first_step(values: &[f64], units: Option<&str>, pph: f64) -> Option<(f64, f64)> {
     let per_radian = match units.map(str::trim) {
         Some("rad") => 1.0,
-        Some("m") => pph,
-        Some("km") => pph / 1000.0,
-        Some(name) => match name.to_ascii_lowercase().as_str() {
-            "radian" | "radians" => 1.0,
-            "metre" | "metres" | "meter" | "meters" => pph,
-            "kilometre" | "kilometres" | "kilometer" | "kilometers" => pph / 1000.0,
-            _ => return None,
-        },
+        Some(name)
+            if name.eq_ignore_ascii_case("radian") || name.eq_ignore_ascii_case("radians") =>
+        {
+            1.0
+        }
+        Some(name) => pph / length_unit_m(name)?,
         None if values.iter().all(|v| v.abs() <= std::f64::consts::PI) => 1.0,
         None => return None,
     };
     let (first, step) = axis_first_step(values)?;
     Some((first / per_radian, step / per_radian))
+}
+
+/// One unit of length a CF coordinate states, in metres: the metre and the
+/// kilometre, the two a projection coordinate is written in, or `None` for
+/// anything else.
+///
+/// CF takes its units from UDUNITS, which matches a symbol exactly (`M` is
+/// mega, not metre) and a name in any case, so `Meters` is metres.
+pub(crate) fn length_unit_m(units: &str) -> Option<f64> {
+    match units.trim() {
+        "m" => Some(1.0),
+        "km" => Some(1000.0),
+        name => match name.to_ascii_lowercase().as_str() {
+            "metre" | "metres" | "meter" | "meters" => Some(1.0),
+            "kilometre" | "kilometres" | "kilometer" | "kilometers" => Some(1000.0),
+            _ => None,
+        },
+    }
+}
+
+/// The figure of the Earth a CF grid mapping states (CF 1.11 Appendix F), or
+/// `None` when it states none.
+///
+/// `earth_radius` is a sphere. `semi_major_axis` with `semi_minor_axis` or
+/// `inverse_flattening` is an ellipsoid, or a sphere when the two axes are
+/// equal or the inverse flattening is zero, as CF writes one. Alone, it is
+/// the sphere's radius, the form CF prefers for a sphere and the one PROJ
+/// reads the same way. A mapping that states none of these is not read as
+/// WGS 84 or any other figure: CF leaves the figure unknown then, and a
+/// projection placed on a guessed one can be kilometres off.
+fn cf_earth(gm: &[Attribute]) -> Option<Earth> {
+    if let Some(r) = attr_f64(gm, "earth_radius") {
+        return Some(Earth::sphere(r));
+    }
+    let a = attr_f64(gm, "semi_major_axis")?;
+    Some(if let Some(b) = attr_f64(gm, "semi_minor_axis") {
+        Earth::ellipsoid(a, b)
+    } else if let Some(rf) = attr_f64(gm, "inverse_flattening") {
+        Earth::from_inverse_flattening(a, rf)
+    } else {
+        Earth::sphere(a)
+    })
+}
+
+/// The CRS of a CF projected `grid_mapping` (CF 1.11 Appendix F), for
+/// [`raster_geometry`](crate::projection::raster_geometry) to place, or
+/// `None` when the mapping is not one it reads, leaves out a parameter its
+/// method requires, states no figure of the Earth (see [`cf_earth`]), or
+/// states a `longitude_of_prime_meridian` other than 0.
+///
+/// Read: `lambert_conformal_conic` (one or two `standard_parallel`s),
+/// `polar_stereographic` (`standard_parallel` or
+/// `scale_factor_at_projection_origin`, and `longitude_of_projection_origin`
+/// or its deprecated name `straight_vertical_longitude_from_pole`),
+/// `transverse_mercator`, `lambert_azimuthal_equal_area` and `mercator`
+/// (`standard_parallel` or `scale_factor_at_projection_origin`), each with
+/// the optional `false_easting` and `false_northing`, which default to 0.
+/// CF states the false origin in the unit of the projection coordinates; the
+/// caller sets that unit.
+pub(crate) fn cf_projected_crs(gm: &[Attribute]) -> Option<CrsParams> {
+    let name = attr(gm, "grid_mapping_name")?.trim();
+    let num = |key: &str| attr_f64(gm, key);
+    // Every longitude in the mapping is counted from this meridian rather
+    // than Greenwich. Nothing here shifts them, so a mapping that moves it is
+    // left unplaced instead of drawn that many degrees off.
+    if attribute(gm, "longitude_of_prime_meridian").is_some()
+        && num("longitude_of_prime_meridian") != Some(0.0)
+    {
+        return None;
+    }
+    let earth = cf_earth(gm)?;
+    let crs = match name {
+        "lambert_conformal_conic" => {
+            let parallels = match *attribute(gm, "standard_parallel")?.numbers() {
+                [one] => (one, one),
+                [one, two] => (one, two),
+                _ => return None,
+            };
+            CrsParams::lambert_conformal_conic(
+                earth,
+                parallels,
+                num("latitude_of_projection_origin")?,
+                num("longitude_of_central_meridian")?,
+            )
+        }
+        "polar_stereographic" => {
+            let origin = num("latitude_of_projection_origin")?;
+            let meridian = num("longitude_of_projection_origin")
+                .or_else(|| num("straight_vertical_longitude_from_pole"))?;
+            match (
+                num("standard_parallel"),
+                num("scale_factor_at_projection_origin"),
+            ) {
+                (Some(parallel), _) => {
+                    CrsParams::polar_stereographic(earth, origin, meridian, parallel)
+                }
+                (None, Some(k0)) => {
+                    CrsParams::polar_stereographic_with_scale(earth, origin, meridian, k0)
+                }
+                (None, None) => return None,
+            }
+        }
+        "transverse_mercator" => CrsParams::transverse_mercator(
+            earth,
+            num("latitude_of_projection_origin")?,
+            num("longitude_of_central_meridian")?,
+            num("scale_factor_at_central_meridian")?,
+        ),
+        "lambert_azimuthal_equal_area" => CrsParams::lambert_azimuthal_equal_area(
+            earth,
+            num("latitude_of_projection_origin")?,
+            num("longitude_of_projection_origin")?,
+        ),
+        "mercator" => {
+            let meridian = num("longitude_of_projection_origin")?;
+            match (
+                num("standard_parallel"),
+                num("scale_factor_at_projection_origin"),
+            ) {
+                (Some(parallel), _) => CrsParams::mercator(earth, meridian, parallel),
+                (None, Some(k0)) => CrsParams::mercator_with_scale(earth, meridian, k0),
+                (None, None) => return None,
+            }
+        }
+        _ => return None,
+    };
+    Some(crs.with_false_origin(
+        num("false_easting").unwrap_or(0.0),
+        num("false_northing").unwrap_or(0.0),
+    ))
 }
 
 /// The sphere WRF projects on (`module_map_utils`). WRF fixes it at 6 370 000 m,
@@ -801,6 +937,37 @@ mod tests {
         assert_eq!(g.lov, -97.5);
         assert_eq!(g.lad, 38.5);
         assert_eq!((g.dx_metres, g.dy_metres), (3000.0, 3000.0));
+    }
+
+    /// A WRF domain on a cone that opens south (negative `TRUELAT`s) is
+    /// placed where PROJ 9.5.1 (pyproj 3.7.2) puts it:
+    /// `+proj=lcc +lat_1=-10 +lat_2=-40 +lat_0=-25 +lon_0=135 +R=6370000`,
+    /// the origin projected and stepped 100 km per cell.
+    #[test]
+    fn a_southern_wrf_lambert_domain_is_placed_where_proj_puts_it() {
+        let global = attrs(&[
+            ("MAP_PROJ", "1"),
+            ("TRUELAT1", "-10.0"),
+            ("TRUELAT2", "-40.0"),
+            ("STAND_LON", "135.0"),
+            ("MOAD_CEN_LAT", "-25.0"),
+            ("DX", "100000.0"),
+            ("DY", "100000.0"),
+        ]);
+        let g = GridGeometry::from(
+            &resolve_wrf_lambert(&global, -35.0, 120.0, 6, 5).expect("wrf lambert resolves"),
+        );
+        for (i, j, lat, lon) in [
+            (5, 0, -35.417_160_285, 125.588_717_660),
+            (0, 4, -31.333_765_670, 120.484_445_647),
+            (5, 4, -31.741_274_081, 125.894_140_866),
+        ] {
+            let (got_lat, got_lon) = g.forward(i, j).expect("on the grid");
+            assert!(
+                (got_lat - lat).abs() < 1e-8 && (got_lon - lon).abs() < 1e-8,
+                "({i}, {j}) placed at ({got_lat}, {got_lon}), PROJ says ({lat}, {lon})"
+            );
+        }
     }
 
     #[test]
