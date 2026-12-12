@@ -34,7 +34,7 @@
 
 use fieldglass_core::{
     GaussianParams, GridFingerprint, GridGeometry, LatLonParams, RotatedLatLonParams,
-    reduced_grid_is_global, reduced_raster_width,
+    reduced_raster_width,
 };
 
 use crate::gds::GridDescription;
@@ -57,22 +57,27 @@ fn raster_lon_last(gds: &GridDescription, declared: f64) -> f64 {
 /// whole globe. Until a sub-area expansion exists such a grid is declined for
 /// placement, under its own grid type name as every declined grid is, so the
 /// geometry's label and the message table's grid type agree. Its values still
-/// decode in grid coordinates. [`reduced_grid_is_global`] decides "global",
-/// the same test the GRIB2 reduced arms use.
+/// decode in grid coordinates. [`fieldglass_core::reduced_grid_is_global`]
+/// decides "global" ([`GridDescription::covers_part_of_a_circle`]), the same
+/// test the GRIB2 reduced arms use.
+///
+/// The umbrella's refusals tell this decline apart from one of bad parameters
+/// by its family (a reduced one) and its usable `PL` list, and say the grid is
+/// not placed yet (#1967). A reduced grid is declined here for nothing else.
 ///
 /// GRIB1 keeps no fingerprint of its section, so this one folds in what the
 /// GDS declares about the grid: its corners, its rows and its `PL` list. Two
 /// different sub-areas then never compare equal and combine.
 fn partial_circle(
-    family: &str,
+    gds: &GridDescription,
     corners: [f64; 4],
     nj: u32,
     points_per_row: &[u32],
 ) -> Option<GridGeometry> {
-    let [_, lon_first, _, lon_last] = corners;
-    if reduced_grid_is_global(lon_first, lon_last, points_per_row) {
+    if !gds.covers_part_of_a_circle() {
         return None;
     }
+    let family = gds.grid_type_name();
     let declared = corners
         .iter()
         .fold(GridFingerprint::of(family.as_bytes()), |f, c| {
@@ -101,9 +106,7 @@ impl From<&GridDescription> for GridGeometry {
             }),
             GridDescription::ReducedLatLon(g) => {
                 let corners = [g.lat_first, g.lon_first, g.lat_last, g.lon_last];
-                if let Some(declined) =
-                    partial_circle(&gds.grid_type_name(), corners, g.nj, &g.points_per_row)
-                {
+                if let Some(declined) = partial_circle(gds, corners, g.nj, &g.points_per_row) {
                     return declined;
                 }
                 let ni = reduced_raster_width(&g.points_per_row);
@@ -127,9 +130,7 @@ impl From<&GridDescription> for GridGeometry {
             }),
             GridDescription::ReducedGaussian(g) => {
                 let corners = [g.lat_first, g.lon_first, g.lat_last, g.lon_last];
-                if let Some(declined) =
-                    partial_circle(&gds.grid_type_name(), corners, g.nj, &g.points_per_row)
-                {
+                if let Some(declined) = partial_circle(gds, corners, g.nj, &g.points_per_row) {
                     return declined;
                 }
                 let ni = reduced_raster_width(&g.points_per_row);

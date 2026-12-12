@@ -465,6 +465,23 @@ impl<S: ByteSource> Grib2Reader<S> {
         // OOM found by the decode fuzz target. A reduced grid checks the same
         // fact about its own layout: `sum(PL)` must be the count §3 declares,
         // which is what makes the `PL` list trustworthy enough to expand by.
+        //
+        // One disagreement is no damage: an area cut of a reduced Gaussian
+        // grid whose list still counts each full circle (Code Table 3.11
+        // code 1) stores exactly the points inside its corners. That file is
+        // valid and this build cannot decode
+        // it yet (#1773), so it says that rather than calling the message
+        // malformed (#1967).
+        if msg.gds.lists_full_circles_over_part_of_one() {
+            return Err(FieldglassError::UnsupportedSection(format!(
+                "the {:?} grid covers only part of a circle of latitude, and this build \
+                 cannot yet decode a reduced grid that does when its list counts each full \
+                 circle (Code Table 3.11 code 1): it stores {} of the {expected_count} \
+                 points the list adds up to",
+                msg.gds.template_name(),
+                msg.gds.num_data_points
+            )));
+        }
         if expected_count != msg.gds.num_data_points as usize {
             return Err(FieldglassError::Parse(format!(
                 "{shape} = {expected_count} points disagree with the \
