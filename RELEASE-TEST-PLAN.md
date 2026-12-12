@@ -1051,6 +1051,16 @@ EOF
   `projection/crs.rs`. The manual check arrives with the extension wiring
   (#1980).
 
+- **The `fieldglass-bufr` crate and its WMO tables** (#1993). Only tables
+  and lookups so far, and nothing outside the crate calls them, so there is
+  nothing to open. `crates/fieldglass-bufr/tests/wmo_tables.rs` checks every
+  Table B element (decode, name and unit) and Table D sequence at every
+  master table version, the version each master table version is read with,
+  and the Table C operators, and `tests/code_flag_tables.rs` checks every
+  code and flag table entry, against the oracle
+  `tools/gen_wmo_bufr_tables.py` writes from the pinned WMO and eccodes
+  sources. The manual check arrives with the extension's BUFR page (#1998).
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
