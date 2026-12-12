@@ -109,7 +109,9 @@ pub struct Grib2Message {
     /// it is the §6 that defined it: the last one earlier in the message that
     /// carried a bitmap, on a grid of the same point count. A §6 of 255
     /// defines none, so a 254 after it reaches past it. A 254 with no such
-    /// section before it keeps its own range, and decoding refuses it.
+    /// section before it keeps its own range, and decoding refuses it as a
+    /// damaged message, [`FieldglassError::Parse`] (`decode` through the
+    /// `fieldglass` crate), since Code Table 6.0 gives it nothing to point at.
     pub bms_range: ByteRange,
     /// Byte range of the Data Section (Section 7) within the file.
     pub ds_range: ByteRange,

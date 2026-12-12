@@ -49,8 +49,10 @@ use vstd::prelude::*;
 /// differences. See the module docs for the recurrence.
 ///
 /// A run shorter than `order` is all seeds and is left as it is. Order 0 is no
-/// differencing. An order above 3 is not defined by WMO Code Table 5.6 and is
-/// an error, which leaves `x` untouched.
+/// differencing. An order above 3 is defined by none of the formats that
+/// store one here (GRIB1 holds the order in two bits, and ECMWF's templates
+/// 5.50001 and 5.50002 define 0 to 3), so it is an error that says the
+/// section is damaged, and it leaves `x` untouched.
 ///
 /// Proved (see the module docs): `Ok` exactly when `order` is at most 3; then
 /// the seeds are unchanged and every later slot is `next_value` of its stored
@@ -111,8 +113,9 @@ pub fn apply_spd_inverse(x: &mut [i64], order: u8, bias: i64) -> Result<(), Fiel
 /// values, and each later present value is rebuilt from its stored difference
 /// and the nearest present values before it. A run with fewer present points
 /// than seeds takes as many seeds as it has room for. Missing points stay
-/// missing. More than 3 seeds is an order WMO Code Table 5.6 does not define,
-/// and an error that leaves `vals` untouched.
+/// missing. More than 3 seeds is an order no format here defines, and an
+/// error that leaves `vals` untouched. GRIB2 template 5.3 checks its order
+/// against Code Table 5.6, which defines 1 and 2, before it gets here.
 ///
 /// Proved (see the module docs): `Ok` exactly when there are at most 3 seeds;
 /// then a point is present afterwards exactly when it was before, and the
@@ -256,12 +259,17 @@ fn next_value(order: u8, bias: i64, d: i64, g1: i64, g2: i64, g3: i64) -> i64 {
     }
 }
 
-/// The error for an order of differencing above 3. Building the message is
-/// not something the proofs need to see into, so they take it on trust.
+/// The error for an order of differencing above 3: damage, not a valid order
+/// this build does not read, since no format that stores one here defines it
+/// (#1061). Building the message is not something the proofs need to see
+/// into, so they take it on trust.
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
 #[cold]
 fn unsupported_order(order: usize) -> FieldglassError {
-    FieldglassError::Parse(format!("unsupported SPD order {order}"))
+    FieldglassError::Parse(format!(
+        "spatial-differencing order {order} is not one the format defines (it defines 0 \
+         to 3), so the section is damaged"
+    ))
 }
 
 #[cfg(verus_keep_ghost)]
@@ -397,7 +405,23 @@ mod tests {
     #[test]
     fn spd_inverse_rejects_order_above_3() {
         let mut seq = vec![0i64, 1, 2, 3];
-        assert!(apply_spd_inverse(&mut seq, 4, 0).is_err());
+        // No format that stores an order here defines one above 3, so the
+        // section is damaged, and the error says so rather than calling it
+        // unsupported (#1061).
+        for order in [4u8, 192, 255] {
+            let err = apply_spd_inverse(&mut seq, order, 0).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::Parse(m)
+                    if m.contains(&format!("order {order}")) && m.contains("defines")
+                        && !m.contains("unsupported")),
+                "{err:?}"
+            );
+        }
+        let err = apply_spd_inverse_skipping_missing(&mut [Some(0)], &[0; 4], 0).unwrap_err();
+        assert!(
+            matches!(&err, FieldglassError::Parse(m) if m.contains("order 4")),
+            "{err:?}"
+        );
         assert_eq!(
             seq,
             vec![0, 1, 2, 3],

@@ -51,6 +51,11 @@ pub enum FieldglassError {
     Io(#[from] std::io::Error),
     /// The bytes are the right format but a section did not parse.
     ///
+    /// That includes a section that states something its format does not
+    /// define: a value a code table reserves, or codes as missing where the
+    /// decode needs it, or an indicator with nothing to point at. The file is
+    /// damaged, as opposed to [`Self::UnsupportedSection`] (#1061).
+    ///
     /// The long tail, deliberately (#554): a variant per message would be a
     /// hundred of them. A recurring *shape* earns a variant; a one-off does
     /// not.
@@ -68,6 +73,9 @@ pub enum FieldglassError {
     },
     /// The section parsed, but names a template or packing this build does not
     /// decode.
+    ///
+    /// Only for what the format defines: a value in a code table's range for
+    /// local use counts, a reserved one is [`Self::Parse`] (#1061).
     #[error("unsupported section: {0}")]
     UnsupportedSection(String),
     /// The call does not apply to the layout the reader opened — asking a

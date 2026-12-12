@@ -50,14 +50,32 @@ impl Grib1Packing for IeeePacking {
 
         let present = present_count(bitmap, expected_count)?;
         let precision = bds[PRECISION_OFFSET];
+        // eccodes' `grib1/precision.table` defines 1, 2, 3 and 255, missing.
+        // 128-bit (3) is valid and not read; any other value names no width,
+        // and missing leaves it unstated, so the section is damaged (#1061).
         let width = match precision {
             1 => 4, // IEEE 32-bit
             2 => 8, // IEEE 64-bit
+            3 => {
+                return Err(FieldglassError::UnsupportedSection(
+                    "BDS uses grid_ieee raw packing with precision 3, IEEE 128-bit \
+                     (code-table 5.7); only 32-bit (1) and 64-bit (2) are read, and \
+                     eccodes does not read 128-bit either"
+                        .to_string(),
+                ));
+            }
+            255 => {
+                return Err(FieldglassError::Parse(
+                    "BDS uses grid_ieee raw packing with its precision coded missing \
+                     (255), and the values cannot be read without it"
+                        .to_string(),
+                ));
+            }
             other => {
-                return Err(FieldglassError::UnsupportedSection(format!(
-                    "BDS uses grid_ieee raw packing with precision {other} \
-                     (code-table 5.7); only 32-bit (1) and 64-bit (2) are \
-                     supported — 128-bit is unimplemented in eccodes too."
+                return Err(FieldglassError::Parse(format!(
+                    "BDS uses grid_ieee raw packing with precision {other}, which is \
+                     reserved: code-table 5.7 defines 1, IEEE 32-bit; 2, IEEE 64-bit; \
+                     and 3, IEEE 128-bit, so the section is damaged"
                 )));
             }
         };

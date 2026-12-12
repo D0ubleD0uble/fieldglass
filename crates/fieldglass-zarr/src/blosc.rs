@@ -83,8 +83,13 @@ impl Inner {
             2 => Ok(Self::Snappy),
             3 => Ok(Self::Zlib),
             4 => Ok(Self::Zstd),
-            other => Err(FieldglassError::UnsupportedSection(format!(
-                "blosc names compressor format {other}, which c-blosc does not define"
+            // The version-2 container, the only one `Header::parse` lets
+            // through, defines formats 0 to 4 and no more: blosc2's later
+            // formats come with a later container version. So 5 to 7 name
+            // no codec, and the buffer is damaged (#1061).
+            other => Err(FieldglassError::Parse(format!(
+                "blosc names compressor format {other}, which the version-2 container \
+                 does not define (it defines 0 to 4)"
             ))),
         }
     }
@@ -490,7 +495,20 @@ mod tests {
         assert_eq!(Inner::from_flags(0x21).unwrap(), Inner::Lz4);
         assert_eq!(Inner::from_flags(0x61).unwrap(), Inner::Zlib);
         assert_eq!(Inner::from_flags(0x91).unwrap(), Inner::Zstd);
-        assert!(Inner::from_flags(0xE0).is_err());
+    }
+
+    /// The version-2 container c-blosc writes, the only one this reader
+    /// takes, defines compressor formats 0 to 4. 5 to 7 name no codec, so the
+    /// buffer is damaged (#1061).
+    #[test]
+    fn an_undefined_compressor_format_is_damage() {
+        for format in 5u8..=7 {
+            let err = Inner::from_flags(format << 5).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::Parse(m) if m.contains(&format!("format {format}"))),
+                "format {format}: {err:?}"
+            );
+        }
     }
 
     #[test]

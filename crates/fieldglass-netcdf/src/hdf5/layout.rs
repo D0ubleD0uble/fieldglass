@@ -179,7 +179,7 @@ pub fn decode(body: &[u8], probe: &Hdf5Probe) -> Result<DataLayout, FieldglassEr
             "HDF5 virtual dataset layout (class 3) is not read".into(),
         )),
         other => Err(FieldglassError::Parse(format!(
-            "unsupported HDF5 data layout class {other}"
+            "HDF5 data layout class {other} is none the format defines (0 to 3)"
         ))),
     }
 }

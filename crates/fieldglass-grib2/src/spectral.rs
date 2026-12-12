@@ -19,6 +19,7 @@
 //! after division by a Laplacian operator `(n·(n+1))^P` — a faithful port of
 //! eccodes' `DataComplexPacking::unpack_real` (see [`decode_spectral_complex`]).
 
+use crate::code_table::{BIFOURIER_SUB_TRUNCATION, BIFOURIER_TRUNCATION, CodeTable, PRECISION};
 use crate::drs::{
     BiFourierPackingTemplate, SpectralComplexPackingTemplate, SpectralSimplePackingTemplate,
     packing_scaling,
@@ -217,14 +218,26 @@ pub fn decode_spectral_complex(
         )));
     }
     // The unpacked sub-truncation block is read as 4-byte IEEE floats
-    // (`unpackedSubsetPrecision == 1`), the only value WMO defines and eccodes
-    // supports. Reject anything else loudly rather than misreading the block at
-    // the wrong width.
-    if t.unpacked_subset_precision != 1 {
-        return Err(FieldglassError::UnsupportedSection(format!(
-            "spectral_complex: unpackedSubsetPrecision {} is unsupported (only 1 = IEEE 32-bit)",
-            t.unpacked_subset_precision
-        )));
+    // (`unpackedSubsetPrecision == 1`), the only width eccodes reads. Code
+    // Table 5.7 also defines 64- and 128-bit, valid and not read here; any
+    // other value is reserved or missing, which is damage (#1061). Either way
+    // it is refused rather than misread at the wrong width.
+    match t.unpacked_subset_precision {
+        1 => {}
+        p @ (2 | 3) => {
+            return Err(FieldglassError::UnsupportedSection(format!(
+                "spectral_complex: unpackedSubsetPrecision {p}, IEEE {}-bit (Code Table \
+                 5.7), is not read; only 1, IEEE 32-bit, is",
+                32 << (p - 1)
+            )));
+        }
+        other => {
+            return Err(PRECISION.refuse(
+                "spectral_complex",
+                Some("unpackedSubsetPrecision"),
+                other,
+            ));
+        }
     }
     let ks = t.ks as u32;
     if ks > j {
@@ -411,14 +424,13 @@ fn bifourier_max_count(bif_i: u32, bif_j: u32) -> Result<usize, FieldglassError>
         })
 }
 
-/// Refuse a bi-Fourier truncation shape that is not in Code Table 3.25.
-fn check_truncation_type(kind: u8) -> Result<(), FieldglassError> {
+/// Refuse a bi-Fourier truncation shape that is not in `table`: Code Table
+/// 3.25 for the §3 truncation, 5.25 for the §5 sub-truncation. Both define
+/// the same three shapes; only 3.25 has a local-use range (#1061).
+fn check_truncation_type(kind: u8, table: &CodeTable) -> Result<(), FieldglassError> {
     match kind {
         TRUNC_RECTANGLE | TRUNC_ELLIPSE | TRUNC_DIAMOND => Ok(()),
-        other => Err(FieldglassError::UnsupportedSection(format!(
-            "bi-Fourier truncation type {other} is not 77 (rectangle), 88 (ellipse), \
-             or 99 (diamond)"
-        ))),
+        other => Err(table.refuse("bifourier_complex", None, other)),
     }
 }
 
@@ -466,7 +478,7 @@ fn bifourier_truncation(
     ni: usize,
     nj: usize,
 ) -> Result<(Vec<i64>, Vec<i64>), FieldglassError> {
-    check_truncation_type(kind)?;
+    check_truncation_type(kind, &BIFOURIER_SUB_TRUNCATION)?;
     let it = (0..=nj).map(|j| bifourier_limit(kind, ni, nj, j)).collect();
     let jt = (0..=ni).map(|i| bifourier_limit(kind, nj, ni, i)).collect();
     Ok((it, jt))
@@ -480,7 +492,7 @@ fn bifourier_truncation(
 /// walk `nj+1` rows and allocate nothing. `ni`/`nj` must already be bounded by
 /// [`bifourier_max_count`], which also bounds the sum.
 fn bifourier_count(kind: u8, ni: usize, nj: usize) -> Result<usize, FieldglassError> {
-    check_truncation_type(kind)?;
+    check_truncation_type(kind, &BIFOURIER_TRUNCATION)?;
     if kind == TRUNC_RECTANGLE {
         return Ok(4 * (ni + 1) * (nj + 1));
     }
@@ -510,15 +522,24 @@ pub fn decode_bifourier(
 ) -> Result<BiFourierCoefficients, FieldglassError> {
     // The unpacked subset is raw big-endian IEEE floats: precision 1 = 32-bit
     // (4 bytes), 2 = 64-bit (8 bytes). ECMWF/ALADIN bi-Fourier fields use 64-bit
-    // for coefficient precision. IBM (0) and IEEE-128 (3) are not supported.
+    // for coefficient precision. IEEE 128-bit (3) is valid and not read here;
+    // any other value of Code Table 5.7 is reserved or missing, damage (#1061).
     let unpacked_float_bytes: usize = match t.unpacked_subset_precision {
         1 => 4,
         2 => 8,
+        3 => {
+            return Err(FieldglassError::UnsupportedSection(
+                "bifourier_complex: unpackedSubsetPrecision 3, IEEE 128-bit (Code Table 5.7), \
+                 is not read; only 1, IEEE 32-bit, and 2, IEEE 64-bit, are"
+                    .to_string(),
+            ));
+        }
         other => {
-            return Err(FieldglassError::UnsupportedSection(format!(
-                "bifourier_complex: unpackedSubsetPrecision {other} is unsupported \
-                 (only 1 = IEEE 32-bit and 2 = IEEE 64-bit)"
-            )));
+            return Err(PRECISION.refuse(
+                "bifourier_complex",
+                Some("unpackedSubsetPrecision"),
+                other,
+            ));
         }
     };
     if t.bits_per_value > 32 {
@@ -543,7 +564,7 @@ pub fn decode_bifourier(
     // size_bif must match §5. Count it before building any layout: a 145-byte
     // message can declare a truncation whose layout is 134 MB (#849).
     let size_bif = bifourier_count(gds.truncation_type, bif_i, bif_j)?;
-    check_truncation_type(t.sub_truncation_type)?;
+    check_truncation_type(t.sub_truncation_type, &BIFOURIER_SUB_TRUNCATION)?;
     if size_bif != number_of_values {
         return Err(FieldglassError::Parse(format!(
             "bifourier_complex: truncation reconstructs {size_bif} coefficients but §5 declares \
@@ -845,13 +866,38 @@ mod tests {
     fn complex_rejects_unsupported_unpacked_precision() {
         // Only IEEE 32-bit (precision 1) unpacked floats are read; a message
         // declaring 64-bit must fail loudly rather than misread the block.
-        let mut t = complex_template(0.0, 0, 0, 16, 2_000_000, 1);
-        t.unpacked_subset_precision = 2;
-        let err = decode_spectral_complex(&[0u8; 64], &t, 3, 3, 3).expect_err("must reject");
-        assert!(
-            format!("{err:?}").contains("unpackedSubsetPrecision"),
-            "error names the unsupported precision, got: {err:?}"
-        );
+        // 64- and 128-bit are in Code Table 5.7, so the file is valid and
+        // not read here (#1061).
+        for precision in [2, 3] {
+            let mut t = complex_template(0.0, 0, 0, 16, 2_000_000, 1);
+            t.unpacked_subset_precision = precision;
+            let err = decode_spectral_complex(&[0u8; 64], &t, 3, 3, 3).expect_err("must reject");
+            assert!(
+                matches!(&err, FieldglassError::UnsupportedSection(m)
+                    if m.contains("unpackedSubsetPrecision")),
+                "precision {precision}: {err:?}"
+            );
+        }
+    }
+
+    /// A precision Code Table 5.7 reserves (0, 4 to 254), or one coded
+    /// missing, is damage (#1061).
+    #[test]
+    fn complex_refuses_an_undefined_unpacked_precision_as_damaged() {
+        for (precision, needle) in [
+            (0, "reserved"),
+            (4, "reserved"),
+            (255, "coded missing (255"),
+        ] {
+            let mut t = complex_template(0.0, 0, 0, 16, 2_000_000, 1);
+            t.unpacked_subset_precision = precision;
+            let err = decode_spectral_complex(&[0u8; 64], &t, 3, 3, 3).expect_err("must reject");
+            assert!(
+                matches!(&err, FieldglassError::Parse(m)
+                    if m.contains("unpackedSubsetPrecision") && m.contains(needle)),
+                "precision {precision}: {err:?}"
+            );
+        }
     }
 
     fn bf_template(
@@ -973,22 +1019,83 @@ mod tests {
         assert!(decode_bifourier(&[0u8; 8], &t, &g, 0).is_err());
     }
 
+    /// Code Table 5.7: 128-bit (3) is valid and not read here; 0 and 4 to 254
+    /// are reserved, and 255 is missing, both damage (#1061).
     #[test]
     fn bifourier_rejects_unsupported_precision() {
-        let t0 = bf_template(TRUNC_RECTANGLE, 1, 0, 2, 0); // IBM — unsupported
         let g = bf_gds(2, 2, TRUNC_RECTANGLE);
-        let err = decode_bifourier(&[0u8; 512], &t0, &g, 36).expect_err("reject");
-        assert!(format!("{err:?}").contains("unpackedSubsetPrecision"));
-
-        let t3 = bf_template(TRUNC_RECTANGLE, 1, 0, 2, 3); // IEEE-128 — unsupported
-        assert!(decode_bifourier(&[0u8; 512], &t3, &g, 36).is_err());
+        let refuse = |precision: u8| {
+            let t = bf_template(TRUNC_RECTANGLE, 1, 0, 2, precision);
+            decode_bifourier(&[0u8; 512], &t, &g, 36).expect_err("reject")
+        };
+        let err = refuse(3);
+        assert!(
+            matches!(&err, FieldglassError::UnsupportedSection(m)
+                if m.contains("unpackedSubsetPrecision")),
+            "{err:?}"
+        );
+        for (precision, needle) in [
+            (0, "reserved"),
+            (4, "reserved"),
+            (255, "coded missing (255"),
+        ] {
+            let err = refuse(precision);
+            assert!(
+                matches!(&err, FieldglassError::Parse(m)
+                    if m.contains("unpackedSubsetPrecision") && m.contains(needle)),
+                "precision {precision}: {err:?}"
+            );
+        }
     }
 
+    /// The §5 sub-truncation type is Code Table 5.25, which has no local-use
+    /// range: every value but 77, 88 and 99 is reserved or missing, damage
+    /// (#1061).
     #[test]
     fn bifourier_rejects_unknown_truncation_type() {
-        let t = bf_template(42, 1, 0, 2, 1); // 42 is not 77/88/99
         let g = bf_gds(2, 2, TRUNC_RECTANGLE);
-        assert!(decode_bifourier(&[0u8; 512], &t, &g, 36).is_err());
+        for (kind, needle) in [
+            (42, "reserved"),
+            (200, "reserved"),
+            (255, "coded missing (255"),
+        ] {
+            let t = bf_template(kind, 1, 0, 2, 1);
+            let err = decode_bifourier(&[0u8; 512], &t, &g, 36).expect_err("reject");
+            assert!(
+                matches!(&err, FieldglassError::Parse(m)
+                    if m.contains("Code Table 5.25") && m.contains(needle)),
+                "type {kind}: {err:?}"
+            );
+        }
+    }
+
+    /// The §3 truncation type is Code Table 3.25: reserved values and missing
+    /// are damage, and 192 to 254 are for local use, valid and not read here
+    /// (#1061).
+    #[test]
+    fn bifourier_classes_each_undefined_grid_truncation_type() {
+        let t = bf_template(TRUNC_RECTANGLE, 1, 0, 2, 1);
+        let refuse = |kind: u8| decode_bifourier(&[0u8; 512], &t, &bf_gds(2, 2, kind), 36);
+        for (kind, needle) in [
+            (42, "reserved"),
+            (100, "reserved"),
+            (255, "coded missing (255"),
+        ] {
+            let err = refuse(kind).expect_err("reject");
+            assert!(
+                matches!(&err, FieldglassError::Parse(m)
+                    if m.contains("Code Table 3.25") && m.contains(needle)),
+                "type {kind}: {err:?}"
+            );
+        }
+        for kind in [192, 254] {
+            let err = refuse(kind).expect_err("reject");
+            assert!(
+                matches!(&err, FieldglassError::UnsupportedSection(m)
+                    if m.contains("Code Table 3.25") && m.contains("local use")),
+                "type {kind}: {err:?}"
+            );
+        }
     }
 
     #[test]
