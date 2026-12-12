@@ -25,19 +25,17 @@
 //!
 //! # Which offset the hours number is
 //!
-//! Each edition has two hours numbers. `forecast_hours` in `fieldglass_grib1`
-//! and `fieldglass_grib2` keeps the contract 0.6.0 gave it (#1680, #1694):
-//! GRIB1's converts the time unit and P1 to hours whatever the time-range
-//! indicator says, rounding to the nearest hour, and GRIB2's converts the
-//! forecast time, truncating a sub-hour lead toward zero, with no hours for a
-//! unit of no fixed length, a lead of 0 included. Neither reads what kind of
-//! product the message is. `offset_hours` in each edition does, and rounds as
-//! [`lead_hours`] does in both. The `fieldglass` crate reports each as the
-//! message field of the same name. The rest of this section is about
-//! `offset_hours`.
+//! `forecast_hours` in `fieldglass_grib1` and `fieldglass_grib2` follows one
+//! contract, the rules of this section, and rounds as [`lead_hours`] does
+//! (#1684). The `fieldglass` crate reports it as a message's
+//! `forecast_hours`. Before 0.7.0 each edition had a second number,
+//! `offset_hours`, which is what `forecast_hours` is now: GRIB1's
+//! `forecast_hours` read P1 whatever the time-range indicator said, and
+//! GRIB2's truncated a sub-hour lead and had no hours for a lead of 0 in a
+//! unit with no fixed length.
 //!
-//! A product's offset is the hours from the reference time to the start of
-//! what the product describes. For a forecast that is its lead. For
+//! The number is the WMO forecast time: the hours from the reference time to
+//! the start of what the product describes. For a forecast that is its lead. For
 //! an analysis, and for a statistic over analyses that starts at the
 //! reference time, it is 0, which is what a GRIB2 analysis states. For a
 //! product over a period it is the start of the period: a GRIB2 statistic's
@@ -60,7 +58,9 @@
 //! raw has no offset: a code its center's Code Table 5 does not name,
 //! a statistic whose step between products is zero or less, such as code 123
 //! with P2 = 0 (#1554), and a period from P1 to P2 that runs backwards
-//! (#1567). Its P1 then means only what its producer says. The exception is
+//! (#1567). Its P1 then means only what its producer says. Given N, the
+//! number of products a statistic combines, a statistic over one product
+//! whose step is 0 is that product and has its start (#1623). The exception is
 //! a statistic over analyses with a step (P2 > 0) in [`MISSING_TIME_UNIT`],
 //! shown raw because how far apart its products are is unknown: codes 118, 123 and
 //! 124, and 113, 114 and JMA's 132 with P1 = 0, keep their 0 there, since

@@ -1,10 +1,10 @@
 //! Level and forecast-time strings for a §4 product.
 //!
 //! `level_value_str`, `level_type_str`, `forecast_hours` and `forecast_display`
-//! are the GRIB1 crate's four counterparts **by name**, and so is
-//! `offset_hours`. The `fieldglass` crate's `MessageInfo.forecast_hours` and
-//! `offset_hours` come from the functions of those names in both editions.
-//! They are not the same function twice, and two differences are worth
+//! are the GRIB1 crate's four counterparts **by name**. The `fieldglass`
+//! crate's `MessageInfo.forecast_hours` comes from `forecast_hours` in both
+//! editions, which keep one contract (#1684). The level functions are not
+//! the same function twice, and two differences are worth
 //! knowing before reading one as the other:
 //!
 //! * GRIB1 has no level value for a fixed-surface type, where GRIB2 prints the
@@ -42,7 +42,7 @@
 //! starts.
 
 use fieldglass_core::lead_time::{
-    MISSING_TIME_UNIT, calendar_unit_label, duration_text, lead_text, saturating_hours, span_text,
+    MISSING_TIME_UNIT, calendar_unit_label, duration_text, lead_text, span_text,
 };
 
 use crate::pds::{
@@ -150,68 +150,40 @@ pub fn level_type_str(common: &HorizontalProductCommon) -> String {
     surface_name(common.first_surface.surface_type)
 }
 
-/// The lead time in whole hours, or `None` for a unit with no fixed length in
-/// hours: the calendar units (month, year, decade, normal, century), the
-/// missing sentinel, and every code Table 4.4 reserves or leaves to local use.
-/// That holds for a lead of 0 too. [`forecast_display`] renders those with
-/// whatever label the table gives them, and with the code itself
-/// (`"time-range unit 99"`) where it gives none.
+/// The hours from the reference time to the start of what the product
+/// describes: the forecast time (§4 octets 19-22 of Template 4.0 and every
+/// template laid out like it) in hours. The same contract as GRIB1's
+/// `forecast_hours`, which [`fieldglass_core::lead_time`] states for both
+/// editions (#1684).
 ///
-/// A **coarse** sort key, not the exact lead: a sub-hour unit truncates toward
-/// zero, so a 0/15/30/45-minute nowcast series (MRMS states its lead in
-/// minutes) answers `0` for every step, and 70,000 minutes is 1166 hours. The
-/// exact value is always in [`forecast_display`], which keeps the producer's
-/// lead.
+/// For a statistic over a time interval the forecast time is the start of
+/// the overall interval (Note 2 of Template 4.8, and of every template laid
+/// out like it), so a 0–6h accumulation is 0, a 12–36h one 12, and a
+/// statistic over runs at a forecast time of 0 (an average of analyses) is
+/// 0, as GRIB1's codes 113 and 123 are. It stays the start when
+/// [`product_forecast_display`] shows a statistic raw, whatever its time
+/// ranges say. [`product_forecast_display`] says where a window ends.
 ///
-/// The units are WMO Code Table 4.4, which is *not* GRIB1's ON388 Table 4 even
-/// where the numbers overlap: `13` is a second here and fifteen minutes there.
+/// A lead that is not a whole number of hours rounds to the nearest hour, a
+/// half hour away from zero ([`fieldglass_core::lead_time::lead_hours`]), so
+/// a 0/15/30/45-minute series answers 0, 0, 1, 1, and one too large for
+/// `i32` saturates. The exact lead is in [`forecast_display`].
 ///
-/// [`offset_hours`] is the same lead with two differences: it rounds a
-/// sub-hour lead to the nearest hour, so 30 minutes is 1 there, and a lead of
-/// 0 is 0 hours in a calendar, reserved or local-use unit there.
+/// A lead of 0 is the reference time, so it is 0 in any unit that is not
+/// missing. `None` where no number of hours is defined: a nonzero lead in a
+/// unit with no fixed length in hours (the calendar units month, year,
+/// decade, normal and century, and every code Code Table 4.4 reserves or
+/// leaves to local use), and any lead in the missing unit (255), 0 included,
+/// since the message does not say what the number counts (#1595).
+///
+/// The units are WMO Code Table 4.4, which is *not* GRIB1's ON388 Table 4
+/// even where the numbers overlap: `13` is a second here and fifteen minutes
+/// there.
+///
+/// Before 0.7.0 this truncated a sub-hour lead toward zero and had no hours
+/// for a lead of 0 in a unit with no fixed length (#1684).
 #[must_use]
 pub fn forecast_hours(common: &HorizontalProductCommon) -> Option<i32> {
-    // Only a struct literal can overflow `i64` seconds: §4 states the
-    // forecast time in 31 bits of magnitude. Truncated, as 0.6.0 promised
-    // (#1694); `saturating_hours` narrows.
-    time_range_unit_seconds(common.forecast_time_unit)
-        .map(|per| saturating_hours(common.forecast_time.saturating_mul(per) / 3_600))
-}
-
-/// The hours from the reference time to the start of what the product
-/// describes, in whole hours, or `None` for a nonzero lead in a unit with no
-/// fixed length in hours: the calendar units (month, year, decade, normal,
-/// century) and every code Table 4.4 reserves or leaves to local use. A lead
-/// of 0 is 0 hours in those units. `None` for any lead in the missing unit
-/// (255), 0 included: the message does not say what the number counts, so no
-/// lead is made up for it (#1595).
-/// [`forecast_display`] renders those with whatever label the table gives them,
-/// and with the code itself (`"time-range unit 99"`) where it gives none.
-///
-/// The forecast time, which for a statistic over a time interval is the start
-/// of the interval: the rule GRIB1's `offset_hours` follows too, which
-/// [`fieldglass_core::lead_time`] states. So a 0–6 h accumulation is 0, a
-/// 12–36 h one 12, and a statistic over runs at a forecast time of 0 (an
-/// average of analyses) is 0, as GRIB1's codes 113 and 123 are.
-///
-/// It stays the start when [`product_forecast_display`] shows a statistic
-/// raw, which is where the editions part: GRIB1 has no offset for a
-/// product it shows raw, a statistic whose step is zero included (code 123
-/// with P2 = 0). The exception is a GRIB1 statistic over analyses with a step
-/// (P2 > 0) in the missing time unit, such as `time range 123, P1 0 Missing, P2 6
-/// Missing`: it is shown raw and keeps its 0, since where it starts does not
-/// use the step. So does a GRIB1 period or step from a start of 0 in a unit
-/// ON388 Table 4 reserves (#1632). [`fieldglass_core::lead_time`] records
-/// why.
-///
-/// It differs from [`forecast_hours`] in rounding a sub-hour lead to the
-/// nearest hour, a half hour away from zero
-/// ([`fieldglass_core::lead_time::lead_hours`]), so a 0/15/30/45-minute series
-/// answers 0, 0, 1, 1 where that one truncates, and in giving a lead of 0 in a
-/// calendar, reserved or local-use unit 0 hours rather than `None`. It is the
-/// number the `fieldglass` crate reports as a message's `offset_hours`.
-#[must_use]
-pub fn offset_hours(common: &HorizontalProductCommon) -> Option<i32> {
     if common.forecast_time_unit == MISSING_TIME_UNIT {
         return None;
     }
@@ -233,13 +205,19 @@ pub fn offset_hours(common: &HorizontalProductCommon) -> Option<i32> {
 /// hours when the lead is a whole number of hours, whatever unit the producer
 /// stated it in (two days read `+48h`, 60 minutes `+1h`), and otherwise in
 /// minutes, or seconds, so the exact lead survives where [`forecast_hours`]
-/// and [`offset_hours`] lose it to whole hours. A unit with no fixed length
-/// keeps the producer's own number and the unit's label, a calendar unit's in
-/// lowercase as in GRIB1 (#1595).
+/// loses it to whole hours. A unit with no fixed length keeps the producer's
+/// own number and the unit's label, a calendar unit's in lowercase as in
+/// GRIB1 (#1595).
 ///
 /// A negative lead (§4 states forecast time in sign-magnitude, and a message
 /// really can say −6) is written with a true minus (U+2212), `"−6h"`, as the
-/// ends of a statistic's window are. Before 0.6.2 it read `"+-6h"`.
+/// ends of a statistic's window are, and as GRIB1 writes a period that starts
+/// before the reference time. Before 0.6.2 it read `"+-6h"`.
+///
+/// The text is human-readable and not a stable format: its wording, the
+/// examples above included, may change in any release. Code that needs the
+/// lead reads [`HorizontalProductCommon::forecast_time`] and its unit, or
+/// [`forecast_hours`].
 #[must_use]
 pub fn forecast_display(common: &HorizontalProductCommon) -> String {
     let unit = common.forecast_time_unit;
@@ -314,6 +292,10 @@ pub fn forecast_display(common: &HorizontalProductCommon) -> String {
 /// spells the ones both editions have (`average`, `accum`, `diff`), and a
 /// code the table does not name keeps its number (`statistical process
 /// 200`).
+///
+/// The text is human-readable and not a stable format, as
+/// [`forecast_display`]'s is. Code that needs the window reads
+/// [`statistical_window`], or the time ranges in the template.
 #[must_use]
 pub fn product_forecast_display(pds: &ProductDefinitionSection) -> Option<String> {
     let common = pds.common()?;
@@ -546,7 +528,7 @@ fn window_text(window: &StatisticalWindow) -> String {
 ///
 /// The forecast time is not held to this. A forecast time of 0 is the
 /// reference time in any unit that is not missing, as [`seconds_of`] and
-/// [`offset_hours`] read it, so a window from 0 or runs at 0 still read in
+/// [`forecast_hours`] read it, so a window from 0 or runs at 0 still read in
 /// words. A nonzero one in such a unit is a lead, which keeps its number
 /// and the unit's code, `+24 time-range unit 99`; a window from it has no
 /// end in a unit it shares, so it is shown raw.
@@ -676,7 +658,7 @@ fn over_runs(runs: &RunSeries) -> String {
 /// An increment equal to the length is such a series. A calendar increment
 /// or length has no exact length to compare, so it stays in words. The text
 /// follows GRIB1, which shows a statistic whose step is zero raw too
-/// (#1554), but the hours do not: see [`offset_hours`].
+/// (#1554), but the hours do not: see [`forecast_hours`].
 fn run_series(unit: u8, forecast_time: i64, spec: &TimeRangeSpec) -> Option<RunSeries> {
     // A forecast time in a reserved or local unit is a lead, read as one
     // (see [`named_unit`]); only a missing one leaves the runs unknown.
@@ -853,11 +835,6 @@ mod tests {
                 Some(want),
                 "unit {unit} raw {raw}"
             );
-            assert_eq!(
-                offset_hours(&common(unit, raw)),
-                Some(want),
-                "unit {unit} raw {raw}"
-            );
         }
     }
 
@@ -879,47 +856,36 @@ mod tests {
     }
 
     /// The documented coarseness, pinned so it is a choice rather than a
-    /// surprise: `forecast_hours` truncates a sub-hour lead toward zero, as
-    /// 0.6.0 promised (#1694), and `offset_hours` rounds it to the nearest
-    /// hour, a half hour away from zero. The display string is the only exact
-    /// record of the step.
+    /// surprise: `forecast_hours` rounds a sub-hour lead to the nearest hour,
+    /// a half hour away from zero, as GRIB1's does (#1684). The display
+    /// string is the only exact record of the step.
     #[test]
-    fn forecast_hours_truncates_and_offset_hours_rounds_sub_hour_leads() {
-        // (minutes, forecast_hours, offset_hours)
-        for (raw, truncated, rounded) in [
-            (0i64, 0, 0),
-            (15, 0, 0),
-            (29, 0, 0),
-            (30, 0, 1),
-            (45, 0, 1),
-            (59, 0, 1),
-            (60, 1, 1),
-            (89, 1, 1),
-            (90, 1, 2),
-            (70_000, 1_166, 1_167),
+    fn forecast_hours_rounds_sub_hour_leads() {
+        for (raw, rounded) in [
+            (0i64, 0),
+            (15, 0),
+            (29, 0),
+            (30, 1),
+            (45, 1),
+            (59, 1),
+            (60, 1),
+            (89, 1),
+            (90, 2),
+            (70_000, 1_167),
         ] {
-            assert_eq!(
-                forecast_hours(&common(0, raw)),
-                Some(truncated),
-                "raw {raw}"
-            );
-            assert_eq!(offset_hours(&common(0, raw)), Some(rounded), "raw {raw}");
+            assert_eq!(forecast_hours(&common(0, raw)), Some(rounded), "raw {raw}");
         }
         assert_eq!(forecast_hours(&common(13, 1_799)), Some(0));
-        assert_eq!(forecast_hours(&common(13, 1_800)), Some(0));
-        assert_eq!(forecast_hours(&common(13, 3_599)), Some(0));
+        assert_eq!(forecast_hours(&common(13, 1_800)), Some(1));
+        assert_eq!(forecast_hours(&common(13, 3_599)), Some(1));
         assert_eq!(forecast_hours(&common(13, 3_600)), Some(1));
-        assert_eq!(offset_hours(&common(13, 1_799)), Some(0));
-        assert_eq!(offset_hours(&common(13, 1_800)), Some(1));
         // Distinct steps, distinct displays — the exactness lives here.
         assert_ne!(
             forecast_display(&common(0, 15)),
             forecast_display(&common(0, 45)),
         );
-        // Negative (sign-magnitude on the wire): toward zero in one, away
-        // from zero in the other.
-        assert_eq!(forecast_hours(&common(0, -90)), Some(-1));
-        assert_eq!(offset_hours(&common(0, -90)), Some(-2));
+        // Negative (sign-magnitude on the wire): away from zero.
+        assert_eq!(forecast_hours(&common(0, -90)), Some(-2));
         assert_eq!(forecast_hours(&common(0, -29)), Some(0));
         // A negative lead takes the true minus, as the window ends do (#1616).
         assert_eq!(forecast_display(&common(1, -6)), "\u{2212}6h");
@@ -967,14 +933,10 @@ mod tests {
             (255, "Missing", None),
         ] {
             assert_eq!(forecast_hours(&common(unit, 5)), None, "unit {unit}");
-            assert_eq!(offset_hours(&common(unit, 5)), None, "unit {unit}");
             assert_eq!(forecast_display(&common(unit, 5)), format!("+5 {label}"));
-            // `forecast_hours` keeps its 0.6.0 promise: no hours for a unit
-            // with no fixed length, at 0 as at any other lead (#1680).
-            assert_eq!(forecast_hours(&common(unit, 0)), None, "unit {unit}");
             // A forecast time of 0 in a calendar unit is the reference time,
-            // so its start is 0 hours, as in GRIB1 (#1565 review).
-            assert_eq!(offset_hours(&common(unit, 0)), at_zero, "unit {unit}");
+            // so its start is 0 hours, as in GRIB1 (#1565 review, #1684).
+            assert_eq!(forecast_hours(&common(unit, 0)), at_zero, "unit {unit}");
         }
     }
 
@@ -1041,12 +1003,10 @@ mod tests {
     #[test]
     fn an_unnamed_time_unit_keeps_its_code() {
         assert_eq!(forecast_hours(&common(99, 5)), None);
-        // Reserved and local-use codes have no hours in `forecast_hours`, at
-        // 0 as well (the 0.6.0 promise, #1680); a start of 0 is still 0.
-        assert_eq!(forecast_hours(&common(99, 0)), None);
-        assert_eq!(forecast_hours(&common(200, 0)), None);
-        assert_eq!(offset_hours(&common(99, 0)), Some(0));
-        assert_eq!(offset_hours(&common(99, 5)), None);
+        // Reserved and local-use codes have no hours for a nonzero lead; a
+        // lead of 0 is the reference time, 0 hours (#1684).
+        assert_eq!(forecast_hours(&common(99, 0)), Some(0));
+        assert_eq!(forecast_hours(&common(200, 0)), Some(0));
         assert_eq!(forecast_display(&common(99, 5)), "+5 time-range unit 99");
         assert_eq!(forecast_display(&common(200, 5)), "+5 time-range unit 200");
     }
@@ -1244,7 +1204,6 @@ mod tests {
         let common = pds.common().expect("4.10 has the common block");
         assert_eq!(forecast_display(common), "+6h");
         assert_eq!(forecast_hours(common), Some(6));
-        assert_eq!(offset_hours(common), Some(6));
         assert_eq!(product_forecast_display(pds).as_deref(), Some("6–12h min"));
     }
 
@@ -1280,7 +1239,6 @@ mod tests {
             assert_eq!(level_value_str(common).as_deref(), Some(level));
             assert_eq!(level_type_str(common), level_type);
             assert_eq!(forecast_hours(common), hours);
-            assert_eq!(offset_hours(common), hours);
             assert_eq!(forecast_display(common), display);
         }
     }

@@ -277,6 +277,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
 | `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 5 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
+| `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
 
 ---
 
@@ -731,6 +732,17 @@ message matches twice and the panel must ask which one. Copy it first:
 
 ---
 
+## 6. An unnamed sub-center reads `Sub-center` (#1684)
+
+`F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1`, Météo-France
+(center 85) with sub-center 105, which WMO Common Code Table C-12 does not name
+under it.
+
+- [ ] **The Center column spells it the American way.** Open the file with
+      *Open With…*, *Fieldglass Viewer*. Message `#0`'s Center cell reads
+      `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
+      `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -768,6 +780,12 @@ message matches twice and the panel must ask which one. Copy it first:
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
+- **#1833, `Codec::FixedScaleOffset`.** A Zarr v2 `fixedscaleoffset` filter
+  is now listed in the Rust `CodecChain::steps()`, which no host surface
+  shows, and the decoded values do not change. `tests/fixedscaleoffset.rs` in
+  `fieldglass-zarr` checks the listed steps and the chain rebuilt from them on
+  every fixture, and `every_array_reads_what_zarr_python_reads` still holds
+  the values bit for bit to zarr-python's.
 - **#1683, three new conformance operations and the `#[non_exhaustive]`
   conformance types.** The `conformance` feature is a test harness, with no
   behavior to see in the extension or the npm package.
@@ -806,11 +824,21 @@ message matches twice and the panel must ask which one. Copy it first:
   reserved, coded missing or for local use. Two things do show, and no
   committed fixture has either, so neither is a manual step: an HDF5 file
   with a datatype of a reserved class (12 to 15) fails to open instead of
-  listing that dataset as one Fieldglass doesn't read, and a GRIB2 complex-packed field
-  whose group splitting method is coded missing now draws.
+  listing that dataset as one Fieldglass doesn't read, and a GRIB2
+  complex-packed field whose group splitting method is coded missing now
+  draws.
   `crates/fieldglass/tests/damaged_is_decode.rs` patches one value of a
   committed GRIB1, GRIB2, Zarr or HDF5 fixture at a time and reads it
   through `Session`; the reader unit tests cover every value range.
+
+- **#1684, one `forecast_hours` contract.** The extension shows the
+  `forecast` text, which does not change, and reads no `forecastHours`.
+  `crates/fieldglass/tests/forecast_hours_contract.rs` holds the number in
+  both editions through `Session::message`, against every GRIB2 fixture's
+  eccodes `forecastTime`, and the conformance suite's `lead_hours/*` cases
+  hold each host to it. `subCentreCode` is pinned by
+  `crates/fieldglass/tests/unknown_codes.rs` and
+  `extension/src/test/suite/api-wire.test.ts`.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is
