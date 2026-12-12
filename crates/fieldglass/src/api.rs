@@ -752,7 +752,9 @@ api_type! {
         /// The long CSV layout (`lat,lon,value` per point) can be written. The
         /// matrix layout needs no position and is taken by every grid.
         pub long_csv: bool,
-        /// A zonal mean can be taken: the grid's rows are circles of latitude.
+        /// A zonal mean can be taken: the grid's rows are circles of latitude,
+        /// and each has a latitude to report (a lat/lon grid of one row or one
+        /// column has none).
         pub zonal_mean: bool,
         /// Bilinear resampling changes a map of this grid: the warp blends
         /// the cells around each pixel when asked to.

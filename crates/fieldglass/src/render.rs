@@ -2562,6 +2562,30 @@ fn require_cell_neighbors(source: &Source<'_>, what: &str) -> Result<(), Error> 
     )))
 }
 
+/// The latitude row `j` of a grid reports for a zonal mean: every point on a
+/// row shares one, so the first names it. `None` where the forward map places
+/// no point there, which refuses the mean (#1986).
+fn row_latitude(place: &dyn Fn(u32, u32) -> Option<(f64, f64)>, j: usize) -> Option<f64> {
+    place(0, u32::try_from(j).unwrap_or(u32::MAX)).map(|(lat, _)| lat)
+}
+
+/// Whether a zonal mean takes this grid: its rows are circles of latitude, and
+/// the forward map gives every row a latitude. `zonal_mean` asks the same two
+/// things, through [`rows_are_latitude_circles`] and [`row_latitude`], so
+/// `GridSupport` cannot answer yes for a grid it then refuses. A one-row or
+/// one-column lat/lon grid has no step to place its rows with, and is refused
+/// by the second.
+fn zonal_mean_takes(geometry: &GridGeometry) -> bool {
+    if !rows_are_latitude_circles(geometry) {
+        return false;
+    }
+    let Some((_, nj)) = geometry.dims() else {
+        return false;
+    };
+    let place = geometry.forward_at();
+    (0..nj as usize).all(|j| row_latitude(&place, j).is_some())
+}
+
 impl crate::api::GridSupport {
     /// What this grid takes, from the gates the operations themselves ask
     /// (#945).
@@ -2572,8 +2596,9 @@ impl crate::api::GridSupport {
     /// answer here is that gate's two halves asked directly, so the two cannot
     /// disagree. A space view has no forward map yet, whatever its extent, so
     /// even a sector wholly on the Earth is refused (#979); a planar grid on
-    /// degenerate constants has one that places nothing. The zonal mean asks the check `zonal_mean`
-    /// makes, whether the rows are circles of latitude. `bilinear` asks the
+    /// degenerate constants has one that places nothing. The zonal mean asks
+    /// the checks `zonal_mean` makes, whether the rows are circles of latitude
+    /// and each has a latitude to report. `bilinear` asks the
     /// rule `warp` applies before it resamples, the geometry's `resampling()`,
     /// for a geometry that places something (#1225); the scan is not asked. (Named, not linked:
     /// the operations are behind `render` and `analysis`, and this is not.)
@@ -2602,7 +2627,7 @@ impl crate::api::GridSupport {
             contours: joins,
             vectors: joins,
             long_csv: positions,
-            zonal_mean: rows_are_latitude_circles(geometry),
+            zonal_mean: zonal_mean_takes(geometry),
             bilinear,
         }
     }
@@ -4279,7 +4304,7 @@ pub fn zonal_mean(
     let mut latitudes = Vec::with_capacity(nj);
     for j in 0..nj {
         // Every point on a row shares its latitude, so the first names it.
-        let Some((lat, _)) = place(0, u32::try_from(j).unwrap_or(u32::MAX)) else {
+        let Some(lat) = row_latitude(&place, j) else {
             return Err(Error::unsupported(format!(
                 "row {j} of this grid has no latitude to report"
             )));
@@ -6495,6 +6520,53 @@ mod planar_geolocation_tests {
             if short && s.long_csv {
                 assert!(!s.contours, "{name}");
             }
+        }
+        // Each answer against the operation it describes, on the family's own
+        // shape. `GridSupport` is the operations' gates asked ahead of time, so
+        // a family where the two part is the defect this test is here for.
+        for (name, geometry) in &grids {
+            let s = crate::api::GridSupport::of(geometry);
+            let (ni, nj) = geometry.dims().unwrap_or((2, 2));
+            let source = Source {
+                geometry: Ok(geometry),
+                ni,
+                nj,
+                scan: Scan::north_down(),
+                family: geometry.label(),
+                points_per_row: None,
+            };
+            let values: Vec<Option<f64>> = (0..ni as usize * nj as usize)
+                .map(|k| Some(k as f64))
+                .collect();
+            let options = RenderOptions::new("source", "nearest");
+            assert_eq!(
+                s.contours,
+                contour_polylines(&source, &values, &options, None).is_ok(),
+                "{name}: contours"
+            );
+            assert_eq!(
+                s.vectors,
+                vector_polylines(
+                    &source,
+                    &values,
+                    &source,
+                    &values,
+                    &options,
+                    &VectorOptions::default()
+                )
+                .is_ok(),
+                "{name}: vectors"
+            );
+            assert_eq!(
+                s.zonal_mean,
+                zonal_mean(&source, &values, None, None).is_ok(),
+                "{name}: zonal mean"
+            );
+            assert_eq!(
+                s.long_csv,
+                field_csv(&source, &values, "long").is_ok(),
+                "{name}: long CSV"
+            );
         }
         assert!(
             grids
