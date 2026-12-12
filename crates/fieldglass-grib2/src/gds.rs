@@ -962,6 +962,57 @@ impl GridDefinitionSection {
             .then_some(self.row_widths.as_slice())
     }
 
+    /// Whether this is a reduced grid with a usable list ([`Self::points_per_row`])
+    /// whose first and last longitudes do not close the circle of latitude,
+    /// as [`fieldglass_core::reduced_grid_is_global`] decides it.
+    ///
+    /// Such a grid is valid and this build cannot place it yet (#1773): its
+    /// placement is declined, and its refusals say so (#1967). The GRIB1
+    /// reader asks the same question of its GDS. A list of only empty rows
+    /// has no circle to cover part of, so it is not one.
+    pub(crate) fn covers_part_of_a_circle(&self) -> bool {
+        let Some(pl) = self.points_per_row() else {
+            return false;
+        };
+        let (lo1, lo2) = match &self.template {
+            GridTemplate::LatLon(t) => (t.lo1, t.lo2),
+            GridTemplate::Gaussian(t) => (t.lo1, t.lo2),
+            _ => return false,
+        };
+        fieldglass_core::reduced_raster_width(pl) > 0
+            && !fieldglass_core::reduced_grid_is_global(lo1, lo2, pl)
+    }
+
+    /// Whether this is an ECMWF area cut of a reduced Gaussian grid: §3's
+    /// list counts the points of each full circle of latitude (Code Table
+    /// 3.11 code 1), its corners cover only part of one, and §3 counts
+    /// exactly the points of those circles inside the corners, as
+    /// [`fieldglass_core::reduced_gaussian_sub_area_points`] counts them
+    /// (eccodes' `numberOfDataPointsExpected`). Valid, and this build cannot
+    /// decode it yet (#1773, #1967).
+    ///
+    /// Any other count disagrees with the list, and stays a damaged section.
+    /// So does a reduced lat/lon grid: neither WMO nor eccodes defines which
+    /// points a cut of one keeps.
+    pub(crate) fn lists_full_circles_over_part_of_one(&self) -> bool {
+        const LIST_COUNTS_FULL_CIRCLES: u8 = 1;
+        /// GRIB2 states longitudes in micro-degrees.
+        const ANGULAR_PRECISION: f64 = 1e-6;
+        let GridTemplate::Gaussian(t) = &self.template else {
+            return false;
+        };
+        self.optional_list_interp == LIST_COUNTS_FULL_CIRCLES
+            && self.covers_part_of_a_circle()
+            && self.points_per_row().is_some_and(|pl| {
+                fieldglass_core::reduced_gaussian_sub_area_points(
+                    t.lo1,
+                    t.lo2,
+                    pl,
+                    ANGULAR_PRECISION,
+                ) == Some(u64::from(self.num_data_points))
+            })
+    }
+
     /// `Nj` of a grid whose template marks it reduced, whether or not its list
     /// is usable: 3.40 declaring a list, or 3.0 with `Ni` coded missing, which
     /// is how WMO FM 92 GRIB2 writes a reduced lat/lon grid. `None` for every

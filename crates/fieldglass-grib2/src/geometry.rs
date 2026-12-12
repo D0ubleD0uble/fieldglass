@@ -20,7 +20,7 @@
 
 use fieldglass_core::{
     GaussianParams, GridGeometry, LatLonParams, MercatorParams, RotatedLatLonParams,
-    is_oblate_spheroid, reduced_grid_is_global, reduced_raster_width,
+    is_oblate_spheroid, reduced_raster_width,
 };
 
 use crate::gds::{GridDefinitionSection, GridTemplate};
@@ -66,16 +66,17 @@ fn declined(gds: &GridDefinitionSection) -> GridGeometry {
 /// The expansion that places a reduced grid lays every row out as a full
 /// circle (`360° / PL[j]` apart), so a sub-area would be drawn spread over the
 /// whole globe. Until a sub-area expansion exists it is declined; its values
-/// still decode in grid coordinates. [`reduced_grid_is_global`] decides
-/// "global", the same test GRIB1's reduced arms use.
+/// still decode in grid coordinates. [`fieldglass_core::reduced_grid_is_global`]
+/// decides "global" ([`GridDefinitionSection::covers_part_of_a_circle`]), the
+/// same test GRIB1's reduced arms use.
+///
+/// The umbrella's refusals tell this decline apart from one of bad parameters
+/// by its family (a reduced one) and its usable `PL` list, and say the grid is
+/// not placed yet (#1967). A reduced grid with a usable list is declined here
+/// for nothing else; one whose list is unusable is declined below, as a grid
+/// with no shape, and has no `PL` list to show.
 fn partial_circle(gds: &GridDefinitionSection) -> Option<GridGeometry> {
-    let pl = gds.points_per_row()?;
-    let (lo1, lo2) = match &gds.template {
-        GridTemplate::LatLon(t) => (t.lo1, t.lo2),
-        GridTemplate::Gaussian(t) => (t.lo1, t.lo2),
-        _ => return None,
-    };
-    (!reduced_grid_is_global(lo1, lo2, pl)).then(|| declined(gds))
+    gds.covers_part_of_a_circle().then(|| declined(gds))
 }
 
 impl From<&GridDefinitionSection> for GridGeometry {

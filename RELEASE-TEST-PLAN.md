@@ -794,10 +794,41 @@ are about what the panel shows, not the exact position.
 
 ---
 
+## 8. A reduced grid over part of a circle says it isn't supported yet (#1967)
+
+The wording and the error code at every refusal are held by
+`crates/fieldglass/tests/non_finite_geometry.rs` (the four reduced arms, the
+N32 ending at 354.375°, and the area cuts). What no test sees is that the
+panel shows the decode refusal. The placement refusal is in "No manual
+check".
+
+**`F: crates/fieldglass/tests/fixtures/reduced_gg_n32_sub_area.grib2`.** An
+area cut eccodes wrote: an N32 reduced Gaussian grid cut to 0..90°, its list
+still counting each full circle.
+
+- [ ] **Decoding says it is not supported yet.** Open it with *Open With…*,
+      *Fieldglass Viewer*, and click Render on message `#0`. The error reads
+      `unsupported section: the "reduced_gaussian" grid covers only part of a
+      circle of latitude, and this build cannot yet decode a reduced grid that
+      does when its list counts each full circle (Code Table 3.11 code 1): it
+      stores 1586 of the 6114 points the list adds up to (at message 0)`.
+      Failure looks like `parse error: reduced grid of 64 rows = 6114 points
+      disagree with the GDS-declared 1586 data points`, the 0.6.2 text.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#1967, the placement refusal of a reduced grid over part of a circle.**
+  The extension never asks to map a grid that is not placed: it offers only
+  the source view and lists the map controls under "Not available for this
+  grid", as in 0.6.2. The new wording reaches a host that asks anyway, such as
+  the npm package. `a_reduced_grid_over_part_of_a_circle_is_refused_as_not_yet_placed`
+  in `crates/fieldglass/tests/non_finite_geometry.rs` holds the text and the
+  `unsupported` code at render, probe, overlay, contours, arrows, long CSV and
+  warp, for each of the four reduced arms and the N32 ending at 354.375°.
 - **#1171, the `not_fetched` code.** Only a store opened in the browser
   package from objects a page fetched can be short of keys; the extension
   opens a whole folder, which answers every key. `tests/structured_errors.rs`
