@@ -20,7 +20,7 @@ use std::path::Path;
 
 use fieldglass_core::array::ArraySource;
 use fieldglass_core::bytes::MemoryObjects;
-use fieldglass_zarr::{ChunkDecoder, FieldglassError, ZarrStore};
+use fieldglass_zarr::{ChunkDecoder, Codec, CodecChain, DType, FieldglassError, ZarrStore};
 use serde_json::{Value, json};
 
 const STORE: &str = "tests/fixtures/fixedscaleoffset";
@@ -407,17 +407,135 @@ fn codes_wider_than_an_address_are_refused() {
     );
 }
 
-/// Every array with the filter says so through the public chain, whichever
-/// side of a `shuffle` it sits, and an array without it does not.
+/// The `.zarray` of one committed array, as text and as JSON.
+fn zarray_of(name: &str) -> (String, Value) {
+    let doc = std::fs::read_to_string(format!("{STORE}/{name}/.zarray")).expect("committed");
+    let json = serde_json::from_str(&doc).expect("JSON");
+    (doc, json)
+}
+
+/// Every array lists its filter as a [`Codec::FixedScaleOffset`] step, in the
+/// place the encoder ran it (#1833): after the transpose of Fortran order,
+/// and on whichever side of a `shuffle` the `.zarray` puts it. The step
+/// states the scale, offset and both types the metadata does.
 #[test]
-fn the_chain_says_it_has_a_value_filter() {
+fn the_chain_lists_the_filter_where_it_ran() {
     for (name, _) in cases(&oracle()) {
-        let doc = std::fs::read_to_string(format!("{STORE}/{name}/.zarray")).expect("committed");
+        let (doc, json) = zarray_of(name);
         let decoder = ChunkDecoder::from_v2_metadata(&doc).expect("the metadata reads");
-        assert!(decoder.chain().has_value_filters(), "{name}");
+        let steps = decoder.chain().steps();
+        let filters = json["filters"].as_array().expect("filters");
+        let fortran = json["order"] == "F";
+        let compressor = !json["compressor"].is_null();
+        assert_eq!(
+            steps.len(),
+            usize::from(fortran) + filters.len() + usize::from(compressor),
+            "{name}: every filter, the compressor and the transpose are steps: {steps:?}"
+        );
+        if fortran {
+            assert_eq!(steps[0], Codec::Transpose { order: vec![1, 0] }, "{name}");
+        }
+        let at = usize::from(fortran)
+            + filters
+                .iter()
+                .position(|f| f["id"] == "fixedscaleoffset")
+                .expect("a filter");
+        let Codec::FixedScaleOffset(step) = &steps[at] else {
+            panic!("{name}: step {at} is {:?}", steps[at]);
+        };
+        let config = &filters[at - usize::from(fortran)];
+        assert_eq!(step.scale(), config["scale"].as_f64().unwrap(), "{name}");
+        assert_eq!(step.offset(), config["offset"].as_f64().unwrap(), "{name}");
+        let dtype = |key: &str| DType::parse_v2(config[key].as_str().unwrap()).unwrap();
+        assert_eq!(step.dtype(), dtype("dtype"), "{name}");
+        assert_eq!(step.astype(), dtype("astype"), "{name}");
+        // Only the filter is one.
+        assert_eq!(
+            steps
+                .iter()
+                .filter(|s| matches!(s, Codec::FixedScaleOffset(_)))
+                .count(),
+            1,
+            "{name}"
+        );
     }
     let plain = std::fs::read_to_string("tests/fixtures/shuffle_zlib/.zarray").expect("committed");
     let decoder = ChunkDecoder::from_v2_metadata(&plain).expect("the metadata reads");
     assert!(!decoder.chain().steps().is_empty());
+    assert!(
+        !decoder
+            .chain()
+            .steps()
+            .iter()
+            .any(|s| matches!(s, Codec::FixedScaleOffset(_)))
+    );
+}
+
+/// The listed steps are the whole chain (#1833): a chain built from them is
+/// the chain they came from, for every array with the filter, two filters
+/// chained, and an array without one.
+#[test]
+fn a_chain_is_rebuilt_from_its_steps() {
+    let mut docs: Vec<(String, String)> = cases(&oracle())
+        .into_iter()
+        .map(|(name, _)| (name.clone(), zarray_of(name).0))
+        .collect();
+    docs.push((
+        "chained".to_string(),
+        zarray(
+            "<f4",
+            json!([
+                {"id": "fixedscaleoffset", "scale": 2, "offset": 0,
+                 "dtype": "<f4", "astype": "<i4"},
+                {"id": "fixedscaleoffset", "scale": 1, "offset": 100,
+                 "dtype": "<i4", "astype": "<i2"},
+            ]),
+        ),
+    ));
+    docs.push((
+        "shuffle_zlib".to_string(),
+        std::fs::read_to_string("tests/fixtures/shuffle_zlib/.zarray").expect("committed"),
+    ));
+    for (name, doc) in docs {
+        let decoder = ChunkDecoder::from_v2_metadata(&doc).expect("the metadata reads");
+        let chain = decoder.chain();
+        assert_eq!(&CodecChain::new(chain.steps().to_vec()), chain, "{name}");
+    }
+}
+
+/// Two filters with different numbers are different steps, so a chain that
+/// differs only in a filter is not equal to the one it is compared with.
+#[test]
+fn filters_with_other_numbers_are_other_steps() {
+    let chain = |scale: Value, offset: Value, astype: &str| {
+        ChunkDecoder::from_v2_metadata(&zarray("<f8", filter(scale, offset, "<f8", astype)))
+            .expect("the metadata reads")
+            .chain()
+            .clone()
+    };
+    let base = chain(json!(4), json!(1), "<i2");
+    assert_eq!(base, chain(json!(4.0), json!(1), "<i2"));
+    assert_ne!(base, chain(json!(5), json!(1), "<i2"));
+    assert_ne!(base, chain(json!(4), json!(2), "<i2"));
+    assert_ne!(base, chain(json!(4), json!(1), "<i4"));
+    // Over float32 codes, 4 and 4.0000001 divide alike, both rounded to the
+    // same float32, but they are different numbers the step states.
+    let single = chain(json!(4), json!(1), "<f4");
+    assert_eq!(single, chain(json!(4.0), json!(1.0), "<f4"));
+    assert_ne!(single, chain(json!(4.000_000_1), json!(1), "<f4"));
+    assert_ne!(single, chain(json!(4), json!(1.000_000_01), "<f4"));
+}
+
+/// The deprecated `has_value_filters` still says whether a chain lists a
+/// filter.
+#[test]
+#[allow(deprecated)]
+fn has_value_filters_still_answers() {
+    for (name, _) in cases(&oracle()) {
+        let decoder = ChunkDecoder::from_v2_metadata(&zarray_of(name).0).expect("reads");
+        assert!(decoder.chain().has_value_filters(), "{name}");
+    }
+    let plain = std::fs::read_to_string("tests/fixtures/shuffle_zlib/.zarray").expect("committed");
+    let decoder = ChunkDecoder::from_v2_metadata(&plain).expect("the metadata reads");
     assert!(!decoder.chain().has_value_filters());
 }
