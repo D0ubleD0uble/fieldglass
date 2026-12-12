@@ -17,8 +17,13 @@
 //! # Features
 //!
 //! - `wmo-tables` (default): Tables B, C and D.
-//! - `code-tables`: the code and flag tables, which are larger and which a
-//!   decoder doesn't need to read values.
+//! - `code-tables` (default): the code and flag tables, which are larger and
+//!   which a decoder doesn't need to read values.
+//!
+//! Both are on by default, so a plain dependency has every table. A host
+//! that counts bytes, such as a wasm build, takes the crate with
+//! `default-features = false` and names the features it wants: the code and
+//! flag tables add about 300 KB to an optimized wasm module.
 //!
 //! # Sources
 //!
