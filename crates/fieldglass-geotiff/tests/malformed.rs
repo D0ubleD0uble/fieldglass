@@ -11,7 +11,8 @@ mod common;
 use common::*;
 use fieldglass_core::testing::CutOff;
 use fieldglass_geotiff::{
-    Action, Block, ByteRange, ByteSource, ErrorLocation, FieldglassError, Tiff, ValueLocation,
+    Action, Block, ByteRange, ByteSource, ErrorLocation, FieldglassError, MAX_BLOCKS, MAX_IFDS,
+    MAX_OVERVIEWS, Tiff, ValueLocation,
 };
 
 fn refusal(bytes: &[u8]) -> String {
@@ -568,6 +569,110 @@ fn an_ignored_color_map_or_jpeg_tables_reads_as_absent() {
     );
 }
 
+/// A `ColorMap` or `JPEGTables` libtiff would not read is as absent as one
+/// past the end, and listed (#1976 review).
+#[test]
+fn a_color_map_or_jpeg_tables_libtiff_would_not_read_reads_as_absent() {
+    let spec = CLASSIC_BE;
+    // Each case: the extra entries, and the tag the one problem is about.
+    let cases: Vec<(Vec<E>, u16, &str)> = vec![
+        // A 1-bit palette has 3 x 2 values; DOUBLE is not an integer.
+        (
+            vec![e(320, DOUBLE, &[0; 6])],
+            320,
+            "where integers are required",
+        ),
+        (
+            vec![e(320, SHORT, &[0; 3])],
+            320,
+            "holds 3 values, where 1-bit",
+        ),
+        (vec![e(320, 99, &[0])], 320, "unknown type 99"),
+        (
+            // Compressed, so the 8-byte strip is not short of its rows.
+            vec![
+                e(258, SHORT, &[24]),
+                e(259, SHORT, &[5]),
+                e(320, SHORT, &[0; 6]),
+            ],
+            320,
+            "24 bits or more",
+        ),
+        (
+            vec![e(347, SHORT, &[0; 4])],
+            347,
+            "where bytes are required",
+        ),
+        (vec![e(347, 7, &[])], 347, "holds no values"),
+        (vec![e(347, 99, &[0])], 347, "unknown type 99"),
+    ];
+    for (extra, tag, fragment) in cases {
+        let mut entries = strip_image(spec, 4, 2, 8);
+        entries.extend(extra);
+        let tiff = read(&build(spec, &[entries]).bytes);
+        let ifd = &tiff.ifds()[0];
+        assert!(!ifd.has_color_map(), "{fragment}");
+        assert_eq!(ifd.jpeg_tables(), None, "{fragment}");
+        assert_eq!(
+            problems(&tiff),
+            [(0, Some(tag), Action::TagIgnored)],
+            "{fragment}"
+        );
+        assert!(
+            tiff.problems()[0].message().contains(fragment),
+            "{}",
+            tiff.problems()[0].message()
+        );
+    }
+    // What libtiff reads: an 8-bit palette of SHORTs, BYTE tables.
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.push(e(258, SHORT, &[8]));
+    entries.push(e(320, SHORT, &[0; 768]));
+    entries.push(e(347, 1, &[0xFF, 0xD8]));
+    let tiff = read(&build(spec, &[entries]).bytes);
+    assert!(tiff.problems().is_empty());
+    assert!(tiff.ifds()[0].has_color_map());
+    assert!(tiff.ifds()[0].jpeg_tables().is_some());
+}
+
+#[test]
+fn a_short_file_with_a_tiff_magic_is_a_short_tiff() {
+    for (bytes, fragment) in [
+        (&b"II*\0"[..], "a TIFF header is 8 bytes and the file has 4"),
+        (
+            b"MM\0*\x08\0\0",
+            "a TIFF header is 8 bytes and the file has 7",
+        ),
+        (
+            b"II+\0\x08",
+            "a BigTIFF header is 16 bytes and the file has 5",
+        ),
+        (
+            b"MM\0+\0\x08",
+            "a BigTIFF header is 16 bytes and the file has 6",
+        ),
+    ] {
+        let err = error(bytes);
+        assert!(
+            matches!(err.kind(), FieldglassError::Parse(m) if m.contains(fragment)),
+            "{bytes:?}: {err:?}"
+        );
+        assert_eq!(err.location().unwrap().byte_offset, Some(0));
+    }
+    // Three bytes say nothing: not a TIFF.
+    assert!(matches!(
+        Tiff::read(&b"II*"[..]),
+        Err(FieldglassError::InvalidMagic { .. })
+    ));
+}
+
+#[test]
+fn the_limits_are_what_the_docs_say() {
+    assert_eq!(MAX_IFDS, 65_536);
+    assert_eq!(MAX_BLOCKS, 1 << 24);
+    assert_eq!(MAX_OVERVIEWS, 30);
+}
+
 #[test]
 fn a_tag_the_image_can_do_without_of_the_wrong_type_is_ignored_and_listed() {
     let spec = CLASSIC_BE;
@@ -704,7 +809,14 @@ fn computed(bytes: &[u8]) -> Vec<u64> {
         problems(&tiff),
         [(0, Some(tag), Action::ByteCountsComputed)]
     );
-    ifd.blocks().byte_counts().to_vec()
+    // The IFD stores none, and says so.
+    assert!(ifd.blocks().byte_counts().is_empty());
+    let computed = ifd.blocks().computed_byte_counts().unwrap().to_vec();
+    // The blocks are where the computed counts put them.
+    for (block, &count) in ifd.blocks().iter().zip(&computed) {
+        assert!(matches!(block, Block::At(r) if r.len == count));
+    }
+    computed
 }
 
 #[test]
@@ -793,18 +905,26 @@ fn missing_byte_counts_share_the_whole_file_when_values_claim_more() {
         ]
     );
     assert_eq!(len, 194);
-    assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [97, 97]);
+    let blocks = tiff.ifds()[0].blocks();
+    assert_eq!(blocks.computed_byte_counts(), Some(&[97, 97][..]));
+    assert!(blocks.byte_counts().is_empty());
 }
 
-/// The one strip's byte count after reading, and the problem listed.
-fn recomputed(bytes: &[u8]) -> (u64, String) {
+/// The one strip's byte count after reading, and the problem listed. The
+/// stored count stays as stored, `stored`.
+fn recomputed(bytes: &[u8], stored: u64) -> (u64, String) {
     let tiff = read(bytes);
     assert_eq!(
         problems(&tiff),
         [(0, Some(279), Action::ByteCountsComputed)]
     );
     let message = tiff.problems()[0].message().to_owned();
-    (tiff.ifds()[0].blocks().byte_counts()[0], message)
+    let blocks = tiff.ifds()[0].blocks();
+    assert_eq!(blocks.byte_counts(), [stored]);
+    let computed = blocks.computed_byte_counts().unwrap();
+    assert_eq!(computed.len(), 1);
+    assert!(matches!(blocks.get(0), Some(Block::At(r)) if r.len == computed[0]));
+    (computed[0], message)
 }
 
 /// A one-strip 4 x 4 image of 8-bit samples, its strip at the data area.
@@ -820,31 +940,33 @@ fn a_one_strip_count_of_zero_is_computed() {
     // GDAL 3.12.2 reads this strip's 16 bytes, warning "Bogus
     // StripByteCounts field, ignoring and calculating from imagelength".
     let spec = CLASSIC_LE;
-    let (count, message) = recomputed(&one_strip(spec, 0, &[]));
+    let (count, message) = recomputed(&one_strip(spec, 0, &[]), 0);
     assert_eq!(count, 16);
     assert!(message.contains("it is 0"), "{message}");
     // Compressed too: the space left, as for a missing count.
     let bytes = one_strip(spec, 0, &[e(259, SHORT, &[5])]);
     let ifd_bytes = 2 + 6 * 12 + 4;
-    assert_eq!(recomputed(&bytes).0, bytes.len() as u64 - 8 - ifd_bytes);
+    assert_eq!(recomputed(&bytes, 0).0, bytes.len() as u64 - 8 - ifd_bytes);
 }
 
 #[test]
 fn a_one_strip_count_short_of_its_rows_is_computed() {
     // GDAL 3.12.2 gives this strip a BLOCK_SIZE of 16, not the stored 2.
     let spec = CLASSIC_LE;
-    let (count, message) = recomputed(&one_strip(spec, 2, &[]));
+    let (count, message) = recomputed(&one_strip(spec, 2, &[]), 2);
     assert_eq!(count, 16);
     assert!(message.contains("fewer than the 16"), "{message}");
     // Compressed, a short count is kept.
     let tiff = read(&one_strip(spec, 2, &[e(259, SHORT, &[5])]));
     assert!(tiff.problems().is_empty());
     assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [2]);
+    assert_eq!(tiff.ifds()[0].blocks().computed_byte_counts(), None);
     // As is the exact count, and a longer one inside the file.
     for count in [16, 20] {
         let tiff = read(&one_strip(spec, count, &[]));
         assert!(tiff.problems().is_empty());
         assert_eq!(tiff.ifds()[0].blocks().byte_counts(), [count]);
+        assert_eq!(tiff.ifds()[0].blocks().computed_byte_counts(), None);
     }
 }
 
@@ -853,7 +975,7 @@ fn a_one_strip_count_past_the_end_is_computed() {
     // GDAL 3.12.2 gives this strip a BLOCK_SIZE of 16 too.
     let spec = BIG_LE;
     let len = one_strip(spec, 16, &[]).len() as u64;
-    let (count, message) = recomputed(&one_strip(spec, len, &[]));
+    let (count, message) = recomputed(&one_strip(spec, len, &[]), len);
     assert_eq!(count, 16);
     assert!(message.contains("run past the end"), "{message}");
 }

@@ -1,0 +1,879 @@
+//! Decoding strips and tiles into samples (#1977).
+//!
+//! A block goes through four steps, each as libtiff 4.7 (in GDAL 3.12) does
+//! it, and each checked against GDAL on the fixture matrix:
+//!
+//! 1. Decompress, to at most the bytes the block holds ([`crate::codec`]).
+//! 2. Undo the predictor, row by row. Horizontal differencing (2, TIFF 6.0
+//!    section 14) adds each sample to the one a pixel before it, wrapping at
+//!    the sample's width, after the bytes are put in the machine's order.
+//!    The floating-point predictor (3, Adobe's TIFF Technical Note 3) adds
+//!    each byte of the row to the byte a pixel before it, then gathers each
+//!    sample's bytes back from the planes the writer spread them across,
+//!    most significant first, whatever the file's byte order. Only LZW,
+//!    Deflate and ZSTD blocks have one: libtiff runs no predictor over
+//!    uncompressed or PackBits blocks, so the parser reads the tag there as
+//!    1 and lists it ([`Ifd::predictor`]).
+//! 3. Read the samples in the file's byte order, or most significant byte
+//!    first after predictor 3.
+//! 4. Lay them out band by band, row by row, and cut away the padding of a
+//!    tile that runs past the image's edge.
+
+use std::ops::Range;
+
+use fieldglass_core::array::{ArrayError, ChunkGrid, copy_block, field_element_count};
+use fieldglass_core::byte_shuffle::unshuffle;
+use fieldglass_core::bytes::read_exact;
+use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
+
+use crate::codec::{self, Codec};
+use crate::ifd::{Block, BlockLayout, ByteOrder, Ifd, SampleType};
+use crate::parse::ifd_location;
+
+/// The most bytes one strip or tile may decode to: 256 MiB, the NetCDF
+/// reader's limit on one HDF5 chunk. A block is decoded whole, so a larger
+/// one is refused before it is read; the file is not at fault. A block is
+/// also held to the most samples one field may hold
+/// ([`fieldglass_core::array::MAX_FIELD_POINTS`], 64 Mi), checked first, as
+/// [`ArrayError::FieldTooLarge`]. At 64 Mi samples of four bytes or fewer
+/// that comes before this limit, so only a block of 64-bit samples reaches
+/// this one, as [`ArrayError::ChunkTooLarge`]. GDAL's own COGs use tiles of
+/// 512 x 512, 2 MiB of `f64`.
+pub const MAX_BLOCK_BYTES: u64 = 256 << 20;
+
+/// The most bytes a compressed block may be stored as: twice
+/// [`MAX_BLOCK_BYTES`]. No codec here stores a block at more than about one
+/// and a half times its size (LZW's 12-bit codes for single bytes), so a
+/// larger one could only decode past the limit. Refused before it is read,
+/// as [`ArrayError::StoredChunkTooLarge`].
+const MAX_STORED_BYTES: u64 = 2 * MAX_BLOCK_BYTES;
+
+/// Samples of one type, in the order a decode presents them: band by band,
+/// row by row, left to right.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Samples {
+    /// Unsigned 8-bit integers.
+    U8(Vec<u8>),
+    /// Unsigned 16-bit integers.
+    U16(Vec<u16>),
+    /// Unsigned 32-bit integers.
+    U32(Vec<u32>),
+    /// Unsigned 64-bit integers.
+    U64(Vec<u64>),
+    /// Signed 8-bit integers.
+    I8(Vec<i8>),
+    /// Signed 16-bit integers.
+    I16(Vec<i16>),
+    /// Signed 32-bit integers.
+    I32(Vec<i32>),
+    /// Signed 64-bit integers.
+    I64(Vec<i64>),
+    /// IEEE 754 single precision.
+    F32(Vec<f32>),
+    /// IEEE 754 double precision.
+    F64(Vec<f64>),
+}
+
+impl Samples {
+    /// The type of every sample.
+    #[must_use]
+    pub fn sample_type(&self) -> SampleType {
+        match self {
+            Self::U8(_) => SampleType::U8,
+            Self::U16(_) => SampleType::U16,
+            Self::U32(_) => SampleType::U32,
+            Self::U64(_) => SampleType::U64,
+            Self::I8(_) => SampleType::I8,
+            Self::I16(_) => SampleType::I16,
+            Self::I32(_) => SampleType::I32,
+            Self::I64(_) => SampleType::I64,
+            Self::F32(_) => SampleType::F32,
+            Self::F64(_) => SampleType::F64,
+        }
+    }
+
+    /// How many samples there are.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::U8(v) => v.len(),
+            Self::U16(v) => v.len(),
+            Self::U32(v) => v.len(),
+            Self::U64(v) => v.len(),
+            Self::I8(v) => v.len(),
+            Self::I16(v) => v.len(),
+            Self::I32(v) => v.len(),
+            Self::I64(v) => v.len(),
+            Self::F32(v) => v.len(),
+            Self::F64(v) => v.len(),
+        }
+    }
+
+    /// Whether there are none, as for an empty region.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// One strip or tile, decoded: the part of the image it covers and its
+/// samples there.
+///
+/// A tile past the image's right or bottom edge is cut to the image, so
+/// `samples` holds exactly `bands × rows × columns` samples, band by band,
+/// row by row. A chunky image's block holds every band; a planar one's
+/// (planar configuration 2) holds the one band of its plane.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct DecodedBlock {
+    bands: Range<u64>,
+    rows: Range<u64>,
+    columns: Range<u64>,
+    samples: Samples,
+}
+
+impl DecodedBlock {
+    /// The bands it holds, counted from 0.
+    #[must_use]
+    pub fn bands(&self) -> Range<u64> {
+        self.bands.clone()
+    }
+
+    /// The image rows it covers.
+    #[must_use]
+    pub fn rows(&self) -> Range<u64> {
+        self.rows.clone()
+    }
+
+    /// The image columns it covers.
+    #[must_use]
+    pub fn columns(&self) -> Range<u64> {
+        self.columns.clone()
+    }
+
+    /// Its samples.
+    #[must_use]
+    pub fn samples(&self) -> &Samples {
+        &self.samples
+    }
+
+    /// Its samples, by value.
+    #[must_use]
+    pub fn into_samples(self) -> Samples {
+        self.samples
+    }
+}
+
+/// How an IFD's blocks decode, worked out and checked once.
+struct Plan {
+    sample: SampleType,
+    /// Bytes in one sample.
+    width: usize,
+    /// The file's byte order.
+    big_endian: bool,
+    predictor: u16,
+    codec: Codec,
+    /// Samples in one pixel of a block: every band for chunky, one for
+    /// planar.
+    per_pixel: u64,
+    /// The image's bands.
+    bands: u64,
+    image_rows: u64,
+    image_columns: u64,
+    /// Rows in a block: the tile's, or the strip's.
+    block_rows: u64,
+    /// Columns in a block: the tile's, or the image's for a strip.
+    block_columns: u64,
+    tiled: bool,
+    /// Bytes in one row of a block.
+    row_bytes: usize,
+    /// Bytes in a whole block: what a decompressor may write at most.
+    full: usize,
+}
+
+/// Where one block is in the image, and what it must decode to.
+struct Placement {
+    bands: Range<u64>,
+    rows: Range<u64>,
+    columns: Range<u64>,
+    /// Bytes the block must decode to at least: a whole tile, or a strip's
+    /// rows inside the image (the last strip may stop there).
+    needed: usize,
+}
+
+impl Placement {
+    fn shape(&self) -> [u64; 3] {
+        [
+            self.bands.end - self.bands.start,
+            self.rows.end - self.rows.start,
+            self.columns.end - self.columns.start,
+        ]
+    }
+
+    fn origin(&self) -> [u64; 3] {
+        [self.bands.start, self.rows.start, self.columns.start]
+    }
+}
+
+/// The owner's wording for imagery (decision 1 on #1975), with why.
+fn imagery(why: &str) -> FieldglassError {
+    FieldglassError::UnsupportedSection(format!(
+        "TIFF: this is an image, not a data field ({why}): its structure and footprint \
+         are shown, its pixels aren't decoded"
+    ))
+}
+
+fn unsupported(message: String) -> FieldglassError {
+    FieldglassError::UnsupportedSection(format!("TIFF: {message}"))
+}
+
+fn malformed(message: String) -> FieldglassError {
+    FieldglassError::Parse(format!("TIFF: {message}"))
+}
+
+impl Plan {
+    fn of(ifd: &Ifd) -> Result<Self, FieldglassError> {
+        // Imagery first: an RGB JPEG is refused as imagery, not as an
+        // unsupported compression.
+        match ifd.photometric() {
+            None | Some(0 | 1) => {}
+            Some(2) => return Err(imagery("photometric interpretation RGB")),
+            Some(3) => return Err(imagery("a palette image")),
+            Some(4) => {
+                return Err(unsupported(
+                    "this IFD is a transparency mask, whose one-bit samples are not decoded"
+                        .to_owned(),
+                ));
+            }
+            Some(5) => return Err(imagery("separated color, such as CMYK")),
+            Some(6) => return Err(imagery("YCbCr color")),
+            Some(8..=10) => return Err(imagery("CIE L*a*b* color")),
+            Some(p) => return Err(imagery(&format!("photometric interpretation {p}"))),
+        }
+        if matches!(ifd.compression(), 6 | 7) {
+            return Err(imagery("JPEG-compressed"));
+        }
+        if ifd.has_color_map() {
+            return Err(imagery("it has a color map"));
+        }
+        let sample = ifd.sample_type().ok_or_else(|| {
+            unsupported(format!(
+                "samples of {:?} bits with sample format {:?} are not decoded; this crate \
+                 decodes 8-, 16-, 32- and 64-bit integers and 32- and 64-bit floating point, \
+                 the same for every sample",
+                ifd.bits_per_sample(),
+                ifd.sample_format()
+            ))
+        })?;
+        let codec = Codec::from_code(ifd.compression()).ok_or_else(|| {
+            let code = ifd.compression();
+            unsupported(match codec::unsupported_name(code) {
+                Some(name) => format!("compression {code} ({name}) is not decoded"),
+                None => format!("compression {code} is not one this crate knows"),
+            })
+        })?;
+        let predictor = ifd.predictor();
+        match predictor {
+            1 | 2 => {}
+            3 if matches!(sample, SampleType::F32 | SampleType::F64) => {}
+            3 => {
+                return Err(malformed(format!(
+                    "the floating-point predictor (3) is for floating-point samples, and \
+                     these are {sample:?}"
+                )));
+            }
+            p => {
+                return Err(malformed(format!(
+                    "predictor {p} is none TIFF defines (1, 2 or 3)"
+                )));
+            }
+        }
+        let width = sample_bytes(sample);
+        let bands = u64::from(ifd.samples_per_pixel());
+        let planar = ifd.planar_configuration() == 2;
+        let per_pixel = if planar { 1 } else { bands };
+        let blocks = ifd.blocks();
+        let (block_rows, block_columns, tiled) = match blocks.layout() {
+            BlockLayout::Strips { rows_per_strip } => (rows_per_strip, ifd.width(), false),
+            BlockLayout::Tiles { width, length } => (length, width, true),
+        };
+        // The block is decoded whole, so its size is checked before
+        // anything is read: its samples against the most one field holds,
+        // its bytes against `MAX_BLOCK_BYTES`.
+        field_element_count(&[block_rows, block_columns, per_pixel])?;
+        let row = block_columns
+            .checked_mul(per_pixel)
+            .and_then(|n| n.checked_mul(width as u64));
+        let full = row.and_then(|r| r.checked_mul(block_rows));
+        let (row_bytes, full) = match (row, full) {
+            (Some(row), Some(full)) if full <= MAX_BLOCK_BYTES => (row as usize, full as usize),
+            _ => {
+                return Err(ArrayError::ChunkTooLarge {
+                    bytes: full.unwrap_or(u64::MAX),
+                    limit: MAX_BLOCK_BYTES,
+                }
+                .into());
+            }
+        };
+        Ok(Self {
+            sample,
+            width,
+            big_endian: ifd.byte_order == ByteOrder::BigEndian,
+            predictor,
+            codec,
+            per_pixel,
+            bands,
+            image_rows: ifd.height(),
+            image_columns: ifd.width(),
+            block_rows,
+            block_columns,
+            tiled,
+            row_bytes,
+            full,
+        })
+    }
+
+    /// Where block `index` is, in TIFF order (see [`Blocks`](crate::Blocks)).
+    fn place(&self, ifd: &Ifd, index: usize) -> Result<Placement, FieldglassError> {
+        let blocks = ifd.blocks();
+        let len = blocks.len();
+        if index >= len {
+            return Err(ArrayError::ChunkIndexOutOfRange {
+                axis: 0,
+                index: index as u64,
+                extent: len as u64,
+            }
+            .into());
+        }
+        let index = index as u64;
+        let per_plane = blocks.across() * blocks.down();
+        let plane = index / per_plane;
+        let row = index % per_plane / blocks.across();
+        let column = index % blocks.across();
+        let bands = if self.per_pixel == 1 && self.bands > 1 {
+            plane..plane + 1
+        } else {
+            0..self.bands
+        };
+        // Inside the image by construction: the grid was built from it.
+        let top = row * self.block_rows;
+        let left = column * self.block_columns;
+        let rows = top..(top + self.block_rows).min(self.image_rows);
+        let columns = left..(left + self.block_columns).min(self.image_columns);
+        let needed = if self.tiled {
+            self.full
+        } else {
+            // At most `full`, which fits.
+            (rows.end - rows.start) as usize * self.row_bytes
+        };
+        Ok(Placement {
+            bands,
+            rows,
+            columns,
+            needed,
+        })
+    }
+
+    /// The bytes of a stored block to read: an uncompressed block's first
+    /// `needed`, a compressed block's all.
+    fn stored_range(
+        &self,
+        range: ByteRange,
+        at: &Placement,
+        index: usize,
+    ) -> Result<ByteRange, FieldglassError> {
+        if self.codec == Codec::None {
+            if range.len < at.needed as u64 {
+                return Err(malformed(format!(
+                    "uncompressed block {index} is {} bytes, short of the {} its rows take",
+                    range.len, at.needed
+                )));
+            }
+            return Ok(ByteRange::new(range.start, at.needed as u64));
+        }
+        if range.len > MAX_STORED_BYTES {
+            return Err(ArrayError::StoredChunkTooLarge {
+                bytes: range.len,
+                limit: MAX_BLOCK_BYTES,
+            }
+            .into());
+        }
+        Ok(range)
+    }
+
+    /// Decode a block's stored bytes into samples of type `T`, laid out
+    /// band by band and cut to the image.
+    fn decode<T: Sample>(
+        &self,
+        stored: &[u8],
+        at: &Placement,
+        index: usize,
+    ) -> Result<Vec<T>, FieldglassError> {
+        let mut raw = if self.codec == Codec::None {
+            // `stored_range` read exactly `needed`; a caller of
+            // `decode_block` may hand more.
+            stored
+                .get(..at.needed)
+                .ok_or_else(|| {
+                    malformed(format!(
+                        "uncompressed block {index} is {} bytes, short of the {} its rows take",
+                        stored.len(),
+                        at.needed
+                    ))
+                })?
+                .to_vec()
+        } else {
+            let mut out =
+                codec::decompress(self.codec, stored, self.full).map_err(|e| in_block(e, index))?;
+            if out.len() < at.needed {
+                return Err(malformed(format!(
+                    "{} block {index} decodes to {} bytes, short of the {} it holds",
+                    self.codec.name(),
+                    out.len(),
+                    at.needed
+                )));
+            }
+            out.truncate(at.needed);
+            out
+        };
+        let stride = self.per_pixel as usize;
+        let mut big_endian = self.big_endian;
+        if self.predictor == 3 {
+            for row in raw.chunks_exact_mut(self.row_bytes) {
+                for i in stride..row.len() {
+                    row[i] = row[i].wrapping_add(row[i - stride]);
+                }
+                let gathered = unshuffle(row, self.width);
+                row.copy_from_slice(&gathered);
+            }
+            big_endian = true;
+        }
+        let mut values: Vec<T> = raw
+            .chunks_exact(self.width)
+            .map(|b| T::read(b, big_endian))
+            .collect();
+        if self.predictor == 2 {
+            let row_samples = self.row_bytes / self.width;
+            for row in values.chunks_exact_mut(row_samples) {
+                for i in stride..row.len() {
+                    row[i] = row[i].add_bits(row[i - stride]);
+                }
+            }
+        }
+        let [bands, rows, columns] = at.shape();
+        if stride == 1 && columns == self.block_columns {
+            values.truncate((rows * columns) as usize);
+            return Ok(values);
+        }
+        let row_samples = self.block_columns as usize * stride;
+        let mut out = Vec::with_capacity((bands * rows * columns) as usize);
+        for band in 0..bands as usize {
+            for row in 0..rows as usize {
+                let start = row * row_samples + band;
+                out.extend(
+                    values[start..]
+                        .iter()
+                        .step_by(stride)
+                        .take(columns as usize)
+                        .copied(),
+                );
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Name the block in a decompressor's error, whose text names only the codec.
+fn in_block(err: FieldglassError, index: usize) -> FieldglassError {
+    match err {
+        FieldglassError::Parse(m) => FieldglassError::Parse(match m.strip_prefix("TIFF: ") {
+            Some(rest) => format!("TIFF: block {index}: {rest}"),
+            None => m,
+        }),
+        other => other,
+    }
+}
+
+/// Bytes in one sample of a type.
+fn sample_bytes(sample: SampleType) -> usize {
+    match sample {
+        SampleType::U8 | SampleType::I8 => 1,
+        SampleType::U16 | SampleType::I16 => 2,
+        SampleType::U32 | SampleType::I32 | SampleType::F32 => 4,
+        SampleType::U64 | SampleType::I64 | SampleType::F64 => 8,
+    }
+}
+
+/// One sample type, as the decode reads it.
+trait Sample: Copy + Default {
+    /// Read one sample from its bytes, in the order given.
+    fn read(bytes: &[u8], big_endian: bool) -> Self;
+    /// Add `other`'s bits to these, wrapping at the sample's width: the sum
+    /// horizontal differencing undoes, for every type, as libtiff does it.
+    fn add_bits(self, other: Self) -> Self;
+    /// GDAL's no-data value for an unwritten block, from `GDAL_NODATA`'s text.
+    fn from_nodata(text: &str) -> Self;
+    /// Wrap decoded samples.
+    fn wrap(values: Vec<Self>) -> Samples;
+}
+
+macro_rules! integer_sample {
+    ($t:ty, $variant:ident, $nodata:ident) => {
+        impl Sample for $t {
+            fn read(bytes: &[u8], big_endian: bool) -> Self {
+                let array = bytes.try_into().unwrap_or_default();
+                if big_endian {
+                    <$t>::from_be_bytes(array)
+                } else {
+                    <$t>::from_le_bytes(array)
+                }
+            }
+            fn add_bits(self, other: Self) -> Self {
+                self.wrapping_add(other)
+            }
+            fn from_nodata(text: &str) -> Self {
+                $nodata(text)
+            }
+            fn wrap(values: Vec<Self>) -> Samples {
+                Samples::$variant(values)
+            }
+        }
+    };
+}
+
+macro_rules! float_sample {
+    ($t:ty, $bits:ty, $variant:ident) => {
+        impl Sample for $t {
+            fn read(bytes: &[u8], big_endian: bool) -> Self {
+                <$t>::from_bits(<$bits as Sample>::read(bytes, big_endian))
+            }
+            fn add_bits(self, other: Self) -> Self {
+                <$t>::from_bits(self.to_bits().wrapping_add(other.to_bits()))
+            }
+            fn from_nodata(text: &str) -> Self {
+                // GDAL's double cast to the band's type.
+                nodata_f64(text) as $t
+            }
+            fn wrap(values: Vec<Self>) -> Samples {
+                Samples::$variant(values)
+            }
+        }
+    };
+}
+
+/// GDAL's double no-data, cast to a narrower integer as `GDALCopyWords`
+/// casts it: rounded half away from zero, clamped to the type, NaN to 0.
+/// Rust's float-to-integer `as` clamps and sends NaN to 0 the same way.
+macro_rules! nodata_through_f64 {
+    ($name:ident, $t:ty) => {
+        fn $name(text: &str) -> $t {
+            nodata_f64(text).round() as $t
+        }
+    };
+}
+
+nodata_through_f64!(nodata_u8, u8);
+nodata_through_f64!(nodata_u16, u16);
+nodata_through_f64!(nodata_u32, u32);
+nodata_through_f64!(nodata_i8, i8);
+nodata_through_f64!(nodata_i16, i16);
+nodata_through_f64!(nodata_i32, i32);
+
+integer_sample!(u8, U8, nodata_u8);
+integer_sample!(u16, U16, nodata_u16);
+integer_sample!(u32, U32, nodata_u32);
+integer_sample!(u64, U64, nodata_u64);
+integer_sample!(i8, I8, nodata_i8);
+integer_sample!(i16, I16, nodata_i16);
+integer_sample!(i32, I32, nodata_i32);
+integer_sample!(i64, I64, nodata_i64);
+float_sample!(f32, u32, F32);
+float_sample!(f64, u64, F64);
+
+/// The no-data text as GDAL reads it for a band that is not 64-bit integer:
+/// `CPLAtofM`, which takes the longest prefix that is a number (as C's
+/// `strtod` does) and gives 0 when there is none.
+fn nodata_f64(text: &str) -> f64 {
+    let text = text.trim_start();
+    // A number is short; 64 characters bound the search however long the
+    // tag is.
+    let head = &text[..text.char_indices().nth(64).map_or(text.len(), |(at, _)| at)];
+    head.char_indices()
+        .map(|(at, c)| at + c.len_utf8())
+        .rev()
+        .find_map(|end| head[..end].parse::<f64>().ok())
+        .unwrap_or(0.0)
+}
+
+/// The sign and the leading digits of the no-data text, as C's `strtoll`
+/// and `strtoull` read them, with the digits saturated at `u64::MAX`.
+fn nodata_digits(text: &str) -> (bool, u64) {
+    let text = text.trim_start();
+    let (negative, digits) = match text.as_bytes().first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let magnitude = digits
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .fold(0u64, |n, d| {
+            n.saturating_mul(10).saturating_add(u64::from(d - b'0'))
+        });
+    (negative, magnitude)
+}
+
+/// A 64-bit integer band's no-data: GDAL reads it as an integer, not through
+/// a double, so all 64 bits survive (`strtoll`, saturating).
+fn nodata_i64(text: &str) -> i64 {
+    match nodata_digits(text) {
+        (false, m) => i64::try_from(m).unwrap_or(i64::MAX),
+        (true, m) => 0i64.checked_sub_unsigned(m).unwrap_or(i64::MIN),
+    }
+}
+
+/// An unsigned 64-bit band's no-data (`strtoull`, saturating; a minus sign
+/// negates modulo 2^64, as `strtoull` does).
+fn nodata_u64(text: &str) -> u64 {
+    match nodata_digits(text) {
+        (false, m) => m,
+        (true, m) => m.wrapping_neg(),
+    }
+}
+
+/// Every sample of an unwritten block: the no-data value, or 0 without one,
+/// as GDAL fills it (`GTiffRasterBand::NullBlock`).
+fn fill<T: Sample>(ifd: &Ifd, count: usize) -> Vec<T> {
+    let value = ifd.gdal_nodata().map_or_else(T::default, T::from_nodata);
+    vec![value; count]
+}
+
+/// Call `$f::<T>` for the sample type of `$plan`, wrapping what it returns.
+macro_rules! by_type {
+    ($plan:expr, $f:ident ( $($arg:expr),* )) => {
+        match $plan.sample {
+            SampleType::U8 => $f($($arg),*).map(<u8 as Sample>::wrap),
+            SampleType::U16 => $f($($arg),*).map(<u16 as Sample>::wrap),
+            SampleType::U32 => $f($($arg),*).map(<u32 as Sample>::wrap),
+            SampleType::U64 => $f($($arg),*).map(<u64 as Sample>::wrap),
+            SampleType::I8 => $f($($arg),*).map(<i8 as Sample>::wrap),
+            SampleType::I16 => $f($($arg),*).map(<i16 as Sample>::wrap),
+            SampleType::I32 => $f($($arg),*).map(<i32 as Sample>::wrap),
+            SampleType::I64 => $f($($arg),*).map(<i64 as Sample>::wrap),
+            SampleType::F32 => $f($($arg),*).map(<f32 as Sample>::wrap),
+            SampleType::F64 => $f($($arg),*).map(<f64 as Sample>::wrap),
+        }
+    };
+}
+
+fn decode_typed<T: Sample>(
+    plan: &Plan,
+    stored: &[u8],
+    at: &Placement,
+    index: usize,
+) -> Result<Vec<T>, FieldglassError> {
+    plan.decode::<T>(stored, at, index)
+}
+
+fn read_block_typed<T: Sample, S: ByteSource + ?Sized>(
+    ifd: &Ifd,
+    plan: &Plan,
+    source: &S,
+    at: &Placement,
+    index: usize,
+) -> Result<Vec<T>, FieldglassError> {
+    match ifd.blocks().get(index) {
+        Some(Block::At(range)) => {
+            let range = plan.stored_range(range, at, index)?;
+            source.prefetch(&[range])?;
+            let stored = read_exact(source, range)?;
+            plan.decode::<T>(&stored, at, index)
+        }
+        // `place` checked the index, so this is an unwritten block.
+        _ => {
+            let [bands, rows, columns] = at.shape();
+            Ok(fill(ifd, (bands * rows * columns) as usize))
+        }
+    }
+}
+
+fn read_region_typed<T: Sample, S: ByteSource + ?Sized>(
+    ifd: &Ifd,
+    plan: &Plan,
+    source: &S,
+    region: &[Range<u64>],
+) -> Result<Vec<T>, FieldglassError> {
+    let grid = ChunkGrid::new(
+        vec![plan.bands, plan.image_rows, plan.image_columns],
+        vec![plan.per_pixel, plan.block_rows, plan.block_columns],
+    )?;
+    let covering = grid.chunks_covering(region)?;
+    let lens: Vec<u64> = region
+        .iter()
+        .map(|r| r.end.saturating_sub(r.start))
+        .collect();
+    let count = field_element_count(&lens)?;
+    let blocks = ifd.blocks();
+    let mut wanted = Vec::new();
+    let mut jobs = Vec::with_capacity(covering.len());
+    for position in covering {
+        let (plane, row, column) = (position[0], position[1], position[2]);
+        // Inside the grid, which `Blocks` was built for.
+        let index = ((plane * blocks.down() + row) * blocks.across() + column) as usize;
+        let at = plan.place(ifd, index)?;
+        let range = match blocks.get(index) {
+            Some(Block::At(range)) => {
+                let range = plan.stored_range(range, &at, index)?;
+                wanted.push(range);
+                Some(range)
+            }
+            _ => None,
+        };
+        jobs.push((index, at, range));
+    }
+    // One batch for every block the region needs (ADR-0005).
+    if !wanted.is_empty() {
+        source.prefetch(&wanted)?;
+    }
+    let mut out = vec![T::default(); count];
+    for (index, at, range) in jobs {
+        let decoded = match range {
+            Some(range) => plan.decode::<T>(&read_exact(source, range)?, &at, index)?,
+            None => {
+                let [bands, rows, columns] = at.shape();
+                fill(ifd, (bands * rows * columns) as usize)
+            }
+        };
+        copy_block(&decoded, &at.shape(), &at.origin(), region, &mut out);
+    }
+    Ok(out)
+}
+
+impl Ifd {
+    /// Why this IFD's pixels can't be decoded, or `None` when they can: what
+    /// [`read_region`](Self::read_region) and the other decode methods
+    /// return before reading anything.
+    ///
+    /// Imagery is refused by decision (#1975): photometric interpretation
+    /// other than black- or white-is-zero, JPEG compression, or a color map.
+    /// So are samples that are not 8-, 16-, 32- or 64-bit integers or 32- or
+    /// 64-bit floating point (a one-bit mask among them), and a compression
+    /// this crate does not decode. Each is
+    /// [`FieldglassError::UnsupportedSection`]. A predictor TIFF does not
+    /// define, or the floating-point predictor on integers, is
+    /// [`FieldglassError::Parse`]. A block of more samples than one field
+    /// may hold is [`ArrayError::FieldTooLarge`], and one of more than
+    /// [`MAX_BLOCK_BYTES`] bytes [`ArrayError::ChunkTooLarge`], checked in
+    /// that order (see [`MAX_BLOCK_BYTES`]); both are
+    /// [`FieldglassError::Array`].
+    #[must_use]
+    pub fn decode_refusal(&self) -> Option<FieldglassError> {
+        self.plan().err()
+    }
+
+    fn plan(&self) -> Result<Plan, FieldglassError> {
+        Plan::of(self).map_err(|e| self.locate(e))
+    }
+
+    fn locate(&self, err: FieldglassError) -> FieldglassError {
+        err.at(ifd_location(self.index, self.offset))
+    }
+
+    /// Decode block `index` (in TIFF order, as [`Blocks::get`](crate::Blocks::get)
+    /// numbers them) from its stored bytes, which the caller read from the
+    /// block's [`Block::At`] range.
+    ///
+    /// An uncompressed block uses its first bytes and ignores any past what
+    /// its rows take. A compressed one must decode to at least what the block
+    /// holds (a whole tile, or a strip's rows inside the image) and to no
+    /// more than a whole block (a tile, or `rows_per_strip` rows).
+    ///
+    /// # Errors
+    ///
+    /// What [`decode_refusal`](Self::decode_refusal) gives; an index past
+    /// the last block ([`ArrayError::ChunkIndexOutOfRange`]);
+    /// [`FieldglassError::Parse`] for a stream that is corrupt, ends short
+    /// of the block, or decodes past it; and
+    /// [`FieldglassError::UnsupportedSection`] for a compressed block in a
+    /// build without the `codecs` feature. Every error is located at this
+    /// IFD (see the [crate docs](crate#where-an-error-is)).
+    pub fn decode_block(
+        &self,
+        index: usize,
+        stored: &[u8],
+    ) -> Result<DecodedBlock, FieldglassError> {
+        let result = (|| {
+            let plan = Plan::of(self)?;
+            let at = plan.place(self, index)?;
+            let samples = by_type!(plan, decode_typed(&plan, stored, &at, index))?;
+            Ok(DecodedBlock {
+                bands: at.bands,
+                rows: at.rows,
+                columns: at.columns,
+                samples,
+            })
+        })();
+        result.map_err(|e| self.locate(e))
+    }
+
+    /// Read block `index` from `source` and decode it, as
+    /// [`decode_block`](Self::decode_block) does.
+    ///
+    /// An unwritten block ([`Block::Sparse`]) reads as GDAL reads it: every
+    /// sample the `GDAL_NODATA` value, cast to the sample type, or 0 when
+    /// there is none. An uncompressed block reads only the bytes its rows
+    /// take.
+    ///
+    /// # Errors
+    ///
+    /// As [`decode_block`](Self::decode_block), and also
+    /// [`ArrayError::StoredChunkTooLarge`] for a compressed block stored as
+    /// more than twice [`MAX_BLOCK_BYTES`], before it is read, and whatever
+    /// the source returns.
+    pub fn read_block<S: ByteSource + ?Sized>(
+        &self,
+        source: &S,
+        index: usize,
+    ) -> Result<DecodedBlock, FieldglassError> {
+        let result = (|| {
+            let plan = Plan::of(self)?;
+            let at = plan.place(self, index)?;
+            let samples = by_type!(plan, read_block_typed(self, &plan, source, &at, index))?;
+            Ok(DecodedBlock {
+                bands: at.bands,
+                rows: at.rows,
+                columns: at.columns,
+                samples,
+            })
+        })();
+        result.map_err(|e| self.locate(e))
+    }
+
+    /// Read the samples of a region of the image: one half-open range each
+    /// of bands, rows and columns, in that order. The result holds the
+    /// product of their lengths, band by band, row by row, whatever the
+    /// planar configuration.
+    ///
+    /// Only the blocks the region touches are read, announced to `source` in
+    /// one [`ByteSource::prefetch`] batch before any is read. An empty range
+    /// on any axis reads nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`read_block`](Self::read_block); [`ArrayError::WrongRank`] for a
+    /// region of other than three ranges; [`ArrayError::PointOutOfRange`]
+    /// for one that runs past the image; and [`ArrayError::FieldTooLarge`]
+    /// for more samples than one field may hold.
+    pub fn read_region<S: ByteSource + ?Sized>(
+        &self,
+        source: &S,
+        region: &[Range<u64>],
+    ) -> Result<Samples, FieldglassError> {
+        let result = (|| {
+            let plan = Plan::of(self)?;
+            by_type!(plan, read_region_typed(self, &plan, source, region))
+        })();
+        result.map_err(|e| self.locate(e))
+    }
+}

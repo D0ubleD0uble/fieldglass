@@ -1,4 +1,4 @@
-//! libFuzzer target for the TIFF structure reader.
+//! libFuzzer target for the TIFF structure reader and the pixel decode.
 //!
 //! `Tiff::read` walks attacker-controlled offsets: the header's first-IFD
 //! offset, each IFD's entry count and next-IFD offset, every entry's value
@@ -6,12 +6,66 @@
 //! is bounded against the file before it is used. This drives the whole read
 //! on arbitrary bytes, then walks everything the result exposes, so an index
 //! the parser let through that the accessors trip over is found too.
+//!
+//! Then it decodes (#1977): every block of every IFD whose blocks are small
+//! enough to decode many times a second, through `read_block`, and the whole
+//! image through `read_region`. The stream, the predictor, the sample type
+//! and the block grid are all the file's, so a decompressor that writes past
+//! its block, a predictor that runs off a row, or a layout that indexes past
+//! its buffer panics here.
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 
-use fieldglass_geotiff::{Block, Tiff};
+use fieldglass_geotiff::{Block, BlockLayout, Ifd, Tiff};
+
+/// Decode only IFDs whose blocks hold at most this many bytes, and images of
+/// at most this many samples, so one input takes milliseconds, not the
+/// seconds a 256 MiB block would. The limits themselves are tested in
+/// `tests/decode.rs`.
+const BLOCK_BYTES: u64 = 1 << 20;
+const IMAGE_SAMPLES: u64 = 1 << 22;
+/// The most blocks of one IFD decoded one at a time.
+const BLOCKS: usize = 256;
+
+fn block_bytes(ifd: &Ifd) -> Option<u64> {
+    let (rows, columns) = match ifd.blocks().layout() {
+        BlockLayout::Strips { rows_per_strip } => (rows_per_strip, ifd.width()),
+        BlockLayout::Tiles { width, length } => (length, width),
+        _ => return None,
+    };
+    rows.checked_mul(columns)?
+        .checked_mul(u64::from(ifd.samples_per_pixel()))?
+        .checked_mul(8)
+}
+
+fn decode(ifd: &Ifd, data: &[u8]) {
+    if ifd.decode_refusal().is_some() || block_bytes(ifd).is_none_or(|b| b > BLOCK_BYTES) {
+        return;
+    }
+    for index in 0..ifd.blocks().len().min(BLOCKS) {
+        if let Ok(block) = ifd.read_block(data, index) {
+            let (b, r, c) = (block.bands(), block.rows(), block.columns());
+            // A block is cut to the image and holds exactly its cells.
+            assert!(b.end <= u64::from(ifd.samples_per_pixel()));
+            assert!(r.end <= ifd.height() && c.end <= ifd.width());
+            let cells = (b.end - b.start) * (r.end - r.start) * (c.end - c.start);
+            assert_eq!(block.samples().len() as u64, cells);
+        }
+    }
+    let bands = u64::from(ifd.samples_per_pixel());
+    let samples = ifd
+        .width()
+        .checked_mul(ifd.height())
+        .and_then(|n| n.checked_mul(bands));
+    if samples.is_some_and(|n| n <= IMAGE_SAMPLES) {
+        let region = [0..bands, 0..ifd.height(), 0..ifd.width()];
+        if let Ok(all) = ifd.read_region(data, &region) {
+            assert_eq!(Some(all.len() as u64), samples);
+        }
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     let Ok(tiff) = Tiff::read(data) else {
@@ -22,6 +76,9 @@ fuzz_target!(|data: &[u8]| {
         let _ = (ifd.sample_type(), ifd.has_color_map(), ifd.jpeg_tables());
         let blocks = ifd.blocks();
         assert_eq!(blocks.iter().len(), blocks.len());
+        if let Some(computed) = blocks.computed_byte_counts() {
+            assert_eq!(computed.len(), blocks.len());
+        }
         for block in blocks.iter() {
             if let Block::At(range) = block {
                 // The parser promises every stored block lies in the file.
@@ -32,6 +89,7 @@ fuzz_target!(|data: &[u8]| {
             assert!(blocks.at(plane, blocks.down(), 0).is_none());
             assert!(blocks.at(plane, 0, 0).is_some());
         }
+        decode(ifd, data);
     }
     for image in tiff.images() {
         let _ = &tiff.ifds()[image.ifd()];
