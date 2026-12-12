@@ -69,6 +69,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -400,20 +401,21 @@ def build_arrays(crop: str) -> list[str]:
 
 def locations(name: str) -> dict:
     """What `gdallocationinfo -xml` reports at each pixel and point, per band."""
-    import xml.etree.ElementTree as ET  # noqa: PLC0415, S405 (GDAL's own output, below)
-
+    # The report is a few flat elements, so it is read with patterns rather
+    # than an XML parser: `<Report pixel=".." line="..">`, then one
+    # `<BandReport band="..">` with its `<Value>` per band.
     def report(x: float, y: float, *options: str) -> dict:
         text = gdal(
             "gdallocationinfo", "-xml", *options, f"{name}.tif", str(x), str(y), config=False
         )
-        root = ET.fromstring(text)  # noqa: S314 (GDAL's own output, from the pinned image)
+        head = re.search(r'<Report pixel="(\d+)" line="(\d+)"', text)
+        bands = re.findall(r'<BandReport band="(\d+)">\s*<Value>([^<]*)</Value>', text)
+        if head is None or not bands:
+            raise SystemExit(f"unexpected gdallocationinfo report: {text}")
         return {
-            "pixel": int(root.get("pixel")),
-            "line": int(root.get("line")),
-            "bands": [
-                {"band": int(b.get("band")), "value": b.findtext("Value")}
-                for b in root.iter("BandReport")
-            ],
+            "pixel": int(head.group(1)),
+            "line": int(head.group(2)),
+            "bands": [{"band": int(b), "value": v} for b, v in bands],
         }
 
     pixels = [{"query": [x, y], **report(x, y)} for x, y in PIXELS]
