@@ -1,5 +1,6 @@
 {
   "eccodes": "2.34.1",
+  "wheel": "2.48.0",
   "builder": "tools/build_grib1_ensemble_member_fixtures.py",
   "ensemble_member_ecmwf.grib1": [
     {
@@ -10,7 +11,11 @@
       "marsType": "pf",
       "number": 7,
       "numberOfForecastsInEnsemble": 50,
-      "productDefinitionTemplateNumber": 1
+      "productDefinitionTemplateNumber": 1,
+      "wheel": {
+        "number": 7,
+        "productDefinitionTemplateNumber": 1
+      }
     },
     {
       "centre": "ecmf",
@@ -20,7 +25,11 @@
       "marsType": "cf",
       "number": 0,
       "numberOfForecastsInEnsemble": 50,
-      "productDefinitionTemplateNumber": 1
+      "productDefinitionTemplateNumber": 1,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 1
+      }
     },
     {
       "centre": "ecmf",
@@ -30,7 +39,11 @@
       "marsType": "em",
       "number": 0,
       "numberOfForecastsInEnsemble": 50,
-      "productDefinitionTemplateNumber": 2
+      "productDefinitionTemplateNumber": 2,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 2
+      }
     },
     {
       "centre": "ecmf",
@@ -40,7 +53,11 @@
       "marsType": "es",
       "number": 0,
       "numberOfForecastsInEnsemble": 50,
-      "productDefinitionTemplateNumber": 2
+      "productDefinitionTemplateNumber": 2,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 2
+      }
     },
     {
       "centre": "ecmf",
@@ -50,7 +67,11 @@
       "marsType": "an",
       "number": 0,
       "numberOfForecastsInEnsemble": 0,
-      "productDefinitionTemplateNumber": 0
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 0
+      }
     },
     {
       "centre": "ecmf",
@@ -60,7 +81,11 @@
       "marsType": "pf",
       "number": 7,
       "numberOfForecastsInEnsemble": 0,
-      "productDefinitionTemplateNumber": 0
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 7,
+        "productDefinitionTemplateNumber": 0
+      }
     },
     {
       "centre": "ecmf",
@@ -70,7 +95,11 @@
       "marsType": "pf",
       "number": 3,
       "numberOfForecastsInEnsemble": 25,
-      "productDefinitionTemplateNumber": 1
+      "productDefinitionTemplateNumber": 1,
+      "wheel": {
+        "number": 3,
+        "productDefinitionTemplateNumber": 1
+      }
     },
     {
       "centre": "cnmc",
@@ -80,7 +109,11 @@
       "marsType": "pf",
       "number": 7,
       "numberOfForecastsInEnsemble": 50,
-      "productDefinitionTemplateNumber": 1
+      "productDefinitionTemplateNumber": 1,
+      "wheel": {
+        "number": 7,
+        "productDefinitionTemplateNumber": 1
+      }
     },
     {
       "centre": "cnmc",
@@ -90,7 +123,221 @@
       "marsType": null,
       "number": null,
       "numberOfForecastsInEnsemble": null,
-      "productDefinitionTemplateNumber": 0
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": null,
+        "productDefinitionTemplateNumber": 0
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 1080,
+      "localDefinitionNumber": 14,
+      "marsType": "pf",
+      "number": 4,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 4,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 56,
+      "localDefinitionNumber": 40,
+      "marsType": "pf",
+      "number": 5,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 5,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 56,
+      "localDefinitionNumber": 40,
+      "marsType": "pf",
+      "number": 5,
+      "numberOfForecastsInEnsemble": 0,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 5,
+        "productDefinitionTemplateNumber": 0
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 300,
+      "localDefinitionNumber": 50,
+      "marsType": "pf",
+      "number": 6,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 6,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 80,
+      "localDefinitionNumber": 16,
+      "marsType": "pf",
+      "number": 9,
+      "numberOfForecastsInEnsemble": 51,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 9,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 80,
+      "localDefinitionNumber": 16,
+      "marsType": "pf",
+      "number": 300,
+      "numberOfForecastsInEnsemble": 400,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 300,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 84,
+      "localDefinitionNumber": 23,
+      "marsType": "pf",
+      "number": 11,
+      "numberOfForecastsInEnsemble": 25,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 11,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 60,
+      "localDefinitionNumber": 15,
+      "marsType": "pf",
+      "number": 8,
+      "numberOfForecastsInEnsemble": 0,
+      "productDefinitionTemplateNumber": 1,
+      "wheel": {
+        "number": 8,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 106,
+      "localDefinitionNumber": 30,
+      "marsType": "pf",
+      "number": 2,
+      "numberOfForecastsInEnsemble": 0,
+      "productDefinitionTemplateNumber": 1,
+      "wheel": {
+        "number": 2,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 106,
+      "localDefinitionNumber": 30,
+      "marsType": "es",
+      "number": 0,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 2,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 2
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 100,
+      "localDefinitionNumber": 13,
+      "marsType": "pf",
+      "number": 7,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 7,
+        "productDefinitionTemplateNumber": 99
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 80,
+      "localDefinitionNumber": 19,
+      "marsType": "efi",
+      "number": 10,
+      "numberOfForecastsInEnsemble": null,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 10,
+        "productDefinitionTemplateNumber": 0
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 52,
+      "localDefinitionNumber": 1,
+      "marsType": "em",
+      "number": 0,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 8,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 11
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 80,
+      "localDefinitionNumber": 16,
+      "marsType": "pf",
+      "number": 9,
+      "numberOfForecastsInEnsemble": 0,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 9,
+        "productDefinitionTemplateNumber": 0
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 84,
+      "localDefinitionNumber": 23,
+      "marsType": "pf",
+      "number": 11,
+      "numberOfForecastsInEnsemble": 0,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 11,
+        "productDefinitionTemplateNumber": 0
+      }
     }
   ],
   "ensemble_member_ncep.grib1": [

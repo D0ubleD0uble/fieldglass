@@ -1929,11 +1929,13 @@ export interface MessageInfo {
    *
    * GRIB1 has no octet for the member in FM 92, so it is read from the
    * two center extensions that carry one (#1793), as
-   * `fieldglass_grib1::Grib1Reader::ensemble_member` reads it:
-   * ECMWF's local definitions 1 and 36 (PDS octet 50, eccodes `number`,
-   * for a member of an ensemble; the control is 0), and NCEP's ensemble
-   * extension (octets 41 to 43; a control is 0, a perturbed forecast its
-   * identification number). `None` for a GRIB1 message with no such
+   * `fieldglass_grib1::Grib1Reader::ensemble_member` reads it. ECMWF's
+   * local definitions (center 98, or sub-center 98): the perturbation
+   * number (eccodes `number`), where the local definition carries a
+   * perturbation number and an ensemble size above 0, as eccodes maps
+   * it to GRIB2 template 4.1 or 4.11; the control is 0. NCEP's ensemble
+   * extension (octets 41 to 43): a control is 0, a perturbed forecast
+   * its identification number. `None` for a GRIB1 message with no such
    * extension, an extension from another center, or one that names no
    * member, such as an analysis or the ensemble mean. Before 0.7.0 it
    * was `None` for every GRIB1 message.
@@ -3202,9 +3204,8 @@ export interface VectorMismatch {
    * an ensemble and the members differ: the number
    * `MessageInfo::ensemble_member` reads, GRIB2's perturbation number
    * or the member GRIB1 writes in ECMWF's or NCEP's PDS extension. For
-   * NetCDF and
-   * Zarr, a CF `realization` coordinate each variable is held at
-   * whatever the slice, as for `level`.
+   * NetCDF and Zarr, a CF `realization` coordinate each variable is
+   * held at whatever the slice, as for `level`.
    */
   ensemble: [string, string] | null;
   /**

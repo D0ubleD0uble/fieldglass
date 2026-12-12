@@ -2311,7 +2311,7 @@
           "x-fieldglass-added-in": "0.6.2"
         },
         "ensembleMember": {
-          "description": "Which member of an ensemble the message is: the perturbation number\nof GRIB2 templates 4.1 and 4.11 (§4 octet 36) and of the chemistry\nand aerosol members 4.41, 4.43, 4.45 and 4.47 (#1395). Two members\nof one field can differ in nothing else, so a message list shows it.\nFor GRIB2, the same number as [`MessageFingerprint`]'s\n`ensemble_member`, and `None` for any other template.\n\nGRIB1 has no octet for the member in FM 92, so it is read from the\ntwo center extensions that carry one (#1793), as\n`fieldglass_grib1::Grib1Reader::ensemble_member` reads it:\nECMWF's local definitions 1 and 36 (PDS octet 50, eccodes `number`,\nfor a member of an ensemble; the control is 0), and NCEP's ensemble\nextension (octets 41 to 43; a control is 0, a perturbed forecast its\nidentification number). `None` for a GRIB1 message with no such\nextension, an extension from another center, or one that names no\nmember, such as an analysis or the ensemble mean. Before 0.7.0 it\nwas `None` for every GRIB1 message.",
+          "description": "Which member of an ensemble the message is: the perturbation number\nof GRIB2 templates 4.1 and 4.11 (§4 octet 36) and of the chemistry\nand aerosol members 4.41, 4.43, 4.45 and 4.47 (#1395). Two members\nof one field can differ in nothing else, so a message list shows it.\nFor GRIB2, the same number as [`MessageFingerprint`]'s\n`ensemble_member`, and `None` for any other template.\n\nGRIB1 has no octet for the member in FM 92, so it is read from the\ntwo center extensions that carry one (#1793), as\n`fieldglass_grib1::Grib1Reader::ensemble_member` reads it. ECMWF's\nlocal definitions (center 98, or sub-center 98): the perturbation\nnumber (eccodes `number`), where the local definition carries a\nperturbation number and an ensemble size above 0, as eccodes maps\nit to GRIB2 template 4.1 or 4.11; the control is 0. NCEP's ensemble\nextension (octets 41 to 43): a control is 0, a perturbed forecast\nits identification number. `None` for a GRIB1 message with no such\nextension, an extension from another center, or one that names no\nmember, such as an analysis or the ensemble mean. Before 0.7.0 it\nwas `None` for every GRIB1 message.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -4088,7 +4088,7 @@
           ]
         },
         "ensemble": {
-          "description": "u's ensemble member and v's, as numbers, when both are members of\nan ensemble and the members differ: the number\n[`MessageInfo::ensemble_member`] reads, GRIB2's perturbation number\nor the member GRIB1 writes in ECMWF's or NCEP's PDS extension. For\nNetCDF and\nZarr, a CF `realization` coordinate each variable is held at\nwhatever the slice, as for `level`.",
+          "description": "u's ensemble member and v's, as numbers, when both are members of\nan ensemble and the members differ: the number\n[`MessageInfo::ensemble_member`] reads, GRIB2's perturbation number\nor the member GRIB1 writes in ECMWF's or NCEP's PDS extension. For\nNetCDF and Zarr, a CF `realization` coordinate each variable is\nheld at whatever the slice, as for `level`.",
           "items": {
             "type": "string"
           },

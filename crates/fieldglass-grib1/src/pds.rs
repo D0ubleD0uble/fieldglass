@@ -120,6 +120,49 @@ pub fn parse_product_definition(bytes: &[u8]) -> Result<ProductDefinition, Field
 const MARS_TYPE_EM: u8 = 17;
 const MARS_TYPE_ES: u8 = 18;
 
+/// When an ECMWF local definition's perturbation number is a member: the
+/// rule eccodes follows in mapping the message to GRIB2 template 4.1 or 4.11.
+#[derive(Clone, Copy)]
+enum EcmwfMemberRule {
+    /// Always (definitions 15, 18 and 26, which eccodes maps to 4.1 or 4.11
+    /// whatever they hold).
+    Always,
+    /// Where the ensemble size is above 0 (ECC-1954, eccodes 2.39.0).
+    Sized,
+    /// Where the MARS type is not `em` or `es` (definition 30).
+    NotDerived,
+    /// Both (definitions 1 and 36).
+    SizedNotDerived,
+}
+
+/// A field of a PDS extension: its first octet and its width in octets.
+type Field = (usize, usize);
+
+/// Where one ECMWF local definition keeps its perturbation number and its
+/// ensemble size, as (first octet, width), and when the number is a member.
+/// `None` for a definition that carries no perturbation number and ensemble
+/// size, or one eccodes never maps to a member: 13, wave spectra (templates
+/// 4.99 and 4.100), and 19, the extreme forecast index, whose number is a
+/// quantile. Each layout is the definition's `grib1/local.98.<n>.def`.
+fn ecmwf_member_layout(definition: u8) -> Option<(Field, Field, EcmwfMemberRule)> {
+    use EcmwfMemberRule::{Always, NotDerived, Sized, SizedNotDerived};
+    let one = ((50, 1), (51, 1));
+    let (number, size) = match definition {
+        1 | 14 | 17 | 18 | 26 | 27 | 28 | 30 | 31 | 36 | 37 | 40 | 49 | 50 => one,
+        12 | 16 => ((50, 2), (63, 2)),
+        15 => ((50, 2), (56, 2)),
+        23 => ((50, 2), (81, 2)),
+        _ => return None,
+    };
+    let rule = match definition {
+        15 | 18 | 26 => Always,
+        30 => NotDerived,
+        1 | 36 => SizedNotDerived,
+        _ => Sized,
+    };
+    Some((number, size, rule))
+}
+
 /// The ensemble member a message names in its center's PDS extension, or
 /// `None` where it names none that this reads (#1793). `pds` is the parsed
 /// section and `octets` the section's bytes from its first octet, at least
@@ -128,21 +171,25 @@ const MARS_TYPE_ES: u8 = 18;
 /// FM 92 GRIB1 has no octet for the member, so it is read from the two
 /// extensions that carry one:
 ///
-/// - ECMWF's local definitions 1 and 36 (MARS labelling or ensemble forecast
-///   data, and the same for the long-window 4D-Var system), which ECMWF uses
-///   for centre 98 and for any center whose sub-center is 98. Octet 41 is the
-///   definition, 43 the MARS type, 50 the perturbation number (eccodes
-///   `number`) and 51 the number of forecasts in the ensemble. It is a member
-///   where eccodes maps the message to template 4.1 or 4.11: an ensemble of a
-///   stated size (octet 51 not 0) whose type is neither the mean (`em`) nor
-///   the standard deviation (`es`). A control forecast is member 0.
-/// - NCEP's ensemble extension (ON388 Appendix C), for centre 7, when octet 41
-///   (the application) is 1, an ensemble. Octet 42 is the type and 43 the
-///   identification number. A control (type 1) is member 0, high or low
-///   resolution, and a negatively or positively perturbed forecast (types 2
-///   and 3) is its identification number, as NCEP's own GRIB1 to GRIB2
-///   converter writes template 4.1's perturbation number. A cluster (4) or the
-///   whole ensemble (5) is no member.
+/// - ECMWF's local definitions, which ECMWF uses for center 98 and for any
+///   center whose sub-center is 98. Octet 41 is the definition and 43 the
+///   MARS type. Where the definition carries a perturbation number (eccodes
+///   `number`) and an ensemble size, they are read at the octets that
+///   definition gives them, and the number is a member where eccodes (2.39.0
+///   and later, ECC-1954) maps the message to template 4.1 or 4.11: in most
+///   definitions where the ensemble size is above 0, and in 1, 30 and 36 not
+///   for the ensemble mean (`em`) or standard deviation (`es`). A control
+///   forecast is member 0. A two-octet number above 255 has no member here.
+/// - NCEP's ensemble extension, for center 7, when octet 41 (the application)
+///   is 1, an ensemble, as ON388 Appendix C and eccodes' `grib1/local.7.def`
+///   read it. Octet 42 is the type and 43 the identification number. The
+///   member is what NCEP's own GRIB1 to GRIB2 converter (cnvgrib,
+///   `pds2pdtens.F90`) writes as template 4.1's perturbation number: 0 for a
+///   control (type 1), high or low resolution, and the identification number
+///   for a negatively or positively perturbed forecast (types 2 and 3). A
+///   cluster (4) or the whole ensemble (5) is no member. (cnvgrib itself is
+///   triggered by sub-center 2, NCEP's ensemble products; this follows ON388
+///   and eccodes instead.)
 ///
 /// An NCEP pair's negative and positive perturbation (`n1` and `p1`) have one
 /// number, as they do in GRIB2, where the type of ensemble forecast tells them
@@ -152,14 +199,24 @@ pub(crate) fn ensemble_member(pds: &ProductDefinition, octets: &[u8]) -> Option<
     let section = octets.get(..usize::try_from(pds.section_len).ok()?)?;
     // PDS octet n is `section[n - 1]`.
     let octet = |n: usize| section.get(n - 1).copied();
+    // The unsigned value of `width` octets from octet `n`, big-endian.
+    let value = |(n, width): (usize, usize)| {
+        section
+            .get(n - 1..n - 1 + width)?
+            .iter()
+            .try_fold(0u32, |acc, &b| Some((acc << 8) | u32::from(b)))
+    };
     if pds.originating_centre == CENTRE_ECMWF || pds.sub_centre == CENTRE_ECMWF {
-        if !matches!(octet(41)?, 1 | 36) {
-            return None;
-        }
-        let mars_type = octet(43)?;
-        let (number, ensemble_size) = (octet(50)?, octet(51)?);
-        let derived = matches!(mars_type, MARS_TYPE_EM | MARS_TYPE_ES);
-        (ensemble_size != 0 && !derived).then_some(number)
+        let (number, size, rule) = ecmwf_member_layout(octet(41)?)?;
+        let (number, size) = (value(number)?, value(size)?);
+        let derived = || octet(43).is_some_and(|t| matches!(t, MARS_TYPE_EM | MARS_TYPE_ES));
+        let member = match rule {
+            EcmwfMemberRule::Always => true,
+            EcmwfMemberRule::Sized => size > 0,
+            EcmwfMemberRule::NotDerived => !derived(),
+            EcmwfMemberRule::SizedNotDerived => size > 0 && !derived(),
+        };
+        member.then(|| u8::try_from(number).ok()).flatten()
     } else if pds.originating_centre == CENTRE_NCEP {
         if octet(41)? != 1 {
             return None;
@@ -217,7 +274,7 @@ mod tests {
     /// from 41 set to `extension`, even past the section's end, where the
     /// next section's bytes would be; the rest 0.
     fn extended(centre: u8, sub_centre: u8, len: u8, extension: &[(usize, u8)]) -> Vec<u8> {
-        let mut bytes = vec![0u8; usize::from(len).max(51) + 16];
+        let mut bytes = vec![0u8; usize::from(len).max(90) + 16];
         bytes[0..3].copy_from_slice(&[0, 0, len]);
         bytes[4] = centre;
         bytes[25] = sub_centre;
@@ -254,6 +311,81 @@ mod tests {
             member(&extended(98, 0, 52, &ecmwf_member(1, 10, 0, 50))),
             Some(0)
         );
+    }
+
+    /// ECC-1954 (eccodes 2.39.0): a definition that carries a perturbation
+    /// number and an ensemble size is a member where the size is above 0,
+    /// even the mean, since eccodes reads no MARS type there.
+    #[test]
+    fn an_ecmwf_definition_with_a_sized_ensemble_is_a_member() {
+        for definition in [14, 17, 27, 28, 31, 37, 40, 49, 50] {
+            let pf = ecmwf_member(definition, 11, 5, 50);
+            assert_eq!(member(&extended(98, 0, 60, &pf)), Some(5), "{definition}");
+            let no_size = ecmwf_member(definition, 11, 5, 0);
+            assert_eq!(member(&extended(98, 0, 60, &no_size)), None, "{definition}");
+        }
+        let em = ecmwf_member(40, 17, 0, 50);
+        assert_eq!(member(&extended(98, 0, 56, &em)), Some(0));
+    }
+
+    /// Definitions 12, 15, 16 and 23 keep the number in octets 50-51 and the
+    /// ensemble size in two octets of their own.
+    #[test]
+    fn a_two_octet_number_is_read_where_its_definition_puts_it() {
+        let wide = |definition: u8, number: u16, size_at: usize, size: u16| {
+            let [nh, nl] = number.to_be_bytes();
+            let [sh, sl] = size.to_be_bytes();
+            [
+                (41, definition),
+                (43, 11),
+                (50, nh),
+                (51, nl),
+                (size_at, sh),
+                (size_at + 1, sl),
+            ]
+        };
+        assert_eq!(member(&extended(98, 0, 80, &wide(16, 9, 63, 51))), Some(9));
+        assert_eq!(member(&extended(98, 0, 120, &wide(12, 9, 63, 51))), Some(9));
+        assert_eq!(
+            member(&extended(98, 0, 84, &wide(23, 11, 81, 25))),
+            Some(11)
+        );
+        // The size's high octet alone is above 0.
+        assert_eq!(
+            member(&extended(98, 0, 84, &wide(23, 11, 81, 256))),
+            Some(11)
+        );
+        assert_eq!(member(&extended(98, 0, 84, &wide(23, 11, 81, 0))), None);
+        // A size of 0 at the definition's octets, past a number that is not.
+        assert_eq!(member(&extended(98, 0, 80, &wide(16, 9, 63, 0))), None);
+        // Above 255 there is no `u8` member.
+        assert_eq!(member(&extended(98, 0, 80, &wide(16, 300, 63, 400))), None);
+        // Definition 15 is a member whatever its size, at octet 56.
+        assert_eq!(member(&extended(98, 0, 60, &wide(15, 8, 56, 0))), Some(8));
+        // A section that ends inside the size has none.
+        assert_eq!(member(&extended(98, 0, 81, &wide(23, 11, 81, 25))), None);
+    }
+
+    /// Definition 30 is a member unless it is the mean or spread, whatever
+    /// its size; 18 and 26 always are; 13 (wave spectra) and 19 (the extreme
+    /// forecast index, whose number is a quantile) never are.
+    #[test]
+    fn each_ecmwf_definition_follows_its_own_rule() {
+        let at = |definition, mars_type, size| {
+            member(&extended(
+                98,
+                0,
+                106,
+                &ecmwf_member(definition, mars_type, 2, size),
+            ))
+        };
+        assert_eq!(at(30, 11, 0), Some(2));
+        assert_eq!(at(30, 18, 50), None);
+        assert_eq!(at(18, 17, 0), Some(2));
+        assert_eq!(at(26, 11, 0), Some(2));
+        assert_eq!(at(13, 11, 50), None);
+        assert_eq!(at(19, 11, 50), None);
+        assert_eq!(at(192, 11, 50), None);
     }
 
     #[test]

@@ -306,25 +306,30 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// `None` when it names none that this reads (#1793). FM 92 GRIB1 has no
     /// octet for it, so it is read from the two extensions that carry one:
     ///
-    /// - ECMWF's local definitions 1 and 36, for centre 98 or sub-center 98:
-    ///   the perturbation number (octet 50, eccodes `number`), for a message
-    ///   eccodes maps to GRIB2 template 4.1 or 4.11. That is one of an
-    ///   ensemble of a stated size (octet 51 not 0) whose MARS type (octet 43)
-    ///   is not the ensemble mean (`em`) or standard deviation (`es`). The
-    ///   control is member 0. An analysis or a deterministic forecast written
-    ///   with local definition 1 has `None`, though eccodes reads its `number`
-    ///   as 0.
-    /// - NCEP's ensemble extension (ON388 Appendix C), for centre 7 with
-    ///   octet 41 set to 1 (ensemble): 0 for a control forecast (type 1, octet
-    ///   42), and the identification number (octet 43) for a negatively or
-    ///   positively perturbed one (types 2 and 3), the perturbation number
-    ///   NCEP's GRIB1 to GRIB2 converter writes. A cluster or the whole
-    ///   ensemble (types 4 and 5) has `None`. A pair's negative and positive
-    ///   perturbation, `n1` and `p1`, have one number.
+    /// - ECMWF's local definitions, for center 98 or sub-center 98 (the local
+    ///   definition number is octet 41). Where the definition carries a
+    ///   perturbation number (eccodes `number`, from octet 50) and an ensemble
+    ///   size above 0, it is the member, as eccodes 2.39.0 and later (ECC-1954)
+    ///   map the message to GRIB2 template 4.1 or 4.11. Each is read at the
+    ///   octets its definition gives it. In definitions 1, 30 and 36 the
+    ///   ensemble mean (`em`) or standard deviation (`es`, MARS type at octet
+    ///   43) is no member, and 15, 18, 26 and 30 are members whatever their
+    ///   ensemble size, as eccodes reads them. The control is member 0. An
+    ///   analysis or a deterministic forecast written with local definition 1
+    ///   has `None`, though eccodes reads its `number` as 0, and so does a
+    ///   two-octet number above 255.
+    /// - NCEP's ensemble extension, for center 7 with octet 41 set to 1
+    ///   (ensemble), as ON388 Appendix C and eccodes read it: 0 for a control
+    ///   forecast (type 1, octet 42), and the identification number (octet 43)
+    ///   for a negatively or positively perturbed one (types 2 and 3), the
+    ///   perturbation number NCEP's GRIB1 to GRIB2 converter (cnvgrib)
+    ///   writes. A cluster or the whole ensemble (types 4 and 5) has `None`.
+    ///   A pair's negative and positive perturbation, `n1` and `p1`, have one
+    ///   number.
     ///
-    /// Every other message, from another center, with another local
-    /// definition, or with a PDS of 28 to 40 octets, has `None`. The scan
-    /// records the member while it reads the PDS, so this reads nothing.
+    /// Every other message, from another center, with a local definition that
+    /// carries no member, or with a PDS of 28 to 40 octets, has `None`. The
+    /// scan records the member while it reads the PDS, so this reads nothing.
     ///
     /// # Errors
     ///

@@ -4,12 +4,13 @@
 FM 92 GRIB1 has no octet for the ensemble member. Centers write it in their
 own PDS extension, from octet 41:
 
-- ECMWF, local definition 1 (MARS labelling or ensemble forecast data) and
-  36 (the same for the long-window 4D-Var system): octet 41 is the local
-  definition number, 42 the MARS class, 43 the MARS type, 44-45 the stream,
-  46-49 the experiment, 50 the perturbation number (eccodes `number`) and 51
-  the number of forecasts in the ensemble. eccodes uses these definitions for
-  centre 98, and for any center whose sub-center is 98.
+- ECMWF's local definitions, which eccodes uses for center 98 and for any
+  center whose sub-center is 98. Octet 41 is the local definition number,
+  42 the MARS class, 43 the MARS type, 44-45 the stream and 46-49 the
+  experiment. A definition that carries a perturbation number (eccodes
+  `perturbationNumber`, `number`) has it from octet 50, one octet or two, and
+  its ensemble size (`numberOfForecastsInEnsemble`) where the definition puts
+  it: octet 51 for most, 56 for definition 15, 63 for 12 and 16, 81 for 23.
 - NCEP, the ensemble extension of ON388 Appendix C: octet 41 is the
   application identifier (1, ensemble), 42 the type (1 control, 2 negatively
   and 3 positively perturbed, 4 cluster, 5 whole ensemble), 43 the
@@ -31,10 +32,28 @@ hand, to put another center's number on an extension eccodes wrote:
     4  an, number 0 of 0 (as committed)             none
     5  pf, number 7, no ensemble size (0)           none
     6  local definition 36, pf, number 3 of 25      member 3
-    7  centre 80 (Rome), sub-centre 98, pf 7 of 50  member 7
-    8  message 7 with sub-centre 0 (octet 26)       none: Rome's extension
+    7  center 80 (Rome), sub-center 98, pf 7 of 50  member 7
+    8  message 7 with sub-center 0 (octet 26)       none: Rome's extension
+    9  local definition 14, pf 4 of 50              member 4
+    10 local definition 40, pf 5 of 50              member 5
+    11 local definition 40, pf 5, ensemble size 0   none
+    12 local definition 50, pf 6 of 50              member 6
+    13 local definition 16, pf 9 of 51 (two-octet
+       number, size at octets 63-64)                member 9
+    14 local definition 16, pf 300 of 400           none: above 255
+    15 local definition 23, pf 11 of 25 (two-octet
+       number, size at octets 81-82)                member 11
+    16 local definition 15, pf 8, ensemble size 0   member 8
+    17 local definition 30, pf 2, ensemble size 0   member 2
+    18 local definition 30, es of 50                none
+    19 local definition 13 (wave spectra), 7 of 50  none
+    20 local definition 19 (extreme forecast
+       index), number 10 of 50                      none: a quantile
+    21 local definition 1, em of 50, tp (228)       none: the mean
+    22 local definition 16, pf 9, ensemble size 0   none
+    23 local definition 23, pf 11, ensemble size 0  none
 
-`ensemble_member_ncep.grib1` (centre 7, sub-centre 2, table 2 temperature)
+`ensemble_member_ncep.grib1` (center 7, sub-center 2, table 2 temperature)
 
     0  type 1, identification 1 (high-res control)  member 0
     1  type 1, identification 2 (low-res control)   member 0
@@ -43,17 +62,25 @@ hand, to put another center's number on an extension eccodes wrote:
     4  type 3, identification 5 (p5)                member 5
     5  type 5, product 2 (whole ensemble, mean)     none
     6  type 4 (cluster)                             none
-    7  message 4 with centre 74 (octet 5)           none: UKMO's extension
+    7  message 4 with center 74 (octet 5)           none: UKMO's extension
 
-The oracle, `ensemble_member.eccodes.ref.json`, holds what eccodes 2.34.1
-reads from each message: for ECMWF `number`, `numberOfForecastsInEnsemble`,
-`marsType` and `productDefinitionTemplateNumber`, which eccodes sets to 1 or
-11 (template 4.1 or 4.11, one member) only for a member; for NCEP `type` and
+The oracle, `ensemble_member.eccodes.ref.json`, holds what eccodes reads from
+each message, `null` for a key it does not define. For ECMWF, the pinned
+2.34.1's `localDefinitionNumber`, `marsType`, `number`,
+`numberOfForecastsInEnsemble` and `productDefinitionTemplateNumber`, and
+under `wheel` the `number` and `productDefinitionTemplateNumber` of the
+`eccodes` PyPI wheel. eccodes sets that template to 1 or 11 (template 4.1 or
+4.11, one member) for a member. The wheel is the value oracle because the pin
+predates ECC-1954 (eccodes 2.39.0), which maps a perturbation number with an
+ensemble size above 0 to a member in every local definition; 2.34.1 does so
+only in definitions 1, 15, 18, 26, 30 and 36. For NCEP, `type` and
 `identificationNumber`, since eccodes defines no `number` for NCEP's
-extension. Every key eccodes does not define for a message is `null`.
+extension.
 
 Usage:  python3 tools/build_grib1_ensemble_member_fixtures.py
-Needs:  eccodes 2.34.1 on PATH (`grib_set`, `grib_get`).
+Needs:  eccodes 2.34.1 on PATH (`grib_set`, `grib_get`) to build and as the
+        metadata oracle, and the `eccodes` PyPI wheel, 2.39 or later, for the
+        member oracle.
 """
 
 from __future__ import annotations
@@ -62,6 +89,8 @@ import json
 import pathlib
 import subprocess
 import tempfile
+
+import eccodes as ec
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "crates/fieldglass-grib1/tests/fixtures"
@@ -83,6 +112,7 @@ ECMWF_KEYS = [
     "numberOfForecastsInEnsemble",
     "productDefinitionTemplateNumber",
 ]
+WHEEL_KEYS = ["number", "productDefinitionTemplateNumber"]
 NCEP_KEYS = [
     "centre",
     "subCentre",
@@ -117,7 +147,8 @@ def patched(message: bytes, octet: int, value: int) -> bytes:
 
 
 def oracle(path: pathlib.Path, keys: list[str]) -> list[dict]:
-    """Each message's `keys` as eccodes reads them, `None` where it defines none."""
+    """Each message's `keys` as the pinned eccodes reads them, `None` where it
+    defines none."""
     rows = []
     count = int(
         subprocess.run(["grib_count", str(path)], capture_output=True, text=True, encoding="utf-8", check=True).stdout
@@ -137,12 +168,33 @@ def oracle(path: pathlib.Path, keys: list[str]) -> list[dict]:
     return rows
 
 
+def wheel_oracle(path: pathlib.Path, keys: list[str]) -> list[dict]:
+    """Each message's `keys` as the eccodes wheel reads them."""
+    rows = []
+    with path.open("rb") as f:
+        while (h := ec.codes_grib_new_from_file(f)) is not None:
+            row = {}
+            for key in keys:
+                row[key] = ec.codes_get(h, key) if ec.codes_is_defined(h, key) else None
+            rows.append(row)
+            ec.codes_release(h)
+    return rows
+
+
 def main() -> None:
     assert "2.34.1" in version(), f"needs the pinned eccodes 2.34.1, found {version()}"
+    wheel = ec.codes_get_api_version()
+    assert tuple(int(p) for p in wheel.split(".")[:2]) >= (2, 39), f"needs the wheel at 2.39 or later, found {wheel}"
     base = BASE.read_bytes()
 
     def ecmwf(settings: str) -> bytes:
         return grib_set(base, settings)
+
+    def member(definition: int, number: int, size: int, kind: str = "pf") -> bytes:
+        return ecmwf(
+            f"localDefinitionNumber={definition},type={kind},"
+            f"perturbationNumber={number},numberOfForecastsInEnsemble={size}"
+        )
 
     rome = grib_set(
         grib_set(ecmwf("type=pf,stream=enfo,number=7,numberOfForecastsInEnsemble=50"), "subCentre=98"),
@@ -159,6 +211,23 @@ def main() -> None:
         rome,
         # Octet 26 is the sub-center: Rome's own, no longer ECMWF's.
         patched(rome, 26, 0),
+        member(14, 4, 50),
+        member(40, 5, 50),
+        member(40, 5, 0),
+        member(50, 6, 50),
+        member(16, 9, 51),
+        member(16, 300, 400),
+        member(23, 11, 25),
+        member(15, 8, 0),
+        member(30, 2, 0),
+        member(30, 0, 50, "es"),
+        member(13, 7, 50),
+        ecmwf("localDefinitionNumber=19,type=efi,number=10,ensembleSize=50"),
+        ecmwf("indicatorOfParameter=228,type=em,stream=enfo,number=0,numberOfForecastsInEnsemble=50"),
+        # The size of 0 is at the definition's own octets, past a number
+        # that is not 0.
+        member(16, 9, 0),
+        member(23, 11, 0),
     ]
     ECMWF_OUT.write_bytes(b"".join(messages))
 
@@ -190,10 +259,14 @@ def main() -> None:
     ]
     NCEP_OUT.write_bytes(b"".join(messages))
 
+    ecmwf_rows = oracle(ECMWF_OUT, ECMWF_KEYS)
+    for row, wheel_row in zip(ecmwf_rows, wheel_oracle(ECMWF_OUT, WHEEL_KEYS), strict=True):
+        row["wheel"] = wheel_row
     document = {
         "eccodes": "2.34.1",
+        "wheel": wheel,
         "builder": "tools/build_grib1_ensemble_member_fixtures.py",
-        ECMWF_OUT.name: oracle(ECMWF_OUT, ECMWF_KEYS),
+        ECMWF_OUT.name: ecmwf_rows,
         NCEP_OUT.name: oracle(NCEP_OUT, NCEP_KEYS),
     }
     ORACLE.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")

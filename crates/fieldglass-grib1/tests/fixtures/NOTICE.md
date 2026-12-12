@@ -349,42 +349,77 @@ extension rewritten by the pinned eccodes 2.34.1 `grib_set`, through
 values are that fixture's. Two messages then have one octet patched by hand,
 to put another center's number on an extension eccodes wrote.
 
-`ensemble_member_ecmwf.grib1` (1,696 bytes, 9 messages), ECMWF local
-definition 1 (MARS labelling or ensemble forecast data; octet 43 the MARS type,
-50 the perturbation number, 51 the number of forecasts in the ensemble) unless
-named: 0 `pf` 7 of 50; 1 `cf` 0 of 50; 2 `em` of 50; 3 `es` of 50; 4 `an`, 0 of
-0, as committed; 5 `pf` 7 with an ensemble size of 0; 6 local definition 36,
-`pf` 3 of 25; 7 centre 80 (Rome) with sub-center 98, `pf` 7 of 50; 8 message 7
-with its sub-center (PDS octet 26) patched to 0.
+`ensemble_member_ecmwf.grib1` (6,140 bytes, 24 messages), ECMWF local
+definitions. Octet 41 is the definition and 43 the MARS type; the
+perturbation number is from octet 50, one octet or two, and the ensemble size
+where the definition puts it (octet 51, or 56 for definition 15, 63 for 16,
+81 for 23). By message, local definition 1 unless named: 0 `pf` 7 of 50; 1
+`cf` 0 of 50; 2 `em` of 50; 3 `es` of 50; 4 `an`, 0 of 0, as committed; 5
+`pf` 7 with an ensemble size of 0; 6 definition 36, `pf` 3 of 25; 7 center 80
+(Rome) with sub-center 98, `pf` 7 of 50; 8 message 7 with its sub-center (PDS
+octet 26) patched to 0; 9 definition 14, `pf` 4 of 50; 10 definition 40, `pf`
+5 of 50; 11 definition 40, `pf` 5 with a size of 0; 12 definition 50, `pf` 6 of
+50; 13 definition 16, `pf` 9 of 51; 14 definition 16, `pf` 300 of 400; 15
+definition 23, `pf` 11 of 25; 16 definition 15, `pf` 8 with a size of 0; 17
+definition 30, `pf` 2 with a size of 0; 18 definition 30, `es` of 50; 19
+definition 13 (wave spectra), 7 of 50; 20 definition 19 (extreme forecast
+index), `efi` number 10 of 50; 21 the `em` of 50 of `tp` (parameter 228); 22 definition 16, `pf` 9 with a
+size of 0; 23 definition 23, `pf` 11 with a size of 0.
 
-`ensemble_member_ncep.grib1` (1,448 bytes, 8 messages), centre 7 sub-center 2,
-table 2 temperature, the ON388 Appendix C ensemble extension (octet 41
-application 1, 42 type, 43 identification number, 44 product, 45 smoothing
-255) as eccodes writes it, a 45-octet PDS: 0 type 1 identification 1 (the
-high-resolution control); 1 type 1 identification 2 (the low-resolution
-control); 2 type 2 identification 1 (`n1`); 3 type 3 identification 1 (`p1`);
-4 type 3 identification 5 (`p5`); 5 type 5 product 2 (the whole ensemble's
-weighted mean); 6 type 4 (a cluster); 7 message 4 with its center (PDS octet 5)
-patched to 74 (UKMO), which eccodes has no local definition for.
+`ensemble_member_ncep.grib1` (1,448 bytes, 8 messages), center 7 with
+sub-center 2, table 2 temperature, the ON388 Appendix C ensemble extension
+(octet 41 application 1, 42 type, 43 identification number, 44 product, 45
+smoothing 255) as eccodes writes it, a 45-octet PDS: 0 type 1 identification
+1 (the high-resolution control); 1 type 1 identification 2 (the
+low-resolution control); 2 type 2 identification 1 (`n1`); 3 type 3
+identification 1 (`p1`); 4 type 3 identification 5 (`p5`); 5 type 5 product 2
+(the whole ensemble's weighted mean); 6 type 4 (a cluster); 7 message 4 with
+its center (PDS octet 5) patched to 74 (UKMO), which eccodes has no local
+definition for.
 
-`ensemble_member.eccodes.ref.json` is what eccodes 2.34.1 reads from each
-message (`grib_get -f`, `null` where it defines no such key): `number`,
-`numberOfForecastsInEnsemble`, `marsType` and
-`productDefinitionTemplateNumber` for ECMWF, and `type`,
-`identificationNumber` and `productIdentifier` for NCEP.
-`tests/ensemble_member.rs` holds the reader to it:
+`ensemble_member.eccodes.ref.json` is what eccodes reads from each message
+(`null` where it defines no such key). For ECMWF: the pinned 2.34.1's
+`localDefinitionNumber`, `marsType`, `number`, `numberOfForecastsInEnsemble`
+and `productDefinitionTemplateNumber` (`grib_get -f`), and under `wheel` the
+`number` and `productDefinitionTemplateNumber` of the `eccodes` PyPI wheel
+(2.48.0). For NCEP: `type`, `identificationNumber` and `productIdentifier`.
+The `.eccodes.ref.json` metadata snapshots beside the two files stay on the
+pin. `tests/ensemble_member.rs` holds the reader to it:
 
-- **ECMWF.** A message is a member where eccodes maps it to GRIB2 template 4.1
-  or 4.11 (`productDefinitionTemplateNumber` 1 or 11), and its member is then
-  eccodes' `number`. eccodes reads a `number` from every local definition 1
+- **ECMWF: the value oracle is the wheel, not the pin.** eccodes maps a
+  member to GRIB2 template 4.1 or 4.11, and the member is then its `number`.
+  The pin does that only in definitions 1, 15, 18, 26, 30 and 36. ECC-1954,
+  in eccodes 2.39.0 (after the pin), adds a rule at the end of
+  `grib1/section.1.def`: any local definition with a perturbation number and
+  an ensemble size above 0 is a member (4.1, or 4.11 for an interval). So
+  for messages 9, 10, 12, 13, 14 and 15 the pin says template 0 and the
+  wheel says 1. The test asserts both lists, so a rebuild with another
+  eccodes shows. eccodes reads a `number` from every local definition 1
   message, 0 for an analysis (message 4, and every other committed ECMWF
-  fixture) and 7 for message 5. Those are of no ensemble, and have no member.
+  fixture) and 7 for message 5. Those are of no ensemble and have no member.
+- **Two known divergences from the wheel.** Message 14's number, 300, does
+  not fit `ensemble_member`'s `u8`, so it has none where eccodes reads member
+  300. Message 21 is the ensemble mean of `tp`. eccodes maps `em` to template
+  4.2, then (ECC-457) turns it into 4.8 for a parameter it converts as an
+  accumulation, and ECC-1954 turns that into 4.11, a member. The MARS type
+  says it is the mean, and the mean of `2t` (message 2) is no member in
+  eccodes either, so it has none here.
+- **Definitions read and not read.** The reader reads definitions 1, 12, 14,
+  15, 16, 17, 18, 23, 26, 27, 28, 30, 31, 36, 37, 40, 49 and 50, each at its
+  own octets. It reads no member from 13 (wave spectra, which eccodes maps to
+  templates 4.99 and 4.100 whatever they hold), 19 (the extreme forecast
+  index, whose `number` is a quantile; eccodes reads no member from message
+  20 either), or 192 (several local definitions in one, whose offsets depend
+  on what comes first).
 - **NCEP.** eccodes 2.34.1, and the 2.48 wheel, define no `number` for NCEP's
   extension. It is the oracle for the octets (`type`, `identificationNumber`).
-  The member is what NCEP's own GRIB1 to GRIB2 converter writes as template
-  4.1's perturbation number (`cnvgrib`, `pds2pdtens.F90` in NCEPLIBS-grib_util):
-  0 for a control, the identification number for types 2 and 3, and no member
-  template for types 4 and 5. An `n1`/`p1` pair has one number, as in GRIB2.
+  When an extension is NCEP's ensemble one follows ON388 Appendix C and
+  eccodes' `grib1/local.7.def`: center 7 with octet 41 set to 1. The member
+  follows NCEP's own GRIB1 to GRIB2 converter, cnvgrib (`pds2pdtens.F90` in
+  NCEPLIBS-grib_util), as template 4.1's perturbation number: 0 for a control,
+  the identification number for types 2 and 3, and no member template for
+  types 4 and 5. cnvgrib decides by sub-center 2 instead, NCEP's ensemble
+  products. An `n1`/`p1` pair has one number, as in GRIB2.
 
 eccodes and its samples are released under the Apache 2.0 license.
 
