@@ -10,10 +10,11 @@
 //!    The floating-point predictor (3, Adobe's TIFF Technical Note 3) adds
 //!    each byte of the row to the byte a pixel before it, then gathers each
 //!    sample's bytes back from the planes the writer spread them across,
-//!    most significant first, whatever the file's byte order. Only LZW,
-//!    Deflate and ZSTD blocks have one: libtiff runs no predictor over
-//!    uncompressed or PackBits blocks, so the parser reads the tag there as
-//!    1 and lists it ([`Ifd::predictor`]).
+//!    most significant first, whatever the file's byte order. Of the
+//!    blocks decoded here, only LZW, Deflate and ZSTD ones have one:
+//!    libtiff runs a predictor only inside the codecs that set one up, so
+//!    under any other compression the parser reads the tag as 1 and lists
+//!    it ([`Ifd::predictor`]).
 //! 3. Read the samples in the file's byte order, or most significant byte
 //!    first after predictor 3.
 //! 4. Lay them out band by band, row by row, and cut away the padding of a
@@ -114,6 +115,74 @@ impl Samples {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+/// One sample, of one of the types [`Samples`] holds: what
+/// [`Ifd::nodata`] gives.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum SampleValue {
+    /// An unsigned 8-bit integer.
+    U8(u8),
+    /// An unsigned 16-bit integer.
+    U16(u16),
+    /// An unsigned 32-bit integer.
+    U32(u32),
+    /// An unsigned 64-bit integer.
+    U64(u64),
+    /// A signed 8-bit integer.
+    I8(i8),
+    /// A signed 16-bit integer.
+    I16(i16),
+    /// A signed 32-bit integer.
+    I32(i32),
+    /// A signed 64-bit integer.
+    I64(i64),
+    /// IEEE 754 single precision.
+    F32(f32),
+    /// IEEE 754 double precision.
+    F64(f64),
+}
+
+impl SampleValue {
+    /// Its type.
+    #[must_use]
+    pub fn sample_type(self) -> SampleType {
+        match self {
+            Self::U8(_) => SampleType::U8,
+            Self::U16(_) => SampleType::U16,
+            Self::U32(_) => SampleType::U32,
+            Self::U64(_) => SampleType::U64,
+            Self::I8(_) => SampleType::I8,
+            Self::I16(_) => SampleType::I16,
+            Self::I32(_) => SampleType::I32,
+            Self::I64(_) => SampleType::I64,
+            Self::F32(_) => SampleType::F32,
+            Self::F64(_) => SampleType::F64,
+        }
+    }
+
+    /// As a double: exact for every type except a 64-bit integer of more
+    /// than 53 significant bits, which rounds to the nearest double, as
+    /// every sample of such a band does when read as doubles. A NaN stays a
+    /// NaN.
+    #[must_use]
+    pub fn to_f64(self) -> f64 {
+        match self {
+            Self::U8(v) => f64::from(v),
+            Self::U16(v) => f64::from(v),
+            Self::U32(v) => f64::from(v),
+            #[expect(clippy::cast_precision_loss, reason = "documented: rounds past 2^53")]
+            Self::U64(v) => v as f64,
+            Self::I8(v) => f64::from(v),
+            Self::I16(v) => f64::from(v),
+            Self::I32(v) => f64::from(v),
+            #[expect(clippy::cast_precision_loss, reason = "documented: rounds past 2^53")]
+            Self::I64(v) => v as f64,
+            Self::F32(v) => f64::from(v),
+            Self::F64(v) => v,
+        }
     }
 }
 
@@ -244,6 +313,14 @@ impl Plan {
                 "sample format {format} is none TIFF defines (1 to 4, and libtiff's 5 and 6)"
             )));
         }
+        // `PhotometricInterpretation`, the same way: a value no TIFF
+        // specification or registered extension defines says nothing about
+        // the pixels, so the IFD is damaged (#1061), not imagery.
+        if let Some(p) = ifd.photometric().filter(|p| !defined_photometric(*p)) {
+            return Err(malformed(format!(
+                "photometric interpretation {p} is none TIFF or a registered extension defines"
+            )));
+        }
         // Imagery next: an RGB JPEG is refused as imagery, not as an
         // unsupported compression.
         match ifd.photometric() {
@@ -326,6 +403,14 @@ impl Plan {
                 .into());
             }
         };
+        // Without `codecs` only uncompressed blocks decode, so a compressed
+        // IFD is refused here, before anything is read, as
+        // `decode_refusal` promises, and not first at a block. Last, so
+        // damage and the size limits are reported as with the feature.
+        #[cfg(not(feature = "codecs"))]
+        if codec != Codec::None {
+            return Err(codec::needs_codecs(codec));
+        }
         Ok(Self {
             sample,
             width,
@@ -494,6 +579,18 @@ impl Plan {
     }
 }
 
+/// Whether a `PhotometricInterpretation` is one a specification defines:
+/// TIFF 6.0's 0 to 6 and its CIE L*a*b* (8), Adobe's ICC and ITU L*a*b* (9,
+/// 10, TIFF Technical Note 4 and RFC 2301), SGI's LogL and LogLuv (32844,
+/// 32845, as libtiff names them), and DNG's color filter array, linear raw,
+/// depth and semantic mask (32803, 34892, 51177, 52527). 7 is none of them.
+fn defined_photometric(p: u16) -> bool {
+    matches!(
+        p,
+        0..=6 | 8..=10 | 32803 | 32844 | 32845 | 34892 | 51177 | 52527
+    )
+}
+
 /// Name the block in a decompressor's error, whose text names only the codec.
 fn in_block(err: FieldglassError, index: usize) -> FieldglassError {
     match err {
@@ -526,6 +623,8 @@ trait Sample: Copy + Default {
     fn from_nodata(text: &str) -> Self;
     /// Wrap decoded samples.
     fn wrap(values: Vec<Self>) -> Samples;
+    /// Wrap one sample.
+    fn value(self) -> SampleValue;
 }
 
 macro_rules! integer_sample {
@@ -548,6 +647,9 @@ macro_rules! integer_sample {
             fn wrap(values: Vec<Self>) -> Samples {
                 Samples::$variant(values)
             }
+            fn value(self) -> SampleValue {
+                SampleValue::$variant(self)
+            }
         }
     };
 }
@@ -567,6 +669,9 @@ macro_rules! float_sample {
             }
             fn wrap(values: Vec<Self>) -> Samples {
                 Samples::$variant(values)
+            }
+            fn value(self) -> SampleValue {
+                SampleValue::$variant(self)
             }
         }
     };
@@ -604,7 +709,7 @@ float_sample!(f64, u64, F64);
 /// The no-data text as GDAL reads it for a band that is not 64-bit integer:
 /// `CPLAtofM`, which takes the longest prefix that is a number (as C's
 /// `strtod` does) and gives 0 when there is none.
-fn nodata_f64(text: &str) -> f64 {
+pub(crate) fn nodata_f64(text: &str) -> f64 {
     let text = text.trim_start();
     // A number is short; 64 characters bound the search however long the
     // tag is.
@@ -650,6 +755,11 @@ fn nodata_u64(text: &str) -> u64 {
         (false, m) => m,
         (true, m) => m.wrapping_neg(),
     }
+}
+
+/// The no-data value as type `T`, as GDAL casts it.
+fn nodata_value<T: Sample>(ifd: &Ifd) -> Option<SampleValue> {
+    ifd.gdal_nodata().map(|text| T::from_nodata(text).value())
 }
 
 /// Every sample of an unwritten block: the no-data value, or 0 without one,
@@ -768,11 +878,13 @@ impl Ifd {
     /// Imagery is refused by decision (#1975): photometric interpretation
     /// other than black- or white-is-zero, JPEG compression, or a color map.
     /// So are samples that are not 8-, 16-, 32- or 64-bit integers or 32- or
-    /// 64-bit floating point (a one-bit mask among them), and a compression
-    /// this crate does not decode. Each is
-    /// [`FieldglassError::UnsupportedSection`]. A predictor TIFF does not
-    /// define, or the floating-point predictor on integers, is
-    /// [`FieldglassError::Parse`]. A block of more samples than one field
+    /// 64-bit floating point (a one-bit mask among them), a compression
+    /// this crate does not decode, and, in a build without the `codecs`
+    /// feature, any compression at all. Each is
+    /// [`FieldglassError::UnsupportedSection`]. A sample format, a
+    /// photometric interpretation or a predictor TIFF does not define, or
+    /// the floating-point predictor on integers, is
+    /// [`FieldglassError::Parse`], checked before the rest. A block of more samples than one field
     /// may hold is [`ArrayError::FieldTooLarge`], and one of more than
     /// [`MAX_BLOCK_BYTES`] bytes [`ArrayError::ChunkTooLarge`], checked in
     /// that order (see [`MAX_BLOCK_BYTES`]); both are
@@ -780,6 +892,35 @@ impl Ifd {
     #[must_use]
     pub fn decode_refusal(&self) -> Option<FieldglassError> {
         self.plan().err()
+    }
+
+    /// The no-data value, `GDAL_NODATA` cast to the sample type as GDAL
+    /// casts it: an integer rounded half away from zero and clamped to the
+    /// type, NaN to 0; a 64-bit integer read as an integer, all 64 bits; a
+    /// double narrowed to `f32` as a cast narrows it, past its range to an
+    /// infinity. A float32 band whose tag says `-9999.9` gives
+    /// `-9999.900390625`, and an `Int16` band whose tag says `-9999.5` gives
+    /// -10000.
+    ///
+    /// It is exactly the value every sample of an unwritten block
+    /// ([`Block::Sparse`]) reads as, and the value a writer that fills with
+    /// this no-data value stores, so it is what to compare samples against.
+    /// `None` when the IFD has no `GDAL_NODATA` (an unwritten block then
+    /// reads as 0), or when its samples are not of one [`SampleType`].
+    #[must_use]
+    pub fn nodata(&self) -> Option<SampleValue> {
+        match self.sample_type()? {
+            SampleType::U8 => nodata_value::<u8>(self),
+            SampleType::U16 => nodata_value::<u16>(self),
+            SampleType::U32 => nodata_value::<u32>(self),
+            SampleType::U64 => nodata_value::<u64>(self),
+            SampleType::I8 => nodata_value::<i8>(self),
+            SampleType::I16 => nodata_value::<i16>(self),
+            SampleType::I32 => nodata_value::<i32>(self),
+            SampleType::I64 => nodata_value::<i64>(self),
+            SampleType::F32 => nodata_value::<f32>(self),
+            SampleType::F64 => nodata_value::<f64>(self),
+        }
     }
 
     fn plan(&self) -> Result<Plan, FieldglassError> {
@@ -804,10 +945,8 @@ impl Ifd {
     /// What [`decode_refusal`](Self::decode_refusal) gives; an index past
     /// the last block ([`ArrayError::ChunkIndexOutOfRange`]);
     /// [`FieldglassError::Parse`] for a stream that is corrupt, ends short
-    /// of the block, or decodes past it; and
-    /// [`FieldglassError::UnsupportedSection`] for a compressed block in a
-    /// build without the `codecs` feature. Every error is located at this
-    /// IFD (see the [crate docs](crate#where-an-error-is)).
+    /// of the block, or decodes past it. Every error is located at this IFD
+    /// (see the [crate docs](crate#where-an-error-is)).
     pub fn decode_block(
         &self,
         index: usize,
@@ -873,8 +1012,12 @@ impl Ifd {
     ///
     /// As [`read_block`](Self::read_block); [`ArrayError::WrongRank`] for a
     /// region of other than three ranges; [`ArrayError::PointOutOfRange`]
-    /// for one that runs past the image; and [`ArrayError::FieldTooLarge`]
-    /// for more samples than one field may hold.
+    /// for one that runs past the image; [`ArrayError::RegionTooLarge`] for
+    /// one that touches more than
+    /// [`MAX_PLANNED_CHUNKS`](fieldglass_core::array::MAX_PLANNED_CHUNKS)
+    /// blocks; and
+    /// [`ArrayError::FieldTooLarge`] for more samples than one field may
+    /// hold.
     pub fn read_region<S: ByteSource + ?Sized>(
         &self,
         source: &S,

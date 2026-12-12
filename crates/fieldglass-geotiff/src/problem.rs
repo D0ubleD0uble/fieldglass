@@ -70,7 +70,8 @@ impl fmt::Display for Problem {
 pub enum Action {
     /// The tag's value could not be read: it runs past the end of the file,
     /// or has a type that can't hold what the tag means. Or it does not
-    /// apply: a `Predictor` on an uncompressed or PackBits image. The entry
+    /// apply: a `Predictor` under a compression libtiff runs no predictor
+    /// with, such as an uncompressed or PackBits image. The entry
     /// is still in [`Ifd::entries`](crate::Ifd::entries); the field that
     /// reads the tag says what it would without the tag (`None`, or 1 for
     /// the predictor). GDAL ignores the tag too.

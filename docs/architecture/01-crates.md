@@ -249,8 +249,9 @@ feature, the Zarr crate's pattern: without it `cargo tree` shows only
 the image (#1979) through `core`'s `projection::raster_geometry`, the
 function CF grid mappings go through, with an EPSG table generated into its
 own `src/` by `tools/gen_epsg_table.py`: the table is a GeoTIFF reader's
-need, so it adds nothing to `core`. The umbrella's `Session` comes with the
-rest of the GeoTIFF epic (#1975).
+need, so it adds nothing to `core`. It presents its images as `core`'s
+`ArraySource` (#1980), so the umbrella's `Session` can reach it through the
+`Arrays` arm; that feature comes with the rest of the GeoTIFF epic (#1975).
 
 **`grib2 --> aec` and `netcdf --> aec` are codec edges, not format crates
 depending on another.**

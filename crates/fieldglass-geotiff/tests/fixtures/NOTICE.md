@@ -51,9 +51,12 @@ image at a fixed tag for any command-line tool the wheel lacks.
   the same GDAL version as the wheel. It runs `gdal_translate` and `gdaladdo`
   to write the fixtures and `gdalinfo -json` for the `*.gdal.ref.json`
   oracles.
-- The wheel also reads every sample (`*.values.ref.json`, #1977). The image also has `gdaltransform` and `gdallocationinfo` for the
-  later GeoTIFF issues. The container runs with no network, and with
-  `GDAL_PAM_ENABLED=NO` so no `.aux.xml` sidecar adds to what GDAL reports.
+- The wheel also reads every sample (`*.values.ref.json`, #1977). The image
+  also runs `gdallocationinfo` (`*.locations.ref.json`) and GDAL's COG
+  validator (`cog_layout.ref.json`) for the array source (#1980), and has
+  `gdaltransform` for the later GeoTIFF issues. The container runs with no
+  network, and with `GDAL_PAM_ENABLED=NO` so no `.aux.xml` sidecar adds to
+  what GDAL reports.
 
 The builder checks both versions and stops on a mismatch. The tests need
 neither: the fixtures and oracles are committed. A rebuild is byte-identical.
@@ -116,15 +119,52 @@ still reads. The crate refuses both (`tests/decode.rs`).
 | `planar_strips_be_f64_3band_deflate_pred3` | planar, MM, strips of 11 (last 4) | Float64 x 3 | Deflate | 3 | three different bands |
 | `chunky_tiles_be_i32_3band_deflate_pred2` | chunky, MM, 16 x 32 tiles | Int32 x 3 | Deflate | 2 | three different bands |
 | `cog_f32_zstd22` | COG, 16 x 16 tiles | Float32 | ZSTD level 22 | 1 | every tile's frame states a 128 MiB window |
+| `nodata_frac_f32` | classic, II, strips of 32 | Float32 | LZW | 1 | no-data -9999.9, which GDAL writes as the float it holds, `-9999.900390625` |
+| `nodata_nan_f32` | classic, II, strips of 32 | Float32 | Deflate | 1 | no-data `nan` |
+| `scaled_i16_3band` | planar, 32 x 16 tiles | Int16 x 3 | Deflate | 1 | per-band scale, offset, units and description in `GDAL_METADATA` |
 
 The integer and Byte fixtures are GDAL's casts of the precipitation values
 (clamped to the type's range), so they are real values in a type GDAL wrote,
 not synthetic ones. The palette fixture goes through a VRT that scales by 0.6
 and attaches a 256-entry color table.
 
+### The array source (#1980)
+
+The last three rows are built with `python3 tools/build_geotiff_fixtures.py
+--arrays`, which writes only them and the two oracles below.
+
+- `nodata_frac_f32` and `nodata_nan_f32` are `gdalwarp` copies of the crop
+  with its -9999 sea rewritten as the new no-data, so the sea is the cells
+  to mask. GDAL's `gdalinfo` reports the first as -9999.9, rounded for
+  display, while the band and the tag hold `-9999.900390625`; compared as
+  reported, the sea would be data.
+- `scaled_i16_3band` goes through a VRT that stores each band as `Int16`
+  under a different `scale_factor` and offset (0.1 and 0, 1 and -50, 0.5
+  and 50), with its own units and description. The third description has
+  `&` and `<` in it, so `GDAL_METADATA` holds them escaped.
+
+Two more oracles, from the Docker image:
+
+- `<name>.locations.ref.json`: `gdallocationinfo -xml` at six pixels and at
+  four longitude/latitude points (`-wgs84`), on these three fixtures and on
+  `strips_le_f32`, `cog_f32_deflate_overviews` and
+  `chunky_tiles_f32_3band_lzw_pred3`. Each point records the pixel GDAL
+  found it in and every band's raw value there, as GDAL prints it (`%.15g`).
+  The tests place each point with the file's own grid geometry and read the
+  value through `ArraySource`, raw and with GDAL's scale and offset applied.
+- `cog_layout.ref.json`: what `validate_cloud_optimized_geotiff.py`
+  (`osgeo_utils.samples`, full check) reports for every top-level fixture.
+  It reports nothing wrong with the layout of any of them but
+  `tiles_le_f32_mask_overviews`, whose overviews `gdaladdo` appended after
+  the full-resolution data. `Tiff::headers_before_data` is true on exactly
+  the others. The validator only asks that the smallest overview's first
+  block come after the last IFD; the crate asks it of every IFD and block,
+  so the case where they differ in kind is built in code
+  (`tests/gdal_oracle.rs`, data first).
+
 ## `hand/`: built byte by byte
 
-Two files are not GDAL's: `tools/build_geotiff_fixtures.py` writes them
+Three files are not GDAL's: `tools/build_geotiff_fixtures.py` writes them
 byte by byte, for cases GDAL never writes but reads all the same, and its
 pinned rasterio wheel (GDAL 3.12.2) gives each `<name>.values.ref.json`,
 every sample of every IFD, opened as `GTIFF_DIR:n:`. They are in their own
@@ -147,6 +187,14 @@ image per file, don't take them.
   and `strtoull` read them), and doubles past `f32`. The last were thought
   to clamp to the largest float; GDAL gives infinity, as a plain cast does,
   and so does the crate.
+
+- `nodata_fractional.tif`: two one-row images whose `GDAL_NODATA` their
+  type can't hold as written, as writers other than GDAL write them: Int16
+  with `-9999.5` and Float32 with `-9999.9`. GDAL refuses to write the
+  first ("cannot be represented on its data type") and writes the second as
+  `-9999.900390625`. Each row holds the cast value (-10000 and
+  -9999.900390625), the value the text truncates to (-9999), and data. GDAL
+  reads both rows as stored.
 
 Malformed files are not committed here. They are built in code from valid
 ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).
@@ -235,6 +283,13 @@ raster coordinates are its pixel centers (Annex B.2.2), which is how GDAL has
 read them since its RFC 33.
 
 ### Known divergences from GDAL and PROJ
+
+- An integer band whose `GDAL_NODATA` has a fraction
+  (`hand/nodata_fractional.tif`, Int16 with -9999.5): GDAL fills an
+  unwritten block with the cast value, -10000, but its mask band treats no
+  cell as no-data, since the text names no value the band holds. The crate
+  masks the cast value, the one an unwritten block reads as (owner review
+  on #1980), so the fill it writes is the fill it reads back.
 
 - **A south-pole stereographic true at the equator.** PROJ's
   `+proj=stere +lat_0=-90 +lat_ts=0` is EPSG's polar stereographic variant B

@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use fieldglass_core::bytes::read_exact;
 use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
 
+use crate::gdal_metadata;
 use crate::ifd::{
     BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, TiffVariant, ValueLocation,
 };
@@ -996,6 +997,21 @@ fn build_ifd<S: ByteSource + ?Sized>(
     let jpeg_tables = usable(v, tag::JPEG_TABLES, jpeg_tables_fault, &mut found);
     let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
     let predictor = predictor(v.short(tag::PREDICTOR, 1)?, compression, &mut found);
+    let band_metadata = match gdal_metadata.as_deref() {
+        Some(text) => gdal_metadata::read(text, samples_per_pixel).unwrap_or_else(|why| {
+            found.push((
+                Some(tag::GDAL_METADATA),
+                Action::TagIgnored,
+                format!(
+                    "tag {} is not well-formed XML ({why}); no band's scale, offset, units or \
+                     description is read from it, as GDAL reads none",
+                    tag::GDAL_METADATA
+                ),
+            ));
+            Vec::new()
+        }),
+        None => Vec::new(),
+    };
 
     let ifd = Ifd {
         index: at.index,
@@ -1028,6 +1044,7 @@ fn build_ifd<S: ByteSource + ?Sized>(
         geo,
         gdal_nodata,
         gdal_metadata,
+        band_metadata,
     };
 
     // Every entry whose values run past the end: the ones the image needs
@@ -1118,18 +1135,23 @@ fn color_map_fault(bits: u16) -> impl Fn(&Entry) -> Option<String> {
     }
 }
 
-/// The predictor, or 1 where libtiff ignores the tag: it wires the
-/// predictor into its LZW, Deflate, ZSTD and other compressing codecs
-/// (`TIFFPredictorInit`), never into uncompressed or PackBits blocks, and GDAL
-/// writes `PREDICTOR` only with a codec that takes it. Ignoring it there is
+/// The predictor, or 1 where libtiff ignores the tag. libtiff wires the
+/// predictor into its LZW (5), Deflate (8 and 32946), PixarLog (32909),
+/// LZMA (34925) and ZSTD (50000) codecs, which call `TIFFPredictorInit`,
+/// and into no other: not uncompressed or PackBits blocks, not JPEG, LERC
+/// or WebP. GDAL writes `PREDICTOR` only with a codec that takes it. Under
+/// any other compression the tag is ignored, and a value other than 1
 /// listed.
 fn predictor(stored: u16, compression: u16, found: &mut Vec<Found>) -> u16 {
-    let blocks = match compression {
-        1 => "uncompressed",
-        32773 => "PackBits",
-        _ => return stored,
-    };
+    if matches!(compression, 5 | 8 | 32909 | 32946 | 34925 | 50000) {
+        return stored;
+    }
     if stored != 1 {
+        let blocks = match compression {
+            1 => "uncompressed".to_owned(),
+            32773 => "PackBits".to_owned(),
+            other => format!("compression {other}"),
+        };
         found.push((
             Some(tag::PREDICTOR),
             Action::TagIgnored,

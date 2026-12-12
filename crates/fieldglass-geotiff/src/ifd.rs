@@ -3,6 +3,7 @@
 
 use fieldglass_core::ByteRange;
 
+use crate::gdal_metadata::BandMetadata;
 use crate::tag;
 
 /// The order multi-byte numbers are stored in, from the file's first two
@@ -484,6 +485,8 @@ pub struct Ifd {
     pub(crate) geo: GeoTags,
     pub(crate) gdal_nodata: Option<String>,
     pub(crate) gdal_metadata: Option<String>,
+    /// What `gdal_metadata` says of each band it names, by band.
+    pub(crate) band_metadata: Vec<(u16, BandMetadata)>,
 }
 
 impl Ifd {
@@ -615,9 +618,11 @@ impl Ifd {
         self.planar_configuration
     }
 
-    /// `Predictor` (317): 1 when absent, and 1 for an uncompressed or
-    /// PackBits image, whose blocks libtiff never runs a predictor over.
-    /// A predictor other than 1 there is listed as
+    /// `Predictor` (317): 1 when absent, and 1 under any compression
+    /// libtiff runs no predictor with. libtiff runs one only with LZW (5),
+    /// Deflate (8 and 32946), PixarLog (32909), LZMA (34925) and ZSTD
+    /// (50000), so an uncompressed, PackBits, JPEG or LERC image, say,
+    /// reads 1 here. A predictor other than 1 there is listed as
     /// [`Action::TagIgnored`](crate::Action::TagIgnored).
     #[must_use]
     pub fn predictor(&self) -> u16 {
@@ -683,6 +688,20 @@ impl Ifd {
     #[must_use]
     pub fn gdal_metadata(&self) -> Option<&str> {
         self.gdal_metadata.as_deref()
+    }
+
+    /// What `GDAL_METADATA` says of band `band`, counted from 0: its scale,
+    /// offset, units and description, read as GDAL reads them (#1980).
+    /// Empty for a band it says nothing of, for a band past the last, and
+    /// when the tag is absent or not well-formed XML; the last is listed in
+    /// [`Tiff::problems`](crate::Tiff::problems).
+    #[must_use]
+    pub fn band_metadata(&self, band: u16) -> BandMetadata {
+        self.band_metadata
+            .iter()
+            .find(|(b, _)| *b == band)
+            .map(|(_, meta)| meta.clone())
+            .unwrap_or_default()
     }
 }
 

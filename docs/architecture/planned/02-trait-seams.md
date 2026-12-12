@@ -188,6 +188,8 @@ classDiagram
         +group() Group
         +read_region(array, region) raw values
         +read_region_physical(array, region) CF applied once
+        +stated_placement(array, y, x) a placement the container states
+        +unpacking(array, held) the scale and offset for a region
     }
     class ZarrStore {
         <<shipped #658, crate fieldglass-zarr; reads ObjectSource>>
@@ -195,9 +197,13 @@ classDiagram
     class NetcdfArrays {
         <<shipped #704, crate fieldglass-netcdf; reads ByteSource>>
     }
+    class GeoTiffArrays {
+        <<shipped #1980, crate fieldglass-geotiff; reads ByteSource>>
+    }
     ArraySource ..> Group
     ArraySource <|.. ZarrStore
     ArraySource <|.. NetcdfArrays
+    ArraySource <|.. GeoTiffArrays
 ```
 
 ## Byte access gains a keyed sibling
@@ -486,6 +492,29 @@ flowchart LR
     end
     verify["fieldglass-verify #205"] -. proves .-> kernel
 ```
+
+## GeoTIFF reads through `ArraySource`
+
+`fieldglass-geotiff` (epic #1975) reaches `Session` the way Zarr and NetCDF
+do, as an `ArraySource`, through the one `Reader::Arrays` arm. It adds no
+reader arm and no new trait. What a GeoTIFF states that CF works out from
+attributes, it answers through two provided methods on `ArraySource`, whose
+defaults are CF's, so the other arrays read as before:
+
+| Method | What it answers | Default | GeoTIFF | Issue |
+| --- | --- | --- | --- | --- |
+| `stated_placement(array, y_dim, x_dim)` | A placement the container states itself, taken by `cf::placement` before any CF rule | none | the image's own GeoKeys and model tags, for its `y` and `x` axes; a CRS it can't place is drawn in its own raster | #1980 |
+| `unpacking(array, held)` | The scale, offset and fill for a region, given the axes it holds to one index | `CfUnpacking::from_attributes` | the band's own, from `GDAL_METADATA` and `GDAL_NODATA`; none across bands that differ | #1980 |
+
+Each image is one array on `(band, y, x)`: `band_data` for the first,
+`image_<n>` for each later page. Overviews and masks are not arrays. The
+pieces, in order:
+
+| Piece | Where | Issue |
+| --- | --- | --- |
+| `GeoTiffArrays`, the two provided methods, and `Session` asking `unpacking` wherever it unpacks | `fieldglass-geotiff`, `fieldglass-core`, `fieldglass` | #1980, shipped |
+| A `geotiff` feature on the umbrella, `Session` opening a GeoTIFF, and the napi and wasm hosts and the conformance suite with it | `fieldglass`, `fieldglass-napi`, `fieldglass-wasm` | #1980, planned |
+| The extension opening `.tif` and `.tiff` | `extension/` | #1980, planned |
 
 ## BUFR adds a reader and no seam
 

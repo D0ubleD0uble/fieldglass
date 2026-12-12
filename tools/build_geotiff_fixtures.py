@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the GeoTIFF fixture matrix and its GDAL oracles (#1976, #1977).
+"""Build the GeoTIFF fixture matrix and its GDAL oracles (#1976, #1977, #1980).
 
 Every fixture is the same real 64 x 48 crop of a CHIRPS v2.0 monthly
 precipitation COG, rewritten by `gdal_translate` with a different layout:
@@ -34,11 +34,25 @@ Three oracles, all GDAL 3.12.2 (see NOTICE.md for why two installs):
   fixture whose pixels the crate decodes (not the imagery). Floating-point
   samples are written as their IEEE 754 bits, so the comparison is exact.
 
+For the array source (#1980) it writes three more fixtures (a fractional
+and a NaN no-data, and three Int16 bands with their own scale, offset, units
+and description in `GDAL_METADATA`) and two more oracles from the image:
+
+* `<name>.locations.ref.json` is `gdallocationinfo -xml` at fixed pixels and
+  at longitude/latitude points (`-wgs84`), on those three and three matrix
+  fixtures.
+* `cog_layout.ref.json` is what GDAL's COG validator
+  (`osgeo_utils.samples.validate_cloud_optimized_geotiff`, full check)
+  reports for every top-level fixture.
+
+`--arrays` writes only those.
+
 It also writes `tests/fixtures/hand/`: files built byte by byte here, for
 what GDAL never writes but a reader must still read as GDAL does (a predictor
 tag on uncompressed and PackBits blocks, and no-data values that a sample
-type can't hold, on unwritten blocks). Each has a `<name>.values.ref.json`
-from the same rasterio wheel, one entry per IFD (read as `GTIFF_DIR:n:`).
+type can't hold, on unwritten blocks and as written). Each has a
+`<name>.values.ref.json` from the same rasterio wheel, one entry per IFD
+(read as `GTIFF_DIR:n:`). `--hand` writes only those.
 
 Run from the repository root, with Docker and the pinned rasterio installed in
 the pre-commit Python environment:
@@ -56,6 +70,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import urllib.request
@@ -215,6 +230,42 @@ MULTIBAND: dict[str, list[str]] = {
     ],
 }
 
+# Array-source fixtures (#1980): no-data values a band's type can't hold as
+# written, a NaN no-data, and per-band scale, offset, units and description.
+# `gdalwarp` with no target grid keeps the crop's grid and rewrites its
+# -9999 sea as the new no-data, cast to the band type as GDAL casts it.
+WARPED: dict[str, list[str]] = {
+    # Float32 with no-data -9999.9: the sea is stored as -9999.900390625.
+    "nodata_frac_f32": ["-srcnodata", "-9999", "-dstnodata", "-9999.9", "-co", "COMPRESS=LZW"],
+    # Float32 with no-data NaN: the sea is NaN.
+    "nodata_nan_f32": ["-srcnodata", "-9999", "-dstnodata", "nan", "-co", "COMPRESS=DEFLATE"],
+}
+
+# Three Int16 bands, each the crop scaled into integers its own way, with
+# GDAL_METADATA stating each band's scale, offset, units and description,
+# so a reader that applies one band's rule to another can't match.
+SCALED_NAME = "scaled_i16_3band"
+SCALED_BANDS = [
+    # (ScaleRatio, ScaleOffset) taking millimeters to the stored integer,
+    # then the (scale, offset) GDAL_METADATA states to take it back, and
+    # the units and description, the last with characters XML escapes.
+    (10, 0, 0.1, 0.0, "mm", "precipitation"),
+    (1, 50, 1.0, -50.0, "mm/month", "precipitation, offset"),
+    (2, -100, 0.5, 50.0, "kg m-2", "rain & snow <crop>"),
+]
+
+# Fixtures whose `gdallocationinfo` values are recorded
+# (`<name>.locations.ref.json`): the array-source fixtures, and the CHIRPS
+# crop as published (Float32, no-data -9999), as a COG, and in three bands.
+LOCATIONS = [
+    "strips_le_f32", "cog_f32_deflate_overviews", "chunky_tiles_f32_3band_lzw_pred3",
+    *WARPED, SCALED_NAME,
+]
+# Pixels (column, row), on land and on the sea, and points (longitude,
+# latitude) that `-wgs84` looks up, inside the crop.
+PIXELS = [(0, 0), (10, 5), (63, 47), (60, 2), (31, 24), (5, 40)]
+POINTS = [(48.0, -16.5), (50.7, -16.05), (49.123, -17.777), (47.63, -18.37)]
+
 # Fixtures whose pixels the crate refuses to decode (owner decision 1 on
 # #1975), so no value oracle is written for them.
 IMAGERY = {"rgb_jpeg_ycbcr", "rgba_u8_deflate", "palette_u8"}
@@ -298,6 +349,130 @@ def bands_vrt() -> str:
 {body}
 </VRTDataset>
 """
+
+
+def scaled_vrt() -> str:
+    """Three Int16 bands with their own scale, offset, units and description."""
+    bands = []
+    for i, (ratio, offset, scale, add, units, description) in enumerate(SCALED_BANDS, start=1):
+        desc = description.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        bands.append(f"""  <VRTRasterBand dataType="Int16" band="{i}">
+    <Description>{desc}</Description>
+    <NoDataValue>-9999</NoDataValue>
+    <UnitType>{units}</UnitType>
+    <Offset>{add}</Offset>
+    <Scale>{scale}</Scale>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="0">/out/_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <ScaleOffset>{offset}</ScaleOffset>
+      <ScaleRatio>{ratio}</ScaleRatio>
+      <NODATA>-9999</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>""")
+    body = "\n".join(bands)
+    return f"""<VRTDataset rasterXSize="64" rasterYSize="48">
+  <GeoTransform>47.6, 0.05000000074505806, 0.0, -16.0, 0.0, -0.05000000074505806</GeoTransform>
+  <SRS>EPSG:4326</SRS>
+{body}
+</VRTDataset>
+"""
+
+
+def build_arrays(crop: str) -> list[str]:
+    """The array-source fixtures (#1980), from the crop. Returns their names."""
+    names = []
+    for name, extra in WARPED.items():
+        gdal("gdalwarp", "-q", "-overwrite", *extra, crop, f"{name}.tif")
+        names.append(name)
+    (FIXTURES / "_scaled.vrt").write_text(scaled_vrt(), encoding="utf-8")
+    try:
+        gdal(
+            "gdal_translate", "-q", "-co", "PHOTOMETRIC=MINISBLACK", "-co", "INTERLEAVE=BAND",
+            "-co", "TILED=YES", "-co", "BLOCKXSIZE=32", "-co", "BLOCKYSIZE=16",
+            "-co", "COMPRESS=DEFLATE", "_scaled.vrt", f"{SCALED_NAME}.tif",
+        )
+    finally:
+        (FIXTURES / "_scaled.vrt").unlink()
+    names.append(SCALED_NAME)
+    return names
+
+
+def locations(name: str) -> dict:
+    """What `gdallocationinfo -xml` reports at each pixel and point, per band."""
+    import xml.etree.ElementTree as ET  # noqa: PLC0415, S405 (GDAL's own output, below)
+
+    def report(x: float, y: float, *options: str) -> dict:
+        text = gdal(
+            "gdallocationinfo", "-xml", *options, f"{name}.tif", str(x), str(y), config=False
+        )
+        root = ET.fromstring(text)  # noqa: S314 (GDAL's own output, from the pinned image)
+        return {
+            "pixel": int(root.get("pixel")),
+            "line": int(root.get("line")),
+            "bands": [
+                {"band": int(b.get("band")), "value": b.findtext("Value")}
+                for b in root.iter("BandReport")
+            ],
+        }
+
+    pixels = [{"query": [x, y], **report(x, y)} for x, y in PIXELS]
+    points = [{"query": [lon, lat], **report(lon, lat, "-wgs84")} for lon, lat in POINTS]
+    return {
+        "oracle": f"gdallocationinfo -xml, {GDAL_IMAGE} (GDAL {GDAL_VERSION})",
+        "encoding": "values as gdallocationinfo prints them (%.15g), raw: no scale or offset",
+        "pixels": pixels,
+        "points": points,
+    }
+
+
+COG_SCRIPT = """
+import json, sys
+from osgeo_utils.samples.validate_cloud_optimized_geotiff import validate
+out = {}
+for name in sys.argv[1:]:
+    warnings, errors, details = validate(name, full_check=True)
+    out[name[:-4]] = {"errors": errors, "warnings": warnings}
+print(json.dumps(out))
+"""
+
+
+def cog_layouts() -> None:
+    """GDAL's COG validator on every fixture, into `cog_layout.ref.json`."""
+    names = sorted(p.name for p in FIXTURES.glob("*.tif"))
+    report = json.loads(gdal("python3", "-c", COG_SCRIPT, *names, config=False))
+    write_json(FIXTURES / "cog_layout.ref.json", {
+        "oracle": f"{GDAL_IMAGE} osgeo_utils validate_cloud_optimized_geotiff.validate, full_check",
+        "fixtures": report,
+    })
+
+
+def write_oracles(name: str) -> None:
+    """`gdalinfo -json`, the block addresses and, for data, every value."""
+    info = json.loads(gdal("gdalinfo", "-json", f"{name}.tif"))
+    write_json(FIXTURES / f"{name}.gdal.ref.json", info)
+    write_json(FIXTURES / f"{name}.blocks.ref.json", block_addresses(name))
+    if name not in IMAGERY:
+        # One line: indented, each band's 3,072 numbers would be as many lines.
+        values = json.dumps(pixel_values(name), sort_keys=True, separators=(",", ":"))
+        (FIXTURES / f"{name}.values.ref.json").write_text(values + "\n", encoding="utf-8")
+
+
+def build_arrays_only() -> None:
+    """`--arrays`: the #1980 fixtures, their oracles, and the oracles that
+    read every fixture, leaving the rest of the matrix as committed."""
+    crop = "_crop.tif"
+    gdal("gdal_translate", "-q", "-srcwin", *SRCWIN, f"/src/{SOURCE_NAME}", crop)
+    try:
+        names = build_arrays(crop)
+    finally:
+        (FIXTURES / crop).unlink()
+    for name in names:
+        write_oracles(name)
+        print(f"{name}.tif  {(FIXTURES / f'{name}.tif').stat().st_size} bytes")
+    for name in LOCATIONS:
+        write_json(FIXTURES / f"{name}.locations.ref.json", locations(name))
+    cog_layouts()
 
 
 def write_json(path: Path, value: object) -> None:
@@ -522,7 +697,35 @@ def nodata_casts() -> bytes:
     return hand_tiff(ifds, [])
 
 
-HAND_FILES = {"predictor_ignored": predictor_ignored, "nodata_casts": nodata_casts}
+def nodata_fractional() -> bytes:
+    """Two one-row images whose GDAL_NODATA their type can't hold as written.
+
+    An Int16 row with -9999.5, and a Float32 row with -9999.9. GDAL never
+    writes either: it refuses a fractional no-data on an integer band ("it
+    cannot be represented on its data type") and writes a Float32 band's
+    as the float it holds ("-9999.900390625"). But other writers do, and
+    GDAL reads both, filling an unwritten block with the cast value: -10000,
+    and -9999.900390625. Each row holds that cast value, a near miss, and
+    data.
+    """
+    i16 = b"".join(x.to_bytes(2, "little", signed=True) for x in [-10000, 5, -9999, 7])
+    f32 = struct.pack("<4f", -9999.9, 1.5, -9999.0, 7.25)
+    blobs = [i16, f32]
+    ifds = []
+    for blob, (bits, fmt, text) in enumerate([(16, 2, b"-9999.5"), (32, 3, b"-9999.9")]):
+        ifds.append([
+            (256, 4, [4]), (257, 4, [1]), (258, 3, [bits]), (262, 3, [1]),
+            (273, 4, [("blob", blob)]), (278, 4, [1]), (279, 4, [len(blobs[blob])]),
+            (339, 3, [fmt]), (42113, 2, [text + b"\0"]),
+        ])
+    return hand_tiff(ifds, blobs)
+
+
+HAND_FILES = {
+    "predictor_ignored": predictor_ignored,
+    "nodata_casts": nodata_casts,
+    "nodata_fractional": nodata_fractional,
+}
 
 
 def ifd_values(path: Path) -> dict:
@@ -584,6 +787,9 @@ def main() -> None:
     ).stdout
     if not version.startswith(f"GDAL {GDAL_VERSION} "):
         sys.exit(f"{GDAL_IMAGE} reports {version!r}")
+    if sys.argv[1:] == ["--arrays"]:
+        build_arrays_only()
+        return
 
     crop = "_crop.tif"
     gdal("gdal_translate", "-q", "-srcwin", *SRCWIN, f"/src/{SOURCE_NAME}", crop)
@@ -608,19 +814,17 @@ def main() -> None:
                 names.append(name)
         finally:
             (FIXTURES / "_bands.vrt").unlink()
+        names += build_arrays(crop)
     finally:
         (FIXTURES / crop).unlink()
 
     for name in names:
-        info = json.loads(gdal("gdalinfo", "-json", f"{name}.tif"))
-        write_json(FIXTURES / f"{name}.gdal.ref.json", info)
-        write_json(FIXTURES / f"{name}.blocks.ref.json", block_addresses(name))
-        if name not in IMAGERY:
-            # One line: indented, each band's 3,072 numbers would be as many lines.
-            values = json.dumps(pixel_values(name), sort_keys=True, separators=(",", ":"))
-            (FIXTURES / f"{name}.values.ref.json").write_text(values + "\n", encoding="utf-8")
+        write_oracles(name)
         size = (FIXTURES / f"{name}.tif").stat().st_size
         print(f"{name}.tif  {size} bytes")
+    for name in LOCATIONS:
+        write_json(FIXTURES / f"{name}.locations.ref.json", locations(name))
+    cog_layouts()
     build_hand()
     # gdalinfo never writes a sidecar without -stats, but fail loudly if one appears.
     stray = sorted(p.name for p in FIXTURES.rglob("*.aux.xml"))
