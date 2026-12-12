@@ -10,8 +10,8 @@ description = "Reads the structure of TIFF, BigTIFF and GeoTIFF files in pure Ru
 keywords = ["geotiff", "tiff", "cog", "raster", "science"]
 categories = ["science", "parser-implementations"]
 readme = "README.md"
-# Not published yet. The crate reads structure only; decoding pixels (#1977)
-# and opening a file in a host (#1980) come next in the GeoTIFF epic (#1975).
+# Not published yet: it publishes at the 0.7.0 tag (owner, on #1976).
+# Opening a file in a host (#1980) comes next in the GeoTIFF epic (#1975).
 # Publishing it means adding it to the publish loop in `release.yml` and to
 # RELEASING.md, which `tools/check_publish_list.py` holds in step.
 publish = false
@@ -24,7 +24,31 @@ publish = false
 # whole dependency graph.
 fieldglass-core = { path = "../fieldglass-core", version = "=0.6.2", default-features = false }
 
+# The three decompressors a GeoTIFF needs from outside, each only behind
+# `codecs`. Deflate (8 and 32946) and zstd (50000) are the codecs the Zarr and
+# NetCDF crates already take; LZW (5) is `weezl`. PackBits (32773) is a
+# dozen lines, written here.
+miniz_oxide = { workspace = true, optional = true }
+ruzstd = { workspace = true, optional = true }
+weezl = { workspace = true, optional = true }
+
+[features]
+default = ["codecs"]
+
+# Decompressing strips and tiles. **On by default.** With it off, `cargo tree`
+# for this crate shows only `fieldglass-core`: the structure reader and the
+# pixel decode of uncompressed images still work, and a compressed block is
+# refused as needing this feature. For a consumer that reads where the blocks
+# are and fetches them, and wants no decompressor linked to do it (ADR-0010
+# decision 6).
+codecs = ["dep:miniz_oxide", "dep:ruzstd", "dep:weezl"]
+
 [dev-dependencies]
+# Builds the hostile streams the decode tests refuse (a deflate bomb, a
+# truncated zstd frame). Already a dependency under `codecs`.
+miniz_oxide = { workspace = true }
+ruzstd = { workspace = true }
+weezl = { workspace = true }
 # The transport-shaped sources the prefetch tests need (#708). A
 # dev-dependency feature, so the library still compiles against a core
 # without it.

@@ -18,10 +18,13 @@ use crate::ifd::{
 use crate::problem::{Action, Problem};
 use crate::tag;
 
-/// The most IFDs one file may chain. GDAL writes a few dozen at most (an image,
-/// its mask and their overviews); libtiff stops at 1,048,576. The bound is on
-/// work and memory: past it a chain is a fuzzer's, not a writer's.
-pub(crate) const MAX_IFDS: usize = 65_536;
+/// The most IFDs [`Tiff::read`](crate::Tiff::read) follows in one chain.
+///
+/// GDAL writes a few dozen at most (an image, its mask and their overviews);
+/// libtiff stops at 1,048,576. The bound is on work and memory: past it a
+/// chain is a fuzzer's, not a writer's. An IFD past it ends the chain
+/// ([`Action::ChainEnded`]).
+pub const MAX_IFDS: usize = 65_536;
 
 /// The most entries one BigTIFF IFD may hold. Classic TIFF stores the count in
 /// 16 bits, so this is its natural limit too; libtiff refuses a larger BigTIFF
@@ -148,7 +151,26 @@ pub(crate) fn read_header<S: ByteSource + ?Sized>(source: &S) -> Result<Header, 
     let size = source.size();
     let head = fetch(source, ByteRange::new(0, size.min(16)))?;
     if head.len() < 8 {
-        return Err(FieldglassError::invalid_magic(EXPECTED_MAGIC, &head));
+        // Four bytes say it is a TIFF; it is then a short one, not some
+        // other kind of file.
+        let magic = head
+            .get(..4)
+            .filter(|m| matches!(m, [b'I', b'I', 42 | 43, 0] | [b'M', b'M', 0, 42 | 43]));
+        return Err(match magic {
+            Some(m) => {
+                let (what, len) = if m.contains(&43) {
+                    ("BigTIFF", 16)
+                } else {
+                    ("TIFF", 8)
+                };
+                parse_error(format!(
+                    "a {what} header is {len} bytes and the file has {}",
+                    head.len()
+                ))
+                .at(header_location())
+            }
+            None => FieldglassError::invalid_magic(EXPECTED_MAGIC, &head),
+        });
     }
     let order = match &head[..2] {
         b"II" => ByteOrder::LittleEndian,
@@ -314,7 +336,8 @@ impl Shape {
 /// 100 MiB (13,107,200 entries) eagerly only when the file is larger still.
 /// This crate keeps every offset and byte count in memory, 16 bytes a block,
 /// so 2^24 blocks hold it to 256 MiB however large a remote file says it is.
-pub(crate) const MAX_BLOCKS: u64 = 1 << 24;
+/// An IFD with more is refused, wherever it is in the chain.
+pub const MAX_BLOCKS: u64 = 1 << 24;
 
 /// The tags that hold an address array.
 const ARRAY_TAGS: [u16; 4] = [
@@ -854,35 +877,37 @@ fn build_ifd<S: ByteSource + ?Sized>(
         compression,
         photometric,
     };
-    let byte_counts = match v.unsigned(counts_tag)? {
+    let stored_counts = v.unsigned(counts_tag)?;
+    let computed = match &stored_counts {
         // libtiff second-guesses a stored count only for one strip, not
         // tiled, and never for old-style JPEG. It skips its check of more
         // than two strips ("Wrong StripByteCounts") when it loads block
         // addresses lazily, as it does in GDAL, so that one is not made here.
-        Some(mut counts) if !tiled && blocks_needed == 1 && compression != 6 => {
+        Some(counts) if !tiled && blocks_needed == 1 && compression != 6 => {
             let stored = (offsets[0], counts.first().copied().unwrap_or(0));
-            if let Some(why) = bogus_byte_count(&shape, stored.0, stored.1, size) {
-                let computed = computed_byte_counts(v, at, &shape, &offsets, 1).map_err(|e| {
-                    Fault::Bad(format!(
-                        "the strip byte count (tag {counts_tag}) looks wrong: {why}; {e}"
-                    ))
-                })?;
-                found.push((
-                    Some(counts_tag),
-                    Action::ByteCountsComputed,
-                    format!(
-                        "the strip byte count looks wrong: {why}; computed as libtiff does: {}",
-                        computed[0]
-                    ),
-                ));
-                match counts.first_mut() {
-                    Some(first) => *first = computed[0],
-                    None => counts = computed,
+            match bogus_byte_count(&shape, stored.0, stored.1, size) {
+                None => None,
+                Some(why) => {
+                    let computed =
+                        computed_byte_counts(v, at, &shape, &offsets, 1).map_err(|e| {
+                            Fault::Bad(format!(
+                                "the strip byte count (tag {counts_tag}) looks wrong: {why}; {e}"
+                            ))
+                        })?;
+                    found.push((
+                        Some(counts_tag),
+                        Action::ByteCountsComputed,
+                        format!(
+                            "the strip byte count looks wrong: {why}; computed as libtiff \
+                             does: {}",
+                            computed[0]
+                        ),
+                    ));
+                    Some(computed)
                 }
             }
-            counts
         }
-        Some(counts) => counts,
+        Some(_) => None,
         None => {
             let counts =
                 computed_byte_counts(v, at, &shape, &offsets, blocks_needed).map_err(|why| {
@@ -900,18 +925,20 @@ fn build_ifd<S: ByteSource + ?Sized>(
                         .join(", ")
                 ),
             ));
-            counts
+            Some(counts)
         }
     };
-    if (byte_counts.len() as u64) < blocks_needed {
+    let byte_counts = stored_counts.unwrap_or_default();
+    let in_use = computed.as_ref().unwrap_or(&byte_counts);
+    if (in_use.len() as u64) < blocks_needed {
         return bad(format!(
             "{} {kind} byte counts for the {blocks_needed} {kind}s the image needs",
-            byte_counts.len()
+            in_use.len()
         ));
     }
     // `blocks_needed <= offsets.len()`, so it fits `usize`.
     for i in 0..blocks_needed as usize {
-        let (start, len) = (offsets[i], byte_counts[i]);
+        let (start, len) = (offsets[i], in_use[i]);
         if start != 0 && len != 0 && inside(start, len, size).is_none() {
             return bad(format!(
                 "{kind} {i} is {len} bytes at offset {start}, past the end of the {size}-byte file"
@@ -952,12 +979,16 @@ fn build_ifd<S: ByteSource + ?Sized>(
         )?,
     };
     let gdal_nodata = v.optional(tag::GDAL_NODATA, v.text(tag::GDAL_NODATA), &mut found)?;
+    let color_map = usable(v, tag::COLOR_MAP, color_map_fault(shape.bits), &mut found);
+    let jpeg_tables = usable(v, tag::JPEG_TABLES, jpeg_tables_fault, &mut found);
     let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
+    let predictor = predictor(v.short(tag::PREDICTOR, 1)?, compression, &mut found);
 
     let ifd = Ifd {
         index: at.index,
         offset: at.offset,
         next_offset: at.next_offset,
+        byte_order: v.e.0,
         entries: v.entries.to_vec(),
         new_subfile_type,
         width,
@@ -968,8 +999,10 @@ fn build_ifd<S: ByteSource + ?Sized>(
         compression,
         photometric,
         planar_configuration,
-        predictor: v.short(tag::PREDICTOR, 1)?,
+        predictor,
         extra_samples: v.shorts(tag::EXTRA_SAMPLES)?.unwrap_or_default(),
+        color_map,
+        jpeg_tables,
         blocks: Blocks {
             layout,
             across,
@@ -977,6 +1010,7 @@ fn build_ifd<S: ByteSource + ?Sized>(
             planes,
             offsets,
             byte_counts,
+            computed,
         },
         geo,
         gdal_nodata,
@@ -999,6 +1033,115 @@ fn build_ifd<S: ByteSource + ?Sized>(
         .collect();
     problems.append(&mut found);
     Ok((ifd, problems))
+}
+
+/// Whether the first entry for `tag`, whose values are located but not read,
+/// is one libtiff would read. A value past the end of the file is already
+/// listed with every such entry; any other fault, an unknown type or what
+/// `fault` finds, is listed here as [`Action::TagIgnored`]. Either way the
+/// tag then reads as absent.
+fn usable<S: ByteSource + ?Sized>(
+    v: &Values<'_, S>,
+    tag: u16,
+    fault: impl Fn(&Entry) -> Option<String>,
+    found: &mut Vec<Found>,
+) -> bool {
+    let Some(entry) = v.entry(tag) else {
+        return false;
+    };
+    let why = match &entry.location {
+        ValueLocation::PastEnd(_) => return false,
+        ValueLocation::Unsized => Some(format!(
+            "tag {tag} has the unknown type {}",
+            entry.field_type.code()
+        )),
+        ValueLocation::Inline(_) | ValueLocation::At(_) => fault(entry),
+    };
+    match why {
+        None => true,
+        Some(why) => {
+            found.push((Some(tag), Action::TagIgnored, why));
+            false
+        }
+    }
+}
+
+/// What libtiff 4.7 finds wrong with a `ColorMap` (the `TIFFTAG_COLORMAP`
+/// case of `TIFFReadDirectory`), for an image of `bits` bits per sample: a
+/// type its `TIFFReadDirEntryShortArray` does not read, 24 or more bits, or a
+/// count other than three times 2^bits.
+fn color_map_fault(bits: u16) -> impl Fn(&Entry) -> Option<String> {
+    move |entry| {
+        let tag = entry.tag;
+        if !matches!(
+            entry.field_type,
+            FieldType::Byte
+                | FieldType::SByte
+                | FieldType::Short
+                | FieldType::SShort
+                | FieldType::Long
+                | FieldType::SLong
+                | FieldType::Long8
+                | FieldType::SLong8
+        ) {
+            return Some(format!(
+                "tag {tag} has type {}, where integers are required",
+                entry.field_type.code()
+            ));
+        }
+        if bits >= 24 {
+            return Some(format!(
+                "tag {tag} is a color map for {bits}-bit samples, which libtiff ignores at \
+                 24 bits or more"
+            ));
+        }
+        let needed = 3u64 << bits;
+        (entry.count != needed).then(|| {
+            format!(
+                "tag {tag} holds {} values, where {bits}-bit samples need {needed}",
+                entry.count
+            )
+        })
+    }
+}
+
+/// The predictor, or 1 where libtiff ignores the tag: it wires the
+/// predictor into its LZW, Deflate, ZSTD and other compressing codecs
+/// (`TIFFPredictorInit`), never into uncompressed or PackBits blocks, and GDAL
+/// writes `PREDICTOR` only with a codec that takes it. Ignoring it there is
+/// listed.
+fn predictor(stored: u16, compression: u16, found: &mut Vec<Found>) -> u16 {
+    let blocks = match compression {
+        1 => "uncompressed",
+        32773 => "PackBits",
+        _ => return stored,
+    };
+    if stored != 1 {
+        found.push((
+            Some(tag::PREDICTOR),
+            Action::TagIgnored,
+            format!(
+                "tag {} is predictor {stored} on {blocks} blocks, which no predictor \
+                 applies to; ignored, as libtiff ignores it",
+                tag::PREDICTOR
+            ),
+        ));
+    }
+    1
+}
+
+/// What is wrong with `JPEGTables`: a type other than `UNDEFINED` (TIFF
+/// Technical Note 2) or `BYTE`, or no values, which libtiff's JPEG codec
+/// refuses to set.
+fn jpeg_tables_fault(entry: &Entry) -> Option<String> {
+    let tag = entry.tag;
+    if !matches!(entry.field_type, FieldType::Undefined | FieldType::Byte) {
+        return Some(format!(
+            "tag {tag} has type {}, where bytes are required",
+            entry.field_type.code()
+        ));
+    }
+    (entry.count == 0).then(|| format!("tag {tag} holds no values"))
 }
 
 /// Why libtiff 4.7 (in GDAL 3.12) ignores the stored byte count of an
