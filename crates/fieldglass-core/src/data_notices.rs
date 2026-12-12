@@ -35,9 +35,9 @@ pub(crate) struct DataNotice {
     /// generated table's path under `crates/`.
     pub(crate) tables: &'static [&'static str],
     /// The `NOTICE` files ([`NPM`], [`EXTENSION`], and the crates.io crates
-    /// [`CORE`], [`GRIB1`], [`GRIB2`], [`GEOTIFF`] and [`UMBRELLA`]) of the
-    /// packages that carry these tables, compiled in or as source. Empty for
-    /// data that owes nobody a notice.
+    /// [`CORE`], [`GRIB1`], [`GRIB2`], [`GEOTIFF`], [`BUFR`] and
+    /// [`UMBRELLA`]) of the packages that carry these tables, compiled in or
+    /// as source. Empty for data that owes nobody a notice.
     pub(crate) packages: &'static [&'static str],
     /// The credit line, compared up to line wrapping, or `None` for data that
     /// owes nobody one.
@@ -66,6 +66,10 @@ pub(crate) const UMBRELLA: &str = "crates/fieldglass/NOTICE";
 /// in the npm package or the extension. #1980, which reads GeoTIFF through
 /// the umbrella's `Session`, adds [`NPM`] and [`EXTENSION`] to its entry.
 pub(crate) const GEOTIFF: &str = "crates/fieldglass-geotiff/NOTICE";
+/// `fieldglass-bufr`, not on crates.io yet (#1993), and not yet in the npm
+/// package or the extension. #1997, which reads BUFR through the umbrella's
+/// `Session`, adds [`NPM`] and [`EXTENSION`] to its entries.
+pub(crate) const BUFR: &str = "crates/fieldglass-bufr/NOTICE";
 
 /// The id [`DATA_NOTICES`] gives the X11 color-name table the CPT parser reads.
 pub(crate) const X11_COLOR_NAMES: &str = "x11-color-names";
@@ -222,6 +226,40 @@ pub(crate) const DATA_NOTICES: &[DataNotice] = &[
              unit factors, as the terms permit; no other value is changed.",
         ),
         terms: Some(EPSG_TERMS),
+    },
+    // `wmo-im/BUFR4` v47 for the latest BUFR tables and v31 to v46 for the
+    // older definitions of those versions (`tools/gen_wmo_bufr_tables.py`).
+    // Its `LICENSE.md` is the GRIB2 and CCT one, byte for byte. The file
+    // first appears at v35; v31 to v34 are the same repository's earlier
+    // releases.
+    DataNotice {
+        tables: &[
+            "fieldglass-bufr/src/tables/tables_wmo.rs",
+            "fieldglass-bufr/src/tables/tables_code_flag.rs",
+        ],
+        packages: &[BUFR],
+        credit: Some(
+            "The BUFR Tables B, C and D and the code and flag tables, for master \
+             table version 47, and the older Table B and Table D definitions of \
+             versions 31 to 46, are generated from the World Meteorological \
+             Organization's BUFR tables (https://github.com/wmo-im/BUFR4), published \
+             under the MIT License.",
+        ),
+        terms: Some(WMO_MIT_LICENSE),
+    },
+    // The older BUFR definitions of master table versions 2 to 30, which
+    // only eccodes' definitions hold, from eccodes 2.48.0, whose NOTICE is
+    // the 2.34.1 one below.
+    DataNotice {
+        tables: &["fieldglass-bufr/src/tables/tables_eccodes.rs"],
+        packages: &[BUFR],
+        credit: Some(
+            "The older BUFR Table B and Table D definitions of master table versions \
+             2 to 30 are generated from the copies of those tables in ecCodes' \
+             definitions (https://github.com/ecmwf/eccodes), © ECMWF, licensed under \
+             the Apache License, Version 2.0.",
+        ),
+        terms: Some(ECCODES_NOTICE),
     },
     // wgrib2 v3.8.0's NCEP table, a U.S. federal government work in the public
     // domain (see the generated headers).
