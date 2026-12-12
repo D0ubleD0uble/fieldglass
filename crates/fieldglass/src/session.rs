@@ -1667,6 +1667,9 @@ pub fn line_through(
         coordinate_calendar_not_dated: coordinates
             .as_ref()
             .and_then(|_| array_calendar_not_dated(source, &dimension)),
+        coordinate_dates: coordinates
+            .as_ref()
+            .and_then(|c| array_dates(source, &dimension, c)),
         coordinates,
         dimension,
     })
@@ -1809,6 +1812,9 @@ pub fn axis_values(source: &dyn ArraySource, array: &str, dim: u32) -> Result<Ax
         calendar_not_dated: coordinates
             .as_ref()
             .and_then(|_| array_calendar_not_dated(source, &axis.name)),
+        dates: coordinates
+            .as_ref()
+            .and_then(|c| array_dates(source, &axis.name, c)),
         dimension: axis.name.clone(),
         length: axis.length,
         coordinates,
@@ -1927,9 +1933,38 @@ fn spell_numbers(numbers: &[f64]) -> String {
 /// attributes whose names were not read, since it may be one of them. Such a
 /// note leads with the loss (`its units were not read, so it is not shown as
 /// a date`), since it also lands on an axis that is no time at all.
+///
+/// A time with a `month_lengths` attribute is on a calendar the file defines
+/// for itself (CF §4.4.5), which is not counted, so it says that when nothing
+/// else is at fault (#1033).
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 fn array_not_dated(source: &dyn ArraySource, array: &str) -> Option<String> {
     not_dated_note(source, array, false)
+}
+
+/// Each of a time array's `values` as a date on its calendar, or `None` when
+/// they are not all dates (#1033): the reading behind [`AxisValues::dates`] and
+/// [`Line::coordinate_dates`].
+///
+/// Only a time [`array_not_dated`] and [`array_calendar_not_dated`] say
+/// nothing about, so no host is handed a date beside a note saying the time
+/// is not one. The `units` and `calendar` are those [`array_units`] and
+/// [`array_calendar`] hand the host, counted by
+/// [`fieldglass_core::cf::time`].
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+fn array_dates(source: &dyn ArraySource, array: &str, values: &[f64]) -> Option<Vec<String>> {
+    use fieldglass_core::cf::time::{Calendar, CfTime};
+    if array_not_dated(source, array).is_some() || array_calendar_not_dated(source, array).is_some()
+    {
+        return None;
+    }
+    let calendar = Calendar::from_attribute(array_calendar(source, array).as_deref())?;
+    let time = CfTime::parse(&array_units(source, array)?, calendar)?;
+    // All or nothing: one value with no date leaves the axis numbers.
+    values
+        .iter()
+        .map(|&v| time.date_time(v).map(|d| d.to_string()))
+        .collect()
 }
 
 /// Why a time array's values are not dates when its `calendar` is a number or
@@ -1986,6 +2021,12 @@ fn not_dated_note(source: &dyn ArraySource, array: &str, numbers_not_text: bool)
     // unnamed losses says nothing about this axis.
     let calendar = state("calendar").filter(|c| is_time || *c != Undatable::MaybeNotRead);
     let what = match (units, calendar) {
+        // A calendar the file defines for itself (CF §4.4.5), with or
+        // without a `calendar` naming it, is not counted, and is not the
+        // standard one an absent `calendar` reads as (#1033).
+        (None, None) if is_time && attribute(attributes, "month_lengths").is_some() => {
+            "its calendar is one the file defines with month_lengths".to_string()
+        }
         (None, None) => return None,
         (Some(u), None) => format!("its units {}", u.phrase(true)),
         (None, Some(c)) => format!("its calendar {}", c.phrase(false)),

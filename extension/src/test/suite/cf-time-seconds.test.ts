@@ -89,42 +89,42 @@ suite("A CF time reads with its seconds where they tell steps apart (#1462)", fu
   this.timeout(120_000);
 
   test("one formatter: seconds on a fine axis or off a whole minute, nothing else changes", () => {
-    const fine = axisDecimals(TIMES, SECONDS);
+    const fine = axisDecimals(TIMES, SECONDS, null);
     assert.strictEqual(fine, 1, "an axis 20 s apart");
-    assert.strictEqual(formatAxisValue(TIMES[1], SECONDS, fine), "2023-11-14 22:13:30");
+    assert.strictEqual(formatAxisValue(TIMES[1], SECONDS, fine, null), "2023-11-14 22:13:30");
     // A midnight on a fine axis reads like its neighbors.
-    assert.strictEqual(formatAxisValue(0, SECONDS, fine), "1970-01-01 00:00:00");
+    assert.strictEqual(formatAxisValue(0, SECONDS, fine, null), "1970-01-01 00:00:00");
     // Off a whole minute on a coarse axis.
-    assert.strictEqual(formatAxisValue(1700000000, SECONDS), "2023-11-14 22:13:20");
+    assert.strictEqual(formatAxisValue(1700000000, SECONDS, 0, null), "2023-11-14 22:13:20");
     // Whole minutes and midnights read as they did.
-    assert.strictEqual(formatAxisValue(1700000040, SECONDS), "2023-11-14 22:14");
-    assert.strictEqual(formatAxisValue(1699920000, SECONDS), "2023-11-14");
-    assert.strictEqual(formatAxisValue(6, "hours since 2020-01-01 00:00:00"), "2020-01-01 06:00");
+    assert.strictEqual(formatAxisValue(1700000040, SECONDS, 0, null), "2023-11-14 22:14");
+    assert.strictEqual(formatAxisValue(1699920000, SECONDS, 0, null), "2023-11-14");
+    assert.strictEqual(formatAxisValue(6, "hours since 2020-01-01 00:00:00", 0, null), "2020-01-01 06:00");
     // A value a rounding error short of a minute is that minute.
-    assert.strictEqual(formatAxisValue(1700000040 - 1e-7, SECONDS), "2023-11-14 22:14");
+    assert.strictEqual(formatAxisValue(1700000040 - 1e-7, SECONDS, 0, null), "2023-11-14 22:14");
     // A minute apart is not under a minute; a quarter hour is 15 minutes.
-    assert.strictEqual(axisDecimals([0, 60, 120], SECONDS), 0);
-    assert.strictEqual(axisDecimals([0, 30, 60], "minutes since 2000-01-01"), 0);
-    assert.strictEqual(axisDecimals([0, 0.25], "hours since 2000-01-01"), 0);
-    assert.strictEqual(axisDecimals([0, 0.5], "minutes since 2000-01-01"), 1, "half a minute is 30 s");
+    assert.strictEqual(axisDecimals([0, 60, 120], SECONDS, null), 0);
+    assert.strictEqual(axisDecimals([0, 30, 60], "minutes since 2000-01-01", null), 0);
+    assert.strictEqual(axisDecimals([0, 0.25], "hours since 2000-01-01", null), 0);
+    assert.strictEqual(axisDecimals([0, 0.5], "minutes since 2000-01-01", null), 1, "half a minute is 30 s");
     // A minute apart with float noise in the values is still a minute.
     const days = Array.from({ length: 5 }, (_, k) => 60000 + k / 1440);
-    assert.strictEqual(axisDecimals(days, "days since 1850-01-01 00:00:00"), 0);
+    assert.strictEqual(axisDecimals(days, "days since 1850-01-01 00:00:00", null), 0);
     const hours = Array.from({ length: 5 }, (_, k) => 1e6 + k / 60);
-    assert.strictEqual(axisDecimals(hours, "hours since 1900-01-01 00:00:00"), 0);
+    assert.strictEqual(axisDecimals(hours, "hours since 1900-01-01 00:00:00", null), 0);
     for (const [values, units] of [[days, "days since 1850-01-01 00:00:00"], [hours, "hours since 1900-01-01 00:00:00"]] as const) {
-      const texts = values.map((v) => formatAxisValue(v, units, axisDecimals(values, units)));
+      const texts = values.map((v) => formatAxisValue(v, units, axisDecimals(values, units, null), null));
       assert.ok(texts.every((t) => /^\d{4}-\d\d-\d\d( \d\d:\d\d)?$/.test(t)), `no seconds: ${texts.join(", ")}`);
     }
     // 90 s apart: one form on the whole axis, midnight included.
     const ninety = [0, 90, 180, 270];
-    const flag = axisDecimals(ninety, SECONDS);
+    const flag = axisDecimals(ninety, SECONDS, null);
     assert.strictEqual(flag, 1);
     assert.deepStrictEqual(
-      ninety.map((v) => formatAxisValue(v, SECONDS, flag)),
+      ninety.map((v) => formatAxisValue(v, SECONDS, flag, null)),
       ["1970-01-01 00:00:00", "1970-01-01 00:01:30", "1970-01-01 00:03:00", "1970-01-01 00:04:30"],
     );
-    assert.strictEqual(formatCoordinate(TIMES[0], SECONDS, fine), "2023-11-14 22:13:10", "a time carries no units after it");
+    assert.strictEqual(formatCoordinate(TIMES[0], SECONDS, fine, null), "2023-11-14 22:13:10", "a time carries no units after it");
   });
 
   test("the export name and the slice parts carry the seconds", () => {
@@ -132,7 +132,7 @@ suite("A CF time reads with its seconds where they tell steps apart (#1462)", fu
       heldSliceParts(
         ["time", "lat", "lon"],
         { yDim: 1, xDim: 2, sliceIndices: [index, 0, 0] },
-        (dim) => (dim === 0 ? { coordinates: TIMES, units: SECONDS } : null),
+        (dim) => (dim === 0 ? { coordinates: TIMES, units: SECONDS, calendar: null } : null),
         memoAxisDecimals,
       );
     const one = held(1);
@@ -150,14 +150,14 @@ suite("A CF time reads with its seconds where they tell steps apart (#1462)", fu
     const daily = heldSliceParts(
       ["time", "lat", "lon"],
       { yDim: 1, xDim: 2, sliceIndices: [1, 0, 0] },
-      () => ({ coordinates: [0, 24, 48], units: "hours since 2020-01-01 00:00:00" }),
+      () => ({ coordinates: [0, 24, 48], units: "hours since 2020-01-01 00:00:00", calendar: null }),
       memoAxisDecimals,
     );
     assert.strictEqual(daily?.[0].coordinate, "2020-01-02");
   });
 
   test("a cross-section rail's labels on a fine time axis each read their own second", () => {
-    const axis = { coordinates: TIMES, units: SECONDS };
+    const axis = { coordinates: TIMES, units: SECONDS, calendar: null };
     const texts = railTicks(axis, TIMES.length, 4).map((t) => t.text);
     assert.strictEqual(new Set(texts).size, texts.length, `no two alike: ${texts.join(", ")}`);
     assert.ok(texts.every((t) => /:\d\d:\d\d$/.test(t)), `each with its seconds: ${texts.join(", ")}`);

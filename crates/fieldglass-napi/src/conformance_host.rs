@@ -477,6 +477,7 @@ fn line_value(line: &LineResult) -> Value {
         "coordinateVertical": line.coordinate_vertical,
         "coordinateNotDated": line.coordinate_not_dated,
         "coordinateCalendarNotDated": line.coordinate_calendar_not_dated,
+        "coordinateDates": line.coordinate_dates,
         "stats": { "min": line.min, "max": line.max, "validCount": valid },
         "points": points,
     })

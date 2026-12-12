@@ -62,7 +62,7 @@ suite("A standard-calendar CF time is dated on the mixed Julian/Gregorian calend
   this.timeout(120_000);
 
   test("the acceptance case: NCEP's hours since 1-1-1 read 1948-01-01, not 1948-01-03", () => {
-    for (const calendar of [null, undefined, "", "standard", "gregorian", " Standard "]) {
+    for (const calendar of [null, "", "standard", "gregorian", " Standard "]) {
       const label = JSON.stringify(calendar);
       assert.strictEqual(formatAxisValue(17067072, NCEP, 0, calendar), "1948-01-01", label);
       assert.strictEqual(formatAxisValue(17067078, NCEP, 0, calendar), "1948-01-01 06:00", label);
@@ -118,10 +118,18 @@ suite("A standard-calendar CF time is dated on the mixed Julian/Gregorian calend
     assert.strictEqual(formatAxisValue(-1, "days since 1-1-1", 0, "standard"), "−1", "cftime's -0001-12-31");
   });
 
-  test("julian and the other calendars still read as numbers (#1033)", () => {
-    for (const calendar of ["julian", "noleap", "360_day"]) {
-      assert.strictEqual(formatAxisValue(17067072, NCEP, 0, calendar), "17067072", calendar);
+  test("julian and the other calendars count on their own rules (#1033)", () => {
+    // cftime 1.6.5's dates for the same hours on each calendar.
+    const dates: [string, string][] = [
+      ["julian", "1947-12-19"],
+      ["noleap", "1949-04-19"],
+      ["all_leap", "1943-12-22"],
+      ["360_day", "1976-05-09"],
+    ];
+    for (const [calendar, date] of dates) {
+      assert.strictEqual(formatAxisValue(17067072, NCEP, 0, calendar), date, calendar);
     }
+    assert.strictEqual(formatAxisValue(17067072, NCEP, 0, "none"), "17067072", "none is not counted");
   });
 
   test("ticks across the switch are Julian before it and Gregorian after", () => {

@@ -182,6 +182,16 @@
             "null"
           ]
         },
+        "dates": {
+          "description": "Each coordinate as a date and time on the axis's own calendar, in\nindex order, or `None` for an axis whose values are not dates\n(#1033).\n\nSet for a time axis whose `units` are `<unit> since <reference>`\nand whose `calendar` is one CF defines and Fieldglass counts:\n`standard` (or `gregorian`, or none stated), `proleptic_gregorian`,\n`julian`, `noleap` (`365_day`), `all_leap` (`366_day`) and\n`360_day`, in any letter case. So `360 days since 2000-01-01` on\n`360_day` is `2001-01-01T00:00:00`, not the Gregorian 2000-12-26.\n`None` for any other calendar, such as `none`, `utc`, `tai` or one\na file defines with `month_lengths`, for a reference that is not a\ndate of its calendar, and for an axis with [`Self::not_dated`] or\n[`Self::calendar_not_dated`] set.\n\nEach date is ISO 8601's `YYYY-MM-DDTHH:MM:SS`, with `.mmm` when it\nfalls off a whole second and a `-` before a year below 0, rounded\nto the millisecond. The list is all or nothing: `None` too when\nany value has no date, one past the years -9999 to 9999, or\nbefore year 1 on `standard` or `julian` (which CF gives no year\n0), so an axis reads as dates from end to end or as numbers from\nend to end. The rules are those of the core crate's `cf::time`\nmodule, checked against cftime.\n\nA host that writes the axis as dates can take them from here, so\nevery host counts a calendar the same way.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "dimension": {
           "description": "The dimension's name, as the container spells it.",
           "type": "string"
@@ -193,7 +203,7 @@
           "type": "integer"
         },
         "notDated": {
-          "description": "Why the times along this axis are not shown as dates, when the\nfile's own attributes are why, or the reader lost them, or `None`\n(#1604, #1687).\n\nSet only for an axis whose coordinates decode (an undecodable\none gets `None`): a time axis whose `calendar` or `units` is a\nlist of several values that are not all numbers, or a value that\nis neither text nor numbers, or one the reader could not read; and\nany axis whose `units` the reader could not read. A note starts\n`not shown as a date: `, except one for lost `units`, which can\nland on an axis that is no time and so leads with the loss.\n\n**A host does not date an axis this is set on**, whatever `units`\nand `calendar` say. With a lost calendar `calendar` is `None`,\nwhich CF reads as `standard`, and an attribute read in part gives\n`units` or `calendar` its first element only; dated on either, a\n`noleap` day 365 would show as 2000-12-31.\n\nA time axis is one whose `units`, read as the file's own text (a\nlist or an object as the container renders it), contain ` since `\nin any letter case (CF §4.4), as in `days since 2000-01-01`. A\n`units` of `null`, a boolean or a number is no time, so it gets no\nnote.\n\nFor a time axis, by the kind of value:\n\n- One string, blank or not, or a list of one string (which every\n  reader keeps as that string): no note.\n- A number, or a list of numbers: no note on `calendar`. The note\n  for it is [`Self::calendar_not_dated`] (#1645).\n- A list of two or more values that are not all numbers (#1570):\n  `not shown as a date: its calendar holds several values`, or\n  `not shown as a date: its units hold several values` on `units`.\n- Anything else that is not a string or numbers (#1630): `null`, a\n  boolean, an object, an empty list, a list of one thing that is\n  not a string such as `[true]`, or a list of one list: `not shown\n  as a date: its calendar is not text`. On `units` the same kinds\n  give `its units are not text` once their rendering contains\n  ` since `, as an object or `[[\"days since 2000-01-01\"]]` does,\n  though a bare `null` or boolean cannot.\n- Both attributes at fault with the same kind: one note, `not\n  shown as a date: its units and calendar hold several values`.\n  With different kinds, `not shown as a date: its units hold\n  several values and its calendar is not text`.\n\nWhat the reader could not read (#1687), from\n`ArraySource::unread_attribute_names`:\n\n- A `calendar` left out: `not shown as a date: its calendar was\n  not read`. One kept as its first element only: `its calendar\n  was read only in part`.\n- A `units` left out: `its units were not read, so it is not\n  shown as a date`, on any axis, since nothing then says whether\n  it is a time. One read in part: `not shown as a date: its units\n  were read only in part`, on a time axis.\n- A `units` absent from an array that lost attributes whose names\n  were not read: `its units may not have been read, so it is not\n  shown as a date`, on any axis. A `calendar` absent from one:\n  `not shown as a date: its calendar may not have been read`, on a\n  time axis only, since most axes have no calendar.\n- A lost `calendar` is noted only on an axis whose `units` are a\n  time or were lost too. An axis whose `units` were read and are\n  not a time gets no note.\n- Both, combined as above: `its units and calendar were not read,\n  so it is not shown as a date`, or `not shown as a date: its\n  units were read only in part and its calendar was not read`.\n\nA host that shows such a time as a number puts this beside it, so\nthe number is not taken for a fault. `None` for every other axis,\nincluding a time a host does not date for reasons of its own, such\nas a calendar it does not count (#1033).",
+          "description": "Why the times along this axis are not shown as dates, when the\nfile's own attributes are why, or the reader lost them, or `None`\n(#1604, #1687).\n\nSet only for an axis whose coordinates decode (an undecodable\none gets `None`): a time axis whose `calendar` or `units` is a\nlist of several values that are not all numbers, or a value that\nis neither text nor numbers, or one the reader could not read; and\nany axis whose `units` the reader could not read. A note starts\n`not shown as a date: `, except one for lost `units`, which can\nland on an axis that is no time and so leads with the loss.\n\n**A host does not date an axis this is set on**, whatever `units`\nand `calendar` say. With a lost calendar `calendar` is `None`,\nwhich CF reads as `standard`, and an attribute read in part gives\n`units` or `calendar` its first element only; dated on either, a\n`noleap` day 365 would show as 2000-12-31.\n\nA time axis is one whose `units`, read as the file's own text (a\nlist or an object as the container renders it), contain ` since `\nin any letter case (CF §4.4), as in `days since 2000-01-01`. A\n`units` of `null`, a boolean or a number is no time, so it gets no\nnote.\n\nFor a time axis, by the kind of value:\n\n- One string, blank or not, or a list of one string (which every\n  reader keeps as that string): no note.\n- A number, or a list of numbers: no note on `calendar`. The note\n  for it is [`Self::calendar_not_dated`] (#1645).\n- A list of two or more values that are not all numbers (#1570):\n  `not shown as a date: its calendar holds several values`, or\n  `not shown as a date: its units hold several values` on `units`.\n- Anything else that is not a string or numbers (#1630): `null`, a\n  boolean, an object, an empty list, a list of one thing that is\n  not a string such as `[true]`, or a list of one list: `not shown\n  as a date: its calendar is not text`. On `units` the same kinds\n  give `its units are not text` once their rendering contains\n  ` since `, as an object or `[[\"days since 2000-01-01\"]]` does,\n  though a bare `null` or boolean cannot.\n- Both attributes at fault with the same kind: one note, `not\n  shown as a date: its units and calendar hold several values`.\n  With different kinds, `not shown as a date: its units hold\n  several values and its calendar is not text`.\n- Neither at fault, and a `month_lengths` attribute, which\n  defines a calendar of the file's own (CF §4.4.5) that no host\n  counts, whatever `calendar` says (#1033): `not shown as a date:\n  its calendar is one the file defines with month_lengths`.\n\nWhat the reader could not read (#1687), from\n`ArraySource::unread_attribute_names`:\n\n- A `calendar` left out: `not shown as a date: its calendar was\n  not read`. One kept as its first element only: `its calendar\n  was read only in part`.\n- A `units` left out: `its units were not read, so it is not\n  shown as a date`, on any axis, since nothing then says whether\n  it is a time. One read in part: `not shown as a date: its units\n  were read only in part`, on a time axis.\n- A `units` absent from an array that lost attributes whose names\n  were not read: `its units may not have been read, so it is not\n  shown as a date`, on any axis. A `calendar` absent from one:\n  `not shown as a date: its calendar may not have been read`, on a\n  time axis only, since most axes have no calendar.\n- A lost `calendar` is noted only on an axis whose `units` are a\n  time or were lost too. An axis whose `units` were read and are\n  not a time gets no note.\n- Both, combined as above: `its units and calendar were not read,\n  so it is not shown as a date`, or `not shown as a date: its\n  units were read only in part and its calendar was not read`.\n\nA host that shows such a time as a number puts this beside it, so\nthe number is not taken for a fault. `None` for every other axis,\nincluding a time a host does not date for reasons of its own, such\nas a calendar it does not count (#1033).",
           "type": [
             "string",
             "null"
@@ -226,7 +236,8 @@
         "calendar",
         "vertical",
         "notDated",
-        "calendarNotDated"
+        "calendarNotDated",
+        "dates"
       ],
       "type": "object"
     },
@@ -1666,6 +1677,16 @@
             "null"
           ]
         },
+        "coordinateDates": {
+          "description": "Each coordinate as a date and time on the axis's own calendar, as\n[`AxisValues::dates`] reads them, when there are coordinates and\nthey are dates (#1033).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "coordinateNotDated": {
           "description": "Why the axis's values are not shown as dates, as\n[`AxisValues::not_dated`] reads it, when there are coordinates\n(#1687). A host does not date a line's axis this is set on.",
           "type": [
@@ -1751,7 +1772,8 @@
         "coordinateCalendar",
         "coordinateVertical",
         "coordinateNotDated",
-        "coordinateCalendarNotDated"
+        "coordinateCalendarNotDated",
+        "coordinateDates"
       ],
       "type": "object"
     },
