@@ -27,10 +27,14 @@
 //!   a negative reference year on `standard`).
 //! - A zone offset is read in all four of CF's forms (`-6`, `5:30`, `0530`,
 //!   `530`, each with an optional sign), where cftime ignores `-6`, `+5:30`
-//!   and `530` and reads `+530` as 530 hours. A zone's minute of 60 or more
-//!   is refused, where cftime ignores the zone.
-//! - A reference of `24:00:00`, the end of its day, is the next midnight,
-//!   where cftime refuses it.
+//!   and `530` and reads `+530` as 530 hours. A zone's minute of 60 or more,
+//!   or an offset past 14:00, is refused, where cftime ignores the zone or
+//!   reads it as given.
+//!
+//! Where CF is silent, UDUNITS-2, whose grammar CF's units follow, decides:
+//! an hour is 0 to 23 (`ut_check_clock`), so `24:00:00` is refused, as
+//! cftime refuses it too, and a zone offset is at most 14:00
+//! (`check_tz_range`).
 
 use std::fmt;
 
@@ -264,10 +268,11 @@ fn narrow(n: i64) -> u8 {
 
 /// A date and time on a CF calendar, to the millisecond.
 ///
-/// Its `Display` is ISO 8601's `YYYY-MM-DDTHH:MM:SS`, as cftime's
-/// `isoformat` writes it, with `.mmm` after the seconds when the time is off
-/// a whole second, and a `-` before a year below 0: `2000-02-30T00:00:00` on
-/// `360_day`, `-0001-12-31T00:00:00` on `proleptic_gregorian`.
+/// Its `Display` is `YYYY-MM-DDTHH:MM:SS`, the year always in four digits,
+/// with `.mmm` (three digits) after the seconds only when the time is off a
+/// whole second, and a `-` before a year below 0: `2000-02-30T00:00:00` on
+/// `360_day`, `-0001-12-31T00:00:00` on `proleptic_gregorian`,
+/// `1970-01-01T00:00:00.500`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct CfDateTime {
@@ -322,18 +327,18 @@ impl fmt::Display for CfDateTime {
 /// `00:00:00`, `00:00:0.0`), then optionally a zone. The zone is `Z`, `UTC`
 /// or `GMT`, or an offset in one of CF 1.12 §4.4.1's four forms, each
 /// optionally signed: the hour alone (`-6`, `+11`), hour and minute
-/// (`5:30`, `-06:00`), four digits (`0530`) or three (`530`). An offset
-/// with no sign must follow a time and a space.
+/// (`5:30`, `-06:00`), four digits (`0530`) or three (`530`), of at most
+/// 14:00 either way, as UDUNITS-2 allows. An offset with no sign must
+/// follow a time and a space.
 ///
 /// A reference that is not a date of the calendar is refused: 2001-02-29 on
 /// `noleap`, 2000-02-31 on `360_day`, 1582-10-10 on `standard`, and on
 /// `standard` or `julian` any day of year 0 or earlier (negative years are
 /// invalid there; year 0 marks a deprecated climatology, so it is not
 /// dated). So is a field out of range, rather than rolled over into the next
-/// one: a month of 13, an hour past 23, a minute of 60, or a second of 60
-/// (CF 1.13 §4.4.3 allows that only on `utc`, which is not counted). The one
-/// hour of 24 read is `24:00:00`, the end of its day, which is the next
-/// midnight.
+/// one: a month of 13, an hour past 23 (`24:00:00` too, as UDUNITS-2 and
+/// cftime refuse it), a minute of 60, or a second of 60 (CF 1.13 §4.4.3
+/// allows that only on `utc`, which is not counted).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CfTime {
@@ -386,10 +391,9 @@ impl CfTime {
                 // Digits and a point only, so never negative or NaN.
                 seconds = clock.seconds()?;
             }
-            // Nothing rolls over into the next minute, hour or day, but
-            // 24:00:00 is the end of the day, its next midnight.
-            let end_of_day = hour == 24 && minute == 0 && seconds == 0.0;
-            if (hour > 23 && !end_of_day) || minute > 59 || seconds >= 60.0 {
+            // Nothing rolls over into the next minute, hour or day; an hour
+            // is 0 to 23, as UDUNITS-2 reads one, so 24:00:00 is refused.
+            if hour > 23 || minute > 59 || seconds >= 60.0 {
                 return None;
             }
             // Under 60 s, so the cast is exact to the millisecond.
@@ -470,8 +474,9 @@ fn unit_ms(unit: &str) -> Option<i64> {
 /// hour alone of one or two digits (`-6`, `+11`), hour and minute of one or
 /// two digits each (`5:30`, `-06:00`), four digits (`0530`), or three, the
 /// first the hour (`530`). One with no sign must follow a time (`timed`) and
-/// a space, so it is never a date's stray digits. A minute past 59, or
-/// anything else, is `None`.
+/// a space, so it is never a date's stray digits. A minute past 59, an
+/// offset past 14:00 (UDUNITS-2's `check_tz_range`), or anything else, is
+/// `None`.
 fn zone_offset_ms(rest: &str, timed: bool) -> Option<i64> {
     let zone = rest.trim();
     if zone.is_empty() || ["z", "utc", "gmt"].contains(&zone.to_ascii_lowercase().as_str()) {
@@ -497,7 +502,7 @@ fn zone_offset_ms(rest: &str, timed: bool) -> Option<i64> {
             _ => return None,
         },
     };
-    if minutes > 59 {
+    if minutes > 59 || hours * 60 + minutes > 14 * 60 {
         return None;
     }
     Some(sign * (hours * 60 + minutes) * 60_000)
@@ -578,7 +583,7 @@ mod tests {
 
     /// cftime's dates, as `tools/cf_calendar_oracle.py` writes them: hand
     /// picked edges (the 1582 switch, year 0 and negative years, 29 and 30
-    /// February, each calendar's leap rule, every zone form, the end of a
+    /// February, each calendar's leap rule, every zone form, an hour of 24, the end of a
     /// day) and a few hundred random cases over every calendar. A row where
     /// cftime differs from CF gives what cftime writes as `cftime`, and why
     /// as `why`; its `date` is CF's.
@@ -746,9 +751,8 @@ mod tests {
                 "hours since 2000-01-01 00:00:00-06:00",
                 "2000-01-01T06:00:00",
             ),
-            // The end of a day is the next midnight.
-            ("hours since 2000-01-01 24:00:00", "2000-01-02T00:00:00"),
-            ("hours since 2000-01-01 24:00", "2000-01-02T00:00:00"),
+            ("hours since 2000-01-01 00:00 +14:00", "1999-12-31T10:00:00"),
+            ("hours since 2000-01-01 00:00 -1400", "2000-01-01T14:00:00"),
             (
                 "hours since 2000-01-01 23:59:59.5",
                 "2000-01-01T23:59:59.500",
@@ -775,6 +779,11 @@ mod tests {
             "days since 2000-01-01 00:00:00530",
             "hours since 2000-01-01 24:30",
             "hours since 2000-01-01 24:00:01",
+            "hours since 2000-01-01 24:00:00",
+            "hours since 2000-01-01 24:00",
+            "hours since 2000-01-01 00:00 +14:01",
+            "hours since 2000-01-01 00:00 +99",
+            "hours since 2000-01-01 00:00 45",
             "hours since 2000-01-01 25:00",
             "hours since 2000-01-01 23:59:60",
             "hours since 2000-01-01 23:60",

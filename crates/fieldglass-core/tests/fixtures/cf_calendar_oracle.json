@@ -419,7 +419,45 @@
    "calendar": "standard",
    "units": "hours since 2000-01-01 +15",
    "value": 0,
-   "date": "1999-12-31T09:00:00"
+   "date": null,
+   "cftime": "1999-12-31T09:00:00",
+   "why": "a zone offset past 14:00 is refused, as UDUNITS-2's check_tz_range refuses it; cftime reads it as given or ignores it"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 +99",
+   "value": 0,
+   "date": null,
+   "cftime": "1999-12-27T21:00:00",
+   "why": "a zone offset past 14:00 is refused, as UDUNITS-2's check_tz_range refuses it; cftime reads it as given or ignores it"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 +14:00",
+   "value": 0,
+   "date": "1999-12-31T10:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 -14:00",
+   "value": 0,
+   "date": "2000-01-01T14:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 +14:01",
+   "value": 0,
+   "date": null,
+   "cftime": "1999-12-31T09:59:00",
+   "why": "a zone offset past 14:00 is refused, as UDUNITS-2's check_tz_range refuses it; cftime reads it as given or ignores it"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 45",
+   "value": 0,
+   "date": null,
+   "cftime": "2000-01-01T00:00:00",
+   "why": "a zone offset past 14:00 is refused, as UDUNITS-2's check_tz_range refuses it; cftime reads it as given or ignores it"
   },
   {
    "calendar": "standard",
@@ -455,17 +493,13 @@
    "calendar": "standard",
    "units": "hours since 2000-01-01 24:00:00",
    "value": 0,
-   "date": "2000-01-02T00:00:00",
-   "cftime": "refused",
-   "why": "24:00:00 is the end of its day, the next midnight; cftime refuses it"
+   "date": null
   },
   {
    "calendar": "360_day",
    "units": "hours since 2000-02-30 24:00",
    "value": 1,
-   "date": "2000-03-01T01:00:00",
-   "cftime": "refused",
-   "why": "24:00:00 is the end of its day, the next midnight; cftime refuses it"
+   "date": null
   },
   {
    "calendar": "standard",
@@ -497,7 +531,7 @@
    "value": 1,
    "date": null,
    "cftime": "10000-01-01T00:00:00",
-   "why": "past year 9999 there is no four-digit year"
+   "why": "past year 9999 there is no four-digit year: Fieldglass dates only -9999 to 9999, an implementation limit, not a CF rule"
   },
   {
    "calendar": "none",

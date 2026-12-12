@@ -142,8 +142,12 @@ suite("Cross-sections", () => {
     // No sign and no time before it: a date's stray digits, not a zone.
     assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 0530", 0, null), "3");
     assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 00:00 +5:60", 0, null), "3");
-    // Nothing rolls over, but 24:00:00 is the end of its day.
-    assert.strictEqual(formatAxisValue(0, "hours since 2020-01-01 24:00:00", 0, null), "2020-01-02");
+    // Nothing rolls over, and an hour is 0 to 23 (UDUNITS-2): 24:00:00 too.
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 24:00:00", 0, null), "3");
+    // An offset is at most 14:00 either way (UDUNITS-2).
+    assert.strictEqual(formatAxisValue(0, "hours since 2020-01-01 00:00 +14:00", 0, null), "2019-12-31 10:00");
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 00:00 +14:01", 0, null), "3");
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 00:00 +99", 0, null), "3");
     assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 24:30", 0, null), "3");
     assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 23:59:60", 0, null), "3");
     // A date past year 9999 has no YYYY-MM-DD form.

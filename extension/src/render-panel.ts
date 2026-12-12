@@ -1038,9 +1038,9 @@ export interface CfCalendar {
  *  a signed year (`-100-01-01`), and a zone as `Z`, `UTC`, `GMT` or an
  *  offset in CF 1.12 §4.4.1's four forms, each optionally signed (`-6`,
  *  `5:30`, `0530`, `530`; one with no sign only after a time and a space). A
- *  field out of range (month 13, hour 25, minute 60, second 60) is refused
- *  rather than rolled over; `24:00:00`, the end of its day, is the next
- *  midnight.
+ *  field out of range (month 13, hour 24, minute 60, second 60) is refused
+ *  rather than rolled over, as is an offset past 14:00; both bounds are
+ *  UDUNITS-2's, where CF is silent.
  *
  *  `calendar` is the axis's CF `calendar` attribute, `null` for none, which
  *  CF reads as `standard`. The calendars counted are CF 1.12 §4.4.2's, in
@@ -1118,17 +1118,17 @@ export function cfTimeOrigin(
         minutes: Number(zone[3] || zone[6] || zone[8] || 0),
       }
     : null;
-  // Nothing rolls over into the next minute, hour or day, but 24:00:00 is
-  // the end of its day, the next midnight. A second of 60 is refused: CF
-  // 1.13 §4.4.3 allows one only on `utc`, which is not counted.
+  // Nothing rolls over into the next minute, hour or day: an hour is 0 to
+  // 23, as UDUNITS-2 reads one, so 24:00:00 is refused. A second of 60 is
+  // refused: CF 1.13 §4.4.3 allows one only on `utc`, which is not counted.
+  // An offset is at most 14:00 either way, as UDUNITS-2 allows.
   const hourOf = clock ? Number(clock[1]) : 0;
   const secondsOf = seconds ? Number(seconds[1]) : 0;
-  const endOfDay = hourOf === 24 && !!clock && Number(clock[2]) === 0 && secondsOf === 0;
   const inRange = !!day && Number(day[2]) >= 1 && Number(day[2]) <= 12 &&
     Number(day[3]) >= 1 && Number(day[3]) <= 31 &&
-    (!clock || ((hourOf <= 23 || endOfDay) && Number(clock[2]) <= 59)) &&
+    (!clock || (hourOf <= 23 && Number(clock[2]) <= 59)) &&
     secondsOf < 60 &&
-    (!offset || offset.minutes <= 59);
+    (!offset || (offset.minutes <= 59 && offset.hours * 60 + offset.minutes <= 14 * 60));
   if (!day || !inRange || !(rest === "" || /^(Z|UTC|GMT)$/i.test(rest) || offset)) return null;
   const year = Number(day[1]);
   const month = Number(day[2]);

@@ -32,8 +32,12 @@ tests follow CF. They are the known divergences:
   the same offset written `+05:30`.
 - A zone whose minute is 60 or more is refused, and so are unsigned digits
   after a date with no time, which CF gives no reading; cftime ignores both.
-- `24:00:00` is the end of its day, the next midnight (ISO 8601). cftime
-  refuses it. Such a case's `date` is cftime's for the next day at 00:00.
+- A zone offset past 14:00 is refused, as UDUNITS-2's `check_tz_range`
+  refuses it, where cftime reads it as given (`+99` as 99 hours) or, with no
+  sign, ignores it.
+
+Where CF is silent, UDUNITS-2 decides, and cftime agrees on the hour: an
+hour is 0 to 23 (`ut_check_clock`), so `24:00:00` is refused by both.
 
 Calendars not counted (`none`, `utc`, `tai`, a file's own) have no dates.
 
@@ -63,11 +67,13 @@ NO_YEAR_ZERO = {"standard", "gregorian", "julian"}
 WHY_YEAR = ("negative years are invalid on standard and julian, and year 0 "
             "marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)")
 WHY_ZONE = "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
-WHY_END = "24:00:00 is the end of its day, the next midnight; cftime refuses it"
+WHY_TZ = ("a zone offset past 14:00 is refused, as UDUNITS-2's check_tz_range "
+          "refuses it; cftime reads it as given or ignores it")
 WHY_MINUTE = "a zone's minute of 60 is out of range, and is refused; cftime ignores the zone"
 WHY_NO_TIME = ("CF writes a zone offset after a time; with neither a time nor a sign "
                "these digits are no zone, and are refused; cftime ignores them")
-WHY_RANGE = "past year 9999 there is no four-digit year"
+WHY_RANGE = ("past year 9999 there is no four-digit year: Fieldglass dates only "
+             "-9999 to 9999, an implementation limit, not a CF rule")
 WHY_COUNTED = "a calendar Fieldglass does not count"
 
 # (calendar, units, value, cftime-readable units for CF's reading or None,
@@ -150,14 +156,21 @@ HAND = [
     ("360_day", "hours since 2000-03-01 00:00 -9:45", 0, "hours since 2000-03-01 00:00 -09:45", WHY_ZONE),
     ("standard", "hours since 2000-01-01T00:00:00Z", 1, None, None),
     ("standard", "hours since 2000-01-01 00:00:00 UTC", 1, None, None),
-    ("standard", "hours since 2000-01-01 +15", 0, None, None),
+    # An offset is at most 14:00 either way (UDUNITS-2's check_tz_range).
+    ("standard", "hours since 2000-01-01 +15", 0, "refused", WHY_TZ),
+    ("standard", "hours since 2000-01-01 00:00 +99", 0, "refused", WHY_TZ),
+    ("standard", "hours since 2000-01-01 00:00 +14:00", 0, None, None),
+    ("standard", "hours since 2000-01-01 00:00 -14:00", 0, None, None),
+    ("standard", "hours since 2000-01-01 00:00 +14:01", 0, "refused", WHY_TZ),
+    ("standard", "hours since 2000-01-01 00:00 45", 0, "refused", WHY_TZ),
     ("standard", "hours since 2000-01-01 -0530", 0, None, None),
     ("standard", "hours since 2000-01-01 0530", 0, "refused", WHY_NO_TIME),
     ("standard", "hours since 2000-01-01 5", 0, "refused", WHY_NO_TIME),
     ("standard", "hours since 2000-01-01 00:00 +5:60", 0, "refused", WHY_MINUTE),
     # The end of a day, and fields out of range, which do not roll over.
-    ("standard", "hours since 2000-01-01 24:00:00", 0, "hours since 2000-01-02 00:00:00", WHY_END),
-    ("360_day", "hours since 2000-02-30 24:00", 1, "hours since 2000-03-01 00:00", WHY_END),
+    # An hour is 0 to 23 (UDUNITS-2's ut_check_clock); cftime refuses 24 too.
+    ("standard", "hours since 2000-01-01 24:00:00", 0, None, None),
+    ("360_day", "hours since 2000-02-30 24:00", 1, None, None),
     ("standard", "hours since 2000-01-01 24:30", 0, None, None),
     ("standard", "hours since 2000-01-01 23:59:60", 0, None, None),
     ("standard", "hours since 2000-01-01 23:60", 0, None, None),
