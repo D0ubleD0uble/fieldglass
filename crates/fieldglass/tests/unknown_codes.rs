@@ -1,6 +1,6 @@
 //! A code no table names keeps its number (#774).
 //!
-//! `originating_centre` (`Centre <n>`) and `parameter` (`Parameter <codes>`)
+//! `originating_centre` (`Center <n>`) and `parameter` (`Parameter <codes>`)
 //! already kept the code when a lookup failed (#633). The sub-center and the
 //! GRIB2 identification did not: an unassigned sub-center read as `null`, the
 //! same as "no sub-center", and an unassigned discipline, production status or
@@ -124,8 +124,8 @@ fn a_grib2_sub_centre_the_table_does_not_name_keeps_its_code() {
     let cases = [
         (0u8, None),
         (4, Some("Environmental Modeling Center")),
-        (250, Some("Sub-centre 250")),
-        (255, Some("Sub-centre 255")),
+        (250, Some("Sub-center 250")),
+        (255, Some("Sub-center 255")),
     ];
     for (code, want) in cases {
         let info = patched(GRIB2, &[(G2_CENTRE, 7), (G2_SUB_CENTRE, code)]);
@@ -139,8 +139,8 @@ fn a_grib2_sub_centre_the_table_does_not_name_keeps_its_code() {
 #[test]
 fn a_grib2_sub_centre_is_read_from_both_octets() {
     let cases = [
-        ((0x01u8, 0x05u8), "Sub-centre 261"),
-        ((0xff, 0xff), "Sub-centre 65535"),
+        ((0x01u8, 0x05u8), "Sub-center 261"),
+        ((0xff, 0xff), "Sub-center 65535"),
     ];
     for ((high, low), want) in cases {
         let info = patched(
@@ -169,8 +169,8 @@ fn a_grib1_sub_centre_the_table_does_not_name_keeps_its_code() {
             200,
             Some("Institut National de l'Environnement Industriel et des Risques (France)"),
         ),
-        (105, Some("Sub-centre 105")),
-        (255, Some("Sub-centre 255")),
+        (105, Some("Sub-center 105")),
+        (255, Some("Sub-center 255")),
     ];
     for (code, want) in cases {
         let info = patched(GRIB1, &[(G1_SUB_CENTRE, code)]);
@@ -178,23 +178,47 @@ fn a_grib1_sub_centre_the_table_does_not_name_keeps_its_code() {
     }
 }
 
-/// An originating center and a sub-center that no table names read exactly as
-/// 0.6.0 documented them, `Centre <n>` and `Sub-centre <n>`, in both editions
-/// (#1700). The sub-center has no number field, so this prefix is the only way
-/// a caller can tell an unnamed one, and the wording is a promise: it keeps
-/// the spelling it shipped with even though the prose around it is American.
+/// An originating center and a sub-center that no table names read as
+/// `Center <n>` and `Sub-center <n>` in both editions, display text in
+/// American spelling (#1684). The text is not a stable format, so a caller
+/// that asks which center or sub-center reads the numbers, which the message
+/// states as written.
 #[test]
-fn an_unnamed_center_and_sub_center_read_as_0_6_0_documented() {
+fn an_unnamed_center_and_sub_center_read_in_american_spelling_beside_their_codes() {
     // C-11 leaves 77 reserved in both editions, so it names nothing, and C-12
     // names nothing under it.
     let grib2 = patched(GRIB2, &[(G2_CENTRE, 77), (G2_SUB_CENTRE, 250)]);
     let grib1 = patched(GRIB1, &[(G1_CENTRE, 77), (G1_SUB_CENTRE, 105)]);
-    for (edition, info, sub) in [
-        ("GRIB2", grib2, "Sub-centre 250"),
-        ("GRIB1", grib1, "Sub-centre 105"),
+    for (edition, info, sub, code) in [
+        ("GRIB2", grib2, "Sub-center 250", 250u16),
+        ("GRIB1", grib1, "Sub-center 105", 105),
     ] {
-        assert_eq!(info.originating_centre, "Centre 77", "{edition}");
+        assert_eq!(info.originating_centre, "Center 77", "{edition}");
         assert_eq!(info.originating_centre_code, Some(77), "{edition}");
         assert_eq!(info.sub_centre.as_deref(), Some(sub), "{edition}");
+        assert_eq!(info.sub_centre_code, Some(code), "{edition}");
+    }
+}
+
+/// The sub-center's number is the code as written: 0 for none, a named one,
+/// and both octets of GRIB2's two.
+#[test]
+fn the_sub_centre_code_is_the_number_the_message_writes() {
+    for (code, want) in [(0u8, 0u16), (4, 4), (250, 250)] {
+        let info = patched(GRIB2, &[(G2_CENTRE, 7), (G2_SUB_CENTRE, code)]);
+        assert_eq!(info.sub_centre_code, Some(want), "GRIB2 {code}");
+    }
+    let info = patched(
+        GRIB2,
+        &[
+            (G2_CENTRE, 7),
+            (G2_SUB_CENTRE - 1, 0x01),
+            (G2_SUB_CENTRE, 0x05),
+        ],
+    );
+    assert_eq!(info.sub_centre_code, Some(0x0105));
+    for code in [0u8, 105, 200, 255] {
+        let info = patched(GRIB1, &[(G1_SUB_CENTRE, code)]);
+        assert_eq!(info.sub_centre_code, Some(u16::from(code)), "GRIB1 {code}");
     }
 }

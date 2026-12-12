@@ -277,6 +277,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
 | `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 5 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
+| `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
 
 ---
 
@@ -731,7 +732,20 @@ message matches twice and the panel must ask which one. Copy it first:
 
 ---
 
-## 6. A reduced grid over part of a circle says it isn't supported yet (#1967)
+## 6. An unnamed sub-center reads `Sub-center` (#1684)
+
+`F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1`, Météo-France
+(center 85) with sub-center 105, which WMO Common Code Table C-12 does not name
+under it.
+
+- [ ] **The Center column spells it the American way.** Open the file with
+      *Open With…*, *Fieldglass Viewer*. Message `#0`'s Center cell reads
+      `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
+      `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
+
+---
+
+## 7. A reduced grid over part of a circle says it isn't supported yet (#1967)
 
 The wording and the error code at every refusal are held by
 `crates/fieldglass/tests/non_finite_geometry.rs` (the four reduced arms, the
@@ -766,7 +780,6 @@ still counting each full circle.
   in `crates/fieldglass/tests/non_finite_geometry.rs` holds the text and the
   `unsupported` code at render, probe, overlay, contours, arrows, long CSV and
   warp, for each of the four reduced arms and the N32 ending at 354.375°.
-
 - **#1171, the `not_fetched` code.** Only a store opened in the browser
   package from objects a page fetched can be short of keys; the extension
   opens a whole folder, which answers every key. `tests/structured_errors.rs`
@@ -838,6 +851,15 @@ still counting each full circle.
   `crates/fieldglass/tests/display_field.rs`, and the HDF5 moves by the
   `..._is_unsupported_and_an_undefined_..._is_corrupt` tests in
   `crates/fieldglass-netcdf/src/hdf5`.
+
+- **#1684, one `forecast_hours` contract.** The extension shows the
+  `forecast` text, which does not change, and reads no `forecastHours`.
+  `crates/fieldglass/tests/forecast_hours_contract.rs` holds the number in
+  both editions through `Session::message`, against every GRIB2 fixture's
+  eccodes `forecastTime`, and the conformance suite's `lead_hours/*` cases
+  hold each host to it. `subCentreCode` is pinned by
+  `crates/fieldglass/tests/unknown_codes.rs` and
+  `extension/src/test/suite/api-wire.test.ts`.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

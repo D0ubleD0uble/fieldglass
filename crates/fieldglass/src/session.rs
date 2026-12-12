@@ -5432,22 +5432,31 @@ fn raster_without_geometry(dims: Option<(u32, u32)>) -> Placement {
 ///
 /// `None` only for code 0, which GRIB writes to mean "no sub-center". Any other
 /// code the table does not assign under this center keeps its number, as
-/// `"Sub-centre <n>"`, so "none" and "one we cannot name" never read alike
-/// (#774). The prefix keeps the spelling 0.6.0 documented, since a caller can
-/// only tell an unnamed sub-center by it (#1700). C-12 defines no
-/// missing-value code for the field, so there is no `"Missing"` here: 255
-/// (GRIB1) and 65535 (GRIB2) are codes like any other.
+/// `"Sub-center <n>"`, so "none" and "one we cannot name" never read alike
+/// (#774). The text is for display; a caller that asks which sub-center
+/// reads `sub_centre_code` (#1684). C-12 defines no missing-value code for
+/// the field, so there is no `"Missing"` here: 255 (GRIB1) and 65535 (GRIB2)
+/// are codes like any other.
 #[cfg(any(feature = "grib1", feature = "grib2"))]
 fn sub_centre_name(centre: u16, sub_centre: u16) -> Option<String> {
     (sub_centre != 0).then(|| {
         fieldglass_core::center_tables::lookup_sub_centre(centre, sub_centre)
-            .map_or_else(|| format!("Sub-centre {sub_centre}"), str::to_string)
+            .map_or_else(|| format!("Sub-center {sub_centre}"), str::to_string)
     })
+}
+
+/// An originating center's name from WMO Common Code Table C-11, or
+/// `"Center <n>"` for a code the table does not name, so the code survives
+/// into the text (#774). One wording for both editions; a caller that asks
+/// which center reads `originating_centre_code`.
+#[cfg(any(feature = "grib1", feature = "grib2"))]
+fn centre_name(name: Option<&'static str>, centre: u16) -> String {
+    name.map_or_else(|| format!("Center {centre}"), str::to_string)
 }
 
 /// A GRIB2 code table's name for a code, or `"<what> <code>"` where the table
 /// has none — unassigned, or in a range WMO delegates to centers — so the code
-/// survives into the string (#774), as `originating_centre`'s `"Centre <n>"`
+/// survives into the string (#774), as `originating_centre`'s `"Center <n>"`
 /// does. `"Missing"` is the table's own name for its missing code.
 #[cfg(feature = "grib2")]
 fn named(name: Option<&'static str>, what: &str, code: u8) -> String {
@@ -5457,6 +5466,10 @@ fn named(name: Option<&'static str>, what: &str, code: u8) -> String {
 #[cfg(feature = "grib1")]
 fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) -> MessageInfo {
     let msg = &reader.messages[index];
+    // N, which the scan recorded, so this reads nothing. `None` only if it
+    // could not be had, when the text and the hours go without it, as 0.6.1
+    // showed them.
+    let number_included = reader.number_included(index).ok();
     let grid = msg.gds.as_ref().map(|gds| {
         // `bounds`, not `raster_bounds`: this is what the message *declares*,
         // and a reduced grid declares the corner of the grid it really is.
@@ -5495,13 +5508,10 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         level_type: Some(fieldglass_grib1::level_type_str(&msg.pds)),
         reference_time: fieldglass_grib1::reference_time(&msg.pds),
         // With N, so a statistic over one product reads as that product
-        // (#1623). The scan bounded the PDS to the message, but the source
-        // is the host's (a range transport, a sparse fetch plan), so on a
-        // source that cannot serve the two octets the display goes without
-        // N, as 0.6.1 showed it.
-        forecast: Some(match reader.number_included(index) {
-            Ok(n) => fieldglass_grib1::forecast_display_with_number_included(&msg.pds, n),
-            Err(_) => fieldglass_grib1::forecast_display(&msg.pds),
+        // (#1623).
+        forecast: Some(match number_included {
+            Some(n) => fieldglass_grib1::forecast_display_with_number_included(&msg.pds, n),
+            None => fieldglass_grib1::forecast_display(&msg.pds),
         }),
         // `None` when the data section's header could not be read (#775).
         packing: reader.packing_label(index).map(str::to_string),
@@ -5515,16 +5525,20 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         placement,
         reprojectable,
         supports,
-        // P1 in hours whatever the time range says, as in 0.6.0; where the
-        // product starts is `offset_hours` (#1694).
-        forecast_hours: fieldglass_grib1::forecast_hours(&msg.pds),
-        offset_hours: fieldglass_grib1::offset_hours(&msg.pds),
+        // Where the product starts, by the rule both editions share, read
+        // with N as `forecast` is (#1684).
+        forecast_hours: match number_included {
+            Some(n) => fieldglass_grib1::forecast_hours_with_number_included(&msg.pds, n),
+            None => fieldglass_grib1::forecast_hours(&msg.pds),
+        },
         uv_relative_to_grid: msg.gds.as_ref().and_then(|g| g.uv_relative_to_grid()),
-        originating_centre: fieldglass_grib1::tables_cct::lookup_centre(msg.pds.originating_centre)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("Centre {}", msg.pds.originating_centre)),
+        originating_centre: centre_name(
+            fieldglass_grib1::tables_cct::lookup_centre(msg.pds.originating_centre),
+            msg.pds.originating_centre.into(),
+        ),
         originating_centre_code: Some(msg.pds.originating_centre.into()),
         sub_centre: sub_centre_name(msg.pds.originating_centre.into(), msg.pds.sub_centre.into()),
+        sub_centre_code: Some(msg.pds.sub_centre.into()),
         // GRIB1 has no discipline, production status or data type: these are
         // §0 and §1 fields that arrived with edition 2, so its variant does not
         // carry them (#773).
@@ -6034,16 +6048,16 @@ fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) ->
         ensemble_member: msg.pds.ensemble_member().map(|(_, member)| member),
         // And the identity's `derived_forecast`, worded (#1850).
         derived_forecast: msg.pds.derived_forecast().map(derived_forecast_wording),
-        // As in 0.6.0; `offset_hours` rounds, and gives a lead of 0 months 0
-        // hours (#1694).
+        // Where the product starts, by the rule both editions share (#1684).
         forecast_hours: common.and_then(fieldglass_grib2::forecast_hours),
-        offset_hours: common.and_then(fieldglass_grib2::offset_hours),
         uv_relative_to_grid: msg.gds.uv_relative_to_grid(),
-        originating_centre: fieldglass_grib2::tables_cct::lookup_centre(msg.ids.centre)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("Centre {}", msg.ids.centre)),
+        originating_centre: centre_name(
+            fieldglass_grib2::tables_cct::lookup_centre(msg.ids.centre),
+            msg.ids.centre,
+        ),
         originating_centre_code: Some(msg.ids.centre),
         sub_centre: sub_centre_name(msg.ids.centre, msg.ids.sub_centre),
+        sub_centre_code: Some(msg.ids.sub_centre),
         // The reader only yields messages whose §0 octet 8 is 2.
         identification: Identification::Grib2 {
             discipline: named(
