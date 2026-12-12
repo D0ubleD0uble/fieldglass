@@ -783,6 +783,34 @@ fn a_predictor_tiff_does_not_define_or_misapplies_is_refused() {
     );
 }
 
+/// `SampleFormat` (339): TIFF 6.0 defines 1 to 4 and libtiff adds 5 and 6,
+/// complex integer and complex floating point. A format in that list this
+/// crate does not decode is a valid file it leaves alone; any other is
+/// damage (#1061).
+#[test]
+fn a_sample_format_tiff_does_not_define_is_damage() {
+    let read = |format: u64| {
+        let mut entries = strip_entries(4, 1, 1, 1);
+        entries.push(e(339, SHORT, &[format]));
+        first_error(&with_strips(CLASSIC_LE, &entries, &[vec![0; 4]]))
+    };
+    for format in [4, 5, 6] {
+        let err = read(format);
+        assert!(
+            matches!(err.kind(), FieldglassError::UnsupportedSection(_)),
+            "format {format}: {err}"
+        );
+    }
+    for format in [0, 7, 65535] {
+        let err = read(format);
+        assert!(
+            matches!(err.kind(), FieldglassError::Parse(m)
+                if m.contains(&format!("sample format {format}"))),
+            "format {format}: {err}"
+        );
+    }
+}
+
 /// A hand-built file (`tests/fixtures/hand/`) and GDAL's samples for each of
 /// its IFDs.
 struct Hand {
