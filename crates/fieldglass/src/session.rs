@@ -5004,7 +5004,11 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
     // a raster with every cell masked, saying nothing (#843). The family is
     // the geometry's label, which is what `Source::refused_as` quotes for the
     // one arm that reads it.
-    crate::render::require_reprojectable(geometry, geometry.label())?;
+    crate::render::require_reprojectable(
+        geometry,
+        geometry.label(),
+        field.georef.points_per_row.as_deref(),
+    )?;
     let window = match options.bounds {
         // The host hands the window over positionally, which is the one place
         // the order is not the type's statement; read it back through the

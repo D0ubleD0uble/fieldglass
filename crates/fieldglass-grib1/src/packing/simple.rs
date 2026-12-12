@@ -54,11 +54,7 @@ impl Grib1Packing for SimplePacking {
         }
 
         let n = header.bits_per_value;
-        let packed_byte_len = header.section_len as usize - BDS_DATA_OFFSET;
-        let total_packed_bits = packed_byte_len
-            .saturating_mul(8)
-            .saturating_sub(header.unused_trailing_bits as usize);
-        let stored_count = total_packed_bits / n as usize;
+        let stored_count = values_held(header);
 
         let present = present_count(bitmap, expected_count)?;
         if stored_count < present {
@@ -71,4 +67,25 @@ impl Grib1Packing for SimplePacking {
         let decoded = unpack_simple(packed, n, &scaling, present)?;
         interleave_with_bitmap(decoded, bitmap, expected_count)
     }
+}
+
+/// How many `bits_per_value`-wide values the section's data octets hold,
+/// after the unused trailing bits octet 4 declares. `bits_per_value` must not
+/// be 0.
+fn values_held(header: &BdsHeader) -> usize {
+    let packed_byte_len = (header.section_len as usize).saturating_sub(BDS_DATA_OFFSET);
+    let total_packed_bits = packed_byte_len
+        .saturating_mul(8)
+        .saturating_sub(header.unused_trailing_bits as usize);
+    total_packed_bits / header.bits_per_value as usize
+}
+
+/// How many values a `grid_simple` section holds, as [`SimplePacking`]
+/// counts them before it refuses a section holding fewer than the grid's
+/// present points. `None` for another packing, a constant field, or a width
+/// over 32 bits, which it never counts.
+pub(crate) fn simple_values_held(header: &BdsHeader) -> Option<usize> {
+    let simple =
+        !header.is_spherical_harmonic && !header.is_complex_packing && !header.has_extra_flags;
+    (simple && (1..=32).contains(&header.bits_per_value)).then(|| values_held(header))
 }

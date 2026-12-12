@@ -88,6 +88,19 @@ pub fn parse_bitmap(bytes: &[u8], expected_count: usize) -> Result<Bitmap, Field
     })
 }
 
+/// How many bits a Bit Map Section holds after the unused trailing bits
+/// octet 4 declares, when [`parse_bitmap`] reads its header: `None` for a
+/// header it refuses before counting them.
+pub(crate) fn bits_held(bytes: &[u8]) -> Option<usize> {
+    let header = bytes.get(..6)?;
+    let section_len = u32::from_be_bytes([0, header[0], header[1], header[2]]) as usize;
+    if section_len < 6 || header[4..6] != [0, 0] {
+        return None;
+    }
+    let body = bytes.get(6..section_len)?;
+    bitmap_bit_len(body.len(), header[3])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
