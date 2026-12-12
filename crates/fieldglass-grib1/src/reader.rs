@@ -446,7 +446,11 @@ impl<S: ByteSource> Grib1Reader<S> {
             Some(bms) => {
                 let bms_bytes = self.prefetch_then_read(&[bms, msg.bds_range])?;
                 let bitmap = parse_bitmap(&bms_bytes, expected_count).map_err(|e| {
-                    e.at(ErrorLocation::section(SECTION_BMS, bms.start).in_message(message_index))
+                    reworded_for_area_cut(e, gds, expected_count).at(ErrorLocation::section(
+                        SECTION_BMS,
+                        bms.start,
+                    )
+                    .in_message(message_index))
                 })?;
                 (Some(bitmap), read_exact(&self.source, msg.bds_range)?)
             }
@@ -465,6 +469,7 @@ impl<S: ByteSource> Grib1Reader<S> {
             bitmap,
             bds_bytes,
             header,
+            gds,
         })
     }
 
@@ -495,7 +500,9 @@ impl<S: ByteSource> Grib1Reader<S> {
             inputs.expected_count,
             inputs.runs,
         )
-        .map_err(|e| e.at(inputs.data_at.clone()))
+        .map_err(|e| {
+            reworded_for_area_cut(e, inputs.gds, inputs.expected_count).at(inputs.data_at.clone())
+        })
     }
 
     /// Decode one message onto the raster [`GridDescription::dimensions`]
@@ -917,12 +924,57 @@ struct DecodeInputs<'a> {
     bitmap: Option<Bitmap>,
     bds_bytes: Cow<'a, [u8]>,
     header: BdsHeader,
+    /// The grid, for a refusal of its values that depends on its shape.
+    gds: &'a GridDescription,
 }
 
 impl DecodeInputs<'_> {
     /// The per-point presence bits, if a Bit Map Section was present.
     fn bitmap_bits(&self) -> Option<&[bool]> {
         self.bitmap.as_ref().map(|b| b.bits.as_slice())
+    }
+}
+
+/// A refusal of a grid's values, reworded when the grid is a reduced
+/// Gaussian one over part of a circle (#1967).
+///
+/// GRIB1 has no Code Table 3.11, and eccodes reads a reduced Gaussian list
+/// as counting each full circle (`number_of_points_gaussian` in its
+/// `grid_definition_4.def`): an ECMWF area cut keeps the global list and
+/// stores only the points inside its corners. Its values then do not fill
+/// the `sum(PL)` points the decode is sized to, and the packing refuses them
+/// as malformed. The file is valid and this build cannot decode it yet
+/// (#1773), so the refusal says that instead, as
+/// [`FieldglassError::UnsupportedSection`], and keeps the packing's reason.
+/// The GRIB2 reader says the same at its `sum(PL)` check, where Code Table
+/// 3.11 code 1 states that the list counts full circles.
+///
+/// A grid whose corners close the circle keeps the parse error: its count is
+/// wrong for some other reason. So does a reduced lat/lon grid, whose list
+/// eccodes reads as the points stored. GRIB1 states no count of the points
+/// it stores, so a reduced Gaussian grid over part of a circle cannot be told
+/// from a damaged one without decoding it: any parse error from its bit-map
+/// or its values is reworded, with the reader's own reason kept in
+/// parentheses.
+fn reworded_for_area_cut(
+    e: FieldglassError,
+    gds: &GridDescription,
+    expected_count: usize,
+) -> FieldglassError {
+    match e {
+        FieldglassError::Parse(reason)
+            if matches!(gds, GridDescription::ReducedGaussian(_))
+                && gds.covers_part_of_a_circle() =>
+        {
+            FieldglassError::UnsupportedSection(format!(
+                "the {:?} grid covers only part of a circle of latitude, and this build \
+                 cannot yet decode a reduced grid that does when its list counts each full \
+                 circle: its values do not fill the {expected_count} points the list adds \
+                 up to ({reason})",
+                gds.grid_type_name()
+            ))
+        }
+        other => other,
     }
 }
 

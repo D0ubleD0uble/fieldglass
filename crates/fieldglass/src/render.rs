@@ -1221,7 +1221,15 @@ fn raise_to_min_raster(dims: (u32, u32)) -> (u32, u32) {
 /// [`GridGeometry::lonlat_bbox`]; had it measured only the projector's own
 /// plane, a polar stereographic grid on an Earth smaller than one cell but not
 /// than `2·R·k₀` would be placed and then refused every point operation.
-pub(crate) fn require_reprojectable(geometry: &GridGeometry, family: &str) -> Result<(), Error> {
+///
+/// `points_per_row` is the reduced grid's list as the source carries it
+/// ([`Source::points_per_row`]), which is what tells a reduced grid over part
+/// of a circle from one whose numbers are bad (see `declined_detail`).
+pub(crate) fn require_reprojectable(
+    geometry: &GridGeometry,
+    family: &str,
+    points_per_row: Option<&[u32]>,
+) -> Result<(), Error> {
     let placeable = |ok: bool, proj: &dyn PlanarGridProjector| {
         // Lazily: the refusal is a formatted string, and a grid that passes
         // (every warp, overlay and contour call on a planar grid, and every
@@ -1276,7 +1284,9 @@ pub(crate) fn require_reprojectable(geometry: &GridGeometry, family: &str) -> Re
         }
         GridGeometry::Unsupported { .. } => {
             Err(Error::unsupported(match geometry.declined_family() {
-                Some(declined) => declined_detail(declined, "it cannot be reprojected"),
+                Some(declined) => {
+                    declined_detail(declined, points_per_row, "it cannot be reprojected")
+                }
                 None => format!("reprojection not yet supported for grid type {family:?}"),
             }))
         }
@@ -1293,11 +1303,25 @@ pub(crate) fn require_reprojectable(geometry: &GridGeometry, family: &str) -> Re
 /// lat/lon grid is not supported, and the contour one would then list rotated
 /// lat/lon among the families that are. One wording for every operation that
 /// needs a position, so they cannot drift apart.
-fn declined_detail(family: &str, consequence: &str) -> String {
-    format!(
-        "the {family:?} grid's geometry could not be built from the parameters its file \
-         declares, so {consequence}"
-    )
+///
+/// One decline is not about bad numbers. A reduced grid whose corners cover
+/// only part of a circle of latitude is valid, and this build cannot place it
+/// yet (#1773): both readers decline it, under its reduced family's name, for
+/// that reason alone, and it still carries its usable `points_per_row`. A
+/// reduced grid declined for an unusable list has none, so it keeps the
+/// generic wording. The refusal says which (#1967).
+fn declined_detail(family: &str, points_per_row: Option<&[u32]>, consequence: &str) -> String {
+    if points_per_row.is_some() && matches!(family, "reduced_latlon" | "reduced_gaussian") {
+        format!(
+            "the {family:?} grid covers only part of a circle of latitude, and this build \
+             cannot yet place a reduced grid that does, so {consequence}"
+        )
+    } else {
+        format!(
+            "the {family:?} grid's geometry could not be built from the parameters its file \
+             declares, so {consequence}"
+        )
+    }
 }
 
 /// Refuse a planar grid whose declared Earth radius (the sphere's radius, or a
@@ -1547,7 +1571,7 @@ fn with_warp_target<R>(
     f: impl FnOnce(&SourceGrid<'_>, &BuiltTarget) -> R,
 ) -> Result<(R, Option<LonLatBox>, Resampling), Error> {
     let geometry = source.placed()?;
-    require_reprojectable(geometry, source.refused_as())?;
+    require_reprojectable(geometry, source.refused_as(), source.points_per_row)?;
     let (ni, nj) = (source.ni, source.nj);
     // A nearest sample names one grid point, which on a reduced grid is the
     // one nearest the pixel, not the nearest column's (#1759). A blend reads
@@ -1913,7 +1937,7 @@ impl WarpMemo {
             Ok(placed) if crate::align::same_grid(placed, geometry.as_ref()) => placed,
             _ => return probe_pixel(source, values, options, px, py),
         };
-        require_reprojectable(placed, source.refused_as())?;
+        require_reprojectable(placed, source.refused_as(), source.points_per_row)?;
         let (ni, nj) = (source.ni, source.nj);
         let Some(planned) = self.kept_for(geometry, source, target, &resolved) else {
             let kept = self.kept_target_for(geometry, source, target, &resolved)?;
@@ -2293,7 +2317,7 @@ fn with_overlay_map<R>(
 ) -> Result<R, Error> {
     let resolved = ResolvedOptions::parse(options)?;
     let geometry = source.placed()?;
-    require_reprojectable(geometry, source.refused_as())?;
+    require_reprojectable(geometry, source.refused_as(), source.points_per_row)?;
     let (ni, nj) = (source.ni, source.nj);
     match resolved.target {
         // A source grid can wrap longitude (a global grid's seam, or the cut
@@ -2526,7 +2550,7 @@ impl crate::api::GridSupport {
     pub fn of(geometry: &GridGeometry) -> Self {
         // Neither half allocates for a grid that passes: this runs on every
         // `Georef` a session builds.
-        let reprojects = || require_reprojectable(geometry, geometry.label()).is_ok();
+        let reprojects = || require_reprojectable(geometry, geometry.label(), None).is_ok();
         let positions = has_forward_map(geometry) && reprojects();
         // The warp's own rule, not a list of families: `warp` downgrades
         // bilinear by the geometry's `resampling()` (#445), so a lookup grid
@@ -2630,7 +2654,7 @@ fn require_forward_geolocation<'a>(
     let geometry = source.placed()?;
     let map = forward_geolocation(geometry).ok_or_else(|| {
         Error::unsupported(match geometry.declined_family() {
-            Some(family) => declined_detail(family, declined),
+            Some(family) => declined_detail(family, source.points_per_row, declined),
             None => unsupported(source.refused_as()),
         })
     })?;
@@ -2644,7 +2668,7 @@ fn require_forward_geolocation<'a>(
     // of an unplaceable planar grid comes back `None` from the map above, so a
     // contour pass would draw nothing and a long CSV would write a header and
     // no rows, with nothing said about why (#603, #610).
-    require_reprojectable(geometry, source.refused_as())?;
+    require_reprojectable(geometry, source.refused_as(), source.points_per_row)?;
     Ok(map)
 }
 
@@ -3031,7 +3055,7 @@ fn contours_through(
         && geometry.resampling() == GridResampling::NearestOnly;
     if on_lookup_source {
         // The refusals `with_overlay_map` makes for every other overlay.
-        require_reprojectable(geometry, source.refused_as())?;
+        require_reprojectable(geometry, source.refused_as(), source.points_per_row)?;
     }
     let raster = source_raster(source, &resolved);
 
@@ -4067,7 +4091,7 @@ pub fn probe_pixel(
         }
         TargetKind::Warp(target) => {
             let geometry = source.placed()?;
-            require_reprojectable(geometry, source.refused_as())?;
+            require_reprojectable(geometry, source.refused_as(), source.points_per_row)?;
             let (built, _) = build_warp_target(target, ni, nj, geometry, &resolved)?;
             Ok(probe_by_inverse(
                 &built,
@@ -6287,7 +6311,7 @@ mod planar_geolocation_tests {
             err.message()
         );
         assert!(
-            require_reprojectable(&flat_cone, "lambert").is_err(),
+            require_reprojectable(&flat_cone, "lambert", None).is_err(),
             "and the warp refuses the same grid"
         );
 
@@ -6298,7 +6322,7 @@ mod planar_geolocation_tests {
             require_forward_geolocation(&intact, |_| String::new(), "").is_ok(),
             "the real Eta cone geolocates"
         );
-        assert!(require_reprojectable(&real, "lambert").is_ok());
+        assert!(require_reprojectable(&real, "lambert", None).is_ok());
     }
 
     /// The other way to collapse a polar stereographic plane, and the one a
@@ -6344,7 +6368,7 @@ mod planar_geolocation_tests {
             err.message()
         );
         assert!(
-            require_reprojectable(&past_the_pole, "polar_stereo").is_err(),
+            require_reprojectable(&past_the_pole, "polar_stereo", None).is_err(),
             "and the warp refuses it too"
         );
     }
@@ -6452,7 +6476,7 @@ mod planar_geolocation_tests {
             };
             let src = source(&geometry, family);
             for message in [
-                require_reprojectable(&geometry, family)
+                require_reprojectable(&geometry, family, None)
                     .expect_err("no geometry to reproject")
                     .message(),
                 require_forward_geolocation(&src, |gt| format!("unsupported {gt}"), "a loss")
@@ -6478,7 +6502,7 @@ mod planar_geolocation_tests {
             declared: None,
         };
         assert_eq!(
-            require_reprojectable(&unmodeled, "unsupported(3.4)")
+            require_reprojectable(&unmodeled, "unsupported(3.4)", None)
                 .expect_err("unmodeled")
                 .message(),
             "reprojection not yet supported for grid type \"unsupported(3.4)\""

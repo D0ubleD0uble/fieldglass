@@ -649,6 +649,22 @@ impl GridDescription {
         }
     }
 
+    /// Whether this is a reduced grid whose first and last longitudes do not
+    /// close the circle of latitude, as
+    /// [`fieldglass_core::reduced_grid_is_global`] decides it.
+    ///
+    /// Such a grid is valid and this build cannot place it yet (#1773): its
+    /// placement is declined, and its refusals say so (#1967). The GRIB2
+    /// reader asks the same question of its section.
+    pub(crate) fn covers_part_of_a_circle(&self) -> bool {
+        let (lon_first, lon_last, pl) = match self {
+            Self::ReducedLatLon(g) => (g.lon_first, g.lon_last, &g.points_per_row),
+            Self::ReducedGaussian(g) => (g.lon_first, g.lon_last, &g.points_per_row),
+            _ => return false,
+        };
+        !fieldglass_core::reduced_grid_is_global(lon_first, lon_last, pl)
+    }
+
     /// The `(lat, lon)` of the declared first grid point. Unlike
     /// [`Self::bounds`] this survives a projection too degenerate to place the
     /// far corner: the message states where the grid starts either way.

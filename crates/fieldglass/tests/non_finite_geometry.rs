@@ -646,6 +646,24 @@ fn assert_refused_as_declined(
     family: &str,
     what: &str,
 ) {
+    assert_refused_with(session, field, family, what, |consequence| {
+        format!(
+            "the {family:?} grid's geometry could not be built from the parameters \
+             its file declares, so {consequence}"
+        )
+    });
+}
+
+/// Every refusal a host reaches for `field`, a grid declined as `family`, is
+/// `unsupported` on the wire and reads `wording(consequence)`, and the two
+/// views that need no position still answer.
+fn assert_refused_with(
+    session: &Session,
+    field: &fieldglass::Field,
+    family: &str,
+    what: &str,
+    wording: impl Fn(&str) -> String,
+) {
     use fieldglass::render::{VectorOptions, vector_polylines};
     use fieldglass::{RenderOptions, WarpOptions};
 
@@ -712,16 +730,13 @@ fn assert_refused_as_declined(
         ),
     ];
     for (operation, result, consequence) in refusals {
-        let message = result
+        let refusal = result
             .err()
-            .unwrap_or_else(|| panic!("{what}: {operation} should refuse"))
-            .message();
+            .unwrap_or_else(|| panic!("{what}: {operation} should refuse"));
+        assert_eq!(refusal.code(), "unsupported", "{what}: {operation}");
         assert_eq!(
-            message,
-            format!(
-                "the {family:?} grid's geometry could not be built from the parameters \
-                 its file declares, so {consequence}"
-            ),
+            refusal.message(),
+            wording(consequence),
             "{what}: {operation}"
         );
     }
@@ -1133,4 +1148,339 @@ fn a_declined_mapping_combines_across_containers_when_it_declares_the_same_grid(
             .message(),
         declare_different("space_view")
     );
+}
+
+// ---------------------------------------------------------------------------
+// A reduced grid over part of a circle (#1967)
+// ---------------------------------------------------------------------------
+
+const G1: &str = "../fieldglass-grib1/tests/fixtures/";
+
+/// The refusal for a reduced grid of `family` whose corners do not close the
+/// circle: valid, and not placed by this build yet (#1773), so its wording
+/// says that rather than calling its parameters bad.
+fn part_circle(family: &str, consequence: &str) -> String {
+    format!(
+        "the {family:?} grid covers only part of a circle of latitude, and this build \
+         cannot yet place a reduced grid that does, so {consequence}"
+    )
+}
+
+/// The byte offset of a GRIB2 message's §3.
+fn section_3(bytes: &[u8]) -> usize {
+    let mut at = 16;
+    while bytes[at + 4] != 3 {
+        at += u32::from_be_bytes(bytes[at..at + 4].try_into().expect("4 octets")) as usize;
+    }
+    at
+}
+
+/// A single-message GRIB2 fixture with §3's `Lo2` (octets 60-63 of templates
+/// 3.0 and 3.40, micro-degrees) rewritten, and when given, its Code Table 3.11
+/// interpretation of the list (octet 12) and its own count of points (octets
+/// 7-10).
+fn grib2_with(fixture: &str, lo2_micro: u32, interp: Option<u8>, points: Option<u32>) -> Vec<u8> {
+    let mut bytes = std::fs::read(format!("{G2}{fixture}")).expect("fixture");
+    let at = section_3(&bytes);
+    bytes[at + 59..at + 63].copy_from_slice(&lo2_micro.to_be_bytes());
+    if let Some(code) = interp {
+        bytes[at + 11] = code;
+    }
+    if let Some(n) = points {
+        bytes[at + 6..at + 10].copy_from_slice(&n.to_be_bytes());
+    }
+    bytes
+}
+
+/// A GRIB1 message with its GDS `Lo2` (octets 21-23, millidegrees, sign bit
+/// high) rewritten and, when given, its data representation type (octet 6).
+fn grib1_with(bytes: &[u8], lon_last_milli: u32, grid_type: Option<u8>) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    let pds_len = usize::from(bytes[8]) << 16 | usize::from(bytes[9]) << 8 | usize::from(bytes[10]);
+    let gds = 8 + pds_len;
+    bytes[gds + 20..gds + 23].copy_from_slice(&lon_last_milli.to_be_bytes()[1..]);
+    if let Some(t) = grid_type {
+        bytes[gds + 5] = t;
+    }
+    bytes
+}
+
+fn n32_grib1() -> Vec<u8> {
+    std::fs::read(format!("{G1}reduced_gg_n32.grib1")).expect("fixture")
+}
+
+/// Each reduced arm with its rows cut to 0..100°, whose list counts only the
+/// points stored, so it decodes and is declined for placement, as
+/// `(what, bytes, family)`: GRIB1 and GRIB2, lat/lon and Gaussian. Then the
+/// edge #1773 found: an N32 whose last longitude is 354.375°, which eccodes
+/// reads as global and this build declines.
+fn part_circle_grids() -> Vec<(String, Vec<u8>, &'static str)> {
+    vec![
+        (
+            "GRIB1 reduced Gaussian, 0..100".to_string(),
+            grib1_with(&n32_grib1(), 100_000, None),
+            "reduced_gaussian",
+        ),
+        (
+            "GRIB1 reduced lat/lon, 0..100".to_string(),
+            grib1_with(&n32_grib1(), 100_000, Some(0)),
+            "reduced_latlon",
+        ),
+        (
+            "GRIB2 reduced lat/lon, 0..100".to_string(),
+            grib2_with("reduced_latlon_10deg.grib2", 100_000_000, Some(2), None),
+            "reduced_latlon",
+        ),
+        (
+            "GRIB2 reduced Gaussian, 0..100".to_string(),
+            grib2_with(
+                "reduced_gaussian_pressure_level.grib2",
+                100_000_000,
+                None,
+                None,
+            ),
+            "reduced_gaussian",
+        ),
+        (
+            "GRIB1 N32, Lo2 = 354.375".to_string(),
+            grib1_with(&n32_grib1(), 354_375, None),
+            "reduced_gaussian",
+        ),
+        (
+            "GRIB2 N32, Lo2 = 354.375".to_string(),
+            grib2_with(
+                "reduced_gaussian_pressure_level.grib2",
+                354_375_000,
+                None,
+                None,
+            ),
+            "reduced_gaussian",
+        ),
+    ]
+}
+
+/// A reduced grid over part of a circle is valid, and this build cannot place
+/// it yet. Every refusal it reaches says so, as `unsupported`, rather than
+/// saying its parameters built no geometry (#1967).
+#[test]
+fn a_reduced_grid_over_part_of_a_circle_is_refused_as_not_yet_placed() {
+    for (what, bytes, family) in part_circle_grids() {
+        let session = Session::open(bytes).expect("opens");
+        let field = session
+            .decode(0, &DecodeOptions::default())
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(field.georef.placement, Placement::Unplaceable, "{what}");
+        assert_refused_with(&session, &field, family, &what, |consequence| {
+            part_circle(family, consequence)
+        });
+
+        // The source a host builds from `place_message`, as the Node binding
+        // does for a message it has not decoded, is refused the same way.
+        let georef = session.place_message(0).expect("places");
+        let source = fieldglass::Source {
+            geometry: Ok(&georef.geometry),
+            ni: georef.ni.expect("columns"),
+            nj: georef.nj.expect("rows"),
+            scan: georef.scan,
+            family: &georef.label,
+            points_per_row: georef.points_per_row.as_deref(),
+        };
+        let cells = vec![Some(1.0); (source.ni * source.nj) as usize];
+        let refusal = session
+            .project(
+                &source,
+                &cells,
+                &fieldglass::RenderOptions::new("equirectangular", "nearest"),
+            )
+            .expect_err("refused");
+        assert_eq!(refusal.code(), "unsupported", "{what}");
+        assert_eq!(
+            refusal.message(),
+            part_circle(family, "it cannot be reprojected"),
+            "{what}"
+        );
+    }
+}
+
+/// A reduced grid declined because its list is not one number per row has
+/// parameters that really are bad, and keeps the generic wording: the
+/// part-circle wording is for a grid whose list is usable.
+#[test]
+fn a_reduced_grid_whose_list_is_unusable_keeps_the_generic_refusal() {
+    // Code Table 3.11 code 3: the list holds latitudes, so it is no row count.
+    let bytes = grib2_with("reduced_latlon_10deg.grib2", 350_000_000, Some(3), None);
+    let session = Session::open(bytes).expect("opens");
+    let georef = session.place_message(0).expect("places");
+    assert_eq!(georef.label, "reduced_latlon");
+    assert_eq!(georef.points_per_row, None);
+    let source = fieldglass::Source {
+        geometry: Ok(&georef.geometry),
+        ni: 4,
+        nj: 3,
+        scan: georef.scan,
+        family: &georef.label,
+        points_per_row: None,
+    };
+    let refusal = session
+        .project(
+            &source,
+            &[Some(1.0); 12],
+            &fieldglass::RenderOptions::new("equirectangular", "nearest"),
+        )
+        .expect_err("refused");
+    assert_eq!(refusal.code(), "unsupported");
+    assert_eq!(
+        refusal.message(),
+        "the \"reduced_latlon\" grid's geometry could not be built from the parameters \
+         its file declares, so it cannot be reprojected"
+    );
+}
+
+/// The refusal for a GRIB2 reduced grid cut to part of a circle whose list
+/// still counts every full circle (Code Table 3.11 code 1), so it stores
+/// fewer points than the list adds up to.
+fn part_circle_decode(family: &str, stored: u32, listed: u32) -> String {
+    format!(
+        "unsupported section: the {family:?} grid covers only part of a circle of \
+         latitude, and this build cannot yet decode a reduced grid that does when its \
+         list counts each full circle (Code Table 3.11 code 1): it stores {stored} of \
+         the {listed} points the list adds up to (at message 0)"
+    )
+}
+
+fn refused_decode(bytes: Vec<u8>) -> fieldglass::Error {
+    Session::open(bytes)
+        .expect("opens")
+        .decode(0, &DecodeOptions::default())
+        .expect_err("refused")
+}
+
+/// An ECMWF area cut on a reduced Gaussian grid keeps the global list and
+/// stores fewer points. eccodes writes and reads one
+/// (`tools/build_reduced_sub_area_fixtures.py`); this build cannot decode one
+/// yet, and says so as `unsupported` rather than calling the message
+/// malformed (#1967).
+#[test]
+fn an_area_cut_whose_list_counts_full_circles_is_refused_as_not_yet_decoded() {
+    let cut = std::fs::read("tests/fixtures/reduced_gg_n32_sub_area.grib2").expect("fixture");
+    let refusal = refused_decode(cut);
+    assert_eq!(refusal.code(), "unsupported");
+    assert_eq!(
+        refusal.message(),
+        part_circle_decode("reduced_gaussian", 1586, 6114)
+    );
+
+    // The same for a reduced lat/lon grid under code 1: the 10° fixture's
+    // rows cut to 0..100° and §3 counting fewer points than its list.
+    let refusal = refused_decode(grib2_with(
+        "reduced_latlon_10deg.grib2",
+        100_000_000,
+        Some(1),
+        Some(120),
+    ));
+    assert_eq!(refusal.code(), "unsupported");
+    assert_eq!(
+        refusal.message(),
+        part_circle_decode("reduced_latlon", 120, 410)
+    );
+
+    // GRIB1 has no Code Table 3.11. eccodes reads a reduced Gaussian list as
+    // counting full circles, so the area cut stores fewer values than the
+    // list adds up to.
+    let cut = std::fs::read("tests/fixtures/reduced_gg_n32_sub_area.grib1").expect("fixture");
+    let refusal = refused_decode(cut);
+    assert_eq!(refusal.code(), "unsupported");
+    assert_eq!(
+        refusal.message(),
+        "unsupported section: the \"reduced_gaussian\" grid covers only part of a circle \
+         of latitude, and this build cannot yet decode a reduced grid that does when its \
+         list counts each full circle: its values do not fill the 6114 points the list \
+         adds up to (BDS holds 1586 values but 6114 are required) (at message 0, \
+         section 4, byte 220)"
+    );
+    // With a bit-map, which covers the 1586 points stored and is refused
+    // first, the same.
+    let cut =
+        std::fs::read("tests/fixtures/reduced_gg_n32_sub_area_bitmap.grib1").expect("fixture");
+    let refusal = refused_decode(cut);
+    assert_eq!(refusal.code(), "unsupported");
+    assert_eq!(
+        refusal.message(),
+        "unsupported section: the \"reduced_gaussian\" grid covers only part of a circle \
+         of latitude, and this build cannot yet decode a reduced grid that does when its \
+         list counts each full circle: its values do not fill the 6114 points the list \
+         adds up to (BMS holds 1586 bits but the grid has 6114 points) (at message 0, \
+         section 3, byte 220)"
+    );
+}
+
+/// A count that is wrong for any other reason keeps the refusal it had: the
+/// message is damaged, which is `decode`.
+#[test]
+fn a_count_wrong_for_another_reason_is_still_refused_as_damaged() {
+    let cases = [
+        // A global grid (its corners close the circle) under code 1.
+        (
+            "global, code 1, fewer points",
+            grib2_with(
+                "reduced_latlon_10deg.grib2",
+                350_000_000,
+                Some(1),
+                Some(120),
+            ),
+            120,
+        ),
+        // A sub-area whose list counts only its own points (code 2).
+        (
+            "0..100, code 2, fewer points",
+            grib2_with(
+                "reduced_latlon_10deg.grib2",
+                100_000_000,
+                Some(2),
+                Some(120),
+            ),
+            120,
+        ),
+        // A sub-area under code 1 that counts more points than its list.
+        (
+            "0..100, code 1, more points",
+            grib2_with(
+                "reduced_latlon_10deg.grib2",
+                100_000_000,
+                Some(1),
+                Some(500),
+            ),
+            500,
+        ),
+    ];
+    for (what, bytes, declared) in cases {
+        let refusal = refused_decode(bytes);
+        assert_eq!(refusal.code(), "decode", "{what}");
+        assert_eq!(
+            refusal.message(),
+            format!(
+                "parse error: reduced grid of 19 rows = 410 points disagree with the \
+                 GDS-declared {declared} data points (at message 0)"
+            ),
+            "{what}"
+        );
+    }
+
+    // GRIB1: the area cut's corners widened back to the full circle, so its
+    // short data section is a damaged global grid; and the cut retyped to a
+    // reduced lat/lon grid, whose list eccodes reads as the points stored.
+    let cut = std::fs::read("tests/fixtures/reduced_gg_n32_sub_area.grib1").expect("fixture");
+    for (what, bytes) in [
+        ("GRIB1, global", grib1_with(&cut, 357_188, None)),
+        ("GRIB1, reduced lat/lon", grib1_with(&cut, 90_000, Some(0))),
+    ] {
+        let refusal = refused_decode(bytes);
+        assert_eq!(refusal.code(), "decode", "{what}");
+        assert_eq!(
+            refusal.message(),
+            "parse error: BDS holds 1586 values but 6114 are required (at message 0, \
+             section 4, byte 220)",
+            "{what}"
+        );
+    }
 }

@@ -962,6 +962,42 @@ impl GridDefinitionSection {
             .then_some(self.row_widths.as_slice())
     }
 
+    /// Whether this is a reduced grid with a usable list ([`Self::points_per_row`])
+    /// whose first and last longitudes do not close the circle of latitude,
+    /// as [`fieldglass_core::reduced_grid_is_global`] decides it.
+    ///
+    /// Such a grid is valid and this build cannot place it yet (#1773): its
+    /// placement is declined, and its refusals say so (#1967). The GRIB1
+    /// reader asks the same question of its GDS.
+    pub(crate) fn covers_part_of_a_circle(&self) -> bool {
+        let Some(pl) = self.points_per_row() else {
+            return false;
+        };
+        let (lo1, lo2) = match &self.template {
+            GridTemplate::LatLon(t) => (t.lo1, t.lo2),
+            GridTemplate::Gaussian(t) => (t.lo1, t.lo2),
+            _ => return false,
+        };
+        !fieldglass_core::reduced_grid_is_global(lo1, lo2, pl)
+    }
+
+    /// Whether §3's list counts the points of each full circle of latitude
+    /// (Code Table 3.11 code 1) while its corners cover only part of one, and
+    /// §3 counts fewer points than the list adds up to: an ECMWF area cut,
+    /// which keeps the global list and stores only the points inside its
+    /// corners. Valid, and this build cannot decode it yet (#1773, #1967).
+    ///
+    /// Only code 1 says the list counts full circles. Under any other code a
+    /// count below `sum(PL)` is a section that disagrees with itself.
+    pub(crate) fn lists_full_circles_over_part_of_one(&self) -> bool {
+        const LIST_COUNTS_FULL_CIRCLES: u8 = 1;
+        self.optional_list_interp == LIST_COUNTS_FULL_CIRCLES
+            && self.covers_part_of_a_circle()
+            && self.points_per_row().is_some_and(|pl| {
+                u64::from(self.num_data_points) < pl.iter().map(|&n| u64::from(n)).sum::<u64>()
+            })
+    }
+
     /// `Nj` of a grid whose template marks it reduced, whether or not its list
     /// is usable: 3.40 declaring a list, or 3.0 with `Ni` coded missing, which
     /// is how WMO FM 92 GRIB2 writes a reduced lat/lon grid. `None` for every
