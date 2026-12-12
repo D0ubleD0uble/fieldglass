@@ -44,8 +44,8 @@ function fileOf(times: number[]): Buffer {
 }
 
 const labels = (values: number[], units = SECONDS) => {
-  const d = axisDecimals(values, units);
-  return values.map((v) => formatAxisValue(v, units, d));
+  const d = axisDecimals(values, units, null);
+  return values.map((v) => formatAxisValue(v, units, d, null));
 };
 
 suite("A CF time under a second apart reads with its fraction (#1481)", function () {
@@ -68,7 +68,7 @@ suite("A CF time under a second apart reads with its fraction (#1481)", function
     ]);
     // Milliseconds, and no finer: a Date has no more.
     assert.deepStrictEqual(labels([0, 0.001, 0.002]), ["1970-01-01 00:00:00.000", "1970-01-01 00:00:00.001", "1970-01-01 00:00:00.002"]);
-    assert.strictEqual(axisDecimals([0, 0.0006, 0.0012], SECONDS), 4, "capped at milliseconds");
+    assert.strictEqual(axisDecimals([0, 0.0006, 0.0012], SECONDS, null), 4, "capped at milliseconds");
     // Another unit: 0.5 s in minutes; instants before the epoch.
     const minutes = [0, 1, 2].map((k) => k / 120);
     assert.deepStrictEqual(labels(minutes, "minutes since 2000-01-01"), ["2000-01-01 00:00:00.0", "2000-01-01 00:00:00.5", "2000-01-01 00:00:01.0"]);
@@ -76,28 +76,28 @@ suite("A CF time under a second apart reads with its fraction (#1481)", function
   });
 
   test("an axis a second or more apart reads as it did", () => {
-    assert.strictEqual(axisDecimals([0, 1, 2], SECONDS), 1);
-    assert.strictEqual(axisDecimals([0, 20, 40], SECONDS), 1);
-    assert.strictEqual(axisDecimals([0, 60, 120], SECONDS), 0);
-    assert.strictEqual(formatAxisValue(1.5, SECONDS, 1), "1970-01-01 00:00:02");
+    assert.strictEqual(axisDecimals([0, 1, 2], SECONDS, null), 1);
+    assert.strictEqual(axisDecimals([0, 20, 40], SECONDS, null), 1);
+    assert.strictEqual(axisDecimals([0, 60, 120], SECONDS, null), 0);
+    assert.strictEqual(formatAxisValue(1.5, SECONDS, 1, null), "1970-01-01 00:00:02");
     // Float noise between near-equal values is not a fine axis.
-    assert.strictEqual(axisDecimals([60000, 60000 + 1e-12, 60001], "days since 1850-01-01"), 0);
-    assert.strictEqual(formatAxisValue(0, SECONDS), "1970-01-01");
+    assert.strictEqual(axisDecimals([60000, 60000 + 1e-12, 60001], "days since 1850-01-01", null), 0);
+    assert.strictEqual(formatAxisValue(0, SECONDS, 0, null), "1970-01-01");
   });
 
   test("a second apart in days or hours units, or float32, is not a fine axis", () => {
     // 1 s in `days since` measures 999.999 ms; it must stay whole seconds.
     const hz = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => 20000 + (37 + k) / 86400);
-    assert.strictEqual(axisDecimals(hz, "days since 1970-01-01"), 1);
+    assert.strictEqual(axisDecimals(hz, "days since 1970-01-01", null), 1);
     assert.ok(labels(hz, "days since 1970-01-01").every((t) => /:\d\d$/.test(t)));
     const hours = [0, 1, 2, 3, 4].map((k) => 1e6 + (37 + k) / 3600);
-    assert.strictEqual(axisDecimals(hours, "hours since 1900-01-01"), 1);
+    assert.strictEqual(axisDecimals(hours, "hours since 1900-01-01", null), 1);
     const f32 = [0, 1, 2, 3, 4].map((k) => Math.fround((37 + k) / 3600));
-    assert.strictEqual(axisDecimals(f32, "hours since 2000-01-01"), 1, "float32 hours a second apart");
+    assert.strictEqual(axisDecimals(f32, "hours since 2000-01-01", null), 1, "float32 hours a second apart");
   });
 
   test("a coordinate carries the fraction and no units", () => {
-    assert.strictEqual(formatCoordinate(0.5, SECONDS, axisDecimals(HALVES, SECONDS)), "1970-01-01 00:00:00.5");
+    assert.strictEqual(formatCoordinate(0.5, SECONDS, axisDecimals(HALVES, SECONDS, null), null), "1970-01-01 00:00:00.5");
   });
 
   test("the export name keeps the fraction, and two steps do not share a name", () => {
@@ -105,7 +105,7 @@ suite("A CF time under a second apart reads with its fraction (#1481)", function
       heldSliceParts(
         ["time", "lat", "lon"],
         { yDim: 1, xDim: 2, sliceIndices: [index, 0, 0] },
-        (dim) => (dim === 0 ? { coordinates: HALVES, units: SECONDS } : null),
+        (dim) => (dim === 0 ? { coordinates: HALVES, units: SECONDS, calendar: null } : null),
         memoAxisDecimals,
       );
     const name = (index: number) => {
@@ -119,7 +119,7 @@ suite("A CF time under a second apart reads with its fraction (#1481)", function
   });
 
   test("a cross-section rail's labels each read their own fraction", () => {
-    const texts = railTicks({ coordinates: HALVES, units: SECONDS }, HALVES.length, 4).map((t) => t.text);
+    const texts = railTicks({ coordinates: HALVES, units: SECONDS, calendar: null }, HALVES.length, 4).map((t) => t.text);
     assert.strictEqual(new Set(texts).size, texts.length, `no two alike: ${texts.join(", ")}`);
     assert.ok(texts.every((t) => /:\d\d\.\d$/.test(t)), `each with its fraction: ${texts.join(", ")}`);
   });

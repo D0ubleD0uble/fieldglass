@@ -105,7 +105,7 @@ suite("A field value reads to the figures it needs (#1432)", function () {
     assert.strictEqual(formatReading(-1.7e12, 5), `${MINUS}1700000000000`);
     assert.strictEqual(formatReading(9007199254740991, 4), "9007199254740991");
     assert.strictEqual(formatReading(9007199254740992, 4), "9.007e+15");
-    assert.strictEqual(formatAxisValue(1700003600, null), "1700003600");
+    assert.strictEqual(formatAxisValue(1700003600, null, 0, null), "1700003600");
     // Five figures alone read those two seconds alike.
     assert.strictEqual((1700000000).toPrecision(5), (1700003600).toPrecision(5));
     // A time with a fraction keeps one decimal besides (#1450): the issue's
@@ -120,7 +120,7 @@ suite("A field value reads to the figures it needs (#1432)", function () {
     assert.strictEqual(formatReading(1700000001.1, 4), "1700000001.1");
     assert.strictEqual(formatReading(1066953600.123, 4), "1066953600.1");
     assert.strictEqual(formatReading(-1700000000.5, 4), `${MINUS}1700000000.5`);
-    assert.strictEqual(formatAxisValue(1700000000.75, null), "1700000000.8");
+    assert.strictEqual(formatAxisValue(1700000000.75, null, 0, null), "1700000000.8");
     // Five figures alone read the issue's pair alike.
     assert.strictEqual((1700000000.25).toPrecision(5), (1700000000.75).toPrecision(5));
     // Not a number reads as JavaScript writes it, as before.
@@ -177,13 +177,13 @@ suite("A field value reads to the figures it needs (#1432)", function () {
 
   test("the line plot's ticks and caption keep the whole part", () => {
     // Six figures would label a tick at 1963535 as 1963540.
-    assert.strictEqual(formatAxisValue(1963535, null), "1963535");
-    assert.strictEqual(formatAxisValue(-1963535, ""), `${MINUS}1963535`);
+    assert.strictEqual(formatAxisValue(1963535, null, 0, null), "1963535");
+    assert.strictEqual(formatAxisValue(-1963535, "", 0, null), `${MINUS}1963535`);
     // Float noise is still dropped from an ordinary tick, and a large
     // one's whole part has no fraction left to carry it.
-    assert.strictEqual(formatAxisValue(0.1 + 0.2, ""), "0.3");
-    assert.strictEqual(formatAxisValue(1963535.0000000002, ""), "1963535");
-    assert.strictEqual(formatAxisValue(1013.25, "hPa"), "1013.25");
+    assert.strictEqual(formatAxisValue(0.1 + 0.2, "", 0, null), "0.3");
+    assert.strictEqual(formatAxisValue(1963535.0000000002, "", 0, null), "1963535");
+    assert.strictEqual(formatAxisValue(1013.25, "hPa", 0, null), "1013.25");
     // The caption had its own span rule, which already kept the two apart.
     assert.strictEqual(composeLineRange(1963536, 1963560), "1963536 to 1963560");
   });
@@ -191,8 +191,8 @@ suite("A field value reads to the figures it needs (#1432)", function () {
   test("ticks take the decimals of their step (#1459)", () => {
     const labels = (lo: number, hi: number, count = 5) => {
       const ticks = niceTicks(lo, hi, count);
-      const decimals = axisDecimals(ticks);
-      return ticks.map((v) => formatAxisValue(v, null, decimals));
+      const decimals = axisDecimals(ticks, null, null);
+      return ticks.map((v) => formatAxisValue(v, null, decimals, null));
     };
     // The issue's spans: a pressure in pascals a fifth of a pascal wide, and
     // a time in seconds a fifth of a second wide past a billion. Six
@@ -217,18 +217,18 @@ suite("A field value reads to the figures it needs (#1432)", function () {
     assert.deepStrictEqual(labels(0, 1e-6), ["0", `2e${MINUS}7`, `4e${MINUS}7`, `6e${MINUS}7`, `8e${MINUS}7`, "0.000001"]);
     // The decimals that keep points apart: a step's own, two more at most
     // for a round one, and only what separates points off a round step.
-    assert.strictEqual(axisDecimals([0, 0.25, 0.5]), 2);
-    assert.strictEqual(axisDecimals([1000, 925, 850]), 0);
-    assert.strictEqual(axisDecimals([Math.fround(0.1), Math.fround(0.2), Math.fround(0.3)]), 1);
-    assert.strictEqual(axisDecimals([5]), 0);
-    assert.strictEqual(axisDecimals([]), 0);
+    assert.strictEqual(axisDecimals([0, 0.25, 0.5], null, null), 2);
+    assert.strictEqual(axisDecimals([1000, 925, 850], null, null), 0);
+    assert.strictEqual(axisDecimals([Math.fround(0.1), Math.fround(0.2), Math.fround(0.3)], null, null), 1);
+    assert.strictEqual(axisDecimals([5], null, null), 0);
+    assert.strictEqual(axisDecimals([], null, null), 0);
     // A decimal only adds figures: a value the reading already shows whole
     // is unchanged.
-    assert.strictEqual(formatAxisValue(1013.25, "hPa", 1), "1013.25");
-    assert.strictEqual(formatAxisValue(1700000000.05, null, 2), "1700000000.05");
-    assert.strictEqual(formatAxisValue(1700000000.05, null), "1700000000");
+    assert.strictEqual(formatAxisValue(1013.25, "hPa", 1, null), "1013.25");
+    assert.strictEqual(formatAxisValue(1700000000.05, null, 2, null), "1700000000.05");
+    assert.strictEqual(formatAxisValue(1700000000.05, null, 0, null), "1700000000");
     // The cross-section rail labels its points apart, round or not.
-    const rail = (values: number[]) => railTicks({ coordinates: values, units: "s" }, values.length, 6).map((t) => t.text);
+    const rail = (values: number[]) => railTicks({ coordinates: values, units: "s", calendar: null }, values.length, 6).map((t) => t.text);
     assert.deepStrictEqual(rail([1700000000, 1700000000.05, 1700000000.1, 1700000000.15, 1700000000.2]), [
       "1700000000", "1700000000.05", "1700000000.1", "1700000000.15", "1700000000.2",
     ]);
@@ -240,7 +240,7 @@ suite("A field value reads to the figures it needs (#1432)", function () {
     // neighbor's value.
     const held = (index: number) =>
       heldSliceParts(["t", "lat", "lon"], { yDim: 1, xDim: 2, sliceIndices: [index, 0, 0] }, (d) =>
-        d === 0 ? { coordinates: uneven, units: "s" } : null,
+        d === 0 ? { coordinates: uneven, units: "s", calendar: null } : null,
       )?.[0].coordinate;
     assert.deepStrictEqual([held(0), held(1), held(2)], ["1700000000 s", "1700000000.01 s", "1700000000.03 s"]);
   });
