@@ -130,6 +130,9 @@ pub use metadata::{ArrayMetadata, CodecSource, ElementOrder};
 /// consumer of this crate alone can name the bar every reader is held to
 /// without a `fieldglass-core` line of its own.
 pub use fieldglass_core::MAX_FIELD_POINTS;
+/// What `ArraySource::unread_attribute_names` returns, as `ZarrStore` now
+/// answers it (#1970), so a consumer of this crate alone can read it.
+pub use fieldglass_core::UnreadAttributeNames;
 pub use fieldglass_core::array::{ArrayError, ChunkGrid, ChunkKeyEncoding};
 /// The shape a container states an array it left out in (#709), and the code
 /// it gives for why (#1129), so a consumer of this crate alone can read

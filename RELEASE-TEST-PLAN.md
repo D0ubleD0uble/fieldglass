@@ -745,8 +745,6 @@ under it.
       `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
       `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
 
----
-
 ## 7. CF projected grids are drawn on the map (#1978)
 
 `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc`, one
@@ -817,6 +815,24 @@ still counting each full circle.
 
 ---
 
+## 9. An integer variable reads as whole numbers (#1950)
+
+`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`, an int32
+variable `dset_szip` with no scale or offset, and
+`crates/fieldglass-netcdf/tests/fixtures/cf_packed_data.nc`, an int16 `temp`
+that a `scale_factor` and `add_offset` unpack to kelvin.
+
+- [ ] **The integer reads without decimals.** Open the `.h5` file with
+      *Open With…*, *Fieldglass Viewer*, and render `dset_szip`. Click
+      near the four corners. The readout's values are `0`, `19`, `780` and
+      `799`. The color bar's two labels read `0` and `799`, the status
+      line reads `range 0 … 799`, and the Color section's range fields hold
+      `0` and `799`. Failure looks like `0.0000` and `799.00`, as 0.6 showed.
+- [ ] **A scaled integer keeps its decimals.** Open the `.nc` file and render
+      `temp`. Click a cell. The value reads with decimals and units, such as
+      `262.19 K`, and the color bar's labels have decimals too. Failure looks
+      like a whole number of kelvin.
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -852,6 +868,16 @@ still counting each full circle.
   the refusal by `crates/fieldglass/tests/detected_without_a_reader.rs`, and
   the addon's token by `format_token_tests` in `crates/fieldglass-napi`. The
   GeoTIFF and BUFR readers bring their own checks.
+- **#1970, Zarr metadata that breaks the spec.** The malformed stores are
+  ones no tool writes, so there is nothing to open by hand.
+  `crates/fieldglass-zarr/tests/silent_metadata.rs` opens each through the
+  real store: attributes that are not an object in both editions, a
+  consolidated v2 key with leading slashes (the array opens and its plan
+  fetches `v/0.0`), a collision once they are dropped, a v2 `order`, `shuffle`
+  `elementsize` or v3 `bytes` `endian` of the wrong type, and a bare `shuffle`
+  over float64. `crates/fieldglass/tests/zarr_attributes_not_an_object.rs`
+  checks the not-dated and placed-by-name notes through `Session`, and the
+  `index_location` check is in `shard.rs`.
 - **#1966, `ColormapKind` and other core enums are `#[non_exhaustive]`.** A
   Rust API change with no behavior to see. The shader host now transforms
   values through `ScaleMode::transform`.
@@ -944,6 +970,18 @@ still counting each full circle.
   edge tiles, planar blocks, sparse blocks, the imagery refusals and each
   stream that decodes past or short of its block. The manual check arrives
   with the extension wiring (#1980).
+
+- **`fieldglass-geotiff` reads the GeoKeys and places the image** (#1979).
+  Nothing outside the crate calls the placement yet. `tests/crs_placement.rs`
+  places thirty GDAL-written files, CHIRPS, a PRISM grid and UTM and Web
+  Mercator crops among them, where `gdaltransform` puts their corner and
+  middle pixels, and holds each refusal's kind and the CRS it names;
+  `tests/geokeys.rs` holds the damaged and unsupported key directories, units
+  and prime meridians on files built key by key. A CF mapping whose latitude
+  parameters are past a pole, now shown without a map, is held by
+  `a_parameter_latitude_past_a_pole_is_invalid` in `fieldglass-core`'s
+  `projection/crs.rs`. The manual check arrives with the extension wiring
+  (#1980).
 
 ## Recording the outcome
 

@@ -786,7 +786,7 @@ impl Ifd {
         Plan::of(self).map_err(|e| self.locate(e))
     }
 
-    fn locate(&self, err: FieldglassError) -> FieldglassError {
+    pub(crate) fn locate(&self, err: FieldglassError) -> FieldglassError {
         err.at(ifd_location(self.index, self.offset))
     }
 
