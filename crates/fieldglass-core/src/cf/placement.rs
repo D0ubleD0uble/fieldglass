@@ -81,6 +81,7 @@
 //! nothing. A latitude within 0.001° past a pole is read as that pole,
 //! exactly, so an `f32` 90 is a row a box up to the pole holds.
 
+use crate::error::quoted;
 use std::ops::Range;
 
 use super::geometry::{
@@ -253,7 +254,10 @@ fn declined_space_view(gm_attrs: &[Attribute], x: &Axis, y: &Axis) -> GridGeomet
 }
 
 fn no_such_array(array: &str) -> FieldglassError {
-    FieldglassError::Parse(format!("this container holds no array {array:?}"))
+    FieldglassError::Parse(format!(
+        "this container holds no array {array}",
+        array = quoted(array)
+    ))
 }
 
 /// Why `(y_dim, x_dim)` cannot be the two drawn axes of a slice of `array`, a
@@ -277,13 +281,15 @@ pub fn slice_axes_refusal(array: &str, rank: usize, y_dim: usize, x_dim: usize) 
     if let Some(past) = [y_dim, x_dim].into_iter().find(|&d| d >= rank) {
         let noun = if rank == 1 { "dimension" } else { "dimensions" };
         return Some(format!(
-            "dimension {past} is out of bounds for {array:?}, which has {rank} {noun}"
+            "dimension {past} is out of bounds for {array}, which has {rank} {noun}",
+            array = quoted(array)
         ));
     }
     (y_dim == x_dim).then(|| {
         format!(
-            "Y and X are both dimension {y_dim} of {array:?}; a slice draws two different \
-             dimensions"
+            "Y and X are both dimension {y_dim} of {array}; a slice draws two different \
+             dimensions",
+            array = quoted(array)
         )
     })
 }
@@ -931,10 +937,11 @@ fn refuses_past_poles(source: &dyn ArraySource, entry: &Entry<'_>) -> bool {
 /// `high`, run past the poles (#1305).
 fn past_the_poles(name: &str, (low, high): (f64, f64)) -> FieldglassError {
     FieldglassError::Parse(format!(
-        "coordinate {name:?} holds latitudes from {} to {}, past the poles, so the slices it \
+        "coordinate {name} holds latitudes from {} to {}, past the poles, so the slices it \
          spans cannot be placed: {LATITUDES}",
         short_degrees(low),
-        short_degrees(high)
+        short_degrees(high),
+        name = quoted(name)
     ))
 }
 
@@ -955,8 +962,9 @@ fn short_degrees(v: f64) -> String {
 /// `at` in the array `name`.
 fn no_position(name: &str, at: usize, what: &str) -> FieldglassError {
     FieldglassError::Parse(format!(
-        "coordinate {name:?} holds {what} at index {at}, so the slices it spans cannot be \
-         placed: a coordinate's values must all be present and finite"
+        "coordinate {name} holds {what} at index {at}, so the slices it spans cannot be \
+         placed: a coordinate's values must all be present and finite",
+        name = quoted(name)
     ))
 }
 
@@ -1147,6 +1155,7 @@ fn corner_value(
     entry: &Entry<'_>,
     name: &str,
     flat_index: usize,
+    place: &str,
 ) -> Result<f64, FieldglassError> {
     let raw = masked(source, entry)?
         .get(flat_index)
@@ -1154,9 +1163,10 @@ fn corner_value(
         .flatten()
         .ok_or_else(|| {
             FieldglassError::Parse(format!(
-                "coordinate {name:?} has no value at flat index {flat_index}, so the grid \
+                "coordinate {name} has no value at {place}, so the grid \
                  cannot be placed from its corner: a coordinate's values must all be present \
-                 and finite"
+                 and finite",
+                name = quoted(name)
             ))
         })?;
     let (scale, offset) = cf_scale_offset(&entry.array.attributes);
@@ -1165,8 +1175,9 @@ fn corner_value(
     // builds a grid with it (#1172).
     if !value.is_finite() {
         return Err(FieldglassError::Parse(format!(
-            "coordinate {name:?} is {value} at flat index {flat_index}, so the grid cannot be \
-             placed from its corner: a coordinate's values must all be present and finite"
+            "coordinate {name} is {value} at {place}, so the grid cannot be \
+             placed from its corner: a coordinate's values must all be present and finite",
+            name = quoted(name)
         )));
     }
     Ok(value)
@@ -1213,24 +1224,24 @@ fn wrf_geometry(
     // refused, naming it, when `XLAT` says it is a latitude, as WRF writes
     // it; otherwise it resolves no domain, as a projection the resolvers
     // decline does, and the slice is placed by what follows (#1305).
-    let corner_latitude = |flat: usize| -> Result<Option<f64>, FieldglassError> {
-        let lat = corner_value(source, xlat, "XLAT", flat)?;
+    let corner_latitude = |flat: usize, place: &str| -> Result<Option<f64>, FieldglassError> {
+        let lat = corner_value(source, xlat, "XLAT", flat, place)?;
         match pole_snapped(lat) {
             None if refuses_past_poles(source, xlat) => Err(FieldglassError::Parse(format!(
-                "coordinate \"XLAT\" holds the latitude {} at flat index {flat}, past the \
+                "coordinate \"XLAT\" holds the latitude {} at {place}, past the \
                  poles, so the grid cannot be placed from its corner: {LATITUDES}",
                 short_degrees(lat)
             ))),
             snapped => Ok(snapped),
         }
     };
-    let Some(lat_first) = corner_latitude(0)? else {
+    let Some(lat_first) = corner_latitude(0, "its first point")? else {
         return Ok(None);
     };
     if absent(&xlong.name) {
         return Ok(None);
     }
-    let lon_first = corner_value(source, xlong, "XLONG", 0)?;
+    let lon_first = corner_value(source, xlong, "XLONG", 0, "its first point")?;
     let globals = catalog.globals;
     // The `(lat, lon)` of the far corner — `[nj - 1, ni - 1]` in C order.
     // Mercator and unrotated lat/lon are corner-pinned, so they alone need it.
@@ -1246,8 +1257,8 @@ fn wrf_geometry(
             ))
         })?;
         Ok((
-            corner_latitude(flat)?,
-            corner_value(source, xlong, "XLONG", flat)?,
+            corner_latitude(flat, "its last point")?,
+            corner_value(source, xlong, "XLONG", flat, "its last point")?,
         ))
     };
     Ok(match map_proj {

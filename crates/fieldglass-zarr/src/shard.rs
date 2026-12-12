@@ -87,6 +87,7 @@
 //! return the array's order. The [`ShardIndex`] a layout reads, and an inner
 //! chunk from [`Sharding::decode_inner`], stay in the stored order.
 
+use fieldglass_core::quoted;
 use std::borrow::Cow;
 
 use crate::codec::CodecChain;
@@ -369,7 +370,8 @@ impl ShardLayout {
             Some("start") => IndexLocation::Start,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "a `sharding_indexed` codec states index_location {other:?}"
+                    "a `sharding_indexed` codec states index_location {other}",
+                    other = quoted(other)
                 )));
             }
         };

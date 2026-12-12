@@ -356,5 +356,9 @@ pub use fieldglass_core::color_table::{ColorTable, CptError, parse_cpt};
 /// rather than implementing a second color path (ADR-0006 decision 3).
 #[cfg(feature = "render")]
 pub use fieldglass_core::colormap::{Colormap, PALETTE_LUT_LEN, Palette, ScaleMode, colormaps};
+/// A name quoted for an error message, as it was typed (#1659). A host that
+/// words a refusal of its own about a variable, a key or a path uses this
+/// instead of `{:?}`, so its text matches the engine's.
+pub use fieldglass_core::quoted;
 #[cfg(feature = "render")]
 pub use shader::{GLSL, shader_index, shader_mask, shader_values};

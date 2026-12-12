@@ -21,6 +21,7 @@
 
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::{ChunkGrid, ChunkKeyEncoding};
+use fieldglass_core::quoted;
 use serde_json::Value;
 
 use crate::dtype::DType;
@@ -153,7 +154,8 @@ impl ArrayMetadata {
             Some("F") => ElementOrder::Fortran,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "Zarr v2 .zarray states order {other:?}, which is neither C nor F"
+                    "Zarr v2 .zarray states order {other}, which is neither C nor F",
+                    other = quoted(other)
                 )));
             }
         };
@@ -194,7 +196,8 @@ impl ArrayMetadata {
             Some("regular") => {}
             Some(other) => {
                 return Err(FieldglassError::UnsupportedSection(format!(
-                    "Zarr v3 chunk grid {other:?} is not read (only `regular` is)"
+                    "Zarr v3 chunk grid {other} is not read (only `regular` is)",
+                    other = quoted(other)
                 )));
             }
             None => {
@@ -222,8 +225,9 @@ impl ArrayMetadata {
                     Some("v2") => ChunkKeyEncoding::V2,
                     Some(other) => {
                         return Err(FieldglassError::UnsupportedSection(format!(
-                            "Zarr v3 chunk key encoding {other:?} is not read \
-                             (only `default` and `v2` are)"
+                            "Zarr v3 chunk key encoding {other} is not read \
+                             (only `default` and `v2` are)",
+                            other = quoted(other)
                         )));
                     }
                     None => {

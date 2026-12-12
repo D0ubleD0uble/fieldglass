@@ -32,6 +32,7 @@ use crate::shard::Sharding;
 use crate::{blosc, crc32c, deflate, lz4, shuffle, zstd};
 use fieldglass_core::FieldglassError;
 use fieldglass_core::output_limits;
+use fieldglass_core::quoted;
 use serde_json::Value;
 
 /// One stage of a chain, in the direction the encoder applied it.
@@ -170,7 +171,8 @@ impl Codec {
                     Some("big") => Endian::Big,
                     Some(other) => {
                         return Err(FieldglassError::Parse(format!(
-                            "Zarr v3 `bytes` codec states endian {other:?}"
+                            "Zarr v3 `bytes` codec states endian {other}",
+                            other = quoted(other)
                         )));
                     }
                 };
@@ -222,8 +224,9 @@ impl Codec {
 /// must not name it as decoded.
 fn unsupported(name: &str, kind: &str, also: &str) -> FieldglassError {
     FieldglassError::UnsupportedSection(format!(
-        "Zarr {kind} {name:?} is not decoded (blosc, zlib, gzip, zstd, lz4, shuffle, \
-         bytes, transpose, crc32c and sharding_indexed are{also})"
+        "Zarr {kind} {name} is not decoded (blosc, zlib, gzip, zstd, lz4, shuffle, \
+         bytes, transpose, crc32c and sharding_indexed are{also})",
+        name = quoted(name)
     ))
 }
 

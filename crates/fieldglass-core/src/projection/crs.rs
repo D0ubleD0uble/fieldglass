@@ -56,6 +56,7 @@ use super::{
     LambertProjector, LatLonParams, MercatorParams, PolarStereoParams, PolarStereoProjector,
     RAD2DEG, TransverseMercatorParams, is_oblate_spheroid,
 };
+use crate::error::quoted;
 
 /// The figure of the Earth a CRS is defined on: a sphere, or an oblate
 /// ellipsoid of revolution.
@@ -830,7 +831,10 @@ pub(crate) fn check_crs(crs: &CrsParams) -> Result<(), CrsRefusal> {
     if let Method::Other(name) = &crs.method {
         return Err(CrsRefusal::new(
             UnknownMethod,
-            format!("the projection method {name:?} is not one Fieldglass places"),
+            format!(
+                "the projection method {name} is not one Fieldglass places",
+                name = quoted(name)
+            ),
         ));
     }
     let needs_sphere = matches!(

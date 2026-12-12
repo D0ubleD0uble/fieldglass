@@ -1381,9 +1381,10 @@ pub fn undecodable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 fn wrong_index_count(array: &str, rank: usize, given: usize, why: &str) -> Error {
     Error::invalid_option(format!(
-        "{given} {} given for {array:?}, which has {rank} {} ({why})",
+        "{given} {} given for {array}, which has {rank} {} ({why})",
         if given == 1 { "index" } else { "indices" },
         if rank == 1 { "dimension" } else { "dimensions" },
+        array = fieldglass_core::quoted(array)
     ))
 }
 
@@ -1404,8 +1405,8 @@ fn line_region(
     let rank = var.dims.len();
     if span && along >= rank {
         return Err(Error::invalid_option(format!(
-            "{:?} has {rank} dimensions, so along_dim {along} is outside them",
-            var.name
+            "{} has {rank} dimensions, so along_dim {along} is outside them",
+            fieldglass_core::quoted(&var.name)
         )));
     }
     if indices.len() != rank {
@@ -1449,8 +1450,10 @@ fn check_index_in_axis(
     }
     if at >= length {
         return Err(Error::invalid_option(format!(
-            "index {at} is past the end of {array:?}'s dimension {d} \
-                 ({dim_name:?}, length {length})"
+            "index {at} is past the end of {array}'s dimension {d} \
+                 ({dim_name}, length {length})",
+            dim_name = fieldglass_core::quoted(dim_name),
+            array = fieldglass_core::quoted(array)
         )));
     }
     Ok(())
@@ -1463,7 +1466,9 @@ fn check_index_in_axis(
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 fn empty_axis(array: &str, d: usize, dim_name: &str) -> Error {
     Error::unsupported(format!(
-        "nothing to draw: {dim_name:?} (dimension {d} of {array:?}) has length 0"
+        "nothing to draw: {dim_name} (dimension {d} of {array}) has length 0",
+        dim_name = fieldglass_core::quoted(dim_name),
+        array = fieldglass_core::quoted(array)
     ))
 }
 
@@ -1739,9 +1744,9 @@ pub fn line_through_combined(
         if line_a.dimension != line_b.dimension || n != line_b.mask.len() {
             return Err(Error::unsupported(format!(
                 "the two lines of a combined line run along the same axis; `a` runs along \
-                     {:?} ({n} points), `b` along {:?} ({} points)",
-                line_a.dimension,
-                line_b.dimension,
+                     {} ({n} points), `b` along {} ({} points)",
+                fieldglass_core::quoted(&line_a.dimension),
+                fieldglass_core::quoted(&line_b.dimension),
                 line_b.mask.len()
             )));
         }
@@ -1788,8 +1793,8 @@ pub fn axis_values(source: &dyn ArraySource, array: &str, dim: u32) -> Result<Ax
         .dims
         .get(dim as usize)
         .ok_or(Error::invalid_option(format!(
-            "{:?} has {} dimensions, so dim {dim} is outside them",
-            var.name,
+            "{} has {} dimensions, so dim {dim} is outside them",
+            fieldglass_core::quoted(&var.name),
             var.dims.len()
         )))?;
     let coordinates = axis_coordinates(source, &axis.name, axis.length);
@@ -1821,7 +1826,8 @@ pub fn axis_values(source: &dyn ArraySource, array: &str, dim: u32) -> Result<Ax
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 fn no_such_array(array: &str, renderable: usize) -> Error {
     Error::invalid_option(format!(
-        "no renderable array is named {array:?}; the source lists {renderable} renderable arrays"
+        "no renderable array is named {array}; the source lists {renderable} renderable arrays",
+        array = fieldglass_core::quoted(array)
     ))
 }
 
@@ -2248,14 +2254,17 @@ impl<'s> PlacementNotes<'s> {
             .map(|p| {
                 let (low, high, beyond) = p.values();
                 format!(
-                    "{:?} holds {} from {low} to {high}, {beyond}, so the field is not placed \
+                    "{} holds {} from {low} to {high}, {beyond}, so the field is not placed \
                      on the map by it",
-                    p.name,
+                    fieldglass_core::quoted(&p.name),
                     p.kind_plural(),
                 )
             })
             .chain(skipped.take().into_iter().map(|name| {
-                format!("{name:?} cannot be decoded, so the field is not placed on the map by it")
+                format!(
+                    "{name} cannot be decoded, so the field is not placed on the map by it",
+                    name = fieldglass_core::quoted(&name)
+                )
             }))
             .collect();
         (
@@ -2509,9 +2518,12 @@ fn placed_by_name_note(
     let why = match named.as_slice() {
         [] if lost.unnamed() > 0 && absent => "some of its attributes were not read".into(),
         [] => return None,
-        [one] => format!("its attribute {one:?} was not read"),
+        [one] => format!(
+            "its attribute {one} was not read",
+            one = fieldglass_core::quoted(one)
+        ),
         several => {
-            let quoted: Vec<String> = several.iter().map(|n| format!("{n:?}")).collect();
+            let quoted: Vec<String> = several.iter().map(|n| fieldglass_core::quoted(n)).collect();
             format!("its attributes {} were not read", quoted.join(", "))
         }
     };
@@ -2529,7 +2541,10 @@ fn placed_by_name_note(
         AxisKind::Longitude => "longitude",
     };
     Some((
-        format!("{name:?} is read as {kind} from its name alone: {why}{past}"),
+        format!(
+            "{name} is read as {kind} from its name alone: {why}{past}",
+            name = fieldglass_core::quoted(name)
+        ),
         told,
     ))
 }

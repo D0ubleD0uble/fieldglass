@@ -29,6 +29,7 @@
 //! `decodeSlice`, `decodeLine`) works on a store as on a NetCDF file, reading
 //! whatever chunks the call covers.
 
+use fieldglass::quoted;
 use fieldglass::{DecodeOptions, PrefetchedObjects, Session, WindowRequest};
 use js_sys::{Map, Object, Uint8Array};
 use wasm_bindgen::JsCast;
@@ -135,8 +136,9 @@ fn read_objects(objects: &JsValue) -> Result<PrefetchedObjects, JsValue> {
         }
         let Some((size, ranges)) = object_ranges(&key, &value)? else {
             return Err(invalid(format!(
-                "the object {key:?} must be a Uint8Array, `{{ size, ranges }}` for parts of \
-                 it, or null for one the store does not hold"
+                "the object {key} must be a Uint8Array, `{{ size, ranges }}` for parts of \
+                 it, or null for one the store does not hold",
+                key = quoted(&key)
             )));
         };
         // No ranges still states the size, so a read names the ranges it
@@ -169,21 +171,24 @@ fn object_ranges(key: &str, value: &JsValue) -> Result<Option<ObjectParts>, JsVa
     }
     let size = byte_count(&js_sys::Reflect::get(value, &"size".into())?).ok_or_else(|| {
         invalid(format!(
-            "the object {key:?} needs `size`, its whole length in bytes"
+            "the object {key} needs `size`, its whole length in bytes",
+            key = quoted(key)
         ))
     })?;
     let ranges = js_sys::Reflect::get(value, &"ranges".into())?;
     if !js_sys::Array::is_array(&ranges) {
         return Err(invalid(format!(
-            "the object {key:?} needs `ranges`, a list of `{{ offset, bytes }}`"
+            "the object {key} needs `ranges`, a list of `{{ offset, bytes }}`",
+            key = quoted(key)
         )));
     }
     let mut out = Vec::new();
     for range in ranges.unchecked_into::<js_sys::Array>().iter() {
         let bad = || {
             invalid(format!(
-                "each range of {key:?} must be `{{ offset, bytes }}`: a byte offset and a \
-                 Uint8Array"
+                "each range of {key} must be `{{ offset, bytes }}`: a byte offset and a \
+                 Uint8Array",
+                key = quoted(key)
             ))
         };
         if !range.is_object()

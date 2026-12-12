@@ -34,6 +34,7 @@
 //! planning the `refs` beside it and silently omitting everything `gen` would
 //! have produced.
 
+use fieldglass_core::quoted;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
@@ -258,7 +259,7 @@ impl KerchunkRefs {
             if let Some(bytes) = self.inline(&key) {
                 let text = std::str::from_utf8(bytes).map_err(|e| FetchPlanError::Document {
                     dialect: Dialect::ZarrMetadata,
-                    detail: format!("{key:?}: {e}"),
+                    detail: format!("{key}: {e}", key = quoted(&key)),
                 })?;
                 return ArrayMetadata::parse(text).map_err(|e| FetchPlanError::Metadata {
                     key: key.clone(),
@@ -523,7 +524,10 @@ fn resolve(
             .find("}}")
             .ok_or_else(|| FetchPlanError::BadReference {
                 key: key.to_string(),
-                detail: format!("the URL {url:?} has a `{{{{` with no closing `}}}}`"),
+                detail: format!(
+                    "the URL {url} has a `{{{{` with no closing `}}}}`",
+                    url = quoted(url)
+                ),
             })?;
         let name = after[..close].trim();
 

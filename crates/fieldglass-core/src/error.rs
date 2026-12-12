@@ -172,7 +172,7 @@ fn count_keys(n: usize) -> String {
 /// keys, since a read can owe thousands of chunks and the full list is data.
 fn name_keys(keys: &[String]) -> String {
     const NAMED: usize = 4;
-    let mut out: Vec<String> = keys.iter().take(NAMED).map(|k| format!("{k:?}")).collect();
+    let mut out: Vec<String> = keys.iter().take(NAMED).map(|k| quoted(k)).collect();
     if keys.len() > NAMED {
         out.push(format!("and {} more", keys.len() - NAMED));
     }
@@ -320,7 +320,7 @@ impl std::fmt::Display for ErrorLocation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut parts = Vec::new();
         if let Some(v) = &self.variable {
-            parts.push(format!("variable {v:?}"));
+            parts.push(format!("variable {}", quoted(v)));
         }
         match (self.message_index, self.field_in_message) {
             (Some(i), Some(k)) => parts.push(format!("entry {i} (field {k} of its message)")),
@@ -459,9 +459,113 @@ pub fn printable_bytes(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Quote a name from a file or a request for an error message: wrapped in
+/// `"`, with only what would break the quoting or hide in it escaped.
+///
+/// Rust's `{:?}` is not that: it also escapes every combining mark, so
+/// `temperature` typed with a decomposed `e` and an acute accent (what a Zarr
+/// directory made on a macOS HFS+ volume holds) reads back as
+/// `"tempe\u{301}rature"`, while the variables list shows it as typed. This
+/// writes text as it was typed, except for:
+///
+/// - `"` and `\`, escaped with a backslash, so the quoted text ends where the
+///   name ends;
+/// - the control characters (Unicode category Cc), as `\n`, `\r`, `\t`, `\0`
+///   or `\u{..}`;
+/// - the invisible format characters (category Cf: the zero-width space and
+///   joiners, the bidirectional marks, the byte order mark, the soft hyphen)
+///   and the line and paragraph separators (U+2028, U+2029), as `\u{..}`.
+///   They draw nothing, so a refusal that names one would otherwise look like
+///   it quoted a name identical to the one beside it.
+///
+/// Combining marks, composed or decomposed letters, emoji and every other
+/// printable character pass through unchanged. The text is wording for a
+/// message, not a format to parse back.
+#[must_use]
+pub fn quoted(name: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(name.len() + 2);
+    out.push('"');
+    for c in name.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            c if c.is_control() || is_invisible_format(c) => {
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A character that draws nothing and is not a control character: Unicode
+/// category Cf, plus the line and paragraph separators (Zl, Zp). The standard
+/// library has no test for the category, and a table crate would add a
+/// dependency to every format reader, so the ranges are listed here (Unicode
+/// 16; the category is stable and new members are rare).
+fn is_invisible_format(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x2028..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoted_writes_a_decomposed_name_as_typed() {
+        // `e` then U+0301, as HFS+ stores it: `{:?}` writes `\u{301}`.
+        assert_eq!(quoted("tempe\u{301}rature"), "\"tempe\u{301}rature\"");
+        assert_eq!(quoted("temp\u{e9}rature"), "\"temp\u{e9}rature\"");
+        assert_eq!(
+            quoted("\u{6e29}\u{5ea6} \u{1f321}"),
+            "\"\u{6e29}\u{5ea6} \u{1f321}\""
+        );
+    }
+
+    #[test]
+    fn quoted_escapes_what_breaks_or_hides_in_the_quotes() {
+        assert_eq!(quoted(r#"a"b\c"#), r#""a\"b\\c""#);
+        assert_eq!(quoted("a\nb\t\r\0"), r#""a\nb\t\r\0""#);
+        assert_eq!(quoted("\u{1b}\u{7f}\u{85}"), r#""\u{1b}\u{7f}\u{85}""#);
+        // The invisible format characters are made visible: zero-width
+        // space, joiner, byte order mark, right-to-left override, soft
+        // hyphen and line separator.
+        assert_eq!(quoted("a\u{200b}b"), r#""a\u{200b}b""#);
+        assert_eq!(
+            quoted("\u{200d}\u{feff}\u{202e}\u{ad}\u{2028}"),
+            r#""\u{200d}\u{feff}\u{202e}\u{ad}\u{2028}""#
+        );
+        assert_eq!(quoted(""), "\"\"");
+    }
 
     #[test]
     fn printable_bytes_escapes_the_unprintable_and_keeps_the_rest() {
