@@ -12,6 +12,10 @@ that this build places the same rows:
   the nodes, 49.060719 N down to 5.45204 N.
 * `single_row_gaussian_n8.grib2`: the same columns on one row, node 5,
   27.259208 N.
+* `off_node_band_gaussian_n8.grib2`: three rows from 30 N to 10 N, which are
+  no Gaussian latitudes. eccodes refuses to place it (`Failed to find index for
+  latitude=30`), so there is no oracle file; the fixture is what a reader's
+  decline is tested on.
 
 The node latitudes are the Gauss-Legendre roots of order 16 in degrees, to the
 microdegree a GRIB2 corner holds. Every value is 0: the files are for
@@ -41,6 +45,12 @@ CASES = {
         "nj": 1,
         "first": 27.259208,
         "last": 27.259208,
+    },
+    "off_node_band_gaussian_n8.grib2": {
+        "nj": 3,
+        "first": 30.0,
+        "last": 10.0,
+        "refused": True,
     },
 }
 
@@ -85,6 +95,10 @@ def main() -> None:
                 encoding="utf-8",
             )
             run("grib_filter", str(rules), str(gridded))
+        if case.get("refused"):
+            # eccodes cannot iterate this grid, which is the point.
+            print(f"{name}  {out.stat().st_size} bytes, refused by eccodes {version}")
+            continue
         points = []
         for line in run("grib_get_data", "-L", "%.9f %.9f", str(out)).splitlines()[1:]:
             lat, lon, _value = line.split()

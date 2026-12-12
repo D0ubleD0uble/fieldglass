@@ -74,6 +74,19 @@ fn a_band_cut_regular_gaussian_grid_geolocates_as_eccodes_does() {
     }
 }
 
+const OFF_NODE_BAND_GAUSSIAN: &[u8] = include_bytes!("fixtures/off_node_band_gaussian_n8.grib2");
+
+/// A band of a regular Gaussian grid whose first latitude is no Gaussian
+/// latitude has no rows to sit on. eccodes refuses it (`Failed to find index
+/// for latitude=30`), so it is declined under its family's name rather than
+/// drawn from the pole (#1986).
+#[test]
+fn a_gaussian_band_off_the_nodes_is_declined_not_drawn_from_the_pole() {
+    let reader = Grib2Reader::from_bytes(OFF_NODE_BAND_GAUSSIAN.to_vec()).expect("parse");
+    let geometry = fieldglass_core::projection::GridGeometry::from(&*reader.messages[0].gds);
+    assert_eq!(geometry.kind(), "unsupported");
+    assert_eq!(geometry.declined_family(), Some("gaussian"));
+}
 const ECMWF_GAUSSIAN: &[u8] = include_bytes!("fixtures/reduced_gaussian_pressure_level.grib2");
 const ROTATED_LATLON: &[u8] = include_bytes!("fixtures/rotated_latlon_surface.grib2");
 const POLAR_STEREO: &[u8] = include_bytes!("fixtures/polar_stereographic_surface.grib2");

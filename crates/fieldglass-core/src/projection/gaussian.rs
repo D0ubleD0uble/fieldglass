@@ -647,6 +647,76 @@ pub(crate) fn gaussian_inverse(p: &GaussianParams, lat: f64, lon: f64) -> Option
     GaussianProjector::new(*p).inverse(lat, lon)
 }
 
+/// The `nj` consecutive nodes of `nodes` (the grid's Gauss-Legendre latitudes
+/// in its scan order) that a grid's rows sit on: the run starting at the node
+/// `lat_first` names, which must end on `lat_last`, both within
+/// [`NODE_MATCH_EPS`]. The reason it is not one is the error (#1986).
+fn node_run(p: &GaussianParams, nodes: &[f64]) -> Result<Vec<f64>, String> {
+    let n = p.n_parallels;
+    let nearest = nodes
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            (*a - p.lat_first)
+                .abs()
+                .total_cmp(&(*b - p.lat_first).abs())
+        })
+        .filter(|(_, lat)| (**lat - p.lat_first).abs() <= NODE_MATCH_EPS);
+    let Some((k, _)) = nearest else {
+        return Err(format!(
+            "its first latitude {}° is not one of the {} Gaussian latitudes of an N{n} grid, \
+             so its {} rows have no latitude to sit on",
+            p.lat_first,
+            nodes.len(),
+            p.nj
+        ));
+    };
+    let end = k.saturating_add(p.nj as usize);
+    if p.nj < 1 || end > nodes.len() {
+        return Err(format!(
+            "its {} rows from the first latitude {}° run past the last of the {} Gaussian \
+             latitudes of an N{n} grid",
+            p.nj,
+            p.lat_first,
+            nodes.len()
+        ));
+    }
+    let run = nodes[k..end].to_vec();
+    let last = run[run.len() - 1];
+    if (last - p.lat_last).abs() > NODE_MATCH_EPS {
+        return Err(format!(
+            "its {} rows from the first latitude {}° end at {last}°, not at its last latitude \
+             {}° (an N{n} grid)",
+            p.nj, p.lat_first, p.lat_last
+        ));
+    }
+    Ok(run)
+}
+
+impl GaussianParams {
+    /// Why this regular Gaussian grid's rows cannot be placed, or `None` when
+    /// they can (#1986).
+    ///
+    /// A grid with all `2N` rows is global and always placeable. A grid cut to
+    /// a band, or to one row, needs its first latitude to be one of the `2N`
+    /// Gauss-Legendre latitudes, the band to stay inside them, and its last row
+    /// to land on the stated last latitude, each within a millidegree. eccodes
+    /// refuses the same grids (`Failed to find index for latitude`), and a
+    /// reader declines them rather than draw the band from the pole.
+    pub fn row_placement_refusal(&self) -> Option<String> {
+        if self.nj == 2 * self.n_parallels {
+            return None;
+        }
+        let mut nodes = gaussian_latitudes(self.n_parallels);
+        if self.lat_first <= self.lat_last {
+            nodes.reverse();
+        }
+        node_run(self, &nodes)
+            .err()
+            .map(|why| format!("the Gaussian grid cannot be placed: {why}"))
+    }
+}
+
 /// How far `lat_first` may sit from a Gauss–Legendre node, in degrees, and
 /// still name it. A GRIB1 corner is in whole millidegrees, so it can be off its
 /// node by half of one.
@@ -682,21 +752,8 @@ impl GaussianProjector {
         if !north_to_south {
             row_lats.reverse();
         }
-        let start = row_lats
-            .iter()
-            .enumerate()
-            .min_by(|(_, a), (_, b)| {
-                (*a - params.lat_first)
-                    .abs()
-                    .total_cmp(&(*b - params.lat_first).abs())
-            })
-            .filter(|(_, lat)| (**lat - params.lat_first).abs() <= NODE_MATCH_EPS)
-            .map(|(k, _)| k);
-        if let Some(k) = start {
-            let end = k.saturating_add(params.nj as usize);
-            if params.nj >= 1 && end <= row_lats.len() {
-                row_lats = row_lats[k..end].to_vec();
-            }
+        if let Ok(run) = node_run(&params, &row_lats) {
+            row_lats = run;
         }
         Self {
             params,

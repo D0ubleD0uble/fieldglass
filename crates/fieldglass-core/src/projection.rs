@@ -3247,6 +3247,42 @@ mod tests {
         ));
     }
 
+    /// A band of a regular Gaussian grid that has no rows to sit on is
+    /// refused rather than drawn from the pole (#1986), as eccodes refuses it.
+    #[test]
+    fn a_gaussian_band_with_no_rows_to_sit_on_is_refused() {
+        let roots = gaussian_latitudes(4);
+        let band = |lat_first: f64, nj: u32, lat_last: f64| GaussianParams {
+            ni: 8,
+            nj,
+            lat_first,
+            lon_first: 0.0,
+            lat_last,
+            lon_last: 315.0,
+            n_parallels: 4,
+        };
+        // Placeable: a band on the nodes, and any global grid (`nj == 2N`).
+        assert_eq!(band(roots[2], 3, roots[4]).row_placement_refusal(), None);
+        assert_eq!(band(roots[5], 1, roots[5]).row_placement_refusal(), None);
+        assert_eq!(band(78.0, 8, -78.0).row_placement_refusal(), None);
+        // A first latitude that is no node names no row, and the reason names
+        // the latitude and N.
+        let why = band(30.0, 3, 10.0)
+            .row_placement_refusal()
+            .expect("off node");
+        assert!(why.contains("30°") && why.contains("N4"), "{why}");
+        // A run that passes the last node.
+        let why = band(roots[6], 3, roots[7])
+            .row_placement_refusal()
+            .expect("past");
+        assert!(why.contains("run past") && why.contains("N4"), "{why}");
+        // A run whose last row is not the stated last latitude.
+        let why = band(roots[2], 3, roots[5])
+            .row_placement_refusal()
+            .expect("last");
+        assert!(why.contains("not at its last latitude"), "{why}");
+    }
+
     #[test]
     fn gaussian_forward_follows_a_south_to_north_scan() {
         // A south-first grid reverses the row order; the forward map must follow

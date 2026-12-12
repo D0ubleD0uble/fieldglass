@@ -1275,6 +1275,12 @@ a first latitude that is no node. Every value is 0; the messages are for
 placement. No data from anywhere else is in them, so there is no upstream
 provenance or licensing constraint.
 
+`off_node_band_gaussian_n8.grib2` is the same sample cut to three rows from
+30 N to 10 N, which are no Gaussian latitudes of an N = 8 grid. eccodes
+refuses to iterate it, so it has no `.latlon.json`; it is what the reader's
+decline is tested on. Its `.eccodes.ref.json` is from
+`tools/regenerate-eccodes-snapshots.py`.
+
 Each `.latlon.json` is the latitude and longitude of every point from
 `grib_get_data -L '%.9f %.9f'` on the same eccodes: its `gaussian` iterator
 places rows from the node `latitudeOfFirstGridPoint` names, which is the oracle

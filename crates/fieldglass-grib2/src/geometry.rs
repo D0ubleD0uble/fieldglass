@@ -143,7 +143,7 @@ impl From<&GridDefinitionSection> for GridGeometry {
                     // was declined above, so the fallback is never taken.
                     None => (t.ni.unwrap_or(0), t.lo2),
                 };
-                Self::Gaussian(GaussianParams {
+                let params = GaussianParams {
                     ni,
                     nj: t.nj,
                     lat_first: t.la1,
@@ -151,7 +151,15 @@ impl From<&GridDefinitionSection> for GridGeometry {
                     lat_last: t.la2,
                     lon_last,
                     n_parallels: t.n_parallels,
-                })
+                };
+                // A band of rows whose first latitude is no Gaussian latitude,
+                // or that does not end where it says, has no rows to sit on,
+                // and eccodes refuses it the same way (#1986).
+                if params.row_placement_refusal().is_some() {
+                    declined(gds)
+                } else {
+                    Self::Gaussian(params)
+                }
             }
             // Read off the template, as the three below are, so the corner
             // the section derives and the grid core places are one grid.
