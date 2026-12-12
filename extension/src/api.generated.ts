@@ -268,6 +268,10 @@ export interface AxisValues {
    *   shown as a date: its units and calendar hold several values`.
    *   With different kinds, `not shown as a date: its units hold
    *   several values and its calendar is not text`.
+   * - Neither at fault, and a `month_lengths` attribute, which
+   *   defines a calendar of the file's own (CF §4.4.5) that no host
+   *   counts, whatever `calendar` says (#1033): `not shown as a date:
+   *   its calendar is one the file defines with month_lengths`.
    *
    * What the reader could not read (#1687), from
    * `ArraySource::unread_attribute_names`:
@@ -322,6 +326,48 @@ export interface AxisValues {
    * prose, for showing; it may be reworded.
    */
   calendarNotDated: string | null;
+  /**
+   * Each coordinate as a date and time on the axis's own calendar, in
+   * index order, or `None` for an axis whose values are not dates
+   * (#1033).
+   *
+   * Set for a time axis whose `units` are `<unit> since <reference>`
+   * and whose `calendar` is one CF defines and Fieldglass counts:
+   * `standard` (or `gregorian`, or none stated), `proleptic_gregorian`,
+   * `julian`, `noleap` (`365_day`), `all_leap` (`366_day`) and
+   * `360_day`, in any letter case. So `360 days since 2000-01-01` on
+   * `360_day` is `2001-01-01T00:00:00`, not the Gregorian 2000-12-26.
+   * `None` for any other calendar, such as `none`, `utc`, `tai` or one
+   * a file defines with `month_lengths`, for a reference that is not a
+   * date of its calendar, and for an axis with `not_dated` or
+   * `calendar_not_dated` set.
+   *
+   * **The format is stable, and a host may parse it.** Each date is
+   * ISO 8601's `YYYY-MM-DDTHH:MM:SS`, the year in four digits, rounded
+   * to the millisecond: `.mmm` follows the seconds, three digits,
+   * only when the time falls off a whole second; a year below 0 is
+   * written with a `-` before its four digits (`-0001-12-31T00:00:00`,
+   * years counted astronomically, so year 0 is the year before year
+   * 1). No zone is written: a zone offset in the reference is applied,
+   * so every date is at zero offset.
+   *
+   * The list is all or nothing: `None` too when any value has no date,
+   * one past the years -9999 to 9999, or before year 1 on `standard`
+   * or `julian`, where CF makes negative years invalid and year 0
+   * marks a deprecated climatology, so it is not dated. An axis reads
+   * as dates from end to end or as numbers from end to end. The rules
+   * are those of the core crate's `cf::time` module, checked against
+   * cftime.
+   *
+   * `months since` and `years since` are not dated: UDUNITS makes a
+   * month a twelfth of a year of 365.242198781 days, not a calendar
+   * month, so `1 months since 2000-01-01` is 2000-01-31T10:29:03.831 and
+   * would read as a date nobody meant.
+   *
+   * A host that writes the axis as dates can take them from here, so
+   * every host counts a calendar the same way.
+   */
+  dates: string[] | null;
 }
 
 /**
@@ -1716,6 +1762,12 @@ export interface Line {
    * on, and shows this in place of `coordinate_not_dated`.
    */
   coordinateCalendarNotDated: string | null;
+  /**
+   * Each coordinate as a date and time on the axis's own calendar, as
+   * `AxisValues::dates` reads them, when there are coordinates and
+   * they are dates (#1033).
+   */
+  coordinateDates: string[] | null;
 }
 
 /**
