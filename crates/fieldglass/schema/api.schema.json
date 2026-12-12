@@ -1318,7 +1318,7 @@
           "type": "boolean"
         },
         "zonalMean": {
-          "description": "A zonal mean can be taken: the grid's rows are circles of latitude.",
+          "description": "A zonal mean can be taken: the grid's rows are circles of latitude,\nand each has a latitude to report (a lat/lon grid of one row or one\ncolumn has none).",
           "type": "boolean"
         }
       },
