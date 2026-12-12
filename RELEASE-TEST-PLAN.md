@@ -805,6 +805,12 @@ are about what the panel shows, not the exact position.
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
+- **#1833, `Codec::FixedScaleOffset`.** A Zarr v2 `fixedscaleoffset` filter
+  is now listed in the Rust `CodecChain::steps()`, which no host surface
+  shows, and the decoded values do not change. `tests/fixedscaleoffset.rs` in
+  `fieldglass-zarr` checks the listed steps and the chain rebuilt from them on
+  every fixture, and `every_array_reads_what_zarr_python_reads` still holds
+  the values bit for bit to zarr-python's.
 - **#1683, three new conformance operations and the `#[non_exhaustive]`
   conformance types.** The `conformance` feature is a test harness, with no
   behavior to see in the extension or the npm package.

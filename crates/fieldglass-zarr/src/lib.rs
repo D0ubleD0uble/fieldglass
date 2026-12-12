@@ -102,7 +102,7 @@ pub mod crc32c;
 pub mod deflate;
 pub mod dtype;
 #[cfg(feature = "codecs")]
-mod fixedscaleoffset;
+pub mod fixedscaleoffset;
 #[cfg(feature = "codecs")]
 pub mod lz4;
 pub mod metadata;
@@ -120,6 +120,8 @@ pub mod zstd;
 #[cfg(feature = "codecs")]
 pub use codec::{Codec, CodecChain};
 pub use dtype::{DType, Endian, ScalarKind};
+#[cfg(feature = "codecs")]
+pub use fixedscaleoffset::FixedScaleOffset;
 pub use metadata::{ArrayMetadata, CodecSource, ElementOrder};
 // Re-exported for the reason `FieldglassError` is: a consumer reading an
 // array's metadata gets the shared model's types without a `fieldglass-core`
@@ -280,12 +282,12 @@ impl ChunkDecoder {
         &self.chunk_shape
     }
 
-    /// The codec chain: its [`Codec`] stages, in the order the encoder applied
-    /// them.
+    /// The codec chain: every [`Codec`] stage, in the order the encoder
+    /// applied them.
     ///
-    /// A Zarr v2 `fixedscaleoffset` filter is not a [`Codec`] and is not
-    /// listed in [`CodecChain::steps`];
-    /// [`CodecChain::has_value_filters`] says whether the chain has one.
+    /// [`CodecChain::steps`] is the whole chain. A Zarr v2 `fixedscaleoffset`
+    /// filter is listed there as [`Codec::FixedScaleOffset`], with the
+    /// transpose of an array in Fortran order ahead of it.
     #[must_use]
     pub fn chain(&self) -> &CodecChain {
         &self.chain

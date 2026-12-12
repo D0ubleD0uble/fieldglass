@@ -6,7 +6,8 @@
 //! * **v2** splits it in two. `filters` is a list applied to the array before
 //!   serialization, and `compressor` is a single codec applied to the bytes
 //!   afterwards. Together they are one ordered pipeline: filters, then the
-//!   compressor.
+//!   compressor. A numcodecs `fixedscaleoffset` filter is an array→array
+//!   step in that pipeline, as zarrs and zarr-python 3 treat it.
 //! * **v3** states one `codecs` list, and gives each codec a declared kind —
 //!   array→array (`transpose`), array→bytes (`bytes`, `sharding_indexed`), and
 //!   bytes→bytes (`blosc`, `gzip`, `zstd`, `crc32c`). The list is in the same
@@ -91,6 +92,20 @@ pub enum Codec {
     ///   fetches each shard whole. A codec there that is not bytes→bytes is
     ///   refused when the metadata is read, as the specification forbids it.
     Sharding(Box<Sharding>),
+    /// numcodecs' `fixedscaleoffset` filter (#1823, #1833): an array→array
+    /// step that stores each element as an
+    /// integer or float code, `round((x - offset) * scale)`.
+    ///
+    /// It changes the element type. It is handed
+    /// [`dtype`](FixedScaleOffset::dtype) elements on encode and hands on
+    /// [`astype`](FixedScaleOffset::astype) codes, so the steps after it in
+    /// the chain work on the codes.
+    ///
+    /// Today it is read only from a Zarr v2 array's `filters`; a Zarr v3
+    /// `numcodecs.fixedscaleoffset` codec is not read yet. Boxed, as
+    /// [`Sharding`](Self::Sharding) is, so that every other step stays as
+    /// small as it was.
+    FixedScaleOffset(Box<FixedScaleOffset>),
 }
 
 impl Codec {
@@ -118,8 +133,9 @@ impl Codec {
                     .and_then(|n| usize::try_from(n).ok())
                     .unwrap_or(element_size),
             }),
-            // Read by `CodecChain::from_v2` from the filters, and held apart
-            // from these steps (#1823). Anywhere else it is refused.
+            // Read by `CodecChain::from_v2` from the filters, where the
+            // element type it is handed is known (#1823). As the compressor,
+            // which must be bytes→bytes, it is refused.
             "fixedscaleoffset" => Err(FieldglassError::UnsupportedSection(
                 "a Zarr v2 `fixedscaleoffset` codec is decoded only as a filter, not as the \
                  compressor"
@@ -229,67 +245,52 @@ fn spelled(dtype: DType) -> String {
 
 /// An ordered pipeline, held in the direction the encoder applied it.
 ///
-/// A Zarr v2 array's numcodecs `fixedscaleoffset` filters (#1823) are part of
-/// the chain read from its metadata, and its decode undoes them in their
-/// place. Such a filter is not a [`Codec`], so [`steps`](Self::steps) does not
-/// list it and a chain built from that list with [`new`](Self::new) has none;
-/// [`has_value_filters`](Self::has_value_filters) says whether a chain has
-/// one.
+/// [`steps`](Self::steps) is the whole chain: every stage the decode undoes,
+/// a Zarr v2 `fixedscaleoffset` filter ([`Codec::FixedScaleOffset`])
+/// included, so a chain built from that list with [`new`](Self::new) is equal
+/// to the one it came from (#1833).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CodecChain {
     steps: Vec<Codec>,
-    /// The `fixedscaleoffset` filters, in encode order, each with the number
-    /// of `steps` the encoder applied before it.
-    values: Vec<ValueStep>,
-}
-
-/// One `fixedscaleoffset` filter and where it sits among a chain's steps.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ValueStep {
-    /// How many of the chain's steps the encoder applied before this filter.
-    at: usize,
-    filter: FixedScaleOffset,
 }
 
 impl CodecChain {
     /// A chain from an explicit list, in encode order.
     #[must_use]
     pub fn new(steps: Vec<Codec>) -> Self {
-        Self {
-            steps,
-            values: Vec::new(),
-        }
+        Self { steps }
     }
 
     /// This chain with `step` applied before everything in it, such as the
     /// axis permutation of a v2 array in Fortran order.
     pub(crate) fn prepended(mut self, step: Codec) -> Self {
         self.steps.insert(0, step);
-        for value in &mut self.values {
-            value.at += 1;
-        }
         self
     }
 
-    /// The [`Codec`] stages, in the order the encoder applied them.
+    /// Every stage of the chain, in the order the encoder applied them.
     ///
-    /// A Zarr v2 `fixedscaleoffset` filter is not a [`Codec`] and is not
-    /// listed; [`has_value_filters`](Self::has_value_filters) says whether the
-    /// chain has one.
+    /// The list is complete: a Zarr v2 `fixedscaleoffset` filter is listed
+    /// as [`Codec::FixedScaleOffset`] in the place the encoder ran it, and
+    /// [`new`](Self::new) over this list gives back an equal chain.
     #[must_use]
     pub fn steps(&self) -> &[Codec] {
         &self.steps
     }
 
-    /// Whether the chain holds a Zarr v2 `fixedscaleoffset` filter, which
-    /// [`steps`](Self::steps) does not list.
+    /// Whether [`steps`](Self::steps) holds a [`Codec::FixedScaleOffset`].
     ///
     /// When it does, the decode turns the filter's stored codes back into the
-    /// array's values, so the listed steps alone do not decode the chunk. A
-    /// chain from [`new`](Self::new) never has one.
+    /// array's values.
+    #[deprecated(
+        since = "0.7.0",
+        note = "`steps()` lists the filter; look for `Codec::FixedScaleOffset` there"
+    )]
     #[must_use]
     pub fn has_value_filters(&self) -> bool {
-        !self.values.is_empty()
+        self.steps
+            .iter()
+            .any(|step| matches!(step, Codec::FixedScaleOffset(_)))
     }
 
     /// The `sharding_indexed` codec at the end of this chain, if there is one.
@@ -366,7 +367,6 @@ impl CodecChain {
         dtype: DType,
     ) -> Result<Self, FieldglassError> {
         let mut steps = Vec::new();
-        let mut values = Vec::new();
         // The element type the next filter is handed on encode.
         let mut handed = dtype;
         // Filters run first on encode, so they are undone last on decode.
@@ -387,10 +387,7 @@ impl CodecChain {
                         )));
                     }
                     handed = filter.astype;
-                    values.push(ValueStep {
-                        at: steps.len(),
-                        filter,
-                    });
+                    steps.push(Codec::FixedScaleOffset(Box::new(filter)));
                 } else {
                     steps.push(Codec::from_v2(filter, handed.size)?);
                 }
@@ -399,7 +396,7 @@ impl CodecChain {
         if let Some(codec) = compressor.filter(|v| !v.is_null()) {
             steps.push(Codec::from_v2(codec, handed.size)?);
         }
-        Ok(Self { steps, values })
+        Ok(Self { steps })
     }
 
     /// Read a v3 array's `codecs` list.
@@ -459,10 +456,14 @@ impl CodecChain {
                     .to_string(),
             ));
         }
-        let data = if self.values.is_empty() {
-            undo(&self.steps, stored, expected, shape, element_size)?
-        } else {
+        let data = if self
+            .steps
+            .iter()
+            .any(|step| matches!(step, Codec::FixedScaleOffset(_)))
+        {
             self.undo_with_values(stored, expected, shape, element_size)?
+        } else {
+            undo(&self.steps, stored, expected, shape, element_size)?
         };
         if data.len() != expected {
             return Err(FieldglassError::Parse(format!(
@@ -495,15 +496,25 @@ impl CodecChain {
         })?;
         let mut data = stored.to_vec();
         let mut end = self.steps.len();
-        for value in self.values.iter().rev() {
-            let width = value.filter.astype.size;
+        // The last filter before `end`, in encode order.
+        while let Some((at, filter)) =
+            self.steps[..end]
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(at, step)| match step {
+                    Codec::FixedScaleOffset(filter) => Some((at, filter)),
+                    _ => None,
+                })
+        {
+            let width = filter.astype.size;
             let len = count.checked_mul(width).ok_or_else(|| {
                 FieldglassError::Parse(format!(
                     "a chunk of {count} `fixedscaleoffset` codes of {width} bytes overflows \
                      an address"
                 ))
             })?;
-            data = undo(&self.steps[value.at..end], &data, len, shape, width)?;
+            data = undo(&self.steps[at + 1..end], &data, len, shape, width)?;
             if data.len() != len {
                 return Err(FieldglassError::Parse(format!(
                     "chunk decoded to {} bytes of `fixedscaleoffset` codes, not the {len} its \
@@ -511,8 +522,8 @@ impl CodecChain {
                     data.len()
                 )));
             }
-            data = value.filter.decode(&data)?;
-            end = value.at;
+            data = filter.decode(&data)?;
+            end = at;
         }
         undo(&self.steps[..end], &data, expected, shape, element_size)
     }
@@ -598,6 +609,11 @@ fn undo(
                     "a shard nested inside a shard's codecs is not decoded".to_string(),
                 ));
             }
+            // `CodecChain::decode` cuts the chain at each filter, so that each
+            // run is held to the length of the codes it decodes to, and
+            // undoes the filters between the runs. Nothing else hands one
+            // here: a sharding codec has none on either side.
+            Codec::FixedScaleOffset(filter) => filter.decode(&data)?,
         };
     }
     Ok(data)
@@ -626,11 +642,14 @@ pub(crate) fn check_after_sharding(after: &[Codec]) -> Result<(), FieldglassErro
     match after.iter().find(|step| {
         matches!(
             step,
-            Codec::Bytes { .. } | Codec::Transpose { .. } | Codec::Sharding(_)
+            Codec::Bytes { .. }
+                | Codec::Transpose { .. }
+                | Codec::Sharding(_)
+                | Codec::FixedScaleOffset(_)
         )
     }) {
         Some(step) => Err(FieldglassError::Parse(format!(
-            "a Zarr v3 array states codec {} after `sharding_indexed`, where the \
+            "a codec chain states codec {} after `sharding_indexed`, where the \
              specification allows only bytes-to-bytes codecs",
             step.name()
         ))),
@@ -662,6 +681,7 @@ impl Codec {
             Self::Bytes { .. } => "`bytes`",
             Self::Transpose { .. } => "`transpose`",
             Self::Sharding(_) => "`sharding_indexed`",
+            Self::FixedScaleOffset(_) => "`fixedscaleoffset`",
         }
     }
 
@@ -686,6 +706,8 @@ impl Codec {
     ///   what the sharding codec can have written: each inner chunk grown by
     ///   its own codecs, and the index, 16 bytes per inner chunk and 4 more
     ///   for a `crc32c` ([`Sharding::encoded_bound`]).
+    /// - `fixedscaleoffset` keeps the element count and changes the width,
+    ///   from its `dtype` to its `astype`.
     fn growth(&self, len: u64) -> u64 {
         match self {
             Self::Crc32c => len.saturating_add(4),
@@ -696,6 +718,9 @@ impl Codec {
             Self::Zstd => output_limits::zstd_compress_bound(len),
             Self::Lz4 => len.saturating_add(len / 255).saturating_add(16 + 4),
             Self::Sharding(_) => len,
+            Self::FixedScaleOffset(filter) => len
+                .div_ceil(filter.dtype.size as u64)
+                .saturating_mul(filter.astype.size as u64),
         }
     }
 }
@@ -708,17 +733,30 @@ pub(crate) fn compose_transposes(
 ) -> Result<Option<Vec<usize>>, FieldglassError> {
     let mut composed: Option<Vec<usize>> = None;
     for step in before {
-        // Every other codec this crate parses is array→bytes or bytes→bytes,
-        // and the specification puts only array→array codecs before the one
-        // array→bytes codec, so a chain naming one here is not valid (#1061).
-        // An array→array codec this crate does not read is refused when its
-        // name is parsed.
-        let Codec::Transpose { order } = step else {
-            return Err(FieldglassError::Parse(format!(
-                "a Zarr v3 array states codec {} before `sharding_indexed`, where the \
-                 specification allows only array-to-array codecs",
-                step.name()
-            )));
+        let order = match step {
+            Codec::Transpose { order } => order,
+            // An array→array codec, so valid here per the specification, but
+            // read today only from a Zarr v2 array's filters, which has no
+            // sharding codec to stand before (#1833).
+            Codec::FixedScaleOffset(_) => {
+                return Err(FieldglassError::UnsupportedSection(
+                    "a `fixedscaleoffset` filter before `sharding_indexed` is not read; \
+                     only `transpose` is read there"
+                        .to_string(),
+                ));
+            }
+            // Every other codec this crate parses is array→bytes or
+            // bytes→bytes, and the specification puts only array→array codecs
+            // before the one array→bytes codec, so a chain naming one here is
+            // not valid (#1061). An array→array codec this crate does not
+            // read is refused when its name is parsed.
+            _ => {
+                return Err(FieldglassError::Parse(format!(
+                    "a Zarr v3 array states codec {} before `sharding_indexed`, where \
+                     the specification allows only array-to-array codecs",
+                    step.name()
+                )));
+            }
         };
         check_permutation(order, rank)?;
         // The earlier steps' stored axis `order[k]` became this step's stored
@@ -870,23 +908,51 @@ mod tests {
         assert_eq!(chain.steps(), &[Codec::Shuffle { element_size: 8 }]);
     }
 
-    /// A chain says it has a `fixedscaleoffset` filter wherever the filter
-    /// sits among its steps, and only then.
+    /// The filter's payload is boxed, so a `Codec` is no larger than its
+    /// widest inline variant, a `Vec`: every chain of every array holds a
+    /// `Vec<Codec>`, filtered or not, and the perf gate counts its bytes.
     #[test]
-    fn a_chain_says_whether_it_has_a_value_filter() {
+    fn a_codec_is_no_larger_than_a_vec() {
+        assert!(
+            std::mem::size_of::<Codec>() <= std::mem::size_of::<Vec<usize>>(),
+            "{} bytes",
+            std::mem::size_of::<Codec>()
+        );
+    }
+
+    /// Where each step of a chain that is a `fixedscaleoffset` filter sits.
+    fn filters_at(chain: &CodecChain) -> Vec<usize> {
+        chain
+            .steps()
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| matches!(step, Codec::FixedScaleOffset(_)))
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    /// A chain lists a `fixedscaleoffset` filter as a step wherever the
+    /// filter sits among the v2 filters, and only then (#1833).
+    #[test]
+    fn a_chain_lists_a_value_filter_where_it_sits() {
         let fso = json!({"id": "fixedscaleoffset", "scale": 4, "offset": 0,
                          "dtype": "<f8", "astype": "<i2"});
         let zlib = json!({"id": "zlib", "level": 1});
-        for filters in [
-            json!([fso.clone()]),
-            json!([fso.clone(), {"id": "shuffle", "elementsize": 2}]),
-            json!([{"id": "shuffle", "elementsize": 8}, fso.clone()]),
+        for (filters, at) in [
+            (json!([fso.clone()]), 0),
+            (json!([fso.clone(), {"id": "shuffle", "elementsize": 2}]), 0),
+            (json!([{"id": "shuffle", "elementsize": 8}, fso.clone()]), 1),
         ] {
             let chain = CodecChain::from_v2(Some(&zlib), Some(&filters), f64_dtype()).unwrap();
-            assert!(chain.has_value_filters(), "{filters}");
-            // A transpose put in front of it keeps it.
+            assert_eq!(filters_at(&chain), [at], "{filters}");
+            assert_eq!(chain.steps().last(), Some(&Codec::Zlib), "{filters}");
+            // A transpose put in front of it moves it one place on.
             let chain = chain.prepended(Codec::Transpose { order: vec![1, 0] });
-            assert!(chain.has_value_filters(), "{filters}");
+            assert_eq!(filters_at(&chain), [at + 1], "{filters}");
+            assert_eq!(CodecChain::new(chain.steps().to_vec()), chain, "{filters}");
+            #[allow(deprecated)]
+            let has = chain.has_value_filters();
+            assert!(has, "{filters}");
         }
 
         let plain = CodecChain::from_v2(
@@ -895,21 +961,96 @@ mod tests {
             f64_dtype(),
         )
         .unwrap();
-        assert!(!plain.has_value_filters());
         let none = CodecChain::from_v2(None, None, f64_dtype()).unwrap();
-        assert!(!none.has_value_filters());
         let v3 = CodecChain::from_v3(
             &json!([{"name": "bytes", "configuration": {"endian": "little"}},
                     {"name": "gzip", "configuration": {"level": 1}}]),
             f64_dtype(),
         )
         .unwrap();
-        assert!(!v3.has_value_filters());
+        for chain in [plain, none, v3, CodecChain::default()] {
+            assert!(filters_at(&chain).is_empty(), "{chain:?}");
+            #[allow(deprecated)]
+            let has = chain.has_value_filters();
+            assert!(!has, "{chain:?}");
+        }
+    }
+
+    /// A filter changes the width the steps after it are handed, so their
+    /// ceilings are the codes' length, not the chunk's: six float64 elements
+    /// are 48 bytes, and their int16 codes 12.
+    #[test]
+    fn a_value_filter_narrows_the_ceilings_after_it() {
+        let chain = CodecChain::from_v2(
+            Some(&json!({"id": "zlib", "level": 1})),
+            Some(&json!([{"id": "fixedscaleoffset", "scale": 4, "offset": 0,
+                          "dtype": "<f8", "astype": "<i2"}])),
+            f64_dtype(),
+        )
+        .unwrap();
+        assert_eq!(ceilings(&chain, 48), [48, 12]);
+        // A part element still has a code.
+        assert_eq!(ceilings(&chain, 50), [50, 14]);
+        // Codes wider than the elements widen it, rounding a part element up.
+        let widen = CodecChain::from_v2(
+            Some(&json!({"id": "zlib", "level": 1})),
+            Some(&json!([{"id": "fixedscaleoffset", "scale": 4, "offset": 0,
+                          "dtype": "|u1", "astype": "<f8"}])),
+            DType {
+                kind: ScalarKind::Uint,
+                size: 1,
+                endian: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(ceilings(&widen, 6), [6, 48]);
+    }
+
+    /// `undo` decodes a filter it is handed in its place, to what the chain's
+    /// own decode, which cuts the chain at the filter, gives.
+    #[test]
+    fn undo_decodes_a_value_filter_in_its_place() {
+        let chain = CodecChain::from_v2(
+            None,
+            Some(&json!([{"id": "fixedscaleoffset", "scale": 4, "offset": 1,
+                          "dtype": "<f8", "astype": "<i2"}])),
+            f64_dtype(),
+        )
+        .unwrap();
+        let codes: Vec<u8> = [0i16, 4, -8, 1, 2, 3]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let want: Vec<u8> = [1.0f64, 2.0, -1.0, 1.25, 1.5, 1.75]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        assert_eq!(chain.decode(&codes, 48, &[2, 3], 8).unwrap(), want);
+        assert_eq!(undo(chain.steps(), &codes, 48, &[2, 3], 8).unwrap(), want);
+    }
+
+    /// A `fixedscaleoffset` step is array→array, so a sharding codec may not
+    /// have one after it, and only a `transpose` is read before it. Neither
+    /// refusal calls the filter, which only a v2 array holds, a v3 codec.
+    #[test]
+    fn a_value_filter_is_refused_beside_a_sharding_codec() {
+        let chain = CodecChain::from_v2(
+            None,
+            Some(&json!([{"id": "fixedscaleoffset", "scale": 4, "offset": 0,
+                          "dtype": "<f8", "astype": "<i2"}])),
+            f64_dtype(),
+        )
+        .unwrap();
+        let err = check_after_sharding(chain.steps()).unwrap_err();
         assert!(
-            !CodecChain::new(vec![Codec::Shuffle { element_size: 8 }, Codec::Zlib])
-                .has_value_filters()
+            matches!(&err, FieldglassError::Parse(m) if m.contains("`fixedscaleoffset`") && !m.contains("v3")),
+            "{err:?}"
         );
-        assert!(!CodecChain::default().has_value_filters());
+        let err = compose_transposes(chain.steps(), 2).unwrap_err();
+        assert!(
+            matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("`fixedscaleoffset`") && !m.contains("v3")),
+            "{err:?}"
+        );
     }
 
     /// `fixedscaleoffset` is read only from v2 `filters`, so a v3 array that
@@ -958,13 +1099,11 @@ mod tests {
             f64_dtype(),
         )
         .unwrap();
-        assert_eq!(
-            chain.steps(),
-            &[
-                Codec::Shuffle { element_size: 8 },
-                Codec::Shuffle { element_size: 2 }
-            ]
-        );
+        let steps = chain.steps();
+        assert_eq!(steps.len(), 3, "{steps:?}");
+        assert_eq!(steps[0], Codec::Shuffle { element_size: 8 });
+        assert!(matches!(steps[1], Codec::FixedScaleOffset(_)), "{steps:?}");
+        assert_eq!(steps[2], Codec::Shuffle { element_size: 2 });
     }
 
     /// A null compressor is "no compression", not a malformed document.
