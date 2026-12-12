@@ -24433,7 +24433,8 @@
           "name": "sst",
           "notPlaced": null,
           "placedByName": null,
-          "units": "degree_C"
+          "units": "degree_C",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -24466,7 +24467,8 @@
           "name": "ssta",
           "notPlaced": null,
           "placedByName": null,
-          "units": "degree_C"
+          "units": "degree_C",
+          "wholeNumbers": false
         }
       ]
     },
@@ -25606,7 +25608,8 @@
           "name": "ice",
           "notPlaced": null,
           "placedByName": null,
-          "units": "%"
+          "units": "%",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -25639,7 +25642,8 @@
           "name": "sst",
           "notPlaced": null,
           "placedByName": null,
-          "units": "Celsius"
+          "units": "Celsius",
+          "wholeNumbers": false
         }
       ]
     },
@@ -38028,7 +38032,8 @@
           "name": "all_nan",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -38053,7 +38058,8 @@
           "name": "hole",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -38078,7 +38084,8 @@
           "name": "infinite_end",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -38103,7 +38110,8 @@
           "name": "placed",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -38128,7 +38136,8 @@
           "name": "masked",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         }
       ]
     },
@@ -38499,7 +38508,8 @@
           "name": "pr",
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
-          "units": "mm"
+          "units": "mm",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -38528,7 +38538,8 @@
           "name": "tas",
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         }
       ]
     },
@@ -38729,7 +38740,8 @@
           "name": "t",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -38758,7 +38770,8 @@
           "name": "u",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
@@ -38787,7 +38800,8 @@
           "name": "v",
           "notPlaced": null,
           "placedByName": null,
-          "units": "K"
+          "units": "K",
+          "wholeNumbers": false
         }
       ]
     },

@@ -4047,6 +4047,10 @@
             "string",
             "null"
           ]
+        },
+        "wholeNumbers": {
+          "description": "Whether the variable's values are whole numbers as a reader sees\nthem (#1950): its element type is an integer and no `scale_factor`\nor `add_offset` unpacks it, so a slice's values are integers carried\nas numbers. A host writes them without decimals, `799` and not\n`799.00`. `false` for a float, and for an integer that is scaled or\noffset, whose unpacked values are physical quantities.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -4054,6 +4058,7 @@
         "name",
         "dims",
         "dtype",
+        "wholeNumbers",
         "units",
         "detectedYDim",
         "detectedXDim",

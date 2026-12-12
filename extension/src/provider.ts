@@ -1973,7 +1973,7 @@ export class FieldglassEditorProvider
           ...ask,
           ...buildGridReadyMessage(
             rendered,
-            sliceTitle(renderedVar(spec), spec.variableIndex),
+            sliceTitle(renderedVar(spec), spec.variableIndex, compare),
             options,
             { kind: "variable", name: subject.source },
             held ?? [],
@@ -2744,6 +2744,12 @@ export interface GridReadyMessage {
    *  {@link GridReadyMessage.titleLine}: frozen units put one variable's unit
    *  against another variable's numbers. */
   parameterUnits: string;
+  /** Whether the field actually drawn holds whole numbers (#1950): a variable
+   *  stored as integers and not unpacked by a scale or offset, which every
+   *  readout then writes without decimals. Sent with every render, for the
+   *  reason {@link GridReadyMessage.parameterUnits} is. `false` for a GRIB
+   *  message, a float and a scaled integer, and for a Compare map. */
+  wholeNumbers: boolean;
   /** The PNG export's default filename for the field actually drawn. Same
    *  reason as {@link GridReadyMessage.titleLine}: a slice panel's export was
    *  named after the variable it opened on (#822). */
@@ -3199,7 +3205,7 @@ export function resolveRerenderOptions(m: Partial<RenderOptions>): RenderOptions
 
 export function buildGridReadyMessage(
   rendered: RenderedGrid,
-  meta: Pick<PanelField, "index" | "parameter" | "units">,
+  meta: Pick<PanelField, "index" | "parameter" | "units" | "wholeNumbers">,
   options: RenderOptions,
   // What the panel draws from: a GRIB message or a variable, and the file or
   // store's name, for the heading and the PNG name (#1038).
@@ -3230,6 +3236,7 @@ export function buildGridReadyMessage(
     options,
     titleLine: composeTitleLine(meta, source.kind),
     parameterUnits: meta.units ?? "",
+    wholeNumbers: meta.wholeNumbers === true,
     defaultPngName: composeDefaultPngName(meta, source, slice),
     truncationNote: composeTruncationNote(rendered),
   };
@@ -3398,6 +3405,7 @@ export function sliceField(
     // Typeset by the native side (ADR-0007), so a NetCDF slice's title line and
     // probe readout carry units the way a GRIB message's do.
     units: v.units,
+    wholeNumbers: v.wholeNumbers,
     level: null,
     levelType: null,
     referenceTime: null,
@@ -3422,8 +3430,11 @@ export function sliceField(
 function sliceTitle(
   v: VariableInfo,
   index: number,
-): Pick<PanelField, "index" | "parameter" | "units"> {
-  return { index, parameter: v.name, units: v.units };
+  // A Compare map is a difference of two fields, which holds whole numbers
+  // only if both do; it reads as any field does (#1950).
+  compare?: unknown,
+): Pick<PanelField, "index" | "parameter" | "units" | "wholeNumbers"> {
+  return { index, parameter: v.name, units: v.units, wholeNumbers: v.wholeNumbers && !compare };
 }
 
 /** The slice panel's projection caption: the container and the slice's family. */

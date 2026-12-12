@@ -14,6 +14,7 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 ### Fixed
 
 - **Every field of a GRIB2 message that carries several is listed and drawn.** GRIB2 lets one message hold more than one field, and NCEP's RAP files put the U and V winds at each level in one message this way. Only the first field was read, so the V wind was missing from the list and could not be drawn, and wind arrows could not be drawn from the pair. Each field now has its own row, in the order the message holds them, and the two winds of one message pair for arrows. Closes #1840.
+- **An integer variable's values read as whole numbers.** A NetCDF, HDF5 or Zarr variable stored as integers and not unpacked by a `scale_factor` or `add_offset` showed its values with decimals that suggested precision it does not have: the probe read `799.00` for 799. The probe, the color bar's labels, the status line's range, the contour key and the manual range's pre-filled ends now write it as `799`. A float variable, a scaled integer and every GRIB field read as before. `VariableInfo` gains `wholeNumbers` (`whole_numbers` in Rust), which says which variables these are. Closes #1950.
 - **The extension's build and test tools use patched minimatch and glob.** It clears GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c. Those packages are development tools and are not in the extension package, so nothing you install changes.
 
 ### Changed

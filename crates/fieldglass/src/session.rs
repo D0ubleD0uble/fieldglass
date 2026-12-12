@@ -1044,6 +1044,7 @@ fn listing(
                     })
                     .collect(),
                 dtype: dtype_name(&v.element_type),
+                whole_numbers: whole_numbers(source, &v),
                 units: array_units(source, &v.name),
                 detected_y_dim: v.detected_y_dim.and_then(|d| u32::try_from(d).ok()),
                 detected_x_dim: v.detected_x_dim.and_then(|d| u32::try_from(d).ok()),
@@ -1058,6 +1059,26 @@ fn listing(
             }
         })
         .collect()
+}
+
+/// Whether `array`'s slices hold whole numbers (#1950): stored as integers,
+/// and not unpacked by a `scale_factor` or `add_offset`, which turn them into
+/// physical quantities with fractions. A fill value or a valid range only masks
+/// cells, so it leaves them whole.
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+fn whole_numbers(source: &dyn ArraySource, array: &RenderableArray) -> bool {
+    if !matches!(
+        array.element_type,
+        ElementType::Int(_) | ElementType::Uint(_)
+    ) {
+        return false;
+    }
+    let attributes = source
+        .array(&array.name)
+        .map(|d| d.attributes.as_slice())
+        .unwrap_or_default();
+    let unpacking = CfUnpacking::from_attributes(attributes);
+    unpacking.scale() == 1.0 && unpacking.offset() == 0.0
 }
 
 /// The Y and X axes a variable of `rank` dimensions opens on (#1397).

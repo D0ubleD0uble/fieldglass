@@ -2980,6 +2980,15 @@ export interface VariableInfo {
    */
   dtype: string;
   /**
+   * Whether the variable's values are whole numbers as a reader sees
+   * them (#1950): its element type is an integer and no `scale_factor`
+   * or `add_offset` unpacks it, so a slice's values are integers carried
+   * as numbers. A host writes them without decimals, `799` and not
+   * `799.00`. `false` for a float, and for an integer that is scaled or
+   * offset, whose unpacked values are physical quantities.
+   */
+  wholeNumbers: boolean;
+  /**
    * Units from the variable's own attributes, or `None` when it states
    * none (#775).
    */

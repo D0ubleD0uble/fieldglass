@@ -743,6 +743,24 @@ under it.
       `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
       `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
 
+## 7. An integer variable reads as whole numbers (#1950)
+
+`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`, an int32
+variable `dset_szip` with no scale or offset, and
+`crates/fieldglass-netcdf/tests/fixtures/cf_packed_data.nc`, an int16 `temp`
+that a `scale_factor` and `add_offset` unpack to kelvin.
+
+- [ ] **The integer reads without decimals.** Open the `.h5` file with
+      *Open With…*, *Fieldglass Viewer*, and render `dset_szip`. Click
+      near the four corners. The readout's values are `0`, `19`, `780` and
+      `799`. The color bar's two labels read `0` and `799`, the status
+      line reads `range 0 … 799`, and the Color section's range fields hold
+      `0` and `799`. Failure looks like `0.0000` and `799.00`, as 0.6 showed.
+- [ ] **A scaled integer keeps its decimals.** Open the `.nc` file and render
+      `temp`. Click a cell. The value reads with decimals and units, such as
+      `262.19 K`, and the color bar's labels have decimals too. Failure looks
+      like a whole number of kelvin.
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
