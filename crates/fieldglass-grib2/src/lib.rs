@@ -47,6 +47,7 @@
 
 #![forbid(unsafe_code)]
 pub mod bms;
+mod code_table;
 pub mod display;
 pub mod drs;
 pub mod ds;

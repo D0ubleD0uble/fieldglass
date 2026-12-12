@@ -140,9 +140,13 @@ fn gzip_body(data: &[u8]) -> Result<&[u8], FieldglassError> {
             "gzip member does not start with the 1f 8b magic".to_string(),
         ));
     }
+    // RFC 1952 §2.3.1 defines method 8, DEFLATE, and reserves 0 to 7, so any
+    // other method is a damaged member, not one this reader leaves alone
+    // (#1061).
     if data[2] != 8 {
-        return Err(FieldglassError::UnsupportedSection(format!(
-            "gzip compression method {} is not DEFLATE",
+        return Err(FieldglassError::Parse(format!(
+            "gzip compression method {} is not 8, DEFLATE, the only method RFC 1952 \
+             defines",
             data[2]
         )));
     }
@@ -271,10 +275,17 @@ mod tests {
     fn refuses_truncated_and_foreign_members() {
         assert!(inflate_gzip(&[0x1F, 0x8B, 8], 1 << 20).is_err());
         assert!(inflate_gzip(&[0u8; 32], 1 << 20).is_err());
-        // Method 9 is not DEFLATE.
-        let mut wrong = gzip(b"x", 0, &[]);
-        wrong[2] = 9;
-        assert!(inflate_gzip(&wrong, 1 << 20).is_err());
+        // RFC 1952 §2.3.1 defines only method 8, DEFLATE, and reserves 0 to
+        // 7, so any other method is a damaged member (#1061).
+        for method in [0u8, 7, 9, 255] {
+            let mut wrong = gzip(b"x", 0, &[]);
+            wrong[2] = method;
+            let err = inflate_gzip(&wrong, 1 << 20).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::Parse(m) if m.contains("RFC 1952")),
+                "method {method}: {err:?}"
+            );
+        }
         // FNAME with no terminator inside the member.
         let mut unterminated = gzip(b"x", 0x08, &[]);
         unterminated[3] = 0x08;
