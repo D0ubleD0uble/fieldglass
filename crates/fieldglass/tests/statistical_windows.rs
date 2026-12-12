@@ -148,7 +148,7 @@ fn every_template_with_a_time_range_loop_shows_its_window() {
         let info = message(bytes.to_vec());
         let what = format!("template {template}, eccodes stepRange {step_range}");
         assert_eq!(info.forecast.as_deref(), Some(forecast), "{what}");
-        assert_eq!(info.offset_hours, Some(hours), "{what}");
+        assert_eq!(info.forecast_hours, Some(hours), "{what}");
     }
 }
 
@@ -256,7 +256,7 @@ fn a_statistic_over_runs_says_how_far_apart_they_are() {
         analyses.forecast.as_deref(),
         Some("average of analyses every 6h over 720h")
     );
-    assert_eq!(analyses.offset_hours, Some(0));
+    assert_eq!(analyses.forecast_hours, Some(0));
 
     let daily = Range {
         increment: 24,
@@ -267,7 +267,7 @@ fn a_statistic_over_runs_says_how_far_apart_they_are() {
         forecasts.forecast.as_deref(),
         Some("average of +24h forecasts issued every 24h over 720h")
     );
-    assert_eq!(forecasts.offset_hours, Some(24));
+    assert_eq!(forecasts.forecast_hours, Some(24));
 
     // Runs no time apart are not a series of runs: the text is raw, as
     // GRIB1's is for a statistic whose step is zero (#1554). The hours are
@@ -284,7 +284,7 @@ fn a_statistic_over_runs_says_how_far_apart_they_are() {
         no_step.forecast.as_deref(),
         Some("+0h, statistics: average over 720h, increment 0h of type 1 (successive runs)")
     );
-    assert_eq!(no_step.offset_hours, Some(0));
+    assert_eq!(no_step.forecast_hours, Some(0));
     // Nor are runs over no time.
     let no_span = restamped(
         1,
@@ -319,7 +319,7 @@ fn a_statistic_over_runs_says_how_far_apart_they_are() {
         lead_missing.forecast.as_deref(),
         Some("+0 Missing, statistics: average over 720h, increment 6h of type 1 (successive runs)")
     );
-    assert_eq!(lead_missing.offset_hours, None);
+    assert_eq!(lead_missing.forecast_hours, None);
     // Nor are runs over a length in the missing unit.
     let length_missing = restamped(
         1,
@@ -359,7 +359,7 @@ fn a_series_that_cannot_hold_two_runs_is_shown_raw() {
         longer.forecast.as_deref(),
         Some("+0h, statistics: average over 24h, increment 48h of type 1 (successive runs)")
     );
-    assert_eq!(longer.offset_hours, Some(0));
+    assert_eq!(longer.forecast_hours, Some(0));
     let equal = restamped(
         1,
         24,
@@ -372,7 +372,7 @@ fn a_series_that_cannot_hold_two_runs_is_shown_raw() {
         equal.forecast.as_deref(),
         Some("+24h, statistics: average over 24h, increment 24h of type 1 (successive runs)")
     );
-    assert_eq!(equal.offset_hours, Some(24));
+    assert_eq!(equal.forecast_hours, Some(24));
     // One hour less than the length holds two runs: still words.
     assert_eq!(
         shown(&[Range {
@@ -408,7 +408,7 @@ fn a_series_that_cannot_hold_two_runs_is_shown_raw() {
         outer_longer.forecast.as_deref(),
         Some(raw_pair.replace("{}", "48").as_str())
     );
-    assert_eq!(outer_longer.offset_hours, Some(0));
+    assert_eq!(outer_longer.forecast_hours, Some(0));
     assert_eq!(
         shown(&[
             Range {
@@ -489,7 +489,7 @@ fn a_loop_one_window_does_not_describe_is_shown_raw() {
              average over 1 month, increment 6h of type 1 (successive runs)"
         )
     );
-    assert_eq!(two.offset_hours, Some(0));
+    assert_eq!(two.forecast_hours, Some(0));
 
     // Successive fields valid at one time (types 3 and 4), a floating
     // subinterval (5), and a type the message leaves missing (255) or Code
@@ -516,7 +516,7 @@ fn a_loop_one_window_does_not_describe_is_shown_raw() {
             Some(format!("+6h, statistics: max over 3h, increment 450s of type {shown}").as_str()),
             "type {increment_type}"
         );
-        assert_eq!(info.offset_hours, Some(6), "type {increment_type}");
+        assert_eq!(info.forecast_hours, Some(6), "type {increment_type}");
     }
 
     // No time range at all.
@@ -525,7 +525,7 @@ fn a_loop_one_window_does_not_describe_is_shown_raw() {
         none.forecast.as_deref(),
         Some("+6h, no statistical time range")
     );
-    assert_eq!(none.offset_hours, Some(6));
+    assert_eq!(none.forecast_hours, Some(6));
 }
 
 /// A missing time unit says nothing about what its number counts (#1595),
@@ -545,14 +545,14 @@ fn a_missing_time_unit_is_never_read_as_a_window() {
         length_missing.forecast.as_deref(),
         Some("+0h, statistics: max over 3 Missing, increment 450s of type 2 (same run)")
     );
-    assert_eq!(length_missing.offset_hours, Some(0));
+    assert_eq!(length_missing.forecast_hours, Some(0));
 
     let start_missing = restamped(255, 0, &[MX2T3_RANGE]);
     assert_eq!(
         start_missing.forecast.as_deref(),
         Some("+0 Missing, statistics: max over 3h, increment 450s of type 2 (same run)")
     );
-    assert_eq!(start_missing.offset_hours, None);
+    assert_eq!(start_missing.forecast_hours, None);
 
     // An increment in the missing unit does not move the window, so a window
     // still reads as one.
@@ -592,14 +592,14 @@ fn a_calendar_window_keeps_its_unit() {
     // Both ends in months.
     let info = restamped(3, 2, &[month]);
     assert_eq!(info.forecast.as_deref(), Some("2–3 month average"));
-    assert_eq!(info.offset_hours, None, "a month has no hours");
+    assert_eq!(info.forecast_hours, None, "a month has no hours");
     // 12 hours, then a month: no unit states both ends.
     let info = restamped(1, 12, &[month]);
     assert_eq!(
         info.forecast.as_deref(),
         Some("+12h, statistics: average over 1 month, increment 450s of type 2 (same run)")
     );
-    assert_eq!(info.offset_hours, Some(12));
+    assert_eq!(info.forecast_hours, Some(12));
     // A window in days reads in hours, as a lead does, and one that is not a
     // whole number of hours in minutes, both ends in one unit.
     let days = Range {
@@ -644,7 +644,7 @@ fn a_negative_plain_lead_is_signed_as_a_window_end_is() {
     };
     let hours = lead(1, negative(6));
     assert_eq!(hours.forecast.as_deref(), Some("\u{2212}6h"));
-    assert_eq!(hours.offset_hours, Some(-6));
+    assert_eq!(hours.forecast_hours, Some(-6));
     assert_eq!(
         lead(0, negative(90)).forecast.as_deref(),
         Some("\u{2212}90min")
@@ -668,7 +668,7 @@ fn a_window_before_the_reference_time_reads_as_grib1s() {
         info.forecast.as_deref(),
         Some("\u{2212}6h to \u{2212}3h max")
     );
-    assert_eq!(info.offset_hours, Some(-6));
+    assert_eq!(info.forecast_hours, Some(-6));
     // One that runs past the reference time, as GRIB1's code 7 does.
     let across = restamped(
         1,
@@ -741,7 +741,7 @@ fn a_window_before_the_reference_time_reads_as_grib1s() {
         runs.forecast.as_deref(),
         Some("average of \u{2212}6h forecasts issued every 24h over 720h")
     );
-    assert_eq!(runs.offset_hours, Some(-6));
+    assert_eq!(runs.forecast_hours, Some(-6));
 }
 
 /// A loop shown raw before the reference time signs its forecast time as a
@@ -868,7 +868,7 @@ fn a_window_reads_the_same_in_both_editions() {
         );
         assert_eq!(grib1.forecast, grib2.forecast, "time range {time_range}");
         assert_eq!(
-            grib1.offset_hours, grib2.offset_hours,
+            grib1.forecast_hours, grib2.forecast_hours,
             "time range {time_range}"
         );
     }
@@ -898,8 +898,8 @@ fn a_window_reads_the_same_in_both_editions() {
         grib2.forecast.as_deref(),
         Some("+0 Missing, statistics: accum over 6 Missing, increment 450s of type 2 (same run)")
     );
-    assert_eq!(grib1.offset_hours, None);
-    assert_eq!(grib2.offset_hours, None);
+    assert_eq!(grib1.forecast_hours, None);
+    assert_eq!(grib2.forecast_hours, None);
 
     // An average of analyses whose step between them is in the missing unit
     // says nothing about how far apart they are, so neither edition reads it
@@ -929,8 +929,8 @@ fn a_window_reads_the_same_in_both_editions() {
         grib2.forecast.as_deref(),
         Some("+0h, statistics: average over 720h, increment 6 Missing of type 1 (successive runs)")
     );
-    assert_eq!(grib1.offset_hours, Some(0));
-    assert_eq!(grib2.offset_hours, Some(0));
+    assert_eq!(grib1.forecast_hours, Some(0));
+    assert_eq!(grib2.forecast_hours, Some(0));
 }
 
 /// A time unit its table reserves or leaves to local use says no more about
@@ -967,7 +967,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             Some(raw(0, 6, 4).as_str()),
             "unit {unit}"
         );
-        assert_eq!((m.forecast_hours, m.offset_hours), (None, Some(0)));
+        assert_eq!(m.forecast_hours, Some(0));
         // An average from 6 to 12, which has no hours.
         let m = grib1(unit, 6, 12, 3);
         assert_eq!(
@@ -975,7 +975,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             Some(raw(6, 12, 3).as_str()),
             "unit {unit}"
         );
-        assert_eq!((m.forecast_hours, m.offset_hours), (None, None));
+        assert_eq!(m.forecast_hours, None);
         // An average of analyses 6 units apart: before, `average of
         // analyses every 6 time unit 20`. It starts at the reference time.
         let m = grib1(unit, 0, 6, 123);
@@ -984,14 +984,14 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             Some(raw(0, 6, 123).as_str()),
             "unit {unit}"
         );
-        assert_eq!(m.offset_hours, Some(0));
+        assert_eq!(m.forecast_hours, Some(0));
         // A lead is not a period, and reads as one in the missing unit does.
         let m = grib1(unit, 6, 0, 0);
         assert_eq!(
             m.forecast.as_deref(),
             Some(format!("+6 time unit {unit}").as_str())
         );
-        assert_eq!((m.forecast_hours, m.offset_hours), (None, None));
+        assert_eq!(m.forecast_hours, None);
     }
 
     let monthly = Range {
@@ -1009,7 +1009,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
         // the reference time in any unit that is not missing.
         let m = restamped(unit, 0, &[MX2T3_RANGE]);
         assert_eq!(m.forecast.as_deref(), Some("0–3h max"), "{at}");
-        assert_eq!((m.forecast_hours, m.offset_hours), (None, Some(0)), "{at}");
+        assert_eq!(m.forecast_hours, Some(0), "{at}");
         // From a nonzero forecast time in the unit, the window has no end in
         // a unit both share, so it is raw: before, too.
         let m = restamped(unit, 6, &[MX2T3_RANGE]);
@@ -1021,7 +1021,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             ),
             "{at}"
         );
-        assert_eq!((m.forecast_hours, m.offset_hours), (None, None), "{at}");
+        assert_eq!(m.forecast_hours, None, "{at}");
         // A window whose length is in the unit: before, `0–6 time-range unit
         // 99 accum`.
         let length = Range {
@@ -1041,7 +1041,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             ),
             "{at}"
         );
-        assert_eq!(m.offset_hours, Some(0), "{at}");
+        assert_eq!(m.forecast_hours, Some(0), "{at}");
         // Both ends in the unit: before, `2–8 time-range unit 99 accum`.
         let m = restamped(unit, 2, &[length]);
         assert_eq!(
@@ -1054,7 +1054,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             ),
             "{at}"
         );
-        assert_eq!((m.forecast_hours, m.offset_hours), (None, None), "{at}");
+        assert_eq!(m.forecast_hours, None, "{at}");
         // Runs whose increment is in the unit: before, `average of analyses
         // every 6 time-range unit 99 over 720h`.
         let m = restamped(
@@ -1075,7 +1075,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             ),
             "{at}"
         );
-        assert_eq!(m.offset_hours, Some(0), "{at}");
+        assert_eq!(m.forecast_hours, Some(0), "{at}");
         // Runs over a length in the unit.
         let m = restamped(
             1,
@@ -1103,7 +1103,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             Some("average of analyses every 6h over 720h"),
             "{at}"
         );
-        assert_eq!(m.offset_hours, Some(0), "{at}");
+        assert_eq!(m.forecast_hours, Some(0), "{at}");
         // At a nonzero forecast time in the unit the runs are of a lead,
         // which keeps its number and the unit's code, as a plain lead does.
         let m = restamped(
@@ -1119,7 +1119,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
             Some(format!("average of +24 {label} forecasts issued every 24h over 720h").as_str()),
             "{at}"
         );
-        assert_eq!((m.forecast_hours, m.offset_hours), (None, None), "{at}");
+        assert_eq!(m.forecast_hours, None, "{at}");
         // Runs of windows, the inner window's length in the unit: before,
         // `average of 0–6 time-range unit 99 accums issued every 6h over 1
         // month`.
@@ -1184,8 +1184,8 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
              increment 450s of type 2 (same run)"
         )
     );
-    assert_eq!(g1.offset_hours, g2.offset_hours);
-    assert_eq!(g1.offset_hours, Some(0));
+    assert_eq!(g1.forecast_hours, g2.forecast_hours);
+    assert_eq!(g1.forecast_hours, Some(0));
     // GRIB2 can state the length in hours from a forecast time of 0 in the
     // reserved unit, which GRIB1, with one unit for P1 and P2, cannot. That
     // window is known, and reads.
@@ -1199,7 +1199,7 @@ fn a_reserved_time_unit_reads_as_the_missing_one_does() {
         }],
     );
     assert_eq!(g2.forecast.as_deref(), Some("0–6h accum"));
-    assert_eq!(g2.offset_hours, Some(0));
+    assert_eq!(g2.forecast_hours, Some(0));
     // A calendar unit is named, and still reads in words.
     let month = Range {
         process: 0,
@@ -1264,7 +1264,7 @@ fn a_monthly_mean_of_6h_accums_reads_as_grib1s_ncep_137() {
         info.forecast.as_deref(),
         Some("average of 0–6h accums issued every 6h over 1 month")
     );
-    assert_eq!(info.offset_hours, Some(0));
+    assert_eq!(info.forecast_hours, Some(0));
 
     // A window later in each run, and one before the reference time.
     let later = restamped(
@@ -1282,13 +1282,13 @@ fn a_monthly_mean_of_6h_accums_reads_as_grib1s_ncep_137() {
         later.forecast.as_deref(),
         Some("average of 6–18h accums issued every 6h over 1 month")
     );
-    assert_eq!(later.offset_hours, Some(6));
+    assert_eq!(later.forecast_hours, Some(6));
     let before = restamped(1, negative(6), &[MONTHLY_OUTER, MONTHLY_INNER]);
     assert_eq!(
         before.forecast.as_deref(),
         Some("average of −6h to +0h accums issued every 6h over 1 month")
     );
-    assert_eq!(before.offset_hours, Some(-6));
+    assert_eq!(before.forecast_hours, Some(-6));
 
     // An inner process GRIB1's NCEP codes do not have keeps its word, and
     // the outer process its own.
@@ -1365,7 +1365,7 @@ fn runs_over_windows_read_as_ncep_codes_do_in_grib1() {
             "time range {time_range}"
         );
         assert_eq!(
-            grib1.offset_hours, grib2.offset_hours,
+            grib1.forecast_hours, grib2.forecast_hours,
             "time range {time_range}"
         );
     }
@@ -1378,7 +1378,7 @@ fn runs_over_windows_read_as_ncep_codes_do_in_grib1() {
 fn two_time_ranges_other_than_runs_over_windows_are_shown_raw() {
     let raw = |outer: Range, inner: Range| {
         let info = restamped(1, 0, &[outer, inner]);
-        assert_eq!(info.offset_hours, Some(0));
+        assert_eq!(info.forecast_hours, Some(0));
         info.forecast.expect("a forecast")
     };
     // One run's monthly mean of its own 6-hour accumulations (type 2 over
@@ -1453,7 +1453,7 @@ fn two_time_ranges_other_than_runs_over_windows_are_shown_raw() {
              accum over 6h, increment 0h of type 2 (same run); and 1 more"
         )
     );
-    assert_eq!(three.offset_hours, Some(0));
+    assert_eq!(three.forecast_hours, Some(0));
     // A window over no time, or in the missing unit.
     assert_eq!(
         raw(

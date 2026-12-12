@@ -1187,7 +1187,7 @@ api_type! {
         /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
         /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
         /// the way in, and the declarations make it optional, as with
-        /// [`offset_hours`](Self::offset_hours). Every `MessageInfo` this
+        /// [`originating_centre_code`](Self::originating_centre_code). Every `MessageInfo` this
         /// version returns carries it.
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
@@ -1230,6 +1230,12 @@ api_type! {
         /// or every time range as the message states it where one window
         /// does not describe them. `None` for a GRIB2 product template that
         /// carries no forecast time.
+        ///
+        /// Human-readable text, not a stable format: its wording, the examples
+        /// above included, can change in any release. Code that needs the
+        /// lead reads [`forecast_hours`](Self::forecast_hours), and the time
+        /// fields of [`fingerprint`](Self::fingerprint) hold the message's own
+        /// codes.
         pub forecast: Option<String>,
         /// Which packing the data section uses, named — what decodes it, and
         /// the first thing to look at when a decode is wrong. `None` when the
@@ -1330,7 +1336,7 @@ api_type! {
         /// Added in 0.6.2, after `MessageInfo` shipped, and a host passes a
         /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
         /// the way in, and the declarations make it optional, as with
-        /// [`offset_hours`](Self::offset_hours). Every `MessageInfo` this
+        /// [`originating_centre_code`](Self::originating_centre_code). Every `MessageInfo` this
         /// version returns carries it.
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.6.2")))]
@@ -1341,59 +1347,54 @@ api_type! {
         // a WMO or CCT table lookup that a host was doing for itself (#726) —
         // which the conventions put in the Rust tables, not at the binding
         // layer. Resolved here so each host reads a string rather than a code.
-        /// Forecast lead time in whole hours, `None` for a template that states
-        /// none.
-        ///
-        /// The format crates' own `forecast_hours`, as in 0.6.0 (#1694). For
-        /// GRIB1 that is the time unit and P1 converted to hours, rounded to
-        /// the nearest hour, whatever the time-range indicator says, and
-        /// `None` for a unit with no fixed length in hours (month, year,
-        /// decade, normal, century), the missing unit (255) and a code ON388
-        /// Table 4 does not name. For GRIB2 it is the forecast time converted
-        /// to hours, a sub-hour lead truncated toward zero, and `None` for the
-        /// calendar units (month, year, decade, normal, century), the missing
-        /// unit and every code Code Table 4.4 reserves or leaves to local use.
-        /// In both editions those units have no hours at a lead of 0 either.
-        /// A host that wants where a statistic or an analysis starts reads
-        /// [`offset_hours`](Self::offset_hours).
-        ///
-        /// [`forecast`](Self::forecast) is the same fact rendered for display
-        /// ("+6h", an averaging interval, "analysis"); this is the number, for
-        /// a host that sorts or animates by it.
-        pub forecast_hours: Option<i32>,
         /// The hours from the reference time to the start of what the message
-        /// describes, the same rule in both GRIB editions. That is a
-        /// forecast's lead, 0 for an analysis or a statistic over analyses
-        /// from the reference time, and the start of the period for a product
-        /// over one: P1 for a GRIB1 period from P1 to P2, and the forecast
-        /// time for a GRIB2 statistic, which is where its window starts, so a
-        /// 0–6h accumulation is 0 and a 12–36h one 12. A sub-hour offset
-        /// rounds to the nearest hour, a half hour away from zero, so 30
-        /// minutes is 1.
+        /// describes, the same contract in both GRIB editions (#1684): the
+        /// format crates' `forecast_hours`, which
+        /// `fieldglass_core::lead_time` states for both.
         ///
-        /// An offset of 0 is 0 hours in any unit that is not missing. `None`
-        /// for a template that states none, for any other offset in a time
-        /// unit with no fixed length (a month, a year), for any offset in a
-        /// missing time unit, 0 included (a GRIB1 analysis still has its 0),
-        /// and for a GRIB1 time-range code that its center's Code Table 5
-        /// does not name. `None` too for a GRIB1 statistic over products
-        /// whose step between them comes to zero or less, which
-        /// [`forecast`](Self::forecast) shows as its raw P1 and P2, or, where
-        /// the message's N is 1, as that one product (#1623). A GRIB2
-        /// statistic that [`forecast`](Self::forecast) shows raw keeps its
-        /// start, since GRIB2 defines its forecast time as the start of the
-        /// overall interval whatever its time ranges say.
+        /// That is a forecast's lead, 0 for an analysis or a statistic over
+        /// analyses from the reference time, and the start of the period for
+        /// a product over one: P1 for a GRIB1 period from P1 to P2, −P1 for
+        /// GRIB1's codes 6 and 7, which start before the reference time, and
+        /// the forecast time for a GRIB2 statistic, which is where its window
+        /// starts. So a 0–6h accumulation is 0 and a 12–36h one 12;
+        /// [`forecast`](Self::forecast) says where a window ends. A lead that
+        /// is not a whole number of hours rounds to the nearest hour, a half
+        /// hour away from zero, so 30 minutes is 1.
         ///
-        /// Added in 0.6.1, after `MessageInfo` shipped, and a host passes a
-        /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
-        /// the way in, and the declarations make it optional, as with
-        /// [`originating_centre_code`](Self::originating_centre_code). Every
-        /// `MessageInfo` this version returns carries it (#1694).
-        #[serde(default)]
-        #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.6.1")))]
-        pub offset_hours: Option<i32>,
-        /// The originating center, named from the CCT common code table, or
-        /// `Centre <n>` when the table has no entry.
+        /// A lead of 0 is 0 hours in any unit that is not missing. `None` for
+        /// a template that states none, for any other lead in a time unit with
+        /// no fixed length (a month, a year) or one its table reserves or
+        /// leaves to local use, for any lead in a missing time unit, 0
+        /// included (a GRIB1 analysis still has its 0), and for a GRIB1
+        /// time-range code that its center's Code Table 5 does not name.
+        /// `None` too for a GRIB1 statistic over products whose step between
+        /// them comes to zero or less, a period that runs backwards, or
+        /// ECMWF's 133 in a time unit other than hours, with P2 not after P1
+        /// or with a step (P1 mod 24) of 0, each of which
+        /// [`forecast`](Self::forecast) shows as its raw P1 and P2; where the
+        /// message's N is 1, a statistic over one product whose step is 0 is
+        /// that product and has its hours (#1623). A GRIB2 statistic that
+        /// [`forecast`](Self::forecast) shows raw keeps its start, since GRIB2
+        /// defines its forecast time as the start of the overall interval
+        /// whatever its time ranges say.
+        ///
+        /// Changed in 0.7.0. Before it, GRIB1's was P1 in hours whatever the
+        /// time-range indicator said, and GRIB2's truncated a sub-hour lead
+        /// and had no hours for a lead of 0 in a unit with no fixed length;
+        /// this number was `offset_hours`, which is gone. The PDS's P1 as
+        /// written is in [`fingerprint`](Self::fingerprint).
+        ///
+        /// [`forecast`](Self::forecast) is the same fact rendered for display;
+        /// this is the number, for a host that sorts or animates by it.
+        pub forecast_hours: Option<i32>,
+        /// The originating center, named from the CCT common code table, for
+        /// display. A center the table has no entry for reads as `Center <n>`.
+        ///
+        /// Human-readable text, not a stable format: the table's names and
+        /// this wording can change in any release. Code that asks which center
+        /// wrote a message reads
+        /// [`originating_centre_code`](Self::originating_centre_code).
         pub originating_centre: String,
         /// The originating center's number in WMO Common Code Table C-11, as
         /// the message writes it (GRIB2 §1 octets 6-7, GRIB1 PDS octet 5):
@@ -1414,10 +1415,33 @@ api_type! {
         #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.6.1")))]
         pub originating_centre_code: Option<u16>,
         /// The sub-center, named from WMO Common Code Table C-12 under the
-        /// originating center, or `Sub-centre <n>` when the table has no entry.
-        /// `None` only for code 0, which GRIB uses to mean there is no
-        /// sub-center — the common case.
+        /// originating center, for display. A sub-center the table has no
+        /// entry for reads as `Sub-center <n>`. `None` only for code 0, which
+        /// GRIB uses to mean there is no sub-center — the common case.
+        ///
+        /// Human-readable text, not a stable format, as
+        /// [`originating_centre`](Self::originating_centre) is. Code that asks
+        /// which sub-center wrote a message reads
+        /// [`sub_centre_code`](Self::sub_centre_code).
         pub sub_centre: Option<String>,
+        /// The sub-center's number, as the message writes it (GRIB2 §1 octets
+        /// 8-9, GRIB1 PDS octet 26), under the originating center: 0 when
+        /// there is none, which [`sub_centre`](Self::sub_centre) leaves
+        /// `None`.
+        ///
+        /// What a check that asks which sub-center wrote a message reads,
+        /// rather than [`sub_centre`](Self::sub_centre). Always set by
+        /// [`crate::Session::message`]. `None` only for a `MessageInfo` a host
+        /// kept from an earlier version, which has no such key.
+        ///
+        /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+        /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
+        /// the way in, and the declarations make it optional, as with
+        /// [`originating_centre_code`](Self::originating_centre_code). Every
+        /// `MessageInfo` this version returns carries it.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
+        pub sub_centre_code: Option<u16>,
         /// The edition, and the identification only that edition carries
         /// (#773). A field one edition does not have is not on the other's
         /// variant, so a host never reads "not applicable" as "absent".
@@ -1503,14 +1527,14 @@ api_type! {
         pub derived_forecast: Option<String>,
         /// As [`MessageInfo::forecast_hours`].
         pub forecast_hours: Option<i32>,
-        /// As [`MessageInfo::offset_hours`].
-        pub offset_hours: Option<i32>,
         /// As [`MessageInfo::originating_centre`].
         pub originating_centre: String,
         /// As [`MessageInfo::originating_centre_code`].
         pub originating_centre_code: Option<u16>,
         /// As [`MessageInfo::sub_centre`].
         pub sub_centre: Option<String>,
+        /// As [`MessageInfo::sub_centre_code`]. Added in 0.7.0.
+        pub sub_centre_code: Option<u16>,
         /// As [`MessageInfo::identification`].
         pub identification: Identification,
         /// As [`MessageInfo::fingerprint`].
@@ -2405,10 +2429,10 @@ impl From<MessageInfo> for MessageListing {
             ensemble_member,
             derived_forecast,
             forecast_hours,
-            offset_hours,
             originating_centre,
             originating_centre_code,
             sub_centre,
+            sub_centre_code,
             identification,
             fingerprint,
             total_length_bytes,
@@ -2435,10 +2459,10 @@ impl From<MessageInfo> for MessageListing {
             ensemble_member,
             derived_forecast,
             forecast_hours,
-            offset_hours,
             originating_centre,
             originating_centre_code,
             sub_centre,
+            sub_centre_code,
             identification,
             fingerprint,
             total_length_bytes,

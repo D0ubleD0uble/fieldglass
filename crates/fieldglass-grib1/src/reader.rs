@@ -40,6 +40,12 @@ pub struct Grib1Message {
     pub bms_range: Option<ByteRange>,
     /// Byte range of the Binary Data Section within the file.
     pub bds_range: ByteRange,
+    /// N, PDS octets 22-23, which [`ProductDefinition`] does not carry.
+    /// Recorded while the scan holds the PDS, so
+    /// [`Grib1Reader::number_included`] costs no second read (#1684), and
+    /// kept on the message so it follows the message wherever a caller moves
+    /// it in [`Grib1Reader::messages`].
+    number_included: u16,
 }
 
 /// A decoded matrix-of-values field (`grid_simple_matrix` with
@@ -274,29 +280,20 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// `numberIncludedInAverage`). WMO FM 92 has it 0 where the time-range
     /// indicator is not such a statistic, and the all-ones 0xFFFF is how GRIB
     /// writes a value it leaves missing. [`ProductDefinition`] does not carry
-    /// it; [`forecast_display_with_number_included`] takes it.
+    /// it; [`forecast_display_with_number_included`] and
+    /// [`forecast_hours_with_number_included`] take it.
     ///
-    /// Metadata only: it reads those two octets and nothing else.
+    /// The scan records N while it reads the PDS, so this reads nothing.
     ///
     /// # Errors
     ///
-    /// An index out of range, or a failure of the source.
+    /// An index out of range. Before 0.7.0 it read the two octets, and a
+    /// failure of the source was an error too.
     pub fn number_included(&self, message_index: usize) -> Result<u16, FieldglassError> {
         let msg = self.messages.get(message_index).ok_or_else(|| {
             FieldglassError::Parse(format!("no message at index {message_index}"))
         })?;
-        // The scan held the PDS to at least 28 octets inside the message, so
-        // octets 22-23 are in it. Section 0 is 8 octets, so PDS octet n sits
-        // at the message's offset + 8 + n - 1.
-        let start = msg.byte_offset + (INDICATOR_LEN as u64) + 21;
-        let octets = self.prefetch_then_read(&[ByteRange::new(start, 2)])?;
-        match *octets {
-            [hi, lo] => Ok(u16::from_be_bytes([hi, lo])),
-            _ => Err(FieldglassError::Parse(format!(
-                "PDS octets 22-23 of message {message_index} read as {} bytes",
-                octets.len()
-            ))),
-        }
+        Ok(msg.number_included)
     }
 
     /// One message's BDS header, from a bounded prefix of the section.
@@ -1068,8 +1065,18 @@ fn read_sections<S: ByteSource + ?Sized>(
     // only records — so the BMS and BDS cost nothing to find.
     let mut cursor = FileCursor::within(source, offset + INDICATOR_LEN as u64, msg_end)?;
     let at = cursor.position();
-    let pds = parse_product_definition(section_prefix(&mut cursor, PDS_CORE_LEN as usize)?)
+    let pds_bytes = section_prefix(&mut cursor, PDS_CORE_LEN as usize)?;
+    let pds = parse_product_definition(pds_bytes)
         .map_err(|e| e.at(ErrorLocation::section(SECTION_PDS, at)))?;
+    // N, PDS octets 22-23: the parse held the PDS to at least 28 octets.
+    let number_included = match pds_bytes.get(21..23) {
+        Some(&[hi, lo]) => u16::from_be_bytes([hi, lo]),
+        _ => {
+            return Err(FieldglassError::Parse(
+                "PDS shorter than its 28 octets".to_string(),
+            ));
+        }
+    };
     cursor.skip(pds.section_len as usize)?;
 
     // GDS immediately follows the PDS when the has_gds flag is set.
@@ -1124,7 +1131,7 @@ fn read_sections<S: ByteSource + ?Sized>(
         )));
     }
 
-    Ok(Grib1Message {
+    let message = Grib1Message {
         message_index,
         byte_offset: offset,
         is,
@@ -1132,76 +1139,85 @@ fn read_sections<S: ByteSource + ?Sized>(
         gds,
         bms_range,
         bds_range: ByteRange::new(bds_start, bds_end - bds_start),
-    })
-}
-
-/// Convert the PDS time unit + P1 to a number of forecast hours.
-/// Uses WMO ON388 Table 4 time unit codes. Ignores `time_range`: for the
-/// hours of where the product starts, which reads the time-range indicator,
-/// use [`offset_hours`], and for a user-facing string that handles
-/// ranges/accumulations use [`forecast_display`].
-///
-/// P1 is the 16-bit value of PDS octets 19-20 for time-range indicator 10,
-/// which spends both octets on it, and octet 19 for every other code. The
-/// result rounds to the nearest hour, a half hour away from zero
-/// ([`fieldglass_core::lead_time::lead_hours`]), and a value too large for
-/// `i32` saturates. `None` when the unit has no fixed length in hours (month,
-/// year, decade, normal, century), P1 = 0 included, and for a unit Table 4
-/// does not name, the missing one (255) among them.
-///
-/// Kept as 0.6.0 defined it (#1680).
-pub fn forecast_hours(pds: &ProductDefinition) -> Option<i32> {
-    unit_seconds(pds.time_unit, forecast_p1(pds)).map(fieldglass_core::lead_time::lead_hours)
+        number_included,
+    };
+    Ok(message)
 }
 
 /// The hours from the reference time to the start of what the message
-/// describes, in whole hours. Uses WMO ON388 Table 4 time unit codes. For a
-/// user-facing string that handles ranges/accumulations use
-/// [`forecast_display`]. Unlike [`forecast_hours`], which converts P1 alone,
-/// this reads the time-range indicator (Code Table 5), and it is the number
-/// the `fieldglass` crate reports as a message's `offset_hours`. That crate's
-/// `forecast_hours` is this crate's [`forecast_hours`], as in 0.6.0 (#1694).
+/// describes, by its time-range indicator (Code Table 5): the same contract
+/// as GRIB2's `forecast_hours`, which [`fieldglass_core::lead_time`] states
+/// for both editions (#1684). The time unit is WMO ON388 Table 4's. For a
+/// user-facing string that handles ranges and accumulations, use
+/// [`forecast_display`].
 ///
-/// The rule GRIB2's `offset_hours` follows too, which
-/// [`fieldglass_core::lead_time`] states (#1565): a forecast's lead (P1); 0
-/// for an analysis, and for a statistic over analyses that starts at the
-/// reference time, whatever P1 holds there (codes 1, 51, 118, 123 and 124,
-/// and DWD's 13); the start of a period otherwise, which is P1 for a period
-/// from P1 to P2 and −P1 for codes 6 and 7, whose period starts P1 before the
-/// reference time. A sub-hour value rounds to the nearest hour, a half hour
-/// away from zero. A start of 0 is 0 hours in any time unit that is not
-/// missing, a month included.
+/// - A forecast's lead: P1, the 16-bit value of PDS octets 19-20 for
+///   time-range indicator 10, which spends both octets on it, and octet 19
+///   for every other code.
+/// - 0 for an analysis, and for a statistic over analyses that starts at the
+///   reference time, whatever P1 holds there: codes 1, 51, 118, 123 and 124,
+///   DWD's 13, and 113, 114 and JMA's 132 with P1 = 0.
+/// - The start of a period otherwise: P1 for a period from P1 to P2, and −P1
+///   for codes 6 and 7, whose period starts P1 before the reference time. So
+///   a 0–6h accumulation is 0 and a 12–36h one 12; [`forecast_display`] says
+///   where a period ends.
 ///
-/// `None` for a time-range indicator the message's Code Table 5 does not
-/// name: what P1 means there is the producer's own, so it is not offered as a
-/// lead (#876). `None` too where [`forecast_display`] shows the same raw
-/// form for a named code: a statistic over products whose step between them
-/// is zero or negative (#1554), and a period from P1 to P2 that runs
-/// backwards, covers no time at a code that needs a span, or is in the
-/// missing time unit (#1567). N is not read here, so a statistic over one
-/// product whose step is 0, which
-/// [`forecast_display_with_number_included`] shows as that product, has
-/// `None` too (#1623).
-/// `None` also for a nonzero start in a time unit with no fixed length.
-/// `None` as well for a start taken from P1 in time unit 255, 0 included.
-/// ON388 Table 4 does not name 255, the all-ones value GRIB writes in an
-/// octet it leaves missing, and fieldglass reads it as missing to match
-/// GRIB2's Code Table 4.4: the message does not say what P1 counts, so no
-/// lead is made up for it (#1595). An analysis keeps its 0 there, since its
-/// start does not use P1, and so does a statistic over analyses whose step
-/// is in the missing unit, which [`forecast_display`] shows raw: where it
-/// starts does not use the step, as GRIB2's hours do not use a statistic's
-/// increment.
+/// A start that is not a whole number of hours rounds to the nearest hour, a
+/// half hour away from zero ([`fieldglass_core::lead_time::lead_hours`]),
+/// and one too large for `i32` saturates.
 ///
-/// A period or a step in a unit Table 4 reserves (8, 9 and 15 to 253),
-/// which [`forecast_display`] shows raw as it does one in the missing unit
-/// (#1632), has the hours the rules above give it: 0 for a start of 0, and
-/// `None` for any other start, since the unit has no fixed length.
+/// `None` where no number of hours is defined:
+///
+/// - A nonzero start in a time unit with no fixed length in hours (month,
+///   year, decade, normal, century) or one Table 4 reserves (8, 9 and 15 to
+///   253). A start of 0 is the reference time in any of them, so it is 0.
+/// - A start taken from P1 in time unit 255, 0 included. Table 4 does not
+///   name 255, the all-ones value GRIB writes in an octet it leaves missing,
+///   so the message does not say what P1 counts (#1595). An analysis keeps
+///   its 0 there, since its start does not use P1.
+/// - A time-range indicator the message's Code Table 5 does not name: what
+///   P1 means there is the producer's own (#876).
+/// - A statistic over products whose step between them is zero or negative
+///   (#1554), and a period from P1 to P2 that runs backwards, covers no time
+///   at a code that needs a span, or is in the missing time unit (#1567):
+///   each of these [`forecast_display`] shows in its raw form. A statistic
+///   over analyses whose step is in the missing unit keeps its 0, since
+///   where it starts does not use the step.
+/// - ECMWF's 133 in any time unit but hours, where P2 is not after P1, or
+///   where P1 is a whole number of days, so that its step (P1 mod 24) is 0:
+///   [`forecast_display`] shows each in its raw form too.
+/// - A statistic over one product whose step is 0, which needs N to read as
+///   that product: [`forecast_hours_with_number_included`] reads it.
+///
+/// Before 0.7.0 this was P1 in hours whatever the time-range indicator said,
+/// which put an analysis with a stray P1 of 6 at +6 and a period starting 6
+/// hours before the reference time at +6 (#1684). The PDS keeps P1 as
+/// written, in [`ProductDefinition::p1`].
 #[must_use]
-pub fn offset_hours(pds: &ProductDefinition) -> Option<i32> {
-    // Without N: a statistic over one product whose step is 0 keeps the
-    // `None` 0.6.1 gave it, which only its display changes (#1623).
-    describe_time_range(pds, UnnamedUnits::Read, None)?;
+pub fn forecast_hours(pds: &ProductDefinition) -> Option<i32> {
+    forecast_hours_for(pds, None)
+}
+
+/// [`forecast_hours`], given N, the number of products a statistic combines
+/// (PDS octets 22-23, which [`Grib1Reader::number_included`] reads).
+///
+/// N changes one case, the one it changes in
+/// [`forecast_display_with_number_included`]: a statistic over one product
+/// (N = 1) at WMO's 113 to 125 or JMA's 132 whose step, P2, is 0 is that
+/// product, so it starts at P1, or at the reference time where the code lets
+/// P1 = 0 stand for an analysis and for a statistic over analyses (#1623).
+/// Every other N and every other code give what [`forecast_hours`] gives.
+#[must_use]
+pub fn forecast_hours_with_number_included(
+    pds: &ProductDefinition,
+    number_included: u16,
+) -> Option<i32> {
+    forecast_hours_for(pds, Some(number_included))
+}
+
+/// The hours, with N when the caller has it.
+fn forecast_hours_for(pds: &ProductDefinition, number_included: Option<u16>) -> Option<i32> {
+    describe_time_range(pds, UnnamedUnits::Read, number_included)?;
     match start_offset(pds) {
         Some(p) => p1_to_hours(pds.time_unit, p),
         None => Some(0),
@@ -1318,7 +1334,7 @@ fn unit_seconds(time_unit: u8, p: i32) -> Option<i64> {
 /// and P2 18h show as `analysis (P1 6h, P2 18h not used)`. A statistic over
 /// analyses that starts at the reference time (118, 123 and 124) reads P2
 /// as its step and not P1. A forecast (code 0, and DWD's 11 and 14) reads P1
-/// and not P2, so `+6h (P2 18h not used)`. [`offset_hours`] is 0 for the
+/// and not P2, so `+6h (P2 18h not used)`. [`forecast_hours`] is 0 for the
 /// analyses and the statistics over them whatever P1 holds. eccodes 2.34.1
 /// instead takes such a P1 as the step, with `startStep` = P1
 /// (`G1StepRange.cc`), and reads some of DWD's code-1 and code-13
@@ -1334,6 +1350,12 @@ fn unit_seconds(time_unit: u8, p: i32) -> Option<i64> {
 ///
 /// A sub-hour unit's value that is not a whole number of hours shows in
 /// minutes, or seconds, such as `every 15min`.
+///
+/// The text is human-readable and not a stable format: its wording, the
+/// examples above included, may change in any release. Code that needs the
+/// time range reads the PDS fields ([`ProductDefinition::time_unit`],
+/// [`ProductDefinition::p1`], [`ProductDefinition::p2`],
+/// [`ProductDefinition::time_range`]) or [`forecast_hours`].
 pub fn forecast_display(pds: &ProductDefinition) -> String {
     forecast_display_for(pds, None)
 }
@@ -1350,7 +1372,8 @@ pub fn forecast_display(pds: &ProductDefinition) -> String {
 /// for an analysis. Any other N, the missing 0xFFFF among them, and every
 /// other code show what [`forecast_display`] shows (#1623).
 ///
-/// [`offset_hours`] does not read N, so it stays `None` for such a message.
+/// [`forecast_hours_with_number_included`] reads N the same way. Like
+/// [`forecast_display`], the text is human-readable and not a stable format.
 pub fn forecast_display_with_number_included(
     pds: &ProductDefinition,
     number_included: u16,
@@ -1420,7 +1443,7 @@ enum UnnamedUnits {
     /// Read a step in any of them, since where the product starts does not
     /// use the step, and a period in a reserved one, whose start of 0 is 0
     /// hours as in any unit that is not missing. A period in the missing
-    /// unit has no start in hours, so it stays unread. For [`offset_hours`],
+    /// unit has no start in hours, so it stays unread. For [`forecast_hours`],
     /// whose hours these leave as they were.
     Read,
 }
@@ -2045,19 +2068,19 @@ mod forecast_display_tests {
     /// #1595). An analysis keeps its 0, since its start does not use P1.
     #[test]
     fn a_lead_in_a_missing_unit_has_no_hours() {
-        assert_eq!(offset_hours(&pds_time(255, 0, 0, 0)), None);
-        assert_eq!(offset_hours(&pds_time(255, 0, 6, 0)), None);
-        assert_eq!(offset_hours(&pds_time(255, 10, 0, 0)), None);
-        assert_eq!(offset_hours(&pds_time(255, 4, 0, 6)), None);
-        assert_eq!(offset_hours(&pds_time(255, 1, 0, 0)), Some(0));
-        assert_eq!(offset_hours(&pds_time(255, 123, 0, 6)), Some(0));
+        assert_eq!(forecast_hours(&pds_time(255, 0, 0, 0)), None);
+        assert_eq!(forecast_hours(&pds_time(255, 0, 6, 0)), None);
+        assert_eq!(forecast_hours(&pds_time(255, 10, 0, 0)), None);
+        assert_eq!(forecast_hours(&pds_time(255, 4, 0, 6)), None);
+        assert_eq!(forecast_hours(&pds_time(255, 1, 0, 0)), Some(0));
+        assert_eq!(forecast_hours(&pds_time(255, 123, 0, 6)), Some(0));
         // 113 and 114 at P1 = 0 are statistics over analyses, so they start
         // at the reference time too; at any other P1 they are forecasts.
         // So is JMA's 132, a variance of analyses at P1 = 0.
         let at = |centre: u8, unit: u8, code: u8, p1: u8| {
             let mut pds = pds_time(unit, code, p1, 6);
             pds.originating_centre = centre;
-            offset_hours(&pds)
+            forecast_hours(&pds)
         };
         for (centre, code) in [(98u8, 113u8), (98, 114), (34, 132)] {
             assert_eq!(at(centre, 255, code, 0), Some(0), "{centre}/{code}");
@@ -2067,7 +2090,7 @@ mod forecast_display_tests {
         // The text says the unit is missing, as GRIB2's does (#1605).
         assert_eq!(forecast_display(&pds_time(255, 0, 0, 0)), "+0 Missing");
         // 0 in a calendar unit is still the reference time.
-        assert_eq!(offset_hours(&pds_time(3, 0, 0, 0)), Some(0));
+        assert_eq!(forecast_hours(&pds_time(3, 0, 0, 0)), Some(0));
     }
 
     #[test]
@@ -2078,10 +2101,8 @@ mod forecast_display_tests {
         let pds = pds_time(1, 10, 0, 12);
         assert_eq!(forecast_display(&pds), "+12h");
         assert_eq!(forecast_hours(&pds), Some(12));
-        assert_eq!(offset_hours(&pds), Some(12));
         let big = pds_time(1, 10, 1, 44); // 0x012C = 300
         assert_eq!(forecast_hours(&big), Some(300));
-        assert_eq!(offset_hours(&big), Some(300));
     }
 
     #[test]
@@ -2090,7 +2111,7 @@ mod forecast_display_tests {
         // table and named by no center's.
         let pds = pds_time(1, 8, 6, 18);
         assert_eq!(forecast_display(&pds), "time range 8, P1 6h, P2 18h");
-        assert_eq!(offset_hours(&pds), None);
+        assert_eq!(forecast_hours(&pds), None);
         // An unnamed unit as well keeps both codes.
         assert_eq!(
             forecast_display(&pds_time(200, 8, 6, 18)),
@@ -2109,10 +2130,10 @@ mod forecast_display_tests {
             forecast_display(&pds_time(3, 128, 0, 1)),
             "average of 0–1 month products issued every 24h"
         );
-        assert_eq!(offset_hours(&pds_time(1, 113, 24, 24)), Some(24));
+        assert_eq!(forecast_hours(&pds_time(1, 113, 24, 24)), Some(24));
     }
 
-    /// `offset_hours` is where the product starts (#1565): P1 for a
+    /// `forecast_hours` is where the product starts (#1565): P1 for a
     /// forecast or a period from P1, 0 for an analysis or a statistic over
     /// analyses from the reference time whatever P1 holds, and −P1 for a
     /// period that starts before it.
@@ -2147,7 +2168,7 @@ mod forecast_display_tests {
             (133, 6),
         ] {
             assert_eq!(
-                offset_hours(&pds_time(1, code, 6, 18)),
+                forecast_hours(&pds_time(1, code, 6, 18)),
                 Some(hours),
                 "time range {code}"
             );
@@ -2155,63 +2176,25 @@ mod forecast_display_tests {
         // Code 6's period runs from − P1 to − P2, so P1 = 6, P2 = 18 runs
         // backwards and has no start to give (#1567). The other way round it
         // starts at −P1.
-        assert_eq!(offset_hours(&pds_time(1, 6, 6, 18)), None);
-        assert_eq!(offset_hours(&pds_time(1, 6, 18, 6)), Some(-18));
+        assert_eq!(forecast_hours(&pds_time(1, 6, 6, 18)), None);
+        assert_eq!(forecast_hours(&pds_time(1, 6, 18, 6)), Some(-18));
         // DWD's 13 is an analysis at DWD only; elsewhere it is unnamed.
         let mut dwd = pds_time(1, 13, 6, 0);
         dwd.originating_centre = 78;
-        assert_eq!(offset_hours(&dwd), Some(0));
+        assert_eq!(forecast_hours(&dwd), Some(0));
         dwd.time_range = 14;
-        assert_eq!(offset_hours(&dwd), Some(6));
-        assert_eq!(offset_hours(&pds_time(1, 13, 6, 0)), None);
+        assert_eq!(forecast_hours(&dwd), Some(6));
+        assert_eq!(forecast_hours(&pds_time(1, 13, 6, 0)), None);
         // In a sub-hour unit the start rounds like any lead: −3 × 30 min.
-        assert_eq!(offset_hours(&pds_time(14, 6, 3, 1)), Some(-2));
+        assert_eq!(forecast_hours(&pds_time(14, 6, 3, 1)), Some(-2));
         // A start at the reference time is 0 hours in any unit, so an
         // analysis-type product in months still has its 0 (#1565 review).
-        assert_eq!(offset_hours(&pds_time(3, 123, 0, 1)), Some(0));
-        assert_eq!(offset_hours(&pds_time(3, 51, 0, 1)), Some(0));
-        assert_eq!(offset_hours(&pds_time(4, 1, 5, 0)), Some(0));
+        assert_eq!(forecast_hours(&pds_time(3, 123, 0, 1)), Some(0));
+        assert_eq!(forecast_hours(&pds_time(3, 51, 0, 1)), Some(0));
+        assert_eq!(forecast_hours(&pds_time(4, 1, 5, 0)), Some(0));
         // A nonzero start in a unit with no fixed length still has none.
-        assert_eq!(offset_hours(&pds_time(3, 0, 6, 0)), None);
-        assert_eq!(offset_hours(&pds_time(3, 3, 1, 2)), None);
-    }
-
-    /// `forecast_hours` keeps its 0.6.0 contract (#1680): P1 in hours,
-    /// whatever the time-range indicator says, where [`offset_hours`] gives
-    /// where the product starts.
-    #[test]
-    fn forecast_hours_is_p1_in_hours_whatever_the_time_range() {
-        // (unit, code, P1, P2, forecast_hours, offset_hours)
-        for (unit, code, p1, p2, hours, offset) in [
-            // An analysis: P1 as written, where its start is 0.
-            (1u8, 1u8, 6u8, 0u8, Some(6), Some(0)),
-            // Periods from before the reference time: +P1, not −P1.
-            (1, 6, 18, 6, Some(18), Some(-18)),
-            (1, 7, 6, 18, Some(6), Some(-6)),
-            // Code 6 running backwards has no start, but P1 is still 6 hours.
-            (1, 6, 6, 18, Some(6), None),
-            // Unnamed (reserved) code 8, which has no start either.
-            (1, 8, 6, 18, Some(6), None),
-            // A statistic over analyses with no step: raw, no start.
-            (1, 123, 6, 0, Some(6), None),
-            // 15-minute units round as 0.6.0 did: 3 × 15 min is 1 hour.
-            (13, 1, 3, 0, Some(1), Some(0)),
-            // A unit with no fixed length has no hours, 0 included.
-            (3, 1, 0, 0, None, Some(0)),
-            (3, 0, 0, 0, None, Some(0)),
-            // Nor does the missing unit, nor one Table 4 does not name.
-            (255, 0, 0, 0, None, None),
-            (200, 0, 6, 0, None, None),
-        ] {
-            let pds = pds_time(unit, code, p1, p2);
-            assert_eq!(forecast_hours(&pds), hours, "unit {unit} code {code}");
-            assert_eq!(offset_hours(&pds), offset, "unit {unit} code {code}");
-        }
-        // DWD's 13, an analysis at DWD only.
-        let mut dwd = pds_time(1, 13, 6, 0);
-        dwd.originating_centre = 78;
-        assert_eq!(forecast_hours(&dwd), Some(6));
-        assert_eq!(offset_hours(&dwd), Some(0));
+        assert_eq!(forecast_hours(&pds_time(3, 0, 6, 0)), None);
+        assert_eq!(forecast_hours(&pds_time(3, 3, 1, 2)), None);
     }
 
     #[test]
