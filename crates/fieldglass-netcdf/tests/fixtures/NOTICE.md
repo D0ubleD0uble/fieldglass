@@ -1914,3 +1914,15 @@ CF Appendix F describes it and as GDAL reads it. pyproj's `CRS.from_cf`
 reads the same attributes as plain WGS 84 (pyproj 3.7.2), ignoring the radius, so a
 check through pyproj would disagree with this fixture by up to a few
 kilometres; GDAL is the oracle here.
+
+**Known divergence from PROJ: a south-pole stereographic true at the
+equator.** A CF `polar_stereographic` with `latitude_of_projection_origin`
+-90 and `standard_parallel` 0 is EPSG's polar stereographic variant B
+(method 9829) true at the equator, which EPSG places on the south pole when
+the standard parallel is not north of the equator. PROJ 9.7.1 puts
+`+proj=stere +lat_0=-90 +lat_ts=0` on the north pole instead (`cs2cs` takes
+`0 0` to 90 N). Fieldglass follows EPSG and places it on the south pole, as
+`a_south_pole_stereographic_true_at_the_equator_is_on_the_south_pole` in
+`fieldglass-core`'s `projection/crs.rs` pins; no fixture here has that
+mapping, since GDAL would be the wrong oracle for it. The GeoTIFF fixtures'
+`NOTICE.md` records the same case from the GeoTIFF side.
