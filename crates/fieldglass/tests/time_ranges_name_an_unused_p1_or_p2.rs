@@ -17,9 +17,9 @@
 //! with a P2 for some parameters, which eccodes reads as a statistic from P1
 //! to P2 (`grib1/localConcepts/edzw/stepType.def`).
 //!
-//! `forecast_hours` (P1 in hours, as 0.6.0 defined it) and `offset_hours`
-//! (0 for the analyses whatever P1 holds, as 0.6.1 documented it) keep
-//! their values.
+//! `forecast_hours` is 0 for the analyses whatever P1 holds, the start of
+//! what they describe (#1684); the text names the P1 that start does not
+//! read.
 //!
 //! Each case restamps the committed `j_consecutive_latlon.grib1` and reads it
 //! through [`Session::message`], the path every host takes.
@@ -65,10 +65,10 @@ fn message(bytes: Vec<u8>) -> MessageInfo {
         .expect("message 0")
 }
 
-/// The Fcst text, `forecast_hours` and `offset_hours` of one message.
-fn time(centre: u8, p1: u8, p2: u8, code: u8) -> (Option<String>, Option<i32>, Option<i32>) {
+/// The Fcst text and `forecast_hours` of one message.
+fn time(centre: u8, p1: u8, p2: u8, code: u8) -> (Option<String>, Option<i32>) {
     let m = message(stamp(centre, HOUR, p1, p2, code));
-    (m.forecast, m.forecast_hours, m.offset_hours)
+    (m.forecast, m.forecast_hours)
 }
 
 #[test]
@@ -99,42 +99,29 @@ fn a_dwd_code_13_analysis_names_the_p1_and_p2_it_does_not_use() {
     // endStep 6.
     assert_eq!(
         time(CENTRE_DWD, 6, 0, 13),
-        (
-            Some("analysis (P1 6h not used)".to_string()),
-            Some(6),
-            Some(0)
-        )
+        (Some("analysis (P1 6h not used)".to_string()), Some(0))
     );
     // At P1 = P2 = 0, what DWD's table defines, it is a plain analysis.
     assert_eq!(
         time(CENTRE_DWD, 0, 0, 13),
-        (Some("analysis".to_string()), Some(0), Some(0))
+        (Some("analysis".to_string()), Some(0))
     );
     // A P2 alone, and both.
     assert_eq!(
         time(CENTRE_DWD, 0, 6, 13),
-        (
-            Some("analysis (P2 6h not used)".to_string()),
-            Some(0),
-            Some(0)
-        )
+        (Some("analysis (P2 6h not used)".to_string()), Some(0))
     );
     assert_eq!(
         time(CENTRE_DWD, 6, 18, 13),
         (
             Some("analysis (P1 6h, P2 18h not used)".to_string()),
-            Some(6),
             Some(0)
         )
     );
     // Code 13 is DWD's alone: at ECMWF it stays an unnamed code, raw.
     assert_eq!(
         time(CENTRE_ECMWF, 6, 0, 13),
-        (
-            Some("time range 13, P1 6h, P2 0h".to_string()),
-            Some(6),
-            None
-        )
+        (Some("time range 13, P1 6h, P2 0h".to_string()), None)
     );
 }
 
@@ -150,7 +137,7 @@ fn an_analysis_names_the_p1_and_p2_it_does_not_use() {
         ] {
             assert_eq!(
                 time(centre, p1, p2, 1),
-                (Some(text.to_string()), Some(i32::from(p1)), Some(0)),
+                (Some(text.to_string()), Some(0)),
                 "center {centre}, P1 {p1}, P2 {p2}"
             );
         }
@@ -172,16 +159,12 @@ fn a_statistic_over_analyses_names_the_p1_it_does_not_use() {
     for (centre, code, at_zero) in cases {
         assert_eq!(
             time(centre, 0, 12, code),
-            (Some(at_zero.to_string()), Some(0), Some(0)),
+            (Some(at_zero.to_string()), Some(0)),
             "center {centre} code {code}, P1 0"
         );
         assert_eq!(
             time(centre, 6, 12, code),
-            (
-                Some(format!("{at_zero} (P1 6h not used)")),
-                Some(6),
-                Some(0)
-            ),
+            (Some(format!("{at_zero} (P1 6h not used)")), Some(0)),
             "center {centre} code {code}, P1 6h"
         );
     }
@@ -198,16 +181,12 @@ fn a_forecast_names_the_p2_it_does_not_use() {
     ] {
         assert_eq!(
             time(centre, 6, 0, code),
-            (Some(at_zero.to_string()), Some(6), Some(6)),
+            (Some(at_zero.to_string()), Some(6)),
             "center {centre} code {code}, P2 0"
         );
         assert_eq!(
             time(centre, 6, 18, code),
-            (
-                Some(format!("{at_zero} (P2 18h not used)")),
-                Some(6),
-                Some(6)
-            ),
+            (Some(format!("{at_zero} (P2 18h not used)")), Some(6)),
             "center {centre} code {code}, P2 18h"
         );
     }

@@ -6,8 +6,8 @@
 //! step of nothing: the message is the one product. Before N was read, P2 = 0
 //! showed the raw form whatever N said (#1554).
 //!
-//! Only the display text changes in 0.6.2. `offset_hours` keeps its `None`
-//! for a step of zero, and `forecast_hours` its 0.6.0 value, until #1684.
+//! The display text read N from 0.6.2, and `forecast_hours` from 0.7.0, so
+//! the two agree on such a message (#1684).
 //!
 //! Each case restamps the committed fixture and reads it through
 //! [`Session::message`], the path every host takes.
@@ -84,19 +84,24 @@ fn a_statistic_over_one_product_reads_as_that_product() {
 }
 
 #[test]
-fn only_the_display_changes() {
-    // The numbers keep their 0.6.1 values: `offset_hours` is `None` for a
-    // step of zero whatever N says, and `forecast_hours` is P1 in hours.
+fn the_hours_read_n_as_the_display_does() {
+    // One product is where that product starts: P1, or the reference time
+    // where P1 = 0 stands for an analysis and for a statistic over analyses
+    // (#1684). With N unread, a step of 0 has no start, as its raw text says.
     for &(centre, code, p1, _) in ONE_PRODUCT {
         let one = one_step_of_zero(centre, code, p1, 1);
         let unread = one_step_of_zero(centre, code, p1, 0);
-        assert_eq!(one.offset_hours, None, "center {centre} code {code}");
+        let start = if matches!(code, 118 | 123 | 124) {
+            0
+        } else {
+            i32::from(p1)
+        };
         assert_eq!(
             one.forecast_hours,
-            Some(i32::from(p1)),
+            Some(start),
             "center {centre} code {code}"
         );
-        assert_eq!(one.forecast_hours, unread.forecast_hours);
+        assert_eq!(unread.forecast_hours, None, "center {centre} code {code}");
     }
 }
 
@@ -147,7 +152,7 @@ fn a_step_the_message_states_reads_as_before() {
             Some("average of +6h forecasts issued every 6h"),
             "N {n}"
         );
-        assert_eq!(info.offset_hours, Some(6), "N {n}");
+        assert_eq!(info.forecast_hours, Some(6), "N {n}");
     }
 }
 

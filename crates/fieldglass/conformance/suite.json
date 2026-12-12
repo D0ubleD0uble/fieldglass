@@ -183,7 +183,6 @@
         "level": "2",
         "levelType": "Specified height above ground (m)",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -193,6 +192,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -2382,7 +2382,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -2392,6 +2391,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -4615,7 +4615,6 @@
         "level": "100000",
         "levelType": "Isobaric surface (Pa)",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -4625,6 +4624,7 @@
         "reprojectable": true,
         "sizeLabel": "N32",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -7340,7 +7340,6 @@
         "level": "Mean sea level",
         "levelType": "Mean sea level",
         "offsetBytes": 0,
-        "offsetHours": 24,
         "originatingCentre": "US National Weather Service, National Centres for Environmental Prediction (NCEP)",
         "originatingCentreCode": 7,
         "packing": "simple",
@@ -7350,6 +7349,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -9543,7 +9543,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -9553,6 +9552,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -11742,7 +11742,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -11752,6 +11751,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -13882,7 +13882,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -13892,6 +13891,7 @@
         "reprojectable": false,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": false,
           "contours": false,
@@ -15722,7 +15722,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "spectral_simple",
@@ -15732,6 +15731,7 @@
         "reprojectable": true,
         "sizeLabel": "T63",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -17920,7 +17920,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -17930,6 +17929,7 @@
         "reprojectable": true,
         "sizeLabel": "Nside 4",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -20123,7 +20123,6 @@
         "level": null,
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium-Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "grid_simple",
@@ -20133,6 +20132,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -22302,7 +22302,6 @@
         "level": "300",
         "levelType": "(hPa) Isobaric level",
         "offsetBytes": 0,
-        "offsetHours": 12,
         "originatingCentre": "Montreal (RSMC) - CMC",
         "originatingCentreCode": 54,
         "packing": "grid_simple",
@@ -22312,6 +22311,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -27583,7 +27583,6 @@
         "level": "2",
         "levelType": "Specified height above ground (m)",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -27593,6 +27592,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -27732,7 +27732,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -27742,6 +27741,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -27881,7 +27881,6 @@
         "level": "100000",
         "levelType": "Isobaric surface (Pa)",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -27891,6 +27890,7 @@
         "reprojectable": true,
         "sizeLabel": "N32",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -28030,7 +28030,6 @@
         "level": "Mean sea level",
         "levelType": "Mean sea level",
         "offsetBytes": 0,
-        "offsetHours": 24,
         "originatingCentre": "US National Weather Service, National Centres for Environmental Prediction (NCEP)",
         "originatingCentreCode": 7,
         "packing": "simple",
@@ -28040,6 +28039,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -28179,7 +28179,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -28189,6 +28188,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -28328,7 +28328,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -28338,6 +28337,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -28461,7 +28461,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -28471,6 +28470,7 @@
         "reprojectable": false,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": false,
           "contours": false,
@@ -28591,7 +28591,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "spectral_simple",
@@ -28601,6 +28600,7 @@
         "reprojectable": true,
         "sizeLabel": "T63",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -28721,7 +28721,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -28731,6 +28730,7 @@
         "reprojectable": true,
         "sizeLabel": "Nside 4",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -28858,7 +28858,6 @@
         "level": null,
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium-Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "grid_simple",
@@ -28868,6 +28867,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -28995,7 +28995,6 @@
         "level": "300",
         "levelType": "(hPa) Isobaric level",
         "offsetBytes": 0,
-        "offsetHours": 12,
         "originatingCentre": "Montreal (RSMC) - CMC",
         "originatingCentreCode": 54,
         "packing": "grid_simple",
@@ -29005,6 +29004,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -29125,7 +29125,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "spectral_simple",
@@ -29135,6 +29134,7 @@
         "reprojectable": true,
         "sizeLabel": "T383",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -29277,7 +29277,6 @@
         "level": "2",
         "levelType": "Specified height above ground (m)",
         "offsetBytes": 3571,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -29287,6 +29286,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -29426,7 +29426,6 @@
         "level": "2",
         "levelType": "Specified height above ground (m)",
         "offsetBytes": 4761,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -29436,6 +29435,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -31346,7 +31346,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "spectral_simple",
@@ -31356,6 +31355,7 @@
         "reprojectable": true,
         "sizeLabel": "T383",
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -37499,7 +37499,7 @@
           "timeUnit": 1
         },
         "forecast": "analysis (P1 6h not used)",
-        "forecastHours": 6,
+        "forecastHours": 0,
         "grid": {
           "affine": {
             "dx": 5.0,
@@ -37550,7 +37550,6 @@
         "level": null,
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 0,
         "originatingCentre": "European Centre for Medium-Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "grid_simple",
@@ -37560,6 +37559,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -37637,7 +37637,7 @@
           "timeUnit": 1
         },
         "forecast": "time range 200, P1 12h, P2 0h",
-        "forecastHours": 12,
+        "forecastHours": null,
         "grid": {
           "affine": {
             "dx": 5.0,
@@ -37688,7 +37688,6 @@
         "level": null,
         "levelType": "Ground or water surface",
         "offsetBytes": 188,
-        "offsetHours": null,
         "originatingCentre": "European Centre for Medium-Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "grid_simple",
@@ -37698,6 +37697,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,
@@ -37785,7 +37785,7 @@
           "statistics": []
         },
         "forecast": "+70000min",
-        "forecastHours": 1166,
+        "forecastHours": 1167,
         "grid": {
           "affine": {
             "dx": 2.0,
@@ -37838,7 +37838,6 @@
         "level": "Ground or water surface",
         "levelType": "Ground or water surface",
         "offsetBytes": 0,
-        "offsetHours": 1167,
         "originatingCentre": "European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)",
         "originatingCentreCode": 98,
         "packing": "simple",
@@ -37848,6 +37847,7 @@
         "reprojectable": true,
         "sizeLabel": null,
         "subCentre": null,
+        "subCentreCode": 0,
         "supports": {
           "bilinear": true,
           "contours": true,

@@ -275,9 +275,10 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
 | `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
 | `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
-| `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 6 |
 | `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 5 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
+| `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
 
 ---
 
@@ -732,7 +733,20 @@ message matches twice and the panel must ask which one. Copy it first:
 
 ---
 
-## 6. CF projected grids are drawn on the map (#1978)
+## 6. An unnamed sub-center reads `Sub-center` (#1684)
+
+`F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1`, Météo-France
+(center 85) with sub-center 105, which WMO Common Code Table C-12 does not name
+under it.
+
+- [ ] **The Center column spells it the American way.** Open the file with
+      *Open With…*, *Fieldglass Viewer*. Message `#0`'s Center cell reads
+      `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
+      `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
+
+---
+
+## 7. CF projected grids are drawn on the map (#1978)
 
 `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc`, one
 small field (4 x 3 cells, values 0 to 11 counting along each row from the
@@ -843,6 +857,15 @@ are about what the panel shows, not the exact position.
   `crates/fieldglass/tests/display_field.rs`, and the HDF5 moves by the
   `..._is_unsupported_and_an_undefined_..._is_corrupt` tests in
   `crates/fieldglass-netcdf/src/hdf5`.
+
+- **#1684, one `forecast_hours` contract.** The extension shows the
+  `forecast` text, which does not change, and reads no `forecastHours`.
+  `crates/fieldglass/tests/forecast_hours_contract.rs` holds the number in
+  both editions through `Session::message`, against every GRIB2 fixture's
+  eccodes `forecastTime`, and the conformance suite's `lead_hours/*` cases
+  hold each host to it. `subCentreCode` is pinned by
+  `crates/fieldglass/tests/unknown_codes.rs` and
+  `extension/src/test/suite/api-wire.test.ts`.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

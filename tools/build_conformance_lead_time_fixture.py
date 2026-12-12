@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Build the GRIB1 fixture whose two hours numbers differ (#1694).
+"""Build the GRIB1 fixture whose hours are not P1 in hours (#1694, #1684).
 
-`MessageInfo` reports a message's lead twice: `forecastHours`, P1 in hours as
-0.6.0 reported it whatever the time-range indicator says, and `offsetHours`,
-the hours from the reference time to where the product starts. Every other
-message the conformance suite records has the two equal, so a host that sent
-one number under both keys would pass. The suite names a fixture file rather
-than building bytes in memory, so this one is on disk.
+`MessageInfo.forecastHours` is the hours from the reference time to where the
+product starts, by the time-range indicator. Every other GRIB1 message the
+conformance suite records is a forecast, whose start is its P1, so a host
+that sent P1 in hours would pass. The suite names a fixture file rather than
+building bytes in memory, so this one is on disk.
 
 Each message is the committed `j_consecutive_latlon.grib1` (ECMWF, a +0h
 forecast in hours) with its PDS P1 and time-range indicator rewritten:
 
-    0  time range 1, an analysis, P1 6: forecastHours 6, offsetHours 0
+    0  time range 1, an analysis, P1 6: forecastHours 0
     1  time range 200, which ECMWF's Code Table 5 does not name, P1 12:
-       forecastHours 12, offsetHours null
+       forecastHours null
 
 Only those two octets change; the grid and the packed values are the source
 message's.
