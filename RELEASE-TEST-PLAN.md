@@ -280,7 +280,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
-| `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 9 |
+| `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
 
 ---
 
@@ -746,8 +746,6 @@ under it.
       `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
       `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
 
----
-
 ## 7. CF projected grids are drawn on the map (#1978)
 
 `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc`, one
@@ -818,7 +816,27 @@ still counting each full circle.
 
 ---
 
-## 9. A time on a climate model's calendar shows the model's dates (#1033)
+## 9. An integer variable reads as whole numbers (#1950)
+
+`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`, an int32
+variable `dset_szip` with no scale or offset, and
+`crates/fieldglass-netcdf/tests/fixtures/cf_packed_data.nc`, an int16 `temp`
+that a `scale_factor` and `add_offset` unpack to kelvin.
+
+- [ ] **The integer reads without decimals.** Open the `.h5` file with
+      *Open With…*, *Fieldglass Viewer*, and render `dset_szip`. Click
+      near the four corners. The readout's values are `0`, `19`, `780` and
+      `799`. The color bar's two labels read `0` and `799`, the status
+      line reads `range 0 … 799`, and the Color section's range fields hold
+      `0` and `799`. Failure looks like `0.0000` and `799.00`, as 0.6 showed.
+- [ ] **A scaled integer keeps its decimals.** Open the `.nc` file and render
+      `temp`. Click a cell. The value reads with decimals and units, such as
+      `262.19 K`, and the color bar's labels have decimals too. Failure looks
+      like a whole number of kelvin.
+
+---
+
+## 10. A time on a climate model's calendar shows the model's dates (#1033)
 
 The arithmetic is held to cftime by `fieldglass_core::cf::time`'s tests and
 `cf-calendar.test.ts`, which also drives the steppers, rails and line plot.
