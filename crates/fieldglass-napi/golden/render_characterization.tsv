@@ -241,6 +241,11 @@ grib2/alternate_row_lambert.grib2#00	combine/a_minus_b/render/source/nearest	ok 
 grib2/alternate_row_lambert.grib2#00	meta	family=lambert ni=6 nj=5 reprojectable=true supports=contours,vectors,long_csv,bilinear	c983eb5c915f4c6f
 grib2/alternate_row_lambert.grib2#00	render/equirectangular/nearest	ok w=720 h=600 opaque=395620	6dcf0056acb1a1a8
 grib2/alternate_row_lambert.grib2#00	render/source/nearest	ok w=6 h=5 opaque=30	6406c5c1dcf8646f
+grib2/band_cut_gaussian_n8.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/band_cut_gaussian_n8.grib2#00	combine/a_minus_b/render/source/nearest	ok w=16 h=5 opaque=80	921caa682a71263a
+grib2/band_cut_gaussian_n8.grib2#00	meta	family=gaussian ni=16 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0a5183ee0870b1ac
+grib2/band_cut_gaussian_n8.grib2#00	render/equirectangular/nearest	ok w=720 h=225 opaque=162000	707f65c9bfd78b6d
+grib2/band_cut_gaussian_n8.grib2#00	render/source/nearest	ok w=16 h=5 opaque=80	921caa682a71263a
 grib2/bifourier_diamond_no_axes.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/bifourier_diamond_no_axes.grib2#00	combine/a_minus_b/render/source/nearest	err: unsupported section: message holds bi-Fourier spectral coefficients (§#.#/#/#), which are not values on a grid — decode them with `Grib#Reader::decode_bifourier_message` (at message #)	657aff7ede3aae23
 grib2/bifourier_diamond_no_axes.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
@@ -1223,6 +1228,11 @@ grib2/second_order_regular_latlon.grib2#00	combine/a_minus_b/render/source/neare
 grib2/second_order_regular_latlon.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
 grib2/second_order_regular_latlon.grib2#00	render/equirectangular/nearest	ok w=372 h=720 opaque=267840	dcba16d00c2a3d8c
 grib2/second_order_regular_latlon.grib2#00	render/source/nearest	ok w=16 h=31 opaque=496	0746ff90912ffb78
+grib2/single_row_gaussian_n8.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/single_row_gaussian_n8.grib2#00	combine/a_minus_b/render/source/nearest	ok w=16 h=1 opaque=16	45a7528827a364b2
+grib2/single_row_gaussian_n8.grib2#00	meta	family=gaussian ni=16 nj=1 reprojectable=true supports=long_csv,zonal_mean,bilinear	2882c4a27f13fecf
+grib2/single_row_gaussian_n8.grib2#00	render/equirectangular/nearest	ok w=720 h=45 opaque=0	86b0e60702f115aa
+grib2/single_row_gaussian_n8.grib2#00	render/source/nearest	ok w=16 h=1 opaque=16	45a7528827a364b2
 grib2/southern_lambert.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/southern_lambert.grib2#00	combine/a_minus_b/render/source/nearest	ok w=6 h=5 opaque=30	2da570419e1becd0
 grib2/southern_lambert.grib2#00	meta	family=lambert ni=6 nj=5 reprojectable=true supports=contours,vectors,long_csv,bilinear	a62949198025472c
