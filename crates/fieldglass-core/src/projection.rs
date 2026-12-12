@@ -3270,7 +3270,10 @@ mod tests {
         let why = band(30.0, 3, 10.0)
             .row_placement_refusal()
             .expect("off node");
-        assert!(why.contains("30°") && why.contains("N4"), "{why}");
+        assert!(
+            why.contains("30°") && why.contains("N4") && why.contains("is not one of"),
+            "{why}"
+        );
         // A run that passes the last node.
         let why = band(roots[6], 3, roots[7])
             .row_placement_refusal()
