@@ -550,3 +550,43 @@ with WMO FM 92: every run is processed at the same forecast time. Fieldglass
 reads the message as `average of analyses every 6h over 720h`, at 0 hours.
 
 CC BY 4.0, as the source message. Attribution: ECMWF. Modified as described.
+
+## Built reduced sub-area fixtures
+
+### `reduced_gg_n32_sub_area.grib1`, `reduced_gg_n32_sub_area_bitmap.grib1`, `reduced_gg_n32_sub_area.grib2`
+
+An ECMWF MARS `area=` cut on a native reduced Gaussian grid, which this build
+cannot decode yet (#1773). They are what its refusal is tested on (#1967,
+`an_area_cut_whose_list_counts_full_circles_is_refused_as_not_yet_decoded` in
+`tests/non_finite_geometry.rs`).
+
+Built by `tools/build_reduced_sub_area_fixtures.py` from the N32 fixtures the
+format crates carry: `crates/fieldglass-grib1/tests/fixtures/reduced_gg_n32.grib1`
+(the eccodes `reduced_gg_pl_32_grib1.tmpl` sample) for the two GRIB1 files, and
+`crates/fieldglass-grib2/tests/fixtures/reduced_gaussian_pressure_level.grib2`
+(eccodes test data, Code Table 3.11 code 1) for the GRIB2 one. Every row is cut
+to the longitudes 0..90 and keeps the **global** list of points per row, which
+is how an area cut is written: GRIB1 has no Code Table 3.11 and eccodes reads a
+reduced Gaussian list as counting full circles (`number_of_points_gaussian` in
+`grid_definition_4.def`), and GRIB2 code 1 says so. Each file stores the 1586
+points of the full-circle mesh (`360/pl[j]` apart) inside 0..90, of the 6114
+the list adds up to. eccodes derives that count itself for GRIB1; for GRIB2 it
+keeps §3's count as written, so the builder sets it. The values are
+`100*row + point`, 16-bit simple packing. The `_bitmap` file masks the points
+where `(7*row + point) % 11 == 0` (1438 present), so the GRIB1 refusal is
+tested where the bit-map is checked as well as where the data section is.
+
+Encoded with the `eccodes` PyPI wheel (2.48). Verified with the pinned 2.34.1,
+which reads back `gridType = reduced_gg`, `Nj = 64`, `numberOfDataPoints = 1586`,
+the corners and, for GRIB2, `interpretationOfNumberOfPoints = 1`, and whose
+`grib_get_data` lists exactly the 1586 points, all at longitudes in 0..90,
+with the values written. The builder asserts all of these.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `reduced_gg_n32_sub_area.grib1` | 3408 | `f55dd29c3eb4c7fba793973d99c20ad33e22d1e944045510fbf194b7f7a41eb6` |
+| `reduced_gg_n32_sub_area_bitmap.grib1` | 3318 | `a5a37db994538fe63f3dc0608c37d150ad317914a530a0ca5294316f747085f6` |
+| `reduced_gg_n32_sub_area.grib2` | 3496 | `470c4e2ce50830880dbca289684644eb4206851662b8ef93f0142bd9c6495bed` |
+
+eccodes, its samples and its test data are released under the Apache 2.0
+license. Modified as described.

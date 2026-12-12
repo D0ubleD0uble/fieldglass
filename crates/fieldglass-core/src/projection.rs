@@ -79,7 +79,8 @@ pub use crs::{
 };
 pub use gaussian::{
     GaussianParams, GaussianProjector, expand_reduced_to_regular, gaussian_latitudes,
-    is_octahedral_pl, reduced_grid_is_global, reduced_raster_lon_last, reduced_raster_width,
+    is_octahedral_pl, reduced_gaussian_sub_area_points, reduced_grid_is_global,
+    reduced_raster_lon_last, reduced_raster_width,
 };
 pub use geostationary::{GeostationaryParams, GeostationaryProjector};
 pub use lambert::{LambertParams, LambertProjector};
