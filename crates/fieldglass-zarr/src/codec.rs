@@ -127,11 +127,22 @@ impl Codec {
             "zstd" => Ok(Self::Zstd),
             "lz4" => Ok(Self::Lz4),
             "shuffle" => Ok(Self::Shuffle {
-                element_size: value
-                    .get("elementsize")
-                    .and_then(Value::as_u64)
-                    .and_then(|n| usize::try_from(n).ok())
-                    .unwrap_or(element_size),
+                // Absent (or null) is the array's own width; a value that is
+                // not a whole number is a malformed filter, and shuffling at
+                // another width would scramble the bytes without a word
+                // (#1970).
+                element_size: match value.get("elementsize") {
+                    None | Some(Value::Null) => element_size,
+                    Some(stated) => stated
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .ok_or_else(|| {
+                            FieldglassError::Parse(format!(
+                                "a Zarr v2 `shuffle` filter states `elementsize` {stated}, \
+                                 which is not a whole number of bytes"
+                            ))
+                        })?,
+                },
             }),
             // Read by `CodecChain::from_v2` from the filters, where the
             // element type it is handed is known (#1823). As the compressor,

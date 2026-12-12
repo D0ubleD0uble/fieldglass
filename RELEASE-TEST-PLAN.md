@@ -751,6 +751,13 @@ message matches twice and the panel must ask which one. Copy it first:
   the refusal by `crates/fieldglass/tests/detected_without_a_reader.rs`, and
   the addon's token by `format_token_tests` in `crates/fieldglass-napi`. The
   GeoTIFF and BUFR readers bring their own checks.
+- **#1970, Zarr metadata that breaks the spec.** The malformed stores are
+  ones no tool writes, so there is nothing to open by hand.
+  `crates/fieldglass-zarr/tests/silent_metadata.rs` opens each through the
+  real store: attributes that are not an object in both editions, a
+  consolidated key with a leading `/` (the array opens and its plan fetches
+  `v/0.0`), two keys that collide once it is dropped, and a v2 `order` or
+  `shuffle` filter of the wrong type.
 - **#1966, `ColormapKind` and other core enums are `#[non_exhaustive]`.** A
   Rust API change with no behavior to see. The shader host now transforms
   values through `ScaleMode::transform`.

@@ -56,6 +56,12 @@
 //! gives a shared dimension a second length, is left out of the tree and named
 //! in [`ArraySource::left_out`] — one bad array is not a reason to refuse the
 //! store, which is the failure #550 fixed for HDF5.
+//!
+//! A node whose attributes are not a JSON object is listed without them, and
+//! [`ArraySource::attributes_not_read`] and
+//! [`ArraySource::global_attributes_not_read`] say so (#1970). A consolidated
+//! key that begins with `/` is read without it, and
+//! [`ZarrStore::metadata_repairs`] says so.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -130,6 +136,25 @@ pub struct ZarrStore<O> {
     root: Group,
     arrays: BTreeMap<String, StoredArray>,
     problems: Vec<LeftOut>,
+    /// What the walk repaired or could not read in documents of arrays and
+    /// groups it still lists. Boxed and absent for a store with nothing to
+    /// say, which is nearly every one, so an open store's size is measured
+    /// to the byte (#743) and pays one word.
+    notes: Option<Box<Notes>>,
+}
+
+/// What the walk found wrong in documents it still opened, rather than an
+/// array it left out (#1970).
+#[derive(Debug, Default)]
+struct Notes {
+    /// Why an array's attributes were not read, by the name
+    /// [`Group::arrays_qualified`] gives it.
+    unread: BTreeMap<String, String>,
+    /// The same for the groups, root first, as one sentence for
+    /// [`ArraySource::global_attributes_not_read`].
+    global: Option<String>,
+    /// Metadata keys the walk repaired or ignored.
+    repairs: Vec<String>,
 }
 
 #[cfg(feature = "codecs")]
@@ -160,12 +185,22 @@ struct StoredArray {
 enum Node {
     Group {
         attributes: Map<String, Value>,
+        /// Why `attributes` is empty when the document held something that
+        /// is not an attributes object.
+        unread: Option<String>,
     },
     Array {
         document: Value,
         attributes: Map<String, Value>,
+        unread: Option<String>,
         edition: u8,
     },
+}
+
+/// What [`open_named`](ZarrStore::open_named) read before building the tree.
+struct Walked {
+    nodes: BTreeMap<String, Node>,
+    repairs: Vec<String>,
 }
 
 impl<O: ObjectSource> ZarrStore<O> {
@@ -195,7 +230,7 @@ impl<O: ObjectSource> ZarrStore<O> {
     /// As [`Self::open`].
     pub fn open_named(objects: O, root_name: &str) -> Result<Self, FieldglassError> {
         objects.prefetch(&ROOT_KEYS)?;
-        let nodes = if let Some(root) = document(&objects, "zarr.json")? {
+        let walked = if let Some(root) = document(&objects, "zarr.json")? {
             v3_nodes(&objects, root)?
         } else if let Some(consolidated) = document(&objects, ".zmetadata")? {
             v2_consolidated_nodes(&consolidated)?
@@ -208,13 +243,26 @@ impl<O: ObjectSource> ZarrStore<O> {
                     .to_string(),
             ));
         };
-        let (root, arrays, problems) = build(nodes, root_name);
+        let (root, arrays, problems, notes) = build(walked, root_name);
         Ok(Self {
             objects,
             root,
             arrays,
             problems,
+            notes,
         })
+    }
+
+    /// The metadata keys the walk repaired or ignored, each as a sentence
+    /// saying which and why (#1970). Empty for nearly every store.
+    ///
+    /// A consolidated store whose key begins with `/`, such as `/v/.zarray`,
+    /// is read as `v/.zarray`, so the array's name, its entry and its chunk
+    /// keys agree, and the repair is listed here. A key that names a document
+    /// an earlier key already named, once the `/` is gone, is ignored, and
+    /// that is listed here too. The reader's prose, for showing.
+    pub fn metadata_repairs(&self) -> &[String] {
+        self.notes.as_ref().map_or(&[], |n| &n.repairs)
     }
 
     /// The source the store reads from.
@@ -288,6 +336,20 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
         self.problems.clone()
     }
 
+    /// Why an array opened without its attributes: its `.zattrs` or its
+    /// `zarr.json` `attributes` holds something that is not an object, which
+    /// both editions require (#1970). The array is kept, since its data is
+    /// still readable, and these are what is missing from its description.
+    fn attributes_not_read(&self, array: &str) -> Option<String> {
+        self.notes.as_ref()?.unread.get(array).cloned()
+    }
+
+    /// The same for the groups. The root's reason stands alone, and each
+    /// other group's is named by its path, in one sentence.
+    fn global_attributes_not_read(&self) -> Option<String> {
+        self.notes.as_ref()?.global.clone()
+    }
+
     /// A v2 array's `_FillValue` when the store presents its `fill_value` as
     /// one, which the module doc describes: zarr-python writes a `fill_value`
     /// for every array, so it is no statement that a coordinate's value is
@@ -317,37 +379,63 @@ fn document<O: ObjectSource>(objects: &O, key: &str) -> Result<Option<Value>, Fi
         .transpose()
 }
 
-/// The object a JSON value holds, or an empty one.
-fn object(value: Option<&Value>) -> Map<String, Value> {
-    value
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
+/// The attributes a document holds, and why none were read when it holds
+/// something that is not an object.
+///
+/// Both editions require an object (v3 `attributes`, v2 `.zattrs`). An absent
+/// document is a node with no attributes, which is valid. Anything else is
+/// not, and is not read as empty without a word, because the attributes carry
+/// the dimension names and the CF rule (`scale_factor`, `_FillValue`), so a
+/// node that silently lost them would show packed values unscaled (#1970).
+/// `what` names where the value sat, for the reason.
+fn object(value: Option<&Value>, what: &str) -> (Map<String, Value>, Option<String>) {
+    match value {
+        None => (Map::new(), None),
+        Some(Value::Object(map)) => (map.clone(), None),
+        Some(other) => {
+            let kind = match other {
+                Value::Null => "null",
+                Value::Bool(_) => "a boolean",
+                Value::Number(_) => "a number",
+                Value::String(_) => "a string",
+                Value::Array(_) => "a list",
+                Value::Object(_) => unreachable!("matched above"),
+            };
+            (
+                Map::new(),
+                Some(format!(
+                    "{what} holds {kind}, not an object, so none of the attributes in it were read"
+                )),
+            )
+        }
+    }
 }
 
 /// One v3 node's `zarr.json`, as a [`Node`].
 fn v3_node(document: Value) -> Node {
-    let attributes = object(document.get("attributes"));
+    let (attributes, unread) = object(
+        document.get("attributes"),
+        "the `attributes` of its zarr.json",
+    );
     match document.get("node_type").and_then(Value::as_str) {
         Some("array") => Node::Array {
             document,
             attributes,
+            unread,
             edition: 3,
         },
         // A group, or a node that says nothing. The latter is not a valid
         // v3 document, but reading it as an empty group lists the arrays
         // under it rather than refusing them for their parent's sake.
-        _ => Node::Group { attributes },
+        _ => Node::Group { attributes, unread },
     }
 }
 
 /// Every node of a v3 store: from the root's `consolidated_metadata` when it
 /// has one, and by descending the store when it does not.
-fn v3_nodes<O: ObjectSource>(
-    objects: &O,
-    root: Value,
-) -> Result<BTreeMap<String, Node>, FieldglassError> {
+fn v3_nodes<O: ObjectSource>(objects: &O, root: Value) -> Result<Walked, FieldglassError> {
     let mut nodes = BTreeMap::new();
+    let mut repairs = Vec::new();
     let consolidated = root
         .get("consolidated_metadata")
         .and_then(|c| c.get("metadata"))
@@ -356,10 +444,17 @@ fn v3_nodes<O: ObjectSource>(
     nodes.insert(String::new(), v3_node(root));
 
     if let Some(entries) = consolidated {
-        for (path, document) in entries {
+        for (path, document) in plain_first(entries) {
+            // A path with a leading `/` would list the node under its leaf
+            // and read its chunks from `/path/`; it is one without it (#1970).
+            let Some(path) = unslashed(path, "consolidated_metadata", &mut repairs, |p| {
+                nodes.contains_key(p)
+            }) else {
+                continue;
+            };
             nodes.insert(path, v3_node(document));
         }
-        return Ok(nodes);
+        return Ok(Walked { nodes, repairs });
     }
 
     // Unconsolidated: descend, rather than listing the store. See `Walk`.
@@ -383,7 +478,38 @@ fn v3_nodes<O: ObjectSource>(
             nodes.insert(path, node);
         }
     }
-    Ok(nodes)
+    Ok(Walked { nodes, repairs })
+}
+
+/// A metadata key without its leading `/`, which the Zarr specs never write.
+///
+/// Zarr's node paths are relative to the store root, so `/v` and `v` name the
+/// same node, and a walk that kept the slash listed the node as `v` while its
+/// chunk prefix stayed `/v/` (#1970). The repair is noted in `repairs`. `None`
+/// when the repaired key names a document `taken` says is already held, which
+/// is ignored with a note saying so rather than replacing the earlier one.
+fn unslashed(
+    key: String,
+    from: &str,
+    repairs: &mut Vec<String>,
+    taken: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let bare = key.trim_start_matches('/');
+    if bare.len() == key.len() {
+        return Some(key);
+    }
+    let bare = bare.to_string();
+    if taken(&bare) {
+        repairs.push(format!(
+            "ignored the {from} key {key:?}: with its leading `/` removed it names {bare:?}, \
+             which an earlier key already gave"
+        ));
+        return None;
+    }
+    repairs.push(format!(
+        "read the {from} key {key:?} as {bare:?}: Zarr paths do not begin with `/`"
+    ));
+    Some(bare)
 }
 
 /// One level of an unconsolidated walk at a time.
@@ -464,14 +590,15 @@ fn prefetch_keys<O: ObjectSource>(objects: &O, keys: &[String]) -> Result<(), Fi
 
 /// A v2 node from the documents its directory holds.
 fn v2_node(zarray: Option<Value>, zattrs: Option<&Value>) -> Node {
-    let attributes = object(zattrs);
+    let (attributes, unread) = object(zattrs, "its .zattrs");
     match zarray {
         Some(document) => Node::Array {
             document,
             attributes,
+            unread,
             edition: 2,
         },
-        None => Node::Group { attributes },
+        None => Node::Group { attributes, unread },
     }
 }
 
@@ -486,9 +613,17 @@ fn v2_split(key: &str) -> Option<(&str, &str)> {
 
 /// The three documents of each v2 directory, gathered from `(key, document)`
 /// pairs.
-fn v2_gather(documents: impl IntoIterator<Item = (String, Value)>) -> BTreeMap<String, Node> {
+///
+/// A key with a leading `/` is read without it (#1970), which `repairs` notes.
+fn v2_gather(documents: impl IntoIterator<Item = (String, Value)>) -> Walked {
     let mut dirs: BTreeMap<String, [Option<Value>; 3]> = BTreeMap::new();
-    for (key, value) in documents {
+    let mut repairs = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (key, value) in plain_first(documents) {
+        let Some(key) = unslashed(key, ".zmetadata", &mut repairs, |k| seen.contains(k)) else {
+            continue;
+        };
+        seen.insert(key.clone());
         let Some((dir, file)) = v2_split(&key) else {
             continue;
         };
@@ -499,13 +634,24 @@ fn v2_gather(documents: impl IntoIterator<Item = (String, Value)>) -> BTreeMap<S
         };
         dirs.entry(dir.to_string()).or_default()[slot] = Some(value);
     }
-    dirs.into_iter()
+    let nodes = dirs
+        .into_iter()
         .map(|(dir, [_, zarray, zattrs])| (dir, v2_node(zarray, zattrs.as_ref())))
-        .collect()
+        .collect();
+    Walked { nodes, repairs }
+}
+
+/// `items` with those whose key begins with `/` after the rest, so that when
+/// a repaired key collides with a plain one it is the repaired one that is
+/// ignored, and the key spelled as the specs spell it wins.
+fn plain_first<T>(items: impl IntoIterator<Item = (String, T)>) -> Vec<(String, T)> {
+    let mut items: Vec<_> = items.into_iter().collect();
+    items.sort_by_key(|(key, _)| key.starts_with('/'));
+    items
 }
 
 /// Every node of a consolidated v2 store, out of its `.zmetadata`.
-fn v2_consolidated_nodes(zmetadata: &Value) -> Result<BTreeMap<String, Node>, FieldglassError> {
+fn v2_consolidated_nodes(zmetadata: &Value) -> Result<Walked, FieldglassError> {
     let entries = zmetadata
         .get("metadata")
         .and_then(Value::as_object)
@@ -522,9 +668,7 @@ fn v2_consolidated_nodes(zmetadata: &Value) -> Result<BTreeMap<String, Node>, Fi
 /// documents a directory may hold are asked for rather than looked for: an
 /// absent key is `Ok(None)` on this seam, so three speculative gets in one
 /// batch cost a remote store less than a listing would.
-fn v2_listed_nodes<O: ObjectSource>(
-    objects: &O,
-) -> Result<BTreeMap<String, Node>, FieldglassError> {
+fn v2_listed_nodes<O: ObjectSource>(objects: &O) -> Result<Walked, FieldglassError> {
     let mut documents = Vec::new();
     let mut arrays = BTreeSet::new();
     // The root's own documents are already in the `ROOT_KEYS` batch `open`
@@ -621,9 +765,20 @@ fn ensure_groups(groups: &mut BTreeMap<String, GroupParts>, path: &str) {
 
 /// The tree, the readable arrays, and the arrays left out, from the nodes.
 fn build(
-    nodes: BTreeMap<String, Node>,
+    walked: Walked,
     root_name: &str,
-) -> (Group, BTreeMap<String, StoredArray>, Vec<LeftOut>) {
+) -> (
+    Group,
+    BTreeMap<String, StoredArray>,
+    Vec<LeftOut>,
+    Option<Box<Notes>>,
+) {
+    let Walked { nodes, repairs } = walked;
+    let mut notes = Notes {
+        repairs,
+        ..Notes::default()
+    };
+    let mut group_notes: Vec<String> = Vec::new();
     let mut groups: BTreeMap<String, GroupParts> = BTreeMap::new();
     let mut arrays = BTreeMap::new();
     let mut problems = Vec::new();
@@ -633,7 +788,14 @@ fn build(
     ensure_groups(&mut groups, "");
 
     for (path, node) in &nodes {
-        if let Node::Group { attributes } = node {
+        if let Node::Group { attributes, unread } = node {
+            if let Some(why) = unread {
+                group_notes.push(if path.is_empty() {
+                    why.clone()
+                } else {
+                    format!("in group {path:?}, {why}")
+                });
+            }
             ensure_groups(&mut groups, path);
             if let Some(parts) = groups.get_mut(path) {
                 parts.attributes = attributes_of(attributes);
@@ -657,6 +819,7 @@ fn build(
         let Node::Array {
             document,
             attributes,
+            unread,
             edition,
         } = node
         else {
@@ -732,6 +895,9 @@ fn build(
             }
         }
         parts.arrays.push(description);
+        if let Some(why) = unread {
+            notes.unread.insert(path.clone(), why);
+        }
         arrays.insert(
             path,
             StoredArray {
@@ -742,7 +908,12 @@ fn build(
         );
     }
 
-    (assemble("", &mut groups), arrays, problems)
+    if !group_notes.is_empty() {
+        notes.global = Some(group_notes.join("; "));
+    }
+    let notes = (notes.global.is_some() || !notes.unread.is_empty() || !notes.repairs.is_empty())
+        .then(|| Box::new(notes));
+    (assemble("", &mut groups), arrays, problems, notes)
 }
 
 /// One group and everything under it, out of the flat map of parts.
