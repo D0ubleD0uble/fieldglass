@@ -1,0 +1,1085 @@
+#!/usr/bin/env python3
+"""Generate the WMO BUFR tables `fieldglass-bufr` decodes with (#1993).
+
+Sources, each pinned by commit and by the SHA-256 of the archive GitHub
+serves for it, so a moved tag or a changed archive fails here rather than
+changing the tables:
+
+  * `wmo-im/BUFR4` (MIT), one release per master table version from 31 to
+    47. The latest (`LATEST`) gives Tables B, C and D and the code and flag
+    tables. Every release gives that version's Tables B and D.
+  * `ecmwf/eccodes` (Apache-2.0) at `ECCODES_TAG`, whose definitions hold a
+    copy of Tables B and D for master table versions 2, 6 and 13 to 30,
+    which `wmo-im/BUFR4` never published (it starts at v31). eccodes has no
+    copy of 0, 1, 3, 4 or 5, and its directories for 7 to 12 are links to 13.
+
+eccodes also has copies of 31 to 46. They are not used, but they are read and
+compared with BUFR4's, which checks both parsers: at `ECCODES_TAG` they agree
+on every Table B and Table D entry.
+
+Writes four files from those downloads:
+
+  * `crates/fieldglass-bufr/src/tables/tables_wmo.rs`: Table B (name, unit,
+    scale, reference value, data width), Table D sequences and the Table C
+    operator list at `LATEST`, plus the older definitions below that BUFR4
+    gives (versions 31 and later).
+  * `crates/fieldglass-bufr/src/tables/tables_eccodes.rs`: the older
+    definitions eccodes gives (versions 2 to 30). A separate file so each
+    file's data has one source and one license.
+  * `crates/fieldglass-bufr/src/tables/tables_code_flag.rs`: the code and
+    flag tables at `LATEST`, compiled only with the `code-tables` feature.
+  * `crates/fieldglass-bufr/tests/fixtures/wmo_bufr.ref.json`: the oracle
+    `tests/wmo_tables.rs` checks the shipped tables against. It is written
+    from the parsed sources directly, version by version, not from the
+    version ranges the Rust tables are built from, so the test checks the
+    range lookup rather than repeating it.
+
+Regenerate:
+
+    python3 tools/gen_wmo_bufr_tables.py [--cache DIR]
+
+`--cache` keeps the downloads (about 210 MB in all) in `DIR`, keyed by their
+pinned hash, so a second run reads them from disk.
+
+**Older versions (owner decision 2 on #1992).** A message names the master
+table version it was encoded with, and a few entries changed meaning over the
+years. Shipping every version whole would be 45 copies of tables that differ
+in about a hundred entries, so the latest tables ship whole, and every entry
+whose definition in an older version differs from the latest is emitted again
+with the range of versions it applies to. So is every entry an older version
+has and the latest lacks. An entry that only gained a definition later is not
+recorded: the lookup answers with the latest for every version. A version with
+no tables here reads as the next version up that has them (eccodes reads 7 to
+12 with 13's), so each range starts just above the version with tables before
+it.
+
+Measured at the pins above: 81 Table B elements and 47 Table D sequences have
+an older definition, in 140 ranges. All of them are in versions 2 to 18 but
+two: 0 15 083 (v36 and v37 had reference 0, corrected to -8192 in v38) and
+0 25 139 (a number until v47 made it a code table). Versions 19 to 35 agree
+with the latest everywhere.
+
+"Differs" means what changes the decoded value: for Table B the scale, the
+reference value, the data width and whether the element is a number, a code
+table, a flag table or characters (Table C notes that operators 2 01, 2 02
+and 2 07 leave code tables, flag tables and characters alone, so that changes
+a decode too). For Table D, the member list. A name or a unit spelling that
+changed is not a different definition, and the lookup reports the latest's.
+
+**A change is reviewed, not absorbed.** Every place where a version's
+definition of an entry differs from the previous version's, or where an entry
+the previous version had is gone, is listed in `REVIEWED_CHANGES`, by the
+version that made it. The generator computes the same list from the sources
+and fails unless the two are equal. So moving `LATEST` to a release that
+redefines or removes an entry fails until someone reads the change and adds
+it, and an entry here that the sources no longer show fails too. `self_test`
+runs that check on made-up tables before anything is downloaded, so a broken
+check stops the run rather than passing it.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import re
+import sys
+import tarfile
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import requests
+
+# The newest master table version, and the one whose Table C and code and
+# flag tables ship.
+LATEST = 47
+
+# Master table version -> (BUFR4 tag, commit, SHA-256 of the GitHub archive of
+# that commit). Versions 35 and 38 each had a corrected re-release (`v35.1`,
+# `v38.1`) under the same version number, and those corrections are what the
+# version number means now, so they are the ones pinned.
+BUFR4_RELEASES: dict[int, tuple[str, str, str]] = {
+    31: ("v31", "5434d73370e1e552b2e2c1aa48923996bf04631b", "3f2efa2e03d2b10df155d301692369265beb2f4265306f4184231c794c2c030f"),
+    32: ("v32", "d67e539dd0e3955dd37fa16fbbd4f9e037d60d66", "6bcf4da42eb13fc24436bdb28b2d5c9555eb752087f15b42d244802d5559cc2f"),
+    33: ("v33", "6f386903ea577d6f7fc9e2280d6285f2669148d3", "04ae1b8a0ecbdecbf82cc26cc8eb3e0a6c0d64a38c867a94f3d00518fefff304"),
+    34: ("v34", "436a8d8f4e007d1bdc1d23f1afbc02751d5e86b4", "516ec426901045860e580e11d4babd82c60470458774ae6e6f4054045f3e3df6"),
+    35: ("v35.1", "1ae4103c318d7b0058fcf9a6d7bac9c84a7f4e24", "30770c4eac2d39e24fdd8b929831281e6fd422a81222df31bde20da5c9db3083"),
+    36: ("v36", "e5faeedac983849023394d794c9854f91c5f1e86", "2cb6879fe4d40228d5887eed84c2d9ab4b9a6410f5861f279475b833d79115ac"),
+    37: ("v37", "3b8e805f67370a93579e729a5df067226e5d859a", "333ecf6f44536d3e58bb351bbff25d57279f9b876df8d8d1276bd5f90ed27dc8"),
+    38: ("v38.1", "696e32e9dc8f3feb4684d0609ff21e5c01e799c4", "4cf1e5fb182617b334943e2af499b8aa1224908d36cbafeceff9bdb1978e79bb"),
+    39: ("v39", "6171c2acd9d759a35f155e4fddbbaaf4d77563de", "539639963171c22ef18a21e522d73171de4f1184b8d1f129950b4b832dfd991d"),
+    40: ("v40", "8d7bf6fa1f2459e7cb0a3fde68ab6e50e910ecad", "9455874c33a2018d8910f8c3d2f8617ec16ac2c38d5b36f4afadceef0356f441"),
+    41: ("v41", "48faaa20773c43725fbbdef789da62ee1afaabbe", "96be5e0a65dd9a8b262ca4e035884865cea5821211063ad3ff8efadbcadb1a00"),
+    42: ("v42", "787c5f43ccc6d931fe17a8b6a64100e9036f2d34", "63eb69e3096abbe4cc5e244366bf02ca793bc1e9da7cee784c97622a3026f0c0"),
+    43: ("v43", "4c7c4b6834072b6e5232a9440e984187eeeaede3", "a843d944f2e353622e0c9f883c372dda8349b0430314fa91596955441235dc7b"),
+    44: ("v44", "6a6cf0d0ecbfc7ed3cd4a7cc581979db937607cd", "027268916d74598281ae03d06cb5dea409a3aac18f9e6cec4d4ee27355dc5e6d"),
+    45: ("v45", "a6b7ab078d4c70c69565655f7cf7c7d3913d6d78", "0fa512e41e2fa53168d157bb7e0e28736f25878e405f68930a2c4f82d151c5b3"),
+    46: ("v46", "3e4dcd068cdb9e0f7d846f1a1b2fe7d2826e3e1a", "e462a67776470285ce5b8e2cbdf12672fbb928bd0ed4c94524d4e64440e9dfb0"),
+    47: ("v47", "189502c79057acc6c51667cf9dc4eca02ac629d3", "58ef698ebd94990723080bb69c5c41bf9e077cbc0d2adf925d04522986777bcf"),
+}
+BUFR4_URL = "https://github.com/wmo-im/BUFR4/archive/{commit}.tar.gz"
+
+ECCODES_TAG = "2.48.0"
+ECCODES_COMMIT = "19e71ddcc8f45862a3909b4dae690c3cc95bbc16"
+ECCODES_SHA256 = "1f003ceccbad6f3e921f66a09587b0aee9191d3b0c2f4d951fc443d60e7a6f1f"
+ECCODES_URL = "https://github.com/ecmwf/eccodes/archive/{commit}.tar.gz"
+# The versions taken from eccodes: every copy it has below the first BUFR4
+# release. Its directories for 7 to 12 are links to 13, which is eccodes'
+# answer for a version it has no tables for, not a copy of those versions'
+# tables; `load` checks that they still are.
+ECCODES_VERSIONS = (2, 6, *range(13, 31))
+ECCODES_ALIASES = {version: 13 for version in range(7, 13)}
+
+TABLES_OUT = Path("crates/fieldglass-bufr/src/tables/tables_wmo.rs")
+ECCODES_OUT = Path("crates/fieldglass-bufr/src/tables/tables_eccodes.rs")
+CODE_FLAG_OUT = Path("crates/fieldglass-bufr/src/tables/tables_code_flag.rs")
+ORACLE_OUT = Path("crates/fieldglass-bufr/tests/fixtures/wmo_bufr.ref.json")
+CRATE_NOTICE = Path("crates/fieldglass-bufr/NOTICE")
+
+# Every change from one version to the next that is not an addition, keyed by
+# the version that made it: `B` or `D` and the descriptor, then `changed` (a
+# different definition) or `removed`. Computed from the sources and compared
+# both ways; see the module docs. Written out by `--print-changes`.
+REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
+    6: (
+        "B 001003 changed",
+        "B 001022 changed",
+        "B 004024 changed",
+        "B 007010 removed",
+        "B 010082 removed",
+        "B 011037 removed",
+        "B 011038 removed",
+        "B 011039 removed",
+        "B 011040 removed",
+        "B 013009 removed",
+        "B 021017 changed",
+        "B 022004 changed",
+        "B 022062 changed",
+        "B 025030 changed",
+        "B 029002 changed",
+        "D 309018 changed",
+        "D 313041 changed",
+        "D 321003 changed",
+    ),
+    13: (
+        "B 002028 changed",
+        "B 002160 changed",
+        "B 007190 removed",
+        "B 008006 changed",
+        "B 008065 changed",
+        "B 008066 changed",
+        "B 012073 changed",
+        "B 015003 changed",
+        "B 015004 changed",
+        "B 033024 changed",
+        "B 033191 removed",
+        "D 301029 removed",
+        "D 301030 removed",
+        "D 301075 changed",
+        "D 307015 changed",
+        "D 307017 changed",
+        "D 307018 changed",
+        "D 310050 changed",
+        "D 310055 changed",
+        "D 312013 changed",
+        "D 313043 changed",
+        "D 316011 changed",
+        "D 321022 changed",
+        "D 321024 changed",
+        "D 321026 changed",
+    ),
+    14: (
+        "B 014001 changed",
+        "B 014002 changed",
+        "B 014003 changed",
+        "B 014004 changed",
+        "B 014011 changed",
+        "B 014012 changed",
+        "B 014013 changed",
+        "B 014014 changed",
+        "B 014017 changed",
+        "B 014018 changed",
+        "B 014028 changed",
+        "B 014029 changed",
+        "B 014030 changed",
+        "D 304037 removed",
+        "D 308015 changed",
+        "D 308016 changed",
+        "D 310028 removed",
+        "D 340008 changed",
+    ),
+    15: (
+        "B 001099 changed",
+        "B 020120 removed",
+        "D 301058 removed",
+        "D 301059 changed",
+        "D 308015 removed",
+        "D 308016 removed",
+        "D 310061 changed",
+    ),
+    16: (
+        "B 001099 changed",
+        "B 012073 removed",
+        "B 014061 removed",
+        "B 014062 removed",
+        "B 022039 changed",
+        "B 033009 changed",
+        "B 033066 removed",
+        "B 033067 removed",
+        "B 033191 removed",
+        "B 040015 changed",
+        "D 301059 changed",
+        "D 301070 removed",
+        "D 301074 removed",
+        "D 301075 removed",
+        "D 301076 removed",
+        "D 302062 changed",
+        "D 302063 changed",
+        "D 304035 changed",
+        "D 306020 removed",
+        "D 306021 removed",
+        "D 306022 removed",
+        "D 306024 removed",
+        "D 306025 removed",
+        "D 307030 removed",
+        "D 307031 removed",
+        "D 307041 removed",
+        "D 307042 removed",
+        "D 307043 removed",
+        "D 307045 changed",
+        "D 307052 changed",
+        "D 307059 removed",
+        "D 307060 removed",
+        "D 307061 removed",
+        "D 307062 removed",
+        "D 307091 changed",
+        "D 307092 changed",
+        "D 308008 changed",
+        "D 308012 changed",
+        "D 309040 removed",
+        "D 309042 removed",
+        "D 312060 changed",
+        "D 316020 removed",
+        "D 316021 removed",
+        "D 316026 removed",
+        "D 340005 changed",
+        "D 340008 changed",
+        "D 340010 changed",
+    ),
+    17: (
+        "B 014052 changed",
+        "B 014053 changed",
+        "D 304035 changed",
+        "D 311010 removed",
+    ),
+    18: (
+        "B 000026 changed",
+        "B 013118 changed",
+        "B 014057 changed",
+        "B 022191 removed",
+        "D 302062 removed",
+        "D 302063 removed",
+        "D 302064 removed",
+        "D 302090 removed",
+        "D 306011 removed",
+        "D 306012 removed",
+        "D 306013 removed",
+        "D 306014 removed",
+        "D 306016 removed",
+        "D 306032 removed",
+        "D 307092 removed",
+        "D 307093 removed",
+        "D 308008 removed",
+        "D 308014 removed",
+        "D 308015 removed",
+        "D 308016 removed",
+        "D 309070 changed",
+        "D 315005 removed",
+        "D 315006 removed",
+    ),
+    19: (
+        "B 001097 removed",
+        "B 001098 removed",
+        "B 001103 changed",
+        "B 001113 removed",
+        "B 002007 removed",
+        "B 002098 removed",
+        "B 002147 removed",
+        "B 004008 removed",
+        "B 007011 removed",
+        "B 008015 removed",
+        "B 008027 removed",
+        "B 008032 removed",
+        "B 008045 removed",
+        "B 010012 removed",
+        "B 012060 removed",
+        "B 014071 removed",
+        "B 014073 removed",
+        "B 015007 removed",
+        "B 015009 removed",
+        "B 015010 removed",
+        "B 015022 removed",
+        "B 015023 removed",
+        "B 015028 removed",
+        "B 015040 removed",
+        "B 015043 removed",
+        "B 015044 removed",
+        "B 020079 removed",
+        "B 020080 removed",
+        "B 020137 removed",
+        "B 022176 removed",
+        "B 022177 changed",
+        "B 022179 removed",
+        "B 022180 removed",
+        "B 022181 removed",
+        "B 022186 removed",
+        "B 022187 removed",
+        "B 025144 removed",
+        "B 025145 removed",
+        "B 025151 removed",
+        "B 025152 removed",
+        "B 025153 removed",
+        "B 033009 removed",
+    ),
+    38: (
+        "B 015083 changed",
+    ),
+    47: (
+        "B 025139 changed",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class ElementDef:
+    """One Table B entry, as one version defines it."""
+
+    name: str
+    unit: str
+    kind: str  # "numeric", "code", "flag" or "character"
+    scale: int
+    reference: int
+    width: int
+
+    def decode_key(self) -> tuple[str, int, int, int]:
+        """The fields that change a decoded value."""
+        return (self.kind, self.scale, self.reference, self.width)
+
+
+@dataclass
+class Version:
+    """Tables B and D as one master table version defines them."""
+
+    source: str
+    elements: dict[int, ElementDef]
+    sequences: dict[int, tuple[int, ...]]
+
+
+def clean(value: str | None) -> str:
+    """Collapse the whitespace CSV cells sometimes carry across line breaks."""
+    return re.sub(r"\s+", " ", value or "").strip()
+
+
+def fxy(text: str, f: str = "0-3") -> int:
+    """A six-digit `FXXYYY` descriptor as its number, `012101` as 12101.
+    `f` is the `F` it may have: 0 for a Table B element, 3 for a sequence."""
+    text = clean(text)
+    if not re.fullmatch(rf"[{f}]\d{{5}}", text):
+        raise SystemExit(f"not a descriptor with F in {f}: {text!r}")
+    return int(text)
+
+
+def fetch(url: str, sha256: str, cache: Path | None) -> bytes:
+    """The archive at `url`, which must hash to `sha256`."""
+    cached = cache / f"{sha256}.tar.gz" if cache else None
+    if cached is not None and cached.is_file():
+        payload = cached.read_bytes()
+    else:
+        # `requests` rather than `urlopen`: it mounts adapters for http and
+        # https only, so nothing but a web fetch can happen here.
+        response = requests.get(url, timeout=600)
+        response.raise_for_status()
+        payload = response.content
+    digest = hashlib.sha256(payload).hexdigest()
+    if digest != sha256:
+        raise SystemExit(f"{url} hashes to {digest}, pinned {sha256}")
+    if cached is not None and not cached.is_file():
+        cached.write_bytes(payload)
+    return payload
+
+
+def members(payload: bytes, wanted: re.Pattern[str]) -> tuple[dict[str, bytes], dict[str, str]]:
+    """Every file matching `wanted` as {path below the archive's top
+    directory: bytes}, and every symbolic link matching it as {path: target}."""
+    files: dict[str, bytes] = {}
+    links: dict[str, str] = {}
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tar:
+        for member in tar.getmembers():
+            path = member.name.split("/", 1)[1] if "/" in member.name else member.name
+            if not wanted.fullmatch(path):
+                continue
+            if member.issym():
+                links[path] = member.linkname
+            elif member.isfile():
+                handle = tar.extractfile(member)
+                if handle is not None:
+                    files[path] = handle.read()
+    return files, links
+
+
+def csv_rows(data: bytes, required: tuple[str, ...]) -> list[dict[str, str]]:
+    rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+    if rows:
+        missing = [c for c in required if c not in rows[0]]
+        if missing:
+            raise SystemExit(f"CSV lacks columns {missing}: has {list(rows[0])}")
+    return rows
+
+
+def kind_of_unit(unit: str) -> str:
+    """BUFR4's unit column says what kind of value an element holds."""
+    lowered = unit.lower()
+    if "code table" in lowered:
+        return "code"
+    if "flag table" in lowered:
+        return "flag"
+    if unit == "CCITT IA5":
+        return "character"
+    return "numeric"
+
+
+# eccodes' `type` column, mapped onto the same kinds. `long` and `double` are
+# both numbers; eccodes picks by scale.
+ECCODES_KINDS = {"long": "numeric", "double": "numeric", "table": "code", "flag": "flag", "string": "character"}
+
+BUFR4_FILES = re.compile(r"BUFRCREX_TableB_en_\d\d\.csv|BUFR_TableD_en_\d\d\.csv|BUFR_TableC_en\.csv|BUFRCREX_CodeFlag_en_\d\d\.csv|LICENSE\.md")
+TABLE_B_COLUMNS = ("FXY", "ElementName_en", "BUFR_Unit", "BUFR_Scale", "BUFR_ReferenceValue", "BUFR_DataWidth_Bits")
+TABLE_D_COLUMNS = ("FXY1", "FXY2")
+
+
+def parse_bufr4_b(files: dict[str, bytes]) -> dict[int, ElementDef]:
+    out: dict[int, ElementDef] = {}
+    for name in sorted(files):
+        if not name.startswith("BUFRCREX_TableB_en_"):
+            continue
+        for row in csv_rows(files[name], TABLE_B_COLUMNS):
+            descriptor = fxy(row["FXY"], "0")
+            if descriptor in out:
+                raise SystemExit(f"Table B defines {descriptor:06d} twice")
+            unit = clean(row["BUFR_Unit"])
+            out[descriptor] = ElementDef(
+                name=clean(row["ElementName_en"]),
+                unit=unit,
+                kind=kind_of_unit(unit),
+                scale=int(clean(row["BUFR_Scale"])),
+                reference=int(clean(row["BUFR_ReferenceValue"])),
+                width=int(clean(row["BUFR_DataWidth_Bits"])),
+            )
+    if not out:
+        raise SystemExit("no Table B rows")
+    return out
+
+
+def parse_bufr4_d(files: dict[str, bytes]) -> dict[int, tuple[int, ...]]:
+    """Table D as {sequence: members}, one row per member, in row order.
+
+    A sequence's rows must be consecutive: one that starts again after
+    another sequence would be two definitions, and joining them would invent
+    a third."""
+    members_of: dict[int, list[int]] = {}
+    previous = None
+    for name in sorted(files):
+        if not name.startswith("BUFR_TableD_en_"):
+            continue
+        for row in csv_rows(files[name], TABLE_D_COLUMNS):
+            sequence = fxy(row["FXY1"], "3")
+            if sequence != previous and sequence in members_of:
+                raise SystemExit(f"Table D rows for {sequence:06d} are not consecutive")
+            previous = sequence
+            members_of.setdefault(sequence, []).append(fxy(row["FXY2"]))
+    if not members_of:
+        raise SystemExit("no Table D rows")
+    return {k: tuple(v) for k, v in members_of.items()}
+
+
+def parse_bufr4_c(files: dict[str, bytes]) -> list[tuple[int, int | None, str]]:
+    """Table C as (X, Y or None for "any YYY", name), in table order."""
+    out = []
+    for row in csv_rows(files["BUFR_TableC_en.csv"], ("FXY", "OperatorName_en")):
+        code = clean(row["FXY"])
+        match = re.fullmatch(r"2(\d\d)(\d{3}|YYY)", code)
+        if not match:
+            raise SystemExit(f"Table C row {code!r} is not 2XXYYY")
+        y = None if match.group(2) == "YYY" else int(match.group(2))
+        out.append((int(match.group(1)), y, clean(row["OperatorName_en"])))
+    return out
+
+
+@dataclass(frozen=True)
+class CodeEntry:
+    """One row of a code or flag table."""
+
+    figure: str  # "code", "bits", "all_bits" or "heading"
+    first: int
+    last: int
+    name: str
+    qualifiers: tuple[str, ...]
+
+
+def parse_code_flag(
+    files: dict[str, bytes], elements: dict[int, ElementDef]
+) -> tuple[dict[int, list[CodeEntry]], list[int]]:
+    """The code and flag tables as {descriptor: entries in table order}.
+
+    `CodeFigure` is a code figure or a range of them (`10-14`) in a code
+    table, a bit number or a range of them in a flag table (bit 1 is the most
+    significant), `All N` (all N bits set) in a flag table, or empty for a
+    heading row. A row with no figure and no name carries nothing: WMO writes
+    one for an element whose table lives elsewhere (`Common Code table C-1`,
+    the satellite list), and those descriptors are returned second.
+    """
+    tables: dict[int, list[CodeEntry]] = {}
+    elsewhere: list[int] = []
+    for name in sorted(files):
+        if not name.startswith("BUFRCREX_CodeFlag_en_"):
+            continue
+        for row in csv_rows(files[name], ("FXY", "CodeFigure", "EntryName_en")):
+            descriptor = fxy(row["FXY"], "0")
+            element = elements.get(descriptor)
+            if element is None or element.kind not in ("code", "flag"):
+                raise SystemExit(f"code/flag row for {descriptor:06d}, which Table B does not make a table")
+            figure = clean(row["CodeFigure"])
+            text = clean(row["EntryName_en"])
+            qualifiers = tuple(q for q in (clean(row.get("EntryName_sub1_en")), clean(row.get("EntryName_sub2_en"))) if q)
+            if not figure and not text and not qualifiers:
+                elsewhere.append(descriptor)
+                continue
+            if not figure:
+                entry = CodeEntry("heading", 0, 0, text, qualifiers)
+            elif match := re.fullmatch(r"All (\d+)", figure):
+                if element.kind != "flag":
+                    raise SystemExit(f"{descriptor:06d}: `All N` in a code table")
+                bits = int(match.group(1))
+                if bits != element.width:
+                    raise SystemExit(f"{descriptor:06d}: `All {bits}` on a {element.width}-bit element")
+                entry = CodeEntry("all_bits", bits, bits, text, qualifiers)
+            elif match := re.fullmatch(r"(\d+)(?:-(\d+))?", figure):
+                first = int(match.group(1))
+                last = int(match.group(2) or first)
+                if last < first:
+                    raise SystemExit(f"{descriptor:06d}: backward range {figure!r}")
+                # A bit past the width, or a code the width can't hold, is a
+                # typo in the table, not an entry.
+                limit = element.width if element.kind == "flag" else 2**element.width - 1
+                if last > limit:
+                    raise SystemExit(f"{descriptor:06d}: {figure!r} is past a {element.width}-bit element")
+                entry = CodeEntry("code" if element.kind == "code" else "bits", first, last, text, qualifiers)
+            else:
+                raise SystemExit(f"{descriptor:06d}: code figure {figure!r} not understood")
+            tables.setdefault(descriptor, []).append(entry)
+    overlap = sorted(set(elsewhere) & set(tables))
+    if overlap:
+        raise SystemExit(f"empty and non-empty rows for the same table: {overlap}")
+    return tables, sorted(set(elsewhere))
+
+
+def parse_eccodes_b(text: str) -> dict[int, ElementDef]:
+    out: dict[int, ElementDef] = {}
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        cells = line.split("|")
+        if len(cells) != 11:
+            raise SystemExit(f"eccodes element.table line has {len(cells)} cells: {line!r}")
+        descriptor = fxy(cells[0], "0")
+        if descriptor in out:
+            raise SystemExit(f"eccodes element.table defines {descriptor:06d} twice")
+        if cells[2] not in ECCODES_KINDS:
+            raise SystemExit(f"eccodes type {cells[2]!r} for {descriptor:06d}")
+        out[descriptor] = ElementDef(
+            name=clean(cells[3]),
+            unit=clean(cells[4]),
+            kind=ECCODES_KINDS[cells[2]],
+            scale=int(cells[5]),
+            reference=int(cells[6]),
+            width=int(cells[7]),
+        )
+    return out
+
+
+def parse_eccodes_d(text: str) -> dict[int, tuple[int, ...]]:
+    out: dict[int, tuple[int, ...]] = {}
+    body = re.sub(r"\s+", " ", text)
+    for match in re.finditer(r'"(\d{6})"\s*=\s*\[([^\]]*)\]', body):
+        sequence = fxy(match.group(1), "3")
+        if sequence in out:
+            raise SystemExit(f"eccodes sequence.def defines {sequence:06d} twice")
+        out[sequence] = tuple(fxy(m) for m in match.group(2).replace(",", " ").split())
+    # Everything outside a definition must be whitespace, or the regex missed one.
+    leftover = re.sub(r'"(\d{6})"\s*=\s*\[([^\]]*)\]', "", body).strip()
+    if leftover:
+        raise SystemExit(f"eccodes sequence.def has text no definition matched: {leftover[:80]!r}")
+    return out
+
+
+def load(cache: Path | None) -> tuple[dict[int, Version], dict[str, bytes]]:
+    """Every version's Tables B and D, and the latest release's files."""
+    versions: dict[int, Version] = {}
+    latest_files: dict[str, bytes] = {}
+    for version, (tag, commit, sha256) in sorted(BUFR4_RELEASES.items()):
+        files, _ = members(fetch(BUFR4_URL.format(commit=commit), sha256, cache), BUFR4_FILES)
+        versions[version] = Version(f"wmo-im/BUFR4 {tag}", parse_bufr4_b(files), parse_bufr4_d(files))
+        if version == LATEST:
+            latest_files = files
+
+    tree, links = members(
+        fetch(ECCODES_URL.format(commit=ECCODES_COMMIT), ECCODES_SHA256, cache),
+        re.compile(r"definitions/bufr/tables/0/wmo/\d+(/(element\.table|sequence\.def))?"),
+    )
+    aliases = {int(path.rsplit("/", 1)[1]): target for path, target in links.items()}
+    expected = {version: str(target) for version, target in ECCODES_ALIASES.items()}
+    if aliases != expected:
+        raise SystemExit(f"eccodes {ECCODES_TAG} links versions {aliases}, expected {expected}")
+    for version in ECCODES_VERSIONS:
+        base = f"definitions/bufr/tables/0/wmo/{version}/"
+        versions[version] = Version(
+            f"eccodes {ECCODES_TAG}",
+            parse_eccodes_b(tree[base + "element.table"].decode("utf-8")),
+            parse_eccodes_d(tree[base + "sequence.def"].decode("utf-8")),
+        )
+    # eccodes' copies of the versions BUFR4 also publishes: not used, but a
+    # second reading of the same tables checks both parsers.
+    compared = 0
+    for version in BUFR4_RELEASES:
+        base = f"definitions/bufr/tables/0/wmo/{version}/"
+        if base + "element.table" not in tree:
+            continue
+        compared += 1
+        theirs_b = parse_eccodes_b(tree[base + "element.table"].decode("utf-8"))
+        theirs_d = parse_eccodes_d(tree[base + "sequence.def"].decode("utf-8"))
+        ours = versions[version]
+        diff_b = sorted(
+            d
+            for d in ours.elements.keys() | theirs_b.keys()
+            if (d in ours.elements and ours.elements[d].decode_key())
+            != (d in theirs_b and theirs_b[d].decode_key())
+        )
+        diff_d = sorted(d for d in ours.sequences.keys() | theirs_d.keys() if ours.sequences.get(d) != theirs_d.get(d))
+        if diff_b or diff_d:
+            raise SystemExit(
+                f"v{version}: eccodes and BUFR4 disagree on Table B {[f'{d:06d}' for d in diff_b]} "
+                f"and Table D {[f'{d:06d}' for d in diff_d]}"
+            )
+    if compared < 10:
+        raise SystemExit(f"only {compared} versions to compare eccodes and BUFR4 on")
+    return dict(sorted(versions.items())), latest_files
+
+
+def changes(versions: dict[int, Version]) -> dict[int, tuple[str, ...]]:
+    """Every change from one version to the next that is not an addition."""
+    out: dict[int, tuple[str, ...]] = {}
+    ordered = list(versions.items())
+    for (_, before), (version, after) in zip(ordered, ordered[1:]):
+        found = []
+        for descriptor, old in before.elements.items():
+            new = after.elements.get(descriptor)
+            if new is None:
+                found.append(f"B {descriptor:06d} removed")
+            elif new.decode_key() != old.decode_key():
+                found.append(f"B {descriptor:06d} changed")
+        for descriptor, old_members in before.sequences.items():
+            new_members = after.sequences.get(descriptor)
+            if new_members is None:
+                found.append(f"D {descriptor:06d} removed")
+            elif new_members != old_members:
+                found.append(f"D {descriptor:06d} changed")
+        if found:
+            out[version] = tuple(sorted(found))
+    return out
+
+
+def unreviewed(found: dict[int, tuple[str, ...]], reviewed: dict[int, tuple[str, ...]]) -> list[str]:
+    """Every difference between the changes the sources show and the reviewed ones."""
+    problems = []
+    for version in sorted(found.keys() | reviewed.keys()):
+        seen, known = set(found.get(version, ())), set(reviewed.get(version, ()))
+        for change in sorted(seen - known):
+            problems.append(f"v{version}: {change} is not in REVIEWED_CHANGES; read the change, then add it")
+        for change in sorted(known - seen):
+            problems.append(f"v{version}: REVIEWED_CHANGES lists {change}, which the sources do not show")
+    return problems
+
+
+def self_test() -> None:
+    """Run the redefinition check on made-up tables, and stop if it passes
+    what it must refuse or refuses what it must pass."""
+
+    def tables(elements: dict[int, int], sequences: dict[int, tuple[int, ...]]) -> Version:
+        return Version("self-test", {d: ElementDef("x", "K", "numeric", 0, 0, w) for d, w in elements.items()}, sequences)
+
+    base = tables({12001: 12, 12002: 12}, {301001: (1001, 1002)})
+    cases = [
+        ("an addition", tables({12001: 12, 12002: 12, 12003: 12}, {301001: (1001, 1002), 301002: (1003,)}), {}),
+        ("a new width", tables({12001: 16, 12002: 12}, {301001: (1001, 1002)}), {2: ("B 012001 changed",)}),
+        ("a removed element", tables({12001: 12}, {301001: (1001, 1002)}), {2: ("B 012002 removed",)}),
+        ("new sequence members", tables({12001: 12, 12002: 12}, {301001: (1001,)}), {2: ("D 301001 changed",)}),
+        ("a removed sequence", tables({12001: 12, 12002: 12}, {}), {2: ("D 301001 removed",)}),
+    ]
+    reference = ElementDef("x", "K", "numeric", 0, 0, 12)
+    for label, after, expected in cases:
+        found = changes({1: base, 2: after})
+        if found != expected:
+            raise SystemExit(f"self-test: {label} reads as {found}, not {expected}")
+        if unreviewed(found, expected):
+            raise SystemExit(f"self-test: {label}, once reviewed, still fails")
+        if expected and not unreviewed(found, {}):
+            raise SystemExit(f"self-test: {label} passes unreviewed")
+    if not unreviewed({}, {2: ("B 012001 changed",)}):
+        raise SystemExit("self-test: a reviewed change the sources don't show passes")
+    # A change in any decode field, and in the kind, is a change.
+    for field, value in (("scale", 1), ("reference", -1), ("width", 13), ("kind", "code")):
+        other = replace(reference, **{field: value})
+        if other.decode_key() == reference.decode_key():
+            raise SystemExit(f"self-test: a different {field} is not a different definition")
+    if replace(reference, name="y", unit="C").decode_key() != reference.decode_key():
+        raise SystemExit("self-test: a reworded name or unit is a different definition")
+
+
+def older_ranges(versions: dict[int, Version], latest: Version, table: str) -> list[tuple[int, int, int, object]]:
+    """(descriptor, first version, last version, definition) for every older
+    definition that differs from the latest, in runs of consecutive versions
+    with tables that define it alike.
+
+    A version with no tables here (0, 1, 3 to 5, 7 to 12) is answered as the
+    next version up that has them, which for 7 to 12 is what eccodes does. So
+    a run starts just above the version with tables before it, and the ranges
+    tile the version numbers without a gap the lookup has to know about. The
+    newest version in a run gives the name and unit.
+
+    A run also ends where the source changes, so each range comes from one
+    source and goes in that source's file, under that source's license."""
+    out = []
+    known = list(versions)  # ascending, LATEST last
+    current_of = latest.elements if table == "B" else latest.sequences
+
+    def table_of(version: int) -> dict:
+        return versions[version].elements if table == "B" else versions[version].sequences
+
+    def key(entry):
+        return entry.decode_key() if table == "B" else entry
+
+    descriptors = set()
+    for version in known:
+        descriptors |= table_of(version).keys()
+    for descriptor in sorted(descriptors):
+        run: list[int] = []  # indexes into `known`
+        run_key = None
+        for index, version in enumerate(known):
+            entry = table_of(version).get(descriptor)
+            differs = entry is not None and (descriptor not in current_of or key(entry) != key(current_of[descriptor]))
+            this_key = key(entry) if differs else None
+            source_changes = bool(run) and (known[run[-1]] in ECCODES_VERSIONS) != (version in ECCODES_VERSIONS)
+            if run and (this_key != run_key or source_changes):
+                first = known[run[0] - 1] + 1 if run[0] > 0 else 0
+                last = known[run[-1]]
+                out.append((descriptor, first, last, table_of(last)[descriptor]))
+                run = []
+            if differs:
+                run.append(index)
+                run_key = this_key
+        # The latest never differs from itself, so every run has ended.
+        assert not run
+    return out
+
+
+def rs(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+KIND_RS = {"numeric": "Numeric", "code": "CodeTable", "flag": "FlagTable", "character": "Character"}
+
+
+def element_rs(descriptor: int, e: ElementDef) -> str:
+    return f"e({descriptor}, {KIND_RS[e.kind]}, {e.scale}, {e.reference}, {e.width}, {rs(e.name)}, {rs(e.unit)})"
+
+
+def members_rs(items: tuple[int, ...]) -> str:
+    return "&[" + ", ".join(str(m) for m in items) + "]"
+
+
+def version_list(versions: dict[int, Version]) -> str:
+    return ", ".join(str(v) for v in versions)
+
+
+def check_fits(older_b: list, latest: Version) -> None:
+    for descriptor, e in [*latest.elements.items(), *((d, e) for d, _, _, e in older_b)]:
+        if not (-128 <= e.scale <= 127 and -(2**31) <= e.reference < 2**31 and 0 < e.width < 2**16):
+            raise SystemExit(f"{descriptor:06d} does not fit the generated types: {e}")
+
+
+def older_rs(older_b: list, older_d: list) -> str:
+    """The two arrays of older definitions, in the shape both files share."""
+    older_elements = "\n".join(f"    ({first}, {last}, {element_rs(d, e)})," for d, first, last, e in older_b)
+    older_sequences = "\n".join(f"    ({first}, {last}, {d}, {members_rs(m)})," for d, first, last, m in older_d)
+    return f"""/// Older Table B definitions that differ from the latest, as (first version,
+/// last version, definition), sorted by descriptor and then by version.
+#[rustfmt::skip]
+pub(super) static OLDER_ELEMENTS: &[(u8, u8, Element)] = &[
+{older_elements}
+];
+
+/// Older Table D sequences that differ from the latest, as (first version,
+/// last version, sequence, members), sorted by sequence and then by version.
+#[rustfmt::skip]
+pub(super) static OLDER_SEQUENCES: &[(u8, u8, u32, &[u32])] = &[
+{older_sequences}
+];
+"""
+
+
+def render_tables(
+    versions: dict[int, Version],
+    operators: list[tuple[int, int | None, str]],
+    older_b: list,
+    older_d: list,
+) -> str:
+    """The latest Tables B, C and D, and the older definitions BUFR4 gives."""
+    latest = versions[LATEST]
+    check_fits(older_b, latest)
+    tag = BUFR4_RELEASES[LATEST][0]
+    elements = "\n".join(f"    {element_rs(d, e)}," for d, e in sorted(latest.elements.items()))
+    sequences = "\n".join(f"    ({d}, {members_rs(m)})," for d, m in sorted(latest.sequences.items()))
+    ops = "\n".join(
+        f"    op({x}, {'None' if y is None else f'Some({y})'}, {rs(name)}),"
+        for x, y, name in operators
+    )
+    return f"""//! WMO BUFR Tables B, C and D, generated from `wmo-im/BUFR4`.
+//!
+//! Do not edit: regenerate with `python3 tools/gen_wmo_bufr_tables.py`.
+//!
+//! Source: `wmo-im/BUFR4` (MIT), {tag} for the latest tables and v31 to
+//! v{LATEST - 1} for the older definitions of those versions. At version
+//! {LATEST}: {len(latest.elements)} elements, {len(latest.sequences)} sequences and {len(operators)} operators.
+//! Older: {len(older_b)} element definitions and {len(older_d)} sequences.
+
+use super::ValueKind::*;
+use super::{{Element, Operator, e, op}};
+
+/// The newest master table version these tables hold.
+pub(super) const LATEST_MASTER_TABLE_VERSION: u8 = {LATEST};
+
+/// Every master table version these tables were built from, in order.
+#[rustfmt::skip]
+pub(super) const MASTER_TABLE_VERSIONS: &[u8] = &[{version_list(versions)}];
+
+/// Table B at version {LATEST}, sorted by descriptor.
+#[rustfmt::skip]
+pub(super) static ELEMENTS: &[Element] = &[
+{elements}
+];
+
+/// Table D at version {LATEST}, as (sequence, members), sorted by sequence.
+#[rustfmt::skip]
+pub(super) static SEQUENCES: &[(u32, &[u32])] = &[
+{sequences}
+];
+
+/// Table C at version {LATEST}, in table order.
+#[rustfmt::skip]
+pub(super) static OPERATORS: &[Operator] = &[
+{ops}
+];
+
+{older_rs(older_b, older_d)}"""
+
+
+def render_eccodes(versions: dict[int, Version], older_b: list, older_d: list) -> str:
+    """The older definitions eccodes' copies of versions 2 to 30 give."""
+    check_fits(older_b, versions[LATEST])
+    two, six, *rest = ECCODES_VERSIONS
+    if rest != list(range(rest[0], rest[-1] + 1)):
+        raise SystemExit(f"the eccodes versions are not 2, 6 and a run: {ECCODES_VERSIONS}")
+    return f"""//! Older WMO BUFR Table B and Table D definitions, generated from the
+//! copies of master table versions {two} to {rest[-1]} in eccodes' definitions.
+//!
+//! Do not edit: regenerate with `python3 tools/gen_wmo_bufr_tables.py`.
+//!
+//! Source: eccodes {ECCODES_TAG} (Apache-2.0), `definitions/bufr/tables/0/wmo`,
+//! versions {two}, {six} and {rest[0]} to {rest[-1]}. The WMO's own repository
+//! starts at version {rest[-1] + 1}. {len(older_b)} element definitions and
+//! {len(older_d)} sequences.
+
+use super::Element;
+use super::ValueKind::*;
+use super::e;
+
+{older_rs(older_b, older_d)}"""
+
+
+def code_entry_rs(entry: CodeEntry) -> str:
+    figure = {
+        "code": f"Figure::Code {{ first: {entry.first}, last: {entry.last} }}",
+        "bits": f"Figure::Bits {{ first: {entry.first}, last: {entry.last} }}",
+        "all_bits": f"Figure::AllBits({entry.first})",
+        "heading": "Figure::Heading",
+    }[entry.figure]
+    qualifiers = "&[" + ", ".join(rs(q) for q in entry.qualifiers) + "]"
+    return f"c({figure}, {rs(entry.name)}, {qualifiers})"
+
+
+def render_code_flag(tables: dict[int, list[CodeEntry]], elsewhere: list[int]) -> str:
+    tag = BUFR4_RELEASES[LATEST][0]
+    for entries in tables.values():
+        for entry in entries:
+            if entry.figure == "code" and entry.last >= 2**32 or entry.figure in ("bits", "all_bits") and entry.last > 255:
+                raise SystemExit(f"code figure out of range: {entry}")
+    body = "\n".join(
+        f"    ({d}, &[\n" + "\n".join(f"        {code_entry_rs(x)}," for x in entries) + "\n    ]),"
+        for d, entries in sorted(tables.items())
+    )
+    count = sum(len(v) for v in tables.values())
+    return f"""//! WMO BUFR code and flag tables, generated from `wmo-im/BUFR4`.
+//!
+//! Do not edit: regenerate with `python3 tools/gen_wmo_bufr_tables.py`.
+//!
+//! Source: `wmo-im/BUFR4` {tag} (MIT), the `BUFRCREX_CodeFlag_en_*.csv`
+//! files. {len(tables)} tables, {count} entries. {len(elsewhere)} more
+//! elements are code tables WMO publishes elsewhere (the Common Code
+//! Tables, the satellite list) and have no entries here.
+
+use super::{{CodeEntry, Figure, c}};
+
+/// Every code and flag table, as (descriptor, entries in table order), sorted
+/// by descriptor.
+#[rustfmt::skip]
+pub(super) static CODE_TABLES: &[(u32, &[CodeEntry])] = &[
+{body}
+];
+"""
+
+
+def oracle(
+    versions: dict[int, Version],
+    operators: list[tuple[int, int | None, str]],
+    code_tables: dict[int, list[CodeEntry]],
+    elsewhere: list[int],
+) -> dict:
+    """The oracle: the latest tables as parsed, and for every older version
+    each entry whose decode-relevant definition differs from the latest or
+    which the latest lacks. Built version by version, not from the ranges."""
+    latest = versions[LATEST]
+
+    def b_row(e: ElementDef) -> list:
+        return [e.kind, e.scale, e.reference, e.width]
+
+    older = {}
+    for version, tables in versions.items():
+        if version == LATEST:
+            continue
+        b = {
+            f"{d:06d}": b_row(e)
+            for d, e in sorted(tables.elements.items())
+            if d not in latest.elements or e.decode_key() != latest.elements[d].decode_key()
+        }
+        dd = {
+            f"{d:06d}": [f"{m:06d}" for m in members_]
+            for d, members_ in sorted(tables.sequences.items())
+            if latest.sequences.get(d) != members_
+        }
+        older[str(version)] = {"source": tables.source, "table_b": b, "table_d": dd}
+    return {
+        "latest_version": LATEST,
+        "bufr4": {str(v): list(r) for v, r in BUFR4_RELEASES.items()},
+        "eccodes": [ECCODES_TAG, ECCODES_COMMIT, ECCODES_SHA256],
+        "versions": list(versions),
+        "table_b": {
+            f"{d:06d}": [e.name, e.unit, *b_row(e)] for d, e in sorted(latest.elements.items())
+        },
+        "table_d": {f"{d:06d}": [f"{m:06d}" for m in ms] for d, ms in sorted(latest.sequences.items())},
+        "table_c": [[x, y, name] for x, y, name in operators],
+        "code_flag": {
+            f"{d:06d}": [[x.figure, x.first, x.last, x.name, list(x.qualifiers)] for x in entries]
+            for d, entries in sorted(code_tables.items())
+        },
+        "code_flag_elsewhere": [f"{d:06d}" for d in elsewhere],
+        "older": older,
+    }
+
+
+def dump(value: object, indent: str = "") -> str:
+    """JSON with an object's members one to a line and everything else on
+    one line, so the oracle stays readable in a diff without a line per
+    number."""
+    if not isinstance(value, dict) or not value:
+        return json.dumps(value, ensure_ascii=False)
+    inner = indent + " "
+    lines = [f"{inner}{json.dumps(k, ensure_ascii=False)}: {dump(v, inner)}" for k, v in value.items()]
+    return "{\n" + ",\n".join(lines) + "\n" + indent + "}"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--cache", type=Path, help="keep the downloads in this directory")
+    parser.add_argument("--print-changes", action="store_true", help="print the changes the sources show, as REVIEWED_CHANGES")
+    args = parser.parse_args()
+    if args.cache:
+        args.cache.mkdir(parents=True, exist_ok=True)
+
+    self_test()
+    versions, latest_files = load(args.cache)
+    found = changes(versions)
+    if args.print_changes:
+        for version, items in found.items():
+            print(f"    {version}: (")
+            for item in items:
+                print(f'        "{item}",')
+            print("    ),")
+        return 0
+    problems = unreviewed(found, REVIEWED_CHANGES)
+    if problems:
+        raise SystemExit("\n".join(problems))
+
+    # The crate's NOTICE quotes BUFR4's license; a release that changes it
+    # changes what the NOTICE must carry.
+    license_text = latest_files["LICENSE.md"].decode("utf-8")
+    if license_text not in CRATE_NOTICE.read_text(encoding="utf-8"):
+        raise SystemExit(f"{CRATE_NOTICE} does not carry the LICENSE.md of BUFR4 v{LATEST} verbatim")
+
+    latest = versions[LATEST]
+    operators = parse_bufr4_c(latest_files)
+    code_tables, elsewhere = parse_code_flag(latest_files, latest.elements)
+    older_b = older_ranges(versions, latest, "B")
+    older_d = older_ranges(versions, latest, "D")
+
+    # Explicit UTF-8 on every write: the regenerated files must be byte for
+    # byte the same on any machine, whatever its locale.
+    last_eccodes = max(ECCODES_VERSIONS)
+
+    def from_eccodes(ranges: list) -> list:
+        return [r for r in ranges if r[2] <= last_eccodes]
+
+    def from_bufr4(ranges: list) -> list:
+        return [r for r in ranges if r[2] > last_eccodes]
+
+    TABLES_OUT.write_text(
+        render_tables(versions, operators, from_bufr4(older_b), from_bufr4(older_d)), encoding="utf-8"
+    )
+    ECCODES_OUT.write_text(
+        render_eccodes(versions, from_eccodes(older_b), from_eccodes(older_d)), encoding="utf-8"
+    )
+    CODE_FLAG_OUT.write_text(render_code_flag(code_tables, elsewhere), encoding="utf-8")
+    ORACLE_OUT.write_text(dump(oracle(versions, operators, code_tables, elsewhere)) + "\n", encoding="utf-8")
+    differing_b = len({d for d, *_ in older_b})
+    differing_d = len({d for d, *_ in older_d})
+    print(
+        f"v{LATEST}: {len(latest.elements)} elements, {len(latest.sequences)} sequences, "
+        f"{len(operators)} operators, {len(code_tables)} code and flag tables; "
+        f"older: {len(older_b)} element ranges over {differing_b} elements, "
+        f"{len(older_d)} sequence ranges over {differing_d} sequences"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
