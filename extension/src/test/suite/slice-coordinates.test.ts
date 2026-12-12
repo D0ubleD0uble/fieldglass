@@ -51,11 +51,10 @@ const LTM_HOURS = [
 ];
 /** The time units both NCEP files state. */
 const NCEP_TIME = "hours since 1800-01-01 00:00:0.0";
-/** How the shared formatter dates the climatology's first month. The file
- *  means 0001-01-01 on the CF standard calendar, which is Julian before
- *  1582; the formatter counts on the proleptic Gregorian one and says
- *  0000-12-30, as the line plot's axis does. The calendar is #1033's. */
-const LTM_JANUARY = formatCoordinate(LTM_HOURS[0], NCEP_TIME);
+/** How the shared formatter dates the climatology's first month: 0001-01-01
+ *  on the CF standard calendar, which is Julian before 1582 (#1574), as the
+ *  line plot's axis does. */
+const LTM_JANUARY = formatCoordinate(LTM_HOURS[0], NCEP_TIME, 0, null);
 
 interface ArraySpec {
   dims: string[] | null;
@@ -180,27 +179,27 @@ function steppers(state: PageState) {
 
 suite("Slice coordinates (#1041)", () => {
   test("a coordinate reads as the line plot's axis reads it, with its units", () => {
-    assert.strictEqual(formatCoordinate(500, "millibar"), "500 millibar");
-    assert.strictEqual(formatCoordinate(1963872, NCEP_TIME), "2024-01-15");
-    assert.strictEqual(formatCoordinate(6, "hours since 2020-01-01 00:00:00"), "2020-01-01 06:00");
-    assert.strictEqual(formatCoordinate(-5.5, "degC"), "−5.5 degC");
-    assert.strictEqual(formatCoordinate(3, null), "3");
-    assert.strictEqual(formatCoordinate(3, ""), "3");
+    assert.strictEqual(formatCoordinate(500, "millibar", 0, null), "500 millibar");
+    assert.strictEqual(formatCoordinate(1963872, NCEP_TIME, 0, null), "2024-01-15");
+    assert.strictEqual(formatCoordinate(6, "hours since 2020-01-01 00:00:00", 0, null), "2020-01-01 06:00");
+    assert.strictEqual(formatCoordinate(-5.5, "degC", 0, null), "−5.5 degC");
+    assert.strictEqual(formatCoordinate(3, null, 0, null), "3");
+    assert.strictEqual(formatCoordinate(3, "", 0, null), "3");
     // A time whose reference cannot be read stays a number, and keeps the
     // units that say what the number counts.
-    assert.strictEqual(formatCoordinate(12, "hours since the flood"), "12 hours since the flood");
-    assert.strictEqual(formatCoordinate(NaN, "millibar"), "");
+    assert.strictEqual(formatCoordinate(12, "hours since the flood", 0, null), "12 hours since the flood");
+    assert.strictEqual(formatCoordinate(NaN, "millibar", 0, null), "");
     // Year 1 is a date, not a count of hours (see LTM_JANUARY).
     assert.match(LTM_JANUARY, /^000[01]-\d\d-\d\d$/);
   });
 
   test("CF's dimensionless unit \"1\" is left out, and only exactly that", () => {
-    assert.strictEqual(formatCoordinate(0.995, "1"), "0.995");
-    assert.strictEqual(formatCoordinate(0.995, " 1 "), "0.995");
-    assert.strictEqual(formatCoordinate(3, "   "), "3");
-    assert.strictEqual(formatCoordinate(3, "1e-3"), "3 1e-3");
-    assert.strictEqual(formatCoordinate(3, "100 1"), "3 100 1");
-    assert.strictEqual(formatCoordinate(500, "millibar"), "500 millibar");
+    assert.strictEqual(formatCoordinate(0.995, "1", 0, null), "0.995");
+    assert.strictEqual(formatCoordinate(0.995, " 1 ", 0, null), "0.995");
+    assert.strictEqual(formatCoordinate(3, "   ", 0, null), "3");
+    assert.strictEqual(formatCoordinate(3, "1e-3", 0, null), "3 1e-3");
+    assert.strictEqual(formatCoordinate(3, "100 1", 0, null), "3 100 1");
+    assert.strictEqual(formatCoordinate(500, "millibar", 0, null), "500 millibar");
     assert.strictEqual(displayUnits("1"), "");
     assert.strictEqual(displayUnits(null), "");
     assert.strictEqual(displayUnits(" K "), "K");

@@ -19,8 +19,8 @@
 //! [`Group`](crate::array::Group). A NetCDF file and a Zarr store written by
 //! xarray carry the same attributes, and both are placed by the same code.
 //!
-//! The work is split three ways, and the most used items of each are also
-//! available directly from this module:
+//! The work is split four ways, and the most used items of the first three
+//! are also available directly from this module:
 //!
 //! - [`geometry`] finds each array's axes and lists the arrays that can be
 //!   drawn.
@@ -29,6 +29,8 @@
 //! - [`resolvers`] turns a file's projection attributes into projection
 //!   parameters, for CF's geostationary mapping and WRF's projections, and
 //!   applies CF's scale and offset.
+//! - [`time`] reads a CF time's `units` and counts its values as dates on the
+//!   calendar the file names.
 //!
 //! A name an attribute gives, such as `coordinates = "lat lon"` or
 //! `grid_mapping = "crs"`, is looked up in the group of the array that gave
@@ -39,6 +41,7 @@
 pub mod geometry;
 pub mod placement;
 pub mod resolvers;
+pub mod time;
 
 pub use geometry::{
     AxisKind, CurvilinearPair, Positive, RenderableArray, SliceGeometry, VerticalAxis,
