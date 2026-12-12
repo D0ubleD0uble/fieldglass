@@ -1728,6 +1728,17 @@ pub fn cases() -> Vec<Case> {
         });
     }
 
+    // An unscaled integer variable (#1950): `dset_szip` is an int32 with no
+    // `scale_factor` or `add_offset`, so its listing says `wholeNumbers: true`
+    // and a host writes its values without decimals. Every other recorded
+    // listing says `false`, so a host that hard-codes it is seen.
+    out.push(Case {
+        id: "whole_numbers/variables".to_string(),
+        fixture: format!("{NC}hdf5_szip2_h5repack.h5"),
+        op: Op::Variables,
+        args: Args::default(),
+    });
+
     // A curvilinear slice: NOAA-21 MiRS total precipitable water, 100 scanlines
     // by 96 fields of view, placed by its 2-D latitude and longitude arrays.
     // Its georef's `label` is the caption every host shows and every refusal

@@ -51,6 +51,10 @@ export type PanelField = Pick<
   grid: Pick<Georef, "label"> | null;
   /** Every GRIB message states one; a NetCDF or Zarr slice has none. */
   referenceTime: string | null;
+  /** A NetCDF, HDF5 or Zarr variable stored as integers, with no fractional
+   *  scale or offset (`VariableInfo.wholeNumbers`, #1950): its readouts carry
+   *  no decimals. Absent for a GRIB message, whose values are decoded floats. */
+  wholeNumbers?: boolean;
 };
 
 /** Which 2-D plane of an N-D NetCDF variable to draw: the variable, the two
@@ -1537,11 +1541,20 @@ export function readingFigures(value: number, least: number): number {
 /** A field value as the panel shows it: {@link readingFigures} figures, with
  *  a true minus sign. `1963536`, `287.45` at five figures, `−1.5000e−7`.
  *
+ *  `whole` is set for a variable stored as integers, with no fractional
+ *  scale or offset (`VariableInfo.wholeNumbers`, #1950): its values carry no
+ *  precision beyond the units digit, so the padding zeros the figures add are
+ *  left off, `799` and not `799.00`, and a value between two of them (the
+ *  color bar's middle) reads as `9.5`, not `9.500`. A float field, and an
+ *  integer with a fractional scale or offset, are read exactly as before.
+ *
  *  Serialized into the panel script, so it may use only
  *  {@link readingFigures} and {@link typesetMinus}, which are serialized
  *  beside it. */
-export function formatReading(value: number, least: number): string {
-  return typesetMinus(Number(value).toPrecision(readingFigures(Number(value), least)));
+export function formatReading(value: number, least: number, whole?: boolean): string {
+  const text = Number(value).toPrecision(readingFigures(Number(value), least));
+  // Exponent form is left as written: a value past 2^53 is not all digits.
+  return typesetMinus(whole && !/e/.test(text) && Number.isFinite(Number(text)) ? String(Number(text)) : text);
 }
 
 /** Round numbers to label a value axis from `min` to `max` with about `count`
@@ -2428,9 +2441,10 @@ export function composeSubtitle(base: string, truncationNote: string | null): st
 export function composeProbeValue(
   r: Pick<ProbeResult, "value" | "fullDetailValue" | "fullDetailTruncation">,
   units: string,
+  whole?: boolean,
 ): string {
   const shownUnits = displayUnits(units);
-  const format = (v: number) => formatReading(v, 5) + (shownUnits ? " " + shownUnits : "");
+  const format = (v: number) => formatReading(v, 5, whole) + (shownUnits ? " " + shownUnits : "");
   const shown = r.value == null ? "no data" : format(r.value);
   if (r.fullDetailValue == null) return shown;
   const truncation = r.fullDetailTruncation != null ? " (T" + r.fullDetailTruncation + ")" : "";
@@ -2455,12 +2469,12 @@ export function composeProbeValue(
  *  Serialized into the panel script, so it may use only
  *  {@link rangeEndDecimals}, {@link formatRangeEnd} and {@link axisDecimals},
  *  which are serialized beside it. */
-export function colorbarLabels(min: number, max: number, log10: boolean): string[] {
+export function colorbarLabels(min: number, max: number, log10: boolean, whole?: boolean): string[] {
   // A flat range has one value, and the bar says it once (#1677): three
   // labels would be the same text drawn over each other.
-  if (min === max) return [formatRangeEnd(max, 0)];
+  if (min === max) return [formatRangeEnd(max, 0, whole)];
   const mid = log10 ? Math.sqrt(min * max) : (min + max) / 2;
-  const labels = (decimals: number) => [formatRangeEnd(max, decimals), formatRangeEnd(mid, decimals), formatRangeEnd(min, decimals)];
+  const labels = (decimals: number) => [formatRangeEnd(max, decimals, whole), formatRangeEnd(mid, decimals, whole), formatRangeEnd(min, decimals, whole)];
   const plain = labels(0);
   // Any two labels reading alike (the ends, or the middle and an end:
   // 101325 and 101326 frame 101325.5, which four figures write 101326) take
@@ -2497,8 +2511,8 @@ export function rangeEndDecimals(min: number, max: number): number {
  *  Serialized into the panel script, so it may use only
  *  {@link formatReading} and {@link formatAxisValue}, which are serialized
  *  with it. */
-export function formatRangeEnd(value: number, decimals: number): string {
-  return decimals > 0 ? formatAxisValue(value, null, decimals) : formatReading(value, 4);
+export function formatRangeEnd(value: number, decimals: number, whole?: boolean): string {
+  return decimals > 0 ? formatAxisValue(value, null, decimals) : formatReading(value, 4, whole);
 }
 
 /** The status line's range part: the range the field was painted over, or
@@ -2510,10 +2524,10 @@ export function formatRangeEnd(value: number, decimals: number): string {
  *  Serialized into the panel script (`composeRangeText.toString()`), so it
  *  may use only {@link rangeEndDecimals} and {@link formatRangeEnd}, which are
  *  serialized with it. */
-export function composeRangeText(usedMin: number | null, usedMax: number | null): string {
+export function composeRangeText(usedMin: number | null, usedMax: number | null, whole?: boolean): string {
   if (usedMin == null || usedMax == null) return "no values";
   const decimals = rangeEndDecimals(usedMin, usedMax);
-  return "range " + formatRangeEnd(usedMin, decimals) + " … " + formatRangeEnd(usedMax, decimals);
+  return "range " + formatRangeEnd(usedMin, decimals, whole) + " … " + formatRangeEnd(usedMax, decimals, whole);
 }
 
 /** The key that stands in for the color bar under Contours "only" (#1463):
@@ -2533,7 +2547,7 @@ export function composeRangeText(usedMin: number | null, usedMax: number | null)
  *  Serialized into the panel script, so it may use only {@link formatReading},
  *  {@link rangeEndDecimals}, {@link formatRangeEnd}, {@link typesetMinus} and
  *  {@link displayUnits}, which are serialized beside it. */
-export function composeContourKey(typed: number | null, min: number, max: number, units: string): string {
+export function composeContourKey(typed: number | null, min: number, max: number, units: string, whole?: boolean): string {
   const shownUnits = displayUnits(units);
   const withUnits = (text: string) => (shownUnits ? text + " " + shownUnits : text);
   const niceNum = (x: number) => {
@@ -2544,7 +2558,7 @@ export function composeContourKey(typed: number | null, min: number, max: number
   // 8 is AUTO_CONTOUR_LEVELS, the count the automatic levels aim for.
   // A flat field has no levels, whatever interval is typed (Rust draws none):
   // the key says so, and the bar does not stand in for it.
-  if (!(max > min)) return "No contours · " + withUnits(formatReading(min, 4));
+  if (!(max > min)) return "No contours · " + withUnits(formatReading(min, 4, whole));
   const interval = typed != null && typed > 0 ? typed : niceNum((max - min) / 8);
   if (!(interval > 0) || !Number.isFinite(interval)) return "";
   const intervalText = typesetMinus(String(Number(interval.toPrecision(6))));
@@ -2554,7 +2568,7 @@ export function composeContourKey(typed: number | null, min: number, max: number
   // (#1474), as the color bar writes them; past that, figures are added below.
   const decimals = rangeEndDecimals(min, max);
   const write = (v: number, digits: number) => {
-    const text = decimals > 0 ? formatRangeEnd(v, decimals) : formatReading(v, digits);
+    const text = decimals > 0 ? formatRangeEnd(v, decimals) : formatReading(v, digits, whole);
     const at = /e/.test(text) ? -1 : text.indexOf(".");
     const have = at < 0 ? 0 : text.length - at - 1;
     return have < floor && Math.abs(v) < 1e21 && floor <= 100 ? typesetMinus(v.toFixed(floor)) : text;
@@ -2799,6 +2813,9 @@ export function renderImagePanelHtml(
         // frozen at the variable the panel opened on, which put that
         // variable's unit against another variable's numbers.
         let UNITS = ${scriptString(meta.units || "")};
+        // Whether the drawn field's values are whole numbers (#1950): stored as
+        // integers and not unpacked. Not const, for the reason UNITS is not.
+        let WHOLE = ${JSON.stringify(meta.wholeNumbers === true)};
         const VECTOR_KEY_LEFT_OFF = ${scriptString(VECTOR_KEY_LEFT_OFF)};
         const VECTOR_KEY_STRETCHED = ${scriptString(VECTOR_KEY_STRETCHED)};
         const MAP_MOST_ASPECT = ${MAP_MOST_ASPECT};
@@ -4271,7 +4288,9 @@ export function renderImagePanelHtml(
           const places = Number(el.dataset.places) || 0;
           const size = Math.abs(n);
           const apart = places > 0 && size > 0 && size < 1e21 ? Math.floor(Math.log10(size)) + 1 + places : 0;
-          return n.toPrecision(Math.min(100, Math.max(readingFigures(n, 6), apart)));
+          const text = n.toPrecision(Math.min(100, Math.max(readingFigures(n, 6), apart)));
+          // A whole-number variable's ends carry no padding zeros (#1950).
+          return WHOLE && !/e/.test(text) && Number.isFinite(Number(text)) ? String(Number(text)) : text;
         }
 
         function putBound(id, v, places) {
@@ -4491,8 +4510,8 @@ export function renderImagePanelHtml(
           const cbMax = document.getElementById('cb-max');
           // Ends four figures would read alike take decimals (#1474).
           const endDecimals = hasRange ? rangeEndDecimals(payload.usedMin, payload.usedMax) : 0;
-          if (cbMin) cbMin.textContent = hasRange ? formatRangeEnd(payload.usedMin, endDecimals) : '—';
-          if (cbMax) cbMax.textContent = hasRange ? formatRangeEnd(payload.usedMax, endDecimals) : '—';
+          if (cbMin) cbMin.textContent = hasRange ? formatRangeEnd(payload.usedMin, endDecimals, WHOLE) : '—';
+          if (cbMax) cbMax.textContent = hasRange ? formatRangeEnd(payload.usedMax, endDecimals, WHOLE) : '—';
           // After the labels' text: their width sets the image's, and the labels
           // are fitted to the bar as it now stands.
           syncColorKey();
@@ -4506,7 +4525,7 @@ export function renderImagePanelHtml(
           const opText = opLabel ? opLabel + ' · ' : '';
           setStatus(
             opText + payload.width + '×' + payload.height + ' · ' +
-            composeRangeText(payload.usedMin, payload.usedMax),
+            composeRangeText(payload.usedMin, payload.usedMax, WHOLE),
           );
           // The last export's outcome was said of the previous image.
           setExportStatus('');
@@ -4693,6 +4712,7 @@ export function renderImagePanelHtml(
           // The line plot offers the drawn variable's axes (#1145).
           fillLineAxes();
           if (typeof msg.parameterUnits === 'string') UNITS = msg.parameterUnits;
+          WHOLE = msg.wholeNumbers === true;
           if (typeof msg.defaultPngName === 'string') DEFAULT_PNG_NAME = msg.defaultPngName;
           // A slice panel's picker and Overlay row follow the slice on screen.
           // Before the overlay and contour keys below are read, so overlays are
@@ -5842,7 +5862,7 @@ export function renderImagePanelHtml(
         function contourKeyText() {
           if (!lastPayload || lastPayload.usedMin == null || lastPayload.usedMax == null) return '';
           if (rangeRefused || contourFailed) return 'No contours drawn';
-          return composeContourKey(typedContourInterval(), lastPayload.usedMin, lastPayload.usedMax, UNITS);
+          return composeContourKey(typedContourInterval(), lastPayload.usedMin, lastPayload.usedMax, UNITS, WHOLE);
         }
 
         // The range text with each end held to its neighbor: 210.4 … and 309.7 K.
@@ -6309,7 +6329,7 @@ export function renderImagePanelHtml(
           // A cell with no point on the Earth (a space view past the limb)
           // says so, rather than leaving the position out (#1676).
           const coord = r.offEarth ? "off the Earth" : formatLatLon(r.lat, r.lon, r.cellStep);
-          const value = composeProbeValue(r, UNITS);
+          const value = composeProbeValue(r, UNITS, WHOLE);
           const grid = (r.gridI != null && r.gridJ != null)
             ? ' · grid ' + r.gridI + ',' + r.gridJ : '';
           el.textContent = keepDot((coord ? coord + ' · ' : '') + value + grid);
@@ -7184,7 +7204,7 @@ export function renderImagePanelHtml(
           const keyLines = keyText ? keyText.split(' · ') : [];
           let keyW = 0;
           try {
-            if (hasRange && !keyText) cbLabels = colorbarLabels(lastPayload.usedMin, lastPayload.usedMax, isLog10Active());
+            if (hasRange && !keyText) cbLabels = colorbarLabels(lastPayload.usedMin, lastPayload.usedMax, isLog10Active(), WHOLE);
             if (measure) {
               measure.font = '11px sans-serif';
               cbLabels.forEach((t) => { labelW = Math.max(labelW, Math.ceil(measure.measureText(t).width) + 7); });
