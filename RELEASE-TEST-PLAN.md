@@ -971,7 +971,19 @@ that a `scale_factor` and `add_offset` unpack to kelvin.
   lookup grids and on a 4 x 3 lookup. When a NetCDF slice on a length-1 axis or
   ICON (#420) opens, check that the Contours and Arrows toggles read "not
   available" with the reason, and that the MiRS swath and RTOFS files still
-  offer both.
+  offer both. A one-row or one-column lat/lon grid also writes a data row per point in the long CSV.
+
+- **`fieldglass-geotiff` reads the GeoKeys and places the image** (#1979).
+  Nothing outside the crate calls the placement yet. `tests/crs_placement.rs`
+  places thirty GDAL-written files, CHIRPS, a PRISM grid and UTM and Web
+  Mercator crops among them, where `gdaltransform` puts their corner and
+  middle pixels, and holds each refusal's kind and the CRS it names;
+  `tests/geokeys.rs` holds the damaged and unsupported key directories, units
+  and prime meridians on files built key by key. A CF mapping whose latitude
+  parameters are past a pole, now shown without a map, is held by
+  `a_parameter_latitude_past_a_pole_is_invalid` in `fieldglass-core`'s
+  `projection/crs.rs`. The manual check arrives with the extension wiring
+  (#1980).
 
 ## Recording the outcome
 

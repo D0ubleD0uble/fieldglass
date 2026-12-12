@@ -245,8 +245,12 @@ address of every strip and tile, recorded so a later range plan needs no
 second parse (ADR-0005 decision 4). It decodes strips and tiles too (#1977),
 with `miniz_oxide`, `ruzstd` and `weezl` behind a default-on `codecs`
 feature, the Zarr crate's pattern: without it `cargo tree` shows only
-`core`, and only uncompressed blocks decode. The umbrella's `Session` comes
-with the rest of the GeoTIFF epic (#1975).
+`core`, and only uncompressed blocks decode. It reads the GeoKeys and places
+the image (#1979) through `core`'s `projection::raster_geometry`, the
+function CF grid mappings go through, with an EPSG table generated into its
+own `src/` by `tools/gen_epsg_table.py`: the table is a GeoTIFF reader's
+need, so it adds nothing to `core`. The umbrella's `Session` comes with the
+rest of the GeoTIFF epic (#1975).
 
 **`grib2 --> aec` and `netcdf --> aec` are codec edges, not format crates
 depending on another.**
