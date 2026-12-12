@@ -1316,9 +1316,6 @@ impl MessageStream {
         // places with dimensions, so nothing needs checking after.
         let values = self.values(index)?;
         let placed = self.session.place_message(index).into_refusal()?;
-        // Every display entry point works from here, so a field `Session`
-        // would not draw is refused here, in `Session`'s words (ADR-0019 D7).
-        placed.refuse_grid_unresolved().into_refusal()?;
         Ok((values, Placed::from_georef(placed)))
     }
 
@@ -3237,6 +3234,7 @@ impl NetcdfFile {
             scan,
             family,
             points_per_row: None,
+            undrawable: None,
         })
     }
 
@@ -3410,6 +3408,7 @@ impl ZarrSlice {
             scan: field.georef.scan,
             family: field.georef.label.clone(),
             points_per_row: field.georef.points_per_row.clone(),
+            undrawable: field.georef.refuse_grid_unresolved().err(),
             geometry: kept_grid(kept, &geometry)
                 .map_or_else(|| std::sync::Arc::new(geometry), std::sync::Arc::clone),
         };
@@ -4275,6 +4274,7 @@ fn render_placed(
     raw: &[Option<f64>],
     options: &RenderOptions,
 ) -> Result<RenderedGrid, RenderError> {
+    placed.drawable()?;
     render_over(
         Some((warps, &placed.geometry)),
         &placed.source(),
@@ -4459,6 +4459,11 @@ struct Placed {
     /// A reduced grid's points per row, so the long CSV and the zonal mean read
     /// the points the file holds rather than every widened cell (#244).
     points_per_row: Option<Vec<u32>>,
+    /// The refusal `fieldglass::Georef::refuse_grid_unresolved` gives this
+    /// placement (ADR-0019 D7), kept so the drawing entry points refuse what
+    /// `Session` refuses, in its words, while the values still decode and
+    /// export. `None` for every placement but `grid_unresolved`.
+    undrawable: Option<fieldglass::Error>,
 }
 
 impl Placed {
@@ -4468,7 +4473,9 @@ impl Placed {
     /// whose geometry has no dimensions, and `resolved` decodes first — so the
     /// shape is always stated; `0` is never what a display reads.
     fn from_georef(georef: fieldglass::Georef) -> Self {
+        let undrawable = georef.refuse_grid_unresolved().err();
         Self {
+            undrawable,
             ni: georef.ni.unwrap_or_default(),
             nj: georef.nj.unwrap_or_default(),
             scan: georef.scan,
@@ -4489,8 +4496,17 @@ impl Placed {
             scan,
             family: geometry.label().to_string(),
             points_per_row: None,
+            undrawable: None,
             geometry: std::sync::Arc::new(geometry),
         }
+    }
+
+    /// `Ok` unless `Session` would refuse to draw this placement; see
+    /// [`undrawable`](Self::undrawable).
+    fn drawable(&self) -> Result<(), RenderError> {
+        self.undrawable
+            .clone()
+            .map_or(Ok(()), |e| Err(RenderError::Api(e)))
     }
 
     /// This placement as the projection pipeline's input.
@@ -4588,6 +4604,7 @@ fn project_contours_impl(
     options: &RenderOptions,
     interval: Option<f64>,
 ) -> Result<ProjectedPolylines, RenderError> {
+    placed.drawable()?;
     let engine = engine_options(options);
     warps
         .contour_polylines(&placed.geometry, &placed.source(), raw, &engine, interval)
