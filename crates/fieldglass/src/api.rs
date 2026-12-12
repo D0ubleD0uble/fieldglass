@@ -581,9 +581,10 @@ api_type! {
         /// alone), so it is `None` for them today.
         pub run: Option<[String; 2]>,
         /// u's ensemble member and v's, as numbers, when both are members of
-        /// an ensemble and the members differ. For GRIB2, the perturbation
-        /// number [`MessageInfo::ensemble_member`] reads; GRIB1 states no
-        /// member that this reads, so it is `None` there today. For NetCDF and
+        /// an ensemble and the members differ: the number
+        /// [`MessageInfo::ensemble_member`] reads, GRIB2's perturbation number
+        /// or the member GRIB1 writes in ECMWF's or NCEP's PDS extension. For
+        /// NetCDF and
         /// Zarr, a CF `realization` coordinate each variable is held at
         /// whatever the slice, as for `level`.
         pub ensemble: Option<[String; 2]>,
@@ -1317,11 +1318,19 @@ api_type! {
         /// of GRIB2 templates 4.1 and 4.11 (§4 octet 36) and of the chemistry
         /// and aerosol members 4.41, 4.43, 4.45 and 4.47 (#1395). Two members
         /// of one field can differ in nothing else, so a message list shows it.
-        /// The same number as [`MessageFingerprint`]'s `ensemble_member`.
+        /// For GRIB2, the same number as [`MessageFingerprint`]'s
+        /// `ensemble_member`, and `None` for any other template.
         ///
-        /// `None` for any other GRIB2 template, and for GRIB1, which writes a
-        /// member in a center's own PDS extension rather than in octets FM 92
-        /// defines.
+        /// GRIB1 has no octet for the member in FM 92, so it is read from the
+        /// two center extensions that carry one (#1793), as
+        /// `fieldglass_grib1::Grib1Reader::ensemble_member` reads it:
+        /// ECMWF's local definitions 1 and 36 (PDS octet 50, eccodes `number`,
+        /// for a member of an ensemble; the control is 0), and NCEP's ensemble
+        /// extension (octets 41 to 43; a control is 0, a perturbed forecast its
+        /// identification number). `None` for a GRIB1 message with no such
+        /// extension, an extension from another center, or one that names no
+        /// member, such as an analysis or the ensemble mean. Before 0.7.0 it
+        /// was `None` for every GRIB1 message.
         pub ensemble_member: Option<u8>,
         /// Which product of a whole ensemble the message is, when it is a
         /// derived forecast: GRIB2 templates 4.2 and 4.12 (§4 octet 35), named
@@ -1678,9 +1687,10 @@ api_type! {
             /// extends the PDS with its own definitions: the ensemble member,
             /// or a mean, spread or probability of the ensemble (ECMWF's local
             /// definitions and NCEP's ensemble extension, both from octet 41).
-            /// The reader does not parse them, so they are compared whole and
-            /// as written, as GRIB2's `product_octets` are for a template it
-            /// does not parse. That includes what GRIB2's identity leaves out,
+            /// The reader reads only the ensemble member from them (as
+            /// [`MessageInfo::ensemble_member`]), so they are compared whole
+            /// and as written, as GRIB2's `product_octets` are for a template
+            /// it does not parse. That includes what GRIB2's identity leaves out,
             /// such as the ensemble size, and reserved or padding octets: a
             /// rewrite that changes only those no longer matches, which is the
             /// safe direction.

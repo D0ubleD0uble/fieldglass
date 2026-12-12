@@ -3,7 +3,8 @@
 //! the real readers (#1140).
 //!
 //! The GRIB cases read `uv_mismatch.grib2`, `uv_mismatch.grib1`,
-//! `uv_members.grib2` and `uv_derived.grib2`, a u and several v built from committed messages by
+//! `uv_members.grib2`, `uv_members.grib1` and `uv_derived.grib2`, a u and
+//! several v built from committed messages by
 //! `tools/build_conformance_uv_fixtures.py` (see `fixtures/NOTICE.md`). The
 //! cases the files do not hold, a GRIB2 layer and a surface that names a
 //! place, rewrite a committed message in memory, as `vector_pairing.rs` does.
@@ -15,6 +16,7 @@ use fieldglass::{Session, VectorMismatch, VectorPairing};
 const UV2: &[u8] = include_bytes!("fixtures/uv_mismatch.grib2");
 const UV1: &[u8] = include_bytes!("fixtures/uv_mismatch.grib1");
 const MEMBERS: &[u8] = include_bytes!("fixtures/uv_members.grib2");
+const MEMBERS1: &[u8] = include_bytes!("fixtures/uv_members.grib1");
 const DERIVED: &[u8] = include_bytes!("fixtures/uv_derived.grib2");
 const GFS: &[u8] = include_bytes!("../../fieldglass-grib2/tests/fixtures/gfs_c255_latlon.grib2");
 
@@ -139,6 +141,30 @@ fn grib2_ensemble_members() {
     // Not a member: nothing to compare.
     let two = Session::open([UV2, MEMBERS].concat()).expect("opens");
     assert_eq!(two.vector_mismatch(0, 16).expect("answers").ensemble, None);
+}
+
+/// Two members of one ensemble in GRIB1, from the center's PDS extension
+/// (#1793): ECMWF's local definition 1 (octet 50) and NCEP's ensemble
+/// extension (octets 42-43).
+#[test]
+fn grib1_ensemble_members() {
+    let s = Session::open(MEMBERS1.to_vec()).expect("opens");
+    assert_eq!(s.count(), 5);
+    let m = s.vector_mismatch(0, 1).expect("answers");
+    assert_eq!(
+        (m.level, m.time, m.run, m.ensemble, m.derived_forecast),
+        (None, None, None, None, None),
+        "one ECMWF member"
+    );
+    let m = s.vector_mismatch(0, 2).expect("answers");
+    assert_eq!((m.level, m.time, m.run), (None, None, None));
+    assert_eq!(m.ensemble, pair("1", "7"), "two ECMWF members");
+    assert_eq!(m.derived_forecast, None, "two members are `ensemble`'s");
+    let m = s.vector_mismatch(3, 4).expect("answers");
+    assert_eq!(m.ensemble, pair("1", "5"), "NCEP p1 and p5");
+    // Not a member: nothing to compare.
+    let two = Session::open([UV1, MEMBERS1].concat()).expect("opens");
+    assert_eq!(two.vector_mismatch(0, 10).expect("answers").ensemble, None);
 }
 
 const MEAN: &str = "the unweighted mean of all members";

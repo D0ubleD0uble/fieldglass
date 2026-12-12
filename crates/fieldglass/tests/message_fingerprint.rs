@@ -633,10 +633,12 @@ fn each_member_of_an_ensemble_names_its_number() {
 /// template the reader reads one from (#1395): 4.1 as eccodes wrote it
 /// (2.34.1's `perturbationNumber` is 7, and 0 for the AIFS control and 1 for
 /// GEFS `p01`), 4.11, and the chemistry and aerosol members 4.41, 4.43, 4.45
-/// and 4.47 (eccodes: 4, 9, 11 and 6). None for a template without a member,
-/// and none for GRIB1, which writes its member in a center's own PDS extension
-/// that the reader keeps as octets (eccodes reads `perturbationNumber` 0 from
-/// this ECMWF one).
+/// and 4.47 (eccodes: 4, 9, 11 and 6). None for a template without a member.
+/// GRIB1 writes its member in a center's own PDS extension (#1793): ECMWF's
+/// local definition 1 member `pf` 7 of 50 is 7, and NCEP's high-resolution
+/// control is 0, as NCEP's converter writes it in template 4.1. An ECMWF
+/// analysis has none, though eccodes reads `perturbationNumber` 0 from its
+/// local definition 1, since it is of no ensemble (0 members).
 #[test]
 fn the_member_is_read_wherever_the_identity_reads_one() {
     // 4.11: the ensemble block (type 3, member 5, 20 members), then 4.8's
@@ -667,6 +669,16 @@ fn the_member_is_read_wherever_the_identity_reads_one() {
         ("4.12", read(GRIB2, "derived_max_4_12.grib2"), None),
         ("4.0", read(GRIB2, "regular_latlon_surface.grib2"), None),
         ("GRIB1", read(GRIB1, "j_consecutive_latlon.grib1"), None),
+        (
+            "GRIB1 ECMWF pf",
+            read(GRIB1, "ensemble_member_ecmwf.grib1"),
+            Some(7),
+        ),
+        (
+            "GRIB1 NCEP control",
+            read(GRIB1, "ensemble_member_ncep.grib1"),
+            Some(0),
+        ),
     ] {
         let session = Session::open(bytes).expect("opens");
         let info = session.message(0).expect("a message");
