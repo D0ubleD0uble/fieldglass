@@ -174,8 +174,10 @@
 //! exactly. Positions on the Earth must match within the tolerance
 //! [ADR-0009](https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0009-cross-target-floating-point-agreement.md)
 //! measured. To re-record it, run
-//! `FIELDGLASS_UPDATE_CONFORMANCE=1 cargo test -p fieldglass --features conformance --test conformance`;
-//! that run then fails on purpose, so a re-record is never mistaken for a pass.
+//! `FIELDGLASS_UPDATE_CONFORMANCE=1 cargo test -p fieldglass --features conformance --no-fail-fast conformance`,
+//! which records the suite and the cases kept beside it; that run
+//! then fails on purpose, so a re-record is never mistaken for a pass. Verify
+//! with `cargo test -p fieldglass --features conformance`, with no name filter.
 
 // A `Session` with no decoder behind it can only ever refuse, so the mistake is
 // worth a message at compile time rather than an `UnsupportedFormat` at every
