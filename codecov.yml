@@ -98,6 +98,13 @@ flag_management:
 #    the GeoTIFF reader looks up (from `tools/gen_epsg_table.py`, out of PROJ's
 #    `proj.db`). Constant slices only; the lookups that read them are in
 #    `epsg.rs`, whose tests resolve every reference in every row.
+#  - `crates/fieldglass-bufr/src/tables/tables_wmo.rs`,
+#    `crates/fieldglass-bufr/src/tables/tables_eccodes.rs` and
+#    `crates/fieldglass-bufr/src/tables/tables_code_flag.rs`: the WMO BUFR
+#    tables (from `tools/gen_wmo_bufr_tables.py`). Constant slices only; the
+#    lookups that read them are in `tables/mod.rs`, and
+#    `tests/wmo_tables.rs` and `tests/code_flag_tables.rs` check every entry
+#    at every master table version against the generated oracle.
 ignore:
   - "crates/fieldglass-napi/src/**"
   - "crates/fieldglass-wasm/src/**"
@@ -116,5 +123,8 @@ ignore:
   - "crates/fieldglass-core/src/colormap_tables.rs"
   - "crates/fieldglass-core/src/color_names.rs"
   - "crates/fieldglass-geotiff/src/epsg_table.rs"
+  - "crates/fieldglass-bufr/src/tables/tables_wmo.rs"
+  - "crates/fieldglass-bufr/src/tables/tables_eccodes.rs"
+  - "crates/fieldglass-bufr/src/tables/tables_code_flag.rs"
   - "**/tests/**"
   - "**/examples/**"

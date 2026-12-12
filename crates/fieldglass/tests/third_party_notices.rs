@@ -15,7 +15,7 @@ mod data_notices;
 use std::path::{Path, PathBuf};
 
 use data_notices::{
-    CORE, DATA_NOTICES, EXTENSION, GEOTIFF, GRIB1, GRIB2, NPM, UMBRELLA, X11_COLOR_NAMES,
+    BUFR, CORE, DATA_NOTICES, EXTENSION, GEOTIFF, GRIB1, GRIB2, NPM, UMBRELLA, X11_COLOR_NAMES,
 };
 
 /// Every package that ships the tables, by the path `DATA_NOTICES` names it
@@ -27,6 +27,7 @@ const NOTICES: &[(&str, &str)] = &[
     (GRIB1, include_str!("../../fieldglass-grib1/NOTICE")),
     (GRIB2, include_str!("../../fieldglass-grib2/NOTICE")),
     (GEOTIFF, include_str!("../../fieldglass-geotiff/NOTICE")),
+    (BUFR, include_str!("../../fieldglass-bufr/NOTICE")),
     (UMBRELLA, include_str!("../../fieldglass/NOTICE")),
 ];
 
@@ -108,7 +109,10 @@ fn every_crate_notice_is_in_its_published_package() {
             );
         }
     }
-    assert_eq!(crates, 5, "core, grib1, grib2, geotiff and the umbrella");
+    assert_eq!(
+        crates, 6,
+        "core, grib1, grib2, geotiff, bufr and the umbrella"
+    );
 }
 
 /// The Natural Earth layers the VSIX ships in `extension/media/`, and the

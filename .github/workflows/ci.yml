@@ -301,7 +301,8 @@ jobs:
           cargo check --target wasm32-unknown-unknown \
             -p fieldglass-core -p fieldglass-grib1 -p fieldglass-grib2 \
             -p fieldglass-netcdf -p fieldglass-zarr -p fieldglass-fetchplan \
-            -p fieldglass-aec -p fieldglass-geotiff -p fieldglass-wasm
+            -p fieldglass-aec -p fieldglass-geotiff -p fieldglass-bufr \
+            -p fieldglass-wasm
 
       # The umbrella with every feature, which the step above never sees: there
       # it arrives only as `fieldglass-wasm`'s dependency, taken with
@@ -359,7 +360,7 @@ jobs:
             -p fieldglass-core -p fieldglass-grib1 -p fieldglass-grib2 \
             -p fieldglass-netcdf -p fieldglass -p fieldglass-fetchplan \
             -p fieldglass-aec -p fieldglass-zarr -p fieldglass-geotiff \
-            --features fieldglass/conformance \
+            -p fieldglass-bufr --features fieldglass/conformance \
             -- --skip detect::fs_tests \
                --skip probing_an_empty_raster_answers_rather_than_panicking
 
