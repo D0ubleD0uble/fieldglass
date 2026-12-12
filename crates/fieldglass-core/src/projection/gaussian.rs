@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 use super::latlon::{eastward_lon_span, eastward_rel_lon, eastward_rel_lon_within};
-use super::{GridIndex, RAD2DEG, within_margin};
+use super::{GridIndex, RAD2DEG, lon_step, within_margin};
 
 /// A Gaussian latitude/longitude grid: longitude is evenly spaced, but the
 /// rows sit on the `2 · n_parallels` Gauss–Legendre quadrature nodes, which
@@ -856,11 +856,11 @@ impl GaussianProjector {
     /// evenly spaced in longitude, as on a regular lat/lon grid.
     pub fn grid_point_lonlat(&self, i: u32, j: u32) -> Option<(f64, f64)> {
         let p = &self.params;
-        if p.ni < 2 || p.nj < 2 {
+        if p.ni < 1 || p.nj < 1 {
             return None;
         }
         let lat = *self.row_lats.get(j as usize)?;
-        let ew = eastward_lon_span(p.lon_first, p.lon_last) / (p.ni as f64 - 1.0);
+        let ew = lon_step(p.lon_first, p.lon_last, p.ni);
         Some((lat, p.lon_first + i as f64 * ew))
     }
 }

@@ -2572,9 +2572,9 @@ fn row_latitude(place: &dyn Fn(u32, u32) -> Option<(f64, f64)>, j: usize) -> Opt
 /// Whether a zonal mean takes this grid: its rows are circles of latitude, and
 /// the forward map gives every row a latitude. `zonal_mean` asks the same two
 /// things, through [`rows_are_latitude_circles`] and [`row_latitude`], so
-/// `GridSupport` cannot answer yes for a grid it then refuses. A one-row or
-/// one-column lat/lon grid has no step to place its rows with, and is refused
-/// by the second.
+/// `GridSupport` cannot answer yes for a grid it then refuses. A grid with
+/// no cells, or one whose map places none of a row's points, is refused by the
+/// second.
 fn zonal_mean_takes(geometry: &GridGeometry) -> bool {
     if !rows_are_latitude_circles(geometry) {
         return false;
@@ -2608,7 +2608,10 @@ impl crate::api::GridSupport {
     /// for a host that answers for a placement it holds without a `Georef`,
     /// such as the addon's slice picker.
     pub fn of(geometry: &GridGeometry) -> Self {
-        // Neither half allocates for a grid that passes: this runs on every
+        // The two halves below build no error for a grid that passes. The
+        // zonal answer builds the forward map once, and only for a family whose
+        // rows are circles of latitude (a Gaussian grid copies its row
+        // latitudes), so the cost is one pass over the rows. This runs on every
         // `Georef` a session builds.
         let reprojects = || require_reprojectable(geometry, geometry.label(), None).is_ok();
         let positions = has_forward_map(geometry) && reprojects();
@@ -6467,116 +6470,6 @@ mod planar_geolocation_tests {
     /// pair arrive widened to their regular sibling, and `"curvilinear"` arrives
     /// as [`GridGeometry::Lookup`]. That mapping is the interesting half — it is
     /// where a row could quietly stop matching anything.
-    /// The pairs a host reads `GridSupport` by, for every family (#1986). The
-    /// panel names a grid that has the long CSV and no contours as one with a
-    /// single row or column, so a family that broke the pattern would show a
-    /// wrong reason; it breaks this test first.
-    #[test]
-    fn grid_support_pairs_hold_for_every_family() {
-        let mut grids: Vec<(String, GridGeometry)> = GEOLOCATABLE_GRIDS
-            .iter()
-            .map(|(key, _)| ((*key).to_string(), representative(key)))
-            .collect();
-        grids.push(("space_view".into(), representative("space_view")));
-        grids.push((
-            "unsupported".into(),
-            GridGeometry::Unsupported {
-                label: "x".into(),
-                declared: None,
-            },
-        ));
-        grids.push((
-            "one-row latlon".into(),
-            GridGeometry::LatLon(LatLonParams {
-                ni: 8,
-                nj: 1,
-                lat_first: 60.0,
-                lon_first: -10.0,
-                lat_last: 60.0,
-                lon_last: 25.0,
-            }),
-        ));
-        grids.push((
-            "one-column lookup".into(),
-            GridGeometry::Lookup(
-                SpatialIndex::new(1, 3, &[50.0, 49.0, 48.0], &[0.0, 0.0, 0.0])
-                    .expect("three finite centers build an index"),
-            ),
-        ));
-        for (name, geometry) in &grids {
-            let s = crate::api::GridSupport::of(geometry);
-            assert_eq!(
-                s.vectors, s.contours,
-                "{name}: arrows and contours go together"
-            );
-            assert!(!s.contours || s.long_csv, "{name}: contours need positions");
-            let short = geometry.dims().is_some_and(|(ni, nj)| ni < 2 || nj < 2);
-            if s.long_csv && !s.contours {
-                assert!(
-                    short,
-                    "{name}: long CSV without contours means a short side"
-                );
-            }
-            if short && s.long_csv {
-                assert!(!s.contours, "{name}");
-            }
-        }
-        // Each answer against the operation it describes, on the family's own
-        // shape. `GridSupport` is the operations' gates asked ahead of time, so
-        // a family where the two part is the defect this test is here for.
-        for (name, geometry) in &grids {
-            let s = crate::api::GridSupport::of(geometry);
-            let (ni, nj) = geometry.dims().unwrap_or((2, 2));
-            let source = Source {
-                geometry: Ok(geometry),
-                ni,
-                nj,
-                scan: Scan::north_down(),
-                family: geometry.label(),
-                points_per_row: None,
-            };
-            let values: Vec<Option<f64>> = (0..ni as usize * nj as usize)
-                .map(|k| Some(k as f64))
-                .collect();
-            let options = RenderOptions::new("source", "nearest");
-            assert_eq!(
-                s.contours,
-                contour_polylines(&source, &values, &options, None).is_ok(),
-                "{name}: contours"
-            );
-            assert_eq!(
-                s.vectors,
-                vector_polylines(
-                    &source,
-                    &values,
-                    &source,
-                    &values,
-                    &options,
-                    &VectorOptions::default()
-                )
-                .is_ok(),
-                "{name}: vectors"
-            );
-            assert_eq!(
-                s.zonal_mean,
-                zonal_mean(&source, &values, None, None).is_ok(),
-                "{name}: zonal mean"
-            );
-            assert_eq!(
-                s.long_csv,
-                field_csv(&source, &values, "long").is_ok(),
-                "{name}: long CSV"
-            );
-        }
-        assert!(
-            grids
-                .iter()
-                .any(|(_, g)| crate::api::GridSupport::of(g).long_csv
-                    && !crate::api::GridSupport::of(g).contours),
-            "the pattern is exercised"
-        );
-    }
-
     #[test]
     fn the_geolocatable_table_matches_the_dispatch() {
         if crate::test_fixtures::outside_workspace() {
@@ -6812,6 +6705,128 @@ mod planar_geolocation_tests {
         assert_eq!(probes[1].lat, None, "the cell without a coordinate");
         assert!(probes[0].lat.is_some());
         assert!(probes.iter().all(|p| !p.off_earth), "{probes:?}");
+    }
+
+    /// `geometry` with its grid reshaped to `ni × nj` columns and rows, where
+    /// the family states its own shape. A lookup grid is rebuilt over centers
+    /// strung along a diagonal, and a family with no dimensions is `None`.
+    fn reshaped(geometry: &GridGeometry, ni: u32, nj: u32) -> Option<GridGeometry> {
+        Some(match geometry {
+            GridGeometry::LatLon(p) => GridGeometry::LatLon(LatLonParams { ni, nj, ..*p }),
+            GridGeometry::Gaussian(p) => GridGeometry::Gaussian(GaussianParams { ni, nj, ..*p }),
+            GridGeometry::Mercator(p) => GridGeometry::Mercator(MercatorParams { ni, nj, ..*p }),
+            GridGeometry::RotatedLatLon(p) => {
+                GridGeometry::RotatedLatLon(RotatedLatLonParams { ni, nj, ..*p })
+            }
+            GridGeometry::Lambert(p) => GridGeometry::Lambert(LambertParams { ni, nj, ..*p }),
+            GridGeometry::PolarStereo(p) => {
+                GridGeometry::PolarStereo(PolarStereoParams { ni, nj, ..*p })
+            }
+            GridGeometry::TransverseMercator(p) => {
+                GridGeometry::TransverseMercator(TransverseMercatorParams { ni, nj, ..*p })
+            }
+            GridGeometry::LambertAzimuthal(p) => {
+                GridGeometry::LambertAzimuthal(LambertAzimuthalParams { ni, nj, ..*p })
+            }
+            GridGeometry::Geostationary(p) => {
+                GridGeometry::Geostationary(GeostationaryParams { ni, nj, ..*p })
+            }
+            GridGeometry::Lookup(_) => {
+                let n = (ni * nj) as usize;
+                let lats: Vec<f64> = (0..n).map(|k| 50.0 - 0.5 * k as f64).collect();
+                let lons: Vec<f64> = (0..n).map(|k| -2.0 + 0.5 * k as f64).collect();
+                GridGeometry::Lookup(SpatialIndex::new(ni, nj, &lats, &lons)?)
+            }
+            _ => return None,
+        })
+    }
+
+    /// Each `GridSupport` answer is "the operation succeeds and draws or writes
+    /// something" (#1986). An operation that returns `Ok` with nothing in it (a
+    /// long CSV that is only its header, contours with no line) is a refusal in
+    /// a host's eyes, so it counts as one here; that is the difference between a
+    /// grid the operation takes and one it merely does not fail on.
+    ///
+    /// Held over every family at its full shape and again with one row, one
+    /// column and a single cell, so a family whose short grid places nothing, or
+    /// a future family, fails here rather than in a panel. The panel's reason
+    /// for a grid with the long CSV and no contours, a single row or column,
+    /// rests on the pairs asserted last.
+    #[test]
+    fn grid_support_is_whether_the_operation_gives_something_for_every_family() {
+        let mut full: Vec<(String, GridGeometry)> = GEOLOCATABLE_GRIDS
+            .iter()
+            .map(|(key, _)| ((*key).to_string(), representative(key)))
+            .collect();
+        full.push(("space_view".into(), representative("space_view")));
+        let mut grids = full.clone();
+        for (name, geometry) in &full {
+            for (ni, nj) in [(9, 1), (1, 7), (1, 1)] {
+                if let Some(short) = reshaped(geometry, ni, nj) {
+                    grids.push((format!("{name} {ni} × {nj}"), short));
+                }
+            }
+        }
+        grids.push((
+            "unsupported".into(),
+            GridGeometry::Unsupported {
+                label: "x".into(),
+                declared: None,
+            },
+        ));
+        let mut short_with_csv_only = 0;
+        for (name, geometry) in &grids {
+            let s = crate::api::GridSupport::of(geometry);
+            let (ni, nj) = geometry.dims().unwrap_or((2, 2));
+            let source = Source {
+                geometry: Ok(geometry),
+                ni,
+                nj,
+                scan: Scan::north_down(),
+                family: geometry.label(),
+                points_per_row: None,
+            };
+            // Not constant, so a contour has a line to draw wherever it can.
+            let values: Vec<Option<f64>> = (0..ni as usize * nj as usize)
+                .map(|k| Some((k % 7) as f64 + (k / 7) as f64 * 0.5))
+                .collect();
+            let options = RenderOptions::new("source", "nearest");
+            let contours = contour_polylines(&source, &values, &options, None)
+                .is_ok_and(|c| !c.seg_lengths.is_empty());
+            let vectors = vector_polylines(
+                &source,
+                &values,
+                &source,
+                &values,
+                &options,
+                &VectorOptions::default(),
+            )
+            .is_ok_and(|a| !a.runs.seg_lengths.is_empty());
+            let zonal =
+                zonal_mean(&source, &values, None, None).is_ok_and(|l| l.stats.valid_count > 0);
+            let long_csv =
+                field_csv(&source, &values, "long").is_ok_and(|csv| csv.lines().count() > 1);
+            assert_eq!(s.contours, contours, "{name}: contours");
+            assert_eq!(s.vectors, vectors, "{name}: vectors");
+            assert_eq!(s.zonal_mean, zonal, "{name}: zonal mean");
+            assert_eq!(s.long_csv, long_csv, "{name}: long CSV");
+
+            // The pairs the panel reads its reason from.
+            assert_eq!(
+                s.vectors, s.contours,
+                "{name}: arrows and contours go together"
+            );
+            assert!(!s.contours || s.long_csv, "{name}: contours need positions");
+            if s.long_csv && !s.contours {
+                let short = geometry.dims().is_some_and(|(ni, nj)| ni < 2 || nj < 2);
+                assert!(
+                    short,
+                    "{name}: long CSV without contours means a short side"
+                );
+                short_with_csv_only += 1;
+            }
+        }
+        assert!(short_with_csv_only > 0, "the pattern is exercised");
     }
 
     /// One well-formed geometry per [`GEOLOCATABLE_GRIDS`] key, plus the space

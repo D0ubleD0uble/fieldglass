@@ -4,7 +4,9 @@
 //! contour or an arrow field over it drew nothing. It is a NetCDF slice on an
 //! axis of length one, a one-row lat/lon message, or a 1 x N lookup grid (ICON
 //! will reach this once #420 lands). It keeps the long CSV, which needs
-//! positions only. A grid with two rows and two columns keeps both.
+//! positions only, and a lat/lon grid of one row or column has them: a single
+//! row sits at `lat_first` and a single column at `lon_first`. A grid with two
+//! rows and two columns keeps both.
 //!
 //! The answers go through `GridSupport::of`, and each is held to what the
 //! operation it describes does, the way the conformance suite holds a real
@@ -129,16 +131,32 @@ fn latlon(ni: u32, nj: u32) -> GridGeometry {
 }
 
 #[test]
-fn a_one_row_or_one_column_latlon_grid_refuses_both_and_keeps_the_long_csv() {
+fn a_one_row_or_one_column_latlon_grid_refuses_both_and_places_its_points() {
     for (ni, nj) in [(12, 1), (1, 12)] {
         let geometry = latlon(ni, nj);
         let supports = assert_agrees(&geometry, ni, nj);
         assert!(!supports.contours && !supports.vectors, "{ni} x {nj}");
         assert!(supports.long_csv, "{ni} x {nj}");
-        // A lat/lon grid of one row or one column has no step to place its
-        // rows with, so the zonal mean is refused too and says so up front.
-        assert!(!supports.zonal_mean, "{ni} x {nj}");
+        // Its points are placed, so the long CSV has a row for each and the
+        // zonal mean has a latitude for each row.
+        assert!(supports.zonal_mean, "{ni} x {nj}");
         let src = source(&geometry, ni, nj);
+        let csv = fieldglass::render::field_csv(&src, &ramp(12), "long").expect("long CSV");
+        let rows: Vec<&str> = csv.lines().skip(1).collect();
+        assert_eq!(rows.len(), 12, "{ni} x {nj}: a data row per point");
+        for row in &rows {
+            let mut cols = row.split(',');
+            let (lat, lon): (f64, f64) = (
+                cols.next().expect("lat").parse().expect("number"),
+                cols.next().expect("lon").parse().expect("number"),
+            );
+            if nj == 1 {
+                assert_eq!(lat, 60.0, "a single row sits at lat_first");
+            }
+            if ni == 1 {
+                assert_eq!(lon, -10.0, "a single column sits at lon_first");
+            }
+        }
         let why = contour_polylines(
             &src,
             &ramp(12),

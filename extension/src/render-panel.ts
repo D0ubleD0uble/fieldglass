@@ -864,7 +864,7 @@ export const SATELLITE_NOT_YET_REASON = "not yet supported for satellite-view gr
  *  (#1986): it has a single row or column, so each cell has a position and
  *  there is nothing to join. The long CSV needs only positions, so a grid that
  *  has those and still lacks contours is this one. Rust pins the pair in
- *  `grid_support_pairs_hold_for_every_family`; no flag is kept beside
+ *  `grid_support_is_whether_the_operation_gives_something_for_every_family`; no flag is kept beside
  *  `GridSupport` for it. */
 export const NO_NEIGHBORS_REASON = "this grid has a single row or column, so there is nothing to join.";
 
@@ -931,10 +931,11 @@ export function unavailableControls(
     // nothing (#1225).
     found.push({ key: "resampling", kind: "structural", reason: NO_BILINEAR_REASON });
   }
-  // Positions without neighbors: contours and arrows are what a list of cells
-  // lacks and the long CSV, which needs positions alone, still has (#1986).
-  const listOfCells = { kind: "structural", reason: NO_NEIGHBORS_REASON } as const;
-  const lacks = placed && field.supports.longCsv ? listOfCells : notYet;
+  // Positions without neighbors: contours and arrows are what a grid with a
+  // single row or column lacks and the long CSV, which needs positions alone,
+  // still has (#1986).
+  const singleRowOrColumn = { kind: "structural", reason: NO_NEIGHBORS_REASON } as const;
+  const lacks = placed && field.supports.longCsv ? singleRowOrColumn : notYet;
   if (!placed) found.push({ key: "overlay", ...notPlaced });
   else if (!field.supports.contours) found.push({ key: "contours", ...lacks });
   if (offers.arrows && !(placed && field.supports.vectors)) {

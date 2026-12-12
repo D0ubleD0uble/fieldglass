@@ -932,6 +932,17 @@ pub fn normalize_lon(lon: f64) -> f64 {
 /// walking there in floating point lands an ulp away. That ulp is enough for
 /// the `*_inverse` maps' inclusive range checks to reject the point as
 /// off-grid, so an exporter would lose the last row of every field.
+/// The longitude step of a row of `ni` columns running `lon_first` to
+/// `lon_last` eastward. A one-column grid has no step to take and places its
+/// one column at `lon_first`, so the step is `0` there (#1986).
+fn lon_step(lon_first: f64, lon_last: f64, ni: u32) -> f64 {
+    if ni < 2 {
+        0.0
+    } else {
+        latlon::eastward_lon_span(lon_first, lon_last) / (ni as f64 - 1.0)
+    }
+}
+
 fn axis_position(first: f64, last: f64, n: u32, k: u32) -> f64 {
     if k == 0 {
         first
@@ -3030,9 +3041,21 @@ mod tests {
         );
         // Anchor: the first point is the grid's own first corner, by definition.
         assert_eq!(latlon_point(&p, 0, 0), Some((90.0, 0.0)));
-        // A degenerate grid has no step to walk and must not divide by zero.
-        let degenerate = LatLonParams { ni: 1, ..p };
-        assert!(latlon_point(&degenerate, 0, 0).is_none());
+        // A one-column grid has no step to walk: it sits at `lon_first`, and
+        // its rows run between the corners as ever. A one-row grid sits at
+        // `lat_first` (#1986). Neither divides by zero.
+        let column = LatLonParams { ni: 1, ..p };
+        assert_eq!(latlon_point(&column, 0, 0), Some((90.0, 0.0)));
+        assert_eq!(latlon_point(&column, 0, p.nj - 1), Some((-90.0, 0.0)));
+        let row = LatLonParams { nj: 1, ..p };
+        assert_eq!(latlon_point(&row, 0, 0), Some((90.0, 0.0)));
+        let (lat, lon) = latlon_point(&row, p.ni - 1, 0).expect("last column");
+        assert!(
+            near(lat, 90.0, 1e-12) && near(lon, 359.0, 1e-9),
+            "{lat} {lon}"
+        );
+        // A grid with no points places none.
+        assert!(latlon_point(&LatLonParams { ni: 0, ..p }, 0, 0).is_none());
     }
 
     #[test]
@@ -3104,8 +3127,20 @@ mod tests {
             mercator_point(&p, 0, p.nj - 1).map(|c| c.0),
             Some(p.lat_last)
         );
-        // Degenerate dimensions have no step to walk, as in the inverse.
-        assert!(mercator_point(&MercatorParams { nj: 1, ..p }, 0, 0).is_none());
+        // A one-row grid sits at the declared first latitude, and a one-column
+        // grid at the first longitude (#1986).
+        let row = MercatorParams { nj: 1, ..p };
+        assert_eq!(mercator_point(&row, 0, 0), Some((p.lat_first, p.lon_first)));
+        assert_eq!(
+            mercator_point(&row, p.ni - 1, 0).map(|c| c.1),
+            Some(p.lon_last)
+        );
+        let column = MercatorParams { ni: 1, ..p };
+        assert_eq!(
+            mercator_point(&column, 0, p.nj - 1),
+            Some((p.lat_last, p.lon_first))
+        );
+        assert!(mercator_point(&MercatorParams { nj: 0, ..p }, 0, 0).is_none());
     }
 
     #[test]
