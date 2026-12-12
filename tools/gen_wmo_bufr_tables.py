@@ -66,8 +66,8 @@ operators 2 01, 2 02 and 2 07 leave code tables, flag tables and characters
 alone, so that changes a decode too), and a unit that means something else
 (`unit_key`, `SAME_UNITS`). For Table D, the member list. A name reworded is
 not a different definition, and an older definition reports the latest's name
-where the two are the same words (`shown`). A unit respelled is not either,
-and reports the latest's spelling.
+where the two read alike by the rewording rule above `SAME_SYMBOLS` (`shown`).
+A unit respelled is not either, and reports the latest's spelling.
 
 **A change is reviewed, not absorbed.** Every place where a version's
 definition of an entry differs from the previous version's, or where an entry
@@ -157,6 +157,15 @@ CRATE_NOTICE = Path("crates/fieldglass-bufr/NOTICE")
 # between `µmol` and `umol` (v31, v32) and 0 15 028 between `‰` and `0/00`
 # (v31, v37). A unit spelled differently and not listed here is a changed
 # unit, which fails until it is reviewed.
+#
+# `deg` maps to `degree true` for every element, not only the 34 where BUFR4
+# writes `degree true`. eccodes writes `deg` both for angles from true north
+# (wind direction) and for plain angles (latitude, elevation, which BUFR4
+# writes `deg`), so its spelling can't tell the two apart; and either way the
+# number is the same count of degrees, so no decoded value reads differently.
+# BUFR4 v47 writes `deg` for 74 elements and `degree true` for 34. The cost
+# of the map: a release that moved an element between the two would pass
+# unflagged, and the lookup would report the latest's spelling. None has.
 SAME_UNITS = {
     "deg": "degree true",
     "/m": "m-1",
@@ -170,13 +179,21 @@ SAME_UNITS = {
 # naming it is an addition, not a change.
 UNASSIGNED = re.compile(r"(reserved|not used)\b", re.IGNORECASE)
 
-# The rewording rule for code and flag table entries. Two names mean the same
-# entry when they have the same set of words once these are set aside: case,
-# punctuation, hyphens, a `(see Note N)` pointer, an acronym in parentheses
-# after its expansion (`(OEM)`), the symbols below spelled out, a plural `s`,
-# `-isation` against `-ization`, and the few spellings in `SAME_WORDS`.
-# Anything else, a word added or dropped, is a change for a person to read.
-SAME_SYMBOLS = {"°": " deg ", "‰": " 0/00 ", "…": " to ", "ü": "ue", "ö": "oe", "µm": " micron ", "µ": "u", "-": ""}
+# The rewording rule for code and flag table entries, and for whether an
+# older Table B name is the latest's reworded. Two names are the same when
+# they read as the same sequence of tokens (`same_text`) once only these are
+# set aside: case, punctuation (a hyphen inside a word included), a
+# `(see Note N)` pointer, the symbols in `SAME_SYMBOLS` spelled out,
+# `-isation` against `-ization`, and the words in `SAME_WORDS`. Order counts,
+# and digits, a minus sign and `<`, `>`, `≤`, `≥`, `=`, `+` and `±` are
+# tokens, so "base > 25 m" and "base < 25 m", or "00 UTC" and "12 UTC", are
+# different entries. Everything else, a word added, dropped, moved or
+# pluralized, is a change for a person to read, and each one the sources show
+# is in `REVIEWED_CHANGES`. So a figure whose text changed but which the rule
+# reads as the same was changed only by one of these reviewed rules.
+SAME_SYMBOLS = {"°": " deg ", "‰": " 0/00 ", "…": " to ", "ü": "ue", "ö": "oe", "µ": "u"}
+# `µm` alone is a micron; `µmol` is micromoles, so this is a word match.
+MICRON = re.compile(r"µm(?![a-z])", re.IGNORECASE)
 SAME_WORDS = {
     "minutes": "min",
     "minute": "min",
@@ -407,6 +424,18 @@ REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
         "B 033009 removed",
     ),
     32: (
+        "CF 001044 code 7 changed",
+        "CF 001150 code 4 changed",
+        "CF 002031 code 12 changed",
+        "CF 002031 code 13 changed",
+        "CF 002031 code 14 changed",
+        "CF 002031 code 15 changed",
+        "CF 002031 code 16 changed",
+        "CF 002031 code 17 changed",
+        "CF 002031 code 3 changed",
+        "CF 002031 code 4 changed",
+        "CF 002031 code 7 changed",
+        "CF 002031 code 8 changed",
         "CF 003028 code 63 changed",
         "CF 040051 code 0 changed",
         "CF 040055 bits 15 changed",
@@ -415,7 +444,12 @@ REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
         "CF 040057 bits 28 changed",
     ),
     36: (
+        "CF 033055 bits 11 changed",
+        "CF 033055 bits 15 changed",
+        "CF 033055 bits 16 changed",
+        "CF 033055 bits 17 changed",
         "CF 033055 bits 22 changed",
+        "CF 033056 bits 12 changed",
         "CF 033056 bits 22 changed",
         "CF 040074 bits 9 changed",
     ),
@@ -426,18 +460,35 @@ REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
     38: (
         "B 015083 changed",
         "CF 001036 code 826002 changed",
+        "CF 001036 code 840001 changed",
+        "CF 001036 code 840002 changed",
         "CF 021116 bits 10 changed",
         "CF 025190 code 0 changed",
         "CF 031031 bits 1 changed",
+    ),
+    39: (
+        "CF 001155 code 0 changed",
     ),
     40: (
         "CF 001101 code 647 changed",
     ),
     42: (
         "CF 001101 code 647 changed",
+        "CF 033095 bits 1 changed",
         "CF 033095 bits 2 changed",
+        "CF 033095 bits 3 changed",
+        "CF 033095 bits 4 changed",
+        "CF 033095 bits 5 changed",
+        "CF 033095 bits 6 changed",
+        "CF 033096 bits 12 changed",
         "CF 033099 bits 3 changed",
+        "CF 033100 bits 1 changed",
+        "CF 033100 bits 5 changed",
+        "CF 033100 bits 6 changed",
+        "CF 033101 bits 10 changed",
         "CF 033104 bits 3 changed",
+        "CF 033105 bits 5 changed",
+        "CF 033106 bits 6 changed",
     ),
     47: (
         "B 025139 changed",
@@ -827,22 +878,22 @@ def changes(versions: dict[int, Version]) -> dict[int, tuple[str, ...]]:
     return out
 
 
-def same_words(name: str) -> frozenset[str]:
-    """A code table entry's name as the rewording rule compares it."""
-    text = strip_note(name)
-    text = re.sub(r"\([A-Z][A-Za-z]*[A-Z]\)", "", text)
+# A token of a name: a number, with its minus sign when nothing joins it to a
+# word before; a word (`m/s` and `0.02` are one); or a comparison or sign.
+NAME_TOKEN = re.compile(r"(?<![0-9a-z])-?[0-9]+(?:[./][0-9]+)*|[0-9a-z]+(?:[./][0-9a-z]+)*|[<>≤≥=+±]")
+
+
+def same_text(name: str) -> tuple[str, ...]:
+    """A name as the rewording rule compares it: its tokens, in order."""
+    text = MICRON.sub(" micron ", strip_note(name))
+    # Before and after case folding: `casefold` turns `µ` into a Greek mu.
     for symbol, spelled in SAME_SYMBOLS.items():
         text = text.replace(symbol, spelled)
-
-    def word(w: str) -> str:
-        w = SAME_WORDS.get(w, w).replace("isation", "ization")
-        if w.endswith("ies") and len(w) > 4:
-            return w[:-3] + "y"
-        if w.endswith("s") and not w.endswith("ss") and len(w) > 3:
-            return w[:-1]
-        return w
-
-    return frozenset(word(w) for w in re.findall(r"[0-9a-z]+(?:[./][0-9a-z]+)*", text.casefold()))
+    text = text.casefold()
+    for symbol, spelled in SAME_SYMBOLS.items():
+        text = text.replace(symbol, spelled)
+    text = re.sub(r"(?<=[a-z])-(?=[a-z])", "", text)  # a hyphenated word
+    return tuple(SAME_WORDS.get(t, t).replace("isation", "ization") for t in NAME_TOKEN.findall(text))
 
 
 def spans(entries: list[CodeEntry]) -> list[tuple[str, int, int, str]]:
@@ -878,9 +929,9 @@ def code_changes(
         for kind, first, last, name in spans(before[descriptor]):
             if UNASSIGNED.match(name):
                 continue
-            words = same_words(name)
+            words = same_text(name)
             covering = [
-                (max(first, f), min(last, l), same_words(n))
+                (max(first, f), min(last, l), same_text(n))
                 for k, f, l, n in new_spans
                 if k == kind and f <= last and first <= l
             ]
@@ -960,7 +1011,8 @@ def self_test() -> None:
     old = table((0, 0, "Fog (see Note 2)"), (1, 1, "Rain"), (2, 9, "Reserved"))
     reassigned = table((0, 0, "Fog"), (1, 1, "Snow"), (2, 9, "Reserved"))
     for label, new, expected in (
-        ("a reworded name", table((0, 0, "FOG"), (1, 1, "Rains"), (2, 9, "Reserved")), []),
+        ("a reworded name", table((0, 0, "FOG."), (1, 1, "RAIN"), (2, 9, "Reserved")), []),
+        ("a plural", table((0, 0, "Fog"), (1, 1, "Rains"), (2, 9, "Reserved")), ["CF 020001 code 1 changed"]),
         ("a reserved figure named", table((0, 0, "Fog"), (1, 1, "Rain"), (2, 2, "Snow"), (3, 9, "Reserved")), []),
         ("a reassigned figure", reassigned, ["CF 020001 code 1 changed"]),
         ("a dropped figure", table((0, 0, "Fog"), (2, 9, "Reserved")), ["CF 020001 code 1 removed"]),
@@ -970,6 +1022,30 @@ def self_test() -> None:
         found_codes = code_changes(old, new, weather)
         if found_codes != expected:
             raise SystemExit(f"self-test: {label} reads as {found_codes}, not {expected}")
+    # Names the rule must tell apart: two figures swapped across a comparison
+    # (0 02 182 has "base > 25 m" and "base < 25 m"), a number, a sign and
+    # word order. And names it must not.
+    swapped = table((1, 1, "Transmissometer system (base > 25 m)"), (2, 2, "Transmissometer system (base < 25 m)"))
+    unswapped = table((1, 1, "Transmissometer system (base < 25 m)"), (2, 2, "Transmissometer system (base > 25 m)"))
+    found_codes = code_changes(swapped, unswapped, weather)
+    if found_codes != ["CF 020001 code 1 changed", "CF 020001 code 2 changed"]:
+        raise SystemExit(f"self-test: two figures swapped across `<` and `>` read as {found_codes}")
+    for a, b in (
+        ("Data at 00 UTC", "Data at 12 UTC"),
+        ("Below -5 deg C", "Below 5 deg C"),
+        ("Rain then snow", "Snow then rain"),
+        ("Accuracy ≤ 2 m", "Accuracy ≥ 2 m"),
+    ):
+        if same_text(a) == same_text(b):
+            raise SystemExit(f"self-test: {a!r} reads as {b!r}")
+    for a, b in (
+        ("Less than 1° of latitude", "Less than 1 deg of latitude"),
+        ("Averaged over 3 minutes or less", "AVERAGED OVER 3 MIN OR LESS"),
+        ("Sea-ice cover (see Note 4)", "Seaice cover"),
+        ("12.0 µm channel", "12.0 micron channel"),
+    ):
+        if same_text(a) != same_text(b):
+            raise SystemExit(f"self-test: {a!r} and {b!r} read as different names")
     two = {1: Version("self-test", weather, {}, old), 2: Version("self-test", weather, {}, reassigned)}
     if not unreviewed(changes(two), {}):
         raise SystemExit("self-test: a reassigned code figure passes unreviewed")
@@ -993,16 +1069,16 @@ def shown(descriptor: int, element: ElementDef, latest: Version) -> ElementDef:
     """An older definition as the lookup reports it.
 
     The name is the latest's where the older one is the same name reworded,
-    by the code tables' rewording rule (`same_words`): eccodes' copies spell
+    by the code tables' rewording rule (`same_text`): eccodes' copies spell
     every name in capitals, and older names carry `(see Note N)`. Where the
-    words differ the older name stays, less any note, because some
+    rule reads them as different names the older name stays, less any note, because some
     descriptors were given to another element: 0 02 028 was the radiometer
     identifier up to v6 and is the segment size at nadir now, and the latest's
     name would mislabel an old message. The unit is the latest's spelling
     when it means the same (`unit_key`), and the older one, less any note,
     when it doesn't."""
     now = latest.elements.get(descriptor)
-    reworded = now is not None and same_words(now.name) == same_words(element.name)
+    reworded = now is not None and same_text(now.name) == same_text(element.name)
     name = now.name if reworded else strip_note(element.name)
     same_unit = now is not None and now.unit_key() == element.unit_key()
     return replace(element, name=name, unit=now.unit if same_unit else strip_note(element.unit))

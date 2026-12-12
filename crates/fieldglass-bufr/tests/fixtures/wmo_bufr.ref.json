@@ -3217,12 +3217,12 @@
     "014014": ["Net short-wave radiation, integrated over period specified", "J m-2", "numeric", -3, -2048, 12],
     "014017": ["Instantaneous long-wave radiation", "J m-2", "numeric", -3, -2048, 12],
     "014018": ["Instantaneous short-wave radiation", "J m-2", "numeric", -3, -2048, 12],
-    "015003": ["MEASURED OZONE PARTIAL PRESSURE (SOUNDING)", "Pa", "numeric", 5, 0, 12],
+    "015003": ["Measured ozone partial pressure (sounding)", "Pa", "numeric", 5, 0, 12],
     "015004": ["Ozone sounding correction factor (CF)", "Numeric", "numeric", 3, 0, 14],
     "022039": ["METEOROLOGICAL RESIDUAL TIDAL ELEVATION(SURGE OF OFFSET)", "m", "numeric", 3, -5000, 12],
     "022062": ["Salinity", "%", "numeric", 2, 0, 14],
     "022191": ["SPECTRAL DENSITY", "m2 rad-1 s", "numeric", 2, 0, 20],
-    "033024": ["Station elevation quality mark (for mobile stations)", "Code table", "code", 0, 0, 2],
+    "033024": ["STATION ELEVATION QUALITY MARK (FOR MOBILE STATION)", "Code table", "code", 0, 0, 2],
     "033191": ["ECMWF WAM QC INDICATOR", "CODE TABLE", "code", 0, 0, 2]
    },
    "table_d": {
