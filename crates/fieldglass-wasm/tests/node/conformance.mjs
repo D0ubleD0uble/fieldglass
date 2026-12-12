@@ -163,6 +163,7 @@ function lineObservation(returned) {
     coordinateVertical: line.coordinateVertical,
     coordinateNotDated: line.coordinateNotDated,
     coordinateCalendarNotDated: line.coordinateCalendarNotDated,
+    coordinateDates: line.coordinateDates,
     stats: line.stats,
     points: values.map((v, i) => (mask[i] === 1 ? real(v) : null)),
   };

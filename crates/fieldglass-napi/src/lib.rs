@@ -4681,6 +4681,11 @@ pub struct LineResult {
     /// host does not date a line this is set on, and shows this in place of
     /// `coordinate_not_dated`.
     pub coordinate_calendar_not_dated: Option<String>,
+    /// Each coordinate as a date and time on the axis's own calendar,
+    /// `YYYY-MM-DDTHH:MM:SS`, when there are coordinates and they are CF
+    /// times on a calendar the engine counts and every one has a date;
+    /// `null` otherwise. The API's `Line.coordinate_dates` (#1033).
+    pub coordinate_dates: Option<Vec<String>>,
     /// Whether the axis is vertical, and which way its values increase (CF
     /// §4.3), when there are coordinates; `null` otherwise (#1043). The API's
     /// own `Vertical`.
@@ -4708,6 +4713,7 @@ impl From<fieldglass::Line> for LineResult {
             coordinate_calendar: line.coordinate_calendar,
             coordinate_not_dated: line.coordinate_not_dated,
             coordinate_calendar_not_dated: line.coordinate_calendar_not_dated,
+            coordinate_dates: line.coordinate_dates,
             coordinate_vertical: line
                 .coordinate_vertical
                 .and_then(|v| serde_json::to_value(v).ok()),
