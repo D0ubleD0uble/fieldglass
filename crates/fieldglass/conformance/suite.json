@@ -24798,6 +24798,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "degrees_north",
         "coordinateVertical": null,
@@ -25166,6 +25167,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "degrees_north",
         "coordinateVertical": null,
@@ -25408,6 +25410,9 @@
       "expect": {
         "coordinateCalendar": "360_day",
         "coordinateCalendarNotDated": null,
+        "coordinateDates": [
+          "1870-01-01T00:00:00"
+        ],
         "coordinateNotDated": null,
         "coordinateUnits": "minutes since 1870-01-01 00:00",
         "coordinateVertical": null,
@@ -25474,6 +25479,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "meters",
         "coordinateVertical": {
@@ -25973,6 +25979,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "degrees_north",
         "coordinateVertical": null,
@@ -26227,6 +26234,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "degrees_north",
         "coordinateVertical": null,
@@ -26355,6 +26363,9 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": [
+          "2025-01-01T12:00:00"
+        ],
         "coordinateNotDated": null,
         "coordinateUnits": "days since 1978-01-01 12:00:00",
         "coordinateVertical": null,
@@ -26421,6 +26432,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "meters",
         "coordinateVertical": {
@@ -26488,6 +26500,9 @@
         "coordinates": [
           0.0
         ],
+        "dates": [
+          "1870-01-01T00:00:00"
+        ],
         "dimension": "time",
         "length": 1,
         "notDated": null,
@@ -26536,6 +26551,7 @@
         "coordinates": [
           0.0
         ],
+        "dates": null,
         "dimension": "lev",
         "length": 1,
         "notDated": null,
@@ -26675,6 +26691,7 @@
           86.0,
           88.0
         ],
+        "dates": null,
         "dimension": "lat",
         "length": 89,
         "notDated": null,
@@ -26902,6 +26919,7 @@
           356.0,
           358.0
         ],
+        "dates": null,
         "dimension": "lon",
         "length": 180,
         "notDated": null,
@@ -26949,6 +26967,9 @@
         "calendarNotDated": null,
         "coordinates": [
           17167.0
+        ],
+        "dates": [
+          "2025-01-01T12:00:00"
         ],
         "dimension": "time",
         "length": 1,
@@ -26998,6 +27019,7 @@
         "coordinates": [
           0.0
         ],
+        "dates": null,
         "dimension": "zlev",
         "length": 1,
         "notDated": null,
@@ -27080,6 +27102,7 @@
           65.625,
           65.875
         ],
+        "dates": null,
         "dimension": "lat",
         "length": 32,
         "notDated": null,
@@ -27159,6 +27182,7 @@
           285.625,
           285.875
         ],
+        "dates": null,
         "dimension": "lon",
         "length": 32,
         "notDated": null,
@@ -27208,6 +27232,7 @@
           0.0,
           6.0
         ],
+        "dates": null,
         "dimension": "step",
         "length": 2,
         "notDated": "not shown as a date: its calendar was read only in part",
@@ -27257,6 +27282,7 @@
           -1000.0,
           1000.0
         ],
+        "dates": null,
         "dimension": "y",
         "length": 2,
         "notDated": "its units were not read, so it is not shown as a date",
@@ -27307,6 +27333,7 @@
           0.0,
           2000.0
         ],
+        "dates": null,
         "dimension": "x",
         "length": 3,
         "notDated": "its units were not read, so it is not shown as a date",
@@ -27356,6 +27383,7 @@
           0.0,
           360.0
         ],
+        "dates": null,
         "dimension": "time",
         "length": 2,
         "notDated": null,
@@ -27405,6 +27433,7 @@
           0.0,
           360.0
         ],
+        "dates": null,
         "dimension": "time2",
         "length": 2,
         "notDated": null,
@@ -27454,6 +27483,7 @@
           0.0,
           360.0
         ],
+        "dates": null,
         "dimension": "time3",
         "length": 2,
         "notDated": "not shown as a date: its calendar is not text",
@@ -38996,6 +39026,7 @@
       "expect": {
         "coordinateCalendar": "standard",
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": "not shown as a date: its calendar was read only in part",
         "coordinateUnits": "hours since 2000-01-01",
         "coordinateVertical": null,
@@ -39063,6 +39094,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": "not shown as a date: its units were read only in part",
         "coordinateUnits": "days since 2000-01-01",
         "coordinateVertical": null,
@@ -39258,6 +39290,7 @@
       "expect": {
         "coordinateCalendar": "360",
         "coordinateCalendarNotDated": "not shown as a date: its calendar is not text",
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "days since 2000-01-01",
         "coordinateVertical": null,
@@ -39325,6 +39358,7 @@
       "expect": {
         "coordinateCalendar": "1, 2",
         "coordinateCalendarNotDated": "not shown as a date: its calendar is not text",
+        "coordinateDates": null,
         "coordinateNotDated": null,
         "coordinateUnits": "days since 2000-01-01",
         "coordinateVertical": null,
@@ -39392,6 +39426,7 @@
       "expect": {
         "coordinateCalendar": null,
         "coordinateCalendarNotDated": null,
+        "coordinateDates": null,
         "coordinateNotDated": "not shown as a date: its calendar is not text",
         "coordinateUnits": "days since 2000-01-01",
         "coordinateVertical": null,

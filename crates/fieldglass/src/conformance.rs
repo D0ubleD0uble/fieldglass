@@ -2216,6 +2216,7 @@ fn line_value(line: &Line) -> Value {
         "coordinateVertical": value_of(&line.coordinate_vertical),
         "coordinateNotDated": line.coordinate_not_dated,
         "coordinateCalendarNotDated": line.coordinate_calendar_not_dated,
+        "coordinateDates": line.coordinate_dates,
         "stats": value_of(&line.stats),
         "points": points,
     })

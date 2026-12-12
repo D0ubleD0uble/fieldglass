@@ -280,7 +280,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
-| `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 10 |
+| `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
+| `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 
 ---
 
@@ -834,7 +835,72 @@ that a `scale_factor` and `add_offset` unpack to kelvin.
       `262.19 K`, and the color bar's labels have decimals too. Failure looks
       like a whole number of kelvin.
 
-## 10. GRIB1 ensemble members show which member they are (#1793)
+---
+
+## 10. A time on a climate model's calendar shows the model's dates (#1033)
+
+The arithmetic is held to cftime by `fieldglass_core::cf::time`'s tests and
+`cf-calendar.test.ts`, which also drives the steppers, rails and line plot.
+What those cannot judge is whether the dates read sensibly in the panel. No
+committed file has a non-Gregorian time with more than one step, so build
+one: four times on each of `360_day`, `noleap` and `none`, and one whose
+calendar is defined by `month_lengths`.
+
+```sh
+python3 - <<'EOF'
+import netCDF4
+import numpy as np
+
+with netCDF4.Dataset("samples/0.6.0/calendars.nc", "w") as d:
+    d.createDimension("lat", 2)
+    d.createDimension("lon", 2)
+    d.createVariable("lat", "f8", ("lat",))[:] = [0, 10]
+    d["lat"].units = "degrees_north"
+    d.createVariable("lon", "f8", ("lon",))[:] = [0, 10]
+    d["lon"].units = "degrees_east"
+    for name, attrs in [
+        ("t360", {"calendar": "360_day"}),
+        ("tnoleap", {"calendar": "noleap"}),
+        ("tnone", {"calendar": "none"}),
+        ("tdefined", {"month_lengths": np.array([30] * 11 + [35], "i4")}),
+    ]:
+        d.createDimension(name, 4)
+        t = d.createVariable(name, "f8", (name,))
+        t.units = "days since 2000-01-01"
+        t.setncatts(attrs)
+        t[:] = [0, 59, 360, 1460]
+        v = d.createVariable("v_" + name, "f4", (name, "lat", "lon"))
+        v[:] = np.arange(16, dtype="f4").reshape(4, 2, 2)
+EOF
+```
+
+- [ ] **The 360_day steps read 360-day dates.** Open
+      `B: samples/0.6.0/calendars.nc` with *Open With…*, *Fieldglass Viewer*
+      and render `v_t360`. Step the time through its four values: the stepper
+      and the subtitle read `2000-01-01`, `2000-02-30`, `2001-01-01` and
+      `2004-01-21`. Failure looks like `2000-02-29` or `2000-12-26` (the
+      Gregorian count), or `59 days since 2000-01-01` (0.6.2's number).
+- [ ] **The noleap steps read noleap dates.** Render `v_tnoleap` and step it:
+      `2000-01-01`, `2000-03-01`, `2000-12-27` and `2004-01-01`. Failure looks
+      like `2000-02-29` or `2003-12-31`.
+- [ ] **A time × latitude section and a line plot tick at round 360-day
+      dates.** On `v_t360`, choose a section of time against latitude, then
+      probe a point and plot the line along time. Each time label is a date,
+      every one on the 1st (or the 16th) of a month, and none is the 31st of
+      any month. Failure looks like numbers, or a 31st.
+- [ ] **`none` and `month_lengths` still read numbers.** Render `v_tnone` and
+      step to the third value: it reads `360 days since 2000-01-01`. Render
+      `v_tdefined`: its time reads as numbers too, with the note `not shown as
+      a date: its calendar is one the file defines with month_lengths` beside
+      it. Failure looks like a date on either.
+- [ ] **ERSST reads its 360-day date.** Open
+      `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc` and render
+      `sst`. The subtitle ends `time 1870-01-01`. Failure looks like `time 0
+      minutes since 1870-01-01 00:00`, as 0.6.2 showed it.
+
+---
+
+## 11. GRIB1 ensemble members show which member they are (#1793)
 
 `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, five wind messages
 built from GRIB1 ensemble members: `#0` to `#2` from ECMWF's local definition
@@ -853,6 +919,8 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
       `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1`, an
       ECMWF analysis that eccodes reads `number` 0 from. Its list has no
       member column. Failure looks like a member column reading `0`.
+
+---
 
 ## No manual check
 
