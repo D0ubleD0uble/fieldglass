@@ -1,11 +1,14 @@
 # fieldglass-geotiff fuzzing
 
 A [`cargo-fuzz`](https://github.com/rust-fuzz/cargo-fuzz) target for the TIFF
-structure reader. `Tiff::read` follows offsets the file chooses: the first-IFD
-offset, each IFD's entry count and next-IFD offset, each entry's value offset
-and count, and the strip and tile arrays. The target reads arbitrary bytes and
-then walks everything the result exposes, and asserts nothing panics, loops,
-or reports a block outside the file.
+structure reader and the pixel decode. `Tiff::read` follows offsets the file
+chooses: the first-IFD offset, each IFD's entry count and next-IFD offset, each
+entry's value offset and count, and the strip and tile arrays. The target reads
+arbitrary bytes and then walks everything the result exposes, and asserts
+nothing panics, loops, or reports a block outside the file. It then decodes
+every block of every IFD whose blocks hold at most 1 MiB (the first 256 of
+them), and the whole image when it has at most 4 Mi samples, and asserts each
+decoded block holds exactly the cells it says it covers (#1977).
 
 This crate is intentionally **not** a member of the workspace, so the standard
 stable-toolchain gates (`cargo fmt/clippy/test --workspace`) never try to build
@@ -18,7 +21,9 @@ the nightly-only libFuzzer target.
 cargo +nightly fuzz run parse --target x86_64-unknown-linux-gnu
 ```
 
-The seed corpus under `corpus/parse/` is ten of the crate's GDAL fixtures (see
-`../tests/fixtures/NOTICE.md`): classic and BigTIFF, both byte orders, strips
-and tiles, a COG, a file with a mask and overviews, a planar file, and the JPEG
-and palette imagery.
+The seed corpus under `corpus/parse/` is nineteen of the crate's GDAL fixtures
+(see `../tests/fixtures/NOTICE.md`), one of each compression, predictor and
+sample type among them: classic and BigTIFF, both byte orders, strips and
+tiles, a COG, a file with a mask and overviews, planar and chunky multi-band
+files, a sparse file, and the JPEG and palette imagery. One more seed,
+`empty_bits_per_sample.tif`, is the input that found a panic in #1976.

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Build the GeoTIFF fixture matrix and its GDAL oracles (#1976).
+"""Build the GeoTIFF fixture matrix and its GDAL oracles (#1976, #1977).
 
 Every fixture is the same real 64 x 48 crop of a CHIRPS v2.0 monthly
 precipitation COG, rewritten by `gdal_translate` with a different layout:
 classic TIFF and BigTIFF, little- and big-endian, strips and tiles, chunky and
-planar, with overviews, with an internal mask, eight sample types, five
-compressions, three predictors, and three imagery layouts (RGB with JPEG
-tables, palette, RGBA with an extra sample).
+planar, with overviews, with an internal mask, all ten sample types from 8 to
+64 bits, five compressions, three predictors, and three imagery layouts (RGB
+with JPEG tables, palette, RGBA with an extra sample). The multi-band data
+fixtures go through a VRT that scales each band differently, so a reader that
+mixes bands up can't match.
 
 CHIRPS is in the public domain: "To the extent possible under the law, Pete
 Peterson has waived all copyright and related or neighboring rights to CHIRPS.
 CHIRPS data is in the public domain as registered with Creative Commons."
 (https://www.chc.ucsb.edu/data/chirps). See the fixtures' NOTICE.md.
 
-Two oracles, both GDAL 3.12.2 (see NOTICE.md for why two installs):
+Three oracles, all GDAL 3.12.2 (see NOTICE.md for why two installs):
 
 * `<name>.gdal.ref.json` is `gdalinfo -json <name>` verbatim, from the official
   GDAL Docker image `ghcr.io/osgeo/gdal:ubuntu-small-3.12.2`, by digest. The PyPI wheel
@@ -27,6 +29,16 @@ Two oracles, both GDAL 3.12.2 (see NOTICE.md for why two installs):
   file holds each level's internal-mask blocks, read from `GetMaskBand()` with
   the image's own `osgeo.gdal`, since rasterio does not reach a mask band's
   metadata.
+* `<name>.values.ref.json` is every sample GDAL reads from each band of the
+  full image and of every overview, through the same rasterio wheel, for every
+  fixture whose pixels the crate decodes (not the imagery). Floating-point
+  samples are written as their IEEE 754 bits, so the comparison is exact.
+
+It also writes `tests/fixtures/hand/`: files built byte by byte here, for
+what GDAL never writes but a reader must still read as GDAL does (a predictor
+tag on uncompressed and PackBits blocks, and no-data values that a sample
+type can't hold, on unwritten blocks). Each has a `<name>.values.ref.json`
+from the same rasterio wheel, one entry per IFD (read as `GTIFF_DIR:n:`).
 
 Run from the repository root, with Docker and the pinned rasterio installed in
 the pre-commit Python environment:
@@ -35,7 +47,7 @@ the pre-commit Python environment:
     python3 tools/build_geotiff_fixtures.py
 
 The test suite needs neither GDAL install, nor the network: the fixtures and
-both oracles are committed.
+the oracles are committed.
 """
 
 from __future__ import annotations
@@ -139,7 +151,73 @@ VARIANTS: dict[str, list[str]] = {
         "-b", "1", "-b", "1", "-b", "1", "-b", "1", "-co", "ALPHA=YES",
         "-co", "PHOTOMETRIC=RGB", "-co", "COMPRESS=DEFLATE",
     ],
+    # --- Added for pixel decode (#1977): the sample types and predictor cases
+    # the rows above leave out.
+    # Byte data with horizontal differencing, odd strips (48 = 6 x 7 + 6).
+    "strips_le_u8_deflate_pred2": [
+        "-a_nodata", "none", "-ot", "Byte", "-co", "BLOCKYSIZE=7", "-co", "COMPRESS=DEFLATE",
+        "-co", "PREDICTOR=2",
+    ],
+    # UInt64, MM, tiles, horizontal differencing on 64-bit words.
+    "tiles_be_u64_zstd_pred2": [
+        "-a_nodata", "none", "-ot", "UInt64", "-co", "ENDIANNESS=BIG", "-co", "TILED=YES",
+        "-co", "BLOCKXSIZE=32", "-co", "BLOCKYSIZE=32", "-co", "COMPRESS=ZSTD",
+        "-co", "PREDICTOR=2",
+    ],
+    # Int64, MM, strips, horizontal differencing; -9999 fits, so it's the no-data.
+    "strips_be_i64_lzw_pred2": [
+        *NODATA, "-ot", "Int64", "-co", "ENDIANNESS=BIG", "-co", "BLOCKYSIZE=20",
+        "-co", "COMPRESS=LZW", "-co", "PREDICTOR=2",
+    ],
+    # Float32 with horizontal differencing, which libtiff applies to each
+    # sample's bits as a 32-bit integer.
+    "strips_le_f32_lzw_pred2": [
+        *NODATA, "-co", "BLOCKYSIZE=16", "-co", "COMPRESS=LZW", "-co", "PREDICTOR=2",
+    ],
+    # SPARSE_OK with a no-data value: the all-sea block is left unwritten, and
+    # GDAL reads it back as -9999, not 0.
+    "tiles_le_f32_sparse_nodata": [
+        *NODATA, "-co", "TILED=YES", "-co", "BLOCKXSIZE=16", "-co", "BLOCKYSIZE=16",
+        "-co", "SPARSE_OK=TRUE", "-co", "COMPRESS=LZW",
+    ],
+    # A COG at ZSTD level 22. libtiff compresses each tile as a stream with no
+    # pledged size, so every 1 KiB tile's frame states the level's window,
+    # far past the tile; libzstd accepts up to 128 MiB, so must a reader.
+    "cog_f32_zstd22": [
+        *NODATA, "-of", "COG", "-co", "BLOCKSIZE=16", "-co", "COMPRESS=ZSTD",
+        "-co", "LEVEL=22", "-co", "OVERVIEWS=NONE",
+    ],
 }
+
+# Multi-band data fixtures (#1977), from `_bands.vrt` (`bands_vrt`), whose
+# three bands are the crop scaled three different ways. PHOTOMETRIC=MINISBLACK
+# keeps GDAL from calling three bands RGB: these are data, not imagery.
+MULTIBAND: dict[str, list[str]] = {
+    # Chunky Float32 tiles with the floating-point predictor across three
+    # samples, so its byte differencing runs at a stride of 3.
+    "chunky_tiles_f32_3band_lzw_pred3": [
+        "-ot", "Float32", "-co", "PHOTOMETRIC=MINISBLACK", "-co", "INTERLEAVE=PIXEL",
+        "-co", "TILED=YES", "-co", "BLOCKXSIZE=48", "-co", "BLOCKYSIZE=16",
+        "-co", "COMPRESS=LZW", "-co", "PREDICTOR=3",
+    ],
+    # Planar Float64 strips, MM, with a short last strip (48 = 4 x 11 + 4) and
+    # the floating-point predictor within each plane.
+    "planar_strips_be_f64_3band_deflate_pred3": [
+        "-ot", "Float64", "-co", "PHOTOMETRIC=MINISBLACK", "-co", "INTERLEAVE=BAND",
+        "-co", "ENDIANNESS=BIG", "-co", "BLOCKYSIZE=11", "-co", "COMPRESS=DEFLATE",
+        "-co", "PREDICTOR=3",
+    ],
+    # Chunky Int32 tiles, MM, horizontal differencing at a stride of 3.
+    "chunky_tiles_be_i32_3band_deflate_pred2": [
+        "-ot", "Int32", "-co", "PHOTOMETRIC=MINISBLACK", "-co", "INTERLEAVE=PIXEL",
+        "-co", "ENDIANNESS=BIG", "-co", "TILED=YES", "-co", "BLOCKXSIZE=16",
+        "-co", "BLOCKYSIZE=32", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=2",
+    ],
+}
+
+# Fixtures whose pixels the crate refuses to decode (owner decision 1 on
+# #1975), so no value oracle is written for them.
+IMAGERY = {"rgb_jpeg_ycbcr", "rgba_u8_deflate", "palette_u8"}
 
 # Imagery: a palette band, written from a VRT that carries a color table.
 PALETTE_NAME = "palette_u8"
@@ -197,6 +275,27 @@ def palette_vrt() -> str:
       <ScaleRatio>0.6</ScaleRatio>
     </ComplexSource>
   </VRTRasterBand>
+</VRTDataset>
+"""
+
+
+def bands_vrt() -> str:
+    """Three Float32 bands over the crop: as is, halved plus 3.25, and times -2 plus 1000."""
+    bands = []
+    for i, (ratio, offset) in enumerate([(1, 0), (0.5, 3.25), (-2, 1000)], start=1):
+        bands.append(f"""  <VRTRasterBand dataType="Float32" band="{i}">
+    <ComplexSource>
+      <SourceFilename relativeToVRT="0">/out/_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <ScaleOffset>{offset}</ScaleOffset>
+      <ScaleRatio>{ratio}</ScaleRatio>
+    </ComplexSource>
+  </VRTRasterBand>""")
+    body = "\n".join(bands)
+    return f"""<VRTDataset rasterXSize="64" rasterYSize="48">
+  <GeoTransform>47.6, 0.05000000074505806, 0.0, -16.0, 0.0, -0.05000000074505806</GeoTransform>
+  <SRS>EPSG:4326</SRS>
+{body}
 </VRTDataset>
 """
 
@@ -277,12 +376,204 @@ print(json.dumps(levels))
 """
 
 
+def pixel_values(name: str) -> dict:
+    """Every sample GDAL reads, per band, for the image and each overview.
+
+    Floating-point samples are their IEEE 754 bits as unsigned integers, so
+    the JSON round trip is exact; integers are themselves.
+    """
+    import numpy as np  # noqa: PLC0415 (only the oracle half needs it)
+    import rasterio  # noqa: PLC0415
+
+    open_raster = rasterio.open
+    path = FIXTURES / f"{name}.tif"
+    with open_raster(path) as src:
+        overview_count = len(src.overviews(1))
+    levels = []
+    for level in [None, *range(overview_count)]:
+        kwargs = {} if level is None else {"overview_level": level}
+        with rasterio.Env(GDAL_PAM_ENABLED="NO"), open_raster(path, **kwargs) as src:
+            bands = []
+            for bidx in src.indexes:
+                data = src.read(bidx)
+                if data.dtype == np.float32:
+                    data = data.view(np.uint32)
+                elif data.dtype == np.float64:
+                    data = data.view(np.uint64)
+                bands.append([int(v) for v in data.ravel()])
+            levels.append({
+                "overview": level,
+                "size": [src.width, src.height],
+                "type": src.dtypes[0],
+                "bands": bands,
+            })
+    return {
+        "oracle": f"rasterio {RASTERIO_VERSION}, GDAL {GDAL_VERSION}, DatasetReader.read",
+        "encoding": "row by row; float32 and float64 as their IEEE 754 bits",
+        "levels": levels,
+    }
+
+
+HAND = FIXTURES / "hand"
+
+
+def hand_tiff(ifds: list[list[tuple[int, int, list]]], blobs: list[bytes]) -> bytes:
+    """A little-endian classic TIFF: the blobs after the header, then the IFDs
+    in a chain. An entry is (tag, type, values); type 2 (ASCII) takes one
+    `bytes`, 3 and 4 integers, and an integer value ("blob", i) is blob i's
+    offset."""
+    out = bytearray(b"II*\0\0\0\0\0")
+    at = []
+    for blob in blobs:
+        at.append(len(out))
+        out += blob
+        if len(out) % 2:
+            out += b"\0"
+    link = 4
+    for entries in ifds:
+        here = len(out)
+        out[link:link + 4] = here.to_bytes(4, "little")
+        entries = sorted(entries, key=lambda e: e[0])
+        extra_at = here + 2 + 12 * len(entries) + 4
+        extra = bytearray()
+        packed = []
+        for tag, kind, values in entries:
+            if kind == 2:
+                payload, count = values[0], len(values[0])
+            else:
+                size = {3: 2, 4: 4}[kind]
+                values = [at[v[1]] if isinstance(v, tuple) else v for v in values]
+                payload = b"".join(v.to_bytes(size, "little") for v in values)
+                count = len(values)
+            if len(payload) <= 4:
+                field = payload.ljust(4, b"\0")
+            else:
+                field = (extra_at + len(extra)).to_bytes(4, "little")
+                extra += payload
+                if len(extra) % 2:
+                    extra += b"\0"
+            packed.append(tag.to_bytes(2, "little") + kind.to_bytes(2, "little")
+                          + count.to_bytes(4, "little") + field)
+        out += len(entries).to_bytes(2, "little") + b"".join(packed)
+        link = len(out)
+        out += b"\0\0\0\0" + extra
+    return bytes(out)
+
+
+def hand_image(width: int, bits: int, fmt: int, compression: int, predictor: int,
+               blob: int, count: int, *, bands: int = 1) -> list[tuple[int, int, list]]:
+    """One row in one strip, stored as blob `blob` of `count` bytes."""
+    return [
+        (256, 4, [width]), (257, 4, [1]), (258, 3, [bits] * bands), (259, 3, [compression]),
+        (262, 3, [1]), (273, 4, [("blob", blob)]), (277, 3, [bands]), (278, 4, [1]),
+        (279, 4, [count]), (284, 3, [1]), (317, 3, [predictor]), (339, 3, [fmt] * bands),
+    ]
+
+
+def predictor_ignored() -> bytes:
+    """A predictor where libtiff applies none: GDAL reads the samples as stored.
+
+    One IFD each: Float64 with horizontal differencing, two UInt16 bands with
+    differencing at a stride of two, the floating-point predictor on Int16
+    and on Byte, all uncompressed; and Byte with differencing under PackBits.
+    """
+    f64 = b"".join(x.to_bytes(8, "little") for x in [0x3FF0000000000000, 0, 0])  # 1.0, 0, 0
+    u16 = b"".join(x.to_bytes(2, "little") for x in [1, 1000, 1, 1000, 65533, 63539])
+    i16 = b"".join(x.to_bytes(2, "little", signed=True) for x in [-5, 7, 100])
+    u8 = bytes([9, 3, 250])
+    packbits = bytes([3, 1, 2, 3, 4])  # a literal run of four bytes
+    blobs = [f64, u16, i16, u8, packbits]
+    ifds = [
+        hand_image(3, 64, 3, 1, 2, 0, len(f64)),
+        hand_image(3, 16, 1, 1, 2, 1, len(u16), bands=2),
+        hand_image(3, 16, 2, 1, 3, 2, len(i16)),
+        hand_image(3, 8, 1, 1, 3, 3, len(u8)),
+        hand_image(4, 8, 1, 32773, 2, 4, len(packbits)),
+    ]
+    return hand_tiff(ifds, blobs)
+
+
+# (bits, SampleFormat, GDAL_NODATA text) for each IFD of `nodata_casts`:
+# values a sample type can't hold as written, which GDAL casts when it fills
+# an unwritten block.
+NODATA_CASTS = [
+    (8, 1, "2.5"), (8, 1, "-2.5"), (8, 1, "300"), (8, 1, "nan"), (8, 1, "1e3x"),
+    (8, 2, "-2.5"), (8, 2, "127.5"), (8, 2, "-200"),
+    (16, 1, "65535.5"), (16, 1, "-1"), (16, 2, "-32768.5"), (16, 2, "nan"),
+    (32, 1, "4294967296"), (32, 1, "0.5"), (32, 2, "2147483648"), (32, 2, "-2.5"),
+    (64, 1, "18446744073709551615"), (64, 1, "-1"), (64, 1, "1.9"),
+    (64, 2, "9223372036854775807"), (64, 2, "-9223372036854775809"), (64, 2, "1e3"),
+    (64, 2, " -42"),
+    (32, 3, "1e40"), (32, 3, "-1e40"), (32, 3, "3.4028235e38"), (32, 3, "nan"),
+    (32, 3, "0.1"), (32, 3, "1e-50"),
+    (64, 3, "1e308"), (64, 3, "-inf"), (64, 3, "0.1"),
+]
+
+
+def nodata_casts() -> bytes:
+    """A 2 x 2 image per case, in two strips that were never written."""
+    ifds = []
+    for bits, fmt, text in NODATA_CASTS:
+        ifds.append([
+            (256, 4, [2]), (257, 4, [2]), (258, 3, [bits]), (262, 3, [1]),
+            (273, 4, [0, 0]), (278, 4, [1]), (279, 4, [0, 0]), (339, 3, [fmt]),
+            (42113, 2, [text.encode() + b"\0"]),
+        ])
+    return hand_tiff(ifds, [])
+
+
+HAND_FILES = {"predictor_ignored": predictor_ignored, "nodata_casts": nodata_casts}
+
+
+def ifd_values(path: Path) -> dict:
+    """Every sample GDAL reads from each IFD of a hand-built file."""
+    import numpy as np  # noqa: PLC0415
+    import rasterio  # noqa: PLC0415
+
+    open_raster = rasterio.open
+    ifds = []
+    index = 1
+    while True:
+        try:
+            with rasterio.Env(GDAL_PAM_ENABLED="NO"), open_raster(f"GTIFF_DIR:{index}:{path}") as src:
+                bands = []
+                for bidx in src.indexes:
+                    data = src.read(bidx)
+                    if data.dtype == np.float32:
+                        data = data.view(np.uint32)
+                    elif data.dtype == np.float64:
+                        data = data.view(np.uint64)
+                    bands.append([int(v) for v in data.ravel()])
+                ifds.append({"size": [src.width, src.height], "type": src.dtypes[0], "bands": bands})
+        except rasterio.errors.RasterioIOError:
+            break
+        index += 1
+    return {
+        "oracle": f"rasterio {RASTERIO_VERSION}, GDAL {GDAL_VERSION}, DatasetReader.read of GTIFF_DIR:n:",
+        "encoding": "row by row; float32 and float64 as their IEEE 754 bits",
+        "ifds": ifds,
+    }
+
+
+def build_hand() -> None:
+    HAND.mkdir(exist_ok=True)
+    for name, make in HAND_FILES.items():
+        path = HAND / f"{name}.tif"
+        path.write_bytes(make())
+        values = json.dumps(ifd_values(path), sort_keys=True, separators=(",", ":"))
+        (HAND / f"{name}.values.ref.json").write_text(values + "\n", encoding="utf-8")
+        print(f"hand/{name}.tif  {path.stat().st_size} bytes")
+
+
 def mask_addresses(name: str) -> list:
     """Per level, the internal mask's block grid and addresses, or None."""
     return json.loads(gdal("python3", "-c", MASK_SCRIPT, f"{name}.tif", config=False))
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--hand"]:
+        build_hand()
+        return
     if shutil.which("docker") is None:
         sys.exit("docker is required: the GDAL command-line tools come from the pinned image")
     fetch_source()
@@ -310,6 +601,13 @@ def main() -> None:
         finally:
             (FIXTURES / "_palette.vrt").unlink()
         names.append(PALETTE_NAME)
+        (FIXTURES / "_bands.vrt").write_text(bands_vrt(), encoding="utf-8")
+        try:
+            for name, extra in MULTIBAND.items():
+                gdal("gdal_translate", "-q", "-a_nodata", "none", *extra, "_bands.vrt", f"{name}.tif")
+                names.append(name)
+        finally:
+            (FIXTURES / "_bands.vrt").unlink()
     finally:
         (FIXTURES / crop).unlink()
 
@@ -317,10 +615,15 @@ def main() -> None:
         info = json.loads(gdal("gdalinfo", "-json", f"{name}.tif"))
         write_json(FIXTURES / f"{name}.gdal.ref.json", info)
         write_json(FIXTURES / f"{name}.blocks.ref.json", block_addresses(name))
+        if name not in IMAGERY:
+            # One line: indented, each band's 3,072 numbers would be as many lines.
+            values = json.dumps(pixel_values(name), sort_keys=True, separators=(",", ":"))
+            (FIXTURES / f"{name}.values.ref.json").write_text(values + "\n", encoding="utf-8")
         size = (FIXTURES / f"{name}.tif").stat().st_size
         print(f"{name}.tif  {size} bytes")
+    build_hand()
     # gdalinfo never writes a sidecar without -stats, but fail loudly if one appears.
-    stray = sorted(p.name for p in FIXTURES.glob("*.aux.xml"))
+    stray = sorted(p.name for p in FIXTURES.rglob("*.aux.xml"))
     if stray:
         sys.exit(f"unexpected sidecars: {stray}")
 

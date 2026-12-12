@@ -1,4 +1,4 @@
-//! The structure this crate reads, checked against GDAL 3.12.2 on thirteen
+//! The structure this crate reads, checked against GDAL 3.12.2 on twenty-two
 //! `gdal_translate` layouts of one real CHIRPS crop (`tests/fixtures/`, built
 //! by `tools/build_geotiff_fixtures.py`; provenance in `NOTICE.md`).
 //!
@@ -48,6 +48,16 @@ const FIXTURES: &[Fixture] = &[
     fixture!("rgb_jpeg_ycbcr"),
     fixture!("rgba_u8_deflate"),
     fixture!("palette_u8"),
+    // Added for pixel decode (#1977).
+    fixture!("strips_le_u8_deflate_pred2"),
+    fixture!("tiles_be_u64_zstd_pred2"),
+    fixture!("strips_be_i64_lzw_pred2"),
+    fixture!("strips_le_f32_lzw_pred2"),
+    fixture!("tiles_le_f32_sparse_nodata"),
+    fixture!("chunky_tiles_f32_3band_lzw_pred3"),
+    fixture!("planar_strips_be_f64_3band_deflate_pred3"),
+    fixture!("chunky_tiles_be_i32_3band_deflate_pred2"),
+    fixture!("cog_f32_zstd22"),
 ];
 
 fn read(fixture: &Fixture) -> Tiff {

@@ -804,10 +804,18 @@ message matches twice and the panel must ask which one. Copy it first:
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is
   nothing to open or look at. `crates/fieldglass-geotiff/tests/gdal_oracle.rs`
-  compares its reading of thirteen GDAL-written layouts with `gdalinfo -json`
+  compares its reading of twenty-two GDAL-written layouts with `gdalinfo -json`
   and GDAL's block offsets, and `tests/malformed.rs` holds each refusal and
   each fault it reads past. The manual check arrives with the extension
   wiring (#1980).
+
+- **`fieldglass-geotiff` decodes strips and tiles** (#1977). Nothing outside
+  the crate calls the decode yet either. `tests/decode.rs` compares every
+  sample of the nineteen data fixtures and two hand-built files with what
+  GDAL reads, and holds the
+  edge tiles, planar blocks, sparse blocks, the imagery refusals and each
+  stream that decodes past or short of its block. The manual check arrives
+  with the extension wiring (#1980).
 
 ## Recording the outcome
 
