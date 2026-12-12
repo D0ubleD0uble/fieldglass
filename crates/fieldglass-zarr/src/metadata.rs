@@ -148,12 +148,18 @@ impl ArrayMetadata {
             Some(value) => separator(value)?,
         };
 
-        let order = match doc.get("order").and_then(Value::as_str) {
-            None | Some("C") => ElementOrder::C,
-            Some("F") => ElementOrder::Fortran,
+        // `order` must be the string "C" or "F". A value of another type is
+        // refused, not read as C: a Fortran array read as C is the wrong
+        // numbers (#1970).
+        let order = match doc.get("order") {
+            // Absent is read as C, as before. `null` is not: zarr-python
+            // refuses it ("Expected one of ('C', 'F'), got None").
+            None => ElementOrder::C,
+            Some(Value::String(order)) if order == "C" => ElementOrder::C,
+            Some(Value::String(order)) if order == "F" => ElementOrder::Fortran,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "Zarr v2 .zarray states order {other:?}, which is neither C nor F"
+                    "Zarr v2 .zarray states order {other}, which is neither \"C\" nor \"F\""
                 )));
             }
         };
