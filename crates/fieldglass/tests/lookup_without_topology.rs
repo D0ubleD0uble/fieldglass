@@ -67,11 +67,16 @@ fn assert_agrees(geometry: &GridGeometry, ni: u32, nj: u32) -> GridSupport {
             arrows.as_ref().err()
         );
     }
-    assert_eq!(
-        supports.zonal_mean,
-        zonal_mean(&src, &values, None, None).is_ok()
-    );
     supports
+}
+
+/// `GridSupport::zonal_mean` against the operation, for the lookup grids,
+/// which answer false whatever their shape.
+fn assert_zonal_refused(geometry: &GridGeometry, ni: u32, nj: u32) {
+    let src = source(geometry, ni, nj);
+    let values = ramp((ni * nj) as usize);
+    assert!(!GridSupport::of(geometry).zonal_mean);
+    assert!(zonal_mean(&src, &values, None, None).is_err());
 }
 
 #[test]
@@ -85,7 +90,7 @@ fn a_list_of_cells_refuses_contours_and_arrows_with_a_reason() {
             supports.long_csv,
             "{ni} x {nj}: the long CSV needs positions only"
         );
-        assert!(!supports.zonal_mean, "{ni} x {nj}");
+        assert_zonal_refused(&geometry, ni, nj);
 
         let src = source(&geometry, ni, nj);
         let values = ramp(12);
