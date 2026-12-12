@@ -102,6 +102,15 @@ fn clat_and_clon_are_recognized_as_the_coordinates_of_their_grid() {
     assert_eq!(field.messages[0].unstructured_coordinate(), None);
     // The field and its coordinates name one grid.
     assert_eq!(template(&field), lat.grid);
+
+    // Category 191 means geographical position only in discipline 0
+    // (meteorological products): CLAT's bytes with §0 octet 7 set to
+    // discipline 10 (oceanographic) are a different parameter.
+    let mut bytes = std::fs::read(CLAT).expect("CLAT");
+    assert_eq!(bytes[6], 0, "CLAT is discipline 0");
+    bytes[6] = 10;
+    let other = Grib2Reader::from_bytes(bytes).expect("still parses");
+    assert_eq!(other.messages[0].unstructured_coordinate(), None);
 }
 
 /// The coordinates themselves: ICON-D2 covers central Europe, about 43.0°N to

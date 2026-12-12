@@ -643,8 +643,8 @@ pub struct UnstructuredTemplate {
     /// (`numberOfGridUsed`, octets 16-18). DWD's ICON-D2 grid is 47.
     pub number_of_grid_used: u32,
     /// Which of the mesh's point sets the values are on
-    /// (`numberOfGridInReference`, octet 19). DWD numbers the cell centers 1
-    /// and the edge midpoints 3.
+    /// (`numberOfGridInReference`, octet 19). DWD's cell-center fields and
+    /// their CLAT and CLON are on 1.
     pub number_of_grid_in_reference: u8,
     /// The horizontal grid's UUID (`uuidOfHGrid`, octets 20-35), as stored.
     pub uuid_of_h_grid: [u8; 16],
