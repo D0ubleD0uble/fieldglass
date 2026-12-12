@@ -727,18 +727,39 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
     let b = geometry(&build_file(&[], LATLON, Some(&reversed))).unwrap();
     assert!(a.is_some());
     assert_eq!(a, b);
-    // Sixteen thousand keys in descending order, every id distinct but the
-    // first and the last.
-    let n: u16 = 16_000;
-    let mut dir: Vec<u16> = vec![1, 1, 0, n];
-    for k in 0..n {
-        let id = if k == n - 1 { 60_000 } else { 60_000 - k };
-        dir.extend([id, 0, 1, 0]);
+    // The most keys a directory can count, 65 535, in descending order: all
+    // distinct, then the same with the last id repeating the first. A scan
+    // per key compares about two billion pairs on the distinct one (6 s in a
+    // debug build); a sort takes milliseconds. Only the read is timed.
+    let n = u16::MAX;
+    let directory = |repeat: bool| {
+        let mut dir: Vec<u16> = vec![1, 1, 0, n];
+        for k in 0..n {
+            let id = if repeat && k == n - 1 {
+                u16::MAX
+            } else {
+                u16::MAX - k
+            };
+            dir.extend([id, 0, 1, 0]);
+        }
+        build_file(&[], LATLON, Some(&dir))
+    };
+    for repeat in [false, true] {
+        let bytes = directory(repeat);
+        let tiff = Tiff::read(&bytes[..]).unwrap();
+        let start = std::time::Instant::now();
+        let read = tiff.ifds()[0].geo_keys();
+        let elapsed = start.elapsed();
+        match (repeat, read) {
+            (false, Ok(Some(keys))) => assert_eq!(keys.keys().len(), usize::from(n)),
+            (true, Err(err)) => assert!(
+                matches!(err.kind(), FieldglassError::Parse(m) if m.contains("is stored twice")),
+                "{err:?}"
+            ),
+            (repeat, other) => panic!("repeat {repeat}: {other:?}"),
+        }
+        assert!(elapsed.as_secs() < 2, "repeat {repeat}: {elapsed:?}");
     }
-    let start = std::time::Instant::now();
-    let message = refusal(&build_file(&[], LATLON, Some(&dir)), true);
-    assert!(message.contains("is stored twice"), "{message}");
-    assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
 }
 
 /// A user-defined polar stereographic whose latitude of origin is π/2
