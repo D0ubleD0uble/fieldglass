@@ -12,7 +12,7 @@
 //!   reader resolves it when it scans the message, pointing the field's
 //!   `bms_range` at the §6 that defined the bitmap (#1840), so this module
 //!   sees that section. A 254 the reader could not resolve reaches the parser
-//!   here and is refused.
+//!   here and is refused as damage, [`FieldglassError::Parse`].
 //! - `255` — no bitmap; every grid point is present.
 //!
 //! Spec reference: WMO Manual on Codes Vol I.2 (FM 92 GRIB Edition 2),
@@ -109,8 +109,12 @@ pub fn parse_bit_map_with_header(
     let bitmap = match indicator {
         BMS_INDICATOR_PRESENT => decode_inline_bitmap(&bytes[6..len], grid_points)?,
         BMS_INDICATOR_NONE => Vec::new(),
+        // The reader points a 254 at the §6 that defined its bitmap, so one
+        // that reaches here has none: Code Table 6.0 gives 254 a meaning only
+        // when an earlier field of the message defined a bitmap for a grid of
+        // this size, so the message is damaged (#1061).
         BMS_INDICATOR_PREVIOUS => {
-            return Err(FieldglassError::UnsupportedSection(format!(
+            return Err(FieldglassError::Parse(format!(
                 "BMS indicator {indicator} applies a bitmap defined earlier in the same \
                  message, and none earlier in it defines one for a grid of this size"
             )));
@@ -207,6 +211,10 @@ mod tests {
                 .contains("defined earlier in the same message"),
             "names the earlier bitmap, got: {err}",
         );
+        // Code Table 6.0 gives 254 a meaning only when an earlier §6 of the
+        // message defined a bitmap, so one that reaches here is damage
+        // (#1061).
+        assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
     }
 
     #[test]
