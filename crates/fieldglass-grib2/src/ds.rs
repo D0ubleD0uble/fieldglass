@@ -354,11 +354,10 @@ fn decode_complex_spatial_diff(
 
     // Code Table 5.6 defines first (1) and second (2) order, both decoded.
     // Anything else is reserved or missing, which is damage, or local use,
-    // which is not read here (#1061).
+    // which is not read here (#1061). The order is checked with the two
+    // fields 5.3 shares with 5.2, so damage in any of them wins.
     let order = t.spatial_diff_order;
-    if order != 1 && order != 2 {
-        return Err(SPATIAL_DIFFERENCING_ORDER.refuse("DRS template 5.3", None, order));
-    }
+    check_complex_code_tables(&t.complex, Some(order))?;
     // Each extra descriptor is read whole via `BitReader::read_bits`, capped at
     // 32 bits; the signed minimum also needs ≥1 magnitude bit. Real files use
     // 1–4 octets, so anything outside that is malformed.
@@ -405,6 +404,38 @@ fn decode_complex_spatial_diff(
     apply_spd_inverse_skipping_missing(&mut vals, &seeds[..order as usize], bias)?;
 
     complex_scaled_to_values(&t.complex, vals, bitmap, expected_count)
+}
+
+/// Check the code-table fields of a complex-packed §5: group splitting
+/// (Code Table 5.4), missing-value management (5.5) and, for 5.3, the
+/// spatial-differencing `order` (5.6). Every field is classed before any is
+/// refused, and a damaged one ([`FieldglassError::Parse`]) wins over one in a
+/// local-use range ([`FieldglassError::UnsupportedSection`]), so a section
+/// with both is reported as damaged (#1061).
+fn check_complex_code_tables(
+    t: &ComplexPackingTemplate,
+    order: Option<u8>,
+) -> Result<(), FieldglassError> {
+    let refusals = [
+        order
+            .filter(|o| !matches!(o, 1 | 2))
+            .map(|o| SPATIAL_DIFFERENCING_ORDER.refuse("DRS template 5.3", None, o)),
+        (!matches!(t.group_splitting_method, 0 | 1 | 255))
+            .then(|| GROUP_SPLITTING.refuse("DRS complex packing", None, t.group_splitting_method)),
+        (t.missing_value_management > 2).then(|| {
+            MISSING_VALUE_MANAGEMENT.refuse("DRS complex packing", None, t.missing_value_management)
+        }),
+    ];
+    let mut refusals = refusals.into_iter().flatten();
+    let Some(first) = refusals.next() else {
+        return Ok(());
+    };
+    if matches!(first, FieldglassError::Parse(_)) {
+        return Err(first);
+    }
+    Err(refusals
+        .find(|e| matches!(e, FieldglassError::Parse(_)))
+        .unwrap_or(first))
 }
 
 /// Validate the §6 bitmap against the grid-point count and return the number
@@ -462,17 +493,7 @@ fn decode_complex_groups(
     t: &ComplexPackingTemplate,
     present_count: usize,
 ) -> Result<Vec<Option<i64>>, FieldglassError> {
-    match t.group_splitting_method {
-        0 | 1 | 255 => {}
-        other => return Err(GROUP_SPLITTING.refuse("DRS complex packing", None, other)),
-    }
-    if t.missing_value_management > 2 {
-        return Err(MISSING_VALUE_MANAGEMENT.refuse(
-            "DRS complex packing",
-            None,
-            t.missing_value_management,
-        ));
-    }
+    check_complex_code_tables(t, None)?;
     let layout = ComplexGroupLayout {
         num_groups: t.num_groups,
         reference_bits: t.bits_per_value,
@@ -3206,6 +3227,41 @@ mod tests {
             refuse(255),
             &["spatial-differencing order", "coded missing (255"],
         );
+    }
+
+    /// A section with a local-use value in one code-table field and a
+    /// reserved one in another is damaged, whichever field comes first
+    /// (#1061).
+    #[test]
+    fn a_damaged_code_table_field_wins_over_a_local_use_one() {
+        let t = |method: u8, mvm: u8| ComplexPackingTemplate {
+            num_groups: 1,
+            group_length_last: 1,
+            group_splitting_method: method,
+            missing_value_management: mvm,
+            ..complex_template_base()
+        };
+        // 5.3: a local-use order before a reserved management.
+        let err = decode_values(&[0u8; 16], spd_template(t(0, 3), 192, 1), None, 1)
+            .expect_err("must reject");
+        assert_damaged(err, &["missing-value management 3", "reserved"]);
+        // 5.3: a local-use splitting method before a reserved order.
+        let err = decode_values(&[0u8; 16], spd_template(t(200, 0), 4, 1), None, 1)
+            .expect_err("must reject");
+        assert_damaged(err, &["spatial-differencing order 4", "reserved"]);
+        // 5.2: a local-use splitting method before a reserved management.
+        let err = decode_values(
+            &[0u8; 8],
+            DataRepresentationTemplate::Complex(t(200, 3)),
+            None,
+            1,
+        )
+        .expect_err("must reject");
+        assert_damaged(err, &["missing-value management 3", "reserved"]);
+        // Local use in every field is still not read.
+        let err = decode_values(&[0u8; 16], spd_template(t(200, 200), 192, 1), None, 1)
+            .expect_err("must reject");
+        assert_unread(err, &["spatial-differencing order 192", "local use"]);
     }
 
     #[test]

@@ -90,10 +90,6 @@ impl DType {
         let kind_char = chars.next().ok_or_else(|| {
             FieldglassError::Parse(format!("Zarr v2 dtype {spec:?} states no kind"))
         })?;
-        let width: usize = chars.as_str().parse().map_err(|_| {
-            FieldglassError::Parse(format!("Zarr v2 dtype {spec:?} states no element width"))
-        })?;
-
         // A character the v2 spec defines in neither place makes a damaged
         // `.zarray`, whatever else the string says, so that is checked before
         // either is refused as a type this reader does not read (#1061). The
@@ -115,6 +111,19 @@ impl DType {
                  not define"
             )));
         }
+        // A datetime (`M`) or timedelta (`m`) carries its unit after the
+        // width, `<M8[ns]`, which the spec allows; only the width is read.
+        let rest = chars.as_str();
+        let rest =
+            match kind_char {
+                'm' | 'M' => rest.split_once('[').map_or(rest, |(width, unit)| {
+                    if unit.ends_with(']') { width } else { rest }
+                }),
+                _ => rest,
+            };
+        let width: usize = rest.parse().map_err(|_| {
+            FieldglassError::Parse(format!("Zarr v2 dtype {spec:?} states no element width"))
+        })?;
 
         let kind = match kind_char {
             'b' => ScalarKind::Bool,
@@ -363,7 +372,9 @@ mod tests {
     /// (#1061).
     #[test]
     fn a_dtype_the_spec_does_not_define_is_damage() {
-        for spec in ["<c8", "<m8", "<M8", "|S8", "<U4", "|V8", "=f4"] {
+        for spec in [
+            "<c8", "<m8", "<M8", "<M8[ns]", "<m8[s]", ">M8[D]", "|S8", "<U4", "|V8", "=f4",
+        ] {
             let err = DType::parse_v2(spec).unwrap_err();
             assert!(
                 matches!(err, FieldglassError::UnsupportedSection(_)),

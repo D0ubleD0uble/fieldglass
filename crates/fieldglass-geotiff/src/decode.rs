@@ -234,7 +234,17 @@ fn malformed(message: String) -> FieldglassError {
 
 impl Plan {
     fn of(ifd: &Ifd) -> Result<Self, FieldglassError> {
-        // Imagery first: an RGB JPEG is refused as imagery, not as an
+        // `SampleFormat`: TIFF 6.0 defines 1 to 4, and libtiff adds 5 and 6
+        // (complex integer and floating point). Any other value names no
+        // format, so the IFD is damaged rather than one this crate leaves
+        // alone. Damage is checked before any refusal of valid content, so a
+        // palette image with a bad sample format reads as damaged (#1061).
+        if let Some(&format) = ifd.sample_format().iter().find(|f| !(1..=6).contains(*f)) {
+            return Err(malformed(format!(
+                "sample format {format} is none TIFF defines (1 to 4, and libtiff's 5 and 6)"
+            )));
+        }
+        // Imagery next: an RGB JPEG is refused as imagery, not as an
         // unsupported compression.
         match ifd.photometric() {
             None | Some(0 | 1) => {}
@@ -256,15 +266,6 @@ impl Plan {
         }
         if ifd.has_color_map() {
             return Err(imagery("it has a color map"));
-        }
-        // `SampleFormat`: TIFF 6.0 defines 1 to 4, and libtiff adds 5 and 6
-        // (complex integer and floating point). Any other value names no
-        // format, so the IFD is damaged rather than one this crate leaves
-        // alone (#1061).
-        if let Some(&format) = ifd.sample_format().iter().find(|f| !(1..=6).contains(*f)) {
-            return Err(malformed(format!(
-                "sample format {format} is none TIFF defines (1 to 4, and libtiff's 5 and 6)"
-            )));
         }
         let sample = ifd.sample_type().ok_or_else(|| {
             unsupported(format!(

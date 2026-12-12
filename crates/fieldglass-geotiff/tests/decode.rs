@@ -811,6 +811,29 @@ fn a_sample_format_tiff_does_not_define_is_damage() {
     }
 }
 
+/// A palette image is valid imagery this crate leaves alone, but with a
+/// sample format TIFF does not define the IFD is damaged, and the damage is
+/// what is reported (#1061).
+#[test]
+fn a_bad_sample_format_wins_over_an_imagery_refusal() {
+    let read = |format: u64| {
+        let mut entries = strip_entries(4, 1, 1, 1);
+        entries.push(e(262, SHORT, &[3]));
+        entries.push(e(339, SHORT, &[format]));
+        first_error(&with_strips(CLASSIC_LE, &entries, &[vec![0; 4]]))
+    };
+    let err = read(1);
+    assert!(
+        matches!(err.kind(), FieldglassError::UnsupportedSection(_)),
+        "{err}"
+    );
+    let err = read(7);
+    assert!(
+        matches!(err.kind(), FieldglassError::Parse(m) if m.contains("sample format 7")),
+        "{err}"
+    );
+}
+
 /// A hand-built file (`tests/fixtures/hand/`) and GDAL's samples for each of
 /// its IFDs.
 struct Hand {

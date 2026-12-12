@@ -805,8 +805,8 @@ message matches twice and the panel must ask which one. Copy it first:
   `.message` now starts `parse error:` and says whether the value is
   reserved, coded missing or for local use. Two things do show, and no
   committed fixture has either, so neither is a manual step: an HDF5 file
-  with a datatype of a reserved class fails to open instead of listing that
-  dataset as one Fieldglass doesn't read, and a GRIB2 complex-packed field
+  with a datatype of a reserved class (12 to 15) fails to open instead of
+  listing that dataset as one Fieldglass doesn't read, and a GRIB2 complex-packed field
   whose group splitting method is coded missing now draws.
   `crates/fieldglass/tests/damaged_is_decode.rs` patches one value of a
   committed GRIB1, GRIB2, Zarr or HDF5 fixture at a time and reads it

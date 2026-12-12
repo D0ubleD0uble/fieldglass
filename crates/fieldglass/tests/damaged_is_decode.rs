@@ -193,11 +193,11 @@ fn an_undefined_zarr_compressor_is_decode() {
     assert_code(&slice_error(gzip), "decode", "gzip method 9");
 }
 
-/// An HDF5 datatype message of class 11, which the format does not define
-/// (classes 0 to 10). The fixture's version-1 object headers carry no
-/// checksum, so the patched class is what the reader meets.
-#[test]
-fn a_reserved_hdf5_datatype_class_is_decode() {
+/// `hdf5_no_userblock_earliest.h5` with the version and class octet of its
+/// float32 datatype message set to `version_and_class`. The fixture's
+/// version-1 object headers carry no checksum, so the patched class is what
+/// the reader meets.
+fn hdf5_with_class(version_and_class: u8) -> Vec<u8> {
     let mut bytes =
         std::fs::read("../fieldglass-netcdf/tests/fixtures/hdf5_no_userblock_earliest.h5").unwrap();
     // A little-endian IEEE float32 datatype message, version 1.
@@ -209,8 +209,37 @@ fn a_reserved_hdf5_datatype_class_is_decode() {
         .windows(float32.len())
         .position(|w| w == float32)
         .expect("a float32 datatype");
-    Session::open(bytes.clone()).expect("the unpatched file opens");
-    bytes[at] = 0x1B; // version 1, class 11
-    let err = Session::open(bytes).expect_err("the reserved class is refused");
-    assert_code(&err, "decode", "class 11");
+    bytes[at] = version_and_class;
+    bytes
+}
+
+/// An HDF5 datatype message of class 12, which the format does not define
+/// (specification version 4.0 defines classes 0 to 11). The whole file fails
+/// to open, as for any other damaged datatype message.
+#[test]
+fn a_reserved_hdf5_datatype_class_is_decode() {
+    Session::open(hdf5_with_class(0x11)).expect("the unpatched file opens");
+    let err = Session::open(hdf5_with_class(0x1C)).expect_err("the reserved class is refused");
+    assert_code(&err, "decode", "class 12");
+}
+
+/// Class 11, complex, is valid HDF5 2.0 (datatype message version 5) that
+/// this build does not read: the file opens and the dataset is left out,
+/// named as a type Fieldglass doesn't read.
+#[test]
+fn a_complex_hdf5_dataset_is_left_out_not_a_failed_open() {
+    let unpatched = Session::open(hdf5_with_class(0x11)).expect("opens");
+    let session = Session::open(hdf5_with_class(0x5B)).expect("a complex dataset opens");
+    let left_out = session.left_out();
+    assert_eq!(
+        left_out.len(),
+        unpatched.left_out().len() + 1,
+        "{left_out:?}"
+    );
+    assert!(
+        left_out
+            .iter()
+            .any(|l| l.reason.contains("class 11 (complex)")),
+        "{left_out:?}"
+    );
 }

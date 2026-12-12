@@ -6,8 +6,10 @@
 //! entries it reads says which of those it is, because the two error kinds
 //! mean different things to a caller (#1061):
 //!
-//! - **Reserved**: no edition of the table gives the value a meaning, so the
-//!   section is damaged. [`FieldglassError::Parse`].
+//! - **Reserved**: the edition of the table this build knows (WMO GRIB2
+//!   tables version 35) gives the value no meaning, so the section is read
+//!   as damaged. [`FieldglassError::Parse`]. A later edition can assign a
+//!   reserved value, and then its entry moves to the caller's own match.
 //! - **Local use**: valid GRIB2 whose meaning a center defines, which this
 //!   build does not read. [`FieldglassError::UnsupportedSection`].
 //! - **Missing (255)**: the section does not state the value. Every caller

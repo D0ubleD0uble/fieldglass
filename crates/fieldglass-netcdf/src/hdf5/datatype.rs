@@ -352,13 +352,15 @@ pub fn decode(body: &[u8]) -> Result<Datatype, FieldglassError> {
             variable_length: false,
             first_element_only: false,
         }),
-        // The format specification defines classes 0 to 10 in a four-bit
-        // field. One of those this reader does not decode is a valid type it
-        // leaves alone; 11 to 15 name no datatype, so the message is damaged
-        // (#1061).
-        other @ 0..=10 => Err(unsupported_class(other)),
+        // The format specification (version 4.0, HDF5 2.0, which added the
+        // complex class 11) defines classes 0 to 11 in a four-bit field. One
+        // of those this reader does not decode is a valid type it leaves
+        // alone; 12 to 15 name no datatype in the edition this build knows,
+        // so the message is damaged (#1061).
+        other @ 0..=11 => Err(unsupported_class(other)),
         other => Err(FieldglassError::Parse(format!(
-            "HDF5 datatype class {other} is reserved: the format defines classes 0 to 10"
+            "HDF5 datatype class {other} is reserved: the format specification \
+             (version 4.0) defines classes 0 to 11"
         ))),
     }
 }
@@ -508,8 +510,8 @@ struct FloatLayout {
 /// The three [`decode`] handles are named too, so this reads as the class
 /// table from the format specification rather than as a list of failures.
 ///
-/// Reference: HDF5 file format specification version 3, "Datatype Message",
-/// Table: Datatype class.
+/// Reference: HDF5 file format specification version 4.0, "Datatype
+/// Message", Table: Datatype class (11, complex, is new in HDF5 2.0).
 fn class_name(class: u8) -> &'static str {
     match class {
         CLASS_FIXED_POINT => "fixed-point",
@@ -523,6 +525,7 @@ fn class_name(class: u8) -> &'static str {
         8 => "enumeration",
         CLASS_VARIABLE_LENGTH => "variable-length",
         10 => "array",
+        11 => "complex",
         _ => "reserved",
     }
 }
@@ -1080,6 +1083,7 @@ mod tests {
             (8, "enumeration"),
             (9, "variable-length"),
             (10, "array"),
+            (11, "complex"),
         ] {
             let err = decode(&datatype(class, 0x00, 16)).unwrap_err();
             match err {
@@ -1094,12 +1098,13 @@ mod tests {
         }
     }
 
-    /// The format specification defines classes 0 to 10 in a four-bit field.
-    /// 11 to 15 name no datatype, so the message is damaged, not a valid
-    /// type this reader leaves alone (#1061).
+    /// The format specification (version 4.0) defines classes 0 to 11 in a
+    /// four-bit field. 12 to 15 name no datatype, so the message is damaged,
+    /// not a valid type this reader leaves alone (#1061). Class 11, complex
+    /// (HDF5 2.0), is valid and not read here.
     #[test]
     fn rejects_a_reserved_class_as_malformed() {
-        for class in 11u8..=15 {
+        for class in 12u8..=15 {
             let err = decode(&datatype(class, 0x00, 4)).unwrap_err();
             assert!(
                 matches!(&err, FieldglassError::Parse(m) if m.contains(&format!("class {class}"))),
