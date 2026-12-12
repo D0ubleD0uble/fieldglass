@@ -23,6 +23,76 @@ grib1/ecmwf_spd3_msg0.grib1#00	combine/a_minus_b/render/source/nearest	ok w=240 
 grib1/ecmwf_spd3_msg0.grib1#00	meta	family=latlon ni=240 nj=121 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	30fd48c51aa75c19
 grib1/ecmwf_spd3_msg0.grib1#00	render/equirectangular/nearest	ok w=720 h=363 opaque=261360	342f69353d000b1c
 grib1/ecmwf_spd3_msg0.grib1#00	render/source/nearest	ok w=240 h=121 opaque=29040	3e01ed4912ebb317
+grib1/ensemble_member_ecmwf.grib1	file	parsed=true fields=9	fc2e379795c30dac
+grib1/ensemble_member_ecmwf.grib1#00	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#00	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#00	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#00	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#01	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#01	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#01	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#01	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#02	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#02	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#02	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#02	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#03	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#03	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#03	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#03	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#04	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#04	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#04	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#04	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#05	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#05	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#05	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#05	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#06	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#06	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#06	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#06	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#07	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#07	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#07	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#07	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ecmwf.grib1#08	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ecmwf.grib1#08	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ecmwf.grib1#08	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ecmwf.grib1#08	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1	file	parsed=true fields=8	fc2e389795c30f5f
+grib1/ensemble_member_ncep.grib1#00	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#00	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#00	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#00	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1#01	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#01	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#01	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#01	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1#02	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#02	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#02	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#02	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1#03	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#03	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#03	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#03	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1#04	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#04	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#04	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#04	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1#05	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#05	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#05	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#05	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1#06	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#06	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#06	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#06	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
+grib1/ensemble_member_ncep.grib1#07	combine/a_minus_b/render/source/nearest	ok w=8 h=5 opaque=40	e662deab21d6452e
+grib1/ensemble_member_ncep.grib1#07	meta	family=latlon ni=8 nj=5 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	0fc2e1ea3be4caec
+grib1/ensemble_member_ncep.grib1#07	render/equirectangular/nearest	ok w=720 h=450 opaque=324000	6f39a068406dba62
+grib1/ensemble_member_ncep.grib1#07	render/source/nearest	ok w=8 h=5 opaque=40	3154107b957ad517
 grib1/hand_matrix_of_values.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
 grib1/hand_matrix_of_values.grib1#00	combine/a_minus_b/render/source/nearest	err: unsupported section: BDS uses grid_simple_matrix with matrixOfValues set (NR=#, NC=#): a per-grid-point #×# matrix is not a single #-D field — decode it via Grib#Reader::decode_matrix_message. (at message #, section #, byte #)	5150b4d4466f4b66
 grib1/hand_matrix_of_values.grib1#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
