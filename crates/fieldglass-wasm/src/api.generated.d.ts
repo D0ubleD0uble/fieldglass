@@ -275,14 +275,27 @@ export interface AxisValues {
    * date of its calendar, and for an axis with `not_dated` or
    * `calendar_not_dated` set.
    *
-   * Each date is ISO 8601's `YYYY-MM-DDTHH:MM:SS`, with `.mmm` when it
-   * falls off a whole second and a `-` before a year below 0, rounded
-   * to the millisecond. The list is all or nothing: `None` too when
-   * any value has no date, one past the years -9999 to 9999, or
-   * before year 1 on `standard` or `julian` (which CF gives no year
-   * 0), so an axis reads as dates from end to end or as numbers from
-   * end to end. The rules are those of the core crate's `cf::time`
-   * module, checked against cftime.
+   * **The format is stable, and a host may parse it.** Each date is
+   * ISO 8601's `YYYY-MM-DDTHH:MM:SS`, the year in four digits, rounded
+   * to the millisecond: `.mmm` follows the seconds, three digits,
+   * only when the time falls off a whole second; a year below 0 is
+   * written with a `-` before its four digits (`-0001-12-31T00:00:00`,
+   * years counted astronomically, so year 0 is the year before year
+   * 1). No zone is written: a zone offset in the reference is applied,
+   * so every date is at zero offset.
+   *
+   * The list is all or nothing: `None` too when any value has no date,
+   * one past the years -9999 to 9999, or before year 1 on `standard`
+   * or `julian`, where CF makes negative years invalid and year 0
+   * marks a deprecated climatology, so it is not dated. An axis reads
+   * as dates from end to end or as numbers from end to end. The rules
+   * are those of the core crate's `cf::time` module, checked against
+   * cftime.
+   *
+   * `months since` and `years since` are not dated: UDUNITS makes a
+   * month a twelfth of a year of 365.242198781 days, not a calendar
+   * month, so `1 months since 2000-01-01` is 2000-01-31T10:29:03.831 and
+   * would read as a date nobody meant.
    *
    * A host that writes the axis as dates can take them from here, so
    * every host counts a calendar the same way.

@@ -13,11 +13,24 @@
 //! (which counts leap seconds), `tai`, and a calendar a file defines for
 //! itself with `month_lengths` (CF §4.4.5).
 //!
-//! The rules follow CF 1.12 §4.4.2. cftime, the Python library CF's own
-//! tools use, is the oracle (`tools/cf_calendar_oracle.py`), and the tests
-//! below compare against it. The two differ in one place. CF allows no date
-//! before year 1 on `standard` or `julian`, so such a time has no date here,
-//! where cftime writes year -1.
+//! The rules follow CF 1.12 §4.4.1 and §4.4.2 (1.13 §4.4.3 says the same).
+//! cftime, the Python library CF's own tools use, is the oracle: its dates
+//! are committed as `tests/fixtures/cf_calendar_oracle.json`, written by
+//! `tools/cf_calendar_oracle.py`, and the tests below compare against them.
+//! Where cftime differs from CF, this follows CF, and the fixture lists each
+//! such row with what cftime gives and why:
+//!
+//! - On `standard` and `julian`, negative years are invalid, and year 0
+//!   marks a climatology, a use CF deprecates. So a time that falls before
+//!   year 1 there has no date, and a reference in year 0 or earlier is
+//!   refused, where cftime writes such a date with a negative year (and reads
+//!   a negative reference year on `standard`).
+//! - A zone offset is read in all four of CF's forms (`-6`, `5:30`, `0530`,
+//!   `530`, each with an optional sign), where cftime ignores `-6`, `+5:30`
+//!   and `530` and reads `+530` as 530 hours. A zone's minute of 60 or more
+//!   is refused, where cftime ignores the zone.
+//! - A reference of `24:00:00`, the end of its day, is the next midnight,
+//!   where cftime refuses it.
 
 use std::fmt;
 
@@ -89,9 +102,10 @@ impl Calendar {
         })
     }
 
-    /// Whether the calendar has a year 0, the year before year 1. CF gives
-    /// `standard` and `julian` none, and allows no date before year 1 on
-    /// them.
+    /// Whether the calendar has a year 0, the year before year 1, and the
+    /// negative years before it. On `standard` and `julian` CF makes negative
+    /// years invalid, and year 0 marks a climatology, a use it deprecates
+    /// (CF 1.12 §4.4.2), so neither is a date there.
     #[must_use]
     pub fn has_year_zero(self) -> bool {
         !matches!(self, Self::Standard | Self::Julian)
@@ -129,7 +143,8 @@ impl Calendar {
 
     /// Whether `year-month-day` is a date of this calendar. 1582-10-05 to
     /// 1582-10-14 are not on [`Calendar::Standard`], and year 0 and earlier
-    /// are not on it or on [`Calendar::Julian`].
+    /// are not on it or on [`Calendar::Julian`]: negative years are invalid
+    /// there, and year 0 marks a deprecated climatology, so it is not dated.
     #[must_use]
     pub fn is_date(self, year: i64, month: u8, day: u8) -> bool {
         if !(1..=12).contains(&month) || day < 1 || day > self.month_days(year, month) {
@@ -301,15 +316,24 @@ impl fmt::Display for CfDateTime {
 /// a second, minute, hour, day or week, in the spellings
 /// `second`/`seconds`/`sec`/`secs`/`s`, `minute`/`minutes`/`min`/`mins`,
 /// `hour`/`hours`/`hr`/`hrs`/`h`, `day`/`days`/`d` and `week`/`weeks`, in
-/// any letter case. The reference is a date of one to four digit year and
-/// one or two digit month and day (`1900-1-1`), then optionally a time after
-/// a space or `T` (`00:00`, `00:00:00`, `00:00:0.0`), then optionally a zone:
-/// `Z`, `UTC`, `GMT`, or an offset (`+5`, `-06`, `+0530`, `+05:30`).
+/// any letter case. The reference is a date of a one to four digit year,
+/// optionally signed, and one or two digit month and day (`1900-1-1`,
+/// `-100-01-01`), then optionally a time after a space or `T` (`00:00`,
+/// `00:00:00`, `00:00:0.0`), then optionally a zone. The zone is `Z`, `UTC`
+/// or `GMT`, or an offset in one of CF 1.12 §4.4.1's four forms, each
+/// optionally signed: the hour alone (`-6`, `+11`), hour and minute
+/// (`5:30`, `-06:00`), four digits (`0530`) or three (`530`). An offset
+/// with no sign must follow a time and a space.
 ///
 /// A reference that is not a date of the calendar is refused: 2001-02-29 on
-/// `noleap`, 2000-02-31 on `360_day`, 1582-10-10 or any day of year 0 on
-/// `standard`. So is a field out of range, a month of 13 or a minute of 60,
-/// rather than rolled over.
+/// `noleap`, 2000-02-31 on `360_day`, 1582-10-10 on `standard`, and on
+/// `standard` or `julian` any day of year 0 or earlier (negative years are
+/// invalid there; year 0 marks a deprecated climatology, so it is not
+/// dated). So is a field out of range, rather than rolled over into the next
+/// one: a month of 13, an hour past 23, a minute of 60, or a second of 60
+/// (CF 1.13 §4.4.3 allows that only on `utc`, which is not counted). The one
+/// hour of 24 read is `24:00:00`, the end of its day, which is the next
+/// midnight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CfTime {
@@ -342,12 +366,13 @@ impl CfTime {
         }
         let unit_ms = unit_ms(unit)?;
         let mut text = Cursor(reference.trim());
-        let year = text.digits(1, 4)?;
+        let year = text.sign() * text.digits(1, 4)?;
         text.literal('-')?;
         let month = text.digits(1, 2)?;
         text.literal('-')?;
         let day = text.digits(1, 2)?;
         let mut clock_ms = 0i64;
+        let mut timed = false;
         // A time after a space or `T`; without one, what follows is a zone.
         let mut clock = text;
         if clock.separator()
@@ -355,25 +380,26 @@ impl CfTime {
             && clock.literal(':').is_some()
         {
             let minute = clock.digits(1, 2)?;
-            if hour > 24 || minute > 59 {
-                return None;
-            }
-            clock_ms = (hour * 60 + minute) * 60_000;
+            let mut seconds = 0.0;
             if clock.0.starts_with(':') {
                 clock.literal(':')?;
                 // Digits and a point only, so never negative or NaN.
-                let seconds = clock.seconds()?;
-                if seconds >= 61.0 {
-                    return None;
-                }
-                // Under 61 s, so the cast is exact to the millisecond.
-                #[allow(clippy::cast_possible_truncation)]
-                let ms = (seconds * 1000.0).round() as i64;
-                clock_ms += ms;
+                seconds = clock.seconds()?;
             }
+            // Nothing rolls over into the next minute, hour or day, but
+            // 24:00:00 is the end of the day, its next midnight.
+            let end_of_day = hour == 24 && minute == 0 && seconds == 0.0;
+            if (hour > 23 && !end_of_day) || minute > 59 || seconds >= 60.0 {
+                return None;
+            }
+            // Under 60 s, so the cast is exact to the millisecond.
+            #[allow(clippy::cast_possible_truncation)]
+            let ms = (seconds * 1000.0).round() as i64;
+            clock_ms = (hour * 60 + minute) * 60_000 + ms;
             text = clock;
+            timed = true;
         }
-        let offset_ms = zone_offset_ms(text.0.trim())?;
+        let offset_ms = zone_offset_ms(text.0, timed)?;
         let (month, day) = (u8::try_from(month).ok()?, u8::try_from(day).ok()?);
         if !calendar.is_date(year, month, day) {
             return None;
@@ -438,31 +464,40 @@ fn unit_ms(unit: &str) -> Option<i64> {
     })
 }
 
-/// The milliseconds a zone is ahead of UTC: nothing, `Z`, `UTC` or `GMT`
-/// (any case) are 0; `+5`, `+05`, `+0530` or `+05:30` an offset of at most
-/// 14 hours. Anything else, such as `+123`, is `None`.
-fn zone_offset_ms(zone: &str) -> Option<i64> {
+/// The milliseconds the zone in `rest`, what follows a reference's date and
+/// time, is ahead of UTC. Nothing, `Z`, `UTC` or `GMT` (any case) are 0. An
+/// offset is one of CF 1.12 §4.4.1's four forms, each optionally signed: the
+/// hour alone of one or two digits (`-6`, `+11`), hour and minute of one or
+/// two digits each (`5:30`, `-06:00`), four digits (`0530`), or three, the
+/// first the hour (`530`). One with no sign must follow a time (`timed`) and
+/// a space, so it is never a date's stray digits. A minute past 59, or
+/// anything else, is `None`.
+fn zone_offset_ms(rest: &str, timed: bool) -> Option<i64> {
+    let zone = rest.trim();
     if zone.is_empty() || ["z", "utc", "gmt"].contains(&zone.to_ascii_lowercase().as_str()) {
         return Some(0);
     }
-    let sign = match zone.as_bytes().first()? {
-        b'+' => 1,
-        b'-' => -1,
+    let (sign, digits) = match zone.as_bytes().first()? {
+        b'+' => (1, &zone[1..]),
+        b'-' => (-1, &zone[1..]),
+        _ if timed && rest.starts_with(char::is_whitespace) => (1, zone),
         _ => return None,
     };
-    let digits = &zone[1..];
-    let number = |s: &str| {
-        (s.bytes().all(|b| b.is_ascii_digit()) && !s.is_empty())
+    let number = |s: &str, widths: std::ops::RangeInclusive<usize>| {
+        (widths.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
             .then(|| s.parse::<i64>().ok())
             .flatten()
     };
-    let (hours, minutes) = match digits.len() {
-        1 | 2 => (number(digits)?, 0),
-        4 => (number(&digits[..2])?, number(&digits[2..])?),
-        5 if digits.as_bytes()[2] == b':' => (number(&digits[..2])?, number(&digits[3..])?),
-        _ => return None,
+    let (hours, minutes) = match digits.split_once(':') {
+        Some((h, m)) => (number(h, 1..=2)?, number(m, 1..=2)?),
+        None => match digits.len() {
+            1 | 2 => (number(digits, 1..=2)?, 0),
+            3 => (number(&digits[..1], 1..=1)?, number(&digits[1..], 2..=2)?),
+            4 => (number(&digits[..2], 2..=2)?, number(&digits[2..], 2..=2)?),
+            _ => return None,
+        },
     };
-    if hours > 14 || minutes > 59 {
+    if minutes > 59 {
         return None;
     }
     Some(sign * (hours * 60 + minutes) * 60_000)
@@ -487,6 +522,17 @@ impl Cursor<'_> {
         let value = self.0[..n].parse().ok()?;
         self.0 = &self.0[n..];
         Some(value)
+    }
+
+    /// A sign, `-1` for `-` and `1` for `+` or none.
+    fn sign(&mut self) -> i64 {
+        if let Some(rest) = self.0.strip_prefix('-') {
+            self.0 = rest;
+            -1
+        } else {
+            self.0 = self.0.strip_prefix('+').unwrap_or(self.0);
+            1
+        }
     }
 
     /// The character `c`.
@@ -530,72 +576,13 @@ impl Cursor<'_> {
 mod tests {
     use super::*;
 
-    /// What cftime 1.6.5 makes of each case, as `tools/cf_calendar_oracle.py`
-    /// prints it: `(calendar, units, value, date)`, the date `None` where
-    /// cftime refuses the case or CF allows no date.
-    ///
-    /// Two rows follow CF where cftime differs. CF 1.12 §4.4.2 allows no date
-    /// before year 1 on `standard` and `julian`, where cftime writes
-    /// `-0001-12-31T00:00:00` for `-1 days since 0001-01-01` on both.
-    #[rustfmt::skip]
-    const CFTIME_ORACLE: &[(&str, &str, f64, Option<&str>)] = &[
-        // The mixed calendar's switch: 1582-10-04 is followed by 10-15.
-        ("standard", "days since 1582-10-04", 0.0, Some("1582-10-04T00:00:00")),
-        ("standard", "days since 1582-10-04", 1.0, Some("1582-10-15T00:00:00")),
-        ("standard", "days since 1582-10-15", -1.0, Some("1582-10-04T00:00:00")),
-        // NCEP/NCAR's long-term means: time 0 means 0001-01-01 (#1574).
-        ("standard", "hours since 1800-01-01", -15_769_752.0, Some("0001-01-01T00:00:00")),
-        // Julian leap years before the switch, Gregorian after it.
-        ("standard", "days since 1500-02-28", 1.0, Some("1500-02-29T00:00:00")),
-        ("standard", "days since 1900-02-28", 1.0, Some("1900-03-01T00:00:00")),
-        ("standard", "days since 2000-02-28", 1.0, Some("2000-02-29T00:00:00")),
-        // A 29 February is a reference only in a leap year of its rule.
-        ("standard", "days since 1500-02-29", 0.0, Some("1500-02-29T00:00:00")),
-        ("standard", "days since 1700-02-29", 0.0, None),
-        ("standard", "days since 2000-01-01", 360.0, Some("2000-12-26T00:00:00")),
-        // CF: no year 0 and nothing before year 1 (cftime: -0001-12-31).
-        ("standard", "days since 0001-01-01", -1.0, None),
-        // cftime refuses both: year 0, and a day the switch skips.
-        ("standard", "days since 0000-01-01", 0.0, None),
-        ("standard", "days since 1582-10-10", 0.0, None),
-        ("gregorian", "days since 1582-10-04 12:00", 0.5, Some("1582-10-15T00:00:00")),
-        ("proleptic_gregorian", "days since 0001-01-01", -1.0, Some("0000-12-31T00:00:00")),
-        ("proleptic_gregorian", "days since 0001-01-01", -367.0, Some("-0001-12-31T00:00:00")),
-        ("proleptic_gregorian", "days since 1500-02-28", 1.0, Some("1500-03-01T00:00:00")),
-        ("proleptic_gregorian", "days since 1582-10-10", 0.0, Some("1582-10-10T00:00:00")),
-        ("proleptic_gregorian", "days since 0000-01-01", 59.0, Some("0000-02-29T00:00:00")),
-        ("julian", "days since 1900-02-28", 1.0, Some("1900-02-29T00:00:00")),
-        ("julian", "days since 2100-02-28", 1.0, Some("2100-02-29T00:00:00")),
-        ("julian", "days since 2000-01-01", 360.0, Some("2000-12-26T00:00:00")),
-        ("julian", "days since 1582-10-10", 0.0, Some("1582-10-10T00:00:00")),
-        // CF: no date before year 1 (cftime: -0001-12-31).
-        ("julian", "days since 0001-01-01", -1.0, None),
-        ("noleap", "days since 2000-01-01", 59.0, Some("2000-03-01T00:00:00")),
-        ("noleap", "days since 2000-01-01", 365.0, Some("2001-01-01T00:00:00")),
-        ("noleap", "days since 2000-01-01", 1460.0, Some("2004-01-01T00:00:00")),
-        ("365_day", "days since 2000-02-28", 1.0, Some("2000-03-01T00:00:00")),
-        ("noleap", "days since 0000-01-01", -1.0, Some("-0001-12-31T00:00:00")),
-        ("noleap", "days since 2001-02-29", 0.0, None),
-        ("all_leap", "days since 2001-01-01", 59.0, Some("2001-02-29T00:00:00")),
-        ("366_day", "days since 2001-01-01", 366.0, Some("2002-01-01T00:00:00")),
-        ("all_leap", "days since 1900-02-28", 1.0, Some("1900-02-29T00:00:00")),
-        ("all_leap", "days since 0000-01-01", -1.0, Some("-0001-12-31T00:00:00")),
-        // The acceptance case of #1033.
-        ("360_day", "days since 2000-01-01", 360.0, Some("2001-01-01T00:00:00")),
-        ("360_day", "days since 2000-01-01", 58.0, Some("2000-02-29T00:00:00")),
-        ("360_day", "days since 2000-01-01", 59.0, Some("2000-02-30T00:00:00")),
-        ("360_day", "days since 2000-01-01", 60.0, Some("2000-03-01T00:00:00")),
-        ("360_day", "days since 2000-02-30", 0.0, Some("2000-02-30T00:00:00")),
-        ("360_day", "days since 2000-02-31", 0.0, None),
-        ("360_day", "days since 0000-01-01", -1.0, Some("-0001-12-30T00:00:00")),
-        // ERSST v5's units, at its December 1870.
-        ("360_day", "minutes since 1870-01-01 00:00", 481_140.0, Some("1870-12-05T03:00:00")),
-        ("360_day", "hours since 2000-01-30 18:00", 7.5, Some("2000-02-01T01:30:00")),
-        ("NoLeap", "days since 2000-01-01", 59.0, Some("2000-03-01T00:00:00")),
-        // Calendars cftime refuses, and Fieldglass does not count.
-        ("none", "days since 2000-01-01", 360.0, None),
-        ("utc", "days since 2000-01-01", 360.0, None),
-    ];
+    /// cftime's dates, as `tools/cf_calendar_oracle.py` writes them: hand
+    /// picked edges (the 1582 switch, year 0 and negative years, 29 and 30
+    /// February, each calendar's leap rule, every zone form, the end of a
+    /// day) and a few hundred random cases over every calendar. A row where
+    /// cftime differs from CF gives what cftime writes as `cftime`, and why
+    /// as `why`; its `date` is CF's.
+    const ORACLE: &str = include_str!("../../tests/fixtures/cf_calendar_oracle.json");
 
     fn date(calendar: &str, units: &str, value: f64) -> Option<String> {
         let calendar = Calendar::from_attribute(Some(calendar))?;
@@ -608,12 +595,19 @@ mod tests {
 
     #[test]
     fn every_case_matches_cftime() {
+        let oracle: serde_json::Value = serde_json::from_str(ORACLE).expect("the oracle is JSON");
+        let cases = oracle["cases"].as_array().expect("cases");
+        assert!(cases.len() > 300, "{} cases", cases.len());
         let mut wrong = Vec::new();
-        for &(calendar, units, value, want) in CFTIME_ORACLE {
+        for case in cases {
+            let calendar = case["calendar"].as_str().expect("calendar");
+            let units = case["units"].as_str().expect("units");
+            let value = case["value"].as_f64().expect("value");
+            let want = case["date"].as_str();
             let got = date(calendar, units, value);
             if got.as_deref() != want {
                 wrong.push(format!(
-                    "{calendar} {value} {units}: {got:?}, cftime {want:?}"
+                    "{calendar} {value} {units}: {got:?}, want {want:?}"
                 ));
             }
         }
@@ -736,6 +730,32 @@ mod tests {
             at("days since 2000-01-01 -6", 0.0),
             some("2000-01-01T06:00:00")
         );
+        // CF 1.12 section 4.4.1's four zone forms, signed or not.
+        for (units, want) in [
+            (
+                "hours since 1992-10-8 15:15:42.5 -6:00",
+                "1992-10-08T21:15:42.500",
+            ),
+            ("hours since 2000-01-01 00:00 +5:30", "1999-12-31T18:30:00"),
+            ("hours since 2000-01-01 00:00 5:30", "1999-12-31T18:30:00"),
+            ("hours since 2000-01-01 00:00 530", "1999-12-31T18:30:00"),
+            ("hours since 2000-01-01 00:00 -530", "2000-01-01T05:30:00"),
+            ("hours since 2000-01-01 00:00 0530", "1999-12-31T18:30:00"),
+            ("hours since 2000-01-01 00:00 11", "1999-12-31T13:00:00"),
+            (
+                "hours since 2000-01-01 00:00:00-06:00",
+                "2000-01-01T06:00:00",
+            ),
+            // The end of a day is the next midnight.
+            ("hours since 2000-01-01 24:00:00", "2000-01-02T00:00:00"),
+            ("hours since 2000-01-01 24:00", "2000-01-02T00:00:00"),
+            (
+                "hours since 2000-01-01 23:59:59.5",
+                "2000-01-01T23:59:59.500",
+            ),
+        ] {
+            assert_eq!(at(units, 0.0), some(want), "{units:?}");
+        }
         assert_eq!(
             at("weeks since 2000-01-01", 1.0),
             some("2000-01-08T00:00:00")
@@ -747,7 +767,19 @@ mod tests {
         for refused in [
             "days since 2000-13-01",
             "days since 2000-01-01 00:60",
-            "days since 2000-01-01 +123",
+            "days since 2000-01-01 +12345",
+            "days since 2000-01-01 +5:60",
+            "days since 2000-01-01 +5:",
+            "days since 2000-01-01 +:30",
+            "days since 2000-01-01 0530",
+            "days since 2000-01-01 00:00:00530",
+            "hours since 2000-01-01 24:30",
+            "hours since 2000-01-01 24:00:01",
+            "hours since 2000-01-01 25:00",
+            "hours since 2000-01-01 23:59:60",
+            "hours since 2000-01-01 23:60",
+            "days since -100-01-01",
+            "days since 0-1-1",
             "days since 2000-02-30",
             "days since 20000-01-01",
             "days since whenever",
@@ -764,5 +796,20 @@ mod tests {
         }
         // Past year 9999 there is no four-digit year.
         assert_eq!(at("days since 9999-12-31", 1.0), None);
+        // A negative reference year is read where the calendar has one.
+        let on = |units: &str, calendar: Calendar, value: f64| {
+            CfTime::parse(units, calendar)
+                .and_then(|t| t.date_time(value))
+                .map(|d| d.to_string())
+        };
+        assert_eq!(
+            on("days since -100-01-01", Calendar::ProlepticGregorian, 400.0),
+            some("-0099-02-05T00:00:00")
+        );
+        assert_eq!(
+            on("days since +2000-01-01", Calendar::Day360, 360.0),
+            some("2001-01-01T00:00:00")
+        );
+        assert_eq!(on("days since -100-01-01", Calendar::Julian, 0.0), None);
     }
 }

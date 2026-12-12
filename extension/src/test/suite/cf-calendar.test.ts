@@ -12,9 +12,10 @@
 // tick at round dates of the file's calendar. `none`, `utc`, `tai` and a
 // calendar a file defines with `month_lengths` still read as numbers.
 //
-// The dates are cftime's (`tools/cf_calendar_oracle.py`, cftime 1.6.5), the
-// table `fieldglass_core::cf::time` holds too. The engine hands each axis's
-// dates over as `dates`, and the panel's labels are held to them.
+// The dates are cftime's, from the oracle `fieldglass_core::cf::time` is
+// tested against too (`tools/cf_calendar_oracle.py` writes it, with the
+// cftime version), followed by CF where cftime is not. The engine hands each
+// axis's dates over as `dates`, and the panel's labels are held to them.
 //
 // Driven through the real handle and the real panel on classic NetCDF files
 // built here, and on ERSST v5, whose time is `360_day`.
@@ -28,6 +29,8 @@ import { loadNative } from "../../native";
 import {
   axisDecimals,
   calendarTicks,
+  cfDateTime,
+  cfTimeOrigin,
   composeExportName,
   coordinateTicks,
   formatAxisValue,
@@ -53,67 +56,36 @@ const UNITS = "days since 2000-01-01";
 /** New Year's Day, the end of February, and day 360. */
 const TIMES = [0, 59, 360];
 
-/** What cftime 1.6.5 makes of each case (`tools/cf_calendar_oracle.py`):
- *  `[calendar, units, value, date]`, `null` where cftime refuses it or CF
- *  allows no date. CF 1.12 §4.4.2 allows no date before year 1 on `standard`
- *  and `julian`, where cftime writes `-0001-12-31T00:00:00` for `-1 days
- *  since 0001-01-01`; those two rows follow CF. */
-const CFTIME_ORACLE: [string, string, number, string | null][] = [
-  ["standard", "days since 1582-10-04", 0, "1582-10-04T00:00:00"],
-  ["standard", "days since 1582-10-04", 1, "1582-10-15T00:00:00"],
-  ["standard", "days since 1582-10-15", -1, "1582-10-04T00:00:00"],
-  ["standard", "hours since 1800-01-01", -15769752, "0001-01-01T00:00:00"],
-  ["standard", "days since 1500-02-28", 1, "1500-02-29T00:00:00"],
-  ["standard", "days since 1900-02-28", 1, "1900-03-01T00:00:00"],
-  ["standard", "days since 2000-02-28", 1, "2000-02-29T00:00:00"],
-  ["standard", "days since 1500-02-29", 0, "1500-02-29T00:00:00"],
-  ["standard", "days since 1700-02-29", 0, null],
-  ["standard", "days since 2000-01-01", 360, "2000-12-26T00:00:00"],
-  ["standard", "days since 0001-01-01", -1, null],
-  ["standard", "days since 0000-01-01", 0, null],
-  ["standard", "days since 1582-10-10", 0, null],
-  ["gregorian", "days since 1582-10-04 12:00", 0.5, "1582-10-15T00:00:00"],
-  ["proleptic_gregorian", "days since 0001-01-01", -1, "0000-12-31T00:00:00"],
-  ["proleptic_gregorian", "days since 0001-01-01", -367, "-0001-12-31T00:00:00"],
-  ["proleptic_gregorian", "days since 1500-02-28", 1, "1500-03-01T00:00:00"],
-  ["proleptic_gregorian", "days since 1582-10-10", 0, "1582-10-10T00:00:00"],
-  ["proleptic_gregorian", "days since 0000-01-01", 59, "0000-02-29T00:00:00"],
-  ["julian", "days since 1900-02-28", 1, "1900-02-29T00:00:00"],
-  ["julian", "days since 2100-02-28", 1, "2100-02-29T00:00:00"],
-  ["julian", "days since 2000-01-01", 360, "2000-12-26T00:00:00"],
-  ["julian", "days since 1582-10-10", 0, "1582-10-10T00:00:00"],
-  ["julian", "days since 0001-01-01", -1, null],
-  ["noleap", "days since 2000-01-01", 59, "2000-03-01T00:00:00"],
-  ["noleap", "days since 2000-01-01", 365, "2001-01-01T00:00:00"],
-  ["noleap", "days since 2000-01-01", 1460, "2004-01-01T00:00:00"],
-  ["365_day", "days since 2000-02-28", 1, "2000-03-01T00:00:00"],
-  ["noleap", "days since 0000-01-01", -1, "-0001-12-31T00:00:00"],
-  ["noleap", "days since 2001-02-29", 0, null],
-  ["all_leap", "days since 2001-01-01", 59, "2001-02-29T00:00:00"],
-  ["366_day", "days since 2001-01-01", 366, "2002-01-01T00:00:00"],
-  ["all_leap", "days since 1900-02-28", 1, "1900-02-29T00:00:00"],
-  ["all_leap", "days since 0000-01-01", -1, "-0001-12-31T00:00:00"],
-  ["360_day", "days since 2000-01-01", 360, "2001-01-01T00:00:00"],
-  ["360_day", "days since 2000-01-01", 58, "2000-02-29T00:00:00"],
-  ["360_day", "days since 2000-01-01", 59, "2000-02-30T00:00:00"],
-  ["360_day", "days since 2000-01-01", 60, "2000-03-01T00:00:00"],
-  ["360_day", "days since 2000-02-30", 0, "2000-02-30T00:00:00"],
-  ["360_day", "days since 2000-02-31", 0, null],
-  ["360_day", "days since 0000-01-01", -1, "-0001-12-30T00:00:00"],
-  ["360_day", "minutes since 1870-01-01 00:00", 481140, "1870-12-05T03:00:00"],
-  ["360_day", "hours since 2000-01-30 18:00", 7.5, "2000-02-01T01:30:00"],
-  ["NoLeap", "days since 2000-01-01", 59, "2000-03-01T00:00:00"],
-  ["none", "days since 2000-01-01", 360, null],
-  ["utc", "days since 2000-01-01", 360, null],
-];
+/** One case of the cftime oracle the engine's tests read too
+ *  (`crates/fieldglass-core/tests/fixtures/cf_calendar_oracle.json`, written
+ *  by `tools/cf_calendar_oracle.py`): `date` is CF's, cftime's wherever the
+ *  two agree, and `null` for no date. A case where cftime differs from CF
+ *  says what cftime writes and why. */
+interface OracleCase {
+  calendar: string;
+  units: string;
+  value: number;
+  date: string | null;
+  cftime?: string;
+  why?: string;
+}
+
+/** The oracle's cases, read from the engine's crate. */
+function oracle(): OracleCase[] {
+  const at = path.join(extensionPath(), "..", "crates", "fieldglass-core", "tests", "fixtures", "cf_calendar_oracle.json");
+  assert.ok(fs.existsSync(at), `the oracle is missing: ${at}`);
+  const doc = JSON.parse(fs.readFileSync(at, "utf8")) as { cftime: string; cases: OracleCase[] };
+  assert.ok(doc.cases.length > 300, `${doc.cases.length} cases`);
+  return doc.cases;
+}
 
 /** A date as the panel labels one: the day alone at midnight, else the day
- *  and the minute. A year below 0 has no four-digit form, so the panel shows
- *  the number, as it does where there is no date. */
+ *  and the minute; the number where there is no date. */
 function label(iso: string | null, value: number): string {
-  if (iso === null || iso.startsWith("-")) return typesetMinus(String(value));
-  const time = iso.slice(11, 16);
-  return time === "00:00" ? iso.slice(0, 10) : iso.slice(0, 10) + " " + time;
+  if (iso === null) return typesetMinus(String(value));
+  const at = iso.startsWith("-") ? 1 : 0;
+  const time = iso.slice(at + 11, at + 16);
+  return time === "00:00" ? iso.slice(0, at + 10) : iso.slice(0, at + 10) + " " + time;
 }
 
 function fileOf(attrs: Record<string, string | number>): Buffer {
@@ -183,13 +155,40 @@ suite("A CF time is counted on its own calendar (#1033)", function () {
     assert.strictEqual(formatCoordinate(360, UNITS, 0, null), "2000-12-26");
   });
 
-  test("every case of the cftime table reads as cftime dates it", () => {
-    const wrong = CFTIME_ORACLE.flatMap(([calendar, units, value, iso]) => {
-      const got = formatAxisValue(value, units, 0, calendar);
-      const want = label(iso, value);
-      return got === want ? [] : [`${calendar} ${value} ${units}: ${got}, cftime ${want}`];
+  test("every case of the cftime oracle is the panel's date, to the millisecond", () => {
+    const wrong = oracle().flatMap(({ calendar, units, value, date }) => {
+      // As the engine counts it: the reference, and the value's offset
+      // rounded to the millisecond.
+      const origin = cfTimeOrigin(units, calendar);
+      const t = origin ? origin.epoch + Math.round(value * origin.unit) : NaN;
+      const whole = cfDateTime(Math.floor(t / 1000) * 1000, origin ?? { julianBefore: 0, yearDays: 0 });
+      const ms = ((t % 1000) + 1000) % 1000;
+      const got = origin && whole !== null ? whole + (ms ? "." + String(ms).padStart(3, "0") : "") : null;
+      return got === date ? [] : [`${calendar} ${value} ${units}: ${got}, want ${date}`];
     });
     assert.deepStrictEqual(wrong, []);
+  });
+
+  test("every case of the oracle on a whole minute is the label the panel writes", () => {
+    const cases = oracle().filter((c) => c.date !== null && /:00$/.test(c.date));
+    assert.ok(cases.length > 100, `${cases.length} cases`);
+    const wrong = cases.flatMap(({ calendar, units, value, date }) => {
+      const got = formatAxisValue(value, units, 0, calendar);
+      const want = label(date, value);
+      return got === want ? [] : [`${calendar} ${value} ${units}: ${got}, want ${want}`];
+    });
+    assert.deepStrictEqual(wrong, []);
+  });
+
+  test("a year before 0 is a date where the calendar has one, and none where it does not", () => {
+    assert.strictEqual(formatAxisValue(-367, "days since 0001-01-01", 0, "proleptic_gregorian"), "-0001-12-31");
+    assert.strictEqual(formatAxisValue(400, "days since -100-01-01", 0, "proleptic_gregorian"), "-0099-02-05");
+    assert.strictEqual(formatAxisValue(-1, "days since 0000-01-01", 0, "360_day"), "-0001-12-30");
+    assert.strictEqual(formatCoordinate(-1, "days since 0000-01-01", 0, "noleap"), "-0001-12-31");
+    assert.strictEqual(formatAxisValue(-1, "days since 0001-01-01", 0, "julian"), typesetMinus("-1"));
+    assert.strictEqual(formatAxisValue(0, "days since -100-01-01", 0, "standard"), "0");
+    const ticks = calendarTicks(-730, 0, "days since 0000-01-01", 3, 1, "proleptic_gregorian");
+    assert.deepStrictEqual(ticks?.map((t) => t.text), ["-0002-01-01", "-0001-01-01", "0000-01-01"]);
   });
 
   test("calendar names are read in any case, and the ones not counted read as numbers", () => {

@@ -145,9 +145,10 @@ fn a_time_is_dated_on_its_own_calendar() {
 }
 
 /// The mixed calendar of `standard` is Julian before 1582-10-15, so
-/// NCEP/NCAR's `-15769752 hours since 1800-01-01` is 0001-01-01 (#1574). CF
-/// gives `standard` no year 0, so a time before year 1 has no date, as does
-/// one past year 9999. One value with no date leaves the whole axis without
+/// NCEP/NCAR's `-15769752 hours since 1800-01-01` is 0001-01-01 (#1574). On
+/// `standard` CF makes negative years invalid, and year 0 marks a deprecated
+/// climatology, so a time before year 1 has no date, as does one past year
+/// 9999. One value with no date leaves the whole axis without
 /// dates, so a host labels it with numbers from end to end (#1593).
 #[test]
 fn an_axis_is_dated_from_end_to_end_or_not_at_all() {

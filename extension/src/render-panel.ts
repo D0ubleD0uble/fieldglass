@@ -1031,8 +1031,12 @@ export interface CfCalendar {
  *  which refuses most of it (#1028): one-digit fields (`1900-1-1`),
  *  fractional or one-digit seconds (`00:00:0.0`, which every NCEP/NCAR
  *  reanalysis file writes), a space or `T` before the time, no time at all,
- *  and a zone as `Z`, `UTC`, `GMT` or an offset (`+05:30`, `-6`). A field out
- *  of range (month 13, minute 60) is refused rather than rolled over.
+ *  a signed year (`-100-01-01`), and a zone as `Z`, `UTC`, `GMT` or an
+ *  offset in CF 1.12 §4.4.1's four forms, each optionally signed (`-6`,
+ *  `5:30`, `0530`, `530`; one with no sign only after a time and a space). A
+ *  field out of range (month 13, hour 25, minute 60, second 60) is refused
+ *  rather than rolled over; `24:00:00`, the end of its day, is the next
+ *  midnight.
  *
  *  `calendar` is the axis's CF `calendar` attribute, `null` for none, which
  *  CF reads as `standard`. The calendars counted are CF 1.12 §4.4.2's, in
@@ -1050,9 +1054,11 @@ export interface CfCalendar {
  *  Julian date, and the time from it is counted across the switch as it
  *  elapsed, as cftime counts it; so `hours since 1-1-1` (NCEP/NCAR) starts
  *  two days before the proleptic 0001-01-01. A reference that is no date of
- *  its calendar answers `null`: 1582-10-05 to 1582-10-14 or any day of year
- *  0 on the mixed calendar, year 0 on `julian` (CF gives neither a year 0),
- *  29 February 2001 on `noleap`, 31 February on any calendar.
+ *  its calendar answers `null`: 1582-10-05 to 1582-10-14 on the mixed
+ *  calendar, year 0 or a negative year on it or on `julian` (negative years
+ *  are invalid there, and year 0 marks a deprecated climatology, so it is
+ *  not dated), 29 February 2001 on `noleap`, 31 February on any calendar. A
+ *  negative year is read on the calendars that have one.
  *
  *  Serialized into the panel script, so it must not reference anything outside
  *  itself but the helpers injected beside it ({@link cfDayStart} and
@@ -1091,36 +1097,51 @@ export function cfTimeOrigin(
     if (m) rest = rest.slice(m[0].length);
     return m;
   };
-  const day = take(/^(\d{1,4})-(\d{1,2})-(\d{1,2})/);
+  const day = take(/^([+-]?\d{1,4})-(\d{1,2})-(\d{1,2})/);
   const clock = day ? take(/^[T ]+(\d{1,2}):(\d{1,2})/) : null;
   const seconds = clock ? take(/^:(\d{1,2}\.?\d*)/) : null;
+  // A zone offset in CF 1.12 §4.4.1's four forms, each optionally signed:
+  // the hour alone (`-6`, `+11`), hour and minute (`5:30`, `-06:00`), four
+  // digits (`0530`) or three (`530`). One with no sign must follow a time and
+  // a space, so a date's stray digits are never a zone.
+  const unsigned = !!clock && /^\s/.test(rest);
   rest = rest.trim();
-  // `+5`, `+05`, `+0530` or `+05:30`, and nothing looser: `+123` is refused,
-  // not read as one hour and 23 minutes.
-  const offset = /^([+-])(\d\d?)$/.exec(rest) || /^([+-])(\d\d):?(\d\d)$/.exec(rest);
+  const zone = /^([+-]?)(?:(\d{1,2}):(\d{1,2})|(\d{1,2})|(\d)(\d\d)|(\d\d)(\d\d))$/.exec(rest);
+  const offset = zone && (zone[1] || unsigned)
+    ? {
+        sign: zone[1] === "-" ? -1 : 1,
+        hours: Number(zone[2] || zone[4] || zone[5] || zone[7]),
+        minutes: Number(zone[3] || zone[6] || zone[8] || 0),
+      }
+    : null;
+  // Nothing rolls over into the next minute, hour or day, but 24:00:00 is
+  // the end of its day, the next midnight. A second of 60 is refused: CF
+  // 1.13 §4.4.3 allows one only on `utc`, which is not counted.
+  const hourOf = clock ? Number(clock[1]) : 0;
+  const secondsOf = seconds ? Number(seconds[1]) : 0;
+  const endOfDay = hourOf === 24 && !!clock && Number(clock[2]) === 0 && secondsOf === 0;
   const inRange = !!day && Number(day[2]) >= 1 && Number(day[2]) <= 12 &&
     Number(day[3]) >= 1 && Number(day[3]) <= 31 &&
-    (!clock || (Number(clock[1]) <= 24 && Number(clock[2]) <= 59)) &&
-    (!seconds || Number(seconds[1]) < 61) &&
-    (!offset || (Number(offset[2]) <= 14 && Number(offset[3] || 0) <= 59));
+    (!clock || ((hourOf <= 23 || endOfDay) && Number(clock[2]) <= 59)) &&
+    secondsOf < 60 &&
+    (!offset || offset.minutes <= 59);
   if (!day || !inRange || !(rest === "" || /^(Z|UTC|GMT)$/i.test(rest) || offset)) return null;
   const year = Number(day[1]);
   const month = Number(day[2]);
   // A date of its calendar reads back as itself. One that is not, such as
   // 1582-10-10 on the mixed calendar, 2001-02-29 on noleap or a 31 February,
-  // comes back as another day; one in a year with no four-digit form, such
-  // as year 0 on julian, comes back as none.
+  // comes back as another day; one in a year no date has, such as year 0 or
+  // a negative year on julian or standard, comes back as none.
   const pad = (n: number, width: number) => String(n).padStart(width, "0");
   const start = cfDayStart(year, month, Number(day[3]), counted);
   const read = cfDateTime(start, counted);
-  if (!read || read.slice(0, 10) !== pad(year, 4) + "-" + pad(month, 2) + "-" + pad(Number(day[3]), 2)) return null;
-  let epoch = start +
-    (clock ? Number(clock[1]) * 3600000 + Number(clock[2]) * 60000 : 0) +
-    (seconds ? Number(seconds[1]) : 0) * 1000;
+  const written = (year < 0 ? "-" : "") + pad(Math.abs(year), 4) + "-" + pad(month, 2) + "-" + pad(Number(day[3]), 2);
+  if (!read || read.slice(0, written.length) !== written) return null;
+  // The seconds to the millisecond, as the engine reads them.
+  let epoch = start + (clock ? hourOf * 3600000 + Number(clock[2]) * 60000 : 0) + Math.round(secondsOf * 1000);
   if (offset) {
     // `+05:30` is 5 h 30 min ahead of UTC, so its midnight is earlier.
-    const minutes = Number(offset[2]) * 60 + Number(offset[3] || 0);
-    epoch -= (offset[1] === "-" ? -1 : 1) * minutes * 60000;
+    epoch -= offset.sign * (offset.hours * 60 + offset.minutes) * 60000;
   }
   return { epoch: epoch, unit: unit, julianBefore: counted.julianBefore, yearDays: counted.yearDays };
 }
@@ -1170,10 +1191,12 @@ export function cfDayStart(year: number, month: number, date: number, calendar: 
  *  calendar, {@link CfCalendar}) as `YYYY-MM-DDTHH:MM:SS`, on a CF time's
  *  `calendar` as {@link cfTimeOrigin} gives it (#1033). On the real
  *  calendars that is the Julian calendar before `julianBefore` and the
- *  Gregorian one from it (#1574). `null` for an instant outside the Date
- *  range, or a year with no four-digit form: before 0 on the Gregorian
- *  calendar or one of fixed-length years, or before 1 on the Julian one,
- *  which has no year 0.
+ *  Gregorian one from it (#1574). A year before 0 is written with a `-`,
+ *  `-0001-12-31T00:00:00`, as the engine writes `AxisValues.dates`. `null`
+ *  for an instant outside the Date range, a year with no four-digit form
+ *  (past 9999 or before -9999), or a year before 1 on the Julian calendar,
+ *  where CF makes negative years invalid and year 0 marks a deprecated
+ *  climatology, so it is not dated.
  *
  *  Serialized into the panel script, so it must not reference anything outside
  *  itself. */
@@ -1194,14 +1217,19 @@ export function cfDateTime(t: number, calendar: CfCalendar): string | null {
       left -= monthDays(month);
       month++;
     }
-    if (year < 0 || year > 9999) return null;
+    if (year < -9999 || year > 9999) return null;
     const time = new Date(t - days * dayLength).toISOString().slice(10, 19);
-    return pad(year, 4) + "-" + pad(month, 2) + "-" + pad(left + 1, 2) + time;
+    return (year < 0 ? "-" : "") + pad(Math.abs(year), 4) + "-" + pad(month, 2) + "-" + pad(left + 1, 2) + time;
   }
   const julianBefore = calendar.julianBefore;
   if (!(t < julianBefore)) {
+    // Gregorian, so year 0 and the years before it are dates (only on
+    // proleptic_gregorian: the mixed calendar is Gregorian only from 1582).
+    // toISOString writes those as `-000001`, so the date is put together.
     const year = at.getUTCFullYear();
-    return year >= 0 && year <= 9999 ? at.toISOString().slice(0, 19) : null;
+    if (year < -9999 || year > 9999) return null;
+    return (year < 0 ? "-" : "") + pad(Math.abs(year), 4) + "-" + pad(at.getUTCMonth() + 1, 2) + "-" +
+      pad(at.getUTCDate(), 2) + at.toISOString().slice(-14, -5);
   }
   const days = Math.floor(t / dayLength);
   // The Julian calendar date of the day's Julian day number (1970-01-01 is
@@ -1260,9 +1288,11 @@ export function formatAxisValue(
     const step = fraction > 0 ? Math.pow(10, 3 - fraction) : 1000;
     const rounded = Math.round((origin.epoch + value * origin.unit) / step) * step;
     const whole = Math.floor(rounded / 1000) * 1000;
-    const iso = cfDateTime(whole, origin);
-    if (iso) {
-      const date = iso.slice(0, 10);
+    const signed = cfDateTime(whole, origin);
+    if (signed) {
+      // A year before 0 keeps its `-` (ASCII, where a number's is U+2212).
+      const iso = signed.charAt(0) === "-" ? signed.slice(1) : signed;
+      const date = signed.slice(0, signed.length - iso.length) + iso.slice(0, 10);
       // Seconds when the axis steps by under a minute (`decimals` is 1 or
       // more, see axisDecimals), or the time falls off a whole minute
       // (#1462). Then every label on the axis has them, a midnight too.
@@ -1478,9 +1508,9 @@ export function formatCoordinate(
 ): string {
   const text = formatAxisValue(value, dated ? units : null, decimals, calendar);
   const shown = displayUnits(units);
-  // A date starts `YYYY-MM-DD`; a number's minus signs are U+2212, so no
-  // number reads that way.
-  const date = /^\d{4}-\d\d-\d\d/.test(text);
+  // A date starts `YYYY-MM-DD`, or `-YYYY-MM-DD` before year 0; a number's
+  // minus signs are U+2212, so no number reads that way.
+  const date = /^-?\d{4}-\d\d-\d\d/.test(text);
   return text !== "" && !date && shown ? text + " " + shown : text;
 }
 
@@ -1730,7 +1760,8 @@ export function calendarTicks(
       return out;
     }
     // The month the span starts in, on its own calendar.
-    const start = Number(first.slice(0, 4)) * 12 + Number(first.slice(5, 7)) - 1;
+    const ym = /^(-?\d+)-(\d\d)/.exec(first) || ["", "0", "1"];
+    const start = Number(ym[1]) * 12 + Number(ym[2]) - 1;
     const months = Math.max(1, s[1]);
     // Months counted from January of year 0, so a step of months or years
     // lands on the same months every year.
@@ -1756,15 +1787,18 @@ export function calendarTicks(
   if (found.length < 2) return null;
   const withTime = step[0] > 0 && step[0] < day;
   return found.map((t) => {
-    const iso = cfDateTime(t, origin) || "";
-    return { value: (t - origin.epoch) / origin.unit, text: withTime ? iso.slice(0, 10) + " " + iso.slice(11, 16) : iso.slice(0, 10) };
+    const signed = cfDateTime(t, origin) || "";
+    const iso = signed.charAt(0) === "-" ? signed.slice(1) : signed;
+    const date = signed.slice(0, signed.length - iso.length) + iso.slice(0, 10);
+    return { value: (t - origin.epoch) / origin.unit, text: withTime ? date + " " + iso.slice(11, 16) : date };
   });
 }
 
 /** Whether an axis is labeled with dates: a CF time ({@link cfTimeOrigin})
  *  whose lowest and highest finite coordinates have one, as
  *  {@link formatAxisValue} writes it. A standard-calendar axis that starts in year 0 or earlier has no date
- *  there (CF's mixed calendar has no year 0, {@link cfDateTime}), so it is
+ *  there (CF makes negative years invalid on the mixed calendar, and year 0
+ *  marks a deprecated climatology; {@link cfDateTime}), so it is
  *  labeled with numbers from end to end, and its caption keeps the units
  *  (#1593), rather than numbers on one side of year 1 and dates on the
  *  other. `false` for an axis with no finite coordinates. Dates run on with
@@ -1801,9 +1835,9 @@ export function datedAxis(
     if (v < low) low = v;
     if (v > high) high = v;
   }
-  // A date starts `YYYY-MM-DD`; a number's minus signs are U+2212, so no
-  // number reads that way.
-  const dated = (v: number) => /^\d{4}-\d\d-\d\d/.test(formatAxisValue(v, axis.units, 0, axis.calendar));
+  // A date starts `YYYY-MM-DD`, or `-YYYY-MM-DD` before year 0; a number's
+  // minus signs are U+2212, so no number reads that way.
+  const dated = (v: number) => /^-?\d{4}-\d\d-\d\d/.test(formatAxisValue(v, axis.units, 0, axis.calendar));
   return low <= high && dated(low) && dated(high);
 }
 

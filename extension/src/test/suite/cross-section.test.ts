@@ -131,9 +131,21 @@ suite("Cross-sections", () => {
     // A field out of range is not rolled into the next month or day.
     assert.strictEqual(formatAxisValue(3, "days since 2020-13-45", 0, null), "3");
     assert.strictEqual(formatAxisValue(3, "days since 2020-01-01 10:60", 0, null), "3");
-    // An offset is `+h`, `+hh`, `+hhmm` or `+hh:mm`; `+123` could be either.
+    // An offset in CF 1.12 §4.4.1's four forms, signed or not (#1033): the
+    // hour (`-6`), hour and minute (`-6:00`, `5:30`), four digits (`0530`)
+    // or three (`123`, an hour and 23 minutes).
     assert.strictEqual(formatAxisValue(0, "hours since 2020-01-01 00:00 +0530", 0, null), "2019-12-31 18:30");
-    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 00:00 +123", 0, null), "3");
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 00:00 +123", 0, null), "2020-01-01 01:37");
+    assert.strictEqual(formatAxisValue(0, "hours since 2020-01-01 00:00 -6:00", 0, null), "2020-01-01 06:00");
+    assert.strictEqual(formatAxisValue(0, "hours since 2020-01-01 00:00 5:30", 0, null), "2019-12-31 18:30");
+    assert.strictEqual(formatAxisValue(0, "hours since 2020-01-01 00:00 530", 0, null), "2019-12-31 18:30");
+    // No sign and no time before it: a date's stray digits, not a zone.
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 0530", 0, null), "3");
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 00:00 +5:60", 0, null), "3");
+    // Nothing rolls over, but 24:00:00 is the end of its day.
+    assert.strictEqual(formatAxisValue(0, "hours since 2020-01-01 24:00:00", 0, null), "2020-01-02");
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 24:30", 0, null), "3");
+    assert.strictEqual(formatAxisValue(3, "hours since 2020-01-01 23:59:60", 0, null), "3");
     // A date past year 9999 has no YYYY-MM-DD form.
     assert.strictEqual(formatAxisValue(1e7, "days since 2000-01-01", 0, null), "10000000");
     // A long run of trailing spaces is read at once (no backtracking).

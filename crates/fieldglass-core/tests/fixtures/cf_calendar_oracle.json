@@ -1,0 +1,2787 @@
+{
+ "generator": "tools/cf_calendar_oracle.py",
+ "cftime": "1.6.5",
+ "seed": 1033,
+ "cases": [
+  {
+   "calendar": "standard",
+   "units": "days since 1582-10-04",
+   "value": 0,
+   "date": "1582-10-04T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1582-10-04",
+   "value": 1,
+   "date": "1582-10-15T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1582-10-15",
+   "value": -1,
+   "date": "1582-10-04T00:00:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1582-10-04 12:00",
+   "value": 0.5,
+   "date": "1582-10-15T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1800-01-01",
+   "value": -15769752,
+   "date": "0001-01-01T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1-1-1 00:00:0.0",
+   "value": 17067072,
+   "date": "1948-01-01T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1500-02-28",
+   "value": 1,
+   "date": "1500-02-29T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1900-02-28",
+   "value": 1,
+   "date": "1900-03-01T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 2000-02-28",
+   "value": 1,
+   "date": "2000-02-29T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1500-02-29",
+   "value": 0,
+   "date": "1500-02-29T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1700-02-29",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 2000-01-01",
+   "value": 360,
+   "date": "2000-12-26T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 0001-01-01",
+   "value": -1,
+   "date": null,
+   "cftime": "-0001-12-31T00:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 0001-01-01",
+   "value": -1,
+   "date": null,
+   "cftime": "-0001-12-31T00:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 0000-01-01",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 0000-01-01",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "standard",
+   "units": "days since -100-01-01",
+   "value": 0,
+   "date": null,
+   "cftime": "-0100-01-01T00:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since -100-01-01",
+   "value": 0,
+   "date": null,
+   "cftime": "-0100-01-01T00:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1582-10-10",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 0001-01-01",
+   "value": -1,
+   "date": "0000-12-31T00:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 0001-01-01",
+   "value": -367,
+   "date": "-0001-12-31T00:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 0000-01-01",
+   "value": 59,
+   "date": "0000-02-29T00:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -100-01-01",
+   "value": 400,
+   "date": "-0099-02-05T00:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -0001-03-01",
+   "value": -1,
+   "date": "-0001-02-28T00:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 1500-02-28",
+   "value": 1,
+   "date": "1500-03-01T00:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 1582-10-10",
+   "value": 0,
+   "date": "1582-10-10T00:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since 0000-01-01",
+   "value": -1,
+   "date": "-0001-12-31T00:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since -1-12-31",
+   "value": 1,
+   "date": "0000-01-01T00:00:00"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 0000-01-01",
+   "value": -1,
+   "date": "-0001-12-31T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 0000-01-01",
+   "value": -1,
+   "date": "-0001-12-30T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -0001-01-01",
+   "value": 360,
+   "date": "0000-01-01T00:00:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1900-02-28",
+   "value": 1,
+   "date": "1900-02-29T00:00:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 2100-02-28",
+   "value": 1,
+   "date": "2100-02-29T00:00:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 2000-01-01",
+   "value": 360,
+   "date": "2000-12-26T00:00:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1582-10-10",
+   "value": 0,
+   "date": "1582-10-10T00:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since 2000-01-01",
+   "value": 59,
+   "date": "2000-03-01T00:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since 2000-01-01",
+   "value": 365,
+   "date": "2001-01-01T00:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since 2000-01-01",
+   "value": 1460,
+   "date": "2004-01-01T00:00:00"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since 2000-02-28",
+   "value": 1,
+   "date": "2000-03-01T00:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since 2001-02-29",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 2001-01-01",
+   "value": 59,
+   "date": "2001-02-29T00:00:00"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since 2001-01-01",
+   "value": 366,
+   "date": "2002-01-01T00:00:00"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 1900-02-28",
+   "value": 1,
+   "date": "1900-02-29T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 2000-01-01",
+   "value": 360,
+   "date": "2001-01-01T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 2000-01-01",
+   "value": 58,
+   "date": "2000-02-29T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 2000-01-01",
+   "value": 59,
+   "date": "2000-02-30T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 2000-01-01",
+   "value": 60,
+   "date": "2000-03-01T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 2000-02-30",
+   "value": 0,
+   "date": "2000-02-30T00:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 2000-02-31",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "360_day",
+   "units": "minutes since 1870-01-01 00:00",
+   "value": 481140,
+   "date": "1870-12-05T03:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 2000-01-30 18:00",
+   "value": 7.5,
+   "date": "2000-02-01T01:30:00"
+  },
+  {
+   "calendar": "NoLeap",
+   "units": "days since 2000-01-01",
+   "value": 59,
+   "date": "2000-03-01T00:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 1992-10-8 15:15:42.5 -6:00",
+   "value": 0,
+   "date": "1992-10-08T21:15:42.500",
+   "cftime": "1992-10-08T15:15:42.500",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 -6",
+   "value": 0,
+   "date": "2000-01-01T06:00:00",
+   "cftime": "2000-01-01T00:00:00",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 -06",
+   "value": 0,
+   "date": "2000-01-01T06:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 +5:30",
+   "value": 0,
+   "date": "1999-12-31T18:30:00",
+   "cftime": "2000-01-01T00:00:00",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 5:30",
+   "value": 0,
+   "date": "1999-12-31T18:30:00",
+   "cftime": "2000-01-01T00:00:00",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 530",
+   "value": 0,
+   "date": "1999-12-31T18:30:00",
+   "cftime": "2000-01-01T00:00:00",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 +530",
+   "value": 0,
+   "date": "1999-12-31T18:30:00",
+   "cftime": "1999-12-29T19:00:00",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 -0530",
+   "value": 0,
+   "date": "2000-01-01T05:30:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 +05:30",
+   "value": 0,
+   "date": "1999-12-31T18:30:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 2000-03-01 00:00 +11",
+   "value": 0,
+   "date": "2000-02-28T13:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 2000-03-01 00:00 -9:45",
+   "value": 0,
+   "date": "2000-03-01T09:45:00",
+   "cftime": "2000-03-01T00:00:00",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01T00:00:00Z",
+   "value": 1,
+   "date": "2000-01-01T01:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00:00 UTC",
+   "value": 1,
+   "date": "2000-01-01T01:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 +15",
+   "value": 0,
+   "date": "1999-12-31T09:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 -0530",
+   "value": 0,
+   "date": "2000-01-01T05:30:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 0530",
+   "value": 0,
+   "date": null,
+   "cftime": "2000-01-01T00:00:00",
+   "why": "CF writes a zone offset after a time; with neither a time nor a sign these digits are no zone, and are refused; cftime ignores them"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 5",
+   "value": 0,
+   "date": null,
+   "cftime": "2000-01-01T00:00:00",
+   "why": "CF writes a zone offset after a time; with neither a time nor a sign these digits are no zone, and are refused; cftime ignores them"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 00:00 +5:60",
+   "value": 0,
+   "date": null,
+   "cftime": "2000-01-01T00:00:00",
+   "why": "a zone's minute of 60 is out of range, and is refused; cftime ignores the zone"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 24:00:00",
+   "value": 0,
+   "date": "2000-01-02T00:00:00",
+   "cftime": "refused",
+   "why": "24:00:00 is the end of its day, the next midnight; cftime refuses it"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 2000-02-30 24:00",
+   "value": 1,
+   "date": "2000-03-01T01:00:00",
+   "cftime": "refused",
+   "why": "24:00:00 is the end of its day, the next midnight; cftime refuses it"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 24:30",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 23:59:60",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 2000-01-01 23:60",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 2000-13-01",
+   "value": 0,
+   "date": null
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 9999-12-31",
+   "value": 1,
+   "date": null,
+   "cftime": "10000-01-01T00:00:00",
+   "why": "past year 9999 there is no four-digit year"
+  },
+  {
+   "calendar": "none",
+   "units": "days since 2000-01-01",
+   "value": 360,
+   "date": null
+  },
+  {
+   "calendar": "utc",
+   "units": "days since 2000-01-01",
+   "value": 360,
+   "date": null
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 1686-2-21",
+   "value": -1040236.0,
+   "date": null,
+   "cftime": "-1163-02-07T00:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1540-01-06 02:40:31 -11",
+   "value": -803938.875,
+   "date": "1448-04-21T02:48:01"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 1641-12-10T02:57:03",
+   "value": 55670.625,
+   "date": "1641-12-10T18:24:53.625"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 0024-04-02 11:02:34 0530",
+   "value": -200357.961,
+   "date": "0023-11-15T02:14:36.340",
+   "cftime": "0023-11-15T07:44:36.340",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 4-1-9 17:23",
+   "value": 24882723.0,
+   "date": "2842-08-16T20:23:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 478-3-10",
+   "value": -1553740828.0,
+   "date": null,
+   "cftime": "-2477-01-31T07:32:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 1685-04-13 15:59",
+   "value": -1210191535.678,
+   "date": null,
+   "cftime": "-0617-05-02T21:03:19.320",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 10-2-4",
+   "value": 4832.0,
+   "date": "0010-02-07T08:32:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 2019-10-25",
+   "value": -4315.625,
+   "date": "2007-12-31T09:00:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 0383-07-08 21:36:03 -6:30",
+   "value": -17078622.0,
+   "date": null,
+   "cftime": "-1566-03-28T15:36:03",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 0027-11-07T08:38:09",
+   "value": -22995205.312,
+   "date": null,
+   "cftime": "-2597-08-15T19:19:25.800",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 0044-11-27 09:02",
+   "value": 20429288609.0,
+   "date": "0692-04-09T11:25:29"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 1571-07-24 00:27",
+   "value": -546395.0,
+   "date": "1570-07-09T13:52:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 0034-01-04 21:48:22 +12:00",
+   "value": -1777434003.5,
+   "date": null,
+   "cftime": "-3347-08-08T05:44:52",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 0858-08-11 06:04:13 -12",
+   "value": 685969.0,
+   "date": "2736-09-28T18:04:13"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 1688-04-18T23:07:21",
+   "value": -828009880.5,
+   "date": "1662-01-22T12:22:40.500"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 0025-02-13 21:14",
+   "value": -26998.969,
+   "date": null,
+   "cftime": "-0050-03-15T21:58:38.400",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 0676-11-26 20:16:09 5",
+   "value": -306037.25,
+   "date": "0676-04-28T02:38:54",
+   "cftime": "0676-04-28T07:38:54",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1569-06-22 07:34",
+   "value": -704876.0,
+   "date": "1489-01-23T11:34:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 0646-04-14T18:10:17",
+   "value": 7.265,
+   "date": "0646-04-22T00:31:53"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 1636-04-05",
+   "value": -844433.818,
+   "date": "1636-03-26T05:26:06.182"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 1149-9-16 13:25:53 -08",
+   "value": -247831.5,
+   "date": "1149-09-14T00:35:21.500"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 1507-06-01 00:04:16 +06:30",
+   "value": -360330046.0,
+   "date": "0822-04-28T12:48:16"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 0781-01-26 13:46:48.5",
+   "value": -3651.0,
+   "date": "0781-01-24T00:55:48.500"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 0047-11-20",
+   "value": -39575.0,
+   "date": null,
+   "cftime": "-0062-07-15T00:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1576-03-02 01:08:00 +130",
+   "value": 5397.375,
+   "date": "1576-10-12T21:00:30",
+   "cftime": "1576-10-12T09:30:30",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1694-7-16 08:44",
+   "value": -676835.74,
+   "date": "1617-04-29T20:59:36"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 37-3-21 00:10:46 -11:00",
+   "value": -3069.839,
+   "date": "0036-11-13T13:20:25.600"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 0015-08-05 04:03:37 +10",
+   "value": 25383.077,
+   "date": "0085-01-31T19:54:29.800"
+  },
+  {
+   "calendar": "standard",
+   "units": "days since 25-4-6",
+   "value": -29304.0,
+   "date": null,
+   "cftime": "-0056-01-12T00:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1581-9-6 12:35",
+   "value": 88486.0,
+   "date": "1591-10-21T10:35:00"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 0019-10-12 11:56:59 -0600",
+   "value": -21225791.0,
+   "date": "0019-02-09T01:53:48"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 0041-08-08 13:55:53 -530",
+   "value": -591869.783,
+   "date": "0041-08-01T23:01:23.217",
+   "cftime": "0041-08-03T22:31:23.217",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 0507-11-16",
+   "value": 422575419.295,
+   "date": "1311-04-24T03:39:17.700"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 1826-10-11 13:14:23.5",
+   "value": -6223846.5,
+   "date": "1116-09-29T14:44:23.500"
+  },
+  {
+   "calendar": "standard",
+   "units": "minutes since 0006-03-09 20:02:17.5",
+   "value": 52069244.11,
+   "date": "0105-03-09T00:46:24.100"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 0023-01-27 15:52:56 -1:45",
+   "value": 2683.0,
+   "date": "0023-05-19T12:37:56",
+   "cftime": "0023-05-19T10:52:56",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "standard",
+   "units": "seconds since 1629-3-27T03:44:02",
+   "value": -629242.983,
+   "date": "1629-03-19T20:56:39.017"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 0041-12-03T18:41:38",
+   "value": -10094659.0,
+   "date": null,
+   "cftime": "-1111-05-09T23:41:38",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "standard",
+   "units": "hours since 727-1-22 01:25:11.5",
+   "value": -7326.721,
+   "date": "0726-03-22T18:41:55.900"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 0772-01-18 12:27:46 1130",
+   "value": 70854.0,
+   "date": "0966-01-13T00:57:46",
+   "cftime": "0966-01-13T12:27:46",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "minutes since 1257-2-5T09:38:45",
+   "value": 345033.0,
+   "date": "1257-10-03T00:11:45"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 0039-12-26 17:08:42 0730",
+   "value": 31371.25,
+   "date": "0125-11-15T15:38:42",
+   "cftime": "0125-11-15T23:08:42",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 44-9-7 13:48:53 +7:30",
+   "value": -149527.88,
+   "date": "0044-09-05T12:46:45.120",
+   "cftime": "0044-09-05T20:16:45.120",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1564-11-10 18:49:04 -1:00",
+   "value": -9.0,
+   "date": "1564-11-01T19:49:04",
+   "cftime": "1564-11-01T18:49:04",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 0028-04-08",
+   "value": -7.0,
+   "date": "0028-04-01T00:00:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 1669-12-21 22:26:29.5",
+   "value": -2137398218.0,
+   "date": "1602-03-30T12:42:51.500"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 0045-05-07T06:31:38",
+   "value": 17030797.745,
+   "date": "0045-11-20T09:18:15.745"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1587-09-21T17:26:22",
+   "value": 1392645.5,
+   "date": "5400-08-28T05:26:22"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 1505-11-21 20:48:36 +12:30",
+   "value": 1636188185.25,
+   "date": "1557-09-26T17:01:41.250"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 0253-08-04",
+   "value": -1224833.611,
+   "date": null,
+   "cftime": "-3101-03-06T09:20:09.600",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 1558-11-11T14:13:51",
+   "value": -3266199152.0,
+   "date": "1455-05-13T08:41:19"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1607-01-05",
+   "value": -599240.375,
+   "date": null,
+   "cftime": "-0035-05-09T15:00:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "minutes since 1660-4-2T11:28:46",
+   "value": 13609.5,
+   "date": "1660-04-11T22:18:16"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 0013-01-02 00:14",
+   "value": 30624.314,
+   "date": "0096-11-06T07:46:09.600"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 47-7-27T10:50:51",
+   "value": -811034.5,
+   "date": "0047-07-18T01:33:36.500"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1689-7-3T07:19:39",
+   "value": -348.0,
+   "date": "1688-07-20T07:19:39"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 2014-10-18",
+   "value": 3879.25,
+   "date": "2015-03-28T15:15:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "minutes since 1595-03-16 17:51:16 +10:00",
+   "value": -8792449.125,
+   "date": "1578-06-17T11:02:08.500"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1646-06-04T08:31:17",
+   "value": -160.11,
+   "date": "1645-12-26T05:52:53"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 1993-4-13 02:11",
+   "value": -13999760.0,
+   "date": "0396-03-11T18:11:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "minutes since 1503-03-13",
+   "value": -36420076.0,
+   "date": "1433-12-13T06:44:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 1623-11-14 20:47:37 +06:45",
+   "value": 375981657.676,
+   "date": "1635-10-14T05:23:34.676"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1558-07-03T23:06:28",
+   "value": 12768.0,
+   "date": "1593-06-27T23:06:28"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 1135-06-22",
+   "value": -143.25,
+   "date": "1135-06-16T00:45:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 0523-03-28T04:46:25",
+   "value": 2126249358.75,
+   "date": "0590-08-12T13:35:43.750"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "minutes since 1600-02-23 03:31:39 -11:45",
+   "value": -15018300.523,
+   "date": "1571-07-26T06:16:07.620"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 1565-9-1 00:18",
+   "value": 244.0,
+   "date": "1566-05-03T00:18:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 0047-06-28 04:23:34.5",
+   "value": 126890301330.75,
+   "date": "4068-06-22T22:19:05.250"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 2008-02-06 02:55:36.5",
+   "value": 685846177.875,
+   "date": "2029-10-31T03:45:14.375"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 1517-06-13 15:42",
+   "value": 10145439377.0,
+   "date": "1838-12-21T17:18:17"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 0009-06-10 19:49:26.5",
+   "value": -948.24,
+   "date": "0009-05-02T07:35:02.500"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 1570-02-17T00:49:16",
+   "value": -4608.0,
+   "date": "1569-08-09T00:49:16"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "days since 0020-12-22",
+   "value": -186.273,
+   "date": "0020-06-18T17:26:52.800"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "seconds since 0005-12-04",
+   "value": 8754338.0,
+   "date": "0006-03-15T07:45:38"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 0009-03-23 08:56:32 -12:45",
+   "value": -815.625,
+   "date": "0009-02-17T22:04:02"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 1422-12-03 14:18:05.5",
+   "value": -9063019.148,
+   "date": "0389-01-14T19:09:12.700"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 1520-04-11 22:40",
+   "value": 173.25,
+   "date": "1520-04-19T03:55:00"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 1677-9-23 05:00:52 +4:45",
+   "value": 191.491,
+   "date": "1677-09-30T23:45:19.600",
+   "cftime": "1677-10-01T04:30:19.600",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "gregorian",
+   "units": "hours since 1567-10-17 16:35:42.5",
+   "value": -40.0,
+   "date": "1567-10-16T00:35:42.500"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since -1789-12-5 16:07:03 -0745",
+   "value": 20131704.0,
+   "date": "-1788-07-26T00:00:27"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since -0457-01-14 23:14:53.5",
+   "value": 372974.0,
+   "date": "-0457-09-30T23:28:53.500"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since -0049-01-05 05:12",
+   "value": -41529736.0,
+   "date": "-0128-01-19T02:56:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since 121-11-26",
+   "value": 153315.0,
+   "date": "0121-11-27T18:35:15"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since 0303-03-28",
+   "value": -11149192.551,
+   "date": "0302-11-18T23:00:07.449"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -0175-02-27 02:36:04.5",
+   "value": -2453.524,
+   "date": "-0182-06-10T14:01:30.900"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since -13-3-26 23:25:53.5",
+   "value": 15345354.0,
+   "date": "-0013-09-20T14:01:47.500"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since -2-12-8 07:03",
+   "value": -254497.354,
+   "date": "-0002-06-14T13:25:38.760"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since 0890-10-16 19:07:59.5",
+   "value": 821748986.0,
+   "date": "2453-03-15T19:33:59.500"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since 0010-04-25 18:30:07 +000",
+   "value": -853247.375,
+   "date": "-0088-12-23T19:07:37"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since 2062-02-21 14:43",
+   "value": -743083.0,
+   "date": "2062-02-13T00:18:17"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since 0417-02-27T04:24:16",
+   "value": -87534232125.0,
+   "date": "-2357-04-23T11:55:31"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 1635-02-26 04:48",
+   "value": -5.625,
+   "date": "1635-02-20T13:48:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since 0030-12-18T09:46:53",
+   "value": 545395.0,
+   "date": "0030-12-24T17:16:48"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since 22-3-17 14:56:01.5",
+   "value": -13751770.037,
+   "date": "-1547-05-31T04:53:48.300"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -0029-10-26T03:34:08",
+   "value": -29949.0,
+   "date": "-0111-10-26T03:34:08"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since -0005-11-20 12:40:50.5",
+   "value": -315475.647,
+   "date": "-0005-04-15T10:45:11.680"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since 0071-03-07 08:03",
+   "value": 704653062.731,
+   "date": "1410-12-15T17:45:43.860"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -0577-03-27T07:40:04",
+   "value": -6.5,
+   "date": "-0577-03-20T19:40:04"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -1259-12-14T11:41:42",
+   "value": -30055.875,
+   "date": "-1341-08-30T14:41:42"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since -0422-06-05",
+   "value": -332352.0,
+   "date": "-0423-10-17T04:48:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 1021-03-12",
+   "value": 998396.0,
+   "date": "3754-09-16T00:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since -1372-01-10 12:20",
+   "value": -13157625.0,
+   "date": "-2873-01-05T03:20:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since 289-3-3T00:09:13",
+   "value": 5216.0,
+   "date": "0289-03-06T15:05:13"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since 0749-12-24 08:30",
+   "value": 171081.014,
+   "date": "0750-04-22T03:51:00.840"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since -0004-10-09",
+   "value": -844536084.0,
+   "date": "-0030-01-04T06:38:36"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -1127-3-14",
+   "value": 744855.646,
+   "date": "0912-07-18T15:30:14.400"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 27-12-26 02:35:08 -1200",
+   "value": -30892.875,
+   "date": "-0057-05-28T17:35:08"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "seconds since 27-9-23 13:49:44.5",
+   "value": -17990545.5,
+   "date": "0027-02-27T08:27:19"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since -0037-06-06T16:30:59",
+   "value": 2300.0,
+   "date": "-0037-09-10T12:30:59"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since -46-6-27 05:33",
+   "value": 91.5,
+   "date": "-0046-07-01T01:03:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since -1531-8-5T23:51:15",
+   "value": -183732.375,
+   "date": "-1552-08-20T11:28:45"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 0022-06-25 09:36",
+   "value": 698256.0,
+   "date": "1934-03-30T09:36:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since 0036-12-11 21:27:12 +11:45",
+   "value": 17589941.948,
+   "date": "2043-08-06T15:39:04.800"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since -0025-10-17 19:54:52.5",
+   "value": -4.0,
+   "date": "-0025-10-13T19:54:52.500"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since -0032-01-23",
+   "value": 31880385.975,
+   "date": "0028-09-03T03:45:58.500"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since 1005-12-11T04:17:34",
+   "value": 5821676.0,
+   "date": "1670-01-28T00:17:34"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "hours since -0334-12-26T11:04:56",
+   "value": -413.0,
+   "date": "-0334-12-09T06:04:56"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "days since 1218-05-17",
+   "value": 1003014.5,
+   "date": "3964-07-14T12:00:00"
+  },
+  {
+   "calendar": "proleptic_gregorian",
+   "units": "minutes since 0609-02-16 11:43:58 -05:45",
+   "value": 17868827.75,
+   "date": "0643-02-07T15:16:43"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 1380-2-18 04:51:08.5",
+   "value": 10910.0,
+   "date": "1380-02-25T18:41:08.500"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1290-1-21 05:43:36 -10:00",
+   "value": -9.0,
+   "date": "1290-01-12T15:43:36"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 0005-06-22",
+   "value": 13522.743,
+   "date": "0005-07-01T09:22:44.580"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 0019-03-18 03:43",
+   "value": 3893.5,
+   "date": "0029-11-13T15:43:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 1664-05-25 23:26:07 12:45",
+   "value": -31430310.875,
+   "date": "1604-08-21T20:10:14.500",
+   "cftime": "1604-08-22T08:55:14.500",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "julian",
+   "units": "hours since 49-2-20 10:26",
+   "value": -19509097.803,
+   "date": null,
+   "cftime": "-2178-08-07T08:37:49.200",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 0008-04-23 22:51:40.5",
+   "value": 9.219,
+   "date": "0008-05-03T04:07:02.100"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1502-11-21 16:35:52 +00:45",
+   "value": -12506.375,
+   "date": "1468-08-25T06:50:52"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1564-09-27",
+   "value": -7.244,
+   "date": "1564-09-19T18:08:38.400"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 1259-10-09",
+   "value": 647154682.419,
+   "date": "2490-03-12T23:22:25.140"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 13-2-14 10:26",
+   "value": 20985562.0,
+   "date": "0053-01-08T17:48:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1615-4-1 08:46:47 -1100",
+   "value": -1294889.75,
+   "date": null,
+   "cftime": "-1931-01-13T01:46:47",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 446-1-5 04:50:07 +745",
+   "value": 41486101421.625,
+   "date": "1760-08-17T02:08:48.625",
+   "cftime": "1760-08-14T07:53:48.625",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 0034-03-12",
+   "value": -795948738.479,
+   "date": null,
+   "cftime": "-1481-11-12T19:41:31.260",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 1626-06-22T11:04:01",
+   "value": -52135807.0,
+   "date": "1527-05-08T00:57:01"
+  },
+  {
+   "calendar": "julian",
+   "units": "hours since 1323-05-08",
+   "value": 26135319.375,
+   "date": "4304-10-15T15:22:30"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 1564-07-04 06:10:09 -400",
+   "value": -156050.0,
+   "date": "1564-07-02T14:49:19",
+   "cftime": "1564-07-04T02:49:19",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1602-02-16 12:29",
+   "value": -1213061.625,
+   "date": null,
+   "cftime": "-1721-12-11T21:29:00",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 1585-01-27 12:21:24 -06:30",
+   "value": 6825.125,
+   "date": "1585-02-01T12:36:31.500"
+  },
+  {
+   "calendar": "julian",
+   "units": "hours since 2054-04-01 04:14",
+   "value": 4152777.0,
+   "date": "2527-12-26T13:14:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1610-04-25T06:17:05",
+   "value": 9.982,
+   "date": "1610-05-05T05:51:09.800"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 1657-11-13 20:08",
+   "value": -1116856445.596,
+   "date": null,
+   "cftime": "-0467-05-29T02:02:24.240",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 25-6-22T09:37:03",
+   "value": -1090263909.375,
+   "date": null,
+   "cftime": "-2049-07-27T16:27:40.500",
+   "why": "negative years are invalid on standard and julian, and year 0 marks a deprecated climatology, so it is not dated (CF 1.12 4.4.2)"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 1581-08-25",
+   "value": -19787083898.0,
+   "date": "0954-08-19T19:48:22"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1867-05-27",
+   "value": -28002.125,
+   "date": "1790-09-25T21:00:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 0356-12-10 05:30",
+   "value": 20232501.0,
+   "date": "0395-05-30T13:51:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 5-3-11 07:00",
+   "value": 439470.0,
+   "date": "0006-01-10T11:30:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "hours since 1898-01-01 16:06:24 +745",
+   "value": 35793227.875,
+   "date": "5981-03-10T20:13:54",
+   "cftime": "5981-03-08T01:58:54",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "julian",
+   "units": "hours since 1636-04-01 16:56:01 -00:45",
+   "value": -667281.527,
+   "date": "1560-02-17T08:09:23.800"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 1847-11-10T11:04:10",
+   "value": -2857658770.0,
+   "date": "1757-04-21T16:58:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 1521-2-19 01:53:00 0:30",
+   "value": 371.0,
+   "date": "1522-02-25T01:23:00",
+   "cftime": "1522-02-25T01:53:00",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 0049-04-12 00:37:27 -11:00",
+   "value": 559390.275,
+   "date": "0049-04-18T23:00:37.275"
+  },
+  {
+   "calendar": "julian",
+   "units": "minutes since 0033-08-06 05:23:49 +12:45",
+   "value": -4188.0,
+   "date": "0033-08-02T18:50:49"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 0038-11-20T12:42:50",
+   "value": -4.416,
+   "date": "0038-11-16T02:43:47.600"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 0481-03-17 11:19",
+   "value": 14236.0,
+   "date": "0520-03-08T11:19:00"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 0438-09-17T05:11:09",
+   "value": 1945895488.0,
+   "date": "0500-05-16T03:42:37"
+  },
+  {
+   "calendar": "julian",
+   "units": "hours since 1509-01-03T03:40:16",
+   "value": 1315.0,
+   "date": "1509-02-26T22:40:16"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 0113-05-12 01:37",
+   "value": -360178.0,
+   "date": "0113-05-07T21:34:02"
+  },
+  {
+   "calendar": "julian",
+   "units": "days since 0942-10-27 12:29",
+   "value": -196623.426,
+   "date": "0404-06-30T02:15:33.600"
+  },
+  {
+   "calendar": "julian",
+   "units": "seconds since 1684-11-11",
+   "value": -29335302.5,
+   "date": "1683-12-07T11:18:17.500"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 0031-08-06 21:27",
+   "value": 7832.0,
+   "date": "0032-06-29T05:27:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "minutes since -0014-08-27",
+   "value": -177826.125,
+   "date": "-0014-04-25T12:13:52.500"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since -1311-9-27",
+   "value": -96851189689.0,
+   "date": "-4382-08-10T03:45:11"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since -1746-07-12 19:12:38 3:30",
+   "value": -1240300878.25,
+   "date": "-1785-03-14T07:41:19.750",
+   "cftime": "-1785-03-14T11:11:19.750",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since -0009-10-12 07:25",
+   "value": -2.0,
+   "date": "-0009-10-10T07:25:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 87-8-20 01:38:07 -11:30",
+   "value": -4150.0,
+   "date": "0087-02-28T15:08:07"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 0011-11-06",
+   "value": -604124.0,
+   "date": "0011-10-30T00:11:16"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 0582-03-03T01:01:27",
+   "value": -753852.625,
+   "date": "0496-02-10T12:23:57"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since -1248-09-23 19:33:20 -845",
+   "value": 743211.0,
+   "date": "-1248-10-02T18:45:11",
+   "cftime": "-1248-10-05T22:00:11",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "noleap",
+   "units": "minutes since -0041-04-24 09:01:35 0000",
+   "value": 343023796.875,
+   "date": "0611-12-11T08:18:27.500"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 0137-10-20T13:55:32",
+   "value": -610120026.625,
+   "date": "0118-06-16T00:08:25.375"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since -0648-07-13 06:57:17 +01",
+   "value": -20668.625,
+   "date": "-0705-11-26T14:57:17"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 1346-1-12 06:43:07 -11:30",
+   "value": 41513107519.125,
+   "date": "2662-05-28T12:58:26.125"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 2027-08-09 11:08:34 +00",
+   "value": 162.806,
+   "date": "2027-08-16T05:56:55.600"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 1991-06-06 04:00:46 -000",
+   "value": 589200.625,
+   "date": "1991-06-12T23:40:46.625"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since 2002-6-8 02:17",
+   "value": 161.0,
+   "date": "2002-11-16T02:17:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 320-4-17 23:06",
+   "value": -13407925639.625,
+   "date": "-0105-02-17T15:18:40.375"
+  },
+  {
+   "calendar": "noleap",
+   "units": "minutes since 1108-04-01 00:07",
+   "value": 39149.237,
+   "date": "1108-04-28T04:36:14.220"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 0039-06-24T22:46:02",
+   "value": -167.0,
+   "date": "0039-06-17T23:46:02"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since -40-3-2T22:32:55",
+   "value": 140.625,
+   "date": "-0040-07-21T13:32:55"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since 2065-05-03 10:27:02 +0000",
+   "value": 26869.528,
+   "date": "2138-12-13T23:07:21.200"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since -128-3-12 01:11:07 +07:30",
+   "value": 3787.0,
+   "date": "-0128-08-16T12:41:07"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 0249-10-06 22:32:18 -08:45",
+   "value": 17298975.125,
+   "date": "2224-07-14T22:24:48"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since -0605-09-13 06:03:46 +10",
+   "value": 557266079.881,
+   "date": "-0587-05-15T16:11:45.881"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 1372-02-03",
+   "value": 51414017461.854,
+   "date": "3002-06-02T15:31:01.854"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 0023-11-20",
+   "value": -364582.546,
+   "date": "0023-11-15T18:43:37.454"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 0040-01-05T02:12:20",
+   "value": -22893457.875,
+   "date": "-2574-08-09T00:19:50"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since -37-1-17T07:16:38",
+   "value": -12115466.125,
+   "date": "-0038-08-30T01:52:11.875"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 0047-07-19T18:45:54",
+   "value": 12683527.24,
+   "date": "0047-12-13T13:58:01.240"
+  },
+  {
+   "calendar": "noleap",
+   "units": "minutes since -0036-01-19",
+   "value": 458572761.0,
+   "date": "0836-07-11T07:21:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since -0940-04-12 00:43:18 -07:30",
+   "value": 13121.928,
+   "date": "-0939-10-11T02:08:58.800"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 0005-08-05",
+   "value": -2790.0,
+   "date": "0005-04-10T18:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "seconds since 0109-01-03 15:02:05 -1130",
+   "value": -33745753847.0,
+   "date": "-0962-12-09T06:01:18"
+  },
+  {
+   "calendar": "noleap",
+   "units": "minutes since -1615-2-9",
+   "value": 1501638187.625,
+   "date": "1242-02-08T07:07:37.500"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since 869-11-19 06:49",
+   "value": -18279278.0,
+   "date": "-1217-03-17T16:49:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since -0010-05-13",
+   "value": -1.0,
+   "date": "-0010-05-12T00:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since -1302-06-03",
+   "value": -149.138,
+   "date": "-1302-05-27T18:51:43.200"
+  },
+  {
+   "calendar": "noleap",
+   "units": "days since -572-2-5",
+   "value": 39053.375,
+   "date": "-0465-02-03T09:00:00"
+  },
+  {
+   "calendar": "noleap",
+   "units": "minutes since -0051-06-14 02:55:22 -0200",
+   "value": 43409721.875,
+   "date": "0032-01-15T20:17:14.500"
+  },
+  {
+   "calendar": "noleap",
+   "units": "hours since -1735-06-09 15:45:25.5",
+   "value": 7222.325,
+   "date": "-1734-04-06T14:04:55.500"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since 0638-05-12 07:56:45 -03",
+   "value": -58553882145.986,
+   "date": "-1219-08-18T11:40:59.014"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since 0047-02-02",
+   "value": -67755985922.0,
+   "date": "-2102-07-24T04:47:58"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since -0576-05-18",
+   "value": 208.94,
+   "date": "-0576-05-26T16:56:24"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since -0208-11-20",
+   "value": -10.0,
+   "date": "-0208-11-10T00:00:00"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since 1707-08-03",
+   "value": -360574.375,
+   "date": "0719-09-17T15:00:00"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -1659-6-12 14:08:12.5",
+   "value": -20773649211.0,
+   "date": "-2318-09-19T20:01:21.500"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since 0020-03-02 03:19:55 +8:00",
+   "value": 33100527.625,
+   "date": "3798-10-06T10:57:25",
+   "cftime": "3798-10-06T18:57:25",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since -1487-10-27",
+   "value": -303839.897,
+   "date": "-1521-02-19T00:06:10.800"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since -625-4-20 09:58",
+   "value": 51774.412,
+   "date": "-0619-03-18T16:22:43.200"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since 160-5-13",
+   "value": -1493880763.0,
+   "date": "0112-12-28T17:07:17"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since -0622-01-25 02:54:10 +100",
+   "value": 87.75,
+   "date": "-0622-01-28T17:39:10",
+   "cftime": "-0622-01-28T08:39:10",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -1110-2-8T16:21:54",
+   "value": -3072871217.0,
+   "date": "-1208-09-01T01:01:37"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since -1323-5-14",
+   "value": -195.585,
+   "date": "-1324-10-30T09:57:36"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since 0147-02-22 01:46:59 -01:00",
+   "value": 224.844,
+   "date": "0147-10-04T23:02:20.600"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -0028-11-17 08:28",
+   "value": 410426.0,
+   "date": "-0028-11-22T02:28:26"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -1287-6-26 14:06:14 11",
+   "value": 1182726016.341,
+   "date": "-1250-12-27T02:06:30.341",
+   "cftime": "-1250-12-27T13:06:30.341",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since -1847-03-10 20:18:16.5",
+   "value": 34745144.75,
+   "date": "2119-07-13T05:03:16.500"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -0076-03-21 05:34:04.5",
+   "value": -1660480822.0,
+   "date": "-0129-07-25T16:53:42.500"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since 1139-07-10 11:38",
+   "value": -115852.375,
+   "date": "1126-04-19T07:15:30"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -0017-03-11 14:39:18 -09",
+   "value": 5779386.25,
+   "date": "-0017-05-17T21:02:24.250"
+  },
+  {
+   "calendar": "365_day",
+   "units": "minutes since -738-7-26 09:14:53 -11:00",
+   "value": 8585.75,
+   "date": "-0738-08-01T19:20:38"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since -45-11-21",
+   "value": -129.0,
+   "date": "-0045-11-15T15:00:00"
+  },
+  {
+   "calendar": "365_day",
+   "units": "minutes since 0000-12-20T08:30:04",
+   "value": -1288083276.0,
+   "date": "-2450-04-12T01:54:04"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since 1159-08-28 14:50:21.5",
+   "value": -5040.358,
+   "date": "1159-01-30T14:28:52.700"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since -23-2-18",
+   "value": 118.0,
+   "date": "-0023-02-22T22:00:00"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since 0027-09-16 04:41:21 +03:00",
+   "value": -110395.375,
+   "date": "-0275-04-03T16:41:21"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since 1819-9-13 10:33:20 -00:30",
+   "value": 6717.245,
+   "date": "1820-06-20T08:18:02"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -1364-2-7 16:14:29 -03:45",
+   "value": 30909549667.0,
+   "date": "-0384-03-29T06:00:36"
+  },
+  {
+   "calendar": "365_day",
+   "units": "minutes since -0037-11-04",
+   "value": -8212.95,
+   "date": "-0037-10-29T07:07:03"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -1198-01-09 03:30:50 +01",
+   "value": -354088.262,
+   "date": "-1198-01-05T00:09:21.738"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since 0042-01-16 22:38:37 11:00",
+   "value": -19763819.0,
+   "date": "0041-06-01T17:41:38",
+   "cftime": "0041-06-02T04:41:38",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since 551-10-27T17:33:00",
+   "value": 1534.0,
+   "date": "0551-12-30T15:33:00"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since 463-1-9",
+   "value": 2909.0,
+   "date": "0463-05-10T05:00:00"
+  },
+  {
+   "calendar": "365_day",
+   "units": "minutes since -0008-01-04 09:28:34 -11:00",
+   "value": -4023.0,
+   "date": "-0008-01-02T01:25:34"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since 47-8-2T20:48:25",
+   "value": 7.0,
+   "date": "0047-08-09T20:48:25"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since 0001-08-09 22:11",
+   "value": 22980.429,
+   "date": "0064-07-26T08:28:45.600"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -1143-9-22T17:08:41",
+   "value": -25770053.152,
+   "date": "-1144-11-28T10:47:47.848"
+  },
+  {
+   "calendar": "365_day",
+   "units": "seconds since -0123-01-07",
+   "value": -642185.934,
+   "date": "-0124-12-30T13:36:54.066"
+  },
+  {
+   "calendar": "365_day",
+   "units": "days since 0318-06-26T05:30:41",
+   "value": 8.079,
+   "date": "0318-07-04T07:24:26.600"
+  },
+  {
+   "calendar": "365_day",
+   "units": "hours since 0031-09-17T15:39:44",
+   "value": -70.59,
+   "date": "0031-09-14T17:04:20"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -1448-10-5 05:58:13.5",
+   "value": 119.0,
+   "date": "-1448-10-10T04:58:13.500"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -1656-8-4 23:29",
+   "value": -1.064,
+   "date": "-1656-08-04T22:25:09.600"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since 0216-12-06 19:23:11 -12:00",
+   "value": -265737.25,
+   "date": "0216-12-04T05:34:13.750"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -0881-11-23",
+   "value": -34449202.0,
+   "date": "-4802-01-30T14:00:00"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since 990-3-11 10:07:13.5",
+   "value": 8734652.353,
+   "date": "0990-06-20T12:24:45.853"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 0087-10-17 09:19",
+   "value": -15688.0,
+   "date": "0044-12-06T09:19:00"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since 0029-06-25T10:10:02",
+   "value": -111320.375,
+   "date": "0029-06-24T03:14:41.625"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since 0776-11-03 00:04",
+   "value": -19395743.886,
+   "date": "-1432-10-06T00:10:50.400"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 1587-07-21 09:37",
+   "value": 7.833,
+   "date": "1587-07-29T05:36:31.200"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -0222-11-09 17:10:19 -1:30",
+   "value": 94.125,
+   "date": "-0222-11-13T16:47:49",
+   "cftime": "-0222-11-13T15:17:49",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since 0972-06-13",
+   "value": 385207.0,
+   "date": "1016-04-20T07:00:00"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since -0209-01-13 06:20:59 -11:45",
+   "value": -9.375,
+   "date": "-0209-01-04T09:05:59"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "minutes since 1378-12-24",
+   "value": 446132704.155,
+   "date": "2225-06-19T09:04:09.300"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -1614-11-25 22:00:07 +11:00",
+   "value": 1867.5,
+   "date": "-1613-02-11T06:30:07"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since -1469-6-1 18:30:16.5",
+   "value": 4.304,
+   "date": "-1469-06-06T01:48:02.100"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "minutes since -0030-10-13 07:03",
+   "value": -1751.339,
+   "date": "-0030-10-12T01:51:39.660"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since -0024-03-22 11:51:49 -1:45",
+   "value": 525972.25,
+   "date": "1413-04-21T19:36:49",
+   "cftime": "1413-04-21T17:51:49",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since 1183-11-26T00:58:59",
+   "value": 29441703870.25,
+   "date": "2114-12-10T12:03:29.250"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since -8-6-11 16:54:20.5",
+   "value": 5.0,
+   "date": "-0008-06-16T16:54:20.500"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -1935-01-26 01:51:21 -0000",
+   "value": 5472.015,
+   "date": "-1935-09-10T01:52:15"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -0010-01-02T17:12:33",
+   "value": 163.25,
+   "date": "-0010-01-09T12:27:33"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "minutes since 0225-09-01 04:16:11.5",
+   "value": -7184.0,
+   "date": "0225-08-27T04:32:11.500"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -151-4-26 18:25",
+   "value": -3508.5,
+   "date": "-0152-12-02T13:55:00"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "minutes since 0014-01-15 05:06:12.5",
+   "value": 56095662.0,
+   "date": "0120-06-22T12:48:12.500"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "minutes since -1378-06-13 08:40:59 +02",
+   "value": 163880.75,
+   "date": "-1378-10-05T02:01:44"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since 1950-05-26T07:54:51",
+   "value": 7372.0,
+   "date": "1951-03-28T11:54:51"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "minutes since 0273-03-25T08:30:09",
+   "value": 962405.0,
+   "date": "0275-01-21T16:35:09"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since 71-6-8 16:57:39 0600",
+   "value": -7698554.0,
+   "date": "-0805-01-03T08:57:39",
+   "cftime": "-0805-01-03T14:57:39",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 0030-02-20T22:57:13",
+   "value": 9.0,
+   "date": "0030-02-29T22:57:13"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "minutes since -1031-7-8 14:08",
+   "value": 1355826100.298,
+   "date": "1542-01-18T11:48:17.880"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 0508-12-24 01:11:29.5",
+   "value": -28750.76,
+   "date": "0430-06-04T06:57:05.500"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since -1599-9-9 11:11:19 +08:00",
+   "value": 1855910770.0,
+   "date": "-1540-05-18T13:57:29"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since -1424-10-27 21:35",
+   "value": -30518526.0,
+   "date": "-1425-11-09T16:12:54"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since -0003-10-12 06:47:22 1145",
+   "value": -636326.0,
+   "date": "-0003-10-04T10:16:56",
+   "cftime": "-0003-10-04T22:01:56",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since -0012-06-06 23:56:43 -00:00",
+   "value": 1827392.75,
+   "date": "-0012-06-28T03:33:15.750"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -900-3-11 18:23:25 +08:00",
+   "value": 20679361.557,
+   "date": "1454-05-26T11:56:50.200"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since 261-6-27",
+   "value": 220.0,
+   "date": "0261-07-06T04:00:00"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "hours since -1247-08-02 17:25:32 -12:30",
+   "value": 404587.372,
+   "date": "-1201-08-25T01:17:51.200"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "days since 1574-01-16 10:02:51 +9",
+   "value": 9.0,
+   "date": "1574-01-25T01:02:51",
+   "cftime": "1574-01-25T10:02:51",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "all_leap",
+   "units": "seconds since 0943-03-20",
+   "value": 24403152.158,
+   "date": "0943-12-27T10:39:12.158"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since 2070-3-8 20:33:48 +12:45",
+   "value": -8.0,
+   "date": "2070-02-29T07:48:48"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since -0024-06-14 22:33:03.5",
+   "value": 3115134835.0,
+   "date": "0074-12-18T17:46:58.500"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since 742-7-23 17:42:22 -10",
+   "value": 142925.036,
+   "date": "0742-07-25T19:24:27.036"
+  },
+  {
+   "calendar": "366_day",
+   "units": "hours since 1383-1-17T04:47:51",
+   "value": -22570297.0,
+   "date": "-1187-07-26T03:47:51"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since -0605-09-17 10:01:13 9",
+   "value": -416330.375,
+   "date": "-0606-12-02T22:10:50.500",
+   "cftime": "-0606-12-03T07:10:50.500",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since -485-6-7T21:35:15",
+   "value": -128119574542.0,
+   "date": "-4537-11-21T10:52:53"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since 0262-05-02T09:51:25",
+   "value": -967295337.056,
+   "date": "0231-09-29T20:42:27.944"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since 0467-09-20T00:12:27",
+   "value": 2.0,
+   "date": "0467-09-22T00:12:27"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since -1938-2-21 00:11:53 +10:30",
+   "value": -38613848.625,
+   "date": "-2012-11-15T09:33:15.500"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since -10-3-22 00:14:08 +9",
+   "value": 6.0,
+   "date": "-0010-03-27T15:14:08",
+   "cftime": "-0010-03-28T00:14:08",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since -0065-04-22T05:58:23",
+   "value": 13625602.875,
+   "date": "-0065-09-26T22:51:45.875"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since -0039-05-04 06:29",
+   "value": -1037414107.0,
+   "date": "-2008-12-17T19:22:00"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since 0096-09-17 01:44:06 -11",
+   "value": 39037712432.0,
+   "date": "1331-03-16T21:44:38"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since 0030-04-05",
+   "value": 15102818793.0,
+   "date": "0507-11-10T03:26:33"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since -0047-05-12 06:06:16 -11:30",
+   "value": 9898.0,
+   "date": "-0047-05-19T14:34:16"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since -0014-08-28T18:56:43",
+   "value": -8872.625,
+   "date": "-0038-06-01T03:56:43"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since -2-11-4T14:21:30",
+   "value": -20639196.637,
+   "date": "-0002-03-10T17:14:53.363"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since -0633-12-10 02:06:37 +545",
+   "value": 3.419,
+   "date": "-0633-12-13T06:24:58.600",
+   "cftime": "-0633-12-11T06:09:58.600",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since -0038-12-01",
+   "value": 316409.25,
+   "date": "-0037-07-07T17:29:15"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since 45-10-26 22:53:20.5",
+   "value": -392.84,
+   "date": "0044-09-30T02:43:44.500"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since 1215-10-23 08:10",
+   "value": 30587.0,
+   "date": "1299-05-19T08:10:00"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since 35-12-14 11:20:38 -0000",
+   "value": -183694847.0,
+   "date": "-0313-05-30T14:33:38"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since 0009-08-23T07:06:19",
+   "value": -2719.0,
+   "date": "0009-08-21T09:47:19"
+  },
+  {
+   "calendar": "366_day",
+   "units": "hours since 1078-04-22 22:19",
+   "value": 18314828.997,
+   "date": "3163-04-30T19:18:49.200"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since 1122-03-11 15:52",
+   "value": -578914.0,
+   "date": "1122-03-04T23:03:26"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since -1169-12-01",
+   "value": -3.446,
+   "date": "-1169-11-27T13:17:45.600"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since 738-12-21 09:00:32 -645",
+   "value": 26076.767,
+   "date": "0810-03-21T10:10:00.800",
+   "cftime": "0810-03-23T19:25:00.800",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "366_day",
+   "units": "hours since -1031-06-09",
+   "value": -827354.24,
+   "date": "-1125-03-31T21:45:36"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since 1447-12-28T19:42:45",
+   "value": 1297312057.625,
+   "date": "3909-06-30T23:20:22.500"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since -0038-01-23T05:36:18",
+   "value": -281841.375,
+   "date": "-0039-07-11T12:14:55.500"
+  },
+  {
+   "calendar": "366_day",
+   "units": "hours since 636-7-28 12:49",
+   "value": -32378415.026,
+   "date": "-3050-07-03T21:47:26.400"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since 0029-10-01T11:55:43",
+   "value": 12893.54,
+   "date": "0064-12-24T00:53:19"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since -0669-03-19",
+   "value": -48.0,
+   "date": "-0669-01-31T00:00:00"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since 1746-03-24 11:17:32.5",
+   "value": 8202.0,
+   "date": "1746-03-30T03:59:32.500"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since -1808-11-26 08:28:44 -04:30",
+   "value": -12098139.58,
+   "date": "-1831-12-13T01:19:09.200"
+  },
+  {
+   "calendar": "366_day",
+   "units": "minutes since 9-9-21T02:10:20",
+   "value": 11904.5,
+   "date": "0009-09-29T08:34:50"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since 0335-06-28T05:29:24",
+   "value": 2855727087.715,
+   "date": "0425-10-18T15:00:51.715"
+  },
+  {
+   "calendar": "366_day",
+   "units": "days since -0827-11-19",
+   "value": -15505.625,
+   "date": "-0869-07-08T09:00:00"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since -0020-03-14 22:57:10 1200",
+   "value": -853999.061,
+   "date": "-0020-03-04T13:43:50.939",
+   "cftime": "-0020-03-05T01:43:50.939",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "366_day",
+   "units": "seconds since 280-3-18",
+   "value": -424967.25,
+   "date": "0280-03-13T01:57:12.750"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 1801-8-19 05:41",
+   "value": -101.375,
+   "date": "1801-05-07T20:41:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -1121-11-11 19:14:21.5",
+   "value": -7.969,
+   "date": "-1121-11-03T19:58:59.900"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since 1424-06-21 19:06:36.5",
+   "value": -369853848.991,
+   "date": "1412-08-01T01:55:47.509"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -561-2-5 14:37:17.5",
+   "value": -13864.125,
+   "date": "-0600-08-01T11:37:17.500"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 898-5-14 14:24:24 -4:30",
+   "value": -346.0,
+   "date": "0897-05-28T18:54:24",
+   "cftime": "0897-05-28T14:24:24",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since -0034-11-15",
+   "value": 122802961017.713,
+   "date": "3915-01-05T13:36:57.713"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 327-2-14 00:43:14.5",
+   "value": 6.625,
+   "date": "0327-02-20T15:43:14.500"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -1986-12-19 19:01:59 -0145",
+   "value": 9403.875,
+   "date": "-1959-02-03T17:46:59"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since -0024-01-11 21:33:50 4:00",
+   "value": 152972.0,
+   "date": "-0024-01-13T12:03:22",
+   "cftime": "-0024-01-13T16:03:22",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 0031-05-26 07:09:42.5",
+   "value": -101.0,
+   "date": "0031-02-15T07:09:42.500"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since -1602-2-2",
+   "value": 21232777.25,
+   "date": "-1602-10-07T17:59:37.250"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 1687-12-24 21:43:32.5",
+   "value": -279.915,
+   "date": "1687-03-14T23:45:56.500"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -0582-12-28 05:44:15 +4:45",
+   "value": -2.628,
+   "date": "-0582-12-25T09:54:55.800",
+   "cftime": "-0582-12-25T14:39:55.800",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since 1239-09-05 17:20:17.5",
+   "value": -2018914588.0,
+   "date": "1174-10-08T15:43:49.500"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -1742-05-12 08:30:57 07:45",
+   "value": 1418225.016,
+   "date": "2197-11-17T01:08:59.400",
+   "cftime": "2197-11-17T08:53:59.400",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "360_day",
+   "units": "minutes since 1592-07-24 08:57:31 -930",
+   "value": -9084107.108,
+   "date": "1575-01-16T08:40:24.520",
+   "cftime": "1575-01-19T20:10:24.520",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -0040-05-11 02:27:05 -1145",
+   "value": -257200.0,
+   "date": "-0755-12-01T14:12:05"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 1949-08-30",
+   "value": 25861907.0,
+   "date": "4942-12-09T11:00:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 1411-12-13 23:51",
+   "value": -4439.0,
+   "date": "1411-06-09T00:51:00"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since 1167-06-09",
+   "value": -739005.0,
+   "date": "1167-05-30T10:43:15"
+  },
+  {
+   "calendar": "360_day",
+   "units": "minutes since 1909-08-12 06:28:57 -01:30",
+   "value": -1006897.693,
+   "date": "1907-09-03T02:21:15.420"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since -49-8-30 07:36",
+   "value": 7648.125,
+   "date": "-0048-07-18T23:43:30"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since -0816-03-22 22:45",
+   "value": -107.435,
+   "date": "-0817-12-05T12:18:36"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since 0043-09-25T03:18:52",
+   "value": -677137.75,
+   "date": "0043-09-17T07:13:14.250"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since -1728-04-20 08:50",
+   "value": -3519784.902,
+   "date": "-2136-12-02T15:55:52.800"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 24-10-21T08:57:08",
+   "value": 3343.572,
+   "date": "0025-03-10T16:31:27.200"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since -1199-10-28",
+   "value": -12391534.965,
+   "date": "-1199-06-04T13:54:25.035"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 1232-05-17 18:09:42.5",
+   "value": -8286344.0,
+   "date": "0273-04-23T10:09:42.500"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since -1096-06-10 16:25:21 -1000",
+   "value": -227.0,
+   "date": "-1096-06-01T15:25:21"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since -1070-07-25 17:40:07.5",
+   "value": 578840.0,
+   "date": "-1003-07-24T01:40:07.500"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 0064-01-01T00:23:43",
+   "value": -5654256.875,
+   "date": "-0591-07-26T23:31:13"
+  },
+  {
+   "calendar": "360_day",
+   "units": "minutes since -1475-11-17 19:46:51 01",
+   "value": -6558.641,
+   "date": "-1475-11-13T05:28:12.540",
+   "cftime": "-1475-11-13T06:28:12.540",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since 0002-12-03T00:20:38",
+   "value": -699798.0,
+   "date": "0002-11-24T21:57:20"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 0504-06-12T08:06:26",
+   "value": -12313955.332,
+   "date": "-0921-03-20T20:46:30.800"
+  },
+  {
+   "calendar": "360_day",
+   "units": "minutes since 0001-04-11 02:33:15 -0545",
+   "value": -215862.75,
+   "date": "0000-11-11T10:35:30"
+  },
+  {
+   "calendar": "360_day",
+   "units": "seconds since 0048-12-30T02:22:39",
+   "value": 1086481305.263,
+   "date": "0083-12-05T02:44:24.263"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 0035-04-21T05:59:42",
+   "value": 20028.0,
+   "date": "0090-12-09T05:59:42"
+  },
+  {
+   "calendar": "360_day",
+   "units": "hours since 1857-02-06T02:09:31",
+   "value": 8552074.417,
+   "date": "2846-12-02T12:34:32.200"
+  },
+  {
+   "calendar": "360_day",
+   "units": "days since 0029-11-01 09:45:47 -1030",
+   "value": 61780.144,
+   "date": "0201-06-11T23:43:08.600"
+  },
+  {
+   "calendar": "360_day",
+   "units": "minutes since 0004-05-05 17:34:26 05",
+   "value": 1342398243.0,
+   "date": "2593-11-06T12:37:26",
+   "cftime": "2593-11-06T17:37:26",
+   "why": "cftime misreads this form of a CF zone offset (CF 1.12 4.4.1)"
+  }
+ ]
+}
