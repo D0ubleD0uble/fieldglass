@@ -263,13 +263,13 @@ impl<O: ObjectSource> ZarrStore<O> {
     /// agree, and the repair is listed here. A key that names a document an
     /// earlier key already named, once the `/` is gone, is ignored, and that
     /// is listed here too. Not public: no host shows it until #2003.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)] // read by the tests, and by #2003's findings channel
     pub(crate) fn metadata_repairs(&self) -> &[String] {
         self.notes.as_ref().map_or(&[], |n| &n.repairs)
     }
 
     /// Why a group other than the root opened without its attributes.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)] // likewise
     pub(crate) fn group_attributes_not_read(&self, path: &str) -> Option<&str> {
         self.notes.as_ref()?.groups.get(path).map(String::as_str)
     }
