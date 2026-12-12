@@ -141,6 +141,9 @@ enum Method {
     Mercator {
         central_meridian: f64,
         k0: f64,
+        /// The parallel `k0` was taken from, for variant B; kept so a
+        /// parallel past a pole, or on one, can be refused.
+        standard_parallel: Option<f64>,
     },
     TransverseMercator {
         latitude_of_origin: f64,
@@ -222,11 +225,13 @@ impl CrsParams {
     /// give are WGS 84 latitudes.
     #[must_use]
     pub fn mercator(earth: Earth, central_meridian: f64, standard_parallel: f64) -> Self {
+        let standard_parallel = snap_pole(standard_parallel);
         let k0 = (standard_parallel * DEG2RAD).cos();
         Self::new(
             Method::Mercator {
                 central_meridian,
                 k0,
+                standard_parallel: Some(standard_parallel),
             },
             earth,
         )
@@ -240,6 +245,7 @@ impl CrsParams {
             Method::Mercator {
                 central_meridian,
                 k0: scale_factor,
+                standard_parallel: None,
             },
             earth,
         )
@@ -255,6 +261,7 @@ impl CrsParams {
         central_meridian: f64,
         scale_factor: f64,
     ) -> Self {
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::TransverseMercator {
                 latitude_of_origin,
@@ -273,6 +280,7 @@ impl CrsParams {
         latitude_of_center: f64,
         longitude_of_center: f64,
     ) -> Self {
+        let latitude_of_center = snap_pole(latitude_of_center);
         Self::new(
             Method::LambertAzimuthal {
                 latitude_of_center,
@@ -293,6 +301,11 @@ impl CrsParams {
         latitude_of_origin: f64,
         central_meridian: f64,
     ) -> Self {
+        let standard_parallels = (
+            snap_pole(standard_parallels.0),
+            snap_pole(standard_parallels.1),
+        );
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::LambertConic {
                 standard_parallels,
@@ -314,6 +327,7 @@ impl CrsParams {
         central_meridian: f64,
         scale_factor: f64,
     ) -> Self {
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::LambertConic {
                 standard_parallels: (latitude_of_origin, latitude_of_origin),
@@ -329,6 +343,14 @@ impl CrsParams {
     /// method 9829, variant B). `latitude_of_origin` is the pole, 90 or -90,
     /// and `central_meridian` the meridian straight down from it. Placed on a
     /// sphere only, until #1982.
+    ///
+    /// [`raster_geometry`] also refuses, as
+    /// [`UnsupportedForm`](CrsRefusalKind::UnsupportedForm), a
+    /// `latitude_of_origin` other than ±90 and a `standard_parallel` in the
+    /// other hemisphere from the pole; and, as
+    /// [`Invalid`](CrsRefusalKind::Invalid), either latitude past a pole. A
+    /// `standard_parallel` of 0, true scale on the equator, is valid for
+    /// either pole, and the pole is `latitude_of_origin`'s.
     #[must_use]
     pub fn polar_stereographic(
         earth: Earth,
@@ -336,6 +358,8 @@ impl CrsParams {
         central_meridian: f64,
         standard_parallel: f64,
     ) -> Self {
+        let (latitude_of_origin, standard_parallel) =
+            (snap_pole(latitude_of_origin), snap_pole(standard_parallel));
         Self::new(
             Method::PolarStereo {
                 latitude_of_origin,
@@ -348,6 +372,14 @@ impl CrsParams {
 
     /// Polar stereographic scaled by `scale_factor` at the pole (EPSG method
     /// 9810, variant A). Placed on a sphere only, until #1982.
+    ///
+    /// [`raster_geometry`] also refuses, as
+    /// [`UnsupportedForm`](CrsRefusalKind::UnsupportedForm), a
+    /// `latitude_of_origin` other than ±90 and a `scale_factor` outside 0.5
+    /// to 1: the scale at the pole is `(1 + sin|φ|) / 2` for the parallel `φ`
+    /// it is true along, so below 0.5 (k0 < 0.5) no parallel gives it. A
+    /// `latitude_of_origin` past a pole is
+    /// [`Invalid`](CrsRefusalKind::Invalid).
     #[must_use]
     pub fn polar_stereographic_with_scale(
         earth: Earth,
@@ -355,6 +387,7 @@ impl CrsParams {
         central_meridian: f64,
         scale_factor: f64,
     ) -> Self {
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::PolarStereo {
                 latitude_of_origin,
@@ -583,8 +616,22 @@ impl std::error::Error for CrsRefusal {}
 const ROTATION_TOLERANCE: f64 = 1e-9;
 
 /// How far past a pole a geographic pixel center may sit and still be the
-/// pole, in degrees: rounding in a writer, not a position.
+/// pole, in degrees: rounding in a writer, not a position. A projection
+/// parameter latitude this close to ±90 is the pole too ([`snap_pole`]).
 const POLE_TOLERANCE_DEG: f64 = 1e-9;
+
+/// A parameter latitude within [`POLE_TOLERANCE_DEG`] of a pole, as the
+/// pole. A latitude converted from another unit misses ±90 by rounding: π/2
+/// radians is 90.00000000000001 degrees, and 100 grads 89.99999999999999.
+/// Every constructor that takes a latitude snaps it, so the checks and the
+/// projector see the pole the file meant.
+fn snap_pole(lat: f64) -> f64 {
+    if (lat.abs() - 90.0).abs() <= POLE_TOLERANCE_DEG {
+        90.0_f64.copysign(lat)
+    } else {
+        lat
+    }
+}
 
 /// The [`GridGeometry`] of a `width` x `height` raster laid on `crs` by
 /// `transform`, or why there is none.
@@ -604,13 +651,20 @@ const POLE_TOLERANCE_DEG: f64 = 1e-9;
 ///   a rotation or shear term, or a projective one.
 /// - [`UnknownMethod`](CrsRefusalKind::UnknownMethod): [`CrsParams::other`].
 /// - [`UnsupportedForm`](CrsRefusalKind::UnsupportedForm): a polar
-///   stereographic projection not centered on a pole, or scaled at the pole
-///   by more than 1; a one-parallel Lambert cone scaled by other than 1; a
-///   geographic or Mercator raster whose columns run east to west, or that
-///   reaches more than once around the globe.
+///   stereographic projection not centered on a pole, scaled at the pole by
+///   more than 1 or by less than 0.5 (no parallel gives such a scale), or
+///   true to scale along a parallel in the other hemisphere from its pole; a
+///   one-parallel Lambert cone scaled by other than 1; a geographic or
+///   Mercator raster whose columns run east to west, or that reaches more
+///   than once around the globe.
 /// - [`Invalid`](CrsRefusalKind::Invalid): a raster with no pixels, numbers
 ///   that are not finite, a zero pixel size, an Earth that is no body, a
-///   latitude past a pole, or a raster the projection places no corner of.
+///   parameter latitude past a pole (or that is not a number), a Mercator
+///   standard parallel on a pole (a parameter latitude within 1e-9 degrees
+///   of a pole is the pole, so a unit conversion's rounding is neither), a pixel center past a pole, or a raster
+///   the projection places no corner of. These are checked before the
+///   other kinds, so a CRS that is both damaged and of a form not placed is
+///   reported as `Invalid`.
 pub fn raster_geometry(
     crs: &CrsParams,
     transform: &RasterTransform,
@@ -682,6 +736,7 @@ pub fn raster_geometry(
         Method::Mercator {
             central_meridian,
             k0,
+            ..
         } => {
             let r = crs.earth.semi_major_m * k0;
             let lon = |x: f64| central_meridian + (x - fe) / r * RAD2DEG;
@@ -833,6 +888,7 @@ pub(crate) fn check_crs(crs: &CrsParams) -> Result<(), CrsRefusal> {
             format!("the projection method {name:?} is not one Fieldglass places"),
         ));
     }
+    check_parameter_latitudes(&crs.method)?;
     let needs_sphere = matches!(
         crs.method,
         Method::Mercator { .. } | Method::LambertConic { .. } | Method::PolarStereo { .. }
@@ -885,6 +941,75 @@ pub(crate) fn check_crs(crs: &CrsParams) -> Result<(), CrsRefusal> {
             polar_form(latitude_of_origin, true_scale)?;
         }
         _ => {}
+    }
+    Ok(())
+}
+
+/// Every latitude a method states as a parameter has to be on the globe:
+/// within 90 degrees of the equator, and a number. One past a pole is no
+/// place, so the CRS is [`Invalid`](CrsRefusalKind::Invalid), checked before
+/// any refusal of a valid form so a damaged number is reported as damage. A
+/// Mercator parallel on a pole is refused the same way: the cylinder's scale
+/// there, `cos φ`, is zero.
+fn check_parameter_latitudes(method: &Method) -> Result<(), CrsRefusal> {
+    let past_pole = |what: &str, lat: f64| -> Result<(), CrsRefusal> {
+        if lat.abs() <= 90.0 {
+            Ok(())
+        } else if !lat.is_finite() {
+            Err(CrsRefusal::new(
+                CrsRefusalKind::Invalid,
+                format!("a {what} of {lat} is not a latitude"),
+            ))
+        } else {
+            Err(CrsRefusal::new(
+                CrsRefusalKind::Invalid,
+                format!("a {what} of {lat} degrees is past the pole"),
+            ))
+        }
+    };
+    match *method {
+        Method::Geographic | Method::Other(_) => {}
+        Method::Mercator {
+            standard_parallel, ..
+        } => {
+            if let Some(lat) = standard_parallel {
+                past_pole("Mercator standard parallel", lat)?;
+                if lat.abs() == 90.0 {
+                    return Err(CrsRefusal::new(
+                        CrsRefusalKind::Invalid,
+                        format!(
+                            "a Mercator standard parallel of {lat} degrees is on the pole, \
+                             where the projection has no scale"
+                        ),
+                    ));
+                }
+            }
+        }
+        Method::TransverseMercator {
+            latitude_of_origin, ..
+        } => past_pole("latitude of origin", latitude_of_origin)?,
+        Method::LambertAzimuthal {
+            latitude_of_center, ..
+        } => past_pole("latitude of center", latitude_of_center)?,
+        Method::LambertConic {
+            standard_parallels: (one, two),
+            latitude_of_origin,
+            ..
+        } => {
+            past_pole("standard parallel", one)?;
+            past_pole("standard parallel", two)?;
+            past_pole("latitude of origin", latitude_of_origin)?;
+        }
+        Method::PolarStereo {
+            latitude_of_origin,
+            true_scale,
+            ..
+        } => {
+            past_pole("latitude of origin", latitude_of_origin)?;
+            if let TrueScale::Parallel(lat) = true_scale {
+                past_pole("standard parallel", lat)?;
+            }
+        }
     }
     Ok(())
 }
@@ -1225,6 +1350,124 @@ mod tests {
         ] {
             assert!(raster_geometry(&crs, &t, 4, 4).is_ok(), "{crs:?}");
         }
+    }
+
+    /// A parameter latitude past a pole names no place, whatever the method,
+    /// so it is `Invalid`: the numbers are wrong, not a form this module
+    /// leaves out. So is a Mercator parallel on a pole, where the cylinder
+    /// has no scale (cos 90° = 0).
+    #[test]
+    fn a_parameter_latitude_past_a_pole_is_invalid() {
+        let t = area(0.0, 1000.0, 0.0, -1000.0);
+        let sphere = Earth::sphere(R);
+        let cases = [
+            CrsParams::lambert_azimuthal_equal_area(sphere, 95.0, 0.0),
+            CrsParams::lambert_azimuthal_equal_area(Earth::WGS84, -90.5, 0.0),
+            CrsParams::transverse_mercator(sphere, 95.0, 0.0, 1.0),
+            CrsParams::transverse_mercator(Earth::WGS84, f64::NAN, 0.0, 1.0),
+            CrsParams::polar_stereographic(sphere, 90.0, 0.0, 95.0),
+            CrsParams::polar_stereographic(sphere, -90.0, 0.0, -95.0),
+            CrsParams::polar_stereographic(sphere, 95.0, 0.0, 60.0),
+            CrsParams::polar_stereographic_with_scale(sphere, -95.0, 0.0, 0.97),
+            CrsParams::lambert_conformal_conic(sphere, (33.0, 95.0), 40.0, -97.0),
+            CrsParams::lambert_conformal_conic(sphere, (33.0, 45.0), -91.0, -97.0),
+            CrsParams::lambert_conformal_conic_with_scale(sphere, 92.0, -97.0, 1.0),
+            CrsParams::mercator(sphere, 0.0, 90.0),
+            CrsParams::mercator(sphere, 0.0, -90.0),
+            CrsParams::mercator(sphere, 0.0, 120.0),
+            // Checked before the figure of the Earth: a damaged number is
+            // reported ahead of a form that is merely not placed.
+            CrsParams::polar_stereographic(Earth::WGS84, 90.0, 0.0, 95.0),
+        ];
+        for crs in cases {
+            let err = raster_geometry(&crs, &t, 4, 4).unwrap_err();
+            assert_eq!(err.kind(), CrsRefusalKind::Invalid, "{crs:?}: {err}");
+            assert_eq!(check_crs(&crs).unwrap_err().kind(), CrsRefusalKind::Invalid);
+        }
+        // On the pole itself every one of these but Mercator is a place.
+        for crs in [
+            CrsParams::lambert_azimuthal_equal_area(sphere, 90.0, 0.0),
+            CrsParams::lambert_azimuthal_equal_area(sphere, -90.0, 0.0),
+            CrsParams::polar_stereographic(sphere, 90.0, 0.0, 90.0),
+            CrsParams::polar_stereographic(sphere, -90.0, 0.0, -90.0),
+            CrsParams::mercator(sphere, 0.0, 89.0),
+        ] {
+            assert!(raster_geometry(&crs, &t, 4, 4).is_ok(), "{crs:?}");
+        }
+    }
+
+    /// A parameter latitude converted from radians or grads misses the pole
+    /// by rounding, and is the pole: not past it, and not short of it.
+    #[test]
+    fn a_parameter_latitude_a_rounding_from_a_pole_is_the_pole() {
+        let t = area(0.0, 1000.0, 0.0, -1000.0);
+        let sphere = Earth::sphere(R);
+        // π/2 radians and 100 grads, by the EPSG dataset's unit sizes in
+        // degrees (EPSG:9101 and 9105), as a GeoTIFF reader converts them.
+        let from_radians = std::f64::consts::FRAC_PI_2 * 57.295_779_513_082_38;
+        let from_grads = 100.0 * 0.899_999_999_999_999_9;
+        assert!(
+            from_radians > 90.0 && from_grads < 90.0,
+            "{from_radians} {from_grads}"
+        );
+        for pole in [from_radians, from_grads, -from_radians, -from_grads] {
+            for crs in [
+                CrsParams::polar_stereographic(sphere, pole, 0.0, pole),
+                CrsParams::polar_stereographic_with_scale(sphere, pole, 0.0, 0.97),
+                CrsParams::lambert_azimuthal_equal_area(sphere, pole, 0.0),
+            ] {
+                assert!(raster_geometry(&crs, &t, 4, 4).is_ok(), "{crs:?}");
+            }
+            assert_eq!(
+                CrsParams::polar_stereographic(sphere, pole, 0.0, pole),
+                CrsParams::polar_stereographic(
+                    sphere,
+                    90.0_f64.copysign(pole),
+                    0.0,
+                    90.0_f64.copysign(pole)
+                ),
+            );
+            // A Mercator parallel a rounding from the pole is on it.
+            let err =
+                raster_geometry(&CrsParams::mercator(sphere, 0.0, pole), &t, 4, 4).unwrap_err();
+            assert!(err.to_string().contains("on the pole"), "{err}");
+        }
+        // Further off is not rounding.
+        let crs = CrsParams::lambert_azimuthal_equal_area(sphere, 90.000_001, 0.0);
+        assert_eq!(check_crs(&crs).unwrap_err().kind(), CrsRefusalKind::Invalid);
+    }
+
+    /// EPSG method 9829 (polar stereographic, variant B) names its pole by
+    /// the latitude of origin, so true scale on the equator is a valid
+    /// parameter for either pole, and a south-pole projection stated that
+    /// way is placed on the south pole. PROJ 9.7.1 (and 9.8.1, per the #1978
+    /// review) puts `+proj=stere +lat_0=-90 +lat_ts=0` on the north pole
+    /// instead, so GDAL does too; this is a known divergence from PROJ,
+    /// recorded in the GeoTIFF and NetCDF fixture `NOTICE.md` files.
+    #[test]
+    fn a_south_pole_stereographic_true_at_the_equator_is_on_the_south_pole() {
+        let sphere = Earth::sphere(R);
+        // A 3 x 3 grid of 1 km pixels centered on the projection's origin.
+        let t = area(-1500.0, 1000.0, 1500.0, -1000.0);
+        let south = raster_geometry(
+            &CrsParams::polar_stereographic(sphere, -90.0, 0.0, 0.0),
+            &t,
+            3,
+            3,
+        )
+        .unwrap();
+        let (lat, _) = south.forward(1, 1).unwrap();
+        assert!((lat + 90.0).abs() < 1e-9, "the middle is at {lat}, not -90");
+        let (corner, _) = south.forward(0, 0).unwrap();
+        assert!(corner < -89.9, "a corner is at {corner}");
+        let north = raster_geometry(
+            &CrsParams::polar_stereographic(sphere, 90.0, 0.0, 0.0),
+            &t,
+            3,
+            3,
+        )
+        .unwrap();
+        assert!((north.forward(1, 1).unwrap().0 - 90.0).abs() < 1e-9);
     }
 
     #[test]

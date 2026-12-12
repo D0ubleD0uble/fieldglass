@@ -683,6 +683,14 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
     /// A text tag up to its first NUL. Bytes that are not UTF-8 become U+FFFD,
     /// so they show in the text rather than vanishing from it.
     fn text(&self, tag: u16) -> Result<Option<String>, Fault> {
+        Ok(self
+            .text_bytes(tag)?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    /// A text tag up to its first NUL, as its bytes: for text that others
+    /// index by byte offset, as the GeoKeys index `GeoAsciiParamsTag`.
+    fn text_bytes(&self, tag: u16) -> Result<Option<Vec<u8>>, Fault> {
         let Some(entry) = self.entry(tag) else {
             return Ok(None);
         };
@@ -697,7 +705,7 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
         }
         let bytes = self.bytes(entry)?;
         let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-        Ok(Some(String::from_utf8_lossy(&bytes[..end]).into_owned()))
+        Ok(Some(bytes[..end].to_vec()))
     }
 
     /// Read a tag the image can be read without. A value that can't be read
@@ -946,7 +954,7 @@ fn build_ifd<S: ByteSource + ?Sized>(
         }
     }
 
-    let geo = GeoTags {
+    let mut geo = GeoTags {
         model_pixel_scale: v.optional(
             tag::MODEL_PIXEL_SCALE,
             v.numbers(tag::MODEL_PIXEL_SCALE),
@@ -972,12 +980,17 @@ fn build_ifd<S: ByteSource + ?Sized>(
             v.numbers(tag::GEO_DOUBLE_PARAMS),
             &mut found,
         )?,
-        ascii_params: v.optional(
+        ascii_params: None,
+        ascii_params_bytes: v.optional(
             tag::GEO_ASCII_PARAMS,
-            v.text(tag::GEO_ASCII_PARAMS),
+            v.text_bytes(tag::GEO_ASCII_PARAMS),
             &mut found,
         )?,
     };
+    geo.ascii_params = geo
+        .ascii_params_bytes
+        .as_deref()
+        .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
     let gdal_nodata = v.optional(tag::GDAL_NODATA, v.text(tag::GDAL_NODATA), &mut found)?;
     let color_map = usable(v, tag::COLOR_MAP, color_map_fault(shape.bits), &mut found);
     let jpeg_tables = usable(v, tag::JPEG_TABLES, jpeg_tables_fault, &mut found);

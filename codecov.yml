@@ -94,6 +94,10 @@ flag_management:
 #  - `crates/fieldglass-core/src/color_names.rs`: the X11 color names the CPT
 #    parser looks up (from `tools/gen_color_names.py`). One constant slice; the
 #    lookup that reads it is in `color_table.rs` and is covered there.
+#  - `crates/fieldglass-geotiff/src/epsg_table.rs`: the EPSG dataset subset
+#    the GeoTIFF reader looks up (from `tools/gen_epsg_table.py`, out of PROJ's
+#    `proj.db`). Constant slices only; the lookups that read them are in
+#    `epsg.rs`, whose tests resolve every reference in every row.
 ignore:
   - "crates/fieldglass-napi/src/**"
   - "crates/fieldglass-wasm/src/**"
@@ -111,5 +115,6 @@ ignore:
   - "crates/fieldglass-core/src/center_tables.rs"
   - "crates/fieldglass-core/src/colormap_tables.rs"
   - "crates/fieldglass-core/src/color_names.rs"
+  - "crates/fieldglass-geotiff/src/epsg_table.rs"
   - "**/tests/**"
   - "**/examples/**"
