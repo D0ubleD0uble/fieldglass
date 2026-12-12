@@ -200,6 +200,14 @@ api_type! {
         pub dims: Vec<DimensionInfo>,
         /// The element type as the file declares it, named.
         pub dtype: String,
+        /// Whether the variable's values are whole numbers as a reader sees
+        /// them (#1950): its element type is an integer and any
+        /// `scale_factor` and `add_offset` are whole numbers, so a slice's
+        /// values are integers carried as numbers. A host writes them without
+        /// decimals, `799` and not `799.00`. `false` for a float, and for an
+        /// integer with a fractional scale or offset, whose unpacked values
+        /// are physical quantities.
+        pub whole_numbers: bool,
         /// Units from the variable's own attributes, or `None` when it states
         /// none (#775).
         pub units: Option<String>,
