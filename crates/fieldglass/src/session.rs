@@ -3290,9 +3290,12 @@ impl Session {
     /// reduced grid, alternate-row or column-major scanning, and a grid family
     /// with no derivable coarse grid (Gaussian among them), a level past the
     /// codestream's pyramid, and a codestream whose image origin is not zero.
-    /// A caller falls back to a lower level. A
-    /// codestream that does not decode, or uses a JPEG 2000 feature the codec
-    /// does not implement, is [`Error::Decode`], as it is at reduction zero.
+    /// A caller falls back to a lower level. A codestream that is broken is
+    /// [`Error::Decode`], as it is at reduction zero. A valid one that uses a
+    /// JPEG 2000 feature the codec does not implement, or is past its
+    /// resource limits, is [`Error::Unsupported`] at every level, reduction
+    /// zero included, so a caller that falls back gets the same answer there
+    /// (#1061).
     /// [`Error::WrongAddressing`] for a variable container.
     pub fn decode_display(
         &self,
@@ -3339,12 +3342,14 @@ impl Session {
             #[cfg(feature = "grib2")]
             Reader::Grib2(r) => {
                 let i = self.check_index(index)?;
-                let raster = r
-                    .decode_message_raster_with(
-                        i,
-                        fieldglass_grib2::DecodeOptions::new(options.reduction),
-                    )
-                    .map_err(display_refusal)?;
+                // The reader refuses a level a message has no coarse field
+                // for as `UnsupportedSection`, which is `unsupported`: ask at
+                // reduction zero. A codestream that does not decode is
+                // `Parse` there, and `decode` here.
+                let raster = r.decode_message_raster_with(
+                    i,
+                    fieldglass_grib2::DecodeOptions::new(options.reduction),
+                )?;
                 Ok(grib2_display_field(&r.messages[i], &raster, &decode))
             }
             #[cfg(feature = "grib1")]
@@ -3392,8 +3397,8 @@ impl Session {
     ///
     /// [`Error::UnsupportedFormat`] when the bytes are not a GRIB message.
     /// [`Error::Decode`] when they are a GRIB2 message that ends before §7 or
-    /// holds a §0 to §6 that does not parse, and for a codestream that does
-    /// not decode as far as it goes. A GRIB1 message has no prefix decode, so
+    /// holds a §0 to §6 that does not parse, and for a codestream that is
+    /// broken as far as it goes. A GRIB1 message has no prefix decode, so
     /// a partial one is read as a whole one and is [`Error::Decode`] too, as
     /// [`open_message_at`](Self::open_message_at) gives. For a partial GRIB2
     /// message,
@@ -3404,7 +3409,11 @@ impl Session {
     /// level past the codestream's pyramid, and a codestream whose image
     /// origin is not zero at the level served. [`Error::Unsupported`] too when
     /// the bytes serve no level yet, which more bytes answer. A host waits for
-    /// the whole message on either, then decodes it.
+    /// the whole message on either, then decodes it. [`Error::Unsupported`]
+    /// as well for a valid codestream this build reads at no level: one that
+    /// uses a JPEG 2000 feature the codec does not implement, or is past its
+    /// resource limits or the reader's sample limit (#1061). The whole
+    /// message gives the same answer, so a host need not wait for it.
     #[cfg(feature = "grib2")]
     pub fn decode_display_prefix(
         bytes: Vec<u8>,
@@ -3420,9 +3429,8 @@ impl Session {
             return Self::open_message_at(bytes, 0)?.decode_display(0, options);
         }
         let prefix = fieldglass_grib2::MessagePrefix::parse(bytes)?;
-        let raster = prefix
-            .decode_display(fieldglass_grib2::DecodeOptions::new(options.reduction))
-            .map_err(display_refusal)?;
+        let raster =
+            prefix.decode_display(fieldglass_grib2::DecodeOptions::new(options.reduction))?;
         let decode = DecodeOptions::new(options.dtype.clone());
         Ok(grib2_display_field(prefix.message(), &raster, &decode))
     }
@@ -5199,36 +5207,6 @@ fn grib1_scan(msg: &fieldglass_grib1::Grib1Message) -> Scan {
     match msg.gds.as_ref().and_then(|gds| gds.scanning_mode()) {
         Some(m) => decoded_scan(m.i_negative, m.j_positive),
         None => Scan::north_down(),
-    }
-}
-
-/// A reduced decode's error as a display decode reports it.
-///
-/// The reader's refusals are `UnsupportedSection`, which the general mapping
-/// files under `decode`, a corrupt file. A message that has no coarse field is
-/// a valid one asked for something it cannot give, and the caller's answer is
-/// to ask at reduction zero, which is what `unsupported` means. The reader
-/// keeps `UnsupportedSection` for exactly those refusals; a codestream that
-/// does not decode is `Parse` there, and stays `decode` here.
-#[cfg(feature = "grib2")]
-fn display_refusal(e: fieldglass_core::FieldglassError) -> Error {
-    let refused = matches!(
-        e.kind(),
-        fieldglass_core::FieldglassError::UnsupportedSection(_)
-    );
-    match Error::from(e) {
-        // The same reason, place and source, under the code a host falls
-        // back on.
-        Error::Decode {
-            detail,
-            location,
-            cause,
-        } if refused => Error::Unsupported {
-            detail,
-            location,
-            cause,
-        },
-        other => other,
     }
 }
 

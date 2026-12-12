@@ -1010,6 +1010,28 @@ fn ecmwf_133_steps_by_the_remainder_of_p1_over_24() {
     );
 }
 
+/// ECMWF's 133 reads only in hours, with P2 after P1 and a step (P1 mod 24)
+/// that is not 0. Each other form shows raw and has no hours, which the
+/// `forecast_hours` docs promise (#1684); in hours, forward, it starts at P1.
+#[test]
+fn ecmwf_133_has_hours_only_where_it_reads() {
+    for (what, pds) in [
+        ("in minutes", stamped_in(0, 98, 133, 30, 48)),
+        ("in days", stamped_in(2, 98, 133, 1, 3)),
+        ("P2 before P1", stamped(98, 133, 30, 6)),
+        ("P2 equal to P1", stamped(98, 133, 6, 6)),
+        ("P1 a whole number of days", stamped(98, 133, 24, 48)),
+    ] {
+        assert_eq!(fieldglass_grib1::forecast_hours(&pds), None, "{what}");
+        let text = forecast_display(&pds);
+        assert!(text.starts_with("time range 133, P1 "), "{what}: {text}");
+    }
+    assert_eq!(
+        fieldglass_grib1::forecast_hours(&stamped(98, 133, 30, 48)),
+        Some(30)
+    );
+}
+
 #[test]
 fn a_local_time_range_is_read_only_at_its_own_center() {
     // 133 is ECMWF's, 129 JMA's and 11 DWD's. The same code from another

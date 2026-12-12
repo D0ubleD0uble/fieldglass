@@ -1137,6 +1137,18 @@ pub fn cases() -> Vec<Case> {
         },
     });
     out.push(Case {
+        // A valid message in a template no host decodes to a grid: bi-Fourier
+        // coefficients (5.53). It is `unsupported`, not the `decode` of a
+        // damaged file above (#1061).
+        id: "error/unsupported_template".to_string(),
+        fixture: format!("{G2}bifourier_ellipse_ieee32.grib2"),
+        op: Op::Decode,
+        args: Args {
+            dtype: Some(Dtype::Auto),
+            ..Args::default()
+        },
+    });
+    out.push(Case {
         // A truncated *transfer*, not a truncated file. The source serves one
         // byte fewer than asked for every read past the indicator section, so
         // the message is found and its data section comes back short - which is

@@ -717,7 +717,12 @@ export type ApiError =
     detail: string;
   }
   /**
-   * The container opened but a section did not parse.
+   * The container opened but a section did not parse: the file is damaged
+   * or does not follow its format's specification.
+   *
+   * A section that is valid but stored in a way this build does not read,
+   * such as a packing template it does not decode, is `unsupported`
+   * instead (#1061).
    */
   | {
     code: "decode";
@@ -761,6 +766,11 @@ export type ApiError =
    * a chunk of its size may keep; or a slice across, or a line holding, an
    * axis of length 0, or a field with no cells, which has nothing to draw
    * (#1425).
+   *
+   * It is also a section the file stores validly in a way this build does
+   * not read: a packing template, a compression filter, a datatype or a
+   * layout version it does not decode (#1061). Those were `decode` before
+   * 0.7.0. A section that is damaged is still `decode`.
    */
   | {
     code: "unsupported";
@@ -2262,7 +2272,9 @@ export interface MessageInfo {
    * included (a GRIB1 analysis still has its 0), and for a GRIB1
    * time-range code that its center's Code Table 5 does not name.
    * `None` too for a GRIB1 statistic over products whose step between
-   * them comes to zero or less, or a period that runs backwards, which
+   * them comes to zero or less, a period that runs backwards, or
+   * ECMWF's 133 in a time unit other than hours, with P2 not after P1
+   * or with a step (P1 mod 24) of 0, each of which
    * `forecast` shows as its raw P1 and P2; where the
    * message's N is 1, a statistic over one product whose step is 0 is
    * that product and has its hours (#1623). A GRIB2 statistic that

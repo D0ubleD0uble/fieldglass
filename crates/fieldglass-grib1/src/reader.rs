@@ -40,6 +40,12 @@ pub struct Grib1Message {
     pub bms_range: Option<ByteRange>,
     /// Byte range of the Binary Data Section within the file.
     pub bds_range: ByteRange,
+    /// N, PDS octets 22-23, which [`ProductDefinition`] does not carry.
+    /// Recorded while the scan holds the PDS, so
+    /// [`Grib1Reader::number_included`] costs no second read (#1684), and
+    /// kept on the message so it follows the message wherever a caller moves
+    /// it in [`Grib1Reader::messages`].
+    number_included: u16,
 }
 
 /// A decoded matrix-of-values field (`grid_simple_matrix` with
@@ -147,12 +153,6 @@ pub struct Grib1Reader<S = Vec<u8>> {
     source: S,
     /// Every message in the file, in the order they appear in it.
     pub messages: Vec<Grib1Message>,
-    /// Each scanned message's N (PDS octets 22-23), with the offset of the
-    /// message it was read from, in scan order. Recorded while the scan
-    /// holds the PDS, so [`number_included`](Self::number_included) costs no
-    /// second read (#1684). The offset ties each entry to its message, since
-    /// `messages` is public and a caller may change it.
-    numbers_included: Vec<(u64, u16)>,
 }
 
 impl Grib1Reader<Vec<u8>> {
@@ -190,12 +190,8 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// with a sidecar index rather than a scan. For that case see
     /// [`from_message_at`](Self::from_message_at).
     pub fn from_source(source: S) -> Result<Self, FieldglassError> {
-        let (messages, numbers_included) = scan_messages(&source)?.into_iter().unzip();
-        Ok(Self {
-            source,
-            messages,
-            numbers_included,
-        })
+        let messages = scan_messages(&source)?;
+        Ok(Self { source, messages })
     }
 
     /// Read the one message whose `GRIB` magic sits at `offset`, without
@@ -210,11 +206,10 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// Errors, rather than searching, when `offset` is not the start of an
     /// edition-1 message.
     pub fn from_message_at(source: S, offset: u64) -> Result<Self, FieldglassError> {
-        let (message, number_included) = read_message_at(&source, offset, 0)?;
+        let message = read_message_at(&source, offset, 0)?;
         Ok(Self {
             source,
             messages: vec![message],
-            numbers_included: vec![number_included],
         })
     }
 
@@ -288,36 +283,17 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// it; [`forecast_display_with_number_included`] and
     /// [`forecast_hours_with_number_included`] take it.
     ///
-    /// Metadata only. The scan records N while it reads the PDS, so for a
-    /// message it found this reads nothing. A message a caller put in
-    /// [`messages`](Self::messages) after the scan has its two octets read.
+    /// The scan records N while it reads the PDS, so this reads nothing.
     ///
     /// # Errors
     ///
-    /// An index out of range, or a failure of the source.
+    /// An index out of range. Before 0.7.0 it read the two octets, and a
+    /// failure of the source was an error too.
     pub fn number_included(&self, message_index: usize) -> Result<u16, FieldglassError> {
         let msg = self.messages.get(message_index).ok_or_else(|| {
             FieldglassError::Parse(format!("no message at index {message_index}"))
         })?;
-        if let Some(&(_, n)) = self
-            .numbers_included
-            .get(message_index)
-            .filter(|(offset, _)| *offset == msg.byte_offset)
-        {
-            return Ok(n);
-        }
-        // The scan held the PDS to at least 28 octets inside the message, so
-        // octets 22-23 are in it. Section 0 is 8 octets, so PDS octet n sits
-        // at the message's offset + 8 + n - 1.
-        let start = msg.byte_offset + (INDICATOR_LEN as u64) + 21;
-        let octets = self.prefetch_then_read(&[ByteRange::new(start, 2)])?;
-        match *octets {
-            [hi, lo] => Ok(u16::from_be_bytes([hi, lo])),
-            _ => Err(FieldglassError::Parse(format!(
-                "PDS octets 22-23 of message {message_index} read as {} bytes",
-                octets.len()
-            ))),
-        }
+        Ok(msg.number_included)
     }
 
     /// One message's BDS header, from a bounded prefix of the section.
@@ -974,22 +950,17 @@ fn is_edition_1_indicator(window: &[u8]) -> bool {
     &window[..4] == b"GRIB" && window[7] == 1
 }
 
-/// A message the scan read, with its N (PDS octets 22-23) and the offset it
-/// was read at, for [`Grib1Reader::number_included`].
-type Scanned = (Grib1Message, (u64, u16));
-
 /// Scan `source` for GRIB messages. Each message starts with the `GRIB` magic
 /// bytes; the IS provides the total length so we can jump to the next message.
-/// Each message comes with its N, as [`read_message_at`] gives it.
-fn scan_messages<S: ByteSource + ?Sized>(source: &S) -> Result<Vec<Scanned>, FieldglassError> {
+fn scan_messages<S: ByteSource + ?Sized>(source: &S) -> Result<Vec<Grib1Message>, FieldglassError> {
     let mut messages = Vec::new();
     let mut from = 0u64;
     while let Some(offset) = find_forward(source, from, INDICATOR_LEN, is_edition_1_indicator)? {
-        let found = read_message_at(source, offset, messages.len())?;
+        let message = read_message_at(source, offset, messages.len())?;
         // `read_message_at` has checked that the message ends inside the
         // source, so this cannot overflow.
-        from = offset + u64::from(found.0.is.total_length);
-        messages.push(found);
+        from = offset + u64::from(message.is.total_length);
+        messages.push(message);
     }
     Ok(messages)
 }
@@ -1028,8 +999,7 @@ fn section_length<S: ByteSource + ?Sized>(
 
 /// Parse the one message whose `GRIB` magic is at `offset`, reading its
 /// indicator, its trailing `7777` and its section headers, and none of its
-/// data, with its N (PDS octets 22-23) and the offset it was read at, for
-/// [`Grib1Reader::number_included`].
+/// data.
 ///
 /// A failure carries the message's index and offset, and for the PDS or GDS
 /// the section's number and offset, as an [`ErrorLocation`] (#1072).
@@ -1037,7 +1007,7 @@ fn read_message_at<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
     message_index: usize,
-) -> Result<Scanned, FieldglassError> {
+) -> Result<Grib1Message, FieldglassError> {
     read_sections(source, offset, message_index)
         .map_err(|e| e.at(ErrorLocation::message(message_index).at_offset(offset)))
 }
@@ -1048,7 +1018,7 @@ fn read_sections<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
     message_index: usize,
-) -> Result<Scanned, FieldglassError> {
+) -> Result<Grib1Message, FieldglassError> {
     let size = source.size();
     let is = parse_indicator(&read_head(source, offset, INDICATOR_LEN)?)?;
 
@@ -1169,8 +1139,9 @@ fn read_sections<S: ByteSource + ?Sized>(
         gds,
         bms_range,
         bds_range: ByteRange::new(bds_start, bds_end - bds_start),
+        number_included,
     };
-    Ok((message, (offset, number_included)))
+    Ok(message)
 }
 
 /// The hours from the reference time to the start of what the message
@@ -1212,6 +1183,9 @@ fn read_sections<S: ByteSource + ?Sized>(
 ///   each of these [`forecast_display`] shows in its raw form. A statistic
 ///   over analyses whose step is in the missing unit keeps its 0, since
 ///   where it starts does not use the step.
+/// - ECMWF's 133 in any time unit but hours, where P2 is not after P1, or
+///   where P1 is a whole number of days, so that its step (P1 mod 24) is 0:
+///   [`forecast_display`] shows each in its raw form too.
 /// - A statistic over one product whose step is 0, which needs N to read as
 ///   that product: [`forecast_hours_with_number_included`] reads it.
 ///

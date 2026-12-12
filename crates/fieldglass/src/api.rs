@@ -1369,7 +1369,9 @@ api_type! {
         /// included (a GRIB1 analysis still has its 0), and for a GRIB1
         /// time-range code that its center's Code Table 5 does not name.
         /// `None` too for a GRIB1 statistic over products whose step between
-        /// them comes to zero or less, or a period that runs backwards, which
+        /// them comes to zero or less, a period that runs backwards, or
+        /// ECMWF's 133 in a time unit other than hours, with P2 not after P1
+        /// or with a step (P1 mod 24) of 0, each of which
         /// [`forecast`](Self::forecast) shows as its raw P1 and P2; where the
         /// message's N is 1, a statistic over one product whose step is 0 is
         /// that product and has its hours (#1623). A GRIB2 statistic that

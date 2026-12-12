@@ -130,9 +130,9 @@ fn n_costs_no_read_after_the_scan() {
     assert_eq!(reader.source().reads.get(), 0, "no read after the scan");
 }
 
-/// `messages` is public, so a caller can change it after the scan. N then
-/// follows the message now at that index, read from where it starts, never
-/// a recorded value of the message that used to be there.
+/// `messages` is public, so a caller can change it after the scan. N is
+/// kept on each message, so it follows the message now at that index, never
+/// the one that used to be there.
 #[test]
 fn n_follows_a_message_list_the_caller_changed() {
     let mut bytes = stamped(0, 113, 6, 0, [0x00, 0x01]);

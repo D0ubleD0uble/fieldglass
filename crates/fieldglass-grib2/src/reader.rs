@@ -658,12 +658,14 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// Every refusal below is [`FieldglassError::UnsupportedSection`], so a
     /// caller that asked for a level this message cannot serve falls back to
     /// reduction zero rather than being handed a differently-wrong field. So is
-    /// a level past the codestream's pyramid. A codestream that does not decode
-    /// at all is [`FieldglassError::Parse`], since reduction zero would fail
-    /// the same way. That includes a feature the codec does not decode at any
-    /// level: only a reduction above the COD's decomposition levels, or a
-    /// codestream whose SIZ image origin is not zero, is a level refusal
-    /// (#1182).
+    /// a level past the codestream's pyramid. A codestream that is broken is
+    /// [`FieldglassError::Parse`], since reduction zero would fail the same
+    /// way. A valid one this build reads at no level, a feature the codec does
+    /// not decode or one past its resource limits, is
+    /// [`FieldglassError::UnsupportedSection`] at every level, reduction zero
+    /// included (#1061). Only a reduction above the COD's decomposition
+    /// levels, or a codestream whose SIZ image origin is not zero, is a
+    /// refusal of the level alone (#1182).
     ///
     /// - **Any packing but §5.40.** There is no pyramid to climb: 5.0 is
     ///   random-access already, and 5.2 / 5.3 / 5.41 / 5.42 are sequential and

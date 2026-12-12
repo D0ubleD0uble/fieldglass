@@ -33,6 +33,7 @@ use fieldglass_core::FieldglassError;
 const CLASS_COMPACT: u8 = 0;
 const CLASS_CONTIGUOUS: u8 = 1;
 const CLASS_CHUNKED: u8 = 2;
+const CLASS_VIRTUAL: u8 = 3;
 
 /// Upper bound on a chunked dataset's rank — guards a corrupt dimensionality
 /// byte. Real chunked datasets top out at a handful of dimensions.
@@ -172,6 +173,11 @@ pub fn decode(body: &[u8], probe: &Hdf5Probe) -> Result<DataLayout, FieldglassEr
             Ok(DataLayout::Contiguous { address, size })
         }
         // CLASS_CHUNKED is dispatched above (its encoding is version-specific).
+        // Class 3 is a virtual dataset (HDF5 1.10, layout message version 4):
+        // valid, and not read here (#1061).
+        CLASS_VIRTUAL => Err(FieldglassError::UnsupportedSection(
+            "HDF5 virtual dataset layout (class 3) is not read".into(),
+        )),
         other => Err(FieldglassError::Parse(format!(
             "unsupported HDF5 data layout class {other}"
         ))),
@@ -621,6 +627,19 @@ mod tests {
             decode(&body, &probe()),
             Err(FieldglassError::UnsupportedSection(_))
         ));
+    }
+
+    /// A virtual dataset layout is valid and not read; a class past it is not
+    /// a layout class (#1061).
+    #[test]
+    fn a_virtual_layout_is_unsupported_and_an_undefined_class_is_corrupt() {
+        let err = decode(&[4u8, CLASS_VIRTUAL, 0, 0], &probe()).unwrap_err();
+        assert!(
+            matches!(err, FieldglassError::UnsupportedSection(_)),
+            "{err:?}"
+        );
+        let err = decode(&[4u8, 4, 0, 0], &probe()).unwrap_err();
+        assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
     }
 
     #[test]

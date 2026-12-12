@@ -72,7 +72,8 @@ This record makes that call once, so each PR doesn't have to.
   was documented as named from the table "or `Centre <n>` when the table has
   no entry", and `sub_centre` the same way with `Sub-centre <n>`. The
   sub-center has no code field, so matching that prefix is the only way a
-  caller can tell an unnamed sub-center. Master had changed both to the
+  caller can tell an unnamed sub-center (until `sub_centre_code` in 0.7.0,
+  #1684). Master had changed both to the
   American spelling (#1611). #1700 is the issue that restores the 0.6.0 text
   for 0.6.1, and the change waits for 0.7.0 (#1684).
 - Labeling display text "not a stable format", as #1684 plans, makes the
