@@ -94,6 +94,7 @@ use crate::crc32c;
 use crate::dtype::{DType, Endian};
 use fieldglass_core::FieldglassError;
 use fieldglass_core::bytes::ByteRange;
+use fieldglass_core::quoted;
 use serde_json::Value;
 
 /// Bytes one index entry occupies: an offset and a length, both `uint64`.
@@ -373,7 +374,11 @@ impl ShardLayout {
             Some(Value::String(at)) if at == "start" => IndexLocation::Start,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "a `sharding_indexed` codec states index_location {other}"
+                    "a `sharding_indexed` codec states index_location {}",
+                    match other {
+                        Value::String(s) => quoted(s),
+                        v => v.to_string(),
+                    }
                 )));
             }
         };

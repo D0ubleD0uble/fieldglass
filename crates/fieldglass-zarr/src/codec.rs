@@ -191,7 +191,11 @@ impl Codec {
                     Some(Value::String(s)) if s == "big" => Endian::Big,
                     Some(other) => {
                         return Err(FieldglassError::Parse(format!(
-                            "Zarr v3 `bytes` codec states endian {other}"
+                            "Zarr v3 `bytes` codec states endian {}",
+                            match other {
+                                Value::String(s) => quoted(s),
+                                v => v.to_string(),
+                            }
                         )));
                     }
                 };
@@ -401,11 +405,11 @@ impl CodecChain {
                     let filter = FixedScaleOffset::from_v2(filter)?;
                     if filter.dtype != handed {
                         return Err(FieldglassError::Parse(format!(
-                            "a Zarr v2 `fixedscaleoffset` filter states dtype {:?}, but is \
-                             handed {:?} elements, so what it decodes is not what the array \
+                            "a Zarr v2 `fixedscaleoffset` filter states dtype {}, but is \
+                             handed {} elements, so what it decodes is not what the array \
                              holds",
-                            spelled(filter.dtype),
-                            spelled(handed)
+                            quoted(&spelled(filter.dtype)),
+                            quoted(&spelled(handed))
                         )));
                     }
                     handed = filter.astype;

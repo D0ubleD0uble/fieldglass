@@ -793,11 +793,11 @@ console.log('\nfixedscaleoffset');
 // which `{:?}` wrote as `\u{301}` while the listing showed the name as typed.
 // Every key of the other fixtures is ASCII, so the two agreed.
 {
-  const nfd = 'température/.zarray';
+  const nfd = 'tempe\u0301rature/.zarray';
   const message = messageOf(() => wasm.openStore(new Map([[nfd, 5]])));
   check(`an NFD key is quoted as typed: ${message}`, message.includes(JSON.stringify(nfd)), message);
   check('and its combining mark is not escaped', !message.includes('\\u{301}'), message);
-  const zero = 'a​b/.zarray';
+  const zero = 'a\u200bb/.zarray';
   const hidden = messageOf(() => wasm.openStore(new Map([[zero, 5]])));
   check('a zero-width space in a key is shown, not hidden', hidden.includes('a\\u{200b}b/.zarray'), hidden);
   const quote = 'say "hi"/.zarray';

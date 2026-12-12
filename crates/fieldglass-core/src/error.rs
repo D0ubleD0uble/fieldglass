@@ -472,22 +472,32 @@ pub fn printable_bytes(bytes: &[u8]) -> String {
 ///   name ends;
 /// - the control characters (Unicode category Cc), as `\n`, `\r`, `\t`, `\0`
 ///   or `\u{..}`;
-/// - the invisible format characters (category Cf: the zero-width space and
-///   joiners, the bidirectional marks, the byte order mark, the soft hyphen)
-///   and the line and paragraph separators (U+2028, U+2029), as `\u{..}`.
-///   They draw nothing, so a refusal that names one would otherwise look like
-///   it quoted a name identical to the one beside it.
+/// - the format characters (category Cf: the zero-width space and joiners,
+///   the bidirectional marks, the byte order mark, the soft hyphen), the line
+///   and paragraph separators (U+2028, U+2029), the Hangul fillers (U+115F,
+///   U+1160, U+3164, U+FFA0) and the combining grapheme joiner (U+034F), as
+///   `\u{..}`. These draw nothing, so a refusal that names one would
+///   otherwise look like it quoted a name identical to the one beside it;
+/// - a combining mark that begins the name, as `\u{..}`, because written
+///   there it would draw on the opening quote.
 ///
-/// Combining marks, composed or decomposed letters, emoji and every other
-/// printable character pass through unchanged. The text is wording for a
-/// message, not a format to parse back.
+/// Everything else passes through unchanged: combining marks after a
+/// character, composed or decomposed letters, emoji and their variation
+/// selectors, and every other character. Other invisible characters, such as
+/// the space characters, are not escaped. The text is wording for a message,
+/// not a format to parse back.
 #[must_use]
 pub fn quoted(name: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(name.len() + 2);
     out.push('"');
-    for c in name.chars() {
+    for (at, c) in name.chars().enumerate() {
         match c {
+            // `escape_debug` escapes a combining mark only where it would
+            // attach to what comes before, which at the start is the quote.
+            c if at == 0 && c.escape_debug().to_string().starts_with("\\u{") => {
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            }
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
@@ -513,6 +523,10 @@ fn is_invisible_format(c: char) -> bool {
     matches!(
         u32::from(c),
         0x00AD
+            | 0x034F
+            | 0x115F..=0x1160
+            | 0x3164
+            | 0xFFA0
             | 0x0600..=0x0605
             | 0x061C
             | 0x06DD
@@ -565,6 +579,20 @@ mod tests {
             r#""\u{200d}\u{feff}\u{202e}\u{ad}\u{2028}""#
         );
         assert_eq!(quoted(""), "\"\"");
+        // The fillers and the combining grapheme joiner draw nothing either.
+        assert_eq!(
+            quoted("a\u{115f}\u{1160}\u{3164}\u{ffa0}\u{34f}b"),
+            r#""a\u{115f}\u{1160}\u{3164}\u{ffa0}\u{34f}b""#
+        );
+        // An emoji keeps its variation selector.
+        assert_eq!(quoted("\u{2764}\u{fe0f}"), "\"\u{2764}\u{fe0f}\"");
+    }
+
+    #[test]
+    fn quoted_escapes_a_combining_mark_only_at_the_start() {
+        assert_eq!(quoted("\u{301}x"), r#""\u{301}x""#);
+        assert_eq!(quoted("x\u{301}"), "\"x\u{301}\"");
+        assert_eq!(quoted("\u{20d0}"), r#""\u{20d0}""#);
     }
 
     #[test]

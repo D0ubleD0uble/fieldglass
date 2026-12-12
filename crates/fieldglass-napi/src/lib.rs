@@ -3470,9 +3470,10 @@ impl ZarrStore {
         if !directory_store::is_store_root(&root) {
             return Err(Error::UnsupportedFormat {
                 detail: format!(
-                    "{path} is not a Zarr store: it holds none of {}. A store is a \
+                    "{} is not a Zarr store: it holds none of {}. A store is a \
                      directory of metadata documents and chunks; the `.zarr` suffix is \
                      a convention and not what this checks.",
+                    fieldglass::quoted(&path),
                     directory_store::ROOT_MARKERS
                         .map(|m| format!("`{m}`"))
                         .join(", ")

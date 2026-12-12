@@ -160,7 +160,11 @@ impl ArrayMetadata {
             Some(Value::String(order)) if order == "F" => ElementOrder::Fortran,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "Zarr v2 .zarray states order {other}, which is neither \"C\" nor \"F\""
+                    "Zarr v2 .zarray states order {}, which is neither \"C\" nor \"F\"",
+                    match other {
+                        Value::String(s) => quoted(s),
+                        v => v.to_string(),
+                    }
                 )));
             }
         };

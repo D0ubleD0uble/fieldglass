@@ -1290,9 +1290,9 @@ impl<'a, S: ByteSource + ?Sized> FileCursor<'a, S> {
         let got = self.take(4)?;
         if got != signature {
             return Err(FieldglassError::Parse(format!(
-                "expected signature {}, got {}",
-                quoted(std::str::from_utf8(signature).unwrap_or("?")),
-                quoted(&String::from_utf8_lossy(got))
+                "expected signature \"{}\", got \"{}\"",
+                crate::printable_bytes(signature),
+                crate::printable_bytes(got)
             )));
         }
         Ok(())
