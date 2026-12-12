@@ -768,6 +768,15 @@ message matches twice and the panel must ask which one. Copy it first:
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
+- **#1683, three new conformance operations and the `#[non_exhaustive]`
+  conformance types.** The `conformance` feature is a test harness, with no
+  behavior to see in the extension or the npm package.
+  `every_api_type_follows_the_rules` in `crates/fieldglass/tests/api_rules.rs`
+  holds the six types to the attribute. The 68 `axisValues`, `messageListing`
+  and `vectorMismatch` cases in `conformance/suite.json` run through
+  `crates/fieldglass/tests/conformance.rs`, `fieldglass-napi`'s
+  `conformance_host` and the browser runner `conformance.mjs`, which skips
+  `axisValues`.
 - **#1061, `unsupported` for a section Fieldglass doesn't read.** Mostly a
   change to the code a thrown error carries, which the extension does not
   show: it prints the error's `.message`, which is unchanged except that an
