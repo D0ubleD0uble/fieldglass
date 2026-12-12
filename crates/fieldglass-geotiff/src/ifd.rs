@@ -381,8 +381,8 @@ impl Blocks {
     }
 }
 
-/// The GeoTIFF tags of one IFD, as stored. Turning them into a coordinate
-/// reference system is not this crate's job yet.
+/// The GeoTIFF tags of one IFD, as stored. [`Ifd::geo_keys`] reads the key
+/// directory, and [`Ifd::grid_geometry`] places the image by them.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct GeoTags {

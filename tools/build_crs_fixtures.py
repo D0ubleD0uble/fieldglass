@@ -134,6 +134,113 @@ GEOTIFFS: dict[str, tuple[str, list[float], str, list[str], str]] = {
 }
 
 
+LONLAT_NAD83 = "+proj=longlat +datum=NAD83 +no_defs"
+LONLAT_AIRY = "+proj=longlat +ellps=airy +no_defs"
+LONLAT_INTL = "+proj=longlat +ellps=intl +no_defs"
+
+# The GeoKeys half (#1979): files whose CRS the reader takes from the GeoKeys
+# alone, each with the CRS stated the way GDAL writes it. Same shape as
+# `GEOTIFFS`, on the same blank raster.
+#
+# PRISM's grid, for the NAD83 case: PRISM's 4 km CONUS rasters are on NAD83
+# (EPSG:4269) with 1/24 degree pixels from (125 + 1/48) W, 49.9375 N. The
+# crop starts at column 600 and row 200 of it. No PRISM data is in the file:
+# PRISM's terms ask for an arrangement before any commercial use, which this
+# repository's licenses allow, so only the grid's numbers are used.
+PRISM_STEP = 1.0 / 24.0
+PRISM_X0 = -(125.0 + 1.0 / 48.0) + 600 * PRISM_STEP
+PRISM_Y0 = 49.9375 - 200 * PRISM_STEP
+GRAD_WKT = (
+    'GEOGCS["WGS 84 in grads",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],'
+    'PRIMEM["Greenwich",0],UNIT["grad",0.015707963267948967,AUTHORITY["EPSG","9105"]],'
+    'AXIS["Longitude",EAST],AXIS["Latitude",NORTH]]'
+)
+GEOKEY_TIFFS: dict[str, tuple[str, list[float], str, list[str], str]] = {
+    "prism_nad83": (
+        "EPSG:4269", [PRISM_X0, PRISM_STEP, 0, PRISM_Y0, 0, -PRISM_STEP], "Area", [], LONLAT_NAD83,
+    ),
+    # NAD83 / Conus Albers: a valid CRS the placement has no Albers for
+    # (#1983), so it opens unplaced, naming it.
+    "albers_5070": (
+        "EPSG:5070", [-2.0e6, 3.0e5, 0, 3.0e6, 0, -3.0e5], "Area", [], LONLAT_NAD83,
+    ),
+    # Transverse Mercator in US survey feet on NAD83, user-defined: the
+    # model coordinates and false easting are in feet (ProjLinearUnitsGeoKey
+    # 9003).
+    "tmerc_us_ft": (
+        "+proj=tmerc +lat_0=0 +lon_0=-93 +k=0.9996 +x_0=1640416.6667 +y_0=0 +datum=NAD83"
+        " +units=us-ft +no_defs",
+        [1.4e6, 3.0e4, 0, 1.64e7, 0, -3.0e4], "Area", [], LONLAT_NAD83,
+    ),
+    # Geographic, in grads (GeogAngularUnitsGeoKey 9105).
+    "latlon_grads": (GRAD_WKT, [50.0, 0.5, 0, 50.0, 0, -0.5], "Area", [], LONLAT_WGS84),
+    # A prime meridian other than Greenwich (Paris), which the reader refuses.
+    "latlon_paris": (
+        f"+proj=longlat {SPHERE} +pm=paris +no_defs", [0.0, 0.5, 0, 50.0, 0, -0.5], "Area", [],
+        LONLAT_SPHERE,
+    ),
+    # PROJ's south-pole stereographic true at the equator, which GDAL writes
+    # with ProjNatOriginLatGeoKey 0 and so loses its pole: refused.
+    "stere_south_ts0": (
+        f"+proj=stere +lat_0=-90 +lat_ts=0 +lon_0=0 {SPHERE} +units=m +no_defs",
+        [-3.5e6, 1.0e6, 0, 2.5e6, 0, -1.0e6], "Area", [], LONLAT_SPHERE,
+    ),
+    # NSIDC's sea-ice polar stereographic on WGS 84, by EPSG code: an
+    # ellipsoidal polar stereographic, refused until #1982.
+    "nsidc_3413": (
+        "EPSG:3413", [-3.5e6, 1.0e6, 0, 2.5e6, 0, -1.0e6], "Area", [], LONLAT_WGS84,
+    ),
+    # EASE-Grid 2.0 North: Lambert azimuthal equal-area on WGS 84, by code.
+    "ease2_north_6931": (
+        "EPSG:6931", [-3.5e6, 1.0e6, 0, 2.5e6, 0, -1.0e6], "Area", [], LONLAT_WGS84,
+    ),
+    # EASE-Grid North (version 1): the spherical Lambert azimuthal method
+    # (EPSG 1027) on the International 1924 authalic sphere, by code.
+    "easegrid_north_3408": (
+        "EPSG:3408", [-3.5e6, 1.0e6, 0, 2.5e6, 0, -1.0e6], "Area", [],
+        "+proj=longlat +R=6371228 +no_defs",
+    ),
+    # British National Grid: transverse Mercator on the Airy ellipsoid, by
+    # code.
+    "osgb_27700": (
+        "EPSG:27700", [2.0e5, 5.0e4, 0, 6.0e5, 0, -5.0e4], "Area", [], LONLAT_AIRY,
+    ),
+    # UTM zone 33N on the International 1924 ellipsoid with no datum, which
+    # GDAL writes as a user-defined CRS naming the UTM conversion.
+    "utm33_intl": (
+        "+proj=utm +zone=33 +ellps=intl +units=m +no_defs",
+        [300000.0, 10000.0, 0, 5600000.0, 0, -10000.0], "Area", [], LONLAT_INTL,
+    ),
+    # Lambert conformal conic with one parallel on a sphere
+    # (CT_LambertConfConic_1SP).
+    "lcc_1sp_sphere": (
+        f"+proj=lcc +lat_1=25 +lat_0=25 +lon_0=-95 +k_0=1 {SPHERE} +units=m +no_defs",
+        [-1.5e6, 5.0e5, 0, 1.0e6, 0, -5.0e5], "Area", [], LONLAT_SPHERE,
+    ),
+}
+
+# Real data: the CHIRPS crop the decode fixtures are made of
+# (`../strips_le_f32.tif`, public domain), cut to 7 x 5 pixels as it is, and
+# warped by GDAL to a UTM zone and to Web Mercator. Each command reads the
+# committed fixture, so nothing is downloaded. `gdalwarp`'s target size is
+# fixed, so the output is a coarse 7 x 5 copy of the warped field.
+CHIRPS_SOURCE = "strips_le_f32.tif"
+CHIRPS_TIFFS: dict[str, tuple[list[str], str]] = {
+    "chirps_4326": (
+        ["gdal_translate", "-q", "-srcwin", "20", "10", str(WIDTH), str(HEIGHT)], LONLAT_WGS84,
+    ),
+    # Madagascar's east coast is in UTM zone 39 south.
+    "chirps_utm39s": (
+        ["gdalwarp", "-q", "-t_srs", "EPSG:32739", "-ts", str(WIDTH), str(HEIGHT), "-r", "near"],
+        LONLAT_WGS84,
+    ),
+    "chirps_web_mercator": (
+        ["gdalwarp", "-q", "-t_srs", "EPSG:3857", "-ts", str(WIDTH), str(HEIGHT), "-r", "near"],
+        LONLAT_WGS84,
+    ),
+}
+
+
 def docker(*args: str, mount: Path, stdin: str | None = None) -> str:
     """Run one GDAL tool in the pinned image with `mount` as the working directory."""
     cmd = [
@@ -173,7 +280,7 @@ def build_geotiffs() -> dict:
     )
     oracle: dict = {}
     try:
-        for name, (srs, gt, area_or_point, options, lonlat) in GEOTIFFS.items():
+        for name, (srs, gt, area_or_point, options, lonlat) in {**GEOTIFFS, **GEOKEY_TIFFS}.items():
             out = f"{name}.tif"
             creation = [arg for opt in options for arg in ("-co", opt)]
             docker(
@@ -181,26 +288,41 @@ def build_geotiffs() -> dict:
                 "-a_srs", srs, "-a_gt", *[repr(float(v)) for v in gt],
                 "-mo", f"AREA_OR_POINT={area_or_point}", *creation, base, out, mount=GEOTIFF,
             )
-            info = json.loads(docker("gdalinfo", "-json", out, mount=GEOTIFF))
-            centers = pixel_centers(WIDTH, HEIGHT)
-            queries = [(i + 0.5, j + 0.5) for i, j in centers]
-            lonlat_out = transform(queries, "-t_srs", lonlat, out, mount=GEOTIFF)
-            model = transform(queries, out, mount=GEOTIFF)
-            oracle[name] = {
-                "srs": srs,
-                "geographic": lonlat,
-                "size": info["size"],
-                "geoTransform": info["geoTransform"],
-                "area_or_point": info["metadata"][""]["AREA_OR_POINT"],
-                "points": [
-                    {"pixel": [i, j], "model": xy, "lonlat": ll}
-                    for (i, j), xy, ll in zip(centers, model, lonlat_out)
-                ],
-            }
-            print(f"{out}  {(GEOTIFF / out).stat().st_size} bytes")
+            oracle[name] = {"srs": srs, **gdal_oracle(out, lonlat)}
+        for name, (command, lonlat) in CHIRPS_TIFFS.items():
+            out = f"{name}.tif"
+            # The source is one directory up, so the parent is mounted.
+            docker(
+                *command, "--config", "GDAL_PAM_ENABLED", "NO", CHIRPS_SOURCE, f"crs/{out}",
+                mount=GEOTIFF.parent,
+            )
+            oracle[name] = {"srs": " ".join(command), **gdal_oracle(out, lonlat)}
     finally:
         (GEOTIFF / base).unlink()
     return oracle
+
+
+def gdal_oracle(out: str, lonlat: str) -> dict:
+    """What GDAL reports for one fixture: its size, geotransform and raster
+    type, and where `gdaltransform` puts the center of each corner pixel and
+    of the middle pixel, in model coordinates and in `lonlat`."""
+    info = json.loads(docker("gdalinfo", "-json", out, mount=GEOTIFF))
+    width, height = info["size"]
+    centers = pixel_centers(width, height)
+    queries = [(i + 0.5, j + 0.5) for i, j in centers]
+    lonlat_out = transform(queries, "-t_srs", lonlat, out, mount=GEOTIFF)
+    model = transform(queries, out, mount=GEOTIFF)
+    print(f"{out}  {(GEOTIFF / out).stat().st_size} bytes")
+    return {
+        "geographic": lonlat,
+        "size": info["size"],
+        "geoTransform": info["geoTransform"],
+        "area_or_point": info["metadata"][""]["AREA_OR_POINT"],
+        "points": [
+            {"pixel": [i, j], "model": xy, "lonlat": ll}
+            for (i, j), xy, ll in zip(centers, model, lonlat_out)
+        ],
+    }
 
 
 # CF grid mappings. Each variable has its own `y_<name>` and `x_<name>`
