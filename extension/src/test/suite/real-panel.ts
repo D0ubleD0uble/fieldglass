@@ -2107,11 +2107,12 @@ export const refusals = (m: Msg) =>
 
 /** A classic NetCDF (CDF-1) file, written by hand: `dims` by name and length,
  *  and float64 variables over them with text attributes, or float64 ones
- *  given as a number, in that order. Enough of the format for a test file the
- *  editor opens like any other. */
+ *  given as a number, in that order. A variable with `int` set is NC_INT
+ *  (int32) instead of float64 (#1950). Enough of the format for a test file
+ *  the editor opens like any other. */
 export function classicNetcdf(
   dims: Array<[string, number]>,
-  vars: Array<{ name: string; dims: string[]; attrs: Record<string, string | number>; values: number[] }>,
+  vars: Array<{ name: string; dims: string[]; attrs: Record<string, string | number>; values: number[]; int?: boolean }>,
 ): Buffer {
   const parts: Buffer[] = [];
   const int = (v: number) => {
@@ -2143,7 +2144,7 @@ export function classicNetcdf(
           out.push(name(an), int(6), int(1), d); // NC_DOUBLE, one value
         }
       }
-      out.push(int(6), int(v.values.length * 8), int(begins[k])); // NC_DOUBLE
+      out.push(int(v.int ? 4 : 6), int(v.values.length * (v.int ? 4 : 8)), int(begins[k])); // NC_INT or NC_DOUBLE
     });
     return Buffer.concat(out);
   };
@@ -2151,13 +2152,14 @@ export function classicNetcdf(
   let at = header(vars.map(() => 0)).length;
   const begins = vars.map((v) => {
     const b = at;
-    at += v.values.length * 8;
+    at += v.values.length * (v.int ? 4 : 8);
     return b;
   });
   parts.push(header(begins));
   for (const v of vars) {
-    const data = Buffer.alloc(v.values.length * 8);
-    v.values.forEach((x, i) => data.writeDoubleBE(x, i * 8));
+    const width = v.int ? 4 : 8;
+    const data = Buffer.alloc(v.values.length * width);
+    v.values.forEach((x, i) => (v.int ? data.writeInt32BE(x, i * 4) : data.writeDoubleBE(x, i * 8)));
     parts.push(data);
   }
   return Buffer.concat(parts);
