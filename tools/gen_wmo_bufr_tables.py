@@ -53,28 +53,39 @@ no tables here reads as the next version up that has them (eccodes reads 7 to
 12 with 13's), so each range starts just above the version with tables before
 it.
 
-Measured at the pins above: 81 Table B elements and 47 Table D sequences have
-an older definition, in 140 ranges. All of them are in versions 2 to 18 but
+Measured at the pins above: 84 Table B elements and 47 Table D sequences have
+an older definition, in 151 ranges. All of them are in versions 2 to 18 but
 two: 0 15 083 (v36 and v37 had reference 0, corrected to -8192 in v38) and
 0 25 139 (a number until v47 made it a code table). Versions 19 to 35 agree
 with the latest everywhere.
 
-"Differs" means what changes the decoded value: for Table B the scale, the
-reference value, the data width and whether the element is a number, a code
-table, a flag table or characters (Table C notes that operators 2 01, 2 02
-and 2 07 leave code tables, flag tables and characters alone, so that changes
-a decode too). For Table D, the member list. A name or a unit spelling that
-changed is not a different definition, and the lookup reports the latest's.
+"Differs" means what changes the decoded value, or what the value is in. For
+Table B: the scale, the reference value, the data width, whether the element
+is a number, a code table, a flag table or characters (Table C notes that
+operators 2 01, 2 02 and 2 07 leave code tables, flag tables and characters
+alone, so that changes a decode too), and a unit that means something else
+(`unit_key`, `SAME_UNITS`). For Table D, the member list. A name reworded is
+not a different definition, and an older definition reports the latest's name
+where the two are the same words (`shown`). A unit respelled is not either,
+and reports the latest's spelling.
 
 **A change is reviewed, not absorbed.** Every place where a version's
 definition of an entry differs from the previous version's, or where an entry
 the previous version had is gone, is listed in `REVIEWED_CHANGES`, by the
-version that made it. The generator computes the same list from the sources
-and fails unless the two are equal. So moving `LATEST` to a release that
-redefines or removes an entry fails until someone reads the change and adds
-it, and an entry here that the sources no longer show fails too. `self_test`
-runs that check on made-up tables before anything is downloaded, so a broken
-check stops the run rather than passing it.
+version that made it. So is every code or flag figure that a BUFR4 release
+(v31 on) names differently from the release before, by the rewording rule
+above `SAME_SYMBOLS`, or no longer lists. The generator computes the same list
+from the sources and fails unless the two are equal. So moving `LATEST` to a
+release that redefines or removes an entry, or gives a code figure another
+meaning, fails until someone reads the change and adds it, and an entry here
+that the sources no longer show fails too. `self_test` runs that check on
+made-up tables before anything is downloaded, so a broken check stops the run
+rather than passing it.
+
+The code and flag tables are compared across BUFR4's releases, v31 on. Only
+v47's ship, for every version, so the comparison guards what a release
+changes rather than choosing what ships; eccodes' copies of older code
+tables aren't read.
 """
 from __future__ import annotations
 
@@ -137,13 +148,57 @@ CODE_FLAG_OUT = Path("crates/fieldglass-bufr/src/tables/tables_code_flag.rs")
 ORACLE_OUT = Path("crates/fieldglass-bufr/tests/fixtures/wmo_bufr.ref.json")
 CRATE_NOTICE = Path("crates/fieldglass-bufr/NOTICE")
 
+# Spellings of one unit, each read as the spelling it maps to before units
+# are compared (after `(see Note N)` is dropped; case and the space in
+# `log (` never count). Every entry was reviewed as the same unit: eccodes
+# writes `deg` for BUFR4's `degree true` (all 34 such elements at the v30 to
+# v31 boundary) and `/m`, `umol/kg` and `m2 rad-1 s` where BUFR4 writes
+# `m-1`, `umol kg-1` and `m2 s rad-1`, and BUFR4 itself moved 0 41 003
+# between `µmol` and `umol` (v31, v32) and 0 15 028 between `‰` and `0/00`
+# (v31, v37). A unit spelled differently and not listed here is a changed
+# unit, which fails until it is reviewed.
+SAME_UNITS = {
+    "deg": "degree true",
+    "/m": "m-1",
+    "umol/kg": "umol kg-1",
+    "µmol kg-1": "umol kg-1",
+    "‰": "0/00",
+    "m2 rad-1 s": "m2 s rad-1",
+}
+
+# A code or flag table entry named `Reserved` or `Not used` is unassigned, so
+# naming it is an addition, not a change.
+UNASSIGNED = re.compile(r"(reserved|not used)\b", re.IGNORECASE)
+
+# The rewording rule for code and flag table entries. Two names mean the same
+# entry when they have the same set of words once these are set aside: case,
+# punctuation, hyphens, a `(see Note N)` pointer, an acronym in parentheses
+# after its expansion (`(OEM)`), the symbols below spelled out, a plural `s`,
+# `-isation` against `-ization`, and the few spellings in `SAME_WORDS`.
+# Anything else, a word added or dropped, is a change for a person to read.
+SAME_SYMBOLS = {"°": " deg ", "‰": " 0/00 ", "…": " to ", "ü": "ue", "ö": "oe", "µm": " micron ", "µ": "u", "-": ""}
+SAME_WORDS = {
+    "minutes": "min",
+    "minute": "min",
+    "hours": "hour",
+    "h": "hour",
+    "manoeuvre": "maneuver",
+    "savannah": "savanna",
+}
+
 # Every change from one version to the next that is not an addition, keyed by
-# the version that made it: `B` or `D` and the descriptor, then `changed` (a
-# different definition) or `removed`. Computed from the sources and compared
-# both ways; see the module docs. Written out by `--print-changes`.
+# the version that made it. For Table B and Table D: `B` or `D` and the
+# descriptor, then `changed` (a different decode), `unit changed` (a unit
+# that means something else; see `SAME_UNITS`) or `removed`. For the code and
+# flag tables of BUFR4 v31 on: `CF`, the descriptor, `code` or `bits` or
+# `all` and the figures, then `changed` (named differently by the rewording
+# rule above, and not from `Reserved`) or `removed` (an assigned figure no
+# longer listed). Computed from the sources and compared both ways; see the
+# module docs. Written out by `--print-changes`.
 REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
     6: (
         "B 001003 changed",
+        "B 001003 unit changed",
         "B 001022 changed",
         "B 004024 changed",
         "B 007010 removed",
@@ -157,6 +212,7 @@ REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
         "B 022004 changed",
         "B 022062 changed",
         "B 025030 changed",
+        "B 025030 unit changed",
         "B 029002 changed",
         "D 309018 changed",
         "D 313041 changed",
@@ -164,14 +220,19 @@ REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
     ),
     13: (
         "B 002028 changed",
+        "B 002028 unit changed",
         "B 002160 changed",
         "B 007190 removed",
         "B 008006 changed",
         "B 008065 changed",
+        "B 008065 unit changed",
         "B 008066 changed",
         "B 012073 changed",
+        "B 014017 unit changed",
+        "B 014018 unit changed",
         "B 015003 changed",
         "B 015004 changed",
+        "B 022062 unit changed",
         "B 033024 changed",
         "B 033191 removed",
         "D 301029 removed",
@@ -219,6 +280,9 @@ REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
         "D 310061 changed",
     ),
     16: (
+        "B 001032 unit changed",
+        "B 001033 unit changed",
+        "B 001034 unit changed",
         "B 001099 changed",
         "B 012073 removed",
         "B 014061 removed",
@@ -342,11 +406,42 @@ REVIEWED_CHANGES: dict[int, tuple[str, ...]] = {
         "B 025153 removed",
         "B 033009 removed",
     ),
+    32: (
+        "CF 003028 code 63 changed",
+        "CF 040051 code 0 changed",
+        "CF 040055 bits 15 changed",
+        "CF 040055 bits 18 changed",
+        "CF 040055 bits 4 changed",
+        "CF 040057 bits 28 changed",
+    ),
+    36: (
+        "CF 033055 bits 22 changed",
+        "CF 033056 bits 22 changed",
+        "CF 040074 bits 9 changed",
+    ),
+    37: (
+        "CF 020063 code 36 changed",
+        "CF 020063 code 38 changed",
+    ),
     38: (
         "B 015083 changed",
+        "CF 001036 code 826002 changed",
+        "CF 021116 bits 10 changed",
+        "CF 025190 code 0 changed",
+        "CF 031031 bits 1 changed",
+    ),
+    40: (
+        "CF 001101 code 647 changed",
+    ),
+    42: (
+        "CF 001101 code 647 changed",
+        "CF 033095 bits 2 changed",
+        "CF 033099 bits 3 changed",
+        "CF 033104 bits 3 changed",
     ),
     47: (
         "B 025139 changed",
+        "B 025139 unit changed",
     ),
 }
 
@@ -366,19 +461,33 @@ class ElementDef:
         """The fields that change a decoded value."""
         return (self.kind, self.scale, self.reference, self.width)
 
+    def unit_key(self) -> str:
+        """The unit, spelled one way per meaning: see `SAME_UNITS`."""
+        unit = clean(strip_note(self.unit))
+        unit = SAME_UNITS.get(unit, unit).casefold()
+        return unit.replace("log (", "log(")
+
 
 @dataclass
 class Version:
-    """Tables B and D as one master table version defines them."""
+    """Tables B and D as one master table version defines them, and the
+    code and flag tables of a BUFR4 release (None for eccodes' copies)."""
 
     source: str
     elements: dict[int, ElementDef]
     sequences: dict[int, tuple[int, ...]]
+    code_tables: dict[int, list[CodeEntry]] | None = None
 
 
 def clean(value: str | None) -> str:
     """Collapse the whitespace CSV cells sometimes carry across line breaks."""
     return re.sub(r"\s+", " ", value or "").strip()
+
+
+def strip_note(text: str) -> str:
+    """`text` without the `(see Note 6)` pointers older tables carry into a
+    name: the notes they point at aren't shipped."""
+    return clean(re.sub(r"\(see note(?: \d+)?\)", "", text, flags=re.IGNORECASE))
 
 
 def fxy(text: str, f: str = "0-3") -> int:
@@ -513,6 +622,12 @@ def parse_bufr4_c(files: dict[str, bytes]) -> list[tuple[int, int | None, str]]:
             raise SystemExit(f"Table C row {code!r} is not 2XXYYY")
         y = None if match.group(2) == "YYY" else int(match.group(2))
         out.append((int(match.group(1)), y, clean(row["OperatorName_en"])))
+    # `operator()` takes a fixed `YYY` row before an `X` written `YYY`; no
+    # release has had both for one `X`, so a release that does gets read.
+    for x in {x for x, _, _ in out}:
+        ys = [y for xx, y, _ in out if xx == x]
+        if None in ys and len(ys) > 1:
+            raise SystemExit(f"Table C has 2 {x:02d} YYY and fixed rows for 2 {x:02d} too: {ys}")
     return out
 
 
@@ -528,7 +643,7 @@ class CodeEntry:
 
 
 def parse_code_flag(
-    files: dict[str, bytes], elements: dict[int, ElementDef]
+    files: dict[str, bytes], elements: dict[int, ElementDef], strict: bool = True
 ) -> tuple[dict[int, list[CodeEntry]], list[int]]:
     """The code and flag tables as {descriptor: entries in table order}.
 
@@ -538,6 +653,10 @@ def parse_code_flag(
     heading row. A row with no figure and no name carries nothing: WMO writes
     one for an element whose table lives elsewhere (`Common Code table C-1`,
     the satellite list), and those descriptors are returned second.
+
+    Not `strict`, rows for an element the same release's Table B doesn't make
+    a table are skipped: releases before v47 carry a code table for
+    0 25 139 while Table B still calls it a number.
     """
     tables: dict[int, list[CodeEntry]] = {}
     elsewhere: list[int] = []
@@ -548,6 +667,8 @@ def parse_code_flag(
             descriptor = fxy(row["FXY"], "0")
             element = elements.get(descriptor)
             if element is None or element.kind not in ("code", "flag"):
+                if not strict:
+                    continue
                 raise SystemExit(f"code/flag row for {descriptor:06d}, which Table B does not make a table")
             figure = clean(row["CodeFigure"])
             text = clean(row["EntryName_en"])
@@ -629,7 +750,9 @@ def load(cache: Path | None) -> tuple[dict[int, Version], dict[str, bytes]]:
     latest_files: dict[str, bytes] = {}
     for version, (tag, commit, sha256) in sorted(BUFR4_RELEASES.items()):
         files, _ = members(fetch(BUFR4_URL.format(commit=commit), sha256, cache), BUFR4_FILES)
-        versions[version] = Version(f"wmo-im/BUFR4 {tag}", parse_bufr4_b(files), parse_bufr4_d(files))
+        elements = parse_bufr4_b(files)
+        code_tables, _ = parse_code_flag(files, elements, strict=version == LATEST)
+        versions[version] = Version(f"wmo-im/BUFR4 {tag}", elements, parse_bufr4_d(files), code_tables)
         if version == LATEST:
             latest_files = files
 
@@ -686,17 +809,94 @@ def changes(versions: dict[int, Version]) -> dict[int, tuple[str, ...]]:
             new = after.elements.get(descriptor)
             if new is None:
                 found.append(f"B {descriptor:06d} removed")
-            elif new.decode_key() != old.decode_key():
+                continue
+            if new.decode_key() != old.decode_key():
                 found.append(f"B {descriptor:06d} changed")
+            if new.unit_key() != old.unit_key():
+                found.append(f"B {descriptor:06d} unit changed")
         for descriptor, old_members in before.sequences.items():
             new_members = after.sequences.get(descriptor)
             if new_members is None:
                 found.append(f"D {descriptor:06d} removed")
             elif new_members != old_members:
                 found.append(f"D {descriptor:06d} changed")
+        if before.code_tables is not None and after.code_tables is not None:
+            found += code_changes(before.code_tables, after.code_tables, after.elements)
         if found:
             out[version] = tuple(sorted(found))
     return out
+
+
+def same_words(name: str) -> frozenset[str]:
+    """A code table entry's name as the rewording rule compares it."""
+    text = strip_note(name)
+    text = re.sub(r"\([A-Z][A-Za-z]*[A-Z]\)", "", text)
+    for symbol, spelled in SAME_SYMBOLS.items():
+        text = text.replace(symbol, spelled)
+
+    def word(w: str) -> str:
+        w = SAME_WORDS.get(w, w).replace("isation", "ization")
+        if w.endswith("ies") and len(w) > 4:
+            return w[:-3] + "y"
+        if w.endswith("s") and not w.endswith("ss") and len(w) > 3:
+            return w[:-1]
+        return w
+
+    return frozenset(word(w) for w in re.findall(r"[0-9a-z]+(?:[./][0-9a-z]+)*", text.casefold()))
+
+
+def spans(entries: list[CodeEntry]) -> list[tuple[str, int, int, str]]:
+    """A table's figures as (`code`, `bits` or `all`, first, last, name)."""
+    out = []
+    for entry in entries:
+        if entry.figure in ("code", "bits"):
+            out.append((entry.figure, entry.first, entry.last, entry.name))
+        elif entry.figure == "all_bits":
+            out.append(("all", entry.first, entry.last, entry.name))
+    return out
+
+
+def figures(first: int, last: int) -> str:
+    return f"{first}" if first == last else f"{first}-{last}"
+
+
+def code_changes(
+    before: dict[int, list[CodeEntry]], after: dict[int, list[CodeEntry]], elements: dict[int, ElementDef]
+) -> list[str]:
+    """Every code or flag figure the second release names differently from the
+    first, by the rewording rule, or no longer lists. A figure that was
+    unassigned (`UNASSIGNED`) may take any name; that is an addition."""
+    found: set[str] = set()
+    for descriptor in sorted(before):
+        if descriptor not in after:
+            element = elements.get(descriptor)
+            # An element that is gone, or no longer a table, is a Table B change.
+            if element is not None and element.kind in ("code", "flag"):
+                found.add(f"CF {descriptor:06d} removed")
+            continue
+        new_spans = spans(after[descriptor])
+        for kind, first, last, name in spans(before[descriptor]):
+            if UNASSIGNED.match(name):
+                continue
+            words = same_words(name)
+            covering = [
+                (max(first, f), min(last, l), same_words(n))
+                for k, f, l, n in new_spans
+                if k == kind and f <= last and first <= l
+            ]
+            # Cut the old figures where a covering entry starts or ends, so
+            # each piece has one set of entries over it. A table can list one
+            # figure more than once (0 20 105 does, under different headings),
+            # and the figure keeps its meaning if any of them is the old name.
+            cuts = sorted({first, last + 1} | {f for f, _, _ in covering} | {l + 1 for _, l, _ in covering})
+            for low, next_low in zip(cuts, cuts[1:]):
+                high = next_low - 1
+                names = [w for f, l, w in covering if f <= low and high <= l]
+                if not names:
+                    found.add(f"CF {descriptor:06d} {kind} {figures(low, high)} removed")
+                elif words not in names:
+                    found.add(f"CF {descriptor:06d} {kind} {figures(low, high)} changed")
+    return sorted(found)
 
 
 def unreviewed(found: dict[int, tuple[str, ...]], reviewed: dict[int, tuple[str, ...]]) -> list[str]:
@@ -737,6 +937,42 @@ def self_test() -> None:
             raise SystemExit(f"self-test: {label} passes unreviewed")
     if not unreviewed({}, {2: ("B 012001 changed",)}):
         raise SystemExit("self-test: a reviewed change the sources don't show passes")
+    # A unit that means something else is a change; a listed respelling isn't.
+    kelvin = ElementDef("x", "K", "numeric", 0, 0, 12)
+    for label, unit, expected in (
+        ("a new unit", "degC", {2: ("B 012001 unit changed",)}),
+        ("a unit in another case", "k", {}),
+        ("a unit with a note", "K (see Note 3)", {}),
+    ):
+        after = Version("self-test", {12001: replace(kelvin, unit=unit)}, {})
+        found = changes({1: Version("self-test", {12001: kelvin}, {}), 2: after})
+        if found != expected:
+            raise SystemExit(f"self-test: {label} reads as {found}, not {expected}")
+    if replace(kelvin, unit="/m").unit_key() != replace(kelvin, unit="m-1").unit_key():
+        raise SystemExit("self-test: a spelling SAME_UNITS lists reads as a different unit")
+
+    # The code and flag tables: a reworded name and a named reserved figure
+    # pass; a reassigned or dropped figure doesn't.
+    def table(*rows: tuple[int, int, str]) -> dict[int, list[CodeEntry]]:
+        return {20001: [CodeEntry("code", first, last, name, ()) for first, last, name in rows]}
+
+    weather = {20001: ElementDef("x", "Code table", "code", 0, 0, 4)}
+    old = table((0, 0, "Fog (see Note 2)"), (1, 1, "Rain"), (2, 9, "Reserved"))
+    reassigned = table((0, 0, "Fog"), (1, 1, "Snow"), (2, 9, "Reserved"))
+    for label, new, expected in (
+        ("a reworded name", table((0, 0, "FOG"), (1, 1, "Rains"), (2, 9, "Reserved")), []),
+        ("a reserved figure named", table((0, 0, "Fog"), (1, 1, "Rain"), (2, 2, "Snow"), (3, 9, "Reserved")), []),
+        ("a reassigned figure", reassigned, ["CF 020001 code 1 changed"]),
+        ("a dropped figure", table((0, 0, "Fog"), (2, 9, "Reserved")), ["CF 020001 code 1 removed"]),
+        ("a narrowed range", table((0, 0, "Fog")), ["CF 020001 code 1 removed"]),
+        ("a dropped table", {}, ["CF 020001 removed"]),
+    ):
+        found_codes = code_changes(old, new, weather)
+        if found_codes != expected:
+            raise SystemExit(f"self-test: {label} reads as {found_codes}, not {expected}")
+    two = {1: Version("self-test", weather, {}, old), 2: Version("self-test", weather, {}, reassigned)}
+    if not unreviewed(changes(two), {}):
+        raise SystemExit("self-test: a reassigned code figure passes unreviewed")
     # A change in any decode field, and in the kind, is a change.
     for field, value in (("scale", 1), ("reference", -1), ("width", 13), ("kind", "code")):
         other = replace(reference, **{field: value})
@@ -744,6 +980,32 @@ def self_test() -> None:
             raise SystemExit(f"self-test: a different {field} is not a different definition")
     if replace(reference, name="y", unit="C").decode_key() != reference.decode_key():
         raise SystemExit("self-test: a reworded name or unit is a different definition")
+
+
+def element_differs(descriptor: int, element: ElementDef, latest: Version) -> bool:
+    """Whether an older definition is held: the latest lacks the element, or
+    decodes it differently, or gives it a unit that means something else."""
+    now = latest.elements.get(descriptor)
+    return now is None or element.decode_key() != now.decode_key() or element.unit_key() != now.unit_key()
+
+
+def shown(descriptor: int, element: ElementDef, latest: Version) -> ElementDef:
+    """An older definition as the lookup reports it.
+
+    The name is the latest's where the older one is the same name reworded,
+    by the code tables' rewording rule (`same_words`): eccodes' copies spell
+    every name in capitals, and older names carry `(see Note N)`. Where the
+    words differ the older name stays, less any note, because some
+    descriptors were given to another element: 0 02 028 was the radiometer
+    identifier up to v6 and is the segment size at nadir now, and the latest's
+    name would mislabel an old message. The unit is the latest's spelling
+    when it means the same (`unit_key`), and the older one, less any note,
+    when it doesn't."""
+    now = latest.elements.get(descriptor)
+    reworded = now is not None and same_words(now.name) == same_words(element.name)
+    name = now.name if reworded else strip_note(element.name)
+    same_unit = now is not None and now.unit_key() == element.unit_key()
+    return replace(element, name=name, unit=now.unit if same_unit else strip_note(element.unit))
 
 
 def older_ranges(versions: dict[int, Version], latest: Version, table: str) -> list[tuple[int, int, int, object]]:
@@ -754,8 +1016,9 @@ def older_ranges(versions: dict[int, Version], latest: Version, table: str) -> l
     A version with no tables here (0, 1, 3 to 5, 7 to 12) is answered as the
     next version up that has them, which for 7 to 12 is what eccodes does. So
     a run starts just above the version with tables before it, and the ranges
-    tile the version numbers without a gap the lookup has to know about. The
-    newest version in a run gives the name and unit.
+    tile the version numbers without a gap the lookup has to know about. A
+    Table B run is of one decode and one unit (`unit_key`), and `shown` gives
+    its name and unit.
 
     A run also ends where the source changes, so each range comes from one
     source and goes in that source's file, under that source's license."""
@@ -766,8 +1029,15 @@ def older_ranges(versions: dict[int, Version], latest: Version, table: str) -> l
     def table_of(version: int) -> dict:
         return versions[version].elements if table == "B" else versions[version].sequences
 
-    def key(entry):
-        return entry.decode_key() if table == "B" else entry
+    def differs(descriptor: int, entry) -> bool:
+        if table == "B":
+            return element_differs(descriptor, entry, latest)
+        return current_of.get(descriptor) != entry
+
+    def key(descriptor: int, entry):
+        # A run is of one decode and one shown name and unit, so a range
+        # answers alike for every version it holds.
+        return shown(descriptor, entry, latest) if table == "B" else entry
 
     descriptors = set()
     for version in known:
@@ -777,15 +1047,15 @@ def older_ranges(versions: dict[int, Version], latest: Version, table: str) -> l
         run_key = None
         for index, version in enumerate(known):
             entry = table_of(version).get(descriptor)
-            differs = entry is not None and (descriptor not in current_of or key(entry) != key(current_of[descriptor]))
-            this_key = key(entry) if differs else None
+            older = entry is not None and differs(descriptor, entry)
+            this_key = key(descriptor, entry) if older else None
             source_changes = bool(run) and (known[run[-1]] in ECCODES_VERSIONS) != (version in ECCODES_VERSIONS)
             if run and (this_key != run_key or source_changes):
                 first = known[run[0] - 1] + 1 if run[0] > 0 else 0
                 last = known[run[-1]]
-                out.append((descriptor, first, last, table_of(last)[descriptor]))
+                out.append((descriptor, first, last, run_key))
                 run = []
-            if differs:
+            if older:
                 run.append(index)
                 run_key = this_key
         # The latest never differs from itself, so every run has ended.
@@ -967,7 +1237,8 @@ def oracle(
 ) -> dict:
     """The oracle: the latest tables as parsed, and for every older version
     each entry whose decode-relevant definition differs from the latest or
-    which the latest lacks. Built version by version, not from the ranges."""
+    which the latest lacks, with the name and unit `shown` gives it. Built
+    version by version, not from the ranges."""
     latest = versions[LATEST]
 
     def b_row(e: ElementDef) -> list:
@@ -978,9 +1249,9 @@ def oracle(
         if version == LATEST:
             continue
         b = {
-            f"{d:06d}": b_row(e)
+            f"{d:06d}": [(s := shown(d, e, latest)).name, s.unit, *b_row(e)]
             for d, e in sorted(tables.elements.items())
-            if d not in latest.elements or e.decode_key() != latest.elements[d].decode_key()
+            if element_differs(d, e, latest)
         }
         dd = {
             f"{d:06d}": [f"{m:06d}" for m in members_]
@@ -1049,6 +1320,7 @@ def main() -> int:
     latest = versions[LATEST]
     operators = parse_bufr4_c(latest_files)
     code_tables, elsewhere = parse_code_flag(latest_files, latest.elements)
+    assert code_tables == latest.code_tables
     older_b = older_ranges(versions, latest, "B")
     older_d = older_ranges(versions, latest, "D")
 

@@ -2,7 +2,8 @@
 
 ## `wmo_bufr.ref.json`
 
-The oracle `tests/wmo_tables.rs` checks the generated tables against. Written
+The oracle `tests/wmo_tables.rs` and `tests/code_flag_tables.rs` check the
+generated tables against. Written
 by `tools/gen_wmo_bufr_tables.py` from the same pinned downloads as the
 tables, so regenerating writes both:
 
@@ -16,8 +17,9 @@ tables, so regenerating writes both:
 It holds the latest tables as parsed from the BUFR4 CSVs (Table B with name,
 unit, kind, scale, reference and width; Table D; Table C; the code and flag
 tables), and, for every older version, each Table B and Table D entry whose
-definition differs from the latest or which the latest lacks, read from that
-version's own tables. It is built version by version, not from the version
+definition differs from the latest (decode or the unit's meaning) or which
+the latest lacks, read from that version's own tables, with the name and
+unit the lookup reports for it. It is built version by version, not from the version
 ranges the Rust tables hold, so the test checks the range lookup.
 
 The data is the WMO's and ECMWF's, under the terms in the crate's `NOTICE`.

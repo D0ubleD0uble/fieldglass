@@ -103,8 +103,8 @@ flag_management:
 #    `crates/fieldglass-bufr/src/tables/tables_code_flag.rs`: the WMO BUFR
 #    tables (from `tools/gen_wmo_bufr_tables.py`). Constant slices only; the
 #    lookups that read them are in `tables/mod.rs`, and
-#    `tests/wmo_tables.rs` checks every entry at every master table version
-#    against the generated oracle.
+#    `tests/wmo_tables.rs` and `tests/code_flag_tables.rs` check every entry
+#    at every master table version against the generated oracle.
 ignore:
   - "crates/fieldglass-napi/src/**"
   - "crates/fieldglass-wasm/src/**"

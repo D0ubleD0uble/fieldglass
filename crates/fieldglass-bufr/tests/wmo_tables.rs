@@ -14,13 +14,15 @@
 //! 16,384 `F X Y` with that `F`), so a shipped entry the sources don't have
 //! fails as surely as a missing one.
 //!
-//! Regenerate both with `python3 tools/gen_wmo_bufr_tables.py`.
+//! Regenerate both with `python3 tools/gen_wmo_bufr_tables.py`. The code and
+//! flag tables are checked in `code_flag_tables.rs`.
+#![cfg(feature = "wmo-tables")]
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use fieldglass_bufr::tables::{
-    self, CodeEntry, Figure, LATEST_MASTER_TABLE_VERSION, ValueKind, element, operator, operators,
-    sequence,
+    self, LATEST_MASTER_TABLE_VERSION, ValueKind, element, master_table_version_used, operator,
+    operators, sequence,
 };
 use serde_json::Value;
 
@@ -66,6 +68,28 @@ fn shipped_key(descriptor: u32, version: u8) -> Option<DecodeKey> {
     element(descriptor, version).map(|e| (e.kind(), e.scale(), e.reference(), e.width()))
 }
 
+/// A Table B row as the oracle has it: name, unit, then the decode key.
+type Row = (String, String, DecodeKey);
+
+fn row(value: &Value) -> Row {
+    let row = value.as_array().unwrap();
+    (
+        row[0].as_str().unwrap().to_owned(),
+        row[1].as_str().unwrap().to_owned(),
+        decode_key(row),
+    )
+}
+
+fn shipped_row(descriptor: u32, version: u8) -> Option<Row> {
+    element(descriptor, version).map(|e| {
+        (
+            e.name().to_owned(),
+            e.unit().to_owned(),
+            (e.kind(), e.scale(), e.reference(), e.width()),
+        )
+    })
+}
+
 fn members(value: &Value) -> Vec<u32> {
     value
         .as_array()
@@ -89,12 +113,12 @@ fn versions() -> Vec<u8> {
 /// descriptor: the latest, overlaid by that version's differing entries. An
 /// entry the version doesn't define falls back to the latest, which is what
 /// the lookup promises.
-fn expected_at(oracle: &Value, version: u8) -> (BTreeMap<u32, DecodeKey>, BTreeMap<u32, Vec<u32>>) {
-    let mut b: BTreeMap<u32, DecodeKey> = oracle["table_b"]
+fn expected_at(oracle: &Value, version: u8) -> (BTreeMap<u32, Row>, BTreeMap<u32, Vec<u32>>) {
+    let mut b: BTreeMap<u32, Row> = oracle["table_b"]
         .as_object()
         .unwrap()
         .iter()
-        .map(|(d, row)| (d.parse().unwrap(), decode_key(row.as_array().unwrap())))
+        .map(|(d, r)| (d.parse().unwrap(), row(r)))
         .collect();
     let mut d: BTreeMap<u32, Vec<u32>> = oracle["table_d"]
         .as_object()
@@ -105,11 +129,8 @@ fn expected_at(oracle: &Value, version: u8) -> (BTreeMap<u32, DecodeKey>, BTreeM
     if version != LATEST_MASTER_TABLE_VERSION {
         let older = &oracle["older"][version.to_string()];
         assert!(older.is_object(), "the oracle has no v{version}");
-        for (descriptor, row) in older["table_b"].as_object().unwrap() {
-            b.insert(
-                descriptor.parse().unwrap(),
-                decode_key(row.as_array().unwrap()),
-            );
+        for (descriptor, r) in older["table_b"].as_object().unwrap() {
+            b.insert(descriptor.parse().unwrap(), row(r));
         }
         for (descriptor, m) in older["table_d"].as_object().unwrap() {
             d.insert(descriptor.parse().unwrap(), members(m));
@@ -172,7 +193,8 @@ fn every_latest_element_matches_the_csvs() {
 }
 
 /// Every Table B element and Table D sequence, at every version the tables
-/// were built from, resolves to that version's own definition.
+/// were built from, resolves to that version's own definition, name and unit
+/// included.
 #[test]
 fn every_version_resolves_each_entry_as_its_sources_define_it() {
     let oracle = oracle();
@@ -181,8 +203,8 @@ fn every_version_resolves_each_entry_as_its_sources_define_it() {
         let (b, d) = expected_at(&oracle, version);
         for descriptor in descriptors(0) {
             assert_eq!(
-                shipped_key(descriptor, version),
-                b.get(&descriptor).copied(),
+                shipped_row(descriptor, version).as_ref(),
+                b.get(&descriptor),
                 "Table B {descriptor:06} at v{version}"
             );
         }
@@ -205,10 +227,23 @@ fn every_version_resolves_each_entry_as_its_sources_define_it() {
 }
 
 /// A version without tables of its own reads as the next version up that has
-/// them, and one newer than the latest reads as the latest.
+/// them, and one newer than the latest reads as the latest; the lookups
+/// answer for it as for the version `master_table_version_used` names.
 #[test]
 fn a_version_without_tables_reads_as_the_next_one_up() {
     let known = versions();
+    for version in 0..=u8::MAX {
+        let next_up = known
+            .iter()
+            .copied()
+            .find(|&v| v >= version)
+            .unwrap_or(LATEST_MASTER_TABLE_VERSION);
+        assert_eq!(master_table_version_used(version), next_up, "v{version}");
+    }
+    assert_eq!(
+        [0, 1, 3, 5, 7, 12, 47, 48, 255].map(master_table_version_used),
+        [2, 2, 6, 6, 13, 13, 47, 47, 47]
+    );
     let oracle = oracle();
     let mut probed: BTreeSet<u32> = BTreeSet::new();
     for tables in oracle["older"].as_object().unwrap().values() {
@@ -224,11 +259,7 @@ fn a_version_without_tables_reads_as_the_next_one_up() {
         if known.contains(&version) {
             continue;
         }
-        let stand_in = known
-            .iter()
-            .copied()
-            .find(|&v| v > version)
-            .unwrap_or(LATEST_MASTER_TABLE_VERSION);
+        let stand_in = master_table_version_used(version);
         for &descriptor in &probed {
             assert_eq!(
                 shipped_key(descriptor, version),
@@ -280,106 +311,6 @@ fn the_operators_match_the_csv() {
     assert!(operator(201_130).is_some());
 }
 
-fn figure(row: &[Value]) -> Figure {
-    let first = row[1].as_u64().unwrap();
-    let last = row[2].as_u64().unwrap();
-    match row[0].as_str().unwrap() {
-        "code" => Figure::Code {
-            first: u32::try_from(first).unwrap(),
-            last: u32::try_from(last).unwrap(),
-        },
-        "bits" => Figure::Bits {
-            first: u8::try_from(first).unwrap(),
-            last: u8::try_from(last).unwrap(),
-        },
-        "all_bits" => Figure::AllBits(u8::try_from(first).unwrap()),
-        "heading" => Figure::Heading,
-        other => panic!("the oracle names figure {other:?}"),
-    }
-}
-
-fn assert_entry(descriptor: u32, shipped: &CodeEntry, row: &[Value]) {
-    assert_eq!(shipped.figure(), figure(row), "{descriptor:06}");
-    assert_eq!(shipped.name(), row[3].as_str().unwrap(), "{descriptor:06}");
-    let qualifiers: Vec<&str> = row[4]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|q| q.as_str().unwrap())
-        .collect();
-    assert_eq!(
-        shipped.qualifiers(),
-        qualifiers.as_slice(),
-        "{descriptor:06}"
-    );
-}
-
-/// Every code and flag table, entry by entry and in order, as the CSVs give
-/// it, and none for an element whose table WMO publishes elsewhere.
-#[test]
-fn every_code_and_flag_table_matches_the_csvs() {
-    let oracle = oracle();
-    let tables = oracle["code_flag"].as_object().unwrap();
-    assert!(tables.len() > 500, "the oracle has few code tables");
-    let elsewhere: Vec<&str> = oracle["code_flag_elsewhere"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d.as_str().unwrap())
-        .collect();
-    assert!(!elsewhere.is_empty());
-    let mut entries = 0;
-    for descriptor in descriptors(0) {
-        let shipped = tables::code_table(descriptor);
-        let Some(rows) = tables.get(&key(descriptor)) else {
-            assert!(
-                shipped.is_none(),
-                "{descriptor:06} ships a table the CSVs lack"
-            );
-            continue;
-        };
-        let shipped = shipped.unwrap_or_else(|| panic!("{descriptor:06} has no table"));
-        assert_eq!(shipped.descriptor(), descriptor);
-        let rows = rows.as_array().unwrap();
-        assert_eq!(shipped.entries().len(), rows.len(), "{descriptor:06}");
-        for (entry, row) in shipped.entries().iter().zip(rows) {
-            assert_entry(descriptor, entry, row.as_array().unwrap());
-            entries += 1;
-        }
-    }
-    assert!(entries > 6000, "only {entries} entries checked");
-    for descriptor in elsewhere {
-        assert!(tables::code_table(descriptor.parse().unwrap()).is_none());
-    }
-}
-
-/// `for_code` answers every entry whose figure range holds the code, in
-/// table order. 0 20 105 has two meanings per code, one under each heading.
-#[test]
-fn a_code_finds_every_entry_that_holds_it() {
-    let station = tables::code_table(2001).expect("0 02 001, type of station");
-    let names: Vec<&str> = station.for_code(1).map(CodeEntry::name).collect();
-    assert_eq!(names, ["Manned"]);
-    assert_eq!(station.for_code(1000).count(), 0);
-
-    let reserved = tables::code_table(2024).expect("0 02 024");
-    let names: Vec<&str> = reserved.for_code(9).map(CodeEntry::name).collect();
-    assert_eq!(names, ["Reserved"]);
-
-    let locusts = tables::code_table(20105).expect("0 20 105");
-    assert_eq!(locusts.for_code(3).count(), 2);
-
-    // A flag table has no code figures to match.
-    let flags = tables::code_table(2002).expect("0 02 002, a flag table");
-    assert_eq!(flags.for_code(1).count(), 0);
-    assert!(
-        flags
-            .entries()
-            .iter()
-            .any(|e| e.figure() == Figure::AllBits(4))
-    );
-}
-
 /// The worked case from the owner's measurement on #1992: 0 15 083 was added
 /// in v36 with reference 0 and corrected to -8192 in v38.
 #[test]
@@ -395,4 +326,38 @@ fn the_015083_correction_reads_by_version() {
             .reference(),
         -8192
     );
+}
+
+/// Older definitions read with today's name where the old one only differs
+/// in wording, keep their own where the descriptor named another element,
+/// keep an old unit only where it meant something else, and never carry the
+/// `(see Note N)` pointers older tables had.
+#[test]
+fn older_names_and_units_read_as_their_meaning() {
+    for version in 0..=LATEST_MASTER_TABLE_VERSION {
+        for descriptor in descriptors(0) {
+            if let Some(e) = element(descriptor, version) {
+                for text in [e.name(), e.unit()] {
+                    assert!(
+                        !text.to_lowercase().contains("see note"),
+                        "{descriptor:06} at v{version}: {text:?}"
+                    );
+                }
+            }
+        }
+    }
+    let latest = |d| element(d, LATEST_MASTER_TABLE_VERSION).unwrap();
+    // eccodes' capitals, reworded: today's name.
+    let period = element(4024, 2).unwrap();
+    assert_ne!(period.reference(), latest(4024).reference());
+    assert_eq!(period.name(), latest(4024).name());
+    // A descriptor that named another element up to v6.
+    assert_eq!(element(2028, 6).unwrap().name(), "RADIOMETER IDENTIFIER");
+    assert_ne!(latest(2028).name(), "RADIOMETER IDENTIFIER");
+    // Energy up to v6, a flux from v13 on, which 7 to 12 read as.
+    assert_eq!(element(14017, 6).unwrap().unit(), "J m-2");
+    assert_eq!(element(14017, 12).unwrap().unit(), "W m-2");
+    assert_eq!(element(14017, 13).unwrap().unit(), "W m-2");
+    // A respelled unit with an older decode reads in today's spelling.
+    assert_eq!(element(15083, 36).unwrap().unit(), latest(15083).unit());
 }

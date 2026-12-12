@@ -2633,7 +2633,7 @@ pub(super) static OPERATORS: &[Operator] = &[
 /// last version, definition), sorted by descriptor and then by version.
 #[rustfmt::skip]
 pub(super) static OLDER_ELEMENTS: &[(u8, u8, Element)] = &[
-    (36, 37, e(15083, Numeric, 5, 0, 14, "GNSS derived neutral atmosphere gradient (see Note 17)", "m")),
+    (36, 37, e(15083, Numeric, 5, 0, 14, "GNSS derived neutral atmosphere gradient", "m")),
     (38, 46, e(25139, Numeric, 0, 0, 5, "Processing level", "Numeric")),
 ];
 

@@ -33,10 +33,10 @@ wmo-tables = []
 code-tables = []
 
 [dev-dependencies]
-# Switches `code-tables` on for this crate's own tests, so `cargo test` checks
-# those tables too. No `version`, so cargo strips the line on publish.
-fieldglass-bufr = { path = ".", features = ["code-tables"] }
-# Reads the committed `wmo_bufr.ref.json` oracle.
+# Reads the committed `wmo_bufr.ref.json` oracle. Each test file is gated on
+# the feature it checks, so every feature set builds and tests on its own:
+# `cargo test -p fieldglass-bufr --all-features` checks the code and flag
+# tables too.
 serde_json = { workspace = true }
 
 [lints]

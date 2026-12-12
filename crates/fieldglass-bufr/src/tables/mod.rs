@@ -15,16 +15,20 @@
 //! added.
 //!
 //! The tables were built from the versions `master_table_versions` lists:
-//! 2, 6, and 13 to the latest. For any other version a lookup answers as for
-//! the next version up in that list (eccodes reads 7 to 12 with 13's tables
-//! too), and for a version newer than the latest, as for the latest. A reader
-//! that wants to refuse those, or say so, checks the list first.
+//! 2, 6, and 13 to the latest. Every lookup reads a message with the version
+//! `master_table_version_used` gives for the one it names: that version when
+//! it is in the list, the next one up in the list when it isn't, and the
+//! latest for a version newer than that. A reader reports both, so a host
+//! can say when they differ.
 //!
-//! "Defines differently" means what changes a decoded value: the scale,
-//! reference value or width of a Table B entry, or its `ValueKind`, since
-//! Table C's operators 2 01, 2 02 and 2 07 leave code tables, flag tables and
-//! characters alone. A name or unit that was only reworded is not a change,
-//! and the lookup gives the latest wording.
+//! "Defines differently" means what changes a decoded value, or the unit it
+//! is in: the scale, reference value or width of a Table B entry, its
+//! `ValueKind` (Table C's operators 2 01, 2 02 and 2 07 leave code tables,
+//! flag tables and characters alone), and a unit that means something else
+//! (`J m-2` against `W m-2`). A name only reworded, or a unit only respelled
+//! (`/m` and `m-1`), is not a change, and the lookup gives the latest's
+//! wording. A descriptor that once named another element keeps that
+//! element's name at the versions that had it.
 //!
 //! The Table C operator list and the code and flag tables are the latest
 //! version's for every message.
@@ -37,6 +41,35 @@ mod tables_wmo;
 #[cfg(feature = "code-tables")]
 mod tables_code_flag;
 
+/// The master table version the lookups read a message with when it names
+/// `named`.
+///
+/// `named` itself when the tables were built from it (see
+/// [`master_table_versions`]). Otherwise the next version up that they were
+/// built from, and the latest for a version newer than the latest. So 7 to
+/// 12 read as 13, which is what eccodes does too: its definitions for 7 to
+/// 12 are links to 13's.
+///
+/// For 0, 1, 3, 4 and 5 this is more permissive than eccodes, which has no
+/// tables for them and refuses such a message. No table of any version was
+/// written for them either, so the next version up (2 or 6) is the nearest
+/// definition there is, and reading with it, and saying so, serves the user
+/// better than a refusal. A reader reports `named` and this version both,
+/// and a host shows a note when they differ (ADR-0020 decision 2).
+///
+/// Every older definition the tables hold covers a run of versions that
+/// starts just above a version they were built from, so `element` and
+/// `sequence` answer for `named` exactly as they do for this version.
+#[cfg(feature = "wmo-tables")]
+pub fn master_table_version_used(named: u8) -> u8 {
+    let known = master_table_versions();
+    known
+        .iter()
+        .copied()
+        .find(|&version| version >= named)
+        .unwrap_or(LATEST_MASTER_TABLE_VERSION)
+}
+
 /// The newest master table version these tables hold.
 #[cfg(feature = "wmo-tables")]
 pub const LATEST_MASTER_TABLE_VERSION: u8 = tables_wmo::LATEST_MASTER_TABLE_VERSION;
@@ -44,9 +77,8 @@ pub const LATEST_MASTER_TABLE_VERSION: u8 = tables_wmo::LATEST_MASTER_TABLE_VERS
 /// Every master table version the tables were built from, ascending. The
 /// last is [`LATEST_MASTER_TABLE_VERSION`].
 ///
-/// A version missing from the list has no tables of its own here: the
-/// lookups answer for it as for the next version up in the list, or as for
-/// the latest when it is newer than that.
+/// A version missing from the list has no tables of its own here; see
+/// [`master_table_version_used`] for the version a lookup reads it with.
 #[cfg(feature = "wmo-tables")]
 pub fn master_table_versions() -> &'static [u8] {
     tables_wmo::MASTER_TABLE_VERSIONS
@@ -149,8 +181,8 @@ const fn e(
 ///
 /// `None` when neither that version nor the latest defines it: a local
 /// descriptor (class 48 to 63, or entry 192 to 255), or an entry the latest
-/// no longer has and that version didn't have either. See the
-/// [module docs](self) for how a version is matched.
+/// no longer has and that version didn't have either. A version the tables
+/// weren't built from reads as [`master_table_version_used`] gives.
 #[cfg(feature = "wmo-tables")]
 pub fn element(descriptor: u32, master_table_version: u8) -> Option<&'static Element> {
     // Versions 2 to 30 come from eccodes' copies, 31 on from the WMO's. Each
@@ -178,7 +210,8 @@ pub fn element(descriptor: u32, master_table_version: u8) -> Option<&'static Ele
 ///
 /// A member may itself be a sequence, a replication or an operator; this is
 /// one level of the expansion. `None` when neither that version nor the
-/// latest defines the sequence.
+/// latest defines the sequence. A version the tables weren't built from
+/// reads as [`master_table_version_used`] gives.
 #[cfg(feature = "wmo-tables")]
 pub fn sequence(descriptor: u32, master_table_version: u8) -> Option<&'static [u32]> {
     for older in [tables_eccodes::OLDER_SEQUENCES, tables_wmo::OLDER_SEQUENCES] {
@@ -250,9 +283,16 @@ pub fn operator(descriptor: u32) -> Option<&'static Operator> {
     if descriptor / 100_000 != 2 {
         return None;
     }
+    find_operator(tables_wmo::OPERATORS, descriptor)
+}
+
+/// [`operator`] over any list, so the precedence can be tested on a list
+/// that has both kinds of row for one `XX`. Table C at v47 has none (the
+/// generator fails if a release does), so the shipped list can't show it.
+#[cfg(feature = "wmo-tables")]
+fn find_operator(all: &[Operator], descriptor: u32) -> Option<&Operator> {
     let x = (descriptor / 1000) % 100;
     let y = descriptor % 1000;
-    let all = tables_wmo::OPERATORS;
     all.iter()
         .find(|op| u32::from(op.x) == x && op.y.map(u32::from) == Some(y))
         .or_else(|| all.iter().find(|op| u32::from(op.x) == x && op.y.is_none()))
@@ -265,6 +305,7 @@ pub fn operator(descriptor: u32) -> Option<&'static Operator> {
 pub enum Figure {
     /// A code table entry for the code figures `first` to `last`, inclusive.
     /// Most are one figure; a range is usually reserved space.
+    #[non_exhaustive]
     Code {
         /// The first code figure.
         first: u32,
@@ -273,6 +314,7 @@ pub enum Figure {
     },
     /// A flag table entry for bits `first` to `last`, inclusive. Bit 1 is
     /// the most significant bit of the element's width.
+    #[non_exhaustive]
     Bits {
         /// The first bit.
         first: u8,
@@ -359,7 +401,7 @@ impl CodeTable {
     /// finds nothing in one.
     pub fn for_code(&self, code: u32) -> impl Iterator<Item = &'static CodeEntry> + use<> {
         self.entries.iter().filter(move |entry| {
-            matches!(entry.figure, Figure::Code { first, last } if (first..=last).contains(&code))
+            matches!(entry.figure, Figure::Code { first, last, .. } if (first..=last).contains(&code))
         })
     }
 }
@@ -380,4 +422,64 @@ pub fn code_table(descriptor: u32) -> Option<CodeTable> {
             descriptor,
             entries: all[i].1,
         })
+}
+
+#[cfg(all(test, feature = "wmo-tables"))]
+mod tests {
+    use super::*;
+
+    /// Every older definition's range, from both files.
+    fn ranges() -> Vec<(u8, u8)> {
+        let elements = [tables_eccodes::OLDER_ELEMENTS, tables_wmo::OLDER_ELEMENTS];
+        let sequences = [tables_eccodes::OLDER_SEQUENCES, tables_wmo::OLDER_SEQUENCES];
+        let mut out: Vec<(u8, u8)> = elements
+            .iter()
+            .flat_map(|o| o.iter().map(|(f, l, _)| (*f, *l)))
+            .collect();
+        out.extend(
+            sequences
+                .iter()
+                .flat_map(|o| o.iter().map(|(f, l, _, _)| (*f, *l))),
+        );
+        out
+    }
+
+    /// The version used and the generated ranges agree: a range holds every
+    /// version that reads as one of the versions inside it, and no other, so
+    /// a lookup for a named version and for the version used answer alike.
+    #[test]
+    fn every_range_holds_whole_runs_of_the_version_used() {
+        let ranges = ranges();
+        assert!(ranges.len() > 100, "only {} ranges", ranges.len());
+        for named in 0..=u8::MAX {
+            let used = master_table_version_used(named);
+            assert!(
+                master_table_versions().contains(&used),
+                "v{named} reads as v{used}"
+            );
+            for &(first, last) in &ranges {
+                assert_eq!(
+                    (first..=last).contains(&named),
+                    (first..=last).contains(&used),
+                    "v{named} reads as v{used}, and the range {first} to {last} holds one of them"
+                );
+            }
+        }
+    }
+
+    /// An exact `YYY` row answers before a row written `YYY` for the same
+    /// `XX`, whichever comes first in the list.
+    #[test]
+    fn an_exact_operator_row_comes_before_a_yyy_row() {
+        let rows = [
+            op(5, None, "any"),
+            op(5, Some(7), "seven"),
+            op(6, Some(1), "six one"),
+        ];
+        let name = |d| find_operator(&rows, d).map(|o| o.name);
+        assert_eq!(name(205_007), Some("seven"));
+        assert_eq!(name(205_008), Some("any"));
+        assert_eq!(name(206_001), Some("six one"));
+        assert_eq!(name(206_002), None);
+    }
 }
