@@ -851,6 +851,18 @@ still counting each full circle.
   `crates/fieldglass/tests/display_field.rs`, and the HDF5 moves by the
   `..._is_unsupported_and_an_undefined_..._is_corrupt` tests in
   `crates/fieldglass-netcdf/src/hdf5`.
+- **#1061, a value the format doesn't define is `decode`.** Again a change
+  to the code an error carries, which the extension does not show. Its
+  `.message` now starts `parse error:` and says whether the value is
+  reserved, coded missing or for local use. Two things do show, and no
+  committed fixture has either, so neither is a manual step: an HDF5 file
+  with a datatype of a reserved class (12 to 15) fails to open instead of
+  listing that dataset as one Fieldglass doesn't read, and a GRIB2
+  complex-packed field whose group splitting method is coded missing now
+  draws.
+  `crates/fieldglass/tests/damaged_is_decode.rs` patches one value of a
+  committed GRIB1, GRIB2, Zarr or HDF5 fixture at a time and reads it
+  through `Session`; the reader unit tests cover every value range.
 
 - **#1684, one `forecast_hours` contract.** The extension shows the
   `forecast` text, which does not change, and reads no `forecastHours`.
