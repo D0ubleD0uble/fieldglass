@@ -4,11 +4,11 @@
 // (#1432), so the probe read `dset_szip`, an int32 in the committed
 // `hdf5_szip2_h5repack.h5`, as `0.0000`, `19.000`, `780.00` and `799.00`
 // where h5py gives 0, 19, 780 and 799. Rust now says which variables are
-// whole (`VariableInfo.wholeNumbers`: an integer type with no `scale_factor`
-// or `add_offset`), and the probe, the color bar's labels and the Export PNG
+// whole (`VariableInfo.wholeNumbers`: an integer type with no fractional
+// `scale_factor` or `add_offset`), and the probe, the color bar's labels and the Export PNG
 // bar, the status line's range, the contour key and the manual range's
-// pre-filled ends write them with no padding zeros. A float, a scaled
-// integer and every GRIB message read exactly as before: GRIB values are
+// pre-filled ends write them with no padding zeros. A float, a fractionally
+// scaled integer and every GRIB message read exactly as before: GRIB values are
 // always decoded floats and carry no such flag.
 
 import * as assert from "assert";

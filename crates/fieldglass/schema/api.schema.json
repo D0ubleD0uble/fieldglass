@@ -4049,7 +4049,7 @@
           ]
         },
         "wholeNumbers": {
-          "description": "Whether the variable's values are whole numbers as a reader sees\nthem (#1950): its element type is an integer and no `scale_factor`\nor `add_offset` unpacks it, so a slice's values are integers carried\nas numbers. A host writes them without decimals, `799` and not\n`799.00`. `false` for a float, and for an integer that is scaled or\noffset, whose unpacked values are physical quantities.",
+          "description": "Whether the variable's values are whole numbers as a reader sees\nthem (#1950): its element type is an integer and any\n`scale_factor` and `add_offset` are whole numbers, so a slice's\nvalues are integers carried as numbers. A host writes them without\ndecimals, `799` and not `799.00`. `false` for a float, and for an\ninteger with a fractional scale or offset, whose unpacked values\nare physical quantities.",
           "type": "boolean"
         }
       },

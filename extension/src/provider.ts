@@ -2745,10 +2745,10 @@ export interface GridReadyMessage {
    *  against another variable's numbers. */
   parameterUnits: string;
   /** Whether the field actually drawn holds whole numbers (#1950): a variable
-   *  stored as integers and not unpacked by a scale or offset, which every
+   *  stored as integers with no fractional scale or offset, which every
    *  readout then writes without decimals. Sent with every render, for the
    *  reason {@link GridReadyMessage.parameterUnits} is. `false` for a GRIB
-   *  message, a float and a scaled integer, and for a Compare map. */
+   *  message, a float and a fractionally scaled integer, and for a Compare map. */
   wholeNumbers: boolean;
   /** The PNG export's default filename for the field actually drawn. Same
    *  reason as {@link GridReadyMessage.titleLine}: a slice panel's export was

@@ -2981,11 +2981,12 @@ export interface VariableInfo {
   dtype: string;
   /**
    * Whether the variable's values are whole numbers as a reader sees
-   * them (#1950): its element type is an integer and no `scale_factor`
-   * or `add_offset` unpacks it, so a slice's values are integers carried
-   * as numbers. A host writes them without decimals, `799` and not
-   * `799.00`. `false` for a float, and for an integer that is scaled or
-   * offset, whose unpacked values are physical quantities.
+   * them (#1950): its element type is an integer and any
+   * `scale_factor` and `add_offset` are whole numbers, so a slice's
+   * values are integers carried as numbers. A host writes them without
+   * decimals, `799` and not `799.00`. `false` for a float, and for an
+   * integer with a fractional scale or offset, whose unpacked values
+   * are physical quantities.
    */
   wholeNumbers: boolean;
   /**

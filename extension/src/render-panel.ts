@@ -51,7 +51,7 @@ export type PanelField = Pick<
   grid: Pick<Georef, "label"> | null;
   /** Every GRIB message states one; a NetCDF or Zarr slice has none. */
   referenceTime: string | null;
-  /** A NetCDF, HDF5 or Zarr variable stored as integers and not unpacked by a
+  /** A NetCDF, HDF5 or Zarr variable stored as integers, with no fractional
    *  scale or offset (`VariableInfo.wholeNumbers`, #1950): its readouts carry
    *  no decimals. Absent for a GRIB message, whose values are decoded floats. */
   wholeNumbers?: boolean;
@@ -1541,12 +1541,12 @@ export function readingFigures(value: number, least: number): number {
 /** A field value as the panel shows it: {@link readingFigures} figures, with
  *  a true minus sign. `1963536`, `287.45` at five figures, `−1.5000e−7`.
  *
- *  `whole` is set for a variable stored as integers and not unpacked by a
+ *  `whole` is set for a variable stored as integers, with no fractional
  *  scale or offset (`VariableInfo.wholeNumbers`, #1950): its values carry no
  *  precision beyond the units digit, so the padding zeros the figures add are
  *  left off, `799` and not `799.00`, and a value between two of them (the
- *  color bar's middle) reads as `9.5`, not `9.500`. A float field, and a
- *  scaled integer, are read exactly as before.
+ *  color bar's middle) reads as `9.5`, not `9.500`. A float field, and an
+ *  integer with a fractional scale or offset, are read exactly as before.
  *
  *  Serialized into the panel script, so it may use only
  *  {@link readingFigures} and {@link typesetMinus}, which are serialized
