@@ -593,7 +593,7 @@ fn this_host_agrees_with_the_conformance_suite() {
     for (op, want) in [
         ("AxisValues", 14),
         ("MessageListing", 16),
-        ("VectorMismatch", 38),
+        ("VectorMismatch", 41),
     ] {
         assert_eq!(
             reached.get(op).copied().unwrap_or(0),
