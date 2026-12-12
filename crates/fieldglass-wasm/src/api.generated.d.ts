@@ -1123,8 +1123,7 @@ export interface GridSupport {
   longCsv: boolean;
   /**
    * A zonal mean can be taken: the grid's rows are circles of latitude,
-   * and each has a latitude to report (a lat/lon grid of one row or one
-   * column has none).
+   * and each has a latitude to report.
    */
   zonalMean: boolean;
   /**
