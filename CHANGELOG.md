@@ -13,6 +13,7 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ### Fixed
 
+- **A grid that is a list of cells no longer offers contours or arrows.** A NetCDF or Zarr field placed by coordinates that share one cell dimension (an unstructured mesh) has positions but no rows and columns, so a contour or an arrow over it would be drawn in index space and mean nothing. Both are now reported as not available for such a grid, with the reason, and refused if asked for. A 2-D coordinate grid such as a satellite swath or a tripolar ocean grid keeps both. Closes #1986.
 - **Every field of a GRIB2 message that carries several is listed and drawn.** GRIB2 lets one message hold more than one field, and NCEP's RAP files put the U and V winds at each level in one message this way. Only the first field was read, so the V wind was missing from the list and could not be drawn, and wind arrows could not be drawn from the pair. Each field now has its own row, in the order the message holds them, and the two winds of one message pair for arrows. Closes #1840.
 - **The extension's build and test tools use patched minimatch and glob.** It clears GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c. Those packages are development tools and are not in the extension package, so nothing you install changes.
 

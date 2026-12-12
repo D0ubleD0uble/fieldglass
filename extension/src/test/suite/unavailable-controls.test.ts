@@ -21,6 +21,7 @@ import * as path from "path";
 import { loadNative } from "../../native";
 import {
   NO_BILINEAR_REASON,
+  NO_NEIGHBORS_REASON,
   NO_ZONAL_REASON,
   projectionReason,
   SATELLITE_NOT_YET_REASON,
@@ -502,6 +503,23 @@ suite("Which controls a grid can't use, and why (#1036)", () => {
       ["resampling"],
     );
     assert.ok(!unplaced.some((g) => g.reason === NO_BILINEAR_REASON), "the projection's reason covers it");
+  });
+
+  test("a list of cells lists Contours and Vectors as having no neighbors, not as a satellite view (#1986)", () => {
+    const cells = {
+      reprojectable: true,
+      placement: "placed" as const,
+      label: "curvilinear",
+      supports: { ...all, contours: false, vectors: false, zonalMean: false, bilinear: false },
+    };
+    assert.deepStrictEqual(
+      unavailableControls(cells, { arrows: true, csv: true }).map((g) => [g.kind, g.controls.map((c) => c.key), g.reason]),
+      [
+        ["structural", ["resampling"], NO_BILINEAR_REASON],
+        ["structural", ["contours", "arrows"], NO_NEIGHBORS_REASON],
+        ["structural", ["zonal"], NO_ZONAL_REASON],
+      ],
+    );
   });
 
   test("a grid that takes everything lists nothing, and the panel's own rows decide what can be listed", () => {

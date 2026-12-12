@@ -2503,6 +2503,42 @@ fn rows_are_latitude_circles(geometry: &GridGeometry) -> bool {
     )
 }
 
+/// Whether the grid's cells have neighbors: rows and columns to trace a line or
+/// lay an arrow across (#1986).
+///
+/// A lookup grid is a list of cell centers, and a list with one row or one
+/// column (an unstructured mesh such as ICON, or any NetCDF whose coordinates
+/// share a single cell dimension) places every cell but joins none to
+/// another. A contour or an arrow field over it would be drawn in index space
+/// and mean nothing. The shape the lookup records is the answer, so no flag
+/// is kept beside it. A 2-D coordinate grid has two axes of at least two and
+/// keeps both. Every other family is a formula over a raster, so this asks
+/// nothing of it.
+fn has_cell_neighbors(geometry: &GridGeometry) -> bool {
+    match geometry {
+        GridGeometry::Lookup(ix) => {
+            let (ni, nj) = ix.dims();
+            ni >= 2 && nj >= 2
+        }
+        _ => true,
+    }
+}
+
+/// The refusal for a contour or an arrow field over a grid with no cell
+/// neighbors ([`has_cell_neighbors`]), worded from what the operation draws.
+#[cfg(any(feature = "render", feature = "analysis"))]
+fn require_cell_neighbors(source: &Source<'_>, what: &str) -> Result<(), Error> {
+    let geometry = source.placed()?;
+    if has_cell_neighbors(geometry) {
+        return Ok(());
+    }
+    Err(Error::unsupported(format!(
+        "{what} need a grid with rows and columns, and this {} x {} grid is a list of cells \
+         with no neighbors to join",
+        source.ni, source.nj
+    )))
+}
+
 impl crate::api::GridSupport {
     /// What this grid takes, from the gates the operations themselves ask
     /// (#945).
@@ -2528,6 +2564,9 @@ impl crate::api::GridSupport {
         // `Georef` a session builds.
         let reprojects = || require_reprojectable(geometry, geometry.label()).is_ok();
         let positions = has_forward_map(geometry) && reprojects();
+        // Contours and arrows join neighboring cells, which a list of cells
+        // (a lookup grid with one row or column) does not have (#1986).
+        let joins = positions && has_cell_neighbors(geometry);
         // The warp's own rule, not a list of families: `warp` downgrades
         // bilinear by the geometry's `resampling()` (#445), so a lookup grid
         // draws nearest whatever a host asks (#1225). A template this build
@@ -2537,8 +2576,8 @@ impl crate::api::GridSupport {
             && !matches!(geometry, GridGeometry::Unsupported { .. })
             && (positions || reprojects());
         Self {
-            contours: positions,
-            vectors: positions,
+            contours: joins,
+            vectors: joins,
             long_csv: positions,
             zonal_mean: rows_are_latitude_circles(geometry),
             bilinear,
@@ -2840,7 +2879,7 @@ fn levels_by_interval(min: f64, max: f64, step: f64) -> Result<Vec<f64>, Error> 
 /// `GridSupport::contours` reports (see [`crate::api::GridSupport::of`]).
 #[cfg(feature = "analysis")]
 pub(crate) fn contour_forward_map<'a>(source: &'a Source<'_>) -> Result<ForwardAt<'a>, Error> {
-    require_forward_geolocation(
+    let map = require_forward_geolocation(
         source,
         |gt| {
             format!(
@@ -2849,7 +2888,9 @@ pub(crate) fn contour_forward_map<'a>(source: &'a Source<'_>) -> Result<ForwardA
             )
         },
         "its contours have no position on a map",
-    )
+    )?;
+    require_cell_neighbors(source, "contours")?;
+    Ok(map)
 }
 
 /// A traced segment's two ends as `(lat, lon)`, or `None` when either has no
@@ -3374,6 +3415,7 @@ fn vectors_through(
         },
         "its vectors have no position on a map",
     )?;
+    require_cell_neighbors(source, "vector arrows")?;
     let (ni, nj) = (source.ni, source.nj);
     let cells = (ni as usize).saturating_mul(nj as usize);
     if u.len() != cells || v.len() != cells {

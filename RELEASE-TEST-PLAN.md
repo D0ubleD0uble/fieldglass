@@ -844,6 +844,14 @@ under it.
   stream that decodes past or short of its block. The manual check arrives
   with the extension wiring (#1980).
 
+- **A list of cells offers no contours or arrows** (#1986). No fixture in the
+  tree is a one-row or one-column lookup grid yet, so this has no manual check.
+  `tests/lookup_without_topology.rs` holds `GridSupport::of` and the contour and
+  arrow operations to the same answer on 12 x 1 and 1 x 12 lists and on a 4 x 3
+  grid. When ICON or another unstructured file opens (#1987), check that the
+  Contours and Arrows toggles read "not available" with the reason, and that the
+  MiRS swath and RTOFS files still offer both.
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
