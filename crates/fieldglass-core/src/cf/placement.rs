@@ -30,6 +30,13 @@
 //!    formula would place a real but wrong grid, and when nothing says which
 //!    is which, the slice isn't placed. A `latitude_longitude` mapping falls
 //!    through to step 4. Any other mapping stops here; see the guard below.
+//!    A `lambert_conformal_conic`, `polar_stereographic`,
+//!    `transverse_mercator`, `lambert_azimuthal_equal_area` or `mercator`
+//!    mapping that states its parameters and a figure of the Earth, on evenly
+//!    spaced 1-D `x` and `y` axes in metres or kilometres, is placed by those
+//!    parameters, through the function GeoTIFF's are placed by
+//!    ([`raster_geometry`](crate::projection::raster_geometry), #1978). The
+//!    rest are drawn source-only.
 //! 4. 1-D latitude and longitude arrays. Reached only when no projection
 //!    applied. CF requires a projected grid to name a `grid_mapping`, so
 //!    without one the coordinates are geographic. The Y axis's coordinate has
@@ -101,6 +108,8 @@ pub enum CfMapping {
     LatLon,
     /// Any other mapping. **Projected until proven otherwise**, so the caller
     /// must fall back to source-only rather than reading `x`/`y` as degrees.
+    /// [`slice_placement`] places the ones whose parameters it reads (see
+    /// [the module](self)) and falls back for the rest.
     Unsupported,
 }
 
@@ -425,8 +434,19 @@ fn place(
             }
             // Fall through to the coordinate arrays.
             CfMapping::LatLon => {}
-            // **The guard.** Projected until proven otherwise.
-            CfMapping::Unsupported => return Ok(unordered(source_only())),
+            // **The guard.** Projected until proven otherwise: placed by its
+            // parameters when it states them in full, and never read as
+            // degrees.
+            CfMapping::Unsupported => {
+                return Ok(unordered(projected_geometry(
+                    source,
+                    &catalog,
+                    gm_attrs,
+                    (&y_axis.name, &x_axis.name),
+                    (ni, nj),
+                    absent,
+                )?));
+            }
         }
     }
 
@@ -994,6 +1014,86 @@ fn projection_axis(array: &ArrayDescription) -> Option<AxisKind> {
         }
         _ => detect_axis(array),
     }
+}
+
+/// How far a projected axis's cell may sit from the evenly spaced one its two
+/// ends describe, as a fraction of a step: a coordinate stored as `f32` in
+/// metres rounds by far less, and a grid off by more is not evenly spaced.
+const EVEN_SPACING_TOLERANCE: f64 = 1e-3;
+
+/// The first value and the step of an evenly spaced axis, or `None` when it
+/// has fewer than two values or is not evenly spaced.
+fn even_axis(values: &[f64]) -> Option<(f64, f64)> {
+    let (&first, &last) = (values.first()?, values.last()?);
+    let n = values.len();
+    if n < 2 {
+        return None;
+    }
+    let step = (last - first) / (n - 1) as f64;
+    let even = values
+        .iter()
+        .enumerate()
+        .all(|(k, v)| (v - (first + k as f64 * step)).abs() <= step.abs() * EVEN_SPACING_TOLERANCE);
+    (step != 0.0 && even).then_some((first, step))
+}
+
+/// A CF projected mapping's grid, placed by its parameters through
+/// [`raster_geometry`](crate::projection::raster_geometry), or
+/// [`SOURCE_ONLY`] when it cannot be.
+///
+/// The `x` axis has to run across the columns and `y` down the rows, by
+/// their `standard_name`, `axis` or name; both in one unit of length, the
+/// metre or the kilometre, which the false easting and northing are in as
+/// well (CF 1.11 Appendix F); and both evenly spaced. Not so, or a mapping
+/// [`cf_projected_crs`](super::resolvers) does not read, or one the function
+/// refuses (an ellipsoidal Lambert cone or polar stereographic until #1982),
+/// and the slice is drawn source-only, as every projected mapping was before
+/// #1978. A coordinate `absent` answers `true` for is not read.
+///
+/// # Errors
+///
+/// A coordinate that fails to read, or that holds a fill value or a value
+/// that is not finite, as for a geostationary axis.
+fn projected_geometry(
+    source: &dyn ArraySource,
+    catalog: &Catalog<'_>,
+    gm_attrs: &[Attribute],
+    (y_name, x_name): (&str, &str),
+    (ni, nj): (u32, u32),
+    absent: &dyn Fn(&str) -> bool,
+) -> Result<GridGeometry, FieldglassError> {
+    let Some(crs) = super::resolvers::cf_projected_crs(gm_attrs) else {
+        return Ok(source_only());
+    };
+    let in_order = |dim: &str, want: AxisKind| {
+        catalog
+            .coordinate_of(dim)
+            .is_some_and(|e| projection_axis(e.array) == Some(want))
+    };
+    if !in_order(x_name, AxisKind::Longitude) || !in_order(y_name, AxisKind::Latitude) {
+        return Ok(source_only());
+    }
+    let (Some(x), Some(y)) = (
+        axis_for_dim(source, catalog, x_name, absent)?,
+        axis_for_dim(source, catalog, y_name, absent)?,
+    ) else {
+        return Ok(source_only());
+    };
+    let unit = match (x.units(), y.units()) {
+        (Some(xu), Some(yu)) => super::resolvers::length_unit_m(xu)
+            .filter(|&u| super::resolvers::length_unit_m(yu) == Some(u)),
+        _ => None,
+    };
+    let (Some(unit), Some((x0, dx)), Some((y0, dy))) =
+        (unit, even_axis(&x.values), even_axis(&y.values))
+    else {
+        return Ok(source_only());
+    };
+    let transform = crate::projection::RasterTransform::from_cell_centers(x0, dx, y0, dy);
+    Ok(
+        crate::projection::raster_geometry(&crs.with_model_unit(unit), &transform, ni, nj)
+            .unwrap_or_else(|_| source_only()),
+    )
 }
 
 /// The attributes of the `grid_mapping` array a data array points at.

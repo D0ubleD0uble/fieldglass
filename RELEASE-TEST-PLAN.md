@@ -275,6 +275,7 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/netcdf_classic_dummy.nc`, `healpix_n4_ring.grib2` | 1 |
 | `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2` | 2 |
 | `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1` | 3 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 6 |
 | `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 5 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
 
@@ -728,6 +729,42 @@ message matches twice and the panel must ask which one. Copy it first:
       Reload Webviews*. Pressing Space does not toggle the drawer: the page
       written again was not handed the focus of a pick that never drew.
       Delete `pick.grib2` afterwards.
+
+---
+
+## 6. CF projected grids are drawn on the map (#1978)
+
+`F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc`, one
+small field (4 x 3 cells, values 0 to 11 counting along each row from the
+first stored row) per CF grid mapping, each on its own `x` and `y` axes. Where
+each cell lands is checked against GDAL in
+`crates/fieldglass-netcdf/tests/cf_projected_mappings.rs`, so these checks
+are about what the panel shows, not the exact position.
+
+- [ ] **priority: each placed mapping draws over its region on the map.**
+      Open the file and render each variable on the equirectangular map with
+      the coastline overlay. `lcc` and `lcc_km` draw the same picture over the
+      southwestern United States and northern Mexico (26° to 35° N),
+      `lcc_1sp` over the northwestern United States and southern Canada,
+      `polar` from the Gulf of Alaska to northern Canada, `polar_south_k`
+      over Antarctica and the Southern Ocean, `tmerc` as a small patch on
+      the German and Czech border near 50.4° N 12.5° E, `laea` over southern
+      England, the Channel and northern France, and `merc` over the Bay of
+      Bengal. The caption names the
+      family (Lambert, polar stereographic, transverse Mercator, Lambert
+      azimuthal, Mercator), not `source`. Failure looks like a field shown
+      without a map, or a field off West Africa near 0° N 0° E, which is
+      metres read as degrees.
+- [ ] **The first stored row is where the file puts it.** In `lcc` the value
+      0 cell is the southwest corner, since its `y` axis runs south to north;
+      in `lcc_1sp` the value 0 cell is the northwest corner, since its `y`
+      runs north to south. Probe each corner. Failure looks like the field
+      drawn upside down.
+- [ ] **What cannot be placed is shown without a map.** `lcc_ellipsoid`
+      (WGS 84, until #1982), `lcc_no_earth` (no figure of the Earth) and
+      `lcc_uneven` (uneven `x`) each render in their own grid, captioned
+      `source`, as every one of these mappings did in 0.6.2. Failure looks
+      like any of them on the map.
 
 ---
 
