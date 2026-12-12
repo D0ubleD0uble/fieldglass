@@ -74,7 +74,9 @@ suite("An integer variable reads as whole numbers (#1950)", function () {
     assert.strictEqual(formatReading(287.45, 5, false), "287.45");
     assert.strictEqual(formatReading(-12.3456, 5, false), `${MINUS}12.346`);
     // A value no figures can trim, and one that is not a number, read as before.
-    assert.strictEqual(formatReading(1.5e-7, 5, true), `1.5e${MINUS}7`);
+    assert.strictEqual(formatReading(1.5e-7, 5, true), `1.5000e${MINUS}7`);
+    // A whole number past 2^53 stays in exponent form, not padded with zeros.
+    assert.strictEqual(formatReading(1.8446744073709552e19, 5, true), "1.8447e+19");
     assert.strictEqual(formatReading(Number.NaN, 5, true), "NaN");
   });
 

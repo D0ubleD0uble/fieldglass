@@ -1553,7 +1553,8 @@ export function readingFigures(value: number, least: number): number {
  *  beside it. */
 export function formatReading(value: number, least: number, whole?: boolean): string {
   const text = Number(value).toPrecision(readingFigures(Number(value), least));
-  return typesetMinus(whole && Number.isFinite(Number(text)) ? String(Number(text)) : text);
+  // Exponent form is left as written: a value past 2^53 is not all digits.
+  return typesetMinus(whole && !/e/.test(text) && Number.isFinite(Number(text)) ? String(Number(text)) : text);
 }
 
 /** Round numbers to label a value axis from `min` to `max` with about `count`
@@ -4289,7 +4290,7 @@ export function renderImagePanelHtml(
           const apart = places > 0 && size > 0 && size < 1e21 ? Math.floor(Math.log10(size)) + 1 + places : 0;
           const text = n.toPrecision(Math.min(100, Math.max(readingFigures(n, 6), apart)));
           // A whole-number variable's ends carry no padding zeros (#1950).
-          return WHOLE && Number.isFinite(Number(text)) ? String(Number(text)) : text;
+          return WHOLE && !/e/.test(text) && Number.isFinite(Number(text)) ? String(Number(text)) : text;
         }
 
         function putBound(id, v, places) {
