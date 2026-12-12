@@ -238,7 +238,8 @@ fn cf_earth(gm: &[Attribute]) -> Option<Earth> {
 /// The CRS of a CF projected `grid_mapping` (CF 1.11 Appendix F), for
 /// [`raster_geometry`](crate::projection::raster_geometry) to place, or
 /// `None` when the mapping is not one it reads, leaves out a parameter its
-/// method requires, or states no figure of the Earth (see [`cf_earth`]).
+/// method requires, states no figure of the Earth (see [`cf_earth`]), or
+/// states a `longitude_of_prime_meridian` other than 0.
 ///
 /// Read: `lambert_conformal_conic` (one or two `standard_parallel`s),
 /// `polar_stereographic` (`standard_parallel` or
@@ -252,6 +253,14 @@ fn cf_earth(gm: &[Attribute]) -> Option<Earth> {
 pub(crate) fn cf_projected_crs(gm: &[Attribute]) -> Option<CrsParams> {
     let name = attr(gm, "grid_mapping_name")?.trim();
     let num = |key: &str| attr_f64(gm, key);
+    // Every longitude in the mapping is counted from this meridian rather
+    // than Greenwich. Nothing here shifts them, so a mapping that moves it is
+    // left unplaced instead of drawn that many degrees off.
+    if attribute(gm, "longitude_of_prime_meridian").is_some()
+        && num("longitude_of_prime_meridian") != Some(0.0)
+    {
+        return None;
+    }
     let earth = cf_earth(gm)?;
     let crs = match name {
         "lambert_conformal_conic" => {
@@ -928,6 +937,37 @@ mod tests {
         assert_eq!(g.lov, -97.5);
         assert_eq!(g.lad, 38.5);
         assert_eq!((g.dx_metres, g.dy_metres), (3000.0, 3000.0));
+    }
+
+    /// A WRF domain on a cone that opens south (negative `TRUELAT`s) is
+    /// placed where PROJ 9.5.1 (pyproj 3.7.2) puts it:
+    /// `+proj=lcc +lat_1=-10 +lat_2=-40 +lat_0=-25 +lon_0=135 +R=6370000`,
+    /// the origin projected and stepped 100 km per cell.
+    #[test]
+    fn a_southern_wrf_lambert_domain_is_placed_where_proj_puts_it() {
+        let global = attrs(&[
+            ("MAP_PROJ", "1"),
+            ("TRUELAT1", "-10.0"),
+            ("TRUELAT2", "-40.0"),
+            ("STAND_LON", "135.0"),
+            ("MOAD_CEN_LAT", "-25.0"),
+            ("DX", "100000.0"),
+            ("DY", "100000.0"),
+        ]);
+        let g = GridGeometry::from(
+            &resolve_wrf_lambert(&global, -35.0, 120.0, 6, 5).expect("wrf lambert resolves"),
+        );
+        for (i, j, lat, lon) in [
+            (5, 0, -35.417_160_285, 125.588_717_660),
+            (0, 4, -31.333_765_670, 120.484_445_647),
+            (5, 4, -31.741_274_081, 125.894_140_866),
+        ] {
+            let (got_lat, got_lon) = g.forward(i, j).expect("on the grid");
+            assert!(
+                (got_lat - lat).abs() < 1e-8 && (got_lon - lon).abs() < 1e-8,
+                "({i}, {j}) placed at ({got_lat}, {got_lon}), PROJ says ({lat}, {lon})"
+            );
+        }
     }
 
     #[test]

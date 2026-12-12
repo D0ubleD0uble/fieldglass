@@ -24,6 +24,11 @@ const TOLERANCE_DEG: f64 = 1e-8;
 
 /// The slice of `name` on its own `y` and `x` axes, as the render path asks.
 fn placed(name: &str) -> GridGeometry {
+    placement(name).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// [`placed`], or the error the placement gives.
+fn placement(name: &str) -> Result<GridGeometry, fieldglass_core::FieldglassError> {
     let reader = NetcdfReader::from_bytes(FILE.to_vec()).expect("fixture opens");
     let view = reader.view().expect("view resolves");
     let var = view
@@ -31,9 +36,7 @@ fn placed(name: &str) -> GridGeometry {
         .into_iter()
         .find(|v| v.name == name)
         .unwrap_or_else(|| panic!("{name} is renderable"));
-    reader
-        .slice_geometry(&view, &var, 0, 1)
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    reader.slice_geometry(&view, &var, 0, 1)
 }
 
 fn lon_diff(a: f64, b: f64) -> f64 {
@@ -44,7 +47,7 @@ fn lon_diff(a: f64, b: f64) -> f64 {
 fn each_mapping_places_its_corners_and_middle_where_gdal_does() {
     let oracle: Value = serde_json::from_str(ORACLE).unwrap();
     let variables = oracle["variables"].as_object().unwrap();
-    assert_eq!(variables.len(), 7, "every placed mapping has an oracle");
+    assert_eq!(variables.len(), 8, "every placed mapping has an oracle");
     for (name, want) in variables {
         let g = placed(name);
         for point in want["points"].as_array().unwrap() {
@@ -70,6 +73,8 @@ fn each_mapping_reaches_its_own_family() {
         ("lcc", "lambert"),
         ("lcc_1sp", "lambert"),
         ("lcc_km", "lambert"),
+        ("lcc_km_f32", "lambert"),
+        ("lcc_south", "lambert"),
         ("polar", "polar_stereo"),
         ("polar_south_k", "polar_stereo"),
         ("tmerc", "transverse_mercator"),
@@ -95,14 +100,45 @@ fn a_grid_in_kilometres_is_the_grid_in_metres() {
 }
 
 /// What the parameters can't place stays unplaced, as before: an ellipsoidal
-/// cone until #1982, a mapping that states no figure of the Earth, and axes
-/// that are not evenly spaced. Never the coordinates read as degrees.
+/// cone until #1982, a mapping that states no figure of the Earth, one whose
+/// longitudes count from a prime meridian other than Greenwich, and axes that
+/// are not evenly spaced. Never the coordinates read as degrees. A mapping
+/// refused on its own terms is refused before its axes are read, so the NaN
+/// in `lcc_ellipsoid_nan_axis`'s `x` makes no error of it.
 #[test]
 fn what_cannot_be_placed_stays_source_only() {
-    for name in ["lcc_ellipsoid", "lcc_no_earth", "lcc_uneven"] {
+    for name in [
+        "lcc_ellipsoid",
+        "lcc_no_earth",
+        "lcc_uneven",
+        "lcc_prime_meridian",
+        "lcc_ellipsoid_nan_axis",
+    ] {
         match placed(name) {
             GridGeometry::Unsupported { label, .. } => assert_eq!(label, SOURCE_ONLY, "{name}"),
             other => panic!("{name} placed as {}", other.kind()),
         }
     }
+}
+
+/// A mapping that would be placed, on an axis holding a NaN, is refused with
+/// the error a 1-D latitude or geostationary axis gives, rather than placed
+/// around the hole or drawn source-only.
+#[test]
+fn a_placeable_mapping_on_a_nan_axis_is_refused() {
+    let err = placement("lcc_nan_axis").expect_err("a NaN on the x axis");
+    assert!(err.to_string().contains("x_lcc_nan_axis"), "{err}");
+}
+
+/// A fine `f32` grid in kilometres, far from its origin, is placed at the
+/// even grid its first and last cells describe: 3 m cells, 4000 km east.
+#[test]
+fn a_fine_f32_grid_in_kilometres_is_evenly_spaced() {
+    let g = placed("lcc_km_f32");
+    let (first, last) = (g.forward(0, 0).unwrap(), g.forward(3, 0).unwrap());
+    let along = (last.1 - first.1).abs();
+    assert!(
+        along > 0.0 && along < 1e-3,
+        "three 3 m cells span {along} degrees"
+    );
 }

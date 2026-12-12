@@ -1874,6 +1874,11 @@ mapping, each on its own 1-D `x_<name>` and `y_<name>` axes
 | `lcc_ellipsoid` | as `lcc` | WGS 84 (`semi_major_axis`, `inverse_flattening`) | m | no, until #1982 |
 | `lcc_no_earth` | as `lcc` | none | m | no |
 | `lcc_uneven` | as `lcc` | as `lcc` | `x` not evenly spaced | no |
+| `lcc_prime_meridian` | as `lcc`, with `longitude_of_prime_meridian` 2.337229167 (Paris) | as `lcc` | m | no: longitudes are not shifted to Greenwich |
+| `lcc_ellipsoid_nan_axis` | as `lcc_ellipsoid` | WGS 84 | `x` holds a NaN | no, and no error: refused before the axis is read |
+| `lcc_nan_axis` | as `lcc` | as `lcc` | `x` holds a NaN | no: the read refuses the axis |
+| `lcc_km_f32` | `lcc` in kilometres | as `lcc` | `f32` km, 3 m cells 4000 km east | yes |
+| `lcc_south` | `lambert_conformal_conic`, parallels -10 and -40, origin 25 S 135 E | sphere | m, rows north to south | yes |
 | `polar` | `polar_stereographic`, north, `standard_parallel` 60, meridian 105 W | sphere | m | yes |
 | `polar_south_k` | `polar_stereographic`, south, `scale_factor_at_projection_origin` 0.97, `straight_vertical_longitude_from_pole` 0, false origin 200 km, -100 km | sphere | m, rows north to south | yes |
 | `tmerc` | `transverse_mercator`, UTM zone 33N | WGS 84 | m, rows north to south | yes |
@@ -1903,3 +1908,9 @@ the Earth unknown, and an uneven axis is no grid).
 
 The placement matches GDAL to 6e-9 degrees (under a millimetre) for `laea`,
 and to 6e-13 degrees or better for the rest.
+
+`semi_major_axis` alone is read as a sphere of that radius (`lcc_1sp`), as
+CF Appendix F describes it and as GDAL reads it. pyproj's `CRS.from_cf`
+reads the same attributes as plain WGS 84 (pyproj 3.7.2), ignoring the radius, so a
+check through pyproj would disagree with this fixture by up to a few
+kilometres; GDAL is the oracle here.

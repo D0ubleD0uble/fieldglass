@@ -113,6 +113,12 @@ GEOTIFFS: dict[str, tuple[str, list[float], str, list[str], str]] = {
         " +units=m +no_defs",
         [-1.5e6, 5.0e5, 0, 1.0e6, 0, -5.0e5], "Area", [], LONLAT_SPHERE,
     ),
+    # The same on a cone that opens south (both parallels south, n < 0).
+    "lcc_south_sphere": (
+        f"+proj=lcc +lat_1=-10 +lat_2=-40 +lat_0=-25 +lon_0=135 +x_0=0 +y_0=0 {SPHERE}"
+        " +units=m +no_defs",
+        [-1.5e6, 5.0e5, 0, 1.0e6, 0, -5.0e5], "Area", [], LONLAT_SPHERE,
+    ),
     # Polar stereographic, north, latitude of true scale 60 (EPSG variant B).
     "stere_north": (
         f"+proj=stere +lat_0=90 +lat_ts=60 +lon_0=-105 +x_0=0 +y_0=0 {SPHERE} +units=m +no_defs",
@@ -243,6 +249,41 @@ CF_VARIABLES: dict[str, dict] = {
     # Refused: columns that are not evenly spaced.
     "lcc_uneven": {"mapping": {**CF_LCC, **CF_SPHERE}, "x": [-1.5e6, -1.0e6, -4.0e5, 0.0],
                    "y0": -1.0e6, "dy": 4.0e5, "units": "m", "gdal": False},
+    # Refused: a prime meridian other than Greenwich (Paris), which the
+    # placement does not shift longitudes by.
+    "lcc_prime_meridian": {
+        "mapping": {**CF_LCC, **CF_SPHERE, "longitude_of_prime_meridian": 2.337229167},
+        "x0": -1.5e6, "dx": 5.0e5, "y0": -1.0e6, "dy": 4.0e5, "units": "m", "gdal": False,
+    },
+    # Refused as ellipsoidal, with a NaN in its `x` axis: refused before the
+    # axis is read, so it stays source-only instead of failing.
+    "lcc_ellipsoid_nan_axis": {
+        "mapping": {**CF_LCC, **CF_WGS84}, "x": [-1.5e6, float("nan"), -5.0e5, 0.0],
+        "y0": -1.0e6, "dy": 4.0e5, "units": "m", "gdal": False,
+    },
+    # Placeable but for a NaN in its `x` axis: the read refuses it.
+    "lcc_nan_axis": {
+        "mapping": {**CF_LCC, **CF_SPHERE}, "x": [-1.5e6, float("nan"), -5.0e5, 0.0],
+        "y0": -1.0e6, "dy": 4.0e5, "units": "m", "gdal": False,
+    },
+    # A fine grid far from its origin with `f32` axes in kilometres: 3 m
+    # cells 4000 km east, which `f32` rounds by more than a thousandth of a
+    # step and which is still the even grid it was written from.
+    "lcc_km_f32": {
+        "mapping": {**CF_LCC, "false_easting": 500.0, "false_northing": 300.0, **CF_SPHERE},
+        "x0": 4.0e3, "dx": 3.0e-3, "y0": 1.0e3, "dy": 3.0e-3, "units": "km", "dtype": "f4",
+        "gdal": False,
+    },
+    # A cone that opens south (n < 0).
+    "lcc_south": {
+        "proj": f"+proj=lcc +lat_1=-10 +lat_2=-40 +lat_0=-25 +lon_0=135 {SPHERE}",
+        "mapping": {
+            "grid_mapping_name": "lambert_conformal_conic", "standard_parallel": [-10.0, -40.0],
+            "longitude_of_central_meridian": 135.0, "latitude_of_projection_origin": -25.0,
+            **CF_SPHERE,
+        },
+        "x0": -1.5e6, "dx": 5.0e5, "y0": 1.0e6, "dy": -4.0e5, "units": "m", "gdal": True,
+    },
     "polar": {
         "proj": f"+proj=stere +lat_0=90 +lat_ts=60 +lon_0=-105 {SPHERE}",
         "mapping": {
@@ -296,7 +337,7 @@ CF_VARIABLES: dict[str, dict] = {
     },
 }
 CF_GEOGRAPHIC = {
-    "lcc": LONLAT_SPHERE, "lcc_1sp": "+proj=longlat +R=6371229 +no_defs",
+    "lcc": LONLAT_SPHERE, "lcc_south": LONLAT_SPHERE, "lcc_1sp": "+proj=longlat +R=6371229 +no_defs",
     "polar": LONLAT_SPHERE, "polar_south_k": LONLAT_SPHERE, "tmerc": LONLAT_WGS84,
     "laea": LONLAT_GRS80, "merc": LONLAT_SPHERE,
 }
@@ -319,11 +360,12 @@ def build_netcdf() -> dict:
         xd, yd = f"x_{name}", f"y_{name}"
         ds.createDimension(xd, len(xs))
         ds.createDimension(yd, len(ys))
-        x = ds.createVariable(xd, "f8", (xd,))
+        dtype = spec.get("dtype", "f8")
+        x = ds.createVariable(xd, dtype, (xd,))
         x.standard_name = "projection_x_coordinate"
         x.units = spec["units"]
         x[:] = np.array(xs)
-        y = ds.createVariable(yd, "f8", (yd,))
+        y = ds.createVariable(yd, dtype, (yd,))
         y.standard_name = "projection_y_coordinate"
         y.units = spec["units"]
         y[:] = np.array(ys)

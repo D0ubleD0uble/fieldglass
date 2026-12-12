@@ -1017,9 +1017,18 @@ fn projection_axis(array: &ArrayDescription) -> Option<AxisKind> {
 }
 
 /// How far a projected axis's cell may sit from the evenly spaced one its two
-/// ends describe, as a fraction of a step: a coordinate stored as `f32` in
-/// metres rounds by far less, and a grid off by more is not evenly spaced.
+/// ends describe, as a fraction of a step. A grid off by more is not evenly
+/// spaced.
 const EVEN_SPACING_TOLERANCE: f64 = 1e-3;
+
+/// How far, in units in the last place of an `f32` at the axis's largest
+/// magnitude, a cell may sit from the even one. A coordinate stored as `f32`
+/// rounds each value by half of one; a fine grid far from its origin (a
+/// kilometre axis 5000 km out with a step of metres) rounds by more than
+/// [`EVEN_SPACING_TOLERANCE`] of a step and is still the even grid it was
+/// written from. The axis's stored type does not reach here, so a `f64` axis
+/// gets the same allowance, which is below anything a display can show.
+const EVEN_SPACING_F32_ULPS: f64 = 2.0;
 
 /// The first value and the step of an evenly spaced axis, or `None` when it
 /// has fewer than two values or is not evenly spaced.
@@ -1030,10 +1039,18 @@ fn even_axis(values: &[f64]) -> Option<(f64, f64)> {
         return None;
     }
     let step = (last - first) / (n - 1) as f64;
+    let largest = values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    // An `f32`'s unit in the last place at `largest`: 2^(e - 23).
+    let f32_ulp = if largest > 0.0 {
+        2.0_f64.powi(largest.log2().floor() as i32 - 23)
+    } else {
+        0.0
+    };
+    let tolerance = (step.abs() * EVEN_SPACING_TOLERANCE).max(f32_ulp * EVEN_SPACING_F32_ULPS);
     let even = values
         .iter()
         .enumerate()
-        .all(|(k, v)| (v - (first + k as f64 * step)).abs() <= step.abs() * EVEN_SPACING_TOLERANCE);
+        .all(|(k, v)| (v - (first + k as f64 * step)).abs() <= tolerance);
     (step != 0.0 && even).then_some((first, step))
 }
 
@@ -1053,7 +1070,9 @@ fn even_axis(values: &[f64]) -> Option<(f64, f64)> {
 /// # Errors
 ///
 /// A coordinate that fails to read, or that holds a fill value or a value
-/// that is not finite, as for a geostationary axis.
+/// that is not finite, as for a geostationary axis. The axes are read only
+/// for a mapping the function could place, so a mapping it refuses on its
+/// own terms stays source-only whatever its axes hold.
 fn projected_geometry(
     source: &dyn ArraySource,
     catalog: &Catalog<'_>,
@@ -1062,7 +1081,12 @@ fn projected_geometry(
     (ni, nj): (u32, u32),
     absent: &dyn Fn(&str) -> bool,
 ) -> Result<GridGeometry, FieldglassError> {
-    let Some(crs) = super::resolvers::cf_projected_crs(gm_attrs) else {
+    // A mapping the function will refuse whatever its axes say is refused
+    // before they are read, so an axis it never needed (masked, or NaN)
+    // cannot turn a file that shows source-only into an error.
+    let Some(crs) = super::resolvers::cf_projected_crs(gm_attrs)
+        .filter(|crs| crate::projection::crs::check_crs(crs).is_ok())
+    else {
         return Ok(source_only());
     };
     let in_order = |dim: &str, want: AxisKind| {

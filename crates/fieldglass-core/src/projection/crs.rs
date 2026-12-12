@@ -617,14 +617,9 @@ pub fn raster_geometry(
     width: u32,
     height: u32,
 ) -> Result<GridGeometry, CrsRefusal> {
-    use CrsRefusalKind::{Ellipsoidal, Invalid, RotatedTransform, UnknownMethod, UnsupportedForm};
+    use CrsRefusalKind::{Invalid, RotatedTransform};
 
-    if let Method::Other(name) = &crs.method {
-        return Err(CrsRefusal::new(
-            UnknownMethod,
-            format!("the projection method {name:?} is not one Fieldglass places"),
-        ));
-    }
+    check_crs(crs)?;
     if width == 0 || height == 0 {
         return Err(CrsRefusal::new(
             Invalid,
@@ -661,30 +656,6 @@ pub fn raster_geometry(
             "the raster is rotated or sheared against its CRS, which no grid here carries",
         ));
     }
-    let needs_sphere = matches!(
-        crs.method,
-        Method::Mercator { .. } | Method::LambertConic { .. } | Method::PolarStereo { .. }
-    );
-    if !matches!(crs.method, Method::Geographic) {
-        if !crs.earth.is_body() {
-            return Err(CrsRefusal::new(
-                Invalid,
-                format!(
-                    "the Earth's semi-axes, {} m and {} m, describe no body",
-                    crs.earth.semi_major_m, crs.earth.semi_minor_m
-                ),
-            ));
-        }
-        if needs_sphere && !crs.earth.is_sphere() {
-            return Err(CrsRefusal::new(
-                Ellipsoidal,
-                format!(
-                    "{} is placed on a sphere only, and this CRS is on an ellipsoid",
-                    crs.method_name()
-                ),
-            ));
-        }
-    }
 
     let unit = crs.model_unit;
     let (x0, y0) = transform.pixel_center(0.0, 0.0);
@@ -712,12 +683,6 @@ pub fn raster_geometry(
             central_meridian,
             k0,
         } => {
-            if !(k0.is_finite() && k0 > 0.0) {
-                return Err(CrsRefusal::new(
-                    Invalid,
-                    format!("a Mercator scale factor of {k0} is no scale"),
-                ));
-            }
             let r = crs.earth.semi_major_m * k0;
             let lon = |x: f64| central_meridian + (x - fe) / r * RAD2DEG;
             let lat = |y: f64| ((y - fn_) / r).sinh().atan() * RAD2DEG;
@@ -779,17 +744,8 @@ pub fn raster_geometry(
             standard_parallels: (latin1, latin2),
             latitude_of_origin,
             central_meridian,
-            k0,
+            ..
         } => {
-            if k0 != 1.0 {
-                return Err(CrsRefusal::new(
-                    UnsupportedForm,
-                    format!(
-                        "a one-parallel Lambert cone scaled by {k0} on its parallel is not \
-                         placed; only a scale factor of 1 is"
-                    ),
-                ));
-            }
             let params = LambertParams {
                 earth_radius_m: crs.earth.semi_major_m,
                 ni,
@@ -818,37 +774,7 @@ pub fn raster_geometry(
             central_meridian,
             true_scale,
         } => {
-            let south_pole = if latitude_of_origin == 90.0 {
-                false
-            } else if latitude_of_origin == -90.0 {
-                true
-            } else {
-                return Err(CrsRefusal::new(
-                    UnsupportedForm,
-                    format!(
-                        "a stereographic projection centered on latitude {latitude_of_origin} \
-                         is oblique, and only a polar one (90 or -90) is placed"
-                    ),
-                ));
-            };
-            // The projector is scaled by `k₀ = (1 + sin|φ_ts|) / 2`, so a
-            // scale at the pole is the parallel that gives it. Its sign is
-            // not read: `south_pole` says which hemisphere.
-            let lad = match true_scale {
-                TrueScale::Parallel(lad) => lad,
-                TrueScale::PoleScale(k0) if k0 > 0.0 && k0 <= 1.0 => {
-                    (2.0 * k0 - 1.0).asin() * RAD2DEG
-                }
-                TrueScale::PoleScale(k0) => {
-                    return Err(CrsRefusal::new(
-                        UnsupportedForm,
-                        format!(
-                            "a polar stereographic scale factor of {k0} at the pole is not \
-                             placed; one above 0 and at most 1 is"
-                        ),
-                    ));
-                }
-            };
+            let (south_pole, lad) = polar_form(latitude_of_origin, true_scale)?;
             let params = PolarStereoParams {
                 earth_radius_m: crs.earth.semi_major_m,
                 ni,
@@ -891,6 +817,126 @@ pub fn raster_geometry(
             ),
         ))
     }
+}
+
+/// The refusals that depend on the CRS alone, before any raster is laid on
+/// it: an unknown method, an Earth that is no body, a method placed on a
+/// sphere only, and a form of a method no grid here carries. A caller that
+/// has to read data to build the transform asks this first, so a CRS that
+/// will be refused anyway costs no read.
+pub(crate) fn check_crs(crs: &CrsParams) -> Result<(), CrsRefusal> {
+    use CrsRefusalKind::{Ellipsoidal, Invalid, UnknownMethod, UnsupportedForm};
+
+    if let Method::Other(name) = &crs.method {
+        return Err(CrsRefusal::new(
+            UnknownMethod,
+            format!("the projection method {name:?} is not one Fieldglass places"),
+        ));
+    }
+    let needs_sphere = matches!(
+        crs.method,
+        Method::Mercator { .. } | Method::LambertConic { .. } | Method::PolarStereo { .. }
+    );
+    if !matches!(crs.method, Method::Geographic) {
+        if !crs.earth.is_body() {
+            return Err(CrsRefusal::new(
+                Invalid,
+                format!(
+                    "the Earth's semi-axes, {} m and {} m, describe no body",
+                    crs.earth.semi_major_m, crs.earth.semi_minor_m
+                ),
+            ));
+        }
+        if needs_sphere && !crs.earth.is_sphere() {
+            return Err(CrsRefusal::new(
+                Ellipsoidal,
+                format!(
+                    "{} is placed on a sphere only, and this CRS is on an ellipsoid",
+                    crs.method_name()
+                ),
+            ));
+        }
+    }
+    match crs.method {
+        Method::Mercator { k0, .. } => {
+            if !(k0.is_finite() && k0 > 0.0) {
+                return Err(CrsRefusal::new(
+                    Invalid,
+                    format!("a Mercator scale factor of {k0} is no scale"),
+                ));
+            }
+        }
+        Method::LambertConic { k0, .. } => {
+            if k0 != 1.0 {
+                return Err(CrsRefusal::new(
+                    UnsupportedForm,
+                    format!(
+                        "a one-parallel Lambert cone scaled by {k0} on its parallel is not \
+                         placed; only a scale factor of 1 is"
+                    ),
+                ));
+            }
+        }
+        Method::PolarStereo {
+            latitude_of_origin,
+            true_scale,
+            ..
+        } => {
+            polar_form(latitude_of_origin, true_scale)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A polar stereographic CRS as the projector takes it: which pole, and the
+/// latitude of true scale.
+fn polar_form(latitude_of_origin: f64, true_scale: TrueScale) -> Result<(bool, f64), CrsRefusal> {
+    use CrsRefusalKind::UnsupportedForm;
+
+    let south_pole = if latitude_of_origin == 90.0 {
+        false
+    } else if latitude_of_origin == -90.0 {
+        true
+    } else {
+        return Err(CrsRefusal::new(
+            UnsupportedForm,
+            format!(
+                "a stereographic projection centered on latitude {latitude_of_origin} \
+                 is oblique, and only a polar one (90 or -90) is placed"
+            ),
+        ));
+    };
+    // The projector is scaled by `k₀ = (1 + sin|φ_ts|) / 2`, so a
+    // scale at the pole is the parallel that gives it, and only a
+    // scale from 1/2 (the equator) to 1 (the pole) names one. A
+    // parallel in the other hemisphere names a different projection
+    // the projector, which reads `|φ_ts|`, cannot tell apart, so it
+    // is refused rather than placed as its mirror.
+    let lad = match true_scale {
+        TrueScale::Parallel(lad) if lad == 0.0 || (lad < 0.0) == south_pole => lad,
+        TrueScale::Parallel(lad) => {
+            return Err(CrsRefusal::new(
+                UnsupportedForm,
+                format!(
+                    "a polar stereographic projection on the {} pole with its true \
+                     scale at latitude {lad}, in the other hemisphere, is not placed",
+                    if south_pole { "south" } else { "north" }
+                ),
+            ));
+        }
+        TrueScale::PoleScale(k0) if (0.5..=1.0).contains(&k0) => (2.0 * k0 - 1.0).asin() * RAD2DEG,
+        TrueScale::PoleScale(k0) => {
+            return Err(CrsRefusal::new(
+                UnsupportedForm,
+                format!(
+                    "a polar stereographic scale factor of {k0} at the pole is not \
+                     placed; one from 0.5 to 1 is"
+                ),
+            ));
+        }
+    };
+    Ok((south_pole, lad))
 }
 
 /// A geographic latitude, or a refusal when it is past a pole. One within
@@ -1147,6 +1193,12 @@ mod tests {
         for crs in [
             CrsParams::polar_stereographic(sphere, 60.0, 0.0, 60.0),
             CrsParams::polar_stereographic_with_scale(sphere, 90.0, 0.0, 1.2),
+            // Below 1/2 no parallel gives the scale.
+            CrsParams::polar_stereographic_with_scale(sphere, 90.0, 0.0, 0.49),
+            CrsParams::polar_stereographic_with_scale(sphere, -90.0, 0.0, 0.2),
+            // True scale in the other hemisphere from the pole.
+            CrsParams::polar_stereographic(sphere, 90.0, 0.0, -60.0),
+            CrsParams::polar_stereographic(sphere, -90.0, 0.0, 71.0),
             CrsParams::lambert_conformal_conic_with_scale(sphere, 40.0, -97.0, 0.99),
         ] {
             assert_eq!(
@@ -1163,6 +1215,16 @@ mod tests {
             )
             .is_ok()
         );
+        // The ends of the scale's range, and true scale at the equator for
+        // either pole, are placed.
+        for crs in [
+            CrsParams::polar_stereographic_with_scale(sphere, 90.0, 0.0, 0.5),
+            CrsParams::polar_stereographic_with_scale(sphere, -90.0, 0.0, 1.0),
+            CrsParams::polar_stereographic(sphere, 90.0, 0.0, 0.0),
+            CrsParams::polar_stereographic(sphere, -90.0, 0.0, 0.0),
+        ] {
+            assert!(raster_geometry(&crs, &t, 4, 4).is_ok(), "{crs:?}");
+        }
     }
 
     #[test]

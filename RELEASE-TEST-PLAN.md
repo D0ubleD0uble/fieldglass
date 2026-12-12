@@ -279,6 +279,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
 | `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
+| `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 
 ---
 
@@ -778,7 +779,18 @@ are about what the panel shows, not the exact position.
       (WGS 84, until #1982), `lcc_no_earth` (no figure of the Earth) and
       `lcc_uneven` (uneven `x`) each render in their own grid, captioned
       `source`, as every one of these mappings did in 0.6.2. Failure looks
-      like any of them on the map.
+      like any of them on the map. So do `lcc_prime_meridian` (longitudes
+      from Paris) and `lcc_ellipsoid_nan_axis`, which shows without a map
+      and without an error although its `x` holds a NaN. `lcc_nan_axis`,
+      which would be placed, shows an error naming `x_lcc_nan_axis`.
+- [ ] **priority: a Lambert grid south of the equator lands where it is.**
+      Render `lcc_south` on the equirectangular map with coastlines: it
+      covers northwestern and central Australia, about 15° to 23° S and
+      120° to 135° E. Then open
+      `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` the
+      same way: it covers the Great Australian Bight and the coast west of
+      it, about 31° to 35° S and 120° to 126° E. Failure looks like either
+      one somewhere else or blank, as the GRIB file was in 0.6.2.
 
 ---
 

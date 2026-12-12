@@ -153,7 +153,7 @@ ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).
 
 ## `crs/`: placement by projection parameters (#1978)
 
-Fourteen 7 x 5 Byte GeoTIFFs, one per supported projection method and per
+Fifteen 7 x 5 Byte GeoTIFFs, one per supported projection method and per
 raster-space case, written by `tools/build_crs_fixtures.py`: `gdal_create`
 makes one blank raster, and `gdal_translate` gives each file its CRS
 (`-a_srs`), a geotransform (`-a_gt`) and `AREA_OR_POINT`, so every tag is
@@ -175,6 +175,7 @@ byte for byte.
 | `utm33n_south_up` | EPSG:32633 | south-up |
 | `laea_europe` | EPSG:3035 | |
 | `lcc_sphere` | Lambert conformal conic, two parallels, sphere, false origin | |
+| `lcc_south_sphere` | Lambert conformal conic, parallels -10 and -40, sphere | a cone that opens south |
 | `stere_north` | polar stereographic, north, `lat_ts` 60, sphere | |
 | `stere_south_k` | polar stereographic, south, `k_0` 0.97, sphere, false origin | |
 

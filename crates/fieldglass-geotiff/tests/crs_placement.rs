@@ -51,6 +51,7 @@ const FIXTURES: &[(&str, &[u8])] = &[
     fixture!("utm33n_south_up"),
     fixture!("laea_europe"),
     fixture!("lcc_sphere"),
+    fixture!("lcc_south_sphere"),
     fixture!("stere_north"),
     fixture!("stere_south_k"),
 ];
@@ -79,6 +80,9 @@ fn crs(name: &str) -> CrsParams {
         .with_false_origin(4_321_000.0, 3_210_000.0),
         "lcc_sphere" => CrsParams::lambert_conformal_conic(sphere, (33.0, 45.0), 40.0, -97.0)
             .with_false_origin(500_000.0, 300_000.0),
+        "lcc_south_sphere" => {
+            CrsParams::lambert_conformal_conic(sphere, (-10.0, -40.0), -25.0, 135.0)
+        }
         "stere_north" => CrsParams::polar_stereographic(sphere, 90.0, -105.0, 60.0),
         "stere_south_k" => CrsParams::polar_stereographic_with_scale(sphere, -90.0, 0.0, 0.97)
             .with_false_origin(200_000.0, -100_000.0),
@@ -179,6 +183,7 @@ fn each_method_reaches_its_own_family() {
         ("utm33n_area", "transverse_mercator"),
         ("laea_europe", "lambert_azimuthal"),
         ("lcc_sphere", "lambert"),
+        ("lcc_south_sphere", "lambert"),
         ("stere_north", "polar_stereo"),
         ("stere_south_k", "polar_stereo"),
     ] {
