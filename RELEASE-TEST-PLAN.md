@@ -281,6 +281,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
+| `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 11 |
 
 ---
 
@@ -899,10 +900,33 @@ EOF
 
 ---
 
+## 11. An ICON field says where its positions are (#1985)
+
+The template, the values and the `grid_unresolved` placement are held by
+`crates/fieldglass-grib2/tests/unstructured_grid.rs`, the eccodes snapshots of
+the three ICON fixtures and `crates/fieldglass/tests/placement.rs`; the
+reason's wording by `extension/src/test/suite/unrenderable.test.ts`. What no
+test sees is the panel around it.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2`.** DWD's
+ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
+
+- [ ] **The message lists, and the panel says why it isn't drawn.** Open it
+      with *Open With…*, *Fieldglass Viewer*. Message `#0` is listed as `TMP`.
+      In place of the Render button the panel
+      reads that the grid's cell positions are in a separate file, which
+      Fieldglass can't open alongside this one yet. Failure looks like
+      `this message can't be drawn`, a Render button, or an error.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
+  host handles a placement value it doesn't know, and #1984 is the epic the
+  ICON work belongs to; neither changes what a user sees beyond section 11.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this

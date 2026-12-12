@@ -3779,6 +3779,11 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid">
       return unsupportedGridReason(m.grid?.label);
     case "predefined_unresolved":
       return "the message names a predefined grid that Fieldglass doesn't have.";
+    case "grid_unresolved":
+      // A GRIB2 §3.101 grid, such as ICON's, names its grid and leaves the
+      // cell positions to other files (DWD's CLAT and CLON). Choosing them
+      // is #1987.
+      return "the grid's cell positions are in a separate file, which Fieldglass can't open alongside this one yet.";
     case "no_raster": {
       const grid = m.grid;
       if (grid == null) return "the message states no grid.";

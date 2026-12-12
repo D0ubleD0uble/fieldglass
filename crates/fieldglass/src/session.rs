@@ -3267,6 +3267,16 @@ impl Session {
             let mut field = build_field(
                 &raw, ni, nj, &geometry, scan, &declared, parameter, units, options,
             );
+            // An unstructured grid's one row of cells is not a raster that
+            // renders in grid coordinates (`unplaceable`): its cells have no
+            // neighbors across the row. It is the `grid_unresolved` the
+            // message reports.
+            #[cfg(feature = "grib2")]
+            if let Reader::Grib2(r) = &self.reader
+                && grid_unresolved(&r.messages[i].gds)
+            {
+                field.georef.placement = Placement::GridUnresolved;
+            }
             // A reduced grid's values arrive widened to its widest row, and the
             // field has to say how many of each row's cells are the file's own
             // (#244). A synthesized grid is not reduced whatever the message
@@ -5467,6 +5477,17 @@ fn grib1_without_geometry(gds: &fieldglass_grib1::gds::GridDescription) -> Place
     raster_without_geometry(gds.dimensions())
 }
 
+/// Whether a GRIB2 grid is placed by coordinates from outside its message
+/// that this session does not have: a §3.101 unstructured grid, until
+/// coordinates can be attached (#420).
+#[cfg(feature = "grib2")]
+fn grid_unresolved(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> bool {
+    matches!(
+        gds.template,
+        fieldglass_grib2::gds::GridTemplate::Unstructured(_)
+    )
+}
+
 /// The GRIB2 half of [`grib1_without_geometry`]. A §3 template this build does
 /// not model is `unsupported` when the section states grid points at all
 /// (octets 7–10, present in every template); a modeled one with a raster the
@@ -5474,6 +5495,11 @@ fn grib1_without_geometry(gds: &fieldglass_grib1::gds::GridDescription) -> Place
 /// `unplaceable`; spectral, bi-Fourier and HEALPix have no rows and columns.
 #[cfg(feature = "grib2")]
 fn grib2_without_geometry(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> Placement {
+    // A §3.101 grid has its points in another file, and this session has
+    // none for it (ADR-0019).
+    if grid_unresolved(gds) {
+        return Placement::GridUnresolved;
+    }
     if matches!(
         gds.template,
         fieldglass_grib2::gds::GridTemplate::Unsupported(_)

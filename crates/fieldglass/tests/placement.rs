@@ -235,6 +235,86 @@ fn an_unmodeled_grib2_template_is_unsupported() {
     assert!(session.decode(0, &DecodeOptions::default()).is_err());
 }
 
+/// DWD's ICON-D2 2 m temperature, on GRIB2 §3.101 (#1985). The template names
+/// its grid and carries no coordinates, and none are attached, so the message,
+/// its declared grid and its decoded field are all `grid_unresolved`, not
+/// `unsupported` (owner decision 3 on #419). The values still decode, as one
+/// row of 542,040 cells, and the matrix export takes them; nothing that needs
+/// a position is offered.
+#[test]
+fn an_unstructured_grid_without_coordinates_is_grid_unresolved() {
+    let session = open(&format!("{G2}icon_d2_t_2m.grib2"));
+    let info = session.message(0).expect("message 0");
+    assert_eq!(info.placement, Placement::GridUnresolved);
+    assert!(!info.reprojectable);
+    assert_eq!(info.supports, fieldglass::GridSupport::default());
+    let grid = info.grid.as_ref().expect("a GRIB2 message declares a grid");
+    assert_eq!(grid.placement, Placement::GridUnresolved);
+    assert_eq!(grid.label, "unstructured_grid");
+    assert_eq!((grid.ni, grid.nj), (Some(542_040), Some(1)));
+    assert_eq!(grid.corners, None);
+    assert_eq!(grid.bounds_lonlat, None);
+    assert_eq!(
+        session.place_message(0).expect("places").placement,
+        Placement::GridUnresolved
+    );
+    let listed = session.message_listing(0).expect("lists");
+    assert_eq!(listed.placement, Placement::GridUnresolved);
+
+    let field = session
+        .decode(0, &DecodeOptions::default())
+        .expect("its values decode without coordinates");
+    assert_eq!((field.ni, field.nj), (542_040, 1));
+    assert_eq!(field.georef.placement, Placement::GridUnresolved);
+    // eccodes 2.34.1 (`icon_d2_t_2m.grib2.eccodes.ref.json`): 16,968 masked
+    // cells, minimum 253.848, maximum 290.491.
+    let stats = &field.stats;
+    assert_eq!(stats.valid_count, 542_040 - 16_968);
+    assert!((stats.min.expect("min") - 253.848).abs() < 1e-3);
+    assert!((stats.max.expect("max") - 290.491).abs() < 1e-3);
+
+    let values: Vec<Option<f64>> = (0..field.values.len())
+        .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
+        .collect();
+    let csv = session
+        .field_csv(&field.source(), &values, "matrix")
+        .expect("the matrix export needs no position");
+    assert_eq!(csv.lines().count(), 1);
+    assert!(
+        session.field_csv(&field.source(), &values, "long").is_err(),
+        "the long export needs a position for every cell"
+    );
+}
+
+/// Two §3.101 fields on different meshes never combine cell for cell, even
+/// with the same point count: the geometry carries §3's fingerprint, which
+/// covers the grid's UUID (#962's hazard, for the label `unstructured_grid`).
+/// The same field combines with itself.
+#[test]
+fn unstructured_grids_on_different_meshes_do_not_combine() {
+    let bytes = std::fs::read(format!("{G2}icon_d2_t_2m.grib2")).expect("fixture");
+    let mut other = bytes.clone();
+    // The last octet of `uuidOfHGrid`, §3 octet 35, in a message whose §3
+    // follows §0 (16), §1 and §2.
+    let mut at = 16;
+    while other[at + 4] != 3 {
+        at += u32::from_be_bytes(other[at..at + 4].try_into().expect("4")) as usize;
+    }
+    other[at + 34] ^= 0xff;
+    let a = Session::open(bytes).expect("opens");
+    let b = Session::open(other).expect("opens");
+    let fa = a.decode(0, &DecodeOptions::default()).expect("decodes");
+    let fb = b.decode(0, &DecodeOptions::default()).expect("decodes");
+    assert!(
+        a.combine(&fa, &fa, fieldglass::CombineOp::Difference)
+            .is_ok()
+    );
+    assert!(
+        a.combine(&fa, &fb, fieldglass::CombineOp::Difference)
+            .is_err()
+    );
+}
+
 /// The GRIB1 half: a data representation type this parser does not model
 /// (90, space view), patched into GDS octet 6 of the committed CMC fixture.
 #[test]

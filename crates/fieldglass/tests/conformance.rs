@@ -256,6 +256,14 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "ersst/decode_slice/short_slice_indices",
     "ersst/vector_mismatch/past_the_end",
     "ersst/vector_pairing/past_the_end",
+    // An ICON field with no coordinates attached (#1985): its values decode,
+    // and nothing places a cell, so every warp is refused as `degenerate`'s
+    // are.
+    "icon/warp/bilinear",
+    "icon/warp/nearest",
+    "icon/warp/sized",
+    "icon/warp/sized_window",
+    "icon/warp/window",
     "latlon/decode_line",
     "latlon/decode_slice",
     // A slice over a 1-D coordinate holding NaN places nothing and is refused
