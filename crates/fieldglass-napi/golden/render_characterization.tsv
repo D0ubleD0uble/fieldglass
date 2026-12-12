@@ -839,6 +839,11 @@ grib2/octahedral_gaussian_o32.grib2#00	render/source/nearest	ok w=144 h=64 opaqu
 grib2/octahedral_gaussian_o32.grib2#00	render/source/nearest+flip_y	ok w=144 h=64 opaque=9216	7af1f876c08b56a7
 grib2/octahedral_gaussian_o32.grib2#00	render/web_mercator/bilinear	ok w=720 h=320 opaque=230400	4c81702dc5b876e8
 grib2/octahedral_gaussian_o32.grib2#00	render/web_mercator/nearest	ok w=720 h=320 opaque=230400	43c616b9216edf89
+grib2/off_node_band_gaussian_n8.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/off_node_band_gaussian_n8.grib2#00	combine/a_minus_b/render/source/nearest	ok w=16 h=3 opaque=48	ecb0edbe9ea00ae2
+grib2/off_node_band_gaussian_n8.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
+grib2/off_node_band_gaussian_n8.grib2#00	render/equirectangular/nearest	err: the "gaussian" grid's geometry could not be built from the parameters its file declares, so it cannot be reprojected	a5bb8a79e49af2d2
+grib2/off_node_band_gaussian_n8.grib2#00	render/source/nearest	ok w=16 h=3 opaque=48	ecb0edbe9ea00ae2
 grib2/percentile_min_4_10.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/percentile_min_4_10.grib2#00	combine/a_minus_b/render/source/nearest	ok w=16 h=31 opaque=496	4c47b20d3e507de0
 grib2/percentile_min_4_10.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
