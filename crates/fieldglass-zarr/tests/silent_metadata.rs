@@ -43,6 +43,7 @@ fn v3_store(attributes: &str) -> MemoryObjects {
 
 /// What a v2 `.zattrs` that is not an object does: the array still opens, its
 /// attributes are empty, and the store says why instead of saying nothing.
+#[cfg(feature = "codecs")]
 #[test]
 fn a_v2_zattrs_that_is_not_an_object_is_named() {
     for (zattrs, kind) in [("[]", "a list"), ("\"text\"", "a string"), ("null", "null")] {
@@ -166,6 +167,7 @@ fn the_plain_key_wins_a_collision() {
     assert_eq!(arrays[0].1.chunk_grid.as_ref().unwrap().shape(), [2, 2]);
 }
 
+#[cfg(feature = "codecs")]
 fn v2_with_filter(filter: &str, dtype: &str, chunk: Vec<u8>) -> ZarrStore<MemoryObjects> {
     let zarray = format!(
         r#"{{"zarr_format": 2, "shape": [2], "chunks": [2], "dtype": "{dtype}",
@@ -179,6 +181,7 @@ fn v2_with_filter(filter: &str, dtype: &str, chunk: Vec<u8>) -> ZarrStore<Memory
     .expect("opens")
 }
 
+#[cfg(feature = "codecs")]
 #[test]
 fn a_shuffle_elementsize_of_the_wrong_type_is_refused_not_replaced() {
     for bad in [r#""4""#, "null", "1.5", "-4"] {
@@ -195,6 +198,7 @@ fn a_shuffle_elementsize_of_the_wrong_type_is_refused_not_replaced() {
 /// numcodecs' `Shuffle` takes `elementsize=4` when it is not given one,
 /// whatever the array holds, so a bare filter over float64 is a shuffle at
 /// width 4: 16 bytes written as 4 groups of 4.
+#[cfg(feature = "codecs")]
 #[test]
 fn a_bare_shuffle_filter_is_numcodecs_default_width_of_four() {
     let plain: Vec<u8> = [1.0f64, 2.0].iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -223,6 +227,7 @@ fn a_v2_order_of_the_wrong_type_is_refused_not_read_as_c() {
 
 /// An `endian` that is not a string is refused: `1` and `true` used to read as
 /// little-endian, and big-endian bytes read that way are other numbers.
+#[cfg(feature = "codecs")]
 #[test]
 fn a_bytes_endian_of_the_wrong_type_is_refused_not_read_as_little() {
     let store = |endian: &str, bytes: Vec<u8>| {
