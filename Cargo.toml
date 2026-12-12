@@ -2,6 +2,7 @@
 members = [
     "crates/fieldglass",
     "crates/fieldglass-aec",
+    "crates/fieldglass-bufr",
     "crates/fieldglass-core",
     "crates/fieldglass-fetchplan",
     "crates/fieldglass-geotiff",
