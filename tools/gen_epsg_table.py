@@ -35,15 +35,21 @@ and permit changing a value's unit with the dataset's own unit factors
 forms (items 1a and 1b). This table does only that: angles are converted to
 degrees, lengths to metres, and an ellipsoid keeps the pair the dataset
 gives (semi-major axis with inverse flattening or with semi-minor axis).
-Sexagesimal DMS values (unit 9110) are converted to degrees, and a
-geographic CRS whose axes are in a sexagesimal unit (EPSG:4035's are in
-9108) is listed in degrees, the unit its coordinates convert to. Nothing
-else is modified, so the entries may be attributed to the EPSG dataset, and
-the generated file says so.
+Sexagesimal DMS parameter values (unit 9110) are converted to degrees. A
+geographic CRS whose axes are in a sexagesimal unit is not selected, since
+listing it in degrees would change its coordinate system's definition; the
+generator stops if one is. Nothing else is modified, so the entries may be
+attributed to the EPSG dataset, and the generated file says so.
 
-Run from the repository root (needs Docker):
+Run from the repository root (needs Docker, and `rustfmt` on the host):
 
     python3 tools/gen_epsg_table.py
+
+The last step formats the output with the host's `rustfmt`, so it is
+byte-identical only under the stable `rustfmt` the workspace's
+`cargo fmt --check` gate uses (1.11.0 when this was last generated). A
+different `rustfmt` may lay a line out differently, never change a value;
+the gate catches that.
 """
 
 from __future__ import annotations
@@ -67,7 +73,7 @@ PROJ_VERSION = "9.7.1"
 
 # Geographic CRSs common in weather and climate rasters, and the "unknown
 # datum" ones older writers use for a bare ellipsoid or sphere.
-GEOGRAPHIC = [4019, 4030, 4035, 4047, 4052, 4053, 4258, 4267, 4269, 4283, 4326, 7844]
+GEOGRAPHIC = [4019, 4030, 4047, 4052, 4053, 4258, 4267, 4269, 4283, 4326, 7844]
 
 # Projected CRSs common in the same data: web and world Mercator, the polar
 # grids of the sea-ice and snow products (NSIDC, EASE-Grid 1 and 2), the
@@ -113,7 +119,6 @@ UNIT_METRE = 9001
 UNIT_DEGREE = 9102
 UNIT_UNITY = 9201
 UNIT_SEXAGESIMAL_DMS = 9110
-UNIT_DEGREE_SUPPLIER = 9122
 # The EPSG units that write degrees in sexagesimal or hemisphere forms.
 SEXAGESIMAL = {9107, 9108, 9110, 9111, 9115, 9116, 9117, 9118, 9119, 9120, 9121}
 
@@ -364,10 +369,11 @@ def main() -> None:
         unit = axis_unit(axes, cs)
         if unit in SEXAGESIMAL:
             # A sexagesimal unit is a way of writing degrees, not a scale.
-            # GeoTIFF model coordinates are plain numbers, so the CRS's
-            # coordinates are read as degrees, as PROJ reads them (4035's
-            # coordinate system is in 9108, degree minute second hemisphere).
-            unit = UNIT_DEGREE_SUPPLIER
+            # Listing such a CRS in degrees would change its coordinate
+            # system's definition, which the terms' table 1 does not clearly
+            # permit, so such a CRS is not selected (EPSG:4035, whose axes
+            # are in 9108, was dropped for this, #1979 review).
+            fail(f"EPSG:{code}'s axes are in the sexagesimal unit {unit}; do not select it")
         geo_rows.append((code, name, datum, unit, bool(deprecated)))
         used_datums.add(datum)
 
@@ -377,7 +383,7 @@ def main() -> None:
         datum_rows.append((code, name, ellipsoid, pm))
 
     # Every current ellipsoid, and a deprecated one only where a datum in the
-    # table still names it (the "Sphere" of 4035, for one).
+    # table still names it.
     datum_ellipsoids = {e for _, _, e, _ in datum_rows}
     ellipsoids = []
     for code, name, a, rf, b, uom, deprecated in sorted(data["ellipsoids"], key=lambda r: int(r[0])):
@@ -432,8 +438,7 @@ def main() -> None:
         "//! charge under the EPSG terms of use (<https://epsg.org/terms-of-use.html>),",
         "//! which travel with this data: see the crate's `NOTICE`. Angles are in",
         "//! degrees and lengths in metres, converted with the dataset's own unit",
-        "//! factors, as the terms permit (table 1, item 9), and a CRS whose axes",
-        "//! are in a sexagesimal unit is listed in degrees; nothing else is changed.",
+        "//! factors, as the terms permit (table 1, item 9); nothing else is changed.",
         "//!",
         f"//! The UTM zones of WGS 84, NAD83 and ETRS89 are not rows: the reader",
         f"//! computes them, and the generator checked that formula against all {utm_checked}",

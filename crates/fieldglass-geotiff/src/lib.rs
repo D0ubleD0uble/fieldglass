@@ -198,7 +198,9 @@ pub use geokeys::{GeoKey, GeoKeyValue, GeoKeys};
 pub use georef::GeoCrs;
 
 /// The version of the EPSG Geodetic Parameter Dataset the crate's table of
-/// CRS codes was generated from (see the [crate docs](crate#coordinate-reference-systems)).
+/// CRS codes was generated from (see the [crate docs](crate#coordinate-reference-systems)),
+/// such as `v12.029`, for display. Its format is the dataset's own and is
+/// not guaranteed: compare it for equality, don't parse it.
 pub const EPSG_DATASET_VERSION: &str = epsg_table::EPSG_VERSION;
 pub use ifd::{
     Block, BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, SampleType, TiffVariant,

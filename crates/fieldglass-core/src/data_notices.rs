@@ -219,8 +219,7 @@ pub(crate) const DATA_NOTICES: &[DataNotice] = &[
              International Association of Oil and Gas Producers, and published at \
              https://epsg.org. It is used under the EPSG terms of use below. Angles \
              are converted to degrees and lengths to metres with the dataset's own \
-             unit factors, as the terms permit, and a CRS whose axes are in a \
-             sexagesimal unit is listed in degrees; no other value is changed.",
+             unit factors, as the terms permit; no other value is changed.",
         ),
         terms: Some(EPSG_TERMS),
     },

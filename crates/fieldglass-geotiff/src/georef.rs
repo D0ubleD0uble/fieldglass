@@ -54,19 +54,21 @@ impl GeoCrs {
 
 impl GeoKeys {
     /// Where the raster's integer coordinates fall on a pixel
-    /// (`GTRasterTypeGeoKey`): PixelIsArea when the key is absent, as
-    /// GeoTIFF 1.1 requirement 7.2.1 makes it.
+    /// (`GTRasterTypeGeoKey`). PixelIsArea when the key is absent, undefined
+    /// (0) or user-defined (32767), the default of OGC 19-008r4 Annex
+    /// B.2.2; GDAL reads both values as PixelIsArea too.
     ///
     /// # Errors
     ///
-    /// [`FieldglassError::Parse`] for a value other than 1 (PixelIsArea) or
-    /// 2 (PixelIsPoint), or one not stored as a short.
+    /// [`FieldglassError::Parse`] for a value GeoTIFF does not define
+    /// (requirement 7.3 defines 0, 1, 2 and 32767), or one not stored as a
+    /// short.
     pub fn raster_type(&self) -> Result<RasterType, FieldglassError> {
         match self.short(id::RASTER_TYPE)? {
-            None | Some(1) => Ok(RasterType::PixelIsArea),
+            None | Some(0 | 1 | USER_DEFINED) => Ok(RasterType::PixelIsArea),
             Some(2) => Ok(RasterType::PixelIsPoint),
             Some(other) => Err(malformed(format!(
-                "GTRasterTypeGeoKey is {other}, neither PixelIsArea (1) nor PixelIsPoint (2)"
+                "GTRasterTypeGeoKey is {other}, which GeoTIFF does not define"
             ))),
         }
     }
@@ -84,7 +86,8 @@ impl GeoKeys {
     ///
     /// [`FieldglassError::UnsupportedSection`], naming the code, method or
     /// key, for a valid CRS this crate does not state: an EPSG code the
-    /// table does not hold, a geocentric or user-defined model type, a
+    /// table does not hold, an undefined, geocentric or user-defined model
+    /// type, a
     /// prime meridian other than Greenwich (longitudes are not shifted), a
     /// unit that is not a plain scale, a polar stereographic projection
     /// whose keys do not say which pole, or a user-defined projection
@@ -97,6 +100,13 @@ impl GeoKeys {
         let model = match self.short(id::MODEL_TYPE)? {
             Some(1) => Model::Projected,
             Some(2) => Model::Geographic,
+            // Requirement 8.1: 0 is undefined, a valid file that does not
+            // say what its model space is.
+            Some(0) => {
+                return Err(unsupported(
+                    "the model CRS is undefined (GTModelTypeGeoKey 0)".into(),
+                ));
+            }
             Some(3) => return Err(unsupported("a geocentric model space is not placed".into())),
             Some(USER_DEFINED) => {
                 return Err(unsupported(
@@ -468,7 +478,9 @@ impl GeoKeys {
             // names neither pole: GDAL writes PROJ's `+lat_0=-90 +lat_ts=0`
             // that way, and reads it back on the north pole.
             15 => {
-                let lat = angle(&[NAT_ORIGIN_LAT, CENTER_LAT])?;
+                // A pole converted from radians or grads misses ±90 by
+                // rounding; it is the pole, as core's constructors snap it.
+                let lat = snap_pole(angle(&[NAT_ORIGIN_LAT, CENTER_LAT])?);
                 let lon = angle(&[STRAIGHT_VERT_POLE_LONG, NAT_ORIGIN_LONG])?;
                 let k = required(&[SCALE_AT_NAT_ORIGIN, SCALE_AT_CENTER])?;
                 if lat.abs() == 90.0 {
@@ -493,6 +505,19 @@ impl GeoKeys {
             label,
             params.with_false_origin(false_origin.0, false_origin.1),
         ))
+    }
+}
+
+/// How far from ±90 a latitude may be and still be the pole, in degrees:
+/// core's `POLE_TOLERANCE_DEG`, which its constructors snap by.
+const POLE_TOLERANCE_DEG: f64 = 1e-9;
+
+/// A latitude within [`POLE_TOLERANCE_DEG`] of a pole, as the pole.
+fn snap_pole(lat: f64) -> f64 {
+    if (lat.abs() - 90.0).abs() <= POLE_TOLERANCE_DEG {
+        90.0_f64.copysign(lat)
+    } else {
+        lat
     }
 }
 
@@ -653,7 +678,8 @@ impl Ifd {
     /// # Errors
     ///
     /// [`FieldglassError::Parse`] for a damaged directory: shorter than it
-    /// says, a key stored twice, or a value that runs past the tag it is in
+    /// says, a key stored twice (keys out of ascending order are read, as
+    /// libgeotiff reads them), or a value that runs past the tag it is in
     /// or is in a tag the IFD does not have.
     /// [`FieldglassError::UnsupportedSection`] for a directory version
     /// other than 1. Each is located at this IFD.
@@ -665,7 +691,9 @@ impl Ifd {
     /// as a [`GridGeometry`] whose point `(i, j)` is the center of the pixel
     /// in column `i` and row `j`. `None` when the IFD has no model tags
     /// (no tie point, pixel scale or `ModelTransformation`), so nothing says
-    /// where its pixels are.
+    /// where its pixels are, and its GeoKey directory, if it has one, is
+    /// readable: a damaged directory or `GTRasterTypeGeoKey` is an error
+    /// even then.
     ///
     /// # Errors
     ///

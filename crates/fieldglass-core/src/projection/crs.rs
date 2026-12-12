@@ -225,6 +225,7 @@ impl CrsParams {
     /// give are WGS 84 latitudes.
     #[must_use]
     pub fn mercator(earth: Earth, central_meridian: f64, standard_parallel: f64) -> Self {
+        let standard_parallel = snap_pole(standard_parallel);
         let k0 = (standard_parallel * DEG2RAD).cos();
         Self::new(
             Method::Mercator {
@@ -260,6 +261,7 @@ impl CrsParams {
         central_meridian: f64,
         scale_factor: f64,
     ) -> Self {
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::TransverseMercator {
                 latitude_of_origin,
@@ -278,6 +280,7 @@ impl CrsParams {
         latitude_of_center: f64,
         longitude_of_center: f64,
     ) -> Self {
+        let latitude_of_center = snap_pole(latitude_of_center);
         Self::new(
             Method::LambertAzimuthal {
                 latitude_of_center,
@@ -298,6 +301,11 @@ impl CrsParams {
         latitude_of_origin: f64,
         central_meridian: f64,
     ) -> Self {
+        let standard_parallels = (
+            snap_pole(standard_parallels.0),
+            snap_pole(standard_parallels.1),
+        );
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::LambertConic {
                 standard_parallels,
@@ -319,6 +327,7 @@ impl CrsParams {
         central_meridian: f64,
         scale_factor: f64,
     ) -> Self {
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::LambertConic {
                 standard_parallels: (latitude_of_origin, latitude_of_origin),
@@ -349,6 +358,8 @@ impl CrsParams {
         central_meridian: f64,
         standard_parallel: f64,
     ) -> Self {
+        let (latitude_of_origin, standard_parallel) =
+            (snap_pole(latitude_of_origin), snap_pole(standard_parallel));
         Self::new(
             Method::PolarStereo {
                 latitude_of_origin,
@@ -376,6 +387,7 @@ impl CrsParams {
         central_meridian: f64,
         scale_factor: f64,
     ) -> Self {
+        let latitude_of_origin = snap_pole(latitude_of_origin);
         Self::new(
             Method::PolarStereo {
                 latitude_of_origin,
@@ -604,8 +616,22 @@ impl std::error::Error for CrsRefusal {}
 const ROTATION_TOLERANCE: f64 = 1e-9;
 
 /// How far past a pole a geographic pixel center may sit and still be the
-/// pole, in degrees: rounding in a writer, not a position.
+/// pole, in degrees: rounding in a writer, not a position. A projection
+/// parameter latitude this close to ±90 is the pole too ([`snap_pole`]).
 const POLE_TOLERANCE_DEG: f64 = 1e-9;
+
+/// A parameter latitude within [`POLE_TOLERANCE_DEG`] of a pole, as the
+/// pole. A latitude converted from another unit misses ±90 by rounding: π/2
+/// radians is 90.00000000000001 degrees, and 100 grads 89.99999999999999.
+/// Every constructor that takes a latitude snaps it, so the checks and the
+/// projector see the pole the file meant.
+fn snap_pole(lat: f64) -> f64 {
+    if (lat.abs() - 90.0).abs() <= POLE_TOLERANCE_DEG {
+        90.0_f64.copysign(lat)
+    } else {
+        lat
+    }
+}
 
 /// The [`GridGeometry`] of a `width` x `height` raster laid on `crs` by
 /// `transform`, or why there is none.
@@ -634,7 +660,8 @@ const POLE_TOLERANCE_DEG: f64 = 1e-9;
 /// - [`Invalid`](CrsRefusalKind::Invalid): a raster with no pixels, numbers
 ///   that are not finite, a zero pixel size, an Earth that is no body, a
 ///   parameter latitude past a pole (or that is not a number), a Mercator
-///   standard parallel on a pole, a pixel center past a pole, or a raster
+///   standard parallel on a pole (a parameter latitude within 1e-9 degrees
+///   of a pole is the pole, so a unit conversion's rounding is neither), a pixel center past a pole, or a raster
 ///   the projection places no corner of. These are checked before the
 ///   other kinds, so a CRS that is both damaged and of a form not placed is
 ///   reported as `Invalid`.
@@ -1367,6 +1394,47 @@ mod tests {
         ] {
             assert!(raster_geometry(&crs, &t, 4, 4).is_ok(), "{crs:?}");
         }
+    }
+
+    /// A parameter latitude converted from radians or grads misses the pole
+    /// by rounding, and is the pole: not past it, and not short of it.
+    #[test]
+    fn a_parameter_latitude_a_rounding_from_a_pole_is_the_pole() {
+        let t = area(0.0, 1000.0, 0.0, -1000.0);
+        let sphere = Earth::sphere(R);
+        // π/2 radians and 100 grads, by the EPSG dataset's unit sizes in
+        // degrees (EPSG:9101 and 9105), as a GeoTIFF reader converts them.
+        let from_radians = std::f64::consts::FRAC_PI_2 * 57.295_779_513_082_38;
+        let from_grads = 100.0 * 0.899_999_999_999_999_9;
+        assert!(
+            from_radians > 90.0 && from_grads < 90.0,
+            "{from_radians} {from_grads}"
+        );
+        for pole in [from_radians, from_grads, -from_radians, -from_grads] {
+            for crs in [
+                CrsParams::polar_stereographic(sphere, pole, 0.0, pole),
+                CrsParams::polar_stereographic_with_scale(sphere, pole, 0.0, 0.97),
+                CrsParams::lambert_azimuthal_equal_area(sphere, pole, 0.0),
+            ] {
+                assert!(raster_geometry(&crs, &t, 4, 4).is_ok(), "{crs:?}");
+            }
+            assert_eq!(
+                CrsParams::polar_stereographic(sphere, pole, 0.0, pole),
+                CrsParams::polar_stereographic(
+                    sphere,
+                    90.0_f64.copysign(pole),
+                    0.0,
+                    90.0_f64.copysign(pole)
+                ),
+            );
+            // A Mercator parallel a rounding from the pole is on it.
+            let err =
+                raster_geometry(&CrsParams::mercator(sphere, 0.0, pole), &t, 4, 4).unwrap_err();
+            assert!(err.to_string().contains("on the pole"), "{err}");
+        }
+        // Further off is not rounding.
+        let crs = CrsParams::lambert_azimuthal_equal_area(sphere, 90.000_001, 0.0);
+        assert_eq!(check_crs(&crs).unwrap_err().kind(), CrsRefusalKind::Invalid);
     }
 
     /// EPSG method 9829 (polar stereographic, variant B) names its pole by

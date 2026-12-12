@@ -110,10 +110,10 @@ const IN_ENTRY: u16 = 0;
 /// than 1, which is the only one GeoTIFF defines and would change only if
 /// the directory's structure did. [`FieldglassError::Parse`] for one that is
 /// damaged: shorter than its header or than the keys it counts, a key
-/// stored twice, a value stored as more than one short in its entry, a
+/// stored twice (keys out of ascending order are read, as libgeotiff reads
+/// them), a value stored as more than one short in its entry, a
 /// value that runs past the tag it is in or is in a tag the IFD lacks or
-/// that holds no GeoKey values, or text that does not start and end on a
-/// character.
+/// that holds no GeoKey values.
 pub(crate) fn read(geo: &GeoTags) -> Result<Option<GeoKeys>, FieldglassError> {
     let Some(dir) = geo.key_directory() else {
         return Ok(None);
@@ -137,11 +137,17 @@ pub(crate) fn read(geo: &GeoTags) -> Result<Option<GeoKeys>, FieldglassError> {
             entries.len() / 4
         )));
     }
+    let entries = &entries.as_chunks::<4>().0[..count];
+    // GeoTIFF asks for the keys in ascending order; libgeotiff reads them in
+    // any order, and so does this. A key stored twice is found by sorting a
+    // copy of the ids, so 65 535 keys cost a sort, not a quadratic scan.
+    let mut ids: Vec<u16> = entries.iter().map(|e| e[0]).collect();
+    ids.sort_unstable();
+    if let Some(pair) = ids.windows(2).find(|pair| pair[0] == pair[1]) {
+        return Err(malformed(format!("{} is stored twice", key_name(pair[0]))));
+    }
     let mut keys: Vec<GeoKey> = Vec::with_capacity(count);
-    for &[id, location, n, offset] in entries.as_chunks::<4>().0.iter().take(count) {
-        if keys.iter().any(|k| k.id == id) {
-            return Err(malformed(format!("{} is stored twice", key_name(id))));
-        }
+    for &[id, location, n, offset] in entries {
         let (n, at) = (usize::from(n), usize::from(offset));
         let past = |what: &str, len: usize| {
             malformed(format!(
@@ -181,23 +187,21 @@ pub(crate) fn read(geo: &GeoTags) -> Result<Option<GeoKeys>, FieldglassError> {
                 )
             }
             tag::GEO_ASCII_PARAMS => {
-                let text = geo
-                    .ascii_params()
+                // Sliced by byte, as the offsets count, then decoded: a byte
+                // that is not UTF-8 (a Latin-1 citation) becomes U+FFFD in
+                // its own value and moves no other key's.
+                let bytes = geo
+                    .ascii_params_bytes
+                    .as_deref()
                     .ok_or_else(|| missing("GeoAsciiParamsTag"))?;
-                let value = text.get(at..at + n).ok_or_else(|| {
-                    if at + n > text.len() {
-                        past("GeoAsciiParamsTag", text.len())
-                    } else {
-                        malformed(format!(
-                            "{} starts or ends inside a character of GeoAsciiParamsTag",
-                            key_name(id)
-                        ))
-                    }
-                })?;
+                let value = bytes
+                    .get(at..at + n)
+                    .ok_or_else(|| past("GeoAsciiParamsTag", bytes.len()))?;
                 // Each value ends with a `|`, counted in `n`, which stands in
                 // for the NUL a TIFF ASCII value would end with (section
                 // 7.1.4). One that lacks it is read as it is.
-                GeoKeyValue::Ascii(value.strip_suffix('|').unwrap_or(value).to_owned())
+                let value = value.strip_suffix(b"|").unwrap_or(value);
+                GeoKeyValue::Ascii(String::from_utf8_lossy(value).into_owned())
             }
             other => {
                 return Err(malformed(format!(

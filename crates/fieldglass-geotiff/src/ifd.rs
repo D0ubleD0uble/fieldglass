@@ -392,6 +392,9 @@ pub struct GeoTags {
     pub(crate) key_directory: Option<Vec<u16>>,
     pub(crate) double_params: Option<Vec<f64>>,
     pub(crate) ascii_params: Option<String>,
+    /// The same text as its bytes, which the GeoKeys index by byte offset:
+    /// a byte that is not UTF-8 is one byte here and three in `ascii_params`.
+    pub(crate) ascii_params_bytes: Option<Vec<u8>>,
 }
 
 impl GeoTags {
@@ -427,7 +430,9 @@ impl GeoTags {
     }
 
     /// `GeoAsciiParamsTag` (34737), up to its first NUL. Its `|` separators
-    /// are kept.
+    /// are kept. Bytes that are not UTF-8 become U+FFFD, so a key's offset
+    /// into the tag counts bytes, not this text: read the keys with
+    /// [`Ifd::geo_keys`].
     #[must_use]
     pub fn ascii_params(&self) -> Option<&str> {
         self.ascii_params.as_deref()

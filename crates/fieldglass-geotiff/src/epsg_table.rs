@@ -9,8 +9,7 @@
 //! charge under the EPSG terms of use (<https://epsg.org/terms-of-use.html>),
 //! which travel with this data: see the crate's `NOTICE`. Angles are in
 //! degrees and lengths in metres, converted with the dataset's own unit
-//! factors, as the terms permit (table 1, item 9), and a CRS whose axes
-//! are in a sexagesimal unit is listed in degrees; nothing else is changed.
+//! factors, as the terms permit (table 1, item 9); nothing else is changed.
 //!
 //! The UTM zones of WGS 84, NAD83 and ETRS89 are not rows: the reader
 //! computes them, and the generator checked that formula against all 153
@@ -39,13 +38,6 @@ pub(crate) const GEOGRAPHIC_CRS: &[GeographicCrs] = &[
         code: 4030,
         name: "Unknown datum based upon the WGS 84 ellipsoid",
         datum: 6030,
-        angular_unit: 9122,
-        deprecated: true,
-    },
-    GeographicCrs {
-        code: 4035,
-        name: "Unknown datum based upon the Authalic Sphere",
-        datum: 6035,
         angular_unit: 9122,
         deprecated: true,
     },
@@ -595,12 +587,6 @@ pub(crate) const DATUMS: &[Datum] = &[
         prime_meridian: 8901,
     },
     Datum {
-        code: 6035,
-        name: "Not specified (based on Authalic Sphere)",
-        ellipsoid: 7035,
-        prime_meridian: 8901,
-    },
-    Datum {
         code: 6047,
         name: "Not specified (based on GRS 1980 Authalic Sphere)",
         ellipsoid: 7048,
@@ -849,12 +835,6 @@ pub(crate) const ELLIPSOIDS: &[Ellipsoid] = &[
         name: "Clarke 1880",
         semi_major_m: 6378249.144808011,
         figure: Figure::SemiMinor(6356514.966204134),
-    },
-    Ellipsoid {
-        code: 7035,
-        name: "Sphere",
-        semi_major_m: 6371000.0,
-        figure: Figure::SemiMinor(6371000.0),
     },
     Ellipsoid {
         code: 7036,

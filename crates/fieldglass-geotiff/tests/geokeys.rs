@@ -181,6 +181,9 @@ fn an_epsg_code_is_placed_from_the_table_and_a_utm_zone_by_formula() {
 
 #[test]
 fn a_code_the_table_does_not_hold_is_refused_naming_it() {
+    // EPSG:4035, a deprecated sphere whose axes are in a sexagesimal unit, is
+    // left out of the table rather than listed in degrees.
+    refused(&[geographic(), (2048, S(4035))], LATLON, false, "EPSG:4035");
     // CH1903+ / LV95 and NTF (Paris): real, valid, not in the table.
     refused(&[projected(), (3072, S(2056))], UTM, false, "EPSG:2056");
     refused(&[geographic(), (2048, S(4807))], LATLON, false, "EPSG:4807");
@@ -400,7 +403,7 @@ fn a_latitude_past_a_pole_in_the_keys_is_damage() {
             projected(),
             (3072, S(32767)),
             (2048, S(32767)),
-            (2056, S(7035)),
+            (2056, S(7048)),
             (3075, S(method)),
         ];
         keys.extend(rest);
@@ -576,7 +579,7 @@ fn model_tags_without_a_crs_or_an_anchor_are_damage_and_tie_points_alone_unsuppo
 
 /// GeoTIFF 1.1 Annex B.6: a negative ScaleY is a raster whose rows run
 /// north. GDAL reads it as north-up unless `GTIFF_HONOUR_NEGATIVE_SCALEY` is
-/// set, "contrary to the GeoTIFF specification" in its own words; the crate
+/// set, "contrary to the GeoTIFF specification" in the warning it prints; the crate
 /// follows the specification. A known divergence, in the fixtures' NOTICE.
 #[test]
 fn a_negative_pixel_height_runs_north_as_the_specification_says() {
@@ -612,12 +615,12 @@ fn a_user_defined_projection_needs_its_parameters_and_a_method_it_has() {
     );
     // A polar stereographic true at 70 N and also scaled is not one form.
     let mut keys = base(15);
-    keys[2] = (2048, S(4035));
+    keys[2] = (2048, S(4047));
     keys.extend([(3081, D(70.0)), (3095, D(-45.0)), (3092, D(0.98))]);
     refused(&keys, UTM, false, "also scaled by 0.98");
     // Mercator off the equator.
     let mut keys = base(7);
-    keys[2] = (2048, S(4035));
+    keys[2] = (2048, S(4047));
     keys.extend([(3081, D(10.0)), (3080, D(0.0)), (3092, D(1.0))]);
     refused(&keys, UTM, false, "off the equator");
 }
@@ -647,4 +650,157 @@ fn an_ellipsoid_needs_a_second_axis_or_flattening() {
         LATLON,
     );
     assert_eq!(g.kind(), "latlon");
+}
+
+/// OGC 19-008r4 requirement 7.3 defines `GTRasterTypeGeoKey` 0 (undefined)
+/// and 32767 (user-defined) as well as 1 and 2. Neither says where a pixel's
+/// coordinates fall, so both are the Annex B.2.2 default, PixelIsArea, as
+/// GDAL reads them.
+#[test]
+fn an_undefined_or_user_defined_raster_type_is_pixel_is_area() {
+    let area = placed(&[geographic(), (2048, S(4326)), (1025, S(1))], LATLON);
+    for value in [0, 32767] {
+        let g = placed(&[geographic(), (2048, S(4326)), (1025, S(value))], LATLON);
+        assert_eq!(g, area, "GTRasterTypeGeoKey {value}");
+    }
+    let point = placed(&[geographic(), (2048, S(4326)), (1025, S(2))], LATLON);
+    assert_ne!(point, area);
+}
+
+/// Requirement 8.1: `GTModelTypeGeoKey` 0 is undefined. The file is valid
+/// and says nothing of its model space, so it is not placed, and not damage.
+#[test]
+fn an_undefined_model_type_is_valid_and_not_placed() {
+    refused(
+        &[(1024, S(0)), (2048, S(4326))],
+        LATLON,
+        false,
+        "the model CRS is undefined (GTModelTypeGeoKey 0)",
+    );
+}
+
+/// `GeoAsciiParamsTag` is indexed by byte. A citation in Latin-1, whose é is
+/// one byte and not UTF-8, must move no other key's text, and a key that
+/// starts right after that byte must read.
+#[test]
+fn ascii_values_are_sliced_by_byte_before_they_are_decoded() {
+    // "R\xE9seau|UTM|": GTCitation at 0..7, PCSCitation at 7..11, and
+    // GeogCitation over "seau|", starting just past the é.
+    let ascii: &[u8] = b"R\xE9seau|UTM|";
+    let dir: Vec<u16> = vec![
+        1, 1, 0, 5, //
+        1024, 0, 1, 2, //
+        1026, 34737, 7, 0, //
+        2048, 0, 1, 4326, //
+        2049, 34737, 5, 2, //
+        3073, 34737, 4, 7,
+    ];
+    let mut entries = strip_image(CLASSIC_LE, W, H, W * H);
+    let bits = |v: &[f64]| v.iter().map(|d| d.to_bits()).collect::<Vec<u64>>();
+    entries.push(e(33550, DOUBLE, &bits(&[1.0, 1.0, 0.0])));
+    entries.push(e(33922, DOUBLE, &bits(&[0.0, 0.0, 0.0, 10.0, 50.0, 0.0])));
+    let dir: Vec<u64> = dir.into_iter().map(u64::from).collect();
+    entries.push(e(34735, SHORT, &dir));
+    let mut text: Vec<u64> = ascii.iter().map(|&b| u64::from(b)).collect();
+    text.push(0);
+    entries.push(e(34737, ASCII, &text));
+    let bytes = build(CLASSIC_LE, &[entries]).bytes;
+    let tiff = Tiff::read(&bytes[..]).unwrap();
+    let keys = tiff.ifds()[0].geo_keys().unwrap().unwrap();
+    assert_eq!(
+        keys.get(1026),
+        Some(&GeoKeyValue::Ascii("R\u{FFFD}seau".into()))
+    );
+    assert_eq!(keys.get(2049), Some(&GeoKeyValue::Ascii("seau".into())));
+    assert_eq!(keys.get(3073), Some(&GeoKeyValue::Ascii("UTM".into())));
+    assert!(tiff.ifds()[0].grid_geometry().unwrap().is_some());
+}
+
+/// Keys out of ascending order are read, as libgeotiff reads them; a key
+/// stored twice is damage wherever the two copies are, and finding it costs
+/// a sort, not a scan per key.
+#[test]
+fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
+    let in_order = [1, 1, 0, 2, 1024, 0, 1, 2, 2048, 0, 1, 4326];
+    let reversed = [1, 1, 0, 2, 2048, 0, 1, 4326, 1024, 0, 1, 2];
+    let a = geometry(&build_file(&[], LATLON, Some(&in_order))).unwrap();
+    let b = geometry(&build_file(&[], LATLON, Some(&reversed))).unwrap();
+    assert!(a.is_some());
+    assert_eq!(a, b);
+    // Sixteen thousand keys in descending order, every id distinct but the
+    // first and the last.
+    let n: u16 = 16_000;
+    let mut dir: Vec<u16> = vec![1, 1, 0, n];
+    for k in 0..n {
+        let id = if k == n - 1 { 60_000 } else { 60_000 - k };
+        dir.extend([id, 0, 1, 0]);
+    }
+    let start = std::time::Instant::now();
+    let message = refusal(&build_file(&[], LATLON, Some(&dir)), true);
+    assert!(message.contains("is stored twice"), "{message}");
+    assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
+}
+
+/// A user-defined polar stereographic whose latitude of origin is π/2
+/// radians or 100 grads misses 90 by rounding once it is in degrees, and
+/// is on the pole all the same.
+#[test]
+fn a_pole_stated_in_radians_or_grads_is_the_pole() {
+    let polar = |unit: u16, pole: f64| {
+        placed(
+            &[
+                projected(),
+                (3072, S(32767)),
+                (2048, S(32767)),
+                (2056, S(32767)),
+                (2057, D(6_371_229.0)),
+                (2058, D(6_371_229.0)),
+                (2054, S(unit)),
+                (3075, S(15)),
+                (3081, D(pole)),
+                (3095, D(0.0)),
+                (3092, D(0.97)),
+            ],
+            Model::Tie([-200_000.0, 200_000.0], [100_000.0, 100_000.0]),
+        )
+    };
+    let degrees = polar(9102, 90.0);
+    for (unit, pole) in [(9101, std::f64::consts::FRAC_PI_2), (9105, 100.0)] {
+        let g = polar(unit, pole);
+        for (i, j) in [(0, 0), (2, 2), (3, 1)] {
+            let (got, want) = (g.forward(i, j).unwrap(), degrees.forward(i, j).unwrap());
+            assert!(
+                close(got, want),
+                "unit {unit} ({i}, {j}): {got:?} vs {want:?}"
+            );
+        }
+    }
+    // A Lambert azimuthal centered on the pole: the latitude reaches core's
+    // constructor unsnapped, and core snaps it.
+    let laea = |unit: u16, pole: f64| {
+        placed(
+            &[
+                projected(),
+                (3072, S(32767)),
+                (2048, S(32767)),
+                (2056, S(7048)),
+                (2054, S(unit)),
+                (3075, S(10)),
+                (3089, D(pole)),
+                (3088, D(0.0)),
+            ],
+            Model::Tie([-200_000.0, 200_000.0], [100_000.0, 100_000.0]),
+        )
+    };
+    let degrees = laea(9102, 90.0);
+    for (unit, pole) in [(9101, std::f64::consts::FRAC_PI_2), (9105, 100.0)] {
+        let g = laea(unit, pole);
+        for (i, j) in [(0, 0), (2, 2), (3, 1)] {
+            let (got, want) = (g.forward(i, j).unwrap(), degrees.forward(i, j).unwrap());
+            assert!(
+                close(got, want),
+                "unit {unit} ({i}, {j}): {got:?} vs {want:?}"
+            );
+        }
+    }
 }

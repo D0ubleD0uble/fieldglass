@@ -253,8 +253,8 @@ read them since its RFC 33.
 - **A negative pixel height.** GeoTIFF 1.1 Annex B.6 reads a negative ScaleY
   in `ModelPixelScaleTag` as a raster whose rows run north. GDAL reads it as
   north-up unless `GTIFF_HONOUR_NEGATIVE_SCALEY` is set, "contrary to the
-  GeoTIFF specification" in its own documentation. Fieldglass follows the
-  specification (`a_negative_pixel_height_runs_north_as_the_specification_says`
+  GeoTIFF specification" in the warning GDAL prints when it reads one.
+  Fieldglass follows the specification (`a_negative_pixel_height_runs_north_as_the_specification_says`
   in `tests/geokeys.rs`, on a file built key by key, since GDAL never writes
   one).
 
