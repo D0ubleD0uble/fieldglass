@@ -533,6 +533,24 @@ fn every_kind_of_refused_document_gets_its_own_code() {
         ("bytes", v2(r#""|S4""#), 2, LeftOutCause::Text),
         ("record", v2(r#"[["a", "<f4"]]"#), 2, dtype("structured")),
         ("odd_order", v2(r#""=f4""#), 2, dtype("=f4")),
+        // A kind or byte order the v2 spec does not define is a broken
+        // document, not a type this crate leaves alone (#1061).
+        (
+            "bad_kind",
+            v2(r#""<x4""#),
+            2,
+            LeftOutCause::UnreadableMetadata,
+        ),
+        (
+            "bad_order",
+            v2(r#""!f4""#),
+            2,
+            LeftOutCause::UnreadableMetadata,
+        ),
+        // A datetime or timedelta with its unit is a valid type this crate
+        // does not decode (#1061).
+        ("datetime", v2(r#""<M8[ns]""#), 2, dtype("<M8[ns]")),
+        ("timedelta", v2(r#""<m8[s]""#), 2, dtype("<m8[s]")),
         (
             "no_dtype",
             br#"{"zarr_format": 2, "shape": [4], "chunks": [4]}"#.to_vec(),
