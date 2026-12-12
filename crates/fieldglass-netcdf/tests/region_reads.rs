@@ -30,6 +30,10 @@ const FIXTURES: &[(&str, &[u8])] = &[
         include_bytes!("fixtures/cf_packed_data.nc"),
     ),
     (
+        "cf_projected_mappings.nc",
+        include_bytes!("fixtures/cf_projected_mappings.nc"),
+    ),
+    (
         "ersst_v5_187001_cdf1.nc",
         include_bytes!("fixtures/ersst_v5_187001_cdf1.nc"),
     ),

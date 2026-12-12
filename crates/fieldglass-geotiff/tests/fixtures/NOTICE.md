@@ -1,6 +1,7 @@
 # Test fixture provenance
 
-Every `.tif` here is the same real 64 x 48 crop of a CHIRPS precipitation
+Every `.tif` directly in this directory (not in `hand/` or `crs/`, which
+have their own sections below) is the same real 64 x 48 crop of a CHIRPS precipitation
 file, rewritten by GDAL in a different layout, by
 `tools/build_geotiff_fixtures.py` in the repository root. None of the bytes
 were written by this repository. The three-band fixtures go through a VRT
@@ -149,3 +150,44 @@ image per file, don't take them.
 
 Malformed files are not committed here. They are built in code from valid
 ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).
+
+## `crs/`: placement by projection parameters (#1978)
+
+Fifteen 7 x 5 Byte GeoTIFFs, one per supported projection method and per
+raster-space case, written by `tools/build_crs_fixtures.py`: `gdal_create`
+makes one blank raster, and `gdal_translate` gives each file its CRS
+(`-a_srs`), a geotransform (`-a_gt`) and `AREA_OR_POINT`, so every tag is
+the one GDAL writes. No data from anywhere else is in them, so there is no
+upstream provenance or licensing constraint. GDAL 3.12.2 from the same
+pinned Docker image as above, with no network. The build is reproducible
+byte for byte.
+
+| File | CRS | Case |
+| --- | --- | --- |
+| `latlon_area` | EPSG:4326 | PixelIsArea, tie point and pixel scale |
+| `latlon_point` | EPSG:4326 | the same pixels as PixelIsPoint: GDAL writes the tie point half a pixel in |
+| `latlon_v11` | EPSG:4326 | the same as GeoTIFF 1.1 (`GEOTIFF_VERSION=1.1`) |
+| `latlon_south_up` | EPSG:4326 | first row southernmost, written as a `ModelTransformation` |
+| `latlon_rotated` | EPSG:4326 | rotation terms in the `ModelTransformation`, which the placement refuses |
+| `web_mercator` | EPSG:3857 | |
+| `mercator_sphere` | Mercator, `lat_ts` 30, sphere, false origin | |
+| `utm33n_area`, `utm33n_point` | EPSG:32633 | PixelIsArea and PixelIsPoint |
+| `utm33n_south_up` | EPSG:32633 | south-up |
+| `laea_europe` | EPSG:3035 | |
+| `lcc_sphere` | Lambert conformal conic, two parallels, sphere, false origin | |
+| `lcc_south_sphere` | Lambert conformal conic, parallels -10 and -40, sphere | a cone that opens south |
+| `stere_north` | polar stereographic, north, `lat_ts` 60, sphere | |
+| `stere_south_k` | polar stereographic, south, `k_0` 0.97, sphere, false origin | |
+
+The oracle, `crs/crs.gdal.ref.json`, holds for each file its geotransform and
+`AREA_OR_POINT` from `gdalinfo -json`, and from `gdaltransform` the model
+coordinates and the longitude and latitude of the center of each corner pixel
+and of the middle pixel. The test reads the tie point, pixel scale or
+`ModelTransformation` and the raster type from the file; the CRS is stated by
+hand in the test until the GeoKeys are read (#1979). The placement matches
+GDAL to 6e-9 degrees (under a millimetre) for `laea_europe`, and to 5e-13
+degrees or better for the rest. GDAL and the GeoTIFF specification agree on
+every case here: model space is longitude then latitude, or easting then
+northing, in both GeoTIFF versions (OGC 19-008r4 section 7.3), and a
+PixelIsPoint raster's integer raster coordinates are its pixel centers
+(Annex B.2.2), which is how GDAL has read them since its RFC 33.
