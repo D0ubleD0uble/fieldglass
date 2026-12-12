@@ -364,12 +364,16 @@ impl ShardLayout {
                 endian: Some(Endian::Little),
             },
         )?;
-        let location = match config.get("index_location").and_then(Value::as_str) {
-            None | Some("end") => IndexLocation::End,
-            Some("start") => IndexLocation::Start,
+        // Absent is the spec's default, `end`. A value that is not a string
+        // is refused, not read as `end`: the index would be looked for at the
+        // wrong end of every shard (#1970).
+        let location = match config.get("index_location") {
+            None => IndexLocation::End,
+            Some(Value::String(at)) if at == "end" => IndexLocation::End,
+            Some(Value::String(at)) if at == "start" => IndexLocation::Start,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "a `sharding_indexed` codec states index_location {other:?}"
+                    "a `sharding_indexed` codec states index_location {other}"
                 )));
             }
         };
@@ -1198,6 +1202,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(bare.index_len(&shape(&[4, 4])).unwrap(), 64);
+    }
+
+    /// An `index_location` that is not a string is refused, not read as
+    /// `end`: the index would be looked for at the wrong end of every shard
+    /// (#1970). Absent is the spec's `end`.
+    #[test]
+    fn an_index_location_of_the_wrong_type_is_refused() {
+        let config = |location: Option<Value>| {
+            let mut config = json!({
+                "chunk_shape": [2, 2],
+                "codecs": [{"name": "bytes"}],
+                "index_codecs": [{"name": "bytes", "configuration": {"endian": "little"}}],
+            });
+            if let Some(location) = location {
+                config["index_location"] = location;
+            }
+            ShardLayout::from_v3(&config)
+        };
+        assert_eq!(config(None).unwrap().location, IndexLocation::End);
+        assert_eq!(
+            config(Some(json!("start"))).unwrap().location,
+            IndexLocation::Start
+        );
+        for bad in [json!(1), json!(true), json!(null), json!(["start"])] {
+            let err = config(Some(bad.clone())).expect_err("refused");
+            assert!(err.to_string().contains("index_location"), "{bad}: {err}");
+        }
     }
 
     /// An inner grid whose entry count overflows is refused, not wrapped into

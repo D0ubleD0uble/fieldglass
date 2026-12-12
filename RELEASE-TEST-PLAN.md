@@ -767,9 +767,12 @@ under it.
   ones no tool writes, so there is nothing to open by hand.
   `crates/fieldglass-zarr/tests/silent_metadata.rs` opens each through the
   real store: attributes that are not an object in both editions, a
-  consolidated key with a leading `/` (the array opens and its plan fetches
-  `v/0.0`), two keys that collide once it is dropped, and a v2 `order` or
-  `shuffle` filter of the wrong type.
+  consolidated v2 key with leading slashes (the array opens and its plan
+  fetches `v/0.0`), a collision once they are dropped, a v2 `order`, `shuffle`
+  `elementsize` or v3 `bytes` `endian` of the wrong type, and a bare `shuffle`
+  over float64. `crates/fieldglass/tests/zarr_attributes_not_an_object.rs`
+  checks the not-dated and placed-by-name notes through `Session`, and the
+  `index_location` check is in `shard.rs`.
 - **#1966, `ColormapKind` and other core enums are `#[non_exhaustive]`.** A
   Rust API change with no behavior to see. The shader host now transforms
   values through `ScaleMode::transform`.

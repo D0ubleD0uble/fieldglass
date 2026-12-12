@@ -108,13 +108,17 @@ pub enum Codec {
     FixedScaleOffset(Box<FixedScaleOffset>),
 }
 
+/// What numcodecs' `Shuffle` does with no `elementsize`: `__init__(elementsize=4)`,
+/// confirmed against numcodecs 0.16.5.
+const SHUFFLE_DEFAULT_ELEMENT_SIZE: usize = 4;
+
 impl Codec {
     /// Parse one v2 codec object: `{"id": "...", ...}`.
     ///
-    /// `element_size` is the width of the elements the codec is handed: the
-    /// array's own, or a `fixedscaleoffset` filter's codes when one runs
-    /// before it. The `shuffle` filter falls back to it when it states none.
-    pub(crate) fn from_v2(value: &Value, element_size: usize) -> Result<Self, FieldglassError> {
+    /// A `shuffle` filter that states no `elementsize` takes numcodecs'
+    /// default of 4, which is what the writer's own default meant
+    /// ([`SHUFFLE_DEFAULT_ELEMENT_SIZE`]).
+    pub(crate) fn from_v2(value: &Value) -> Result<Self, FieldglassError> {
         let id = value.get("id").and_then(Value::as_str).ok_or_else(|| {
             FieldglassError::Parse(
                 "a Zarr v2 codec object states no `id`, so nothing names what it is".to_string(),
@@ -127,12 +131,14 @@ impl Codec {
             "zstd" => Ok(Self::Zstd),
             "lz4" => Ok(Self::Lz4),
             "shuffle" => Ok(Self::Shuffle {
-                // Absent (or null) is the array's own width; a value that is
-                // not a whole number is a malformed filter, and shuffling at
+                // Absent is numcodecs' default, 4, whatever the array's width
+                // (`Shuffle.__init__(elementsize=4)`): a bare filter on 8-byte
+                // data was written as 4-byte shuffled. A value that is not a
+                // whole number is a malformed filter, and shuffling at
                 // another width would scramble the bytes without a word
                 // (#1970).
                 element_size: match value.get("elementsize") {
-                    None | Some(Value::Null) => element_size,
+                    None => SHUFFLE_DEFAULT_ELEMENT_SIZE,
                     Some(stated) => stated
                         .as_u64()
                         .and_then(|n| usize::try_from(n).ok())
@@ -174,14 +180,17 @@ impl Codec {
             "zstd" => Ok(Self::Zstd),
             "crc32c" => Ok(Self::Crc32c),
             "bytes" => {
-                let endian = match config.and_then(|c| c.get("endian")).and_then(Value::as_str) {
-                    // The spec's default, and what zarr-python writes when it
-                    // writes nothing.
-                    None | Some("little") => Endian::Little,
-                    Some("big") => Endian::Big,
+                // Absent is the spec's default, and what zarr-python writes when
+                // it writes nothing. A value that is not a string is refused,
+                // not read as little-endian: `1` would give the wrong numbers
+                // without a word (#1970).
+                let endian = match config.and_then(|c| c.get("endian")) {
+                    None => Endian::Little,
+                    Some(Value::String(s)) if s == "little" => Endian::Little,
+                    Some(Value::String(s)) if s == "big" => Endian::Big,
                     Some(other) => {
                         return Err(FieldglassError::Parse(format!(
-                            "Zarr v3 `bytes` codec states endian {other:?}"
+                            "Zarr v3 `bytes` codec states endian {other}"
                         )));
                     }
                 };
@@ -400,12 +409,12 @@ impl CodecChain {
                     handed = filter.astype;
                     steps.push(Codec::FixedScaleOffset(Box::new(filter)));
                 } else {
-                    steps.push(Codec::from_v2(filter, handed.size)?);
+                    steps.push(Codec::from_v2(filter)?);
                 }
             }
         }
         if let Some(codec) = compressor.filter(|v| !v.is_null()) {
-            steps.push(Codec::from_v2(codec, handed.size)?);
+            steps.push(Codec::from_v2(codec)?);
         }
         Ok(Self { steps })
     }
@@ -911,12 +920,13 @@ mod tests {
         );
     }
 
-    /// A `shuffle` filter that states no element size takes the array's.
+    /// A `shuffle` filter that states no element size takes numcodecs'
+    /// default of 4, not the array's width (#1970).
     #[test]
-    fn a_shuffle_filter_falls_back_to_the_arrays_element_size() {
+    fn a_shuffle_filter_without_elementsize_is_numcodecs_default() {
         let chain =
             CodecChain::from_v2(None, Some(&json!([{"id": "shuffle"}])), f64_dtype()).unwrap();
-        assert_eq!(chain.steps(), &[Codec::Shuffle { element_size: 8 }]);
+        assert_eq!(chain.steps(), &[Codec::Shuffle { element_size: 4 }]);
     }
 
     /// The filter's payload is boxed, so a `Codec` is no larger than its
@@ -1084,7 +1094,7 @@ mod tests {
             "only its own name: {message}"
         );
 
-        let v2 = Codec::from_v2(&json!({"id": "bitround"}), 4).unwrap_err();
+        let v2 = Codec::from_v2(&json!({"id": "bitround"})).unwrap_err();
         let FieldglassError::UnsupportedSection(message) = &v2 else {
             panic!("{v2:?}");
         };
@@ -1094,11 +1104,11 @@ mod tests {
         );
     }
 
-    /// A `shuffle` after a `fixedscaleoffset` filter is handed the filter's
-    /// codes, so with no element size it takes theirs, not the array's; one
-    /// before the filter still takes the array's.
+    /// A `shuffle` with no element size takes numcodecs' default of 4
+    /// wherever it sits: neither the array's width nor the codes' of a
+    /// `fixedscaleoffset` filter before it.
     #[test]
-    fn a_shuffle_after_a_fixedscaleoffset_falls_back_to_the_codes_width() {
+    fn a_bare_shuffle_is_four_wide_before_and_after_a_fixedscaleoffset() {
         let chain = CodecChain::from_v2(
             None,
             Some(&json!([
@@ -1112,9 +1122,9 @@ mod tests {
         .unwrap();
         let steps = chain.steps();
         assert_eq!(steps.len(), 3, "{steps:?}");
-        assert_eq!(steps[0], Codec::Shuffle { element_size: 8 });
+        assert_eq!(steps[0], Codec::Shuffle { element_size: 4 });
         assert!(matches!(steps[1], Codec::FixedScaleOffset(_)), "{steps:?}");
-        assert_eq!(steps[2], Codec::Shuffle { element_size: 2 });
+        assert_eq!(steps[2], Codec::Shuffle { element_size: 4 });
     }
 
     /// A null compressor is "no compression", not a malformed document.

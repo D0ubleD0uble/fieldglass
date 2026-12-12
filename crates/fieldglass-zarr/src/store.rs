@@ -60,8 +60,7 @@
 //! A node whose attributes are not a JSON object is listed without them, and
 //! [`ArraySource::attributes_not_read`] and
 //! [`ArraySource::global_attributes_not_read`] say so (#1970). A consolidated
-//! key that begins with `/` is read without it, and
-//! [`ZarrStore::metadata_repairs`] says so.
+//! v2 key that begins with `/` is read without it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -69,7 +68,7 @@ use std::ops::Range;
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::{
     ArrayDescription, ArraySource, Attribute, AttributeValue, Dimension, ElementType, Group,
-    LeftOut, LeftOutCause, PhonyDimensions,
+    LeftOut, LeftOutCause, PhonyDimensions, UnreadAttributeNames,
 };
 use fieldglass_core::bytes::ObjectSource;
 use serde_json::{Map, Value};
@@ -150,10 +149,13 @@ struct Notes {
     /// Why an array's attributes were not read, by the name
     /// [`Group::arrays_qualified`] gives it.
     unread: BTreeMap<String, String>,
-    /// The same for the groups, root first, as one sentence for
-    /// [`ArraySource::global_attributes_not_read`].
+    /// The same for the root group, which is what
+    /// [`ArraySource::global_attributes_not_read`] is about.
     global: Option<String>,
-    /// Metadata keys the walk repaired or ignored.
+    /// The same for every other group, by path. Kept, but no host shows it
+    /// until #2003's findings channel carries it.
+    groups: BTreeMap<String, String>,
+    /// Metadata keys the walk repaired or ignored, likewise.
     repairs: Vec<String>,
 }
 
@@ -256,13 +258,20 @@ impl<O: ObjectSource> ZarrStore<O> {
     /// The metadata keys the walk repaired or ignored, each as a sentence
     /// saying which and why (#1970). Empty for nearly every store.
     ///
-    /// A consolidated store whose key begins with `/`, such as `/v/.zarray`,
-    /// is read as `v/.zarray`, so the array's name, its entry and its chunk
-    /// keys agree, and the repair is listed here. A key that names a document
-    /// an earlier key already named, once the `/` is gone, is ignored, and
-    /// that is listed here too. The reader's prose, for showing.
-    pub fn metadata_repairs(&self) -> &[String] {
+    /// A consolidated v2 key that begins with `/`, such as `/v/.zarray`, is
+    /// read as `v/.zarray`, so the array's name, its entry and its chunk keys
+    /// agree, and the repair is listed here. A key that names a document an
+    /// earlier key already named, once the `/` is gone, is ignored, and that
+    /// is listed here too. Not public: no host shows it until #2003.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn metadata_repairs(&self) -> &[String] {
         self.notes.as_ref().map_or(&[], |n| &n.repairs)
+    }
+
+    /// Why a group other than the root opened without its attributes.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn group_attributes_not_read(&self, path: &str) -> Option<&str> {
+        self.notes.as_ref()?.groups.get(path).map(String::as_str)
     }
 
     /// The source the store reads from.
@@ -344,10 +353,22 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
         self.notes.as_ref()?.unread.get(array).cloned()
     }
 
-    /// The same for the groups. The root's reason stands alone, and each
-    /// other group's is named by its path, in one sentence.
+    /// The same for the root group. Another group's is kept, but not shown
+    /// until #2003.
     fn global_attributes_not_read(&self) -> Option<String> {
         self.notes.as_ref()?.global.clone()
+    }
+
+    /// Which attributes were lost is not known, since the document that held
+    /// them was not an object, but that some were is: `Some` exactly when
+    /// [`attributes_not_read`](Self::attributes_not_read) is, with one
+    /// unnamed loss, so a time axis is not dated on what is left of it.
+    fn unread_attribute_names(&self, array: &str) -> Option<UnreadAttributeNames> {
+        self.notes
+            .as_ref()?
+            .unread
+            .contains_key(array)
+            .then(|| UnreadAttributeNames::new(Vec::new(), Vec::new(), 1))
     }
 
     /// A v2 array's `_FillValue` when the store presents its `fill_value` as
@@ -444,10 +465,21 @@ fn v3_nodes<O: ObjectSource>(objects: &O, root: Value) -> Result<Walked, Fieldgl
     nodes.insert(String::new(), v3_node(root));
 
     if let Some(entries) = consolidated {
-        for (path, document) in plain_first(entries) {
-            // A path with a leading `/` would list the node under its leaf
-            // and read its chunks from `/path/`; it is one without it (#1970).
-            let Some(path) = unslashed(path, "consolidated_metadata", &mut repairs, |p| {
+        // The v3 core spec writes a node's path with a leading `/`, so `/v` is
+        // the spec's own spelling of `v`, and is read as it without a word.
+        // Those are held back until the plain ones are in, so that a plain
+        // key wins a collision, and nothing is gathered for a store that has
+        // none (the perf gate counts it, #743).
+        let mut slashed = Vec::new();
+        for (path, document) in entries {
+            if path.starts_with('/') {
+                slashed.push((path, document));
+            } else {
+                nodes.insert(path, v3_node(document));
+            }
+        }
+        for (path, document) in slashed {
+            let Some(path) = unslashed(path, "consolidated_metadata", false, &mut repairs, |p| {
                 nodes.contains_key(p)
             }) else {
                 continue;
@@ -481,34 +513,45 @@ fn v3_nodes<O: ObjectSource>(objects: &O, root: Value) -> Result<Walked, Fieldgl
     Ok(Walked { nodes, repairs })
 }
 
-/// A metadata key without its leading `/`, which the Zarr specs never write.
+/// A metadata key without its leading slashes (#1970).
 ///
 /// Zarr's node paths are relative to the store root, so `/v` and `v` name the
 /// same node, and a walk that kept the slash listed the node as `v` while its
-/// chunk prefix stayed `/v/` (#1970). The repair is noted in `repairs`. `None`
-/// when the repaired key names a document `taken` says is already held, which
-/// is ignored with a note saying so rather than replacing the earlier one.
+/// chunk prefix stayed `/v/`. v3 writes its paths with the slash, so there it
+/// is read without one silently; a v2 key has none (zarr-python's
+/// `normalize_storage_path` strips it too), and with `note` the repair is
+/// noted in `repairs`.
+///
+/// `None`, with a note in `repairs`, for a key that names no node of its own
+/// once the slashes are gone, or one `taken` says an earlier key already
+/// gave, which is ignored rather than replacing the earlier one.
 fn unslashed(
     key: String,
     from: &str,
+    note: bool,
     repairs: &mut Vec<String>,
     taken: impl Fn(&str) -> bool,
 ) -> Option<String> {
     let bare = key.trim_start_matches('/');
-    if bare.len() == key.len() {
-        return Some(key);
+    if bare.is_empty() {
+        repairs.push(format!(
+            "ignored the {from} key {key:?}: it names no node of its own"
+        ));
+        return None;
     }
     let bare = bare.to_string();
     if taken(&bare) {
         repairs.push(format!(
             "ignored the {from} key {key:?}: with its leading `/` removed it names {bare:?}, \
-             which an earlier key already gave"
+             which another key already gave"
         ));
         return None;
     }
-    repairs.push(format!(
-        "read the {from} key {key:?} as {bare:?}: Zarr paths do not begin with `/`"
-    ));
+    if note {
+        repairs.push(format!(
+            "read the {from} key {key:?} as {bare:?}: a store path does not begin with `/`"
+        ));
+    }
     Some(bare)
 }
 
@@ -611,43 +654,48 @@ fn v2_split(key: &str) -> Option<(&str, &str)> {
     matches!(file, ".zgroup" | ".zarray" | ".zattrs").then_some((dir, file))
 }
 
+/// Which of a directory's three documents a v2 file name is.
+fn v2_slot(file: &str) -> usize {
+    match file {
+        ".zgroup" => 0,
+        ".zarray" => 1,
+        _ => 2,
+    }
+}
+
 /// The three documents of each v2 directory, gathered from `(key, document)`
 /// pairs.
 ///
 /// A key with a leading `/` is read without it (#1970), which `repairs` notes.
+/// Those are held back until the plain keys are in, so a plain key wins a
+/// collision, and a store with none gathers nothing extra.
 fn v2_gather(documents: impl IntoIterator<Item = (String, Value)>) -> Walked {
     let mut dirs: BTreeMap<String, [Option<Value>; 3]> = BTreeMap::new();
     let mut repairs = Vec::new();
-    let mut seen = BTreeSet::new();
-    for (key, value) in plain_first(documents) {
-        let Some(key) = unslashed(key, ".zmetadata", &mut repairs, |k| seen.contains(k)) else {
-            continue;
-        };
-        seen.insert(key.clone());
-        let Some((dir, file)) = v2_split(&key) else {
-            continue;
-        };
-        let slot = match file {
-            ".zgroup" => 0,
-            ".zarray" => 1,
-            _ => 2,
-        };
-        dirs.entry(dir.to_string()).or_default()[slot] = Some(value);
+    let mut slashed = Vec::new();
+    for (key, value) in documents {
+        if key.starts_with('/') {
+            slashed.push((key, value));
+        } else if let Some((dir, file)) = v2_split(&key) {
+            dirs.entry(dir.to_string()).or_default()[v2_slot(file)] = Some(value);
+        }
+    }
+    for (key, value) in slashed {
+        let key = unslashed(key, ".zmetadata", true, &mut repairs, |bare| {
+            v2_split(bare).is_some_and(|(dir, file)| {
+                dirs.get(dir).is_some_and(|d| d[v2_slot(file)].is_some())
+            })
+        });
+        let Some(key) = key else { continue };
+        if let Some((dir, file)) = v2_split(&key) {
+            dirs.entry(dir.to_string()).or_default()[v2_slot(file)] = Some(value);
+        }
     }
     let nodes = dirs
         .into_iter()
         .map(|(dir, [_, zarray, zattrs])| (dir, v2_node(zarray, zattrs.as_ref())))
         .collect();
     Walked { nodes, repairs }
-}
-
-/// `items` with those whose key begins with `/` after the rest, so that when
-/// a repaired key collides with a plain one it is the repaired one that is
-/// ignored, and the key spelled as the specs spell it wins.
-fn plain_first<T>(items: impl IntoIterator<Item = (String, T)>) -> Vec<(String, T)> {
-    let mut items: Vec<_> = items.into_iter().collect();
-    items.sort_by_key(|(key, _)| key.starts_with('/'));
-    items
 }
 
 /// Every node of a consolidated v2 store, out of its `.zmetadata`.
@@ -778,7 +826,6 @@ fn build(
         repairs,
         ..Notes::default()
     };
-    let mut group_notes: Vec<String> = Vec::new();
     let mut groups: BTreeMap<String, GroupParts> = BTreeMap::new();
     let mut arrays = BTreeMap::new();
     let mut problems = Vec::new();
@@ -790,11 +837,11 @@ fn build(
     for (path, node) in &nodes {
         if let Node::Group { attributes, unread } = node {
             if let Some(why) = unread {
-                group_notes.push(if path.is_empty() {
-                    why.clone()
+                if path.is_empty() {
+                    notes.global = Some(why.clone());
                 } else {
-                    format!("in group {path:?}, {why}")
-                });
+                    notes.groups.insert(path.clone(), why.clone());
+                }
             }
             ensure_groups(&mut groups, path);
             if let Some(parts) = groups.get_mut(path) {
@@ -908,11 +955,11 @@ fn build(
         );
     }
 
-    if !group_notes.is_empty() {
-        notes.global = Some(group_notes.join("; "));
-    }
-    let notes = (notes.global.is_some() || !notes.unread.is_empty() || !notes.repairs.is_empty())
-        .then(|| Box::new(notes));
+    let notes = (notes.global.is_some()
+        || !notes.groups.is_empty()
+        || !notes.unread.is_empty()
+        || !notes.repairs.is_empty())
+    .then(|| Box::new(notes));
     (assemble("", &mut groups), arrays, problems, notes)
 }
 
@@ -1367,6 +1414,130 @@ fn read<O: ObjectSource>(
 mod tests {
     use super::*;
     use fieldglass_core::array::copy_block;
+
+    fn zarray() -> Value {
+        serde_json::json!({"zarr_format": 2, "shape": [2, 2], "chunks": [2, 2],
+            "dtype": "<i2", "fill_value": 0, "compressor": null, "filters": null,
+            "order": "C"})
+    }
+
+    fn consolidated(keys: &[&str]) -> fieldglass_core::bytes::MemoryObjects {
+        let metadata: Map<String, Value> = keys
+            .iter()
+            .map(|k| {
+                let doc = if k.ends_with(".zarray") {
+                    zarray()
+                } else {
+                    serde_json::json!({"zarr_format": 2})
+                };
+                ((*k).to_string(), doc)
+            })
+            .collect();
+        let doc = serde_json::json!({"zarr_consolidated_format": 1, "metadata": metadata});
+        fieldglass_core::bytes::MemoryObjects::from_iter([(
+            ".zmetadata",
+            doc.to_string().into_bytes(),
+        )])
+    }
+
+    /// The notes of a v2 slash repair: what was read as what, and the key
+    /// that collides, ignored. Nothing for a key spelled as the specs spell it.
+    #[test]
+    fn a_v2_leading_slash_is_noted_and_a_collision_is_ignored_with_a_reason() {
+        let store = ZarrStore::open(consolidated(&["/v/.zarray"])).unwrap();
+        let repairs = store.metadata_repairs();
+        assert_eq!(repairs.len(), 1, "{repairs:?}");
+        assert!(
+            repairs[0].contains("\"/v/.zarray\"") && repairs[0].contains("\"v/.zarray\""),
+            "{repairs:?}"
+        );
+
+        let store = ZarrStore::open(consolidated(&["/v/.zarray", "v/.zarray"])).unwrap();
+        let repairs = store.metadata_repairs();
+        assert_eq!(repairs.len(), 1, "{repairs:?}");
+        assert!(
+            repairs[0].contains("ignored") && repairs[0].contains("\"/v/.zarray\""),
+            "{repairs:?}"
+        );
+
+        let store = ZarrStore::open(consolidated(&["v/.zarray"])).unwrap();
+        assert!(store.metadata_repairs().is_empty());
+    }
+
+    /// A key that is only slashes names nothing: one reason, not a note that
+    /// it was read as the empty name followed by dropping it.
+    #[test]
+    fn a_key_of_only_slashes_is_ignored_with_one_reason() {
+        let store = ZarrStore::open(consolidated(&["v/.zarray", "/"])).unwrap();
+        let repairs = store.metadata_repairs();
+        assert_eq!(repairs.len(), 1, "{repairs:?}");
+        assert!(
+            repairs[0].contains("names no node of its own"),
+            "{repairs:?}"
+        );
+    }
+
+    /// A v3 path is written with its slash, so reading it is no repair.
+    #[test]
+    fn a_v3_leading_slash_is_no_repair() {
+        let array = serde_json::json!({"zarr_format": 3, "node_type": "array",
+            "shape": [2], "data_type": "int16",
+            "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [2]}},
+            "chunk_key_encoding": {"name": "default"}, "fill_value": 0,
+            "codecs": [{"name": "bytes", "configuration": {"endian": "little"}}]});
+        let root = serde_json::json!({"zarr_format": 3, "node_type": "group",
+            "consolidated_metadata": {"kind": "inline", "must_understand": false,
+            "metadata": {"/v": array}}});
+        let objects = fieldglass_core::bytes::MemoryObjects::from_iter([(
+            "zarr.json",
+            root.to_string().into_bytes(),
+        )]);
+        let store = ZarrStore::open(objects).unwrap();
+        assert!(store.metadata_repairs().is_empty());
+        assert_eq!(store.group().arrays_qualified()[0].0, "v");
+    }
+
+    /// The root group's note is the global one; another group's is kept apart.
+    #[test]
+    fn a_non_root_groups_note_is_not_the_global_one() {
+        let objects = fieldglass_core::bytes::MemoryObjects::from_iter([
+            (
+                "zarr.json",
+                br#"{"zarr_format": 3, "node_type": "group", "attributes": {}}"#.to_vec(),
+            ),
+            (
+                "g/zarr.json",
+                br#"{"zarr_format": 3, "node_type": "group", "attributes": []}"#.to_vec(),
+            ),
+        ]);
+        let store = ZarrStore::open(objects).unwrap();
+        assert_eq!(store.global_attributes_not_read(), None);
+        assert!(store.group_attributes_not_read("g").is_some());
+        assert_eq!(store.group_attributes_not_read(""), None);
+    }
+
+    /// `unread_attribute_names` is `Some` exactly when `attributes_not_read`
+    /// is, as the trait promises.
+    #[test]
+    fn the_unread_names_agree_with_the_note() {
+        let objects = fieldglass_core::bytes::MemoryObjects::from_iter([
+            (".zgroup", br#"{"zarr_format": 2}"#.to_vec()),
+            ("g/.zgroup", br#"{"zarr_format": 2}"#.to_vec()),
+            ("g/v/.zarray", zarray().to_string().into_bytes()),
+            ("g/v/.zattrs", b"[]".to_vec()),
+            ("g/w/.zarray", zarray().to_string().into_bytes()),
+        ]);
+        let store = ZarrStore::open(objects).unwrap();
+        for name in ["g/v", "g/w", "nothing"] {
+            assert_eq!(
+                store.unread_attribute_names(name).is_some(),
+                store.attributes_not_read(name).is_some(),
+                "{name}"
+            );
+        }
+        assert!(store.attributes_not_read("g/v").is_some());
+        assert_eq!(store.unread_attribute_names("g/v").unwrap().unnamed(), 1);
+    }
 
     /// Copying a block into a region takes exactly the intersection, in the
     /// right places, for a block that straddles the region's corner.

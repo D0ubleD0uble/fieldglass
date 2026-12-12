@@ -93,17 +93,18 @@ fn valid_attributes_and_absent_ones_say_nothing() {
         let store = ZarrStore::open(v2_store(zattrs)).expect("opens");
         assert_eq!(store.attributes_not_read("v"), None);
         assert_eq!(store.global_attributes_not_read(), None);
-        assert!(store.metadata_repairs().is_empty());
     }
     let store = ZarrStore::open(v3_store("{}")).expect("opens");
     assert_eq!(store.attributes_not_read("v"), None);
 }
 
-fn consolidated(keys: &[&str]) -> MemoryObjects {
+fn consolidated(keys: &[(&str, &str)]) -> MemoryObjects {
     let mut metadata = serde_json::Map::new();
-    for key in keys {
+    for (key, shape) in keys {
         let document: serde_json::Value = if key.ends_with(".zarray") {
-            serde_json::from_str(ZARRAY).expect("json")
+            let mut doc: serde_json::Value = serde_json::from_str(ZARRAY).expect("json");
+            doc["shape"] = serde_json::from_str(shape).expect("shape");
+            doc
         } else {
             serde_json::json!({"zarr_format": 2})
         };
@@ -113,26 +114,26 @@ fn consolidated(keys: &[&str]) -> MemoryObjects {
     MemoryObjects::from_iter([(".zmetadata", zmetadata.to_string().into_bytes())])
 }
 
+const SQUARE: &str = "[2, 2]";
+
 /// `/v/.zarray` is the array `v`: it lists as `v`, asking for `v` finds it, and
-/// a plan fetches `v/0.0`, not `/v/0.0`.
+/// a plan fetches `v/0.0`, not `/v/0.0`. However many slashes lead.
 #[test]
-fn a_consolidated_key_with_a_leading_slash_is_repaired_and_said() {
-    let store = ZarrStore::open(consolidated(&["/.zgroup", "/v/.zarray"])).expect("opens");
-    assert_eq!(store.group().arrays_qualified()[0].0, "v");
-    assert!(store.left_out().is_empty());
-    let keys = store.chunk_keys("v", &[0..2, 0..2]).expect("v is readable");
-    assert_eq!(keys, vec![(vec![0, 0], "v/0.0".to_string())]);
-    let repairs = store.metadata_repairs();
-    assert!(
-        repairs
-            .iter()
-            .any(|r| r.contains("\"/v/.zarray\"") && r.contains("\"v/.zarray\"")),
-        "{repairs:?}"
-    );
+fn a_consolidated_key_with_leading_slashes_is_read_without_them() {
+    for key in ["/v/.zarray", "//v/.zarray"] {
+        let store =
+            ZarrStore::open(consolidated(&[("/.zgroup", SQUARE), (key, SQUARE)])).expect("opens");
+        assert_eq!(store.group().arrays_qualified()[0].0, "v", "{key}");
+        assert!(store.left_out().is_empty());
+        let keys = store.chunk_keys("v", &[0..2, 0..2]).expect("v is readable");
+        assert_eq!(keys, vec![(vec![0, 0], "v/0.0".to_string())], "{key}");
+    }
 }
 
+/// The v3 core spec writes a path with a leading `/`, so it is the spec's own
+/// spelling and is read as `v` all the same.
 #[test]
-fn a_v3_consolidated_path_with_a_leading_slash_is_repaired_and_said() {
+fn a_v3_consolidated_path_with_a_leading_slash_is_read_without_it() {
     let array: serde_json::Value = serde_json::from_str(
         r#"{"zarr_format": 3, "node_type": "array", "shape": [2, 2], "data_type": "int16",
         "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [2, 2]}},
@@ -149,51 +150,102 @@ fn a_v3_consolidated_path_with_a_leading_slash_is_repaired_and_said() {
         store.chunk_keys("v", &[0..2, 0..2]).expect("readable")[0].1,
         "v/c/0/0"
     );
-    assert_eq!(store.metadata_repairs().len(), 1);
 }
 
-/// Two keys that are one once the slash is gone: the spelling the specs use
-/// wins, the other is ignored and says so.
+/// Two keys that are one once the slash is gone: the spelling without it
+/// wins, whatever the order the keys sort in.
 #[test]
-fn a_repaired_key_that_collides_is_ignored_and_said() {
-    let store = ZarrStore::open(consolidated(&["/v/.zarray", "v/.zarray"])).expect("opens");
-    assert_eq!(store.group().arrays_qualified().len(), 1);
-    let repairs = store.metadata_repairs();
-    assert_eq!(repairs.len(), 1, "{repairs:?}");
-    assert!(
-        repairs[0].contains("ignored") && repairs[0].contains("\"/v/.zarray\""),
-        "{repairs:?}"
+fn the_plain_key_wins_a_collision() {
+    let store = ZarrStore::open(consolidated(&[
+        ("/v/.zarray", "[4, 4]"),
+        ("v/.zarray", "[2, 2]"),
+    ]))
+    .expect("opens");
+    let arrays = store.group().arrays_qualified();
+    assert_eq!(arrays.len(), 1);
+    assert_eq!(arrays[0].1.chunk_grid.as_ref().unwrap().shape(), [2, 2]);
+}
+
+fn v2_with_filter(filter: &str, dtype: &str, chunk: Vec<u8>) -> ZarrStore<MemoryObjects> {
+    let zarray = format!(
+        r#"{{"zarr_format": 2, "shape": [2], "chunks": [2], "dtype": "{dtype}",
+        "compressor": null, "filters": [{filter}], "fill_value": 0, "order": "C"}}"#
     );
+    ZarrStore::open(MemoryObjects::from_iter([
+        (".zgroup", br#"{"zarr_format": 2}"#.to_vec()),
+        ("v/.zarray", zarray.into_bytes()),
+        ("v/0", chunk),
+    ]))
+    .expect("opens")
 }
 
 #[test]
 fn a_shuffle_elementsize_of_the_wrong_type_is_refused_not_replaced() {
-    let store = |filter: &str| {
-        let zarray = format!(
-            r#"{{"zarr_format": 2, "shape": [4], "chunks": [4], "dtype": "<f4",
-            "compressor": null, "filters": [{filter}], "fill_value": 0, "order": "C"}}"#
+    for bad in [r#""4""#, "null", "1.5", "-4"] {
+        let store = v2_with_filter(
+            &format!(r#"{{"id": "shuffle", "elementsize": {bad}}}"#),
+            "<f4",
+            vec![0; 8],
         );
-        ZarrStore::open(MemoryObjects::from_iter([
-            (".zgroup", br#"{"zarr_format": 2}"#.to_vec()),
-            ("v/.zarray", zarray.into_bytes()),
-        ]))
-        .expect("opens")
-    };
-    // Absent is the array's own width, as before.
-    assert!(
-        store(r#"{"id": "shuffle"}"#)
-            .read_region("v", &[0..4])
-            .is_ok()
+        let err = store.read_region("v", &[0..2]).expect_err("refused");
+        assert!(err.to_string().contains("elementsize"), "{bad}: {err}");
+    }
+}
+
+/// numcodecs' `Shuffle` takes `elementsize=4` when it is not given one,
+/// whatever the array holds, so a bare filter over float64 is a shuffle at
+/// width 4: 16 bytes written as 4 groups of 4.
+#[test]
+fn a_bare_shuffle_filter_is_numcodecs_default_width_of_four() {
+    let plain: Vec<u8> = [1.0f64, 2.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let shuffled: Vec<u8> = (0..4)
+        .flat_map(|byte| (0..4).map(move |element| (element, byte)))
+        .map(|(element, byte)| plain[element * 4 + byte])
+        .collect();
+    let store = v2_with_filter(r#"{"id": "shuffle"}"#, "<f8", shuffled);
+    assert_eq!(
+        store.read_region("v", &[0..2]).expect("reads"),
+        vec![Some(1.0), Some(2.0)]
     );
-    let bad = store(r#"{"id": "shuffle", "elementsize": "4"}"#);
-    let err = bad.read_region("v", &[0..4]).expect_err("refused");
-    assert!(err.to_string().contains("elementsize"), "{err}");
 }
 
 #[test]
 fn a_v2_order_of_the_wrong_type_is_refused_not_read_as_c() {
-    let doc = r#"{"zarr_format": 2, "shape": [2], "chunks": [2], "dtype": "<i2",
-        "compressor": null, "filters": null, "fill_value": 0, "order": 1}"#;
-    let err = ArrayMetadata::from_v2(doc).expect_err("refused");
-    assert!(err.to_string().contains("neither"), "{err}");
+    for order in ["1", "null", "true", "\"c\""] {
+        let doc = format!(
+            r#"{{"zarr_format": 2, "shape": [2], "chunks": [2], "dtype": "<i2",
+            "compressor": null, "filters": null, "fill_value": 0, "order": {order}}}"#
+        );
+        let err = ArrayMetadata::from_v2(&doc).expect_err("refused");
+        assert!(err.to_string().contains("neither"), "{order}: {err}");
+    }
+}
+
+/// An `endian` that is not a string is refused: `1` and `true` used to read as
+/// little-endian, and big-endian bytes read that way are other numbers.
+#[test]
+fn a_bytes_endian_of_the_wrong_type_is_refused_not_read_as_little() {
+    let store = |endian: &str, bytes: Vec<u8>| {
+        let array = format!(
+            r#"{{"zarr_format": 3, "node_type": "array", "shape": [2], "data_type": "int16",
+            "chunk_grid": {{"name": "regular", "configuration": {{"chunk_shape": [2]}}}},
+            "chunk_key_encoding": {{"name": "default"}}, "fill_value": 0,
+            "codecs": [{{"name": "bytes", "configuration": {{"endian": {endian}}}}}]}}"#
+        );
+        ZarrStore::open(MemoryObjects::from_iter([
+            (
+                "zarr.json",
+                br#"{"zarr_format": 3, "node_type": "group"}"#.to_vec(),
+            ),
+            ("v/zarr.json", array.into_bytes()),
+            ("v/c/0", bytes),
+        ]))
+    };
+    let big = vec![0, 1, 0, 2];
+    let read = |endian: &str| store(endian, big.clone()).and_then(|s| s.read_region("v", &[0..2]));
+    assert_eq!(read(r#""big""#).expect("reads"), vec![Some(1.0), Some(2.0)]);
+    for bad in ["1", "true", "null", "[]"] {
+        let err = read(bad).expect_err(bad);
+        assert!(err.to_string().contains("endian"), "{bad}: {err}");
+    }
 }

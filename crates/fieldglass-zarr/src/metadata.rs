@@ -152,7 +152,9 @@ impl ArrayMetadata {
         // refused, not read as C: a Fortran array read as C is the wrong
         // numbers (#1970).
         let order = match doc.get("order") {
-            None | Some(Value::Null) => ElementOrder::C,
+            // Absent is read as C, as before. `null` is not: zarr-python
+            // refuses it ("Expected one of ('C', 'F'), got None").
+            None => ElementOrder::C,
             Some(Value::String(order)) if order == "C" => ElementOrder::C,
             Some(Value::String(order)) if order == "F" => ElementOrder::Fortran,
             Some(other) => {
