@@ -173,6 +173,82 @@ pub fn reduced_grid_is_global(lon_first: f64, lon_last: f64, points_per_row: &[u
     gap < 2.0 * 360.0 / f64::from(width)
 }
 
+/// How many points a reduced Gaussian grid stores when it is cut to the
+/// longitudes `lon_first..=lon_last` and its list still counts each full
+/// circle: an ECMWF area cut (#1967).
+///
+/// Row `j` keeps the full-circle mesh, `360° / PL[j]` apart from 0°, and
+/// stores the points of it inside the corners. This is eccodes'
+/// `numberOfDataPointsExpected` (`number_of_points_gaussian` without its
+/// legacy mode, in `grid_definition_gaussian.def` and
+/// `template.3.gaussian.def`): corners below 0° are carried a turn east, a
+/// last longitude below the first a turn further, and corners that come
+/// within `angular_precision` of closing the circle from 0° count every point
+/// (`correctWestEast`). The row count is eccodes' `gaussian_reduced_row`,
+/// done here in whole micro-degrees, which every GRIB corner is a multiple of,
+/// where eccodes uses fractions.
+///
+/// `angular_precision` is the message's: `1e-3`° for GRIB1, `1e-6`° for
+/// GRIB2. `None` for an empty list, a row of no points (eccodes refuses
+/// both), or a non-finite corner.
+pub fn reduced_gaussian_sub_area_points(
+    lon_first: f64,
+    lon_last: f64,
+    points_per_row: &[u32],
+    angular_precision: f64,
+) -> Option<u64> {
+    if points_per_row.is_empty()
+        || points_per_row.contains(&0)
+        || !lon_first.is_finite()
+        || !lon_last.is_finite()
+    {
+        return None;
+    }
+    let total = || points_per_row.iter().map(|&n| u64::from(n)).sum::<u64>();
+    let (mut west, mut east) = (lon_first, lon_last);
+    if west < 0.0 {
+        west += 360.0;
+    }
+    if east < 0.0 {
+        east += 360.0;
+    }
+    if west > east {
+        east += 360.0;
+    }
+    // `correctWestEast`: from 0°, a span within a step of the full circle is
+    // the full circle, and so is a last longitude a whole turn on.
+    let step = 360.0 / f64::from(reduced_raster_width(points_per_row));
+    if west.abs() <= angular_precision {
+        let span = east - west;
+        let closes = ((360.0 - step) - span).abs() <= angular_precision
+            || 360.0 - step < span
+            || (east != west && (span / 360.0).fract() == 0.0);
+        if closes {
+            return Some(total());
+        }
+    }
+    // Whole micro-degrees, so the mesh test is exact integer arithmetic.
+    let micro = |deg: f64| (deg * 1e6).round() as i128;
+    let (west, east) = (micro(west), micro(east));
+    let turn: i128 = 360_000_000;
+    let count = points_per_row
+        .iter()
+        .map(|&n| {
+            let n = i128::from(n);
+            // The first mesh index at or east of `west`, and the last at or
+            // west of `east`.
+            let first = -(-(west * n)).div_euclid(turn);
+            let last = (east * n).div_euclid(turn);
+            if first > last {
+                0
+            } else {
+                (last - first + 1).min(n) as u64
+            }
+        })
+        .sum();
+    Some(count)
+}
+
 /// Widen a reduced (quasi-regular) grid's row-packed `values` into a regular
 /// `max(PL) × PL.len()` raster, so the regular-grid render and reproject paths
 /// apply unchanged. `values` is the field in storage order — `PL[j]` points for
@@ -1054,6 +1130,55 @@ mod tests {
         let row = vec![Some(1.0), None, Some(3.0)];
         let out = expand_reduced_to_regular(&row, &[3]);
         assert_eq!(out, vec![Some(1.0), None, Some(3.0)]);
+    }
+
+    /// Every count here is eccodes 2.48's `numberOfDataPointsExpected` for the
+    /// committed N32 fixtures (`reduced_gg_n32.grib1`,
+    /// `reduced_gaussian_pressure_level.grib2`) with these corners set. The
+    /// 0..90 cut is the umbrella's `reduced_gg_n32_sub_area*` fixtures, which
+    /// store 1586 of 6114 points.
+    #[test]
+    fn an_area_cut_stores_the_points_of_each_full_circle_inside_its_corners() {
+        const N32: [u32; 64] = [
+            20, 27, 36, 40, 45, 50, 60, 64, 72, 75, 80, 90, 90, 96, 100, 108, 108, 120, 120, 120,
+            128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+            128, 128, 128, 128, 128, 128, 128, 120, 120, 120, 108, 108, 100, 96, 90, 90, 80, 75,
+            72, 64, 60, 50, 45, 40, 36, 27, 20,
+        ];
+        for precision in [1e-3, 1e-6] {
+            let count = |lo1, lo2| reduced_gaussian_sub_area_points(lo1, lo2, &N32, precision);
+            assert_eq!(count(0.0, 90.0), Some(1586));
+            assert_eq!(count(10.0, 100.0), Some(1536));
+            assert_eq!(count(350.0, 20.0), Some(530));
+            assert_eq!(count(-30.0, 30.0), Some(1032));
+            assert_eq!(count(90.0, 90.0), Some(52));
+            assert_eq!(count(5.5, 5.6), Some(0));
+            // Two steps short of the circle is still a cut; one step short is
+            // the whole grid.
+            assert_eq!(count(0.0, 354.375), Some(6066));
+            assert_eq!(count(0.0, 357.1875), Some(6114));
+            assert_eq!(count(0.0, 360.0), Some(6114));
+        }
+        // A last longitude a little short of the circle's last point is the
+        // whole circle within GRIB1's millidegree, and a cut within GRIB2's
+        // micro-degree (eccodes' `correctWestEast`).
+        assert_eq!(
+            reduced_gaussian_sub_area_points(0.0, 357.187, &N32, 1e-3),
+            Some(6114)
+        );
+        assert_eq!(
+            reduced_gaussian_sub_area_points(0.0, 357.187, &N32, 1e-6),
+            Some(6090)
+        );
+        assert_eq!(reduced_gaussian_sub_area_points(0.0, 90.0, &[], 1e-6), None);
+        assert_eq!(
+            reduced_gaussian_sub_area_points(0.0, 90.0, &[0, 0], 1e-6),
+            None
+        );
+        assert_eq!(
+            reduced_gaussian_sub_area_points(0.0, f64::NAN, &N32, 1e-6),
+            None
+        );
     }
 
     /// eccodes' global test (`LatlonReduced.cc`): the gap the corners leave
