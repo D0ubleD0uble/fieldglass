@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::{
-    ArrayDescription, ArraySource, Attribute, CfUnpacking, Dimension, ElementType, Group, held_axes,
+    ArrayDescription, ArraySource, Attribute, CfUnpacking, Dimension, ElementType, Group,
 };
 use fieldglass_core::cf::{SlicePlacement, slice_placement, slice_placement_with_absent};
 use fieldglass_core::projection::GridGeometry;
@@ -142,14 +142,14 @@ impl ArraySource for Source {
         })
     }
 
-    fn unpacking(&self, array: &str, held: &[Option<u64>]) -> Option<CfUnpacking> {
+    fn unpacking(&self, array: &str, region: &[Range<u64>]) -> Option<CfUnpacking> {
         if !self.per_band || array != "data" {
             let description = self.array(array)?;
             return Some(CfUnpacking::from_attributes(&description.attributes));
         }
-        let scale = match held.first()? {
-            Some(0) => 1.0,
-            Some(1) => 10.0,
+        let scale = match region.first()? {
+            b if *b == (0..1) => 1.0,
+            b if *b == (1..2) => 10.0,
             _ => return None,
         };
         Some(CfUnpacking::from_attributes(&[Attribute::number(
@@ -216,26 +216,18 @@ fn axes_are_checked_before_the_stated_placement_is_asked() {
 }
 
 #[test]
-fn held_axes_hold_a_range_one_long() {
-    assert_eq!(
-        held_axes(&[3..4, 0..5, 2..2, 7..9]),
-        [Some(3), None, None, None]
-    );
-    assert_eq!(held_axes(&[]), Vec::<Option<u64>>::new());
-}
-
-#[test]
 fn the_default_unpacking_is_the_arrays_attributes_wherever_the_read_is() {
     let source = Source::new(None, false);
     let rule = CfUnpacking::from_attributes(&source.array("data").expect("held").attributes);
-    for held in [
-        vec![None, None, None],
-        vec![Some(1), None, None],
-        vec![Some(0), Some(1), Some(2)],
+    for region in [
+        vec![0..2, 0..2, 0..3],
+        vec![1..2, 0..2, 0..3],
+        vec![0..1, 1..2, 2..3],
+        vec![],
     ] {
-        assert_eq!(source.unpacking("data", &held), Some(rule.clone()));
+        assert_eq!(source.unpacking("data", &region), Some(rule.clone()));
     }
-    assert_eq!(source.unpacking("nothing", &[None]), None);
+    assert_eq!(source.unpacking("nothing", &[0..1, 0..1]), None);
     // And the physical read applies it once: index 5 is the fill.
     let values = source
         .read_region_physical("data", &[0..1, 1..2, 0..3])
@@ -244,7 +236,7 @@ fn the_default_unpacking_is_the_arrays_attributes_wherever_the_read_is() {
 }
 
 #[test]
-fn the_default_physical_read_takes_its_rule_from_the_held_band() {
+fn the_default_physical_read_takes_its_rule_from_the_region() {
     let source = Source::new(None, true);
     let band1 = source
         .read_region_physical("data", &[1..2, 0..1, 0..3])

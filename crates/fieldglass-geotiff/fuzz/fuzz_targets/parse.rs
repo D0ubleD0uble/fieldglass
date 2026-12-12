@@ -13,12 +13,19 @@
 //! and the block grid are all the file's, so a decompressor that writes past
 //! its block, a predictor that runs off a row, or a layout that indexes past
 //! its buffer panics here.
+//!
+//! Then it presents what `Tiff::read` accepted as arrays (#1980):
+//! `GeoTiffArrays::new`, every image's `nodata()` and `band_metadata`,
+//! `stated_placement` on the image axes, and `read_region_physical` and
+//! `unpacking` over each small enough image, so the per-band rules, the
+//! `GDAL_METADATA` reader and the placement see the same hostile files.
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 
-use fieldglass_geotiff::{Block, BlockLayout, Ifd, Tiff};
+use fieldglass_core::array::ArraySource;
+use fieldglass_geotiff::{Block, BlockLayout, GeoTiffArrays, Ifd, Tiff};
 
 /// Decode only IFDs whose blocks hold at most this many bytes, and images of
 /// at most this many samples, so one input takes milliseconds, not the
@@ -67,6 +74,47 @@ fn decode(ifd: &Ifd, data: &[u8]) {
     }
 }
 
+/// Every image as an array: its description, fill, band metadata,
+/// placement and, when it is small enough, its values in physical units.
+fn arrays(tiff: Tiff, data: &[u8]) {
+    let arrays = GeoTiffArrays::new(data, tiff);
+    let names: Vec<String> = arrays
+        .group()
+        .arrays
+        .iter()
+        .map(|a| a.name.clone())
+        .collect();
+    let _ = arrays.undecodable();
+    for name in &names {
+        let Some(ifd) = arrays.ifd(name) else {
+            panic!("{name} has no IFD");
+        };
+        let _ = ifd.nodata();
+        for band in 0..ifd.samples_per_pixel().min(16) {
+            let _ = ifd.band_metadata(band).scale();
+        }
+        if let Some(Ok(placement)) = arrays.stated_placement(name, 1, 2) {
+            let _ = placement.geometry.label();
+        }
+        let bands = u64::from(ifd.samples_per_pixel());
+        let region = [0..bands, 0..ifd.height(), 0..ifd.width()];
+        let _ = arrays.unpacking(name, &region);
+        let _ = arrays.unpacking(name, &[0..1, 0..1, 0..1]);
+        let samples = ifd
+            .width()
+            .checked_mul(ifd.height())
+            .and_then(|n| n.checked_mul(bands));
+        let small = ifd.decode_refusal().is_none()
+            && block_bytes(ifd).is_some_and(|b| b <= BLOCK_BYTES)
+            && samples.is_some_and(|n| n <= IMAGE_SAMPLES);
+        if small {
+            if let Ok(values) = arrays.read_region_physical(name, &region) {
+                assert_eq!(Some(values.len() as u64), samples);
+            }
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let Ok(tiff) = Tiff::read(data) else {
         return;
@@ -105,4 +153,5 @@ fuzz_target!(|data: &[u8]| {
     for problem in tiff.problems() {
         let _ = (&tiff.ifds()[problem.ifd()], problem.to_string());
     }
+    arrays(tiff, data);
 });

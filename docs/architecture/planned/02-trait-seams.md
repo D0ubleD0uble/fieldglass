@@ -189,7 +189,7 @@ classDiagram
         +read_region(array, region) raw values
         +read_region_physical(array, region) CF applied once
         +stated_placement(array, y, x) a placement the container states
-        +unpacking(array, held) the scale and offset for a region
+        +unpacking(array, region) the scale and offset for a region
     }
     class ZarrStore {
         <<shipped #658, crate fieldglass-zarr; reads ObjectSource>>
@@ -504,11 +504,22 @@ defaults are CF's, so the other arrays read as before:
 | Method | What it answers | Default | GeoTIFF | Issue |
 | --- | --- | --- | --- | --- |
 | `stated_placement(array, y_dim, x_dim)` | A placement the container states itself, taken by `cf::placement` before any CF rule | none | the image's own GeoKeys and model tags, for its `y` and `x` axes; a CRS it can't place is drawn in its own raster | #1980 |
-| `unpacking(array, held)` | The scale, offset and fill for a region, given the axes it holds to one index | `CfUnpacking::from_attributes` | the band's own, from `GDAL_METADATA` and `GDAL_NODATA`; none across bands that differ | #1980 |
+| `unpacking(array, region)` | The scale, offset and fill for a region of the array, given the region, so a container whose rule changes along any axis or from chunk to chunk can say so | `CfUnpacking::from_attributes` | the rule the bands the region covers share, from `GDAL_METADATA` and `GDAL_NODATA`; none across bands that differ | #1980 |
 
 Each image is one array on `(band, y, x)`: `band_data` for the first,
-`image_<n>` for each later page. Overviews and masks are not arrays. The
-pieces, in order:
+`image_<n>` for each later page. Overviews and masks are not arrays.
+
+The placement a GeoTIFF states goes through
+`fieldglass_core::projection::raster_geometry` (#1978), which sits in
+core's `projection::crs` module beside `CrsParams`, `RasterTransform` and
+`CrsRefusal`. It takes a CRS as projection parameters and a raster
+transform, and gives the `GridGeometry`. It is the one function a CF grid
+mapping and a GeoTIFF's GeoKeys both go through, so it is in core, the
+crate both readers share, and adds nothing to it but code. The GeoKey
+reading and the EPSG table that turn a file's keys into `CrsParams` are a
+GeoTIFF reader's need, so they stay in `fieldglass-geotiff` (#1979).
+
+The pieces, in order:
 
 | Piece | Where | Issue |
 | --- | --- | --- |

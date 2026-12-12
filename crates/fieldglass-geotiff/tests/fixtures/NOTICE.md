@@ -291,6 +291,34 @@ read them since its RFC 33.
   masks the cast value, the one an unwritten block reads as (owner review
   on #1980), so the fill it writes is the fill it reads back.
 
+  Beside it, and matching GDAL: an 8-, 16- or 32-bit integer band whose
+  `GDAL_NODATA` is outside the type's range (`-9999` or `300` on a `Byte`
+  band, `-1` on a `UInt16` one) or NaN has no no-data value. GDAL 3.12.2
+  fills an unwritten block with the value clamped to the type, but its mask
+  band (`GDALNoDataMaskBand::IsNoDataInRange`) treats every cell as valid.
+  The crate does the same: `Ifd::nodata` is `None` and the array has no
+  `_FillValue`, so the 0s or 255s a clamp would give stay data
+  (`tests/arrays.rs`, `a_no_data_outside_an_integer_bands_range_masks_nothing`).
+  The fractional case differs from this one by the owner's decision, not
+  by accident.
+
+- `GDAL_METADATA`, where GDAL 3.12.2's reading is a defect
+  (`tests/arrays.rs`, the unit tests in `src/gdal_metadata.rs`):
+  - An escape that names no character, such as `&bogus;`: GDAL's
+    `CPLUnescapeString` cuts the text short at it. The crate keeps it as
+    written.
+  - A `sample` past the range of a C `int`, such as `4294967296`: GDAL's
+    `atoi` wraps it (to band 0 there). The crate reads it as past every
+    band and skips the item.
+
+  Checked against GDAL 3.12.2's `gdalinfo` on files built for the purpose
+  (not committed): an end tag in another case, unquoted attribute values and
+  text outside the root are read past with a warning, or none for the text,
+  and the crate reads them the same and lists each as `TagRepaired`; a comma
+  decimal mark (`0,25`) is 0.25; a comment beside an item's text leaves it
+  no value; an item with `domain="IMAGE_STRUCTURE"` is skipped, and one with
+  any other domain (`domain="FOO"`) is read like one with none.
+
 - **A south-pole stereographic true at the equator.** PROJ's
   `+proj=stere +lat_0=-90 +lat_ts=0` is EPSG's polar stereographic variant B
   (method 9829) with the latitude of standard parallel 0, which EPSG 9829

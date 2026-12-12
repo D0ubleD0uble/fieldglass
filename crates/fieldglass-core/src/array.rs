@@ -1346,26 +1346,30 @@ pub trait ArraySource {
         None
     }
 
-    /// The CF mask-and-scale that turns `array`'s stored values into
-    /// physical ones, for a read that holds each axis `held` gives
-    /// `Some(index)` at that one index and spans each axis it gives `None`
-    /// (#1980). `held` has one entry per axis, in the array's declared
-    /// order; [`held_axes`] builds it from a region.
+    /// The CF mask-and-scale that turns the stored values of `array` over
+    /// `region` into physical ones (#1980). `region` is the one a
+    /// [`read_region`](Self::read_region) of those values takes: a range
+    /// per axis, in the array's declared order.
     ///
-    /// Every value such a read returns follows the rule this gives. `None`
-    /// when the container holds no array `array`, or when no one rule does:
-    /// the values the read spans follow different rules, as a GeoTIFF's
-    /// bands may each state their own scale and offset. A caller given
-    /// `None` for an array the container holds reads through
+    /// Every value a read of `region` returns follows the rule this gives.
+    /// `None` when the container holds no array `array`, or when no one
+    /// rule does: the values the region covers follow different rules, as
+    /// a GeoTIFF's bands may each state their own scale and offset, so a
+    /// region of one band has a rule and a region across two bands that
+    /// differ has none. A caller given `None` for an array the container
+    /// holds reads through
     /// [`read_region_physical`](Self::read_region_physical), which applies
-    /// each value its own rule.
+    /// each value its own rule. A container may also answer `None` for a
+    /// region that is not one of the array (an axis missing or out of
+    /// range), which a read of it refuses anyway.
     ///
     /// The default is [`CfUnpacking::from_attributes`] over the array's own
-    /// attributes, whatever `held` is, and is `None` only for an array the
+    /// attributes, whatever `region` is, and is `None` only for an array the
     /// container does not hold. A container that overrides this to answer
-    /// `None` for an array it holds overrides `read_region_physical` too.
-    fn unpacking(&self, array: &str, held: &[Option<u64>]) -> Option<CfUnpacking> {
-        let _ = held;
+    /// `None` for a region of an array it holds overrides
+    /// `read_region_physical` too.
+    fn unpacking(&self, array: &str, region: &[Range<u64>]) -> Option<CfUnpacking> {
+        let _ = region;
         self.array(array)
             .map(|description| CfUnpacking::from_attributes(&description.attributes))
     }
@@ -1385,8 +1389,8 @@ pub trait ArraySource {
     /// [`read_region`](Self::read_region) with the array's CF mask-and-scale
     /// applied — see [`CfUnpacking`] for the rule and the order it runs in.
     ///
-    /// The default takes the rule from [`unpacking`](Self::unpacking), with
-    /// the axes the region holds at one index ([`held_axes`]).
+    /// The default takes the rule for the region from
+    /// [`unpacking`](Self::unpacking).
     ///
     /// # Errors
     ///
@@ -1407,7 +1411,7 @@ pub trait ArraySource {
                 "this container holds no array {array:?}"
             )));
         }
-        let rule = self.unpacking(array, &held_axes(region)).ok_or_else(|| {
+        let rule = self.unpacking(array, region).ok_or_else(|| {
             crate::FieldglassError::UnsupportedSection(format!(
                 "no one scale and offset applies across this region of {array:?}; read it in \
                  parts"
@@ -1415,17 +1419,6 @@ pub trait ArraySource {
         })?;
         Ok(rule.apply_owned(raw))
     }
-}
-
-/// Which axes a region holds at one index: `Some(start)` for a range one
-/// element long, `None` for any other, in the region's order. What
-/// [`ArraySource::unpacking`] takes for a read of that region.
-#[must_use]
-pub fn held_axes(region: &[Range<u64>]) -> Vec<Option<u64>> {
-    region
-        .iter()
-        .map(|r| (r.end.checked_sub(r.start) == Some(1)).then_some(r.start))
-        .collect()
 }
 
 /// Row-major strides for a box of `extents`, saturating rather than wrapping:

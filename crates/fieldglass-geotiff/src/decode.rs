@@ -665,7 +665,7 @@ macro_rules! float_sample {
             }
             fn from_nodata(text: &str) -> Self {
                 // GDAL's double cast to the band's type.
-                nodata_f64(text) as $t
+                cpl_atof_m(text) as $t
             }
             fn wrap(values: Vec<Self>) -> Samples {
                 Samples::$variant(values)
@@ -683,7 +683,7 @@ macro_rules! float_sample {
 macro_rules! nodata_through_f64 {
     ($name:ident, $t:ty) => {
         fn $name(text: &str) -> $t {
-            nodata_f64(text).round() as $t
+            cpl_atof_m(text).round() as $t
         }
     };
 }
@@ -706,19 +706,77 @@ integer_sample!(i64, I64, nodata_i64);
 float_sample!(f32, u32, F32);
 float_sample!(f64, u64, F64);
 
-/// The no-data text as GDAL reads it for a band that is not 64-bit integer:
-/// `CPLAtofM`, which takes the longest prefix that is a number (as C's
-/// `strtod` does) and gives 0 when there is none.
-pub(crate) fn nodata_f64(text: &str) -> f64 {
-    let text = text.trim_start();
-    // A number is short; 64 characters bound the search however long the
-    // tag is.
-    let head = &text[..text.char_indices().nth(64).map_or(text.len(), |(at, _)| at)];
-    head.char_indices()
-        .map(|(at, c)| at + c.len_utf8())
-        .rev()
-        .find_map(|end| head[..end].parse::<f64>().ok())
-        .unwrap_or(0.0)
+/// A number in text as GDAL 3.12's `CPLAtofM` reads it (`cpl_strtod.cpp`),
+/// the parser behind `GDAL_NODATA` on a band that is not a 64-bit integer
+/// and behind a band's scale and offset in `GDAL_METADATA`:
+///
+/// - the decimal mark is a comma when one comes before any `.` in the first
+///   50 bytes (`"0,01"` is 0.01), and a point otherwise;
+/// - spaces, tabs, carriage returns and line feeds in front are skipped;
+/// - `1.#QNAN`, `1.#SNAN`, `-1.#QNAN` and `-1.#IND` are NaN, and `1.#INF`
+///   and `-1.#INF` (any case) infinite, as Windows' C library prints them;
+/// - otherwise one `+` is skipped and the longest number at the front of
+///   the digits, signs, exponent marks and decimal marks there is read (as
+///   `fast_float` reads it), past the range of a double to an infinity;
+/// - with no number there, `inf`, `infinity` or `nan` (any case, `-inf`
+///   and `-infinity` too) is read, and anything else is 0.
+pub(crate) fn cpl_atof_m(text: &str) -> f64 {
+    let comma = text
+        .bytes()
+        .take(50)
+        .find(|&b| matches!(b, b',' | b'.' | 0))
+        .is_some_and(|b| b == b',');
+    let text = text.trim_start_matches([' ', '\t', '\r', '\n']);
+    let starts = |prefix: &str| text.starts_with(prefix);
+    let starts_ci = |prefix: &str| {
+        text.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
+    if starts("-1.#QNAN") || starts("-1.#IND") || starts("1.#QNAN") || starts("1.#SNAN") {
+        return f64::NAN;
+    }
+    if starts_ci("-1.#INF") {
+        return f64::NEG_INFINITY;
+    }
+    if starts_ci("1.#INF") {
+        return f64::INFINITY;
+    }
+    let body = text.strip_prefix('+').unwrap_or(text);
+    let point = if comma { b',' } else { b'.' };
+    let len = body
+        .bytes()
+        .position(|b| !(b.is_ascii_digit() || b == point || matches!(b, b'+' | b'-' | b'e' | b'E')))
+        .unwrap_or(body.len());
+    // The span, with the decimal mark as a point, for Rust's parser; `+`
+    // after the one skipped is no number, as `fast_float` reads it.
+    let span: String = body[..len]
+        .chars()
+        .map(|c| if comma && c == ',' { '.' } else { c })
+        .collect();
+    let number = if span.starts_with('+') {
+        None
+    } else {
+        span.char_indices()
+            .map(|(at, c)| at + c.len_utf8())
+            .rev()
+            .find_map(|end| span[..end].parse::<f64>().ok())
+    };
+    if let Some(value) = number {
+        return value;
+    }
+    let named = |name: &str| {
+        body.get(..name.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(name))
+    };
+    if named("-infinity") || named("-inf") {
+        f64::NEG_INFINITY
+    } else if named("infinity") || named("inf") {
+        f64::INFINITY
+    } else if named("nan") {
+        f64::NAN
+    } else {
+        0.0
+    }
 }
 
 /// The sign and the leading digits of the no-data text, as C's `strtoll`
@@ -895,21 +953,45 @@ impl Ifd {
     }
 
     /// The no-data value, `GDAL_NODATA` cast to the sample type as GDAL
-    /// casts it: an integer rounded half away from zero and clamped to the
-    /// type, NaN to 0; a 64-bit integer read as an integer, all 64 bits; a
-    /// double narrowed to `f32` as a cast narrows it, past its range to an
-    /// infinity. A float32 band whose tag says `-9999.9` gives
-    /// `-9999.900390625`, and an `Int16` band whose tag says `-9999.5` gives
-    /// -10000.
+    /// casts it: an integer rounded half away from zero, NaN to 0; a 64-bit
+    /// integer read as an integer, all 64 bits; a double narrowed to `f32`
+    /// as a cast narrows it, past its range to an infinity. A float32 band
+    /// whose tag says `-9999.9` gives `-9999.900390625`, and an `Int16` band
+    /// whose tag says `-9999.5` gives -10000. The text is read as GDAL reads
+    /// it (`CPLAtofM`): a comma before any point is the decimal mark, and
+    /// `1.#QNAN` is NaN.
     ///
-    /// It is exactly the value every sample of an unwritten block
-    /// ([`Block::Sparse`]) reads as, and the value a writer that fills with
-    /// this no-data value stores, so it is what to compare samples against.
-    /// `None` when the IFD has no `GDAL_NODATA` (an unwritten block then
-    /// reads as 0), or when its samples are not of one [`SampleType`].
+    /// It is the value a writer that fills with this no-data value stores,
+    /// so it is what to compare samples against.
+    ///
+    /// `None` when the IFD has no `GDAL_NODATA` or an empty one, when its
+    /// samples are not of one [`SampleType`], and, for an 8-, 16- or 32-bit
+    /// integer band, when the text names a value outside the type's range
+    /// (`-9999` or `300` on a `Byte` band, `-1` on a `UInt16` one) or NaN.
+    /// GDAL then masks nothing (`GDALNoDataMaskBand::IsNoDataInRange`), so
+    /// no stored value is no-data, though an unwritten block
+    /// ([`Block::Sparse`]) still reads as the text clamped to the type.
     #[must_use]
     pub fn nodata(&self) -> Option<SampleValue> {
-        match self.sample_type()? {
+        let text = self.gdal_nodata().filter(|text| !text.is_empty())?;
+        let sample = self.sample_type()?;
+        let range = match sample {
+            SampleType::U8 => Some((0.0, f64::from(u8::MAX))),
+            SampleType::I8 => Some((f64::from(i8::MIN), f64::from(i8::MAX))),
+            SampleType::U16 => Some((0.0, f64::from(u16::MAX))),
+            SampleType::I16 => Some((f64::from(i16::MIN), f64::from(i16::MAX))),
+            SampleType::U32 => Some((0.0, f64::from(u32::MAX))),
+            SampleType::I32 => Some((f64::from(i32::MIN), f64::from(i32::MAX))),
+            _ => None,
+        };
+        if let Some((min, max)) = range {
+            let value = cpl_atof_m(text);
+            // NaN is in no range.
+            if !(value >= min && value <= max) {
+                return None;
+            }
+        }
+        match sample {
             SampleType::U8 => nodata_value::<u8>(self),
             SampleType::U16 => nodata_value::<u16>(self),
             SampleType::U32 => nodata_value::<u32>(self),

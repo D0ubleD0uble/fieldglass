@@ -204,9 +204,9 @@ would otherwise work out from attributes, so the trait has a provided
 method for each, with CF's answer as the default. `stated_placement` is a
 placement the container states itself, which `cf::placement` takes before
 any CF rule; a GeoTIFF's is its own tags. `unpacking` is the scale, offset
-and fill that apply to a region, given which axes it holds to one index;
-the default is the array's attributes, and a GeoTIFF answers per band, from
-`GDAL_METADATA`. `Session` asks `unpacking` wherever it unpacks, so the
+and fill that apply to a region, given the region itself; the default is
+the array's attributes, and a GeoTIFF answers for the bands the region
+covers, from `GDAL_METADATA`. `Session` asks `unpacking` wherever it unpacks, so the
 NetCDF and Zarr arrays read as they did.
 
 `fieldglass-netcdf`'s `hdf5::Addressed` is a `ByteSource` over another one,
@@ -245,7 +245,7 @@ classDiagram
         +read_region(array, region) raw
         +read_region_physical(array, region) (provided)
         +stated_placement(array, y, x) (provided, #1980)
-        +unpacking(array, held) (provided, #1980)
+        +unpacking(array, region) (provided, #1980)
     }
 
     ByteSource <|.. Vec

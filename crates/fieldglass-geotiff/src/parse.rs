@@ -998,19 +998,34 @@ fn build_ifd<S: ByteSource + ?Sized>(
     let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
     let predictor = predictor(v.short(tag::PREDICTOR, 1)?, compression, &mut found);
     let band_metadata = match gdal_metadata.as_deref() {
-        Some(text) => gdal_metadata::read(text, samples_per_pixel).unwrap_or_else(|why| {
-            found.push((
-                Some(tag::GDAL_METADATA),
-                Action::TagIgnored,
-                format!(
-                    "tag {} is not well-formed XML ({why}); no band's scale, offset, units or \
-                     description is read from it, as GDAL reads none",
-                    tag::GDAL_METADATA
-                ),
-            ));
-            Vec::new()
-        }),
-        None => Vec::new(),
+        Some(text) => match gdal_metadata::read(text, samples_per_pixel, compression) {
+            Ok(read) => {
+                for repair in read.repairs {
+                    found.push((
+                        Some(tag::GDAL_METADATA),
+                        Action::TagRepaired,
+                        format!(
+                            "tag {} is not well-formed XML: {repair}; it is read as GDAL reads it",
+                            tag::GDAL_METADATA
+                        ),
+                    ));
+                }
+                read.bands
+            }
+            Err(why) => {
+                found.push((
+                    Some(tag::GDAL_METADATA),
+                    Action::TagIgnored,
+                    format!(
+                        "tag {} is not well-formed XML ({why}); no band's scale, offset, units \
+                         or description is read from it, as GDAL reads none",
+                        tag::GDAL_METADATA
+                    ),
+                ));
+                std::collections::BTreeMap::new()
+            }
+        },
+        None => std::collections::BTreeMap::new(),
     };
 
     let ifd = Ifd {

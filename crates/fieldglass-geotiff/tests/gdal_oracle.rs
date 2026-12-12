@@ -540,3 +540,69 @@ fn headers_come_before_data_where_gdals_validator_finds_the_layout_sound() {
     let data_first = common::build(s, &[common::strip_image(s, 4, 1, 4)]);
     assert!(!Tiff::read(&data_first.bytes).unwrap().headers_before_data());
 }
+
+/// A classic little-endian 2 x 2 image in two strips, its IFD at byte 8 and
+/// everything else laid out in `order`: `"counts"` (the strip byte-count
+/// array), `"offsets"` (the strip offset array) and `"data"` (both strips).
+/// Each array is two LONGs, so it is stored out of line.
+fn laid_out(order: &[&str]) -> Vec<u8> {
+    let entries: u64 = 6;
+    let ifd_end = 8 + 2 + entries * 12 + 4;
+    let mut at = ifd_end;
+    let mut place = std::collections::HashMap::new();
+    for part in order {
+        place.insert(*part, at);
+        at += 8;
+    }
+    let (counts, offsets, data) = (place["counts"], place["offsets"], place["data"]);
+    let long = |v: u64| u32::try_from(v).unwrap().to_le_bytes();
+    let mut bytes = b"II\x2a\x00".to_vec();
+    bytes.extend_from_slice(&long(8));
+    bytes.extend_from_slice(&u16::try_from(entries).unwrap().to_le_bytes());
+    let mut entry = |tag: u16, kind: u16, count: u32, value: u64| {
+        bytes.extend_from_slice(&tag.to_le_bytes());
+        bytes.extend_from_slice(&kind.to_le_bytes());
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.extend_from_slice(&long(value));
+    };
+    entry(256, 4, 1, 2);
+    entry(257, 4, 1, 2);
+    entry(258, 3, 1, 8);
+    entry(273, 4, 2, offsets);
+    entry(278, 4, 1, 1);
+    entry(279, 4, 2, counts);
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.resize(usize::try_from(at).unwrap(), 0);
+    let mut put = |where_: u64, values: [u64; 2]| {
+        for (i, v) in values.into_iter().enumerate() {
+            let start = usize::try_from(where_).unwrap() + 4 * i;
+            bytes[start..start + 4].copy_from_slice(&long(v));
+        }
+    };
+    put(offsets, [data, data + 2]);
+    put(counts, [2, 2]);
+    bytes
+}
+
+/// Every header byte counts, the out-of-line values among them: a block
+/// address array or byte-count array stored after the first block makes a
+/// file whose IFD comes first still not headers-first (#1980).
+#[test]
+fn an_out_of_line_value_after_the_data_is_a_header_after_it() {
+    let read = |order: &[&str]| Tiff::read(&laid_out(order)).unwrap();
+    let first = read(&["counts", "offsets", "data"]);
+    assert_eq!(
+        first.ifds()[0]
+            .read_region(
+                &laid_out(&["counts", "offsets", "data"])[..],
+                &[0..1, 0..2, 0..2]
+            )
+            .unwrap()
+            .len(),
+        4
+    );
+    assert!(first.headers_before_data());
+    for order in [["counts", "data", "offsets"], ["offsets", "data", "counts"]] {
+        assert!(!read(&order).headers_before_data(), "{order:?}");
+    }
+}

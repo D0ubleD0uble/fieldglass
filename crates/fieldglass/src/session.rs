@@ -28,7 +28,7 @@ use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex, detect_from
 use fieldglass_core::{LonLatBox, Resampling, SourceGrid, TargetRaster, colormap::Palette, warp};
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 use fieldglass_core::{
-    array::{ArraySource, AttributeValue, ElementType, attribute, held_axes},
+    array::{ArraySource, AttributeValue, ElementType, attribute},
     cf::{
         AxisKind, RenderableArray, axis_by_name_alone, curvilinear_pair, renderable_arrays,
         slice_placement_with_absent, values_out_of_range,
@@ -1081,7 +1081,8 @@ fn whole_numbers(source: &dyn ArraySource, array: &RenderableArray) -> bool {
     }
     // The rule over the whole array: a container whose parts unpack by
     // different rules gives none, and then not every value is whole.
-    let Some(unpacking) = source.unpacking(&array.name, &vec![None; array.dims.len()]) else {
+    let whole: Vec<std::ops::Range<u64>> = array.dims.iter().map(|d| 0..d.length).collect();
+    let Some(unpacking) = source.unpacking(&array.name, &whole) else {
         return false;
     };
     let whole = |v: f64| v.is_finite() && v.fract() == 0.0;
@@ -1361,9 +1362,7 @@ fn single_value(source: &dyn ArraySource, name: &str) -> Option<f64> {
         _ => return None,
     };
     let raw = source.read_region(name, &region).ok()?;
-    let physical = source
-        .unpacking(name, &held_axes(&region))?
-        .apply_owned(raw);
+    let physical = source.unpacking(name, &region)?.apply_owned(raw);
     match physical.as_slice() {
         [Some(value)] if value.is_finite() => Some(*value),
         _ => None,
@@ -1876,7 +1875,9 @@ fn axis_coordinates(source: &dyn ArraySource, dimension: &str, length: u64) -> O
     let raw = source
         .read_region(dimension, std::slice::from_ref(&whole))
         .ok()?;
-    let physical = source.unpacking(dimension, &[None])?.apply_owned(raw);
+    let physical = source
+        .unpacking(dimension, std::slice::from_ref(&whole))?
+        .apply_owned(raw);
     physical
         .into_iter()
         .map(|v| v.filter(|x| x.is_finite()))
@@ -2665,7 +2666,7 @@ fn physical_region(
     array: &str,
     region: &[std::ops::Range<u64>],
 ) -> Result<Vec<Option<f64>>, fieldglass_core::FieldglassError> {
-    match source.unpacking(array, &held_axes(region)) {
+    match source.unpacking(array, region) {
         Some(rule) => Ok(rule.apply_owned(source.read_region(array, region)?)),
         None => source.read_region_physical(array, region),
     }

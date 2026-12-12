@@ -486,7 +486,7 @@ pub struct Ifd {
     pub(crate) gdal_nodata: Option<String>,
     pub(crate) gdal_metadata: Option<String>,
     /// What `gdal_metadata` says of each band it names, by band.
-    pub(crate) band_metadata: Vec<(u16, BandMetadata)>,
+    pub(crate) band_metadata: std::collections::BTreeMap<u16, BandMetadata>,
 }
 
 impl Ifd {
@@ -694,14 +694,16 @@ impl Ifd {
     /// offset, units and description, read as GDAL reads them (#1980).
     /// Empty for a band it says nothing of, for a band past the last, and
     /// when the tag is absent or not well-formed XML; the last is listed in
-    /// [`Tiff::problems`](crate::Tiff::problems).
+    /// [`Tiff::problems`](crate::Tiff::problems), as is each fault in the
+    /// XML that GDAL reads past and this reads past too.
+    ///
+    /// A lookup in a map of the bands the tag names, so asking for every
+    /// band of an image of many costs no more per band.
     #[must_use]
-    pub fn band_metadata(&self, band: u16) -> BandMetadata {
+    pub fn band_metadata(&self, band: u16) -> &BandMetadata {
         self.band_metadata
-            .iter()
-            .find(|(b, _)| *b == band)
-            .map(|(_, meta)| meta.clone())
-            .unwrap_or_default()
+            .get(&band)
+            .unwrap_or(&crate::gdal_metadata::EMPTY)
     }
 }
 

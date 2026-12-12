@@ -21,7 +21,7 @@ use common::*;
 use fieldglass_core::array::{ArraySource, AttributeValue, ElementType, LeftOutCause, attribute};
 use fieldglass_core::cf::{SOURCE_ONLY, slice_placement};
 use fieldglass_geotiff::{
-    BAND_DATA, FieldglassError, GeoTiffArrays, GridGeometry, SampleValue, Tiff,
+    Action, BAND_DATA, FieldglassError, GeoTiffArrays, GridGeometry, SampleValue, Tiff,
 };
 use serde_json::Value;
 
@@ -279,7 +279,7 @@ fn each_band_is_unpacked_by_its_own_scale_and_offset() {
         assert_eq!(meta.description(), band["description"].as_str(), "band {b}");
         rules.push((scale.unwrap(), offset.unwrap()));
     }
-    assert_eq!(ifd.band_metadata(3), Default::default());
+    assert!(ifd.band_metadata(3).is_empty());
     assert!(
         rules.windows(2).all(|w| w[0] != w[1]),
         "every band differs: {rules:?}"
@@ -307,15 +307,22 @@ fn each_band_is_unpacked_by_its_own_scale_and_offset() {
             .read_region_physical(BAND_DATA, &[b64..b64 + 1, 0..48, 0..64])
             .unwrap();
         assert_eq!(one, expected, "band {b} alone");
-        // And the rule for the band held is the one that gave it.
+        // And the rule for a region of the band is the one that gave it.
         let rule = arrays
-            .unpacking(BAND_DATA, &[Some(b64), None, None])
+            .unpacking(BAND_DATA, &[b64..b64 + 1, 3..9, 0..64])
             .unwrap();
         assert_eq!((rule.scale(), rule.offset()), (scale, offset), "band {b}");
         assert_eq!(rule.fill_values(), [nodata]);
     }
-    // Across the bands no one rule holds, and the array states none.
-    assert_eq!(arrays.unpacking(BAND_DATA, &[None, None, None]), None);
+    // Across the bands no one rule holds, and the array states none; nor
+    // over no band, or past the last.
+    for bands in [0..3, 1..3, 0..2, 1..1, 2..4, 3..4] {
+        assert_eq!(
+            arrays.unpacking(BAND_DATA, &[bands.clone(), 0..48, 0..64]),
+            None,
+            "{bands:?}"
+        );
+    }
     let attributes = &arrays.group().arrays[0].attributes;
     for name in ["scale_factor", "add_offset", "units", "long_name"] {
         assert!(attribute(attributes, name).is_none(), "{name}");
@@ -349,7 +356,7 @@ fn a_band_rule_every_band_shares_is_the_arrays() {
             .unwrap(),
         [Some(0.0), Some(2.0), Some(4.0), Some(6.0)]
     );
-    let rule = arrays.unpacking(BAND_DATA, &[None, None, None]).unwrap();
+    let rule = arrays.unpacking(BAND_DATA, &[0..1, 0..1, 0..4]).unwrap();
     assert_eq!(rule.scale(), 2.0);
 }
 
@@ -467,6 +474,10 @@ fn a_crs_not_placed_is_drawn_in_its_own_raster() {
     }
     // Two CRSs declined are still two grids.
     assert_ne!(declared[0], declared[1]);
+    // And each one's fingerprint is its size and tags, written out field by
+    // field, so it is the same from one version of the crate to the next.
+    let hex: Vec<String> = declared.into_iter().map(String::from).collect();
+    assert_eq!(hex, ["ed191147c64aaef7", "9c8d048b0d852bb2"]);
 }
 
 #[test]
@@ -587,5 +598,190 @@ fn a_name_that_is_no_array_is_refused() {
     ] {
         assert!(matches!(read, Err(FieldglassError::Parse(_))), "{read:?}");
     }
-    assert_eq!(arrays.unpacking("image_1", &[Some(0)]), None);
+    assert_eq!(arrays.unpacking("image_1", &[0..1, 0..1, 0..1]), None);
+}
+
+/// A no-data value an integer band can't hold masks nothing, as GDAL masks
+/// nothing (`GDALNoDataMaskBand::IsNoDataInRange`): GDAL 3.12.2 reports
+/// such a band's mask as all valid. Clamped, `-9999` on a `Byte` band would
+/// mask every 0 and `300` every 255 (#1980). An unwritten block still reads
+/// as the clamped value (`decode.rs`,
+/// `an_unwritten_blocks_no_data_is_cast_as_gdal_casts_it`).
+#[test]
+fn a_no_data_outside_an_integer_bands_range_masks_nothing() {
+    // A 4 x 1 strip over the test builder's ramp.
+    let read = |bits: u64, format: u64, nodata: &str| {
+        let mut entries = strip_image(CLASSIC_LE, 4, 1, 4 * bits / 8);
+        entries.push(e(258, SHORT, &[bits]));
+        entries.push(e(339, SHORT, &[format]));
+        entries.push(text(42113, nodata));
+        open(&build(CLASSIC_LE, &[entries]).bytes)
+    };
+    for (bits, format, nodata) in [
+        (8, 1, "-9999"),
+        (8, 1, "300"),
+        (8, 1, "-0.4"),
+        (8, 1, "255.6"),
+        (8, 1, "nan"),
+        (8, 2, "128"),
+        (16, 1, "-1"),
+        (16, 2, "40000"),
+        (32, 1, "-1"),
+        (32, 2, "3e9"),
+        (8, 1, ""),
+    ] {
+        let arrays = read(bits, format, nodata);
+        let what = format!("{bits}-bit format {format}, {nodata:?}");
+        assert_eq!(arrays.ifd(BAND_DATA).unwrap().nodata(), None, "{what}");
+        let attributes = &arrays.group().arrays[0].attributes;
+        assert!(attribute(attributes, "_FillValue").is_none(), "{what}");
+        let region = [0..1, 0..1, 0..4];
+        let raw = arrays.read_region(BAND_DATA, &region).unwrap();
+        assert!(raw.iter().all(Option::is_some), "{what}");
+        assert_eq!(
+            arrays.read_region_physical(BAND_DATA, &region).unwrap(),
+            raw,
+            "{what}"
+        );
+    }
+    // In range, the edges among them, it masks the cast value.
+    for (bits, format, nodata, cast) in [
+        (8, 1, "2", SampleValue::U8(2)),
+        (8, 1, "0", SampleValue::U8(0)),
+        (8, 1, "255", SampleValue::U8(255)),
+        (8, 1, "1.5", SampleValue::U8(2)),
+        (8, 2, "-128", SampleValue::I8(-128)),
+        (16, 1, "65535", SampleValue::U16(65_535)),
+    ] {
+        let arrays = read(bits, format, nodata);
+        assert_eq!(
+            arrays.ifd(BAND_DATA).unwrap().nodata(),
+            Some(cast),
+            "{nodata}"
+        );
+    }
+    let arrays = read(8, 1, "2");
+    assert_eq!(
+        arrays
+            .read_region_physical(BAND_DATA, &[0..1, 0..1, 0..4])
+            .unwrap(),
+        [Some(0.0), Some(1.0), None, Some(3.0)]
+    );
+}
+
+/// GDAL reads a no-data text with `CPLAtofM`: a comma before any point is
+/// the decimal mark, and Windows' `1.#QNAN` is NaN (#1980).
+#[test]
+fn a_no_data_is_read_as_cpl_atof_m_reads_it() {
+    let read = |bits: u64, format: u64, nodata: &str| {
+        let mut entries = strip_image(CLASSIC_LE, 1, 1, bits / 8);
+        entries.push(e(258, SHORT, &[bits]));
+        entries.push(e(339, SHORT, &[format]));
+        entries.push(text(42113, nodata));
+        open(&build(CLASSIC_LE, &[entries]).bytes)
+            .ifd(BAND_DATA)
+            .unwrap()
+            .nodata()
+    };
+    assert_eq!(read(64, 3, "-9999,5"), Some(SampleValue::F64(-9999.5)));
+    assert_eq!(read(64, 3, "1.5,2"), Some(SampleValue::F64(1.5)));
+    assert_eq!(read(16, 2, "-2,5"), Some(SampleValue::I16(-3)));
+    for text in ["1.#QNAN", "-1.#IND", "nan"] {
+        assert!(
+            matches!(read(32, 3, text), Some(SampleValue::F32(v)) if v.is_nan()),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        read(64, 3, "-1.#INF"),
+        Some(SampleValue::F64(f64::NEG_INFINITY))
+    );
+}
+
+/// The three faults GDAL's XML parser reads past are read past here too,
+/// and each is listed as repaired (#1980).
+#[test]
+fn gdal_metadata_gdal_reads_past_is_read_and_listed_as_repaired() {
+    for (metadata, note) in [
+        (
+            r#"<GDALMetadata><Item name="S" sample="0" role="scale">2</item></GDALMetadata>"#,
+            "another case",
+        ),
+        (
+            r#"<GDALMetadata><Item name=S sample=0 role=scale>2</Item></GDALMetadata>"#,
+            "no quotes",
+        ),
+        (
+            r#"<GDALMetadata><Item name="S" sample="0" role="scale">2</Item></GDALMetadata>junk"#,
+            "outside the root",
+        ),
+    ] {
+        let mut entries = strip_image(CLASSIC_LE, 4, 1, 4);
+        entries.push(e(258, SHORT, &[8]));
+        entries.push(text(42112, metadata));
+        let built = build(CLASSIC_LE, &[entries]);
+        let tiff = Tiff::read(&built.bytes).unwrap();
+        assert_eq!(tiff.ifds()[0].band_metadata(0).scale(), Some(2.0), "{note}");
+        let repaired: Vec<_> = tiff
+            .problems()
+            .iter()
+            .filter(|p| p.tag() == Some(42112))
+            .collect();
+        assert_eq!(repaired.len(), 1, "{note}: {repaired:?}");
+        assert_eq!(repaired[0].action(), Action::TagRepaired, "{note}");
+        assert!(
+            repaired[0].message().contains(note),
+            "{note}: {}",
+            repaired[0]
+        );
+    }
+}
+
+/// An image of 65,535 bands, each with its own scale in `GDAL_METADATA`
+/// (3.6 MB of it), opens in time in proportion to its bands: the band
+/// metadata is kept by band, not searched band by band (#1980). Searched,
+/// it took 42 s in a test build (8 s optimized); kept by band, under 1 s.
+#[test]
+fn an_image_of_every_band_a_tiff_may_hold_opens_quickly() {
+    let bands: u64 = 65_535;
+    let mut metadata = String::from("<GDALMetadata>");
+    for b in 0..bands {
+        metadata.push_str(&format!(
+            r#"<Item name="SCALE" sample="{b}" role="scale">{}</Item>"#,
+            b + 1
+        ));
+    }
+    metadata.push_str("</GDALMetadata>");
+    let entries = vec![
+        e(256, LONG, &[1]),
+        e(257, LONG, &[1]),
+        e(258, SHORT, &[8]),
+        e(277, SHORT, &[bands]),
+        // An unwritten strip.
+        e(273, LONG, &[0]),
+        e(279, LONG, &[0]),
+        text(42112, &metadata),
+    ];
+    let bytes = build(CLASSIC_LE, &[entries]).bytes;
+    assert!(bytes.len() > 3_500_000, "{}", bytes.len());
+    let started = std::time::Instant::now();
+    let arrays = open(&bytes);
+    let opened = started.elapsed();
+    let ifd = arrays.ifd(BAND_DATA).unwrap();
+    assert_eq!(ifd.samples_per_pixel(), 65_535);
+    assert_eq!(ifd.band_metadata(65_534).scale(), Some(65_535.0));
+    // Every band differs, so no one rule covers two of them.
+    assert_eq!(arrays.unpacking(BAND_DATA, &[0..bands, 0..1, 0..1]), None);
+    assert_eq!(
+        arrays
+            .unpacking(BAND_DATA, &[7..8, 0..1, 0..1])
+            .map(|r| r.scale()),
+        Some(8.0)
+    );
+    // Generous for an unoptimized build on a loaded machine; searched band
+    // by band it takes minutes there.
+    assert!(
+        opened < std::time::Duration::from_secs(10),
+        "opened in {opened:?}"
+    );
 }

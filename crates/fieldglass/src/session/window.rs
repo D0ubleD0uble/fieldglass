@@ -554,7 +554,7 @@ impl Session {
         let mut offset = 0usize;
         for run in &window.columns {
             let run_width = usize::try_from(run.end - run.start).map_err(|_| too_large())?;
-            // In physical units, by the rule the region's held axes give.
+            // In physical units, by the rule the region gives.
             let block = physical_region(source, &window.var.name, &window.region(run))?;
             if block.len() != run_width * height {
                 return Err(Error::decode(format!(
