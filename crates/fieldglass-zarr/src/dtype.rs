@@ -94,6 +94,28 @@ impl DType {
             FieldglassError::Parse(format!("Zarr v2 dtype {spec:?} states no element width"))
         })?;
 
+        // A character the v2 spec defines in neither place makes a damaged
+        // `.zarray`, whatever else the string says, so that is checked before
+        // either is refused as a type this reader does not read (#1061). The
+        // spec's byte orders are `<`, `>` and `|`; `=` is NumPy's, below. Its
+        // kinds are `b`, `i`, `u`, `f`, `c`, `m`, `M`, `S`, `U` and `V`, and
+        // NumPy writes `O` for an object array.
+        if !matches!(order, '<' | '>' | '|' | '=') {
+            return Err(FieldglassError::Parse(format!(
+                "Zarr v2 dtype {spec:?} states byte order {order:?}, which the v2 spec \
+                 does not define (it defines <, > and |)"
+            )));
+        }
+        if !matches!(
+            kind_char,
+            'b' | 'i' | 'u' | 'f' | 'c' | 'm' | 'M' | 'S' | 'U' | 'V' | 'O'
+        ) {
+            return Err(FieldglassError::Parse(format!(
+                "Zarr v2 dtype {spec:?} states kind {kind_char:?}, which the v2 spec does \
+                 not define"
+            )));
+        }
+
         let kind = match kind_char {
             'b' => ScalarKind::Bool,
             'i' => ScalarKind::Int,
@@ -332,6 +354,36 @@ mod tests {
         assert!(DType::parse_v3("float16").is_err());
         assert!(DType::parse_v3("complex64").is_err());
         assert!(DType::parse_v3("string").is_err());
+    }
+
+    /// The v2 spec's byte orders are `<`, `>` and `|`, and its kinds `b`, `i`,
+    /// `u`, `f`, `c`, `m`, `M`, `S`, `U`, `V` (and `O` for objects). A kind
+    /// in that list this reader does not decode, or NumPy's `=`, is a valid
+    /// dtype not read here. Any other character is a damaged `.zarray`
+    /// (#1061).
+    #[test]
+    fn a_dtype_the_spec_does_not_define_is_damage() {
+        for spec in ["<c8", "<m8", "<M8", "|S8", "<U4", "|V8", "=f4"] {
+            let err = DType::parse_v2(spec).unwrap_err();
+            assert!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                "{spec}: {err:?}"
+            );
+        }
+        for (spec, needle) in [
+            ("<x4", "kind 'x'"),
+            ("!f4", "byte order '!'"),
+            ("ff4", "byte order 'f'"),
+            // Damage wins over a kind or order that is only not read.
+            ("!c8", "byte order '!'"),
+            ("=x4", "kind 'x'"),
+        ] {
+            let err = DType::parse_v2(spec).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::Parse(m) if m.contains(needle)),
+                "{spec}: {err:?}"
+            );
+        }
     }
 
     /// Byte order is applied on read, not assumed. The same four bytes are two

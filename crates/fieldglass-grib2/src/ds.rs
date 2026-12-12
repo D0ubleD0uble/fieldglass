@@ -8,6 +8,9 @@
 //! Spec reference: WMO Manual on Codes Vol I.2 (FM 92 GRIB Edition 2),
 //! Section 7 + Template 5.0 decoding formula.
 
+use crate::code_table::{
+    GROUP_SPLITTING, MISSING_VALUE_MANAGEMENT, PRECISION, SPATIAL_DIFFERENCING_ORDER,
+};
 use crate::drs::{
     CcsdsPackingTemplate, ComplexPackingTemplate, ComplexSpatialDiffTemplate,
     DataRepresentationTemplate, IeeePackingTemplate, Jpeg2000PackingTemplate,
@@ -349,12 +352,12 @@ fn decode_complex_spatial_diff(
         return Ok(constant);
     }
 
+    // Code Table 5.6 defines first (1) and second (2) order, both decoded.
+    // Anything else is reserved or missing, which is damage, or local use,
+    // which is not read here (#1061).
     let order = t.spatial_diff_order;
     if order != 1 && order != 2 {
-        return Err(FieldglassError::UnsupportedSection(format!(
-            "DRS template 5.3 spatial-differencing order {order} is not supported \
-             (only first-order (1) and second-order (2), WMO Code Table 5.6)"
-        )));
+        return Err(SPATIAL_DIFFERENCING_ORDER.refuse("DRS template 5.3", None, order));
     }
     // Each extra descriptor is read whole via `BitReader::read_bits`, capped at
     // 32 bits; the signed minimum also needs ≥1 magnitude bit. Real files use
@@ -438,10 +441,12 @@ fn check_bitmap_present_count(
 /// both decode to `None`. Splitting method (Code Table 5.4) does not affect
 /// decoding — the group structure is self-describing whether the encoder
 /// split row by row (0) or generally (1) — so both decode on this one path,
-/// as in eccodes. Reserved values of either field surface as
-/// [`FieldglassError::UnsupportedSection`]. Callers must intercept
-/// `NG == 0` (the ECC-2095 constant-field case) before calling; it is an
-/// error here.
+/// as in eccodes, and so does a method coded missing (255), which leaves it
+/// unstated and changes nothing the decode reads. Any other value of either
+/// field is refused as `CodeTable::refuse` classes it: reserved, or a
+/// missing management, is damage; local use is not read here (#1061).
+/// Callers must intercept `NG == 0` (the ECC-2095 constant-field case) before
+/// calling; it is an error here.
 ///
 /// The expansion itself is [`expand_complex_groups`], a Verus-proved kernel in
 /// `fieldglass-core`: on success the group lengths sum to `present_count`,
@@ -457,19 +462,16 @@ fn decode_complex_groups(
     t: &ComplexPackingTemplate,
     present_count: usize,
 ) -> Result<Vec<Option<i64>>, FieldglassError> {
-    if t.group_splitting_method > 1 {
-        return Err(FieldglassError::UnsupportedSection(format!(
-            "DRS complex packing group splitting method {} is not supported \
-             (Code Table 5.4 defines only 0, row by row, and 1, general)",
-            t.group_splitting_method
-        )));
+    match t.group_splitting_method {
+        0 | 1 | 255 => {}
+        other => return Err(GROUP_SPLITTING.refuse("DRS complex packing", None, other)),
     }
     if t.missing_value_management > 2 {
-        return Err(FieldglassError::UnsupportedSection(format!(
-            "DRS complex packing missing-value management {} is not supported \
-             (Code Table 5.5 defines only 0, none; 1, primary; 2, primary + secondary)",
-            t.missing_value_management
-        )));
+        return Err(MISSING_VALUE_MANAGEMENT.refuse(
+            "DRS complex packing",
+            None,
+            t.missing_value_management,
+        ));
     }
     let layout = ComplexGroupLayout {
         num_groups: t.num_groups,
@@ -609,13 +611,15 @@ fn decode_ieee_packing(
     let width = match t.precision {
         1 => 4, // IEEE 32-bit
         2 => 8, // IEEE 64-bit
-        other => {
-            return Err(FieldglassError::UnsupportedSection(format!(
-                "DRS template 5.4 uses precision {other} (code-table 5.7); only \
-                 32-bit (1) and 64-bit (2) are supported — 128-bit is \
-                 unimplemented in eccodes too."
-            )));
+        3 => {
+            return Err(FieldglassError::UnsupportedSection(
+                "DRS template 5.4 uses precision 3, IEEE 128-bit (Code Table 5.7); only \
+                 32-bit (1) and 64-bit (2) are read, and eccodes does not read 128-bit \
+                 either"
+                    .to_string(),
+            ));
         }
+        other => return Err(PRECISION.refuse("DRS template 5.4", None, other)),
     };
 
     let present_count = match bitmap {
@@ -2747,39 +2751,90 @@ mod tests {
         assert_eq!(decoded, vec![Some(1.0), None, Some(2.0), None, Some(3.0)]);
     }
 
-    #[test]
-    fn complex_packing_rejects_reserved_missing_value_management() {
-        // Code Table 5.5 defines 0/1/2; 3 is reserved.
-        let t = ComplexPackingTemplate {
-            num_groups: 1,
-            missing_value_management: 3,
-            ..complex_template_base()
-        };
-        let err = decode_values(&[0u8; 8], DataRepresentationTemplate::Complex(t), None, 1)
-            .expect_err("must reject");
+    /// `err` is the damage variant, `Parse`, and its text holds each of `needles`.
+    fn assert_damaged(err: FieldglassError, needles: &[&str]) {
+        match err {
+            FieldglassError::Parse(msg) => {
+                for needle in needles {
+                    assert!(msg.contains(needle), "{needle:?} in {msg:?}");
+                }
+            }
+            other => panic!("expected Parse, got {other:?}"),
+        }
+    }
+
+    /// `err` is the not-read variant, `UnsupportedSection`, and its text holds
+    /// each of `needles`.
+    fn assert_unread(err: FieldglassError, needles: &[&str]) {
         match err {
             FieldglassError::UnsupportedSection(msg) => {
-                assert!(msg.contains("missing-value management"), "msg: {msg}");
+                for needle in needles {
+                    assert!(msg.contains(needle), "{needle:?} in {msg:?}");
+                }
             }
             other => panic!("expected UnsupportedSection, got {other:?}"),
         }
     }
 
+    /// Code Table 5.5 defines 0, 1 and 2. A reserved value (3 to 191) is
+    /// damage, a local-use one (192 to 254) is valid and not read here, and
+    /// missing (255) leaves the decoder unable to tell which values mark a
+    /// missing point, so it is damage too (#1061).
     #[test]
-    fn complex_packing_rejects_reserved_splitting_method() {
-        // Code Table 5.4 defines 0 (row by row) and 1 (general); 2 is reserved.
-        let t = ComplexPackingTemplate {
-            num_groups: 1,
-            group_splitting_method: 2,
-            ..complex_template_base()
+    fn complex_packing_classes_each_undefined_missing_value_management() {
+        let refuse = |mvm: u8| {
+            let t = ComplexPackingTemplate {
+                num_groups: 1,
+                missing_value_management: mvm,
+                ..complex_template_base()
+            };
+            decode_values(&[0u8; 8], DataRepresentationTemplate::Complex(t), None, 1)
+                .expect_err("must reject")
         };
-        let err = decode_values(&[0u8; 8], DataRepresentationTemplate::Complex(t), None, 1)
-            .expect_err("must reject");
-        match err {
-            FieldglassError::UnsupportedSection(msg) => {
-                assert!(msg.contains("group splitting method"), "msg: {msg}");
-            }
-            other => panic!("expected UnsupportedSection, got {other:?}"),
+        for mvm in [3, 191] {
+            assert_damaged(
+                refuse(mvm),
+                &["missing-value management", "reserved", "Code Table 5.5"],
+            );
+        }
+        for mvm in [192, 254] {
+            assert_unread(
+                refuse(mvm),
+                &["missing-value management", "local use", "Code Table 5.5"],
+            );
+        }
+        assert_damaged(
+            refuse(255),
+            &["missing-value management", "coded missing (255"],
+        );
+    }
+
+    /// Code Table 5.4 defines 0 and 1. A reserved value (2 to 191) is damage
+    /// and a local-use one (192 to 254) is not read here. Missing (255) only
+    /// leaves the method unstated, which the decode does not need: the group
+    /// structure is self-describing, so it decodes as 0 and 1 do (#1061).
+    #[test]
+    fn complex_packing_classes_each_undefined_splitting_method() {
+        let refuse = |method: u8| {
+            let t = ComplexPackingTemplate {
+                num_groups: 1,
+                group_splitting_method: method,
+                ..complex_template_base()
+            };
+            decode_values(&[0u8; 8], DataRepresentationTemplate::Complex(t), None, 1)
+                .expect_err("must reject")
+        };
+        for method in [2, 191] {
+            assert_damaged(
+                refuse(method),
+                &["group splitting method", "reserved", "Code Table 5.4"],
+            );
+        }
+        for method in [192, 254] {
+            assert_unread(
+                refuse(method),
+                &["group splitting method", "local use", "Code Table 5.4"],
+            );
         }
     }
 
@@ -2805,6 +2860,7 @@ mod tests {
                 .expect("decode")
         };
         assert_eq!(decode(0), decode(1));
+        assert_eq!(decode(255), decode(1), "a missing method decodes too");
     }
 
     /// Decode one width-4 group (ref 10, offsets `[1, 15, 3, 14]`) under the
@@ -3112,21 +3168,44 @@ mod tests {
         assert_eq!(decoded, vec![Some(4.0), None, Some(7.0), None, Some(6.0)]);
     }
 
+    /// Code Table 5.6 defines 1 and 2. 0 and 3 to 191 are reserved, which is
+    /// damage; 192 to 254 are for local use, valid and not read here; and
+    /// missing (255) leaves nothing to undo the differencing with, which is
+    /// damage too (#1061).
     #[test]
-    fn spatial_diff_rejects_unsupported_order() {
-        let t = ComplexPackingTemplate {
-            num_groups: 1,
-            group_length_last: 1,
-            ..complex_template_base()
+    fn spatial_diff_classes_each_undefined_order() {
+        let refuse = |order: u8| {
+            let t = ComplexPackingTemplate {
+                num_groups: 1,
+                group_length_last: 1,
+                ..complex_template_base()
+            };
+            decode_values(&[0u8; 16], spd_template(t, order, 1), None, 1).expect_err("must reject")
         };
-        let err = decode_values(&[0u8; 16], spd_template(t, 3, 1), None, 1)
-            .expect_err("must reject order 3");
-        match err {
-            FieldglassError::UnsupportedSection(msg) => {
-                assert!(msg.contains("spatial-differencing order 3"), "msg: {msg}");
-            }
-            other => panic!("expected UnsupportedSection, got {other:?}"),
+        for order in [0, 3, 191] {
+            assert_damaged(
+                refuse(order),
+                &[
+                    &format!("spatial-differencing order {order}"),
+                    "reserved",
+                    "Code Table 5.6",
+                ],
+            );
         }
+        for order in [192, 254] {
+            assert_unread(
+                refuse(order),
+                &[
+                    &format!("spatial-differencing order {order}"),
+                    "local use",
+                    "Code Table 5.6",
+                ],
+            );
+        }
+        assert_damaged(
+            refuse(255),
+            &["spatial-differencing order", "coded missing (255"],
+        );
     }
 
     #[test]
@@ -3161,12 +3240,7 @@ mod tests {
         // the reserved management value.
         let err = decode_values(&[0u8; 16], spd_template(t, 1, 1), None, 1)
             .expect_err("must reject reserved management");
-        match err {
-            FieldglassError::UnsupportedSection(msg) => {
-                assert!(msg.contains("missing-value management"), "msg: {msg}");
-            }
-            other => panic!("expected UnsupportedSection, got {other:?}"),
-        }
+        assert_damaged(err, &["missing-value management", "reserved"]);
     }
 
     #[test]
@@ -3278,13 +3352,21 @@ mod tests {
     #[test]
     fn ieee_packing_rejects_128bit_precision() {
         let err = decode_values(&[0u8; 16], ieee_template(3), None, 1).expect_err("must reject");
-        match err {
-            FieldglassError::UnsupportedSection(msg) => {
-                assert!(msg.contains("5.4"), "names template: {msg}");
-                assert!(msg.contains("128"), "names 128-bit: {msg}");
-            }
-            other => panic!("expected UnsupportedSection, got {other:?}"),
+        assert_unread(err, &["5.4", "128"]);
+    }
+
+    /// Code Table 5.7 defines 1, 2 and 3 and has no local-use range: 0 and 4
+    /// to 254 are reserved, which is damage, and missing (255) leaves the
+    /// width of every value unknown, which is damage too (#1061).
+    #[test]
+    fn ieee_packing_classes_each_undefined_precision() {
+        for precision in [0, 4, 192, 254] {
+            let err = decode_values(&[0u8; 16], ieee_template(precision), None, 1)
+                .expect_err("must reject");
+            assert_damaged(err, &["precision", "reserved", "Code Table 5.7"]);
         }
+        let err = decode_values(&[0u8; 16], ieee_template(255), None, 1).expect_err("must reject");
+        assert_damaged(err, &["precision", "coded missing (255"]);
     }
 
     #[test]

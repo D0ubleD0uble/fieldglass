@@ -105,3 +105,34 @@ fn ieee_precision_128bit_is_rejected() {
         other => panic!("expected UnsupportedSection, got {other:?}"),
     }
 }
+
+/// A precision the table does not define is damage, not a valid file this
+/// reader does not read (#1061). eccodes' `grib1/precision.table` (Code
+/// Table 5.7 as GRIB1's `grid_ieee` uses it) defines 1, 2, 3 and 255,
+/// missing. 0 and 4 to 254 name no width, and missing leaves the width
+/// unknown, so the values cannot be read.
+#[test]
+fn an_undefined_ieee_precision_is_damage() {
+    for (precision, needle) in [
+        (0u8, "reserved"),
+        (4, "reserved"),
+        (254, "reserved"),
+        (255, "missing (255)"),
+    ] {
+        let mut bytes = IEEE64_FIXTURE.to_vec();
+        let reader = Grib1Reader::from_bytes(bytes.clone()).expect("fixture parses");
+        let s = reader.messages[0].bds_range.start as usize;
+        bytes[s + 11] = precision;
+        let reader = Grib1Reader::from_bytes(bytes).expect("patched fixture parses");
+        let err = reader
+            .decode_message_values(0)
+            .expect_err("undefined precision rejected");
+        match err.kind() {
+            fieldglass_core::FieldglassError::Parse(msg) => {
+                assert!(msg.contains("grid_ieee"), "msg = {msg:?}");
+                assert!(msg.contains(needle), "{precision}: {msg:?}");
+            }
+            other => panic!("precision {precision}: expected Parse, got {other:?}"),
+        }
+    }
+}

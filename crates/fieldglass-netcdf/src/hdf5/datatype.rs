@@ -352,7 +352,14 @@ pub fn decode(body: &[u8]) -> Result<Datatype, FieldglassError> {
             variable_length: false,
             first_element_only: false,
         }),
-        other => Err(unsupported_class(other)),
+        // The format specification defines classes 0 to 10 in a four-bit
+        // field. One of those this reader does not decode is a valid type it
+        // leaves alone; 11 to 15 name no datatype, so the message is damaged
+        // (#1061).
+        other @ 0..=10 => Err(unsupported_class(other)),
+        other => Err(FieldglassError::Parse(format!(
+            "HDF5 datatype class {other} is reserved: the format defines classes 0 to 10"
+        ))),
     }
 }
 
@@ -1084,6 +1091,21 @@ mod tests {
                 }
                 other => panic!("class {class}: expected UnsupportedSection, got {other:?}"),
             }
+        }
+    }
+
+    /// The format specification defines classes 0 to 10 in a four-bit field.
+    /// 11 to 15 name no datatype, so the message is damaged, not a valid
+    /// type this reader leaves alone (#1061).
+    #[test]
+    fn rejects_a_reserved_class_as_malformed() {
+        for class in 11u8..=15 {
+            let err = decode(&datatype(class, 0x00, 4)).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::Parse(m) if m.contains(&format!("class {class}"))),
+                "class {class}: {err:?}"
+            );
+            assert_eq!(unsupported_cause(&datatype(class, 0x00, 4)), None);
         }
     }
 

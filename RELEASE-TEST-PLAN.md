@@ -791,6 +791,17 @@ message matches twice and the panel must ask which one. Copy it first:
   `crates/fieldglass/tests/display_field.rs`, and the HDF5 moves by the
   `..._is_unsupported_and_an_undefined_..._is_corrupt` tests in
   `crates/fieldglass-netcdf/src/hdf5`.
+- **#1061, a value the format doesn't define is `decode`.** Again a change
+  to the code an error carries, which the extension does not show. Its
+  `.message` now starts `parse error:` and says whether the value is
+  reserved, coded missing or for local use. Two things do show, and no
+  committed fixture has either, so neither is a manual step: an HDF5 file
+  with a datatype of a reserved class fails to open instead of listing that
+  dataset as one Fieldglass doesn't read, and a GRIB2 complex-packed field
+  whose group splitting method is coded missing now draws.
+  `crates/fieldglass/tests/damaged_is_decode.rs` patches one value of a
+  committed GRIB1, GRIB2, Zarr or HDF5 fixture at a time and reads it
+  through `Session`; the reader unit tests cover every value range.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is
