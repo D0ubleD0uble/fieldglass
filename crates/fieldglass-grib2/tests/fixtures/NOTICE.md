@@ -900,10 +900,13 @@ with §3 rewritten:
   the points stored. A real ECMWF area cut (Code Table 3.11 code 1, full-circle
   `pl`) stores fewer points than `sum(pl)` and is refused at decode by the
   `sum(pl)` cross-check; reading one is left for the sub-area follow-up
-  (#1773). Both refusals say this build cannot yet place or decode a reduced
+  (#1773). The placement refusal says this build cannot yet place a reduced
   grid over part of a circle, as `unsupported` rather than as bad parameters
-  or a malformed message (#1967; the umbrella's
-  `reduced_gg_n32_sub_area.grib2` is an eccodes-built area cut). The
+  (#1967). So does the decode refusal of a reduced Gaussian area cut whose §3
+  count is exactly eccodes' `numberOfDataPointsExpected` (the umbrella's
+  `reduced_gg_n32_sub_area.grib2` is one eccodes built); any other count, and
+  any reduced lat/lon cut, for which neither WMO nor eccodes defines a count,
+  is still a malformed message. The
   span is read eastward, so a grid whose last longitude is below its first,
   such as 180° around to 170°, is global here where eccodes'
   `|lon_last - lon_first|` calls it local. It is read eastward whatever the

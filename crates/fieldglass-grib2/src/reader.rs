@@ -466,9 +466,10 @@ impl<S: ByteSource> Grib2Reader<S> {
         // fact about its own layout: `sum(PL)` must be the count §3 declares,
         // which is what makes the `PL` list trustworthy enough to expand by.
         //
-        // One disagreement is no damage: an area cut whose list still counts
-        // each full circle (Code Table 3.11 code 1) stores only the points
-        // inside its corners. That file is valid and this build cannot decode
+        // One disagreement is no damage: an area cut of a reduced Gaussian
+        // grid whose list still counts each full circle (Code Table 3.11
+        // code 1) stores exactly the points inside its corners. That file is
+        // valid and this build cannot decode
         // it yet (#1773), so it says that rather than calling the message
         // malformed (#1967).
         if msg.gds.lists_full_circles_over_part_of_one() {

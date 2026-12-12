@@ -1309,9 +1309,13 @@ pub(crate) fn require_reprojectable(
 /// yet (#1773): both readers decline it, under its reduced family's name, for
 /// that reason alone, and it still carries its usable `points_per_row`. A
 /// reduced grid declined for an unusable list has none, so it keeps the
-/// generic wording. The refusal says which (#1967).
+/// generic wording, and so does one whose rows are all empty, which has no
+/// circle to cover part of. The refusal says which (#1967).
 fn declined_detail(family: &str, points_per_row: Option<&[u32]>, consequence: &str) -> String {
-    if points_per_row.is_some() && matches!(family, "reduced_latlon" | "reduced_gaussian") {
+    let part_circle = points_per_row
+        .is_some_and(|pl| fieldglass_core::reduced_raster_width(pl) > 0)
+        && matches!(family, "reduced_latlon" | "reduced_gaussian");
+    if part_circle {
         format!(
             "the {family:?} grid covers only part of a circle of latitude, and this build \
              cannot yet place a reduced grid that does, so {consequence}"
@@ -6323,6 +6327,22 @@ mod planar_geolocation_tests {
             "the real Eta cone geolocates"
         );
         assert!(require_reprojectable(&real, "lambert", None).is_ok());
+    }
+
+    /// A declined reduced grid is refused as a part circle only when its list
+    /// is usable and has a row with points in it (#1967); a list of empty
+    /// rows has no circle to cover part of.
+    #[test]
+    fn only_a_reduced_list_with_points_is_refused_as_a_part_circle() {
+        let part = |family, pl: Option<&[u32]>| {
+            declined_detail(family, pl, "x").contains("covers only part of a circle")
+        };
+        assert!(part("reduced_gaussian", Some(&[4, 8, 4])));
+        assert!(part("reduced_latlon", Some(&[0, 8, 0])));
+        assert!(!part("reduced_gaussian", Some(&[0, 0, 0])));
+        assert!(!part("reduced_latlon", Some(&[])));
+        assert!(!part("reduced_gaussian", None));
+        assert!(!part("gaussian", Some(&[4, 8, 4])));
     }
 
     /// The other way to collapse a polar stereographic plane, and the one a

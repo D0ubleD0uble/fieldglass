@@ -1,10 +1,11 @@
 use crate::bds::{
     BDS_HEADER_PREFIX, BdsHeader, decode_values, parse_bds_header, parse_bds_header_prefix,
 };
-use crate::bms::{Bitmap, parse_bitmap};
+use crate::bms::{Bitmap, bits_held, parse_bitmap};
 use crate::gds::{GridDescription, parse_grid_description};
 use crate::is::{IndicatorSection, parse_indicator};
 use crate::packing::matrix::{decode_matrix_of_values, is_matrix_of_values};
+use crate::packing::simple::simple_values_held;
 use crate::packing::spherical::{SpectralCoefficients, decode_spectral};
 use crate::pds::{ProductDefinition, parse_product_definition};
 use crate::tables::LevelValue;
@@ -442,13 +443,13 @@ impl<S: ByteSource> Grib1Reader<S> {
         let (bitmap, bds_bytes) = match msg.bms_range {
             Some(bms) => {
                 let bms_bytes = self.prefetch_then_read(&[bms, msg.bds_range])?;
-                let bitmap = parse_bitmap(&bms_bytes, expected_count).map_err(|e| {
-                    reworded_for_area_cut(e, gds, expected_count).at(ErrorLocation::section(
-                        SECTION_BMS,
-                        bms.start,
-                    )
-                    .in_message(message_index))
-                })?;
+                let bitmap =
+                    parse_bitmap(&bms_bytes, expected_count).map_err(|e| {
+                        let held = bits_held(&bms_bytes);
+                        reworded_for_area_cut(e, gds, expected_count, held)
+                            .at(ErrorLocation::section(SECTION_BMS, bms.start)
+                                .in_message(message_index))
+                    })?;
                 (Some(bitmap), read_exact(&self.source, msg.bds_range)?)
             }
             None => (None, self.prefetch_then_read(&[msg.bds_range])?),
@@ -498,7 +499,14 @@ impl<S: ByteSource> Grib1Reader<S> {
             inputs.runs,
         )
         .map_err(|e| {
-            reworded_for_area_cut(e, inputs.gds, inputs.expected_count).at(inputs.data_at.clone())
+            // With a bit-map, a cut is refused at the bit-map, before here.
+            let held = inputs
+                .bitmap
+                .is_none()
+                .then(|| simple_values_held(&inputs.header))
+                .flatten();
+            reworded_for_area_cut(e, inputs.gds, inputs.expected_count, held)
+                .at(inputs.data_at.clone())
         })
     }
 
@@ -932,36 +940,36 @@ impl DecodeInputs<'_> {
     }
 }
 
-/// A refusal of a grid's values, reworded when the grid is a reduced
-/// Gaussian one over part of a circle (#1967).
+/// A refusal of a grid's values, reworded when the grid is an area cut of a
+/// reduced Gaussian grid (#1967).
 ///
 /// GRIB1 has no Code Table 3.11, and eccodes reads a reduced Gaussian list
 /// as counting each full circle (`number_of_points_gaussian` in its
-/// `grid_definition_4.def`): an ECMWF area cut keeps the global list and
-/// stores only the points inside its corners. Its values then do not fill
-/// the `sum(PL)` points the decode is sized to, and the packing refuses them
-/// as malformed. The file is valid and this build cannot decode it yet
-/// (#1773), so the refusal says that instead, as
-/// [`FieldglassError::UnsupportedSection`], and keeps the packing's reason.
-/// The GRIB2 reader says the same at its `sum(PL)` check, where Code Table
-/// 3.11 code 1 states that the list counts full circles.
+/// `grid_definition_gaussian.def`): an ECMWF area cut keeps the global list
+/// and stores only the points inside its corners,
+/// [`GridDescription::area_cut_points`] of them. Its bit-map or its values
+/// then fall short of the `sum(PL)` points the decode is sized to, and the
+/// reader refuses them as malformed. The file is valid and this build cannot
+/// decode it yet (#1773), so the refusal says that instead, as
+/// [`FieldglassError::UnsupportedSection`], and keeps the reader's reason.
+/// The GRIB2 reader says the same at its `sum(PL)` check.
 ///
-/// A grid whose corners close the circle keeps the parse error: its count is
-/// wrong for some other reason. So does a reduced lat/lon grid, whose list
-/// eccodes reads as the points stored. GRIB1 states no count of the points
-/// it stores, so a reduced Gaussian grid over part of a circle cannot be told
-/// from a damaged one without decoding it: any parse error from its bit-map
-/// or its values is reworded, with the reader's own reason kept in
-/// parentheses.
+/// `held` is how many points the refusing section holds: the bits of the
+/// bit-map, or the values of a `grid_simple` section with no bit-map. Only a
+/// section holding exactly the cut's points is reworded; any other refusal is
+/// a damaged section and stays a parse error. The cut's points are always
+/// fewer than the list adds up to, since its corners leave out at least one
+/// point of the widest row, and that shortfall is what each section refuses
+/// past its header checks, so the refusal reworded is the count's own.
 fn reworded_for_area_cut(
     e: FieldglassError,
     gds: &GridDescription,
     expected_count: usize,
+    held: Option<usize>,
 ) -> FieldglassError {
     match e {
         FieldglassError::Parse(reason)
-            if matches!(gds, GridDescription::ReducedGaussian(_))
-                && gds.covers_part_of_a_circle() =>
+            if held.is_some_and(|n| n < expected_count) && held == gds.area_cut_points() =>
         {
             FieldglassError::UnsupportedSection(format!(
                 "the {:?} grid covers only part of a circle of latitude, and this build \

@@ -26,7 +26,8 @@ values are `100*row + point`, so a point names its own place.
 
 **Encode with the wheel, verify with the pin.** The PyPI wheel writes the
 messages; eccodes 2.34.1 on PATH is the oracle that says what was written. The
-builder asserts the keys below, and that `grib_get_data` lists exactly the
+builder asserts the keys below, among them `numberOfDataPointsExpected`,
+eccodes' own count of an area cut, and that `grib_get_data` lists exactly the
 stored points, all at longitudes in 0..90.
 
 Usage:  python3 tools/build_reduced_sub_area_fixtures.py
@@ -111,6 +112,9 @@ def build(source: pathlib.Path, out: pathlib.Path, masked: bool) -> None:
         "gridType": "reduced_gg",
         "Nj": str(len(pl)),
         "numberOfDataPoints": str(total),
+        # eccodes' own count of an area cut, which fieldglass-core's
+        # `reduced_gaussian_sub_area_points` reproduces.
+        "numberOfDataPointsExpected": str(total),
         "longitudeOfLastGridPointInDegrees": "90",
         "bitmapPresent": "1" if masked else "0",
     }

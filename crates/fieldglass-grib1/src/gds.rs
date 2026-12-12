@@ -655,14 +655,41 @@ impl GridDescription {
     ///
     /// Such a grid is valid and this build cannot place it yet (#1773): its
     /// placement is declined, and its refusals say so (#1967). The GRIB2
-    /// reader asks the same question of its section.
+    /// reader asks the same question of its section. A grid of no rows, or of
+    /// only empty ones, has no circle to cover part of, so it is not one.
     pub(crate) fn covers_part_of_a_circle(&self) -> bool {
         let (lon_first, lon_last, pl) = match self {
             Self::ReducedLatLon(g) => (g.lon_first, g.lon_last, &g.points_per_row),
             Self::ReducedGaussian(g) => (g.lon_first, g.lon_last, &g.points_per_row),
             _ => return false,
         };
-        !fieldglass_core::reduced_grid_is_global(lon_first, lon_last, pl)
+        fieldglass_core::reduced_raster_width(pl) > 0
+            && !fieldglass_core::reduced_grid_is_global(lon_first, lon_last, pl)
+    }
+
+    /// How many points a reduced Gaussian grid over part of a circle stores
+    /// when its list counts each full circle, as an ECMWF area cut does:
+    /// [`fieldglass_core::reduced_gaussian_sub_area_points`], eccodes'
+    /// `numberOfDataPointsExpected` for GRIB1. `None` for every other grid.
+    ///
+    /// eccodes defines no such count for a reduced lat/lon grid, whose list
+    /// it reads as the points stored.
+    pub(crate) fn area_cut_points(&self) -> Option<usize> {
+        /// GRIB1 states longitudes in millidegrees.
+        const ANGULAR_PRECISION: f64 = 1e-3;
+        let Self::ReducedGaussian(g) = self else {
+            return None;
+        };
+        if !self.covers_part_of_a_circle() {
+            return None;
+        }
+        fieldglass_core::reduced_gaussian_sub_area_points(
+            g.lon_first,
+            g.lon_last,
+            &g.points_per_row,
+            ANGULAR_PRECISION,
+        )
+        .and_then(|n| usize::try_from(n).ok())
     }
 
     /// The `(lat, lon)` of the declared first grid point. Unlike

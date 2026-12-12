@@ -968,7 +968,8 @@ impl GridDefinitionSection {
     ///
     /// Such a grid is valid and this build cannot place it yet (#1773): its
     /// placement is declined, and its refusals say so (#1967). The GRIB1
-    /// reader asks the same question of its GDS.
+    /// reader asks the same question of its GDS. A list of only empty rows
+    /// has no circle to cover part of, so it is not one.
     pub(crate) fn covers_part_of_a_circle(&self) -> bool {
         let Some(pl) = self.points_per_row() else {
             return false;
@@ -978,23 +979,37 @@ impl GridDefinitionSection {
             GridTemplate::Gaussian(t) => (t.lo1, t.lo2),
             _ => return false,
         };
-        !fieldglass_core::reduced_grid_is_global(lo1, lo2, pl)
+        fieldglass_core::reduced_raster_width(pl) > 0
+            && !fieldglass_core::reduced_grid_is_global(lo1, lo2, pl)
     }
 
-    /// Whether §3's list counts the points of each full circle of latitude
-    /// (Code Table 3.11 code 1) while its corners cover only part of one, and
-    /// §3 counts fewer points than the list adds up to: an ECMWF area cut,
-    /// which keeps the global list and stores only the points inside its
-    /// corners. Valid, and this build cannot decode it yet (#1773, #1967).
+    /// Whether this is an ECMWF area cut of a reduced Gaussian grid: §3's
+    /// list counts the points of each full circle of latitude (Code Table
+    /// 3.11 code 1), its corners cover only part of one, and §3 counts
+    /// exactly the points of those circles inside the corners, as
+    /// [`fieldglass_core::reduced_gaussian_sub_area_points`] counts them
+    /// (eccodes' `numberOfDataPointsExpected`). Valid, and this build cannot
+    /// decode it yet (#1773, #1967).
     ///
-    /// Only code 1 says the list counts full circles. Under any other code a
-    /// count below `sum(PL)` is a section that disagrees with itself.
+    /// Any other count disagrees with the list, and stays a damaged section.
+    /// So does a reduced lat/lon grid: neither WMO nor eccodes defines which
+    /// points a cut of one keeps.
     pub(crate) fn lists_full_circles_over_part_of_one(&self) -> bool {
         const LIST_COUNTS_FULL_CIRCLES: u8 = 1;
+        /// GRIB2 states longitudes in micro-degrees.
+        const ANGULAR_PRECISION: f64 = 1e-6;
+        let GridTemplate::Gaussian(t) = &self.template else {
+            return false;
+        };
         self.optional_list_interp == LIST_COUNTS_FULL_CIRCLES
             && self.covers_part_of_a_circle()
             && self.points_per_row().is_some_and(|pl| {
-                u64::from(self.num_data_points) < pl.iter().map(|&n| u64::from(n)).sum::<u64>()
+                fieldglass_core::reduced_gaussian_sub_area_points(
+                    t.lo1,
+                    t.lo2,
+                    pl,
+                    ANGULAR_PRECISION,
+                ) == Some(u64::from(self.num_data_points))
             })
     }
 

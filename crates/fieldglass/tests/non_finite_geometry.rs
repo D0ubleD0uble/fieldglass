@@ -1180,7 +1180,17 @@ fn section_3(bytes: &[u8]) -> usize {
 /// interpretation of the list (octet 12) and its own count of points (octets
 /// 7-10).
 fn grib2_with(fixture: &str, lo2_micro: u32, interp: Option<u8>, points: Option<u32>) -> Vec<u8> {
-    let mut bytes = std::fs::read(format!("{G2}{fixture}")).expect("fixture");
+    let bytes = std::fs::read(format!("{G2}{fixture}")).expect("fixture");
+    grib2_bytes_with(bytes, lo2_micro, interp, points)
+}
+
+/// [`grib2_with`] on a message already read.
+fn grib2_bytes_with(
+    mut bytes: Vec<u8>,
+    lo2_micro: u32,
+    interp: Option<u8>,
+    points: Option<u32>,
+) -> Vec<u8> {
     let at = section_3(&bytes);
     bytes[at + 59..at + 63].copy_from_slice(&lo2_micro.to_be_bytes());
     if let Some(code) = interp {
@@ -1370,18 +1380,18 @@ fn an_area_cut_whose_list_counts_full_circles_is_refused_as_not_yet_decoded() {
         part_circle_decode("reduced_gaussian", 1586, 6114)
     );
 
-    // The same for a reduced lat/lon grid under code 1: the 10° fixture's
-    // rows cut to 0..100° and §3 counting fewer points than its list.
+    // Another cut of the same N32, to 0..100°, counting the 1734 points
+    // eccodes' `numberOfDataPointsExpected` gives for it.
     let refusal = refused_decode(grib2_with(
-        "reduced_latlon_10deg.grib2",
+        "reduced_gaussian_pressure_level.grib2",
         100_000_000,
         Some(1),
-        Some(120),
+        Some(1734),
     ));
     assert_eq!(refusal.code(), "unsupported");
     assert_eq!(
         refusal.message(),
-        part_circle_decode("reduced_latlon", 120, 410)
+        part_circle_decode("reduced_gaussian", 1734, 6114)
     );
 
     // GRIB1 has no Code Table 3.11. eccodes reads a reduced Gaussian list as
@@ -1466,6 +1476,44 @@ fn a_count_wrong_for_another_reason_is_still_refused_as_damaged() {
         );
     }
 
+    // A reduced lat/lon sub-area under code 1: neither WMO nor eccodes says
+    // which points a cut of one keeps, so no count is a cut's, not even the
+    // 125 a Gaussian cut with this list and these corners keeps. The 10°
+    // fixture's empty polar rows get a point each, so that count is defined.
+    let mut bytes = grib2_with(
+        "reduced_latlon_10deg.grib2",
+        100_000_000,
+        Some(1),
+        Some(125),
+    );
+    let at = section_3(&bytes);
+    bytes[at + 73] = 1;
+    bytes[at + 109] = 1;
+    let refusal = refused_decode(bytes);
+    assert_eq!(refusal.code(), "decode");
+    assert_eq!(
+        refusal.message(),
+        "parse error: reduced grid of 19 rows = 412 points disagree with the \
+         GDS-declared 125 data points (at message 0)"
+    );
+
+    // The GRIB2 area cut counting any number of points but the 1586 its
+    // corners hold: too few, or one too many.
+    for declared in [7, 1585, 1587] {
+        let cut = std::fs::read("tests/fixtures/reduced_gg_n32_sub_area.grib2").expect("fixture");
+        let bytes = grib2_bytes_with(cut, 90_000_000, None, Some(declared));
+        let refusal = refused_decode(bytes);
+        assert_eq!(refusal.code(), "decode", "count {declared}");
+        assert_eq!(
+            refusal.message(),
+            format!(
+                "parse error: reduced grid of 64 rows = 6114 points disagree with the \
+                 GDS-declared {declared} data points (at message 0)"
+            ),
+            "count {declared}"
+        );
+    }
+
     // GRIB1: the area cut's corners widened back to the full circle, so its
     // short data section is a damaged global grid; and the cut retyped to a
     // reduced lat/lon grid, whose list eccodes reads as the points stored.
@@ -1482,5 +1530,81 @@ fn a_count_wrong_for_another_reason_is_still_refused_as_damaged() {
              section 4, byte 220)",
             "{what}"
         );
+    }
+
+    // A damaged area cut: its data section's width changed from 16 bits to
+    // 15, so it holds 1691 values, not the 1586 its corners hold.
+    let mut bytes = cut.clone();
+    assert_eq!(bytes[220 + 10], 16, "bits per value");
+    bytes[220 + 10] = 15;
+    let refusal = refused_decode(bytes);
+    assert_eq!(refusal.code(), "decode");
+    assert_eq!(
+        refusal.message(),
+        "parse error: BDS holds 1691 values but 6114 are required (at message 0, \
+         section 4, byte 220)"
+    );
+
+    // A damaged area cut with a bit-map: its bit-map cut short by 100 octets,
+    // so it holds 786 bits, not the 1586 its corners hold.
+    let bitmap =
+        std::fs::read("tests/fixtures/reduced_gg_n32_sub_area_bitmap.grib1").expect("fixture");
+    let refusal = refused_decode(grib1_bitmap_cut_short(&bitmap, 100));
+    assert_eq!(refusal.code(), "decode");
+    assert_eq!(
+        refusal.message(),
+        "parse error: BMS holds 786 bits but the grid has 6114 points (at message 0, \
+         section 3, byte 220)"
+    );
+}
+
+/// A single-message GRIB1 with a bit-map whose bit-map loses its last `by`
+/// octets, its own length and the message's restated to match.
+fn grib1_bitmap_cut_short(bytes: &[u8], by: usize) -> Vec<u8> {
+    let u24 = |at: usize| {
+        usize::from(bytes[at]) << 16 | usize::from(bytes[at + 1]) << 8 | usize::from(bytes[at + 2])
+    };
+    let put = |out: &mut Vec<u8>, at: usize, n: usize| {
+        out[at..at + 3].copy_from_slice(&(n as u32).to_be_bytes()[1..]);
+    };
+    let gds = 8 + u24(8);
+    let bms = gds + u24(gds);
+    let bms_len = u24(bms);
+    let mut out = bytes[..bms + bms_len - by].to_vec();
+    out.extend_from_slice(&bytes[bms + bms_len..]);
+    put(&mut out, bms, bms_len - by);
+    put(&mut out, 4, u24(4) - by);
+    out
+}
+
+/// A reduced grid whose rows are all empty has no circle to cover part of:
+/// whatever its corners, neither reader declines it as a part circle. It is
+/// placed as the grid of no columns it is, which has no raster to draw.
+#[test]
+fn a_reduced_grid_of_empty_rows_is_not_a_part_circle() {
+    let mut grib2 = grib2_with("reduced_latlon_10deg.grib2", 100_000_000, Some(2), Some(0));
+    let at = section_3(&grib2);
+    grib2[at + 72..at + 110].fill(0);
+
+    // GRIB1: the N32 cut to 0..100°, its list (GDS octet 5 says where) zeroed.
+    let mut grib1 = grib1_with(&n32_grib1(), 100_000, None);
+    let pds_len = usize::from(grib1[8]) << 16 | usize::from(grib1[9]) << 8 | usize::from(grib1[10]);
+    let gds = 8 + pds_len;
+    let pl = gds + usize::from(grib1[gds + 4]) - 1;
+    grib1[pl..pl + 2 * 64].fill(0);
+
+    for (what, bytes) in [("GRIB2", grib2), ("GRIB1", grib1)] {
+        let session = Session::open(bytes).expect("opens");
+        let georef = session.place_message(0).expect("places");
+        assert!(
+            georef
+                .points_per_row
+                .as_deref()
+                .is_some_and(|pl| pl.iter().all(|&n| n == 0)),
+            "{what}: {:?}",
+            georef.points_per_row
+        );
+        assert_eq!(georef.placement, Placement::NoRaster, "{what}");
+        assert_ne!(georef.kind, "unsupported", "{what}: declined");
     }
 }
