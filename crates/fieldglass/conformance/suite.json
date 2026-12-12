@@ -39007,6 +39007,70 @@
       }
     },
     {
+      "id": "whole_numbers/variables",
+      "fixture": "fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5",
+      "op": "variables",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": [
+        {
+          "attributesNotRead": null,
+          "coordinatesNotWritten": null,
+          "defaultXDim": 1,
+          "defaultYDim": 0,
+          "detectedTimeDim": null,
+          "detectedXDim": null,
+          "detectedYDim": null,
+          "dims": [
+            {
+              "length": 40,
+              "name": "phony_dim_0"
+            },
+            {
+              "length": 20,
+              "name": "phony_dim_1"
+            }
+          ],
+          "dtype": "int",
+          "index": 0,
+          "name": "dset_szip",
+          "notPlaced": null,
+          "placedByName": null,
+          "units": null,
+          "wholeNumbers": true
+        }
+      ]
+    },
+    {
       "id": "curvilinear/decode_slice",
       "fixture": "fieldglass-netcdf/tests/fixtures/mirs_swath_n21.nc",
       "op": "decodeSlice",

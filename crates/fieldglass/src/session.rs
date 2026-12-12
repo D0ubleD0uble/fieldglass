@@ -1062,9 +1062,15 @@ fn listing(
 }
 
 /// Whether `array`'s slices hold whole numbers (#1950): stored as integers,
-/// and not unpacked by a `scale_factor` or `add_offset`, which turn them into
-/// physical quantities with fractions. A fill value or a valid range only masks
-/// cells, so it leaves them whole.
+/// and unpacked by no `scale_factor` or
+/// `add_offset`, or by ones that are themselves whole. A fractional scale or
+/// offset turns them into physical quantities with fractions. A fill value or
+/// a valid range only masks cells, so it leaves them whole.
+///
+/// CF says the unpacked type is the type of the attribute, so integer scale
+/// and offset give integers. The model keeps an attribute's numbers as `f64`
+/// and not its type, so this judges them by value: `2.0` counts as whole,
+/// and the unpacked values are whole numbers either way.
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 fn whole_numbers(source: &dyn ArraySource, array: &RenderableArray) -> bool {
     if !matches!(
@@ -1078,7 +1084,8 @@ fn whole_numbers(source: &dyn ArraySource, array: &RenderableArray) -> bool {
         .map(|d| d.attributes.as_slice())
         .unwrap_or_default();
     let unpacking = CfUnpacking::from_attributes(attributes);
-    unpacking.scale() == 1.0 && unpacking.offset() == 0.0
+    let whole = |v: f64| v.is_finite() && v.fract() == 0.0;
+    whole(unpacking.scale()) && whole(unpacking.offset())
 }
 
 /// The Y and X axes a variable of `rank` dimensions opens on (#1397).

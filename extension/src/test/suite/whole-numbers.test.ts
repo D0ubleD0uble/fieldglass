@@ -23,6 +23,7 @@ import {
   composeRangeText,
   formatReading,
 } from "../../render-panel";
+import { loadNative } from "../../native";
 import {
   classicNetcdf,
   extensionPath,
@@ -151,6 +152,56 @@ suite("An integer variable reads as whole numbers (#1950)", function () {
         }
       }
     } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("switching variables in one panel follows the variable drawn", async () => {
+    // One file with an int32 `ints` and a float64 `floats` holding whole
+    // values, 100 to 250: the page's `WHOLE` is set again by every render, so
+    // the readouts follow the variable on screen and not the one the page
+    // was written for.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1950-"));
+    const file = path.join(dir, "ints-and-floats.nc");
+    const values = Array.from({ length: 16 }, (_, i) => 100 + i * 10);
+    fs.writeFileSync(
+      file,
+      classicNetcdf([["y", 4], ["x", 4]], [
+        { name: "ints", dims: ["y", "x"], attrs: {}, values, int: true },
+        { name: "floats", dims: ["y", "x"], attrs: {}, values },
+      ]),
+    );
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const listed = native.open(fs.readFileSync(file)).variables();
+    const index = (name: string) => listed.find((v) => v.name === name)!.index;
+    assert.deepStrictEqual(listed.map((v) => [v.name, v.wholeNumbers]), [["ints", true], ["floats", false]]);
+    const p = await provider();
+    const editor = await openEditor(p, file);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: index("ints") }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "ints drawn");
+      const read = async (name: string, whole: boolean) => {
+        let from = panel.sent.length;
+        await panel.drive([{ id: "slice-variable", value: index(name) }]);
+        const drawn = await panel.waitSent(isType("gridReady"), from, `${name} drawn`);
+        assert.strictEqual(drawn.wholeNumbers, whole, name);
+        from = panel.sent.length;
+        await panel.probe(0.9, 0.9);
+        await panel.waitSent(isType("probeResult"), from, "the probe");
+        const state = await panel.drive([]);
+        const probed = valueOf(state.probe);
+        const decimals = (t: string) => /\d\.\d/.test(t);
+        assert.strictEqual(decimals(probed), !whole, `${name}: probe "${probed}"`);
+        assert.strictEqual(decimals(state.status), !whole, `${name}: status "${state.status}"`);
+        assert.strictEqual(state.colorbarLabels.some(decimals), !whole, `${name}: color bar ${state.colorbarLabels}`);
+      };
+      await read("floats", false);
+      await read("ints", true);
+      await read("floats", false);
+    } finally {
+      panel.dispose();
+      editor.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

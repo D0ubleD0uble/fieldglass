@@ -67,12 +67,16 @@ fn a_scaled_integer_and_a_float_are_not() {
 fn zarr_follows_the_same_rule() {
     let plain = r#"{"_ARRAY_DIMENSIONS":["y","x"]}"#;
     let scaled = r#"{"_ARRAY_DIMENSIONS":["y","x"],"scale_factor":0.5}"#;
-    let offset = r#"{"_ARRAY_DIMENSIONS":["y","x"],"add_offset":10}"#;
+    let fractional_offset = r#"{"_ARRAY_DIMENSIONS":["y","x"],"add_offset":10.5}"#;
+    // Whole scale and offset unpack to whole numbers (CF: the unpacked type is
+    // the attribute's).
+    let whole_scale = r#"{"_ARRAY_DIMENSIONS":["y","x"],"scale_factor":2,"add_offset":10}"#;
     for (dtype, attrs, whole) in [
         ("<i4", plain, true),
         ("|u1", plain, true),
         ("<i4", scaled, false),
-        ("<i4", offset, false),
+        ("<i4", fractional_offset, false),
+        ("<i4", whole_scale, true),
         ("<f8", plain, false),
     ] {
         let vars = Session::open_store(store(dtype, attrs))
