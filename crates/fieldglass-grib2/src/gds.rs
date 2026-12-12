@@ -618,6 +618,41 @@ impl HealpixTemplate {
     }
 }
 
+/// GRIB2 §3.101 — the general unstructured grid, which ICON is published on.
+///
+/// The template carries no coordinates at all. It names a mesh by a 16-byte
+/// UUID and a grid number, and names which of the mesh's point sets the
+/// values sit on by the reference number (cell centers, vertices and edge
+/// midpoints are each their own set; which number is which is the originating
+/// center's convention, not WMO's). The positions come from outside the
+/// message: for DWD, the CLAT and CLON messages on the same grid
+/// ([`crate::Grib2Message::unstructured_coordinate`]), see ADR-0019.
+///
+/// The values decode as one row of [`Self::number_of_points`] cells:
+/// [`GridDefinitionSection::dimensions`] reports `(N, 1)`, so statistics and a
+/// matrix export need no coordinates. The row is the order the message stores
+/// its points in, which is the order of the grid's own point list; it is not a
+/// row of a raster and has no neighbors across it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UnstructuredTemplate {
+    /// Shape of the Earth (Code Table 3.2), octet 15. The only octet of the
+    /// usual shape block this template has: it states no radius or axes.
+    pub shape_of_earth: u8,
+    /// Number of the grid used, as the originating center numbers its grids
+    /// (`numberOfGridUsed`, octets 16-18). DWD's ICON-D2 grid is 47.
+    pub number_of_grid_used: u32,
+    /// Which of the mesh's point sets the values are on
+    /// (`numberOfGridInReference`, octet 19). DWD numbers the cell centers 1
+    /// and the edge midpoints 3.
+    pub number_of_grid_in_reference: u8,
+    /// The horizontal grid's UUID (`uuidOfHGrid`, octets 20-35), as stored.
+    pub uuid_of_h_grid: [u8; 16],
+    /// How many points the values are on: §3's own count (octets 7-10),
+    /// repeated here so the template is the whole of what names the grid.
+    pub number_of_points: u32,
+}
+
 /// Parsed template payload. Templates outside the supported set surface as
 /// `Unsupported` so callers can still expose section-header fields and a
 /// useful name without erroring out.
@@ -649,6 +684,9 @@ pub enum GridTemplate {
     BiFourier(BiFourierTemplate),
     /// §3.150 — HEALPix.
     Healpix(HealpixTemplate),
+    /// §3.101 — a general unstructured grid, such as ICON's. Names its grid
+    /// and carries no coordinates.
+    Unstructured(UnstructuredTemplate),
     /// A template this build does not model, carrying its number so a caller
     /// can name it.
     Unsupported(u16),
@@ -1147,6 +1185,12 @@ impl GridDefinitionSection {
             // every consumer that keys on this; #443 synthesizes a real
             // lat/lon grid instead.
             GridTemplate::Healpix(_) => None,
+            // One row of N cells, in the order the grid lists its points. Not
+            // a raster with a shape: it has no second row, so nothing that
+            // needs neighbors across rows (contours, arrows) can mistake it
+            // for one, and the umbrella places it only once coordinates are
+            // attached (ADR-0019).
+            GridTemplate::Unstructured(t) => Some((t.number_of_points, 1)),
             GridTemplate::Unsupported(_) => None,
         }
     }
@@ -1220,6 +1264,9 @@ impl GridDefinitionSection {
             GridTemplate::SphericalHarmonic(_) => None,
             GridTemplate::BiFourier(_) => None,
             GridTemplate::Healpix(t) => Some(t.scanning_mode),
+            // §3.101 states no scanning mode: its points are in the order of
+            // the grid's own list.
+            GridTemplate::Unstructured(_) => None,
             GridTemplate::Unsupported(_) => None,
         }
     }
@@ -1253,6 +1300,7 @@ impl GridDefinitionSection {
             GridTemplate::SphericalHarmonic(_) => None,
             GridTemplate::BiFourier(_) => None,
             GridTemplate::Healpix(_) => None,
+            GridTemplate::Unstructured(_) => None,
             GridTemplate::Unsupported(_) => None,
         }
     }
@@ -1282,6 +1330,8 @@ impl GridDefinitionSection {
             // A HEALPix message states no corner: pixel 0 is wherever the
             // ordering puts it, which `healpix::pix2ang` answers.
             | GridTemplate::Healpix(_)
+            // §3.101 states no position for any point.
+            | GridTemplate::Unstructured(_)
             | GridTemplate::Unsupported(_) => None,
         }
     }
@@ -1326,6 +1376,8 @@ impl GridDefinitionSection {
             // A HEALPix message states no corners; its extent is the whole
             // sphere, which is not what this reports.
             GridTemplate::Healpix(_) => None,
+            // Nor does an unstructured grid; its positions are in another file.
+            GridTemplate::Unstructured(_) => None,
             GridTemplate::Unsupported(_) => None,
         }
     }
@@ -1412,6 +1464,8 @@ impl GridDefinitionSection {
             GridTemplate::SphericalHarmonic(_) => "spherical_harmonic".to_string(),
             GridTemplate::Healpix(_) => "healpix".to_string(),
             GridTemplate::BiFourier(_) => "bifourier".to_string(),
+            // eccodes' `gridType` for the template.
+            GridTemplate::Unstructured(_) => "unstructured_grid".to_string(),
             GridTemplate::Unsupported(n) => format!("unsupported(3.{n})"),
         }
     }
@@ -1553,6 +1607,7 @@ pub fn parse_grid_definition_with_header(
         // projection tail differs, so one parser serves all three.
         61..=63 => GridTemplate::BiFourier(parse_template_3_bf(payload)?),
         150 => GridTemplate::Healpix(parse_template_3_150(payload)?),
+        101 => GridTemplate::Unstructured(parse_template_3_101(payload, num_data_points)?),
         other => GridTemplate::Unsupported(other),
     };
 
@@ -1969,6 +2024,33 @@ fn parse_template_3_40(
         scanning_mode: p[57],
         is_reduced,
         is_octahedral,
+    })
+}
+
+/// Octets 15-35 of a §3.101: the shape of the Earth, the grid number, the
+/// reference number and the 16-octet UUID.
+const TEMPLATE_3_101_LEN: usize = 21;
+
+/// §3.101 (general unstructured grid). `number_of_points` is §3's own count,
+/// which the template repeats so it names the grid whole.
+fn parse_template_3_101(
+    p: &[u8],
+    number_of_points: u32,
+) -> Result<UnstructuredTemplate, FieldglassError> {
+    if p.len() < TEMPLATE_3_101_LEN {
+        return Err(FieldglassError::Parse(format!(
+            "GDS template 3.101 needs {TEMPLATE_3_101_LEN} bytes of payload, got {}",
+            p.len()
+        )));
+    }
+    let mut uuid_of_h_grid = [0; 16];
+    uuid_of_h_grid.copy_from_slice(&p[5..21]);
+    Ok(UnstructuredTemplate {
+        shape_of_earth: p[0],
+        number_of_grid_used: u32::from_be_bytes([0, p[1], p[2], p[3]]),
+        number_of_grid_in_reference: p[4],
+        uuid_of_h_grid,
+        number_of_points,
     })
 }
 

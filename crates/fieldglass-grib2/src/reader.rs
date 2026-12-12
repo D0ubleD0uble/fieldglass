@@ -11,8 +11,8 @@ use crate::ds::{
 };
 use crate::gds::{
     GDS_SECTION_NUMBER, GridDefinitionSection, GridTemplate, HealpixTemplate, SCAN_ALTERNATE_ROWS,
-    SCAN_J_CONSECUTIVE, parse_grid_definition_with_header, undo_alternate_reduced_rows,
-    undo_alternate_rows,
+    SCAN_J_CONSECUTIVE, UnstructuredTemplate, parse_grid_definition_with_header,
+    undo_alternate_reduced_rows, undo_alternate_rows,
 };
 use crate::ids::{IDS_SECTION_NUMBER, IdentificationSection, parse_identification_with_header};
 use crate::is::{
@@ -120,7 +120,59 @@ pub struct Grib2Message {
     multi_field: bool,
 }
 
+/// Which geographic coordinate a message's values are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CoordinateAxis {
+    /// Geographical latitude, degrees north (Code Table 4.2, 0/191/1).
+    Latitude,
+    /// Geographical longitude, degrees east (Code Table 4.2, 0/191/2).
+    Longitude,
+}
+
+/// A message whose values are one coordinate of the points of an unstructured
+/// grid: what [`Grib2Message::unstructured_coordinate`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UnstructuredCoordinate {
+    /// Which coordinate the values are.
+    pub axis: CoordinateAxis,
+    /// The grid, and the point set within it, whose points they place.
+    pub grid: UnstructuredTemplate,
+}
+
 impl Grib2Message {
+    /// The coordinate this message's values are, when it is one of an
+    /// unstructured grid's coordinate fields: `Some` for a §3.101 message of
+    /// parameter 0/191/1 (geographical latitude) or 0/191/2 (geographical
+    /// longitude) in WMO Code Table 4.2, `None` for anything else.
+    ///
+    /// DWD publishes ICON's cell centers this way, as the CLAT and CLON
+    /// messages beside every field (ADR-0019). Value `k` of such a message is
+    /// the latitude or longitude of point `k` of the point set
+    /// [`UnstructuredCoordinate::grid`] names, so a field on the same grid,
+    /// reference number and point count is placed by it. Matching a field to
+    /// its coordinates is the caller's work; this says only what the message
+    /// is.
+    ///
+    /// The parameter's meaning is WMO's, not a center's, so this does not
+    /// check the originating center.
+    pub fn unstructured_coordinate(&self) -> Option<UnstructuredCoordinate> {
+        let GridTemplate::Unstructured(grid) = self.gds.template else {
+            return None;
+        };
+        let common = self.pds.common()?;
+        if self.is.discipline != 0 || common.parameter_category != 191 {
+            return None;
+        }
+        let axis = match common.parameter_number {
+            1 => CoordinateAxis::Latitude,
+            2 => CoordinateAxis::Longitude,
+            _ => return None,
+        };
+        Some(UnstructuredCoordinate { axis, grid })
+    }
+
     /// Which entry this is, and for a field of a message that carries several,
     /// which field (#1072, #1840). Its `Display` is how an error names the
     /// entry: `message 3`, or `entry 3 (field 2 of its message)`.
