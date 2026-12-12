@@ -154,9 +154,6 @@ impl Grib2Message {
     /// reference number and point count is placed by it. Matching a field to
     /// its coordinates is the caller's work; this says only what the message
     /// is.
-    ///
-    /// The parameter's meaning is WMO's, not a center's, so this does not
-    /// check the originating center.
     pub fn unstructured_coordinate(&self) -> Option<UnstructuredCoordinate> {
         let GridTemplate::Unstructured(grid) = self.gds.template else {
             return None;

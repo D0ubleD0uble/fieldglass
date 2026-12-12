@@ -2547,6 +2547,31 @@ impl From<MessageInfo> for MessageListing {
 }
 
 impl Georef {
+    /// The refusal every drawing call gives a field whose placement is
+    /// [`Placement::GridUnresolved`] (ADR-0019 D7), and `Ok` for any other.
+    ///
+    /// Such a field's values are real, but they are one row in the order its
+    /// grid lists its cells, so a picture, a warp, a probe or an isoline of
+    /// that row says nothing about the grid. [`crate::Error::Unsupported`],
+    /// as for any valid file this build cannot draw (#1061).
+    /// `Session::render`, `Session::warp` and `Session::contours`, their
+    /// display and lon/lat forms, ask it before anything else, and so does a
+    /// host that draws through a pipeline of its own.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::Unsupported`] when the placement is `GridUnresolved`.
+    pub fn refuse_grid_unresolved(&self) -> Result<(), crate::Error> {
+        if self.placement != Placement::GridUnresolved {
+            return Ok(());
+        }
+        Err(crate::Error::unsupported(format!(
+            "the {} grid's cell positions are in another file, which this build \
+             cannot attach yet, so nothing is drawn, warped, probed or contoured on it",
+            self.label
+        )))
+    }
+
     /// Flatten a [`GridGeometry`] and the scan order of its decoded values
     /// (what [`Georef::scan`] reports, not the flags the message stored; #792)
     /// into the scalar form a host consumes.

@@ -2206,6 +2206,39 @@ mod tests {
         assert!(parse_grid_definition(&buf).is_err());
     }
 
+    /// A synthetic §3.101 whose every field has a distinct value in every
+    /// octet: grid number 0x010203 (octets 16-18, so reading only 17-18 gives
+    /// 0x0203), reference 0x04 (octet 19) and UUID 0x10..=0x1f (octets
+    /// 20-35). ICON's grid 47 fits in one octet and would not tell them apart.
+    #[test]
+    fn parses_template_3_101_octet_by_octet() {
+        let mut buf: Vec<u8> = Vec::new();
+        push_be(&mut buf, 35, 4); // section length
+        buf.push(3); // section number
+        buf.push(0); // source
+        push_be(&mut buf, 1234, 4); // num_data_points
+        buf.push(0); // optional list size
+        buf.push(0); // optional list interp
+        push_be(&mut buf, 101, 2); // template number 3.101
+        buf.push(6); // shape of the Earth
+        buf.extend_from_slice(&[0x01, 0x02, 0x03]); // numberOfGridUsed
+        buf.push(0x04); // numberOfGridInReference
+        let uuid: [u8; 16] = std::array::from_fn(|i| 0x10 + i as u8);
+        buf.extend_from_slice(&uuid);
+        assert_eq!(buf.len(), 35);
+
+        let gds = parse_grid_definition(&buf).expect("parse 3.101");
+        let GridTemplate::Unstructured(t) = gds.template else {
+            panic!("expected §3.101, got {:?}", gds.template);
+        };
+        assert_eq!(t.shape_of_earth, 6);
+        assert_eq!(t.number_of_grid_used, 0x01_02_03);
+        assert_eq!(t.number_of_grid_in_reference, 0x04);
+        assert_eq!(t.uuid_of_h_grid, uuid);
+        assert_eq!(t.number_of_points, 1234);
+        assert_eq!(gds.dimensions(), Some((1234, 1)));
+    }
+
     /// Build a §3 with a bi-Fourier template (default 3.63 / Lambert): the
     /// 10-byte bf head (spectralType / N / M / truncation-type) plus a short
     /// filler tail standing in for the discarded projection fields.

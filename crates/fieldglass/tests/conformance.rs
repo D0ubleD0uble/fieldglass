@@ -257,8 +257,12 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "ersst/vector_mismatch/past_the_end",
     "ersst/vector_pairing/past_the_end",
     // An ICON field with no coordinates attached (#1985): its values decode,
-    // and nothing places a cell, so every warp is refused as `degenerate`'s
-    // are.
+    // and nothing places a cell, so it is not drawn, warped or contoured
+    // (ADR-0019 D7); a probe answers `null`.
+    "icon/contours/auto",
+    "icon/contours/explicit",
+    "icon/render/flip_false",
+    "icon/render/flip_true",
     "icon/warp/bilinear",
     "icon/warp/nearest",
     "icon/warp/sized",

@@ -315,6 +315,76 @@ fn unstructured_grids_on_different_meshes_do_not_combine() {
     );
 }
 
+/// ADR-0019 D7: nothing draws, warps, probes or contours a `grid_unresolved`
+/// field. Its values are real, but they are one row in the order the grid
+/// lists its cells, and a picture or an isoline of that row says nothing
+/// about the grid. Each refusal is `unsupported` (#1061), asked before the
+/// call does anything else.
+#[test]
+fn a_grid_unresolved_field_is_not_drawn_warped_probed_or_contoured() {
+    let session = Session::open(std::fs::read(format!("{G2}icon_d2_t_2m.grib2")).expect("fixture"))
+        .expect("opens");
+    let field = session
+        .decode(0, &DecodeOptions::default())
+        .expect("decodes");
+    assert_eq!(field.georef.placement, Placement::GridUnresolved);
+
+    let refused = |what: &str, e: fieldglass::Error| {
+        assert_eq!(e.code(), "unsupported", "{what}: {e}");
+        assert!(
+            e.to_string().contains("cell positions are in another file"),
+            "{what}: {e}"
+        );
+    };
+    refused(
+        "render",
+        session
+            .render(&field, &fieldglass::PaletteOptions::default(), false)
+            .expect_err("render"),
+    );
+    refused(
+        "warp",
+        session
+            .warp(&field, &fieldglass::WarpOptions::default())
+            .expect_err("warp"),
+    );
+    let options = fieldglass::ContourOptions::default();
+    refused(
+        "contours",
+        session
+            .contours(&field, &[], &options)
+            .expect_err("contours"),
+    );
+    refused(
+        "contours_lonlat",
+        session
+            .contours_lonlat(&field, &[], &options)
+            .expect_err("contours_lonlat"),
+    );
+    let display = session
+        .decode_display(0, &fieldglass::DisplayDecodeOptions::default())
+        .expect("decodes for display");
+    refused(
+        "render_display",
+        session
+            .render_display(
+                &display,
+                Some(&field.stats),
+                &fieldglass::PaletteOptions::default(),
+                false,
+            )
+            .expect_err("render_display"),
+    );
+    refused(
+        "warp_display",
+        session
+            .warp_display(&display, &fieldglass::WarpOptions::default())
+            .expect_err("warp_display"),
+    );
+    // Inside the D2 domain, where a placed grid would have a cell.
+    assert!(session.probe(&field, 50.0, 10.0).is_none());
+}
+
 /// The GRIB1 half: a data representation type this parser does not model
 /// (90, space view), patched into GDS octet 6 of the committed CMC fixture.
 #[test]

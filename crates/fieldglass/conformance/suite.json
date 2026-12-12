@@ -20875,68 +20875,10 @@
         "closed": null
       },
       "expect": {
-        "height": 1,
-        "opaque": 525072,
-        "pixels": [
-          {
-            "i": 0,
-            "rgba": [
-              0,
-              0,
-              0,
-              0
-            ]
-          },
-          {
-            "i": 135510,
-            "rgba": [
-              45,
-              175,
-              126,
-              255
-            ]
-          },
-          {
-            "i": 271020,
-            "rgba": [
-              34,
-              160,
-              135,
-              255
-            ]
-          },
-          {
-            "i": 406530,
-            "rgba": [
-              57,
-              86,
-              139,
-              255
-            ]
-          },
-          {
-            "i": 542039,
-            "rgba": [
-              42,
-              120,
-              142,
-              255
-            ]
-          }
-        ],
-        "range": {
-          "above": 0,
-          "below": 0,
-          "center": null,
-          "outOfRange": "clamp",
-          "present": 525072,
-          "rangeSource": "auto",
-          "total": 542040,
-          "usedMax": 290.491455078125,
-          "usedMin": 253.847900390625
-        },
-        "rgbaLen": 2168160,
-        "width": 542040
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {
@@ -20975,68 +20917,10 @@
         "closed": null
       },
       "expect": {
-        "height": 1,
-        "opaque": 525072,
-        "pixels": [
-          {
-            "i": 0,
-            "rgba": [
-              0,
-              0,
-              0,
-              0
-            ]
-          },
-          {
-            "i": 135510,
-            "rgba": [
-              45,
-              175,
-              126,
-              255
-            ]
-          },
-          {
-            "i": 271020,
-            "rgba": [
-              34,
-              160,
-              135,
-              255
-            ]
-          },
-          {
-            "i": 406530,
-            "rgba": [
-              57,
-              86,
-              139,
-              255
-            ]
-          },
-          {
-            "i": 542039,
-            "rgba": [
-              42,
-              120,
-              142,
-              255
-            ]
-          }
-        ],
-        "range": {
-          "above": 0,
-          "below": 0,
-          "center": null,
-          "outOfRange": "clamp",
-          "present": 525072,
-          "rangeSource": "auto",
-          "total": 542040,
-          "usedMax": 290.491455078125,
-          "usedMin": 253.847900390625
-        },
-        "rgbaLen": 2168160,
-        "width": 542040
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {
@@ -21223,29 +21107,10 @@
         "closed": null
       },
       "expect": {
-        "levelCount": 8,
-        "levels": [
-          255.0,
-          260.0,
-          265.0,
-          270.0,
-          275.0,
-          280.0,
-          285.0,
-          290.0
-        ],
-        "lonLatFirstSegment": null,
-        "lonLatSegmentCounts": null,
-        "segmentCounts": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ]
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {
@@ -21288,19 +21153,10 @@
         "closed": null
       },
       "expect": {
-        "levelCount": 3,
-        "levels": [
-          250.0,
-          275.0,
-          300.0
-        ],
-        "lonLatFirstSegment": null,
-        "lonLatSegmentCounts": null,
-        "segmentCounts": [
-          0,
-          0,
-          0
-        ]
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {

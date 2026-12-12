@@ -4301,9 +4301,11 @@ impl Session {
     /// coordinates place, a planar grid with degenerate parameters — is
     /// refused as [`Error::Unsupported`] with the message the render path
     /// gives it, whether or not [`WarpOptions::bounds`] names a window. A
-    /// window says where to look, not where the grid is (#843).
+    /// window says where to look, not where the grid is (#843). So is a field
+    /// whose placement is [`Placement::GridUnresolved`], before anything else.
     #[cfg(feature = "render")]
     pub fn warp(&self, field: &Field, options: &WarpOptions) -> Result<Warped, Error> {
+        field.georef.refuse_grid_unresolved()?;
         warp_field(field, options)
     }
 
@@ -4323,6 +4325,7 @@ impl Session {
         field: &DisplayField,
         options: &WarpOptions,
     ) -> Result<Warped, Error> {
+        field.georef.refuse_grid_unresolved()?;
         warp_cells(&Cells::from(field), options)
     }
 
@@ -4472,7 +4475,9 @@ impl Session {
     /// from [`Session::palette`] instead. The raster is the field's `ni × nj`,
     /// so a field not holding one value per cell is refused (#913), and so is
     /// one with no cells, as [`Error::Unsupported`]: a raster with no pixels is
-    /// one a browser's `ImageData` throws on (#1425).
+    /// one a browser's `ImageData` throws on (#1425). A field whose placement
+    /// is [`Placement::GridUnresolved`] is refused as [`Error::Unsupported`]
+    /// before anything else: its one row of cells is not a picture of its grid.
     ///
     /// **`flip_y` composes with the field's own row order, it does not replace
     /// it.** Grid point `(i, j)` paints at pixel `(i, j)`, so a field
@@ -4491,6 +4496,7 @@ impl Session {
         options: &PaletteOptions,
         flip_y: bool,
     ) -> Result<Raster, Error> {
+        field.georef.refuse_grid_unresolved()?;
         paint_cells(
             &Cells::from(field),
             field.stats.min.zip(field.stats.max),
@@ -4517,17 +4523,25 @@ impl Session {
         options: &PaletteOptions,
         flip_y: bool,
     ) -> Result<Raster, Error> {
+        field.georef.refuse_grid_unresolved()?;
         let extremes =
             crate::full_field_extremes(full, field.mask.contains(&1), options.min, options.max)?;
         paint_cells(&Cells::from(field), extremes, options, flip_y)
     }
 
     /// Sample one geographic point out of a field.
+    ///
+    /// `None` where the point is off the grid, and everywhere for a field
+    /// whose placement is [`Placement::GridUnresolved`].
     pub fn probe(&self, field: &Field, lat: f64, lon: f64) -> Option<Probe> {
         // An empty raster has no cell to report, and `f64::clamp` *panics* when
         // its bounds cross — which `0.0 ..= ni - 1.0` does at `ni == 0`. A
         // malformed file reaching here is exactly the input a fuzzer supplies.
         if field.ni == 0 || field.nj == 0 {
+            return None;
+        }
+        // No cell of a `grid_unresolved` field has a position to find.
+        if field.georef.refuse_grid_unresolved().is_err() {
             return None;
         }
         let geometry = &field.georef.geometry;
@@ -4822,6 +4836,8 @@ impl Session {
     ///
     /// # Errors
     ///
+    /// [`Error::Unsupported`] for a field whose placement is
+    /// [`Placement::GridUnresolved`], asked before anything else.
     /// [`Error::InvalidOption`] for a range the render would refuse, with the
     /// same `RangeRefusal`, whether or not `levels` is empty.
     #[cfg(feature = "analysis")]
@@ -4831,6 +4847,7 @@ impl Session {
         levels: &[f64],
         options: &ContourOptions,
     ) -> Result<Vec<Isoline>, Error> {
+        field.georef.refuse_grid_unresolved()?;
         let Some((raw, _)) = trace_contours(field, levels, options)? else {
             return Ok(Vec::new());
         };
@@ -4873,6 +4890,7 @@ impl Session {
         levels: &[f64],
         options: &ContourOptions,
     ) -> Result<Vec<LonLatIsoline>, Error> {
+        field.georef.refuse_grid_unresolved()?;
         let source = field.source();
         let forward = crate::render::contour_forward_map(&source)?;
         let Some((raw, periodic_i)) = trace_contours(field, levels, options)? else {

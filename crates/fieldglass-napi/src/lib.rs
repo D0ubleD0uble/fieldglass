@@ -1316,6 +1316,9 @@ impl MessageStream {
         // places with dimensions, so nothing needs checking after.
         let values = self.values(index)?;
         let placed = self.session.place_message(index).into_refusal()?;
+        // Every display entry point works from here, so a field `Session`
+        // would not draw is refused here, in `Session`'s words (ADR-0019 D7).
+        placed.refuse_grid_unresolved().into_refusal()?;
         Ok((values, Placed::from_georef(placed)))
     }
 
