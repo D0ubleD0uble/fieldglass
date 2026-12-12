@@ -617,6 +617,126 @@ mod tests {
         }
     }
 
+    /// The first `CPLAtofM` here, kept as a reference: it parsed every
+    /// prefix of the span, longest first, until one was a number, which is
+    /// right and quadratic. The one-pass scan must agree with it.
+    fn by_prefixes(text: &str) -> f64 {
+        let comma = text
+            .bytes()
+            .take(50)
+            .find(|&b| matches!(b, b',' | b'.' | 0))
+            .is_some_and(|b| b == b',');
+        let text = text.trim_start_matches([' ', '\t', '\r', '\n']);
+        let starts = |prefix: &str| text.starts_with(prefix);
+        let starts_ci = |prefix: &str| {
+            text.get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+        };
+        if starts("-1.#QNAN") || starts("-1.#IND") || starts("1.#QNAN") || starts("1.#SNAN") {
+            return f64::NAN;
+        }
+        if starts_ci("-1.#INF") {
+            return f64::NEG_INFINITY;
+        }
+        if starts_ci("1.#INF") {
+            return f64::INFINITY;
+        }
+        let body = text.strip_prefix('+').unwrap_or(text);
+        let point = if comma { b',' } else { b'.' };
+        let len = body
+            .bytes()
+            .position(|b| {
+                !(b.is_ascii_digit() || b == point || matches!(b, b'+' | b'-' | b'e' | b'E'))
+            })
+            .unwrap_or(body.len());
+        // The span, with the decimal mark as a point, for Rust's parser; `+`
+        // after the one skipped is no number, as `fast_float` reads it.
+        let span: String = body[..len]
+            .chars()
+            .map(|c| if comma && c == ',' { '.' } else { c })
+            .collect();
+        let number = if span.starts_with('+') {
+            None
+        } else {
+            span.char_indices()
+                .map(|(at, c)| at + c.len_utf8())
+                .rev()
+                .find_map(|end| span[..end].parse::<f64>().ok())
+        };
+        if let Some(value) = number {
+            return value;
+        }
+        let named = |name: &str| {
+            body.get(..name.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(name))
+        };
+        if named("-infinity") || named("-inf") {
+            f64::NEG_INFINITY
+        } else if named("infinity") || named("inf") {
+            f64::INFINITY
+        } else if named("nan") {
+            f64::NAN
+        } else {
+            0.0
+        }
+    }
+
+    #[test]
+    fn the_one_pass_number_agrees_with_parsing_every_prefix() {
+        let same = |text: &str| {
+            let (one, every) = (cpl_atof_m(text), by_prefixes(text));
+            assert!(
+                one.to_bits() == every.to_bits() || (one.is_nan() && every.is_nan()),
+                "{text:?}: {one} against {every}"
+            );
+            one
+        };
+        // Review's cases (#1980), each with what C's grammar reads.
+        for (text, want) in [
+            ("++5", 0.0),
+            ("+1.#INF", 1.0),
+            ("1e", 1.0),
+            ("1e+", 1.0),
+            ("e5", 0.0),
+            ("0x10", 0.0),
+            ("\u{b}5", 0.0),
+            ("\u{c}5", 0.0),
+            ("1.", 1.0),
+            (".5", 0.5),
+            ("-.5e1", -5.0),
+            ("1.e2", 100.0),
+            (".", 0.0),
+            ("-", 0.0),
+            ("-.", 0.0),
+            ("1..2", 1.0),
+            ("1e5e5", 100_000.0),
+            ("1-1", 1.0),
+            ("--1", 0.0),
+            ("-+1", 0.0),
+            ("-1e-2x", -0.01),
+            ("12,5,3", 12.5),
+        ] {
+            assert_eq!(same(text), want, "{text:?}");
+        }
+        for text in ["-nan", "nan(123)", "-nan(123)"] {
+            same(text);
+        }
+        assert!(same("nan(123)").is_nan());
+        // Every string of up to four of the bytes the grammar turns on.
+        let alphabet = ["1", "0", ".", ",", "-", "+", "e", "E", "x", " ", "i", "n"];
+        let mut texts = vec![String::new()];
+        for _ in 0..4 {
+            let longer: Vec<String> = texts
+                .iter()
+                .flat_map(|t| alphabet.iter().map(move |c| format!("{t}{c}")))
+                .collect();
+            for text in &longer {
+                same(text);
+            }
+            texts = longer;
+        }
+    }
+
     #[test]
     fn an_image_structure_item_is_skipped_unless_gdal_reads_its_key() {
         let scale = |key: &str, domain: &str, compression: u16| {

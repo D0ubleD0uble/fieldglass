@@ -182,7 +182,7 @@ fn a_float32_no_data_is_the_value_the_band_holds() {
 }
 
 #[test]
-fn a_no_data_written_as_its_type_cannot_hold_it_masks_its_cast() {
+fn a_no_data_written_as_its_type_cannot_hold_it_masks_its_cast_and_gdals() {
     // An Int16 band with -9999.5 and a Float32 band with -9999.9, as
     // writers other than GDAL write them.
     let tif = include_bytes!("fixtures/hand/nodata_fractional.tif");
@@ -219,10 +219,20 @@ fn a_no_data_written_as_its_type_cannot_hold_it_masks_its_cast() {
         let region = [0..1, 0..1, 0..4];
         assert_eq!(arrays.read_region(array, &region).unwrap(), gdal);
         // The cast value, which an unwritten block of the band reads as, is
-        // the fill; the value the text truncates to is data.
+        // the fill. On the Int16 band GDAL's mask hides the value the text
+        // truncates to, -9999, so that is masked too, as `missing_value`.
         assert_eq!(gdal[0], Some(fill));
         let mut expected = gdal.clone();
         expected[0] = None;
+        let missing = attribute(&arrays.group().arrays[n].attributes, "missing_value")
+            .map(AttributeValue::numbers);
+        if float32 {
+            assert_eq!(missing, None);
+        } else {
+            assert_eq!(gdal[2], Some(-9999.0));
+            assert_eq!(missing, Some(&[-9999.0][..]));
+            expected[2] = None;
+        }
         assert_eq!(
             arrays.read_region_physical(array, &region).unwrap(),
             expected,
@@ -667,6 +677,93 @@ fn a_no_data_outside_an_integer_bands_range_masks_nothing() {
             .unwrap(),
         [Some(0.0), Some(1.0), None, Some(3.0)]
     );
+}
+
+/// An integer band's no-data with a fraction masks the value rounded, which
+/// an unwritten block reads as, and the value truncated, which GDAL's mask
+/// band hides (`gdalnodatamaskband.cpp` compares against
+/// `static_cast<T>(nodata)`), and the repair is listed (#1980).
+#[test]
+fn a_fractional_no_data_on_an_integer_band_masks_rounded_and_truncated() {
+    let read = |bits: u64, format: u64, nodata: &str| {
+        let mut entries = strip_image(CLASSIC_LE, 4, 1, 4 * bits / 8);
+        entries.push(e(258, SHORT, &[bits]));
+        entries.push(e(339, SHORT, &[format]));
+        entries.push(text(42113, nodata));
+        build(CLASSIC_LE, &[entries]).bytes
+    };
+    for (bits, format, nodata, rounded, truncated) in [
+        (16, 2, "-9999.5", -10_000.0, Some(-9999.0)),
+        (8, 1, "254.6", 255.0, Some(254.0)),
+        (8, 1, ".5", 1.0, Some(0.0)),
+        (8, 1, "1.5", 2.0, Some(1.0)),
+        (16, 2, "-2,5", -3.0, Some(-2.0)),
+        (8, 1, "2", 2.0, None),
+        (8, 1, "2.0", 2.0, None),
+        (8, 1, "2.4", 2.0, None),
+    ] {
+        let bytes = read(bits, format, nodata);
+        let arrays = open(&bytes);
+        let attributes = &arrays.group().arrays[0].attributes;
+        assert_eq!(
+            attribute(attributes, "_FillValue").and_then(AttributeValue::number),
+            Some(rounded),
+            "{nodata}"
+        );
+        assert_eq!(
+            attribute(attributes, "missing_value").map(AttributeValue::numbers),
+            truncated.as_ref().map(std::slice::from_ref),
+            "{nodata}"
+        );
+        let tiff = Tiff::read(&bytes).unwrap();
+        let said: Vec<_> = tiff
+            .problems()
+            .iter()
+            .filter(|p| p.tag() == Some(42113))
+            .collect();
+        match truncated {
+            Some(truncated) => {
+                assert_eq!(said.len(), 1, "{nodata}: {said:?}");
+                assert_eq!(said[0].action(), Action::TagRepaired);
+                let message = said[0].message();
+                assert!(
+                    message.contains(&format!("both {rounded} (rounded"))
+                        && message.contains(&format!("and {truncated} (truncated")),
+                    "{message}"
+                );
+            }
+            None => assert!(said.is_empty(), "{nodata}: {said:?}"),
+        }
+    }
+    // Over the builder's ramp, 0 to 3: `.5` masks 1 and 0.
+    let arrays = open(&read(8, 1, ".5"));
+    assert_eq!(
+        arrays
+            .read_region_physical(BAND_DATA, &[0..1, 0..1, 0..4])
+            .unwrap(),
+        [None, None, Some(2.0), Some(3.0)]
+    );
+}
+
+/// A no-data text of a megabyte is read in time in proportion to it: the
+/// longest number at its front is found in one pass, not by parsing every
+/// shorter prefix (#1980). Parsed prefix by prefix it took 147 s in a
+/// test build; in one pass, under a second.
+#[test]
+fn a_no_data_of_a_megabyte_is_read_quickly() {
+    // Digits, then a run GDAL's span takes in but no number continues into.
+    let nodata = format!("{}{}", "1".repeat(500_000), "-1".repeat(250_000));
+    let mut entries = strip_image(CLASSIC_LE, 1, 1, 8);
+    entries.push(e(258, SHORT, &[64]));
+    entries.push(e(339, SHORT, &[3]));
+    entries.push(text(42113, &nodata));
+    let bytes = build(CLASSIC_LE, &[entries]).bytes;
+    let started = std::time::Instant::now();
+    let arrays = open(&bytes);
+    let fill = arrays.ifd(BAND_DATA).unwrap().nodata();
+    let read = started.elapsed();
+    assert_eq!(fill, Some(SampleValue::F64(f64::INFINITY)));
+    assert!(read < std::time::Duration::from_secs(5), "read in {read:?}");
 }
 
 /// GDAL reads a no-data text with `CPLAtofM`: a comma before any point is

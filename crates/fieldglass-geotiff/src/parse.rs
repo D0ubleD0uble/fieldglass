@@ -1062,6 +1062,25 @@ fn build_ifd<S: ByteSource + ?Sized>(
         band_metadata,
     };
 
+    // An integer band's no-data with a fraction names no value the band
+    // holds. GDAL fills with it rounded and masks it truncated, so both are
+    // masked, and that repair is said.
+    if let Some((rounded, Some(truncated))) = ifd.nodata_both() {
+        found.push((
+            Some(tag::GDAL_NODATA),
+            Action::TagRepaired,
+            format!(
+                "tag {} gives the no-data value {:?}, which has a fraction an integer band \
+                 cannot hold; both {} (rounded, what an unwritten block reads as) and {} \
+                 (truncated, what GDAL's mask hides) are masked",
+                tag::GDAL_NODATA,
+                ifd.gdal_nodata().unwrap_or_default(),
+                rounded.to_f64(),
+                truncated.to_f64(),
+            ),
+        ));
+    }
+
     // Every entry whose values run past the end: the ones the image needs
     // refused the file above, so what is left is ignored, and said so once.
     let mut problems: Vec<Found> = v

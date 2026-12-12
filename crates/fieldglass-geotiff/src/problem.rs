@@ -93,6 +93,8 @@ pub enum Action {
     /// The tag's value has a fault GDAL reads past, and it was read as GDAL
     /// reads it. In `GDAL_METADATA`: an end tag whose name differs from its
     /// start tag's only in case, an attribute value with no quotes, or text
-    /// outside the root element (skipped).
+    /// outside the root element (skipped). In `GDAL_NODATA` on an integer
+    /// band: a value with a fraction, which masks both the value rounded and
+    /// the value truncated.
     TagRepaired,
 }

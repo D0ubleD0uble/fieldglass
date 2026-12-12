@@ -39,7 +39,8 @@ pub const BAND_DATA: &str = "band_data";
 ///
 /// Each array's element type is its samples'. Its attributes are those CF
 /// would give it: `_FillValue`, from `GDAL_NODATA` as [`Ifd::nodata`] casts
-/// it to the samples' type; and from `GDAL_METADATA`, `scale_factor`,
+/// it to the samples' type, and `missing_value` for the second value an
+/// integer band's fractional no-data masks; and from `GDAL_METADATA`, `scale_factor`,
 /// `add_offset`, `units` and `long_name` (a band's description), each only
 /// when every band states the same. A band that states its own scale or
 /// offset is unpacked by its own ([`ArraySource::unpacking`]).
@@ -231,13 +232,29 @@ impl<S> GeoTiffArrays<S> {
     }
 }
 
+/// The no-data attributes: `_FillValue`, the value an unwritten block reads
+/// as, and `missing_value`, the other value GDAL's mask hides when an integer
+/// band's no-data has a fraction (see [`Ifd::nodata`]). `CfUnpacking` masks
+/// every value of both.
+fn fill_attributes(ifd: &Ifd) -> Vec<Attribute> {
+    let Some((fill, truncated)) = ifd.nodata_both() else {
+        return Vec::new();
+    };
+    let mut attributes = vec![Attribute::number("_FillValue", fill.to_f64())];
+    if let Some(truncated) = truncated {
+        attributes.push(Attribute::numbers(
+            "missing_value",
+            vec![truncated.to_f64()],
+        ));
+    }
+    attributes
+}
+
 /// The CF attributes one band's values are unpacked by.
 fn band_attributes(ifd: &Ifd, band: u16) -> Vec<Attribute> {
     let meta = ifd.band_metadata(band);
     let mut attributes = Vec::new();
-    if let Some(fill) = ifd.nodata() {
-        attributes.push(Attribute::number("_FillValue", fill.to_f64()));
-    }
+    attributes.extend(fill_attributes(ifd));
     attributes.push(Attribute::number(
         "scale_factor",
         meta.scale().unwrap_or(1.0),
@@ -252,9 +269,7 @@ fn band_attributes(ifd: &Ifd, band: u16) -> Vec<Attribute> {
 /// The array's own attributes: what every band shares.
 fn array_attributes(ifd: &Ifd) -> Vec<Attribute> {
     let mut attributes = Vec::new();
-    if let Some(fill) = ifd.nodata() {
-        attributes.push(Attribute::number("_FillValue", fill.to_f64()));
-    }
+    attributes.extend(fill_attributes(ifd));
     let bands: Vec<&BandMetadata> = (0..ifd.samples_per_pixel())
         .map(|b| ifd.band_metadata(b))
         .collect();

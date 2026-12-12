@@ -623,8 +623,6 @@ trait Sample: Copy + Default {
     fn from_nodata(text: &str) -> Self;
     /// Wrap decoded samples.
     fn wrap(values: Vec<Self>) -> Samples;
-    /// Wrap one sample.
-    fn value(self) -> SampleValue;
 }
 
 macro_rules! integer_sample {
@@ -647,9 +645,6 @@ macro_rules! integer_sample {
             fn wrap(values: Vec<Self>) -> Samples {
                 Samples::$variant(values)
             }
-            fn value(self) -> SampleValue {
-                SampleValue::$variant(self)
-            }
         }
     };
 }
@@ -669,9 +664,6 @@ macro_rules! float_sample {
             }
             fn wrap(values: Vec<Self>) -> Samples {
                 Samples::$variant(values)
-            }
-            fn value(self) -> SampleValue {
-                SampleValue::$variant(self)
             }
         }
     };
@@ -743,23 +735,20 @@ pub(crate) fn cpl_atof_m(text: &str) -> f64 {
     }
     let body = text.strip_prefix('+').unwrap_or(text);
     let point = if comma { b',' } else { b'.' };
-    let len = body
-        .bytes()
-        .position(|b| !(b.is_ascii_digit() || b == point || matches!(b, b'+' | b'-' | b'e' | b'E')))
-        .unwrap_or(body.len());
-    // The span, with the decimal mark as a point, for Rust's parser; `+`
-    // after the one skipped is no number, as `fast_float` reads it.
-    let span: String = body[..len]
-        .chars()
-        .map(|c| if comma && c == ',' { '.' } else { c })
-        .collect();
-    let number = if span.starts_with('+') {
+    // The longest number at the front, found in one pass in the grammar
+    // `fast_float` and Rust's parser share over these bytes: an optional
+    // `-`, digits with at most one decimal mark and at least one digit, and
+    // an exponent only when it has a digit. A `+` here, after the one
+    // skipped, is no number, as `fast_float` reads it.
+    let end = number_end(body.as_bytes(), point);
+    let number = if end == 0 {
         None
     } else {
-        span.char_indices()
-            .map(|(at, c)| at + c.len_utf8())
-            .rev()
-            .find_map(|end| span[..end].parse::<f64>().ok())
+        let span: String = body[..end]
+            .chars()
+            .map(|c| if comma && c == ',' { '.' } else { c })
+            .collect();
+        span.parse::<f64>().ok()
     };
     if let Some(value) = number {
         return value;
@@ -777,6 +766,42 @@ pub(crate) fn cpl_atof_m(text: &str) -> f64 {
     } else {
         0.0
     }
+}
+
+/// Where the longest decimal number at the front of `bytes` ends, 0 when
+/// there is none: `-`? digits [`point` digits] with a digit on one side of
+/// the point, then [`e`|`E` [`+`|`-`] digits] only when the exponent has
+/// a digit. One pass, so a long no-data costs its length and no more.
+fn number_end(bytes: &[u8], point: u8) -> usize {
+    let digits = |from: usize| {
+        bytes
+            .get(from..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    let mut at = usize::from(bytes.first() == Some(&b'-'));
+    let whole = digits(at);
+    at += whole;
+    let mut fraction = 0;
+    if bytes.get(at) == Some(&point) {
+        fraction = digits(at + 1);
+        if whole + fraction > 0 {
+            at += 1 + fraction;
+        }
+    }
+    if whole + fraction == 0 {
+        return 0;
+    }
+    if matches!(bytes.get(at), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(at + 1), Some(b'+' | b'-')));
+        let exponent = digits(at + 1 + sign);
+        if exponent > 0 {
+            at += 1 + sign + exponent;
+        }
+    }
+    at
 }
 
 /// The sign and the leading digits of the no-data text, as C's `strtoll`
@@ -813,11 +838,6 @@ fn nodata_u64(text: &str) -> u64 {
         (false, m) => m,
         (true, m) => m.wrapping_neg(),
     }
-}
-
-/// The no-data value as type `T`, as GDAL casts it.
-fn nodata_value<T: Sample>(ifd: &Ifd) -> Option<SampleValue> {
-    ifd.gdal_nodata().map(|text| T::from_nodata(text).value())
 }
 
 /// Every sample of an unwritten block: the no-data value, or 0 without one,
@@ -962,7 +982,12 @@ impl Ifd {
     /// `1.#QNAN` is NaN.
     ///
     /// It is the value a writer that fills with this no-data value stores,
-    /// so it is what to compare samples against.
+    /// so it is what to compare samples against. On an integer band whose
+    /// text has a fraction, GDAL's mask band compares against the text
+    /// truncated instead (-9999 for `-9999.5`), and [`GeoTiffArrays`]
+    /// masks that value as well, as `missing_value`.
+    ///
+    /// [`GeoTiffArrays`]: crate::GeoTiffArrays
     ///
     /// `None` when the IFD has no `GDAL_NODATA` or an empty one, when its
     /// samples are not of one [`SampleType`], and, for an 8-, 16- or 32-bit
@@ -973,8 +998,26 @@ impl Ifd {
     /// ([`Block::Sparse`]) still reads as the text clamped to the type.
     #[must_use]
     pub fn nodata(&self) -> Option<SampleValue> {
+        self.nodata_both().map(|(rounded, _)| rounded)
+    }
+
+    /// The no-data value as [`nodata`](Self::nodata) gives it, and, for an
+    /// integer band whose text has a fraction, the text truncated toward
+    /// zero as well, when that is another value: GDAL fills an unwritten
+    /// block with the first (`GDALCopyWords` rounds) but its mask band hides
+    /// the second (`GDALNoDataMaskBand` compares against
+    /// `static_cast<T>(nodata)`), so both are no-data. The text is parsed
+    /// once.
+    pub(crate) fn nodata_both(&self) -> Option<(SampleValue, Option<SampleValue>)> {
         let text = self.gdal_nodata().filter(|text| !text.is_empty())?;
         let sample = self.sample_type()?;
+        // A 64-bit integer is read as an integer, never through a double.
+        match sample {
+            SampleType::U64 => return Some((SampleValue::U64(nodata_u64(text)), None)),
+            SampleType::I64 => return Some((SampleValue::I64(nodata_i64(text)), None)),
+            _ => {}
+        }
+        let value = cpl_atof_m(text);
         let range = match sample {
             SampleType::U8 => Some((0.0, f64::from(u8::MAX))),
             SampleType::I8 => Some((f64::from(i8::MIN), f64::from(i8::MAX))),
@@ -985,24 +1028,28 @@ impl Ifd {
             _ => None,
         };
         if let Some((min, max)) = range {
-            let value = cpl_atof_m(text);
             // NaN is in no range.
             if !(value >= min && value <= max) {
                 return None;
             }
         }
-        match sample {
-            SampleType::U8 => nodata_value::<u8>(self),
-            SampleType::U16 => nodata_value::<u16>(self),
-            SampleType::U32 => nodata_value::<u32>(self),
-            SampleType::U64 => nodata_value::<u64>(self),
-            SampleType::I8 => nodata_value::<i8>(self),
-            SampleType::I16 => nodata_value::<i16>(self),
-            SampleType::I32 => nodata_value::<i32>(self),
-            SampleType::I64 => nodata_value::<i64>(self),
-            SampleType::F32 => nodata_value::<f32>(self),
-            SampleType::F64 => nodata_value::<f64>(self),
+        // In range, so each cast below is exact for the integer it is given.
+        let as_sample = |v: f64| match sample {
+            SampleType::U8 => SampleValue::U8(v as u8),
+            SampleType::U16 => SampleValue::U16(v as u16),
+            SampleType::U32 => SampleValue::U32(v as u32),
+            SampleType::I8 => SampleValue::I8(v as i8),
+            SampleType::I16 => SampleValue::I16(v as i16),
+            SampleType::I32 => SampleValue::I32(v as i32),
+            SampleType::F32 => SampleValue::F32(v as f32),
+            _ => SampleValue::F64(v),
+        };
+        if range.is_none() {
+            return Some((as_sample(value), None));
         }
+        let rounded = as_sample(value.round());
+        let truncated = as_sample(value.trunc());
+        Some((rounded, (truncated != rounded).then_some(truncated)))
     }
 
     fn plan(&self) -> Result<Plan, FieldglassError> {

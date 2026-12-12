@@ -285,11 +285,21 @@ read them since its RFC 33.
 ### Known divergences from GDAL and PROJ
 
 - An integer band whose `GDAL_NODATA` has a fraction
-  (`hand/nodata_fractional.tif`, Int16 with -9999.5): GDAL fills an
-  unwritten block with the cast value, -10000, but its mask band treats no
-  cell as no-data, since the text names no value the band holds. The crate
-  masks the cast value, the one an unwritten block reads as (owner review
-  on #1980), so the fill it writes is the fill it reads back.
+  (`hand/nodata_fractional.tif`, Int16 with -9999.5): GDAL 3.12.2 fills an
+  unwritten block with the value rounded (-10000, `GDALCopyWords`), but its
+  mask band hides the value truncated toward zero, since
+  `GDALNoDataMaskBand::IRasterIO` compares each cell against
+  `static_cast<T>(m_dfNoDataValue)` (`gcore/gdalnodatamaskband.cpp`, lines
+  440 to 476 for Byte, Int16, UInt16, UInt32 and Int32). Checked with GDAL
+  3.12.2 in Docker: an Int16 row of -10000, -9999, 5 and 0 with -9999.5
+  masks -9999 alone; a Byte band masks 254 for 254.6, 1 for 1.5 and 0 for
+  .5. The crate masks both values, the rounded one as `_FillValue`, so the
+  fill an unwritten block reads as is masked, and the truncated one as
+  `missing_value`, so every cell GDAL masks is masked too. It lists that
+  repair as `Action::TagRepaired` on tag 42113, naming both values
+  (`tests/arrays.rs`,
+  `a_no_data_written_as_its_type_cannot_hold_it_masks_its_cast_and_gdals`
+  and `a_fractional_no_data_on_an_integer_band_masks_rounded_and_truncated`).
 
   Beside it, and matching GDAL: an 8-, 16- or 32-bit integer band whose
   `GDAL_NODATA` is outside the type's range (`-9999` or `300` on a `Byte`
@@ -299,8 +309,8 @@ read them since its RFC 33.
   The crate does the same: `Ifd::nodata` is `None` and the array has no
   `_FillValue`, so the 0s or 255s a clamp would give stay data
   (`tests/arrays.rs`, `a_no_data_outside_an_integer_bands_range_masks_nothing`).
-  The fractional case differs from this one by the owner's decision, not
-  by accident.
+  The fractional case above differs from this one on purpose: there the
+  text names a value in the type's range, and GDAL masks one.
 
 - `GDAL_METADATA`, where GDAL 3.12.2's reading is a defect
   (`tests/arrays.rs`, the unit tests in `src/gdal_metadata.rs`):
