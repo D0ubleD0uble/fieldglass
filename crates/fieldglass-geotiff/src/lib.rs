@@ -86,11 +86,41 @@
 //! reason, though its structure is all here. [`Ifd::decode_refusal`] says
 //! what a decode of an IFD would refuse, before reading anything.
 //!
+//! # Coordinate reference systems
+//!
+//! [`Ifd::geo_keys`] reads the GeoKey directory, and [`GeoKeys::crs`] the
+//! coordinate reference system it states. [`Ifd::grid_geometry`] places
+//! the image: the CRS and the tie point and pixel scale, or the
+//! `ModelTransformation`, become a [`GridGeometry`] whose point `(i, j)` is
+//! the center of pixel `(i, j)`, through the same function CF grid mappings
+//! go through (`fieldglass_core::projection::raster_geometry`).
+//!
+//! A CRS is read from its EPSG code or, for a user-defined one, from its
+//! keys. The codes come from a table generated from the EPSG Geodetic
+//! Parameter Dataset ([`EPSG_DATASET_VERSION`], by
+//! `tools/gen_epsg_table.py`): the geographic and projected CRSs common in
+//! weather and climate rasters, the UTM zones of WGS 84, NAD83 and ETRS89,
+//! and every ellipsoid, prime meridian and unit a user-defined CRS may name.
+//! The EPSG dataset is owned by IOGP and used under its terms of use, which
+//! travel with this crate in its `NOTICE`.
+//!
+//! Positions are latitudes and longitudes on the CRS's own datum: NAD83
+//! coordinates are not shifted to WGS 84, as GDAL does not shift them when
+//! it reports a file's corners.
+//!
+//! What is not placed is refused, naming the CRS by its EPSG code or its
+//! method, and never placed approximately: a code the table does not hold,
+//! a method the placement does not carry (Albers, an ellipsoidal polar
+//! stereographic), a prime meridian other than Greenwich, a rotated
+//! raster. The refusal says whether the file is damaged
+//! ([`FieldglassError::Parse`]) or valid and not placed
+//! ([`FieldglassError::UnsupportedSection`]).
+//!
 //! # What it doesn't do
 //!
-//! It doesn't turn the GeoTIFF tags into a coordinate reference system, and
-//! it doesn't decode one-bit transparency masks, 16- or 24-bit floating
-//! point, or the compressions above that it doesn't list.
+//! It doesn't shift a CRS's datum or prime meridian, and it doesn't decode
+//! one-bit transparency masks, 16- or 24-bit floating point, or the
+//! compressions above that it doesn't list.
 //!
 //! It doesn't fetch anything. It reads through [`ByteSource`], announcing each
 //! batch of ranges with [`ByteSource::prefetch`] before reading them, so the
@@ -151,6 +181,10 @@
 
 mod codec;
 mod decode;
+mod epsg;
+mod epsg_table;
+mod geokeys;
+mod georef;
 mod ifd;
 mod image;
 mod parse;
@@ -158,7 +192,16 @@ mod problem;
 pub mod tag;
 
 pub use decode::{DecodedBlock, MAX_BLOCK_BYTES, Samples};
+pub use fieldglass_core::projection::{CrsParams, GridGeometry, RasterType};
 pub use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+pub use geokeys::{GeoKey, GeoKeyValue, GeoKeys};
+pub use georef::GeoCrs;
+
+/// The version of the EPSG Geodetic Parameter Dataset the crate's table of
+/// CRS codes was generated from (see the [crate docs](crate#coordinate-reference-systems)),
+/// such as `v12.029`, for display. Its format is the dataset's own and is
+/// not guaranteed: compare it for equality, don't parse it.
+pub const EPSG_DATASET_VERSION: &str = epsg_table::EPSG_VERSION;
 pub use ifd::{
     Block, BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, SampleType, TiffVariant,
     ValueLocation,

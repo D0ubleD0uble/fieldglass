@@ -35,9 +35,9 @@ pub(crate) struct DataNotice {
     /// generated table's path under `crates/`.
     pub(crate) tables: &'static [&'static str],
     /// The `NOTICE` files ([`NPM`], [`EXTENSION`], and the crates.io crates
-    /// [`CORE`], [`GRIB1`], [`GRIB2`] and [`UMBRELLA`]) of the packages that
-    /// carry these tables, compiled in or as source. Empty for data that owes
-    /// nobody a notice.
+    /// [`CORE`], [`GRIB1`], [`GRIB2`], [`GEOTIFF`] and [`UMBRELLA`]) of the
+    /// packages that carry these tables, compiled in or as source. Empty for
+    /// data that owes nobody a notice.
     pub(crate) packages: &'static [&'static str],
     /// The credit line, compared up to line wrapping, or `None` for data that
     /// owes nobody one.
@@ -62,6 +62,10 @@ pub(crate) const CORE: &str = "crates/fieldglass-core/NOTICE";
 pub(crate) const GRIB1: &str = "crates/fieldglass-grib1/NOTICE";
 pub(crate) const GRIB2: &str = "crates/fieldglass-grib2/NOTICE";
 pub(crate) const UMBRELLA: &str = "crates/fieldglass/NOTICE";
+/// `fieldglass-geotiff`, not on crates.io until 0.7.0 (#1976), and not yet
+/// in the npm package or the extension. #1980, which reads GeoTIFF through
+/// the umbrella's `Session`, adds [`NPM`] and [`EXTENSION`] to its entry.
+pub(crate) const GEOTIFF: &str = "crates/fieldglass-geotiff/NOTICE";
 
 /// The id [`DATA_NOTICES`] gives the X11 color-name table the CPT parser reads.
 pub(crate) const X11_COLOR_NAMES: &str = "x11-color-names";
@@ -201,6 +205,23 @@ pub(crate) const DATA_NOTICES: &[DataNotice] = &[
              licensed under the Apache License, Version 2.0. ecCodes' NOTICE is below.",
         ),
         terms: Some(ECCODES_NOTICE),
+    },
+    // The EPSG Geodetic Parameter Dataset v12.029, as PROJ 9.7.1's `proj.db`
+    // holds it (`tools/gen_epsg_table.py`). Its terms of use ask that IOGP's
+    // ownership be acknowledged in any transmission of the data, and that
+    // anyone it is passed to be told the terms, so they travel whole.
+    DataNotice {
+        tables: &["fieldglass-geotiff/src/epsg_table.rs"],
+        packages: &[GEOTIFF],
+        credit: Some(
+            "The coordinate reference system table is a subset of the EPSG Geodetic \
+             Parameter Dataset, version v12.029, which is owned by IOGP, the \
+             International Association of Oil and Gas Producers, and published at \
+             https://epsg.org. It is used under the EPSG terms of use below. Angles \
+             are converted to degrees and lengths to metres with the dataset's own \
+             unit factors, as the terms permit; no other value is changed.",
+        ),
+        terms: Some(EPSG_TERMS),
     },
     // wgrib2 v3.8.0's NCEP table, a U.S. federal government work in the public
     // domain (see the generated headers).
@@ -349,4 +370,59 @@ OpenMP API Support provided by Eric Millin.
 Fortran source code for grib_typeSizes.f90 from Robert Pincus
 Cooperative Institue for Meteorological Satellite Studies
 University of Wisconsin
+";
+
+/// The parts of the EPSG Dataset Terms of Use (<https://epsg.org/terms-of-use.html>,
+/// revised 8 April 2016) that concern the data, verbatim but for line
+/// wrapping: the account-registration paragraphs and table 1 are left out.
+const EPSG_TERMS: &str = "\
+EPSG Dataset Terms of Use, revised 8 April 2016 (https://epsg.org/terms-of-use.html),
+the parts that concern the data:
+
+The EPSG Facilities are published by IOGP at no charge. Distribution for profit
+is forbidden.
+
+The EPSG Facilities are owned by IOGP. They are compiled by the Geodetic
+Subcommittee of the IOGP from publicly available and member-supplied
+information.
+
+The data may be used, copied and distributed subject to the following
+conditions:
+
+Whilst every effort has been made to ensure the accuracy of the information
+contained in the EPSG Facilities, neither the IOGP nor any of its members past
+present or future warrants their accuracy or will, regardless of its or their
+negligence, assume liability for any foreseeable or unforeseeable use made
+thereof, which liability is hereby excluded. Consequently, such use is at your
+own risk. You are obliged to inform anyone to whom you provide the EPSG
+Facilities of these Terms of Use.
+
+DATA AND INFORMATION PROVIDED IN THE EPSG FACILITIES ARE PROVIDED \"AS IS\"
+WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR A
+PARTICULAR PURPOSE.
+
+The data may be included in any commercial package provided that any
+commerciality is based on value added by the provider and not on a value
+ascribed to the EPSG Dataset which is made available at no charge.
+
+Ownership of the EPSG Dataset by IOGP must be acknowledged in any publication or
+transmission (by whatever means) thereof (including permitted modifications).
+
+Subsets of information may be extracted from the dataset. Users are advised that
+coordinate reference system and coordinate transformation descriptions are
+incomplete unless all elements detailed as essential in IOGP Surveying and
+Positioning Guidance Note 7-1 Annex A are included.
+
+Essential elements should preferably be reproduced as described in the dataset.
+Modification of parameter values is permitted as described in the table below to
+allow change to the content of the information provided that numeric equivalence
+is achieved. Numeric equivalence refers to the results of geodetic calculations
+in which the parameters are used, for example (i) conversion of ellipsoid
+defining parameters, or (ii) conversion of parameters between one and two
+standard parallel projection methods, or (iii) conversion of parameters between
+7-parameter geocentric transformation methods.
+
+No data that has been modified other than as permitted in these Terms of Use
+shall be attributed to the EPSG Dataset.
 ";

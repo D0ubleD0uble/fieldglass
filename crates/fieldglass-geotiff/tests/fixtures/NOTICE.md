@@ -151,16 +151,24 @@ image per file, don't take them.
 Malformed files are not committed here. They are built in code from valid
 ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).
 
-## `crs/`: placement by projection parameters (#1978)
+## `crs/`: placement (#1978, #1979)
 
-Fifteen 7 x 5 Byte GeoTIFFs, one per supported projection method and per
-raster-space case, written by `tools/build_crs_fixtures.py`: `gdal_create`
-makes one blank raster, and `gdal_translate` gives each file its CRS
-(`-a_srs`), a geotransform (`-a_gt`) and `AREA_OR_POINT`, so every tag is
-the one GDAL writes. No data from anywhere else is in them, so there is no
-upstream provenance or licensing constraint. GDAL 3.12.2 from the same
-pinned Docker image as above, with no network. The build is reproducible
-byte for byte.
+Thirty 7 x 5 GeoTIFFs, written by `tools/build_crs_fixtures.py` with GDAL
+3.12.2 from the same pinned Docker image as above, with no network. The
+build is reproducible byte for byte.
+
+Twenty-seven are Byte rasters of no data: `gdal_create` makes one blank
+raster, and `gdal_translate` gives each file its CRS (`-a_srs`), a
+geotransform (`-a_gt`) and `AREA_OR_POINT`, so every tag is the one GDAL
+writes. No data from anywhere else is in them. The other three hold real
+data, all of it from `strips_le_f32.tif` above, so the CHIRPS terms above
+cover them and nothing is downloaded: `chirps_4326` is a 7 x 5 cut of it
+(`gdal_translate -srcwin 20 10 7 5`), and `chirps_utm39s` and
+`chirps_web_mercator` are it warped by `gdalwarp -ts 7 5 -r near` to
+EPSG:32739 and EPSG:3857.
+
+The first fifteen (#1978) are one per supported projection method and per
+raster-space case:
 
 | File | CRS | Case |
 | --- | --- | --- |
@@ -179,15 +187,81 @@ byte for byte.
 | `stere_north` | polar stereographic, north, `lat_ts` 60, sphere | |
 | `stere_south_k` | polar stereographic, south, `k_0` 0.97, sphere, false origin | |
 
+The other fifteen (#1979) state a CRS each way the GeoKeys can, and are
+read from the GeoKeys alone:
+
+| File | CRS as written | What the reader makes of it |
+| --- | --- | --- |
+| `chirps_4326` | EPSG:4326 | placed: CHIRPS as published |
+| `prism_nad83` | EPSG:4269, PRISM's 4 km CONUS grid | placed, on NAD83 |
+| `chirps_utm39s` | EPSG:32739 | placed: a UTM zone by formula |
+| `chirps_web_mercator` | EPSG:3857 | placed |
+| `albers_5070` | EPSG:5070, NAD83 / Conus Albers | refused, naming EPSG:5070 and Albers: no Albers yet (#1983) |
+| `nsidc_3413` | EPSG:3413 | refused, naming it: an ellipsoidal polar stereographic (#1982) |
+| `latlon_paris` | longlat on a sphere, `+pm=paris` | refused, naming the prime meridian |
+| `stere_south_ts0` | `+proj=stere +lat_0=-90 +lat_ts=0`, sphere | refused: GDAL writes no pole (below) |
+| `tmerc_us_ft` | user-defined transverse Mercator in US survey feet, NAD83 | placed |
+| `latlon_grads` | user-defined geographic in grads | placed |
+| `ease2_north_6931` | EPSG:6931, EASE-Grid 2.0 North | placed |
+| `easegrid_north_3408` | EPSG:3408, EASE-Grid North | placed: the spherical Lambert azimuthal method (EPSG 1027) |
+| `osgb_27700` | EPSG:27700, British National Grid | placed: Airy 1830 from the table |
+| `utm33_intl` | UTM 33N on International 1924, no datum | placed: user-defined, naming the UTM conversion |
+| `lcc_1sp_sphere` | Lambert conformal conic, one parallel, sphere | placed |
+
+**PRISM.** `prism_nad83` holds no PRISM data. It has the grid of PRISM's 4 km
+CONUS rasters (NAD83, 1/24 degree pixels from (125 + 1/48) W, 49.9375 N),
+cut at column 600 and row 200, and no values. PRISM's terms ask for an
+arrangement before commercial use, which this repository's licenses would
+allow, so only the published grid numbers are used.
+
 The oracle, `crs/crs.gdal.ref.json`, holds for each file its geotransform and
 `AREA_OR_POINT` from `gdalinfo -json`, and from `gdaltransform` the model
 coordinates and the longitude and latitude of the center of each corner pixel
-and of the middle pixel. The test reads the tie point, pixel scale or
-`ModelTransformation` and the raster type from the file; the CRS is stated by
-hand in the test until the GeoKeys are read (#1979). The placement matches
-GDAL to 6e-9 degrees (under a millimetre) for `laea_europe`, and to 5e-13
-degrees or better for the rest. GDAL and the GeoTIFF specification agree on
-every case here: model space is longitude then latitude, or easting then
-northing, in both GeoTIFF versions (OGC 19-008r4 section 7.3), and a
-PixelIsPoint raster's integer raster coordinates are its pixel centers
-(Annex B.2.2), which is how GDAL has read them since its RFC 33.
+and of the middle pixel, on the CRS's own datum (`-t_srs` a longlat on the
+same datum or ellipsoid, so no datum shift is in the numbers). The test reads
+everything from the file through `Ifd::grid_geometry`. For the first fifteen
+it also checks the CRS the GeoKeys give against the one #1978 stated by hand.
+Every placed file matches GDAL to 6e-9 degrees or better (under a
+millimetre): `laea_europe` at 5.4e-9 and `ease2_north_6931` at 3.6e-9, the
+ellipsoidal Lambert azimuthal series, and 5.2e-13 degrees or better for the
+rest (`cargo test -p fieldglass-geotiff --test crs_placement -- --nocapture`
+prints each). A longitude on a pole is any longitude, so the test counts a
+longitude's difference along its parallel.
+
+GDAL and the GeoTIFF specification agree on every placed case here: model
+space is longitude then latitude, or easting then northing, in both GeoTIFF
+versions (OGC 19-008r4 section 7.3), and a PixelIsPoint raster's integer
+raster coordinates are its pixel centers (Annex B.2.2), which is how GDAL has
+read them since its RFC 33.
+
+### Known divergences from GDAL and PROJ
+
+- **A south-pole stereographic true at the equator.** PROJ's
+  `+proj=stere +lat_0=-90 +lat_ts=0` is EPSG's polar stereographic variant B
+  (method 9829) with the latitude of standard parallel 0, which EPSG 9829
+  places on the south pole when the parallel is not north of the equator.
+  PROJ 9.7.1 puts it on the north pole instead (`cs2cs` takes `0 0` to 90 N),
+  and GDAL writes it with `ProjNatOriginLatGeoKey` 0, which names neither
+  pole, then reads the file back on the north pole: the oracle for
+  `stere_south_ts0` has its origin at 90 N. Fieldglass follows EPSG: the core
+  projection places a south-pole stereographic true at the equator on the
+  south pole (pinned by
+  `a_south_pole_stereographic_true_at_the_equator_is_on_the_south_pole` in
+  `fieldglass-core`'s `projection/crs.rs`), and the GeoTIFF reader refuses a
+  file whose keys do not say which pole
+  (`a_polar_stereographic_true_at_the_equator_names_no_pole_in_a_geotiff`).
+- **A negative pixel height.** GeoTIFF 1.1 Annex B.6 reads a negative ScaleY
+  in `ModelPixelScaleTag` as a raster whose rows run north. GDAL reads it as
+  north-up unless `GTIFF_HONOUR_NEGATIVE_SCALEY` is set, "contrary to the
+  GeoTIFF specification" in the warning GDAL prints when it reads one.
+  Fieldglass follows the specification (`a_negative_pixel_height_runs_north_as_the_specification_says`
+  in `tests/geokeys.rs`, on a file built key by key, since GDAL never writes
+  one).
+
+### The EPSG table
+
+The reader's EPSG table, `src/epsg_table.rs`, is generated by
+`tools/gen_epsg_table.py` from the EPSG Geodetic Parameter Dataset v12.029
+as PROJ 9.7.1's `proj.db` holds it, in the same pinned GDAL image. It is
+IOGP's data, used under the EPSG terms of use, which travel with the crate in
+its `NOTICE`.
