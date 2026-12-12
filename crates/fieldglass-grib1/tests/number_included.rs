@@ -1,6 +1,10 @@
 //! N, the number of products a statistic combines (PDS octets 22-23), and the
 //! display that reads it (#1623).
 
+use std::borrow::Cow;
+use std::cell::Cell;
+
+use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
 use fieldglass_grib1::{Grib1Reader, forecast_display, forecast_display_with_number_included};
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/j_consecutive_latlon.grib1");
@@ -59,9 +63,9 @@ fn only_the_display_given_n_reads_one_product() {
         "average of one +6h forecast"
     );
     // `forecast_display` has no N, so it shows the step of 0 raw, as 0.6.1
-    // did, and so does the hours number.
+    // did, and so does the hours number without N.
     assert_eq!(forecast_display(pds), "time range 113, P1 6h, P2 0h");
-    assert_eq!(fieldglass_grib1::offset_hours(pds), None);
+    assert_eq!(fieldglass_grib1::forecast_hours(pds), None);
     // Any other N shows what `forecast_display` shows.
     for n in [0u16, 2, 0xFFFF] {
         assert_eq!(
@@ -70,4 +74,70 @@ fn only_the_display_given_n_reads_one_product() {
             "N {n}"
         );
     }
+}
+
+/// A source that counts the reads made of it after the scan.
+struct Counting {
+    bytes: Vec<u8>,
+    reads: Cell<usize>,
+}
+
+impl ByteSource for Counting {
+    fn size(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn read(&self, range: ByteRange) -> Result<Cow<'_, [u8]>, FieldglassError> {
+        self.reads.set(self.reads.get() + 1);
+        let start = usize::try_from(range.start).expect("fits");
+        let end = start + usize::try_from(range.len).expect("fits");
+        self.bytes
+            .get(start..end)
+            .map(Cow::Borrowed)
+            .ok_or_else(|| FieldglassError::Parse(format!("{range:?} is past the end")))
+    }
+}
+
+/// The scan already holds the PDS, so N comes from what it recorded, not a
+/// second read per message: over a range source that does not keep the
+/// scan's window, that read was one more request per listed message (#1684).
+#[test]
+fn n_costs_no_read_after_the_scan() {
+    let mut bytes = stamped(0, 113, 6, 0, [0x00, 0x01]);
+    bytes.extend_from_slice(&stamped(0, 113, 6, 6, [0x01, 0x02]));
+    let source = Counting {
+        bytes,
+        reads: Cell::new(0),
+    };
+    let reader = Grib1Reader::from_source(source).expect("reader");
+    assert_eq!(reader.message_count(), 2);
+    reader.source().reads.set(0);
+    assert_eq!(reader.number_included(0).expect("reads"), 1);
+    assert_eq!(reader.number_included(1).expect("reads"), 0x0102);
+    assert_eq!(reader.source().reads.get(), 0, "no read after the scan");
+
+    // A reader named at one message's offset records it too.
+    let reader = Grib1Reader::from_message_at(
+        Counting {
+            bytes: stamped(13, 113, 6, 0, [0x00, 0x07]),
+            reads: Cell::new(0),
+        },
+        13,
+    )
+    .expect("reader");
+    reader.source().reads.set(0);
+    assert_eq!(reader.number_included(0).expect("reads"), 7);
+    assert_eq!(reader.source().reads.get(), 0, "no read after the scan");
+}
+
+/// `messages` is public, so a caller can change it after the scan. N is
+/// kept on each message, so it follows the message now at that index, never
+/// the one that used to be there.
+#[test]
+fn n_follows_a_message_list_the_caller_changed() {
+    let mut bytes = stamped(0, 113, 6, 0, [0x00, 0x01]);
+    bytes.extend_from_slice(&stamped(0, 113, 6, 6, [0x01, 0x02]));
+    let mut reader = Grib1Reader::from_bytes(bytes).expect("reader");
+    reader.messages.remove(0);
+    assert_eq!(reader.number_included(0).expect("reads"), 0x0102);
 }
