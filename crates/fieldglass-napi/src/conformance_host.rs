@@ -25,23 +25,17 @@
 //! | `undrawable` | `undrawable()` | every array no map is drawn from, with its reason and `cause` (#1073) |
 //! | `decode_slice` | `decodeSlice({ variable, yDim, xDim, sliceIndices }, { dtype })` | as `decode` |
 //! | `decode_line` | `decodeLine({ variable, alongDim, sliceIndices }, { dtype })` | the line's values, mask, labels, coordinates, their calendar and vertical orientation, and stats; every key but `dtype` |
-//! | `axisValues`, from `conformance/axis_values.json` | `axisValues(variable, dim)` | the whole `AxisValues`, key for key: coordinates, `units`, `calendar` and `vertical` (#1575) |
-//! | `messageListing`, from `conformance/message_listing.json` | `messageListing(i)` | the whole `MessageListing`, key for key, with no projection (#811) |
-//! | `vectorMismatch`, from `conformance/vector_mismatch.json` | `vectorMismatch(u, v)` | the whole `VectorMismatch`, key for key, with no projection (#1140) |
+//! | `axis_values` | `axisValues(variable, dim)` | the whole `AxisValues`, key for key: coordinates, `units`, `calendar` and `vertical` (#1575) |
+//! | `message_listing` | `messageListing(i)` | the whole `MessageListing`, key for key, with no projection (#811) |
+//! | `vector_mismatch` | `vectorMismatch(u, v)` | the whole `VectorMismatch`, key for key, with no projection (#1140) |
 //! | `decode_display` | `decodeDisplay(i, { reduction })` | raster shape, reduction, the derived `Georef`, value count, mask sum, the sampled cells (#1082) |
 //! | `decode_display` with `truncate` | `decodeDisplayPrefix(bytes, { reduction })` | as `decode_display` (#1785) |
 //! | `render_display` | `renderDisplayGrid(display, stats, …)` with `projection: "source"`, the stats `decode` returns | as `render` |
 //! | the error cases | the same calls | that the call fails, and on the same input |
 //!
-//! The `axisValues` cases are not in the suite in 0.6.x: 0.6.0 published `Op`
-//! as an exhaustive enum, so a patch release cannot add the variant (#1679).
-//! They are recorded beside it, in `fieldglass/conformance/axis_values.json`,
-//! in a suite case's shape, and this host reads that file as JSON and keys on
-//! the `"op"` string. 0.7.0 moves them back into the suite (#1683).
-//! The `messageListing` cases (#811) are kept beside the suite in
-//! `fieldglass/conformance/message_listing.json` for the same reason.
-//! The `vectorMismatch` cases (#1140) are kept beside the suite in
-//! `fieldglass/conformance/vector_mismatch.json` for the same reason.
+//! The ops in `UNPROJECTED` are compared with no projection, as each answer
+//! is the DTO whole: a key this host drops or adds, at any depth, is a
+//! disagreement.
 //!
 //! `variables()` is the API's own `VariableInfo` list on both hosts since
 //! #1073, compared whole, `index` and `units` included, and a slice case's
@@ -60,7 +54,10 @@
 //!   probes a geographic point. Two different questions, not two answers to
 //!   one. The same holds for the combined-probe cases recorded beside the
 //!   suite in `fieldglass/conformance/probe_combined.json` (#815), which this
-//!   runner does not read: this host's combined probe is `probePixel` over a
+//!   runner does not read. They stay beside the suite until a follow-up moves
+//!   them into `Op`, because their arguments need a design choice: a second
+//!   message and a second fixture, which `Case` and `Args` have no field for.
+//!   This host's combined probe is `probePixel` over a
 //!   combined target. It reads its full-detail value by the umbrella's
 //!   `combine_full_detail`, the rule `Session::probe_combined` answers by.
 //! * the rest — this host's pipeline does the warp and the palette inside
@@ -110,11 +107,22 @@ const COMPARED: &[Op] = &[
     Op::Undrawable,
     Op::DecodeSlice,
     Op::DecodeLine,
+    // One axis's coordinates (#1575): `axisValues`, compared whole.
+    Op::AxisValues,
+    // A message as a list shows it (#811), and whether a u and a v belong
+    // together (#1140): both compared whole, with no projection.
+    Op::MessageListing,
+    Op::VectorMismatch,
     // A field decoded to draw (#1082): `decodeDisplay`, and its render through
     // `renderDisplayGrid` in the source projection.
     Op::DecodeDisplay,
     Op::RenderDisplay,
 ];
+
+/// The ops this host answers with the API's own DTO, so the recording is
+/// compared as it stands rather than projected onto this host's keys: a key
+/// dropped or added at any depth is a disagreement.
+const UNPROJECTED: &[Op] = &[Op::MessageListing, Op::VectorMismatch];
 
 /// The ops whose recorded keys this host answers every one of, each with the
 /// keys it is excused from and why.
@@ -126,6 +134,7 @@ const COMPARED: &[Op] = &[
 const ANSWERED_WHOLE: &[(Op, &[&str])] = &[
     // `LineResult` reports no width: every line crosses as numbers.
     (Op::DecodeLine, &["dtype"]),
+    (Op::AxisValues, &[]),
 ];
 
 /// The recorded keys `observed` leaves out that its op is answered whole for,
@@ -134,13 +143,6 @@ fn unanswered(op: Op, reference: &Value, observed: &Value) -> Vec<String> {
     let Some((_, excused)) = ANSWERED_WHOLE.iter().find(|(o, _)| *o == op) else {
         return Vec::new();
     };
-    unanswered_keys(excused, reference, observed)
-}
-
-/// The recorded keys `observed` leaves out, less `excused`, for an answer this
-/// host gives whole. The axis cases, which have no `Op`, are checked with it
-/// directly, excused from nothing.
-fn unanswered_keys(excused: &[&str], reference: &Value, observed: &Value) -> Vec<String> {
     let (Some(r), Some(o)) = (reference.as_object(), observed.as_object()) else {
         return Vec::new();
     };
@@ -380,6 +382,16 @@ fn observe(case: &Case) -> Option<Value> {
                 )
                 .map(|line| line_value(&line))
         }
+        // The `AxisValues` exactly as the addon hands it to JavaScript, so a
+        // key the binding drops is missing here too.
+        Op::AxisValues => handle.axis_values(
+            args.variable
+                .expect("an axisValues case names its variable"),
+            args.along_dim.expect("an axisValues case names its axis"),
+        ),
+        // Both exactly as the addon hands them to JavaScript.
+        Op::MessageListing => handle.message_listing(args.index),
+        Op::VectorMismatch => handle.vector_mismatch(args.index, args.index_v),
         Op::DecodeDisplay => handle
             .decode_display(args.index, display_options(args))
             .and_then(|display| display_value(&display)),
@@ -394,9 +406,7 @@ fn observe(case: &Case) -> Option<Value> {
             let raster = handle.render_display_grid(&display, stats, &render_options(args))?;
             Ok(raster_value(&raster))
         })(),
-        // `COMPARED` gates the entry, so nothing else reaches here. Written as
-        // an explicit arm rather than a wildcard so that adding an op to
-        // `COMPARED` without adding its adapter fails to compile.
+        // `COMPARED` gates the entry, so only these reach here.
         Op::Warp
         | Op::Palette
         | Op::Probe
@@ -406,6 +416,16 @@ fn observe(case: &Case) -> Option<Value> {
         | Op::Combine
         | Op::WarpDisplay
         | Op::PaletteDisplay => return None,
+        // `Op` is `#[non_exhaustive]`, so the compiler no longer lists a new op
+        // for us. The `COMPARED` check at the top returns `None` for any op not
+        // listed there, so this arm is reached only by an op that is in
+        // `COMPARED` but has no adapter above. Fail loudly rather than skip it.
+        // An op listed in neither `COMPARED` nor `SKIPPED` is caught by
+        // `every_comparable_op_is_actually_compared`.
+        other => panic!(
+            "{other:?} is in COMPARED but has no adapter in `observe`: add an arm \
+             above, or move it to SKIPPED with a reason"
+        ),
     };
     Some(observed.unwrap_or_else(|e| refusal(&e)))
 }
@@ -543,6 +563,7 @@ fn this_host_agrees_with_the_conformance_suite() {
     let suite = conformance::suite().expect("the shipped suite parses");
     let mut compared = 0usize;
     let mut failures = Vec::new();
+    let mut reached = std::collections::BTreeMap::new();
 
     for RecordedCase { case, expect, .. } in &suite.cases {
         let Some(observed) = observe(case) else {
@@ -552,13 +573,33 @@ fn this_host_agrees_with_the_conformance_suite() {
         for line in unanswered(case.op, expect, &observed) {
             failures.push(format!("{}: {line}", case.id));
         }
-        let reference = projected(expect, &observed);
+        let reference = if UNPROJECTED.contains(&case.op) {
+            expect.clone()
+        } else {
+            projected(expect, &observed)
+        };
         // The reference side has already been reduced to this host's keys, so
         // any remaining difference is a real disagreement about a value both
         // bindings answer.
         for line in conformance::compare(&reference, &observed, suite.tolerance) {
             failures.push(format!("{}: {line}", case.id));
         }
+        *reached.entry(format!("{:?}", case.op)).or_insert(0usize) += 1;
+    }
+
+    // The ops moved into the suite from files of their own (#1683), each with
+    // its exact count, so a case that stops reaching this host is noticed by
+    // op as well as in the total below.
+    for (op, want) in [
+        ("AxisValues", 14),
+        ("MessageListing", 16),
+        ("VectorMismatch", 38),
+    ] {
+        assert_eq!(
+            reached.get(op).copied().unwrap_or(0),
+            want,
+            "{op} cases compared through this host"
+        );
     }
 
     // The exact number, derived from the suite rather than a floor: a case
@@ -582,185 +623,6 @@ fn this_host_agrees_with_the_conformance_suite() {
     assert!(
         failures.is_empty(),
         "{} disagreement(s) between this host and the conformance suite:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
-}
-
-/// Where the axis cases are recorded, from this crate's directory (#1679).
-const AXIS_CASES: &str = "../fieldglass/conformance/axis_values.json";
-
-/// The axis cases 0.6.x keeps out of the suite (#1679), through this host's
-/// `axisValues`, compared whole.
-///
-/// `Op` has no variant for them, so the file is read as JSON and each case is
-/// dispatched on its `"op"` string. An op this runner has no adapter for is a
-/// failure rather than a skip, so a case added to the file is never passed
-/// unrun.
-#[test]
-fn this_host_agrees_with_the_axis_cases() {
-    let text = std::fs::read_to_string(AXIS_CASES).unwrap_or_else(|e| panic!("{AXIS_CASES}: {e}"));
-    let file: Value = serde_json::from_str(&text).expect("the axis cases are JSON");
-    let cases = file["cases"]
-        .as_array()
-        .expect("the axis cases file holds a case list");
-    let tolerance = conformance::suite()
-        .expect("the shipped suite parses")
-        .tolerance;
-
-    let mut failures = Vec::new();
-    for recorded in cases {
-        let id = recorded["id"].as_str().expect("a case has an id");
-        let op = recorded["op"].as_str().expect("a case names its op");
-        assert_eq!(op, "axisValues", "{id}: no adapter for op `{op}`");
-        let fixture = recorded["fixture"]
-            .as_str()
-            .expect("a case names its fixture");
-        let args: Args = serde_json::from_value(recorded["args"].clone())
-            .unwrap_or_else(|e| panic!("{id}: the args are not the suite's: {e}"));
-        let (variable, dim) = (
-            args.variable.expect("an axis case names its variable"),
-            args.along_dim.expect("an axis case names its axis"),
-        );
-        // The `AxisValues` exactly as the addon hands it to JavaScript, so a
-        // key the binding drops is missing here too.
-        let observed = match crate::Handle::from_vec(read(fixture)) {
-            Ok(handle) => handle
-                .axis_values(variable, dim)
-                .unwrap_or_else(|e| refusal(&e)),
-            Err(e) => refusal(&e),
-        };
-        let expect = &recorded["expect"];
-        for line in unanswered_keys(&[], expect, &observed) {
-            failures.push(format!("{id}: {line}"));
-        }
-        for line in conformance::compare(&projected(expect, &observed), &observed, tolerance) {
-            failures.push(format!("{id}: {line}"));
-        }
-    }
-
-    assert_eq!(
-        cases.len(),
-        14,
-        "the eight axis cases of #1575, the three of #1687 and the three of #1645"
-    );
-    assert!(
-        failures.is_empty(),
-        "{} disagreement(s) between this host and the axis cases:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
-}
-
-/// Where the listing cases are recorded, from this crate's directory (#811).
-const LISTING_CASES: &str = "../fieldglass/conformance/message_listing.json";
-
-/// The message-listing cases 0.6.x keeps out of the suite (#811), through this
-/// host's `messageListing(index)`, compared whole: no projection, so a key the
-/// binding drops or adds is a disagreement.
-///
-/// Read as JSON and dispatched on the `"op"` string, as the axis cases are. An
-/// op this runner has no adapter for is a failure rather than a skip.
-#[test]
-fn this_host_agrees_with_the_listing_cases() {
-    let text =
-        std::fs::read_to_string(LISTING_CASES).unwrap_or_else(|e| panic!("{LISTING_CASES}: {e}"));
-    let file: Value = serde_json::from_str(&text).expect("the listing cases are JSON");
-    let cases = file["cases"]
-        .as_array()
-        .expect("the listing cases file holds a case list");
-    let tolerance = conformance::suite()
-        .expect("the shipped suite parses")
-        .tolerance;
-
-    let mut failures = Vec::new();
-    for recorded in cases {
-        let id = recorded["id"].as_str().expect("a case has an id");
-        let op = recorded["op"].as_str().expect("a case names its op");
-        assert_eq!(op, "messageListing", "{id}: no adapter for op `{op}`");
-        let fixture = recorded["fixture"]
-            .as_str()
-            .expect("a case names its fixture");
-        let args: Args = serde_json::from_value(recorded["args"].clone())
-            .unwrap_or_else(|e| panic!("{id}: the args are not the suite's: {e}"));
-        // The listing exactly as the addon hands it to JavaScript.
-        let observed = match crate::Handle::from_vec(read(fixture)) {
-            Ok(handle) => handle
-                .message_listing(args.index)
-                .unwrap_or_else(|e| refusal(&e)),
-            Err(e) => refusal(&e),
-        };
-        for line in conformance::compare(&recorded["expect"], &observed, tolerance) {
-            failures.push(format!("{id}: {line}"));
-        }
-    }
-
-    assert_eq!(
-        cases.len(),
-        16,
-        "a listing per GRIB subject, the band-limited spectral one, two derived forecasts \
-         (#1850), and two refusals"
-    );
-    assert!(
-        failures.is_empty(),
-        "{} disagreement(s) between this host and the listing cases:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
-}
-
-/// Where the vector mismatch cases are recorded, from this crate's directory
-/// (#1140).
-const MISMATCH_CASES: &str = "../fieldglass/conformance/vector_mismatch.json";
-
-/// The vector mismatch cases 0.6.x keeps out of the suite (#1140), through
-/// this host's `vectorMismatch(u, v)`, compared whole: no projection, so a key
-/// the binding drops or adds is a disagreement.
-///
-/// Read as JSON and dispatched on the `"op"` string, as the axis cases are. An
-/// op this runner has no adapter for is a failure rather than a skip.
-#[test]
-fn this_host_agrees_with_the_vector_mismatch_cases() {
-    let text =
-        std::fs::read_to_string(MISMATCH_CASES).unwrap_or_else(|e| panic!("{MISMATCH_CASES}: {e}"));
-    let file: Value = serde_json::from_str(&text).expect("the mismatch cases are JSON");
-    let cases = file["cases"]
-        .as_array()
-        .expect("the mismatch cases file holds a case list");
-    let tolerance = conformance::suite()
-        .expect("the shipped suite parses")
-        .tolerance;
-
-    let mut failures = Vec::new();
-    for recorded in cases {
-        let id = recorded["id"].as_str().expect("a case has an id");
-        let op = recorded["op"].as_str().expect("a case names its op");
-        assert_eq!(op, "vectorMismatch", "{id}: no adapter for op `{op}`");
-        let fixture = recorded["fixture"]
-            .as_str()
-            .expect("a case names its fixture");
-        let args: Args = serde_json::from_value(recorded["args"].clone())
-            .unwrap_or_else(|e| panic!("{id}: the args are not the suite's: {e}"));
-        // The answer exactly as the addon hands it to JavaScript.
-        let observed = match crate::Handle::from_vec(read(fixture)) {
-            Ok(handle) => handle
-                .vector_mismatch(args.index, args.index_v)
-                .unwrap_or_else(|e| refusal(&e)),
-            Err(e) => refusal(&e),
-        };
-        for line in conformance::compare(&recorded["expect"], &observed, tolerance) {
-            failures.push(format!("{id}: {line}"));
-        }
-    }
-
-    assert_eq!(
-        cases.len(),
-        38,
-        "every v of the two built files, one pair the other way round, the pairs with their own u, two members, seven derived-forecast pairs, the NetCDF variables, and four refusals"
-    );
-    assert!(
-        failures.is_empty(),
-        "{} disagreement(s) between this host and the vector mismatch cases:\n{}",
         failures.len(),
         failures.join("\n")
     );
@@ -879,18 +741,22 @@ fn a_dropped_key_is_a_failure_where_the_host_answers_whole() {
         )
         .is_empty()
     );
-    // What `unanswered` makes of it, for a line and for an axis case.
-    let calendar = ["$: this host does not answer `calendar`"];
-    assert_eq!(unanswered(Op::DecodeLine, &reference, &dropped), calendar);
-    assert_eq!(unanswered_keys(&[], &reference, &dropped), calendar);
+    // What `unanswered` makes of it, for both ops answered whole.
+    for op in [Op::AxisValues, Op::DecodeLine] {
+        assert_eq!(
+            unanswered(op, &reference, &dropped),
+            ["$: this host does not answer `calendar`"],
+            "{op:?}"
+        );
+    }
     // A line's `dtype` is excused, an axis's is not, and an op answered in part
     // and an error recording are left to the projection and the comparison.
     let no_dtype = json!({"calendar": "360_day", "units": "days"});
     assert!(unanswered(Op::DecodeLine, &reference, &no_dtype).is_empty());
-    assert_eq!(unanswered_keys(&[], &reference, &no_dtype).len(), 1);
+    assert_eq!(unanswered(Op::AxisValues, &reference, &no_dtype).len(), 1);
     assert!(unanswered(Op::Variables, &reference, &dropped).is_empty());
     let errored = json!({"error": {"code": "decode", "hasMessage": true}});
-    assert!(unanswered_keys(&[], &errored, &dropped).is_empty());
+    assert!(unanswered(Op::AxisValues, &errored, &dropped).is_empty());
 }
 
 /// A refused slice request reads the same from this host as from `Session`,
@@ -917,12 +783,14 @@ fn a_refused_slice_reads_the_same_as_the_sessions() {
         .find(|r| r.case.id == "ersst/decode_slice/same_axis")
         .map(|r| r.case.fixture.clone())
         .expect("the same-axis case");
-    let slice = |y_dim: u32, x_dim: u32, indices: Vec<u32>| Args {
-        variable: Some(0),
-        y_dim: Some(y_dim),
-        x_dim: Some(x_dim),
-        slice_indices: Some(indices),
-        ..Args::default()
+    // `Args` is `#[non_exhaustive]`, so it is built from its default.
+    let slice = |y_dim: u32, x_dim: u32, indices: Vec<u32>| {
+        let mut args = Args::default();
+        args.variable = Some(0);
+        args.y_dim = Some(y_dim);
+        args.x_dim = Some(x_dim);
+        args.slice_indices = Some(indices);
+        args
     };
     // `sst(time, lev, lat, lon)`, and `lev` has one level.
     for (id, args) in [

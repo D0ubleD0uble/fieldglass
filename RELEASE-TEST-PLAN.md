@@ -780,6 +780,15 @@ under it.
   `SeamSplit::Meridian { center_deg }` that no host surface shows. The
   compiler checks every caller, and `cargo semver-checks` lists these four
   among the `fieldglass-core` breaks.
+- **#1683, three new conformance operations and the `#[non_exhaustive]`
+  conformance types.** The `conformance` feature is a test harness, with no
+  behavior to see in the extension or the npm package.
+  `every_api_type_follows_the_rules` in `crates/fieldglass/tests/api_rules.rs`
+  holds the six types to the attribute. The 68 `axisValues`, `messageListing`
+  and `vectorMismatch` cases in `conformance/suite.json` run through
+  `crates/fieldglass/tests/conformance.rs`, `fieldglass-napi`'s
+  `conformance_host` and the browser runner `conformance.mjs`, which skips
+  `axisValues`.
 - **#1061, `unsupported` for a section Fieldglass doesn't read.** Mostly a
   change to the code a thrown error carries, which the extension does not
   show: it prints the error's `.message`, which is unchanged except that an
@@ -816,10 +825,18 @@ under it.
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is
   nothing to open or look at. `crates/fieldglass-geotiff/tests/gdal_oracle.rs`
-  compares its reading of thirteen GDAL-written layouts with `gdalinfo -json`
+  compares its reading of twenty-two GDAL-written layouts with `gdalinfo -json`
   and GDAL's block offsets, and `tests/malformed.rs` holds each refusal and
   each fault it reads past. The manual check arrives with the extension
   wiring (#1980).
+
+- **`fieldglass-geotiff` decodes strips and tiles** (#1977). Nothing outside
+  the crate calls the decode yet either. `tests/decode.rs` compares every
+  sample of the nineteen data fixtures and two hand-built files with what
+  GDAL reads, and holds the
+  edge tiles, planar blocks, sparse blocks, the imagery refusals and each
+  stream that decodes past or short of its block. The manual check arrives
+  with the extension wiring (#1980).
 
 ## Recording the outcome
 

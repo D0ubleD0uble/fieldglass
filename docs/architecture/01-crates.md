@@ -28,7 +28,7 @@ flowchart TD
     fetchplan["fieldglass-fetchplan<br/><i>manifests in, chunk plan out; no I/O, no clock</i>"]
     zarr["fieldglass-zarr<br/><i>array metadata + chunk codecs, decode only, no I/O</i>"]
     aec["fieldglass-aec<br/><i>CCSDS 121.0 (AEC) decoder; no workspace dependencies</i>"]
-    geotiff["fieldglass-geotiff<br/><i>TIFF / BigTIFF / GeoTIFF structure: IFDs, tags, block addresses</i>"]
+    geotiff["fieldglass-geotiff<br/><i>TIFF / BigTIFF / GeoTIFF structure and block decode, codecs behind a feature</i>"]
 
     wasm --> fieldglass
     fieldglass --> grib1
@@ -240,10 +240,13 @@ it only in its `@fieldglass/wasm/full` entry, so the default bundle doesn't
 pay for it (#659).
 
 **`fieldglass-geotiff` has no edge but `core`, and nothing depends on it
-yet.** It reads a TIFF's structure only: the IFD chain, every tag, and the
+yet.** It reads a TIFF's structure: the IFD chain, every tag, and the
 address of every strip and tile, recorded so a later range plan needs no
-second parse (ADR-0005 decision 4). Pixel decode and the umbrella's
-`Session` come with the rest of the GeoTIFF epic (#1975).
+second parse (ADR-0005 decision 4). It decodes strips and tiles too (#1977),
+with `miniz_oxide`, `ruzstd` and `weezl` behind a default-on `codecs`
+feature, the Zarr crate's pattern: without it `cargo tree` shows only
+`core`, and only uncompressed blocks decode. The umbrella's `Session` comes
+with the rest of the GeoTIFF epic (#1975).
 
 **`grib2 --> aec` and `netcdf --> aec` are codec edges, not format crates
 depending on another.**

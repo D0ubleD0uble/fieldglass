@@ -66,11 +66,21 @@
 //! # Recording
 //!
 //! ```sh
-//! FIELDGLASS_UPDATE_CONFORMANCE=1 cargo test -p fieldglass --features conformance conformance
+//! FIELDGLASS_UPDATE_CONFORMANCE=1 cargo test -p fieldglass --features conformance --no-fail-fast conformance
 //! ```
 //!
-//! That run fails on purpose after writing, for the reason the characterization
-//! golden does: a run that re-recorded has verified nothing.
+//! That one command records everything: `suite.json`, through
+//! `tests/conformance.rs`, and `probe_combined.json`, the cases kept beside
+//! it, through this module's unit tests. `--test conformance` would record the
+//! suite alone, and without `--no-fail-fast` cargo stops after the unit tests
+//! fail and never records the suite. The run fails on purpose after writing,
+//! for the reason the characterization golden does: a run that re-recorded
+//! has verified nothing.
+//!
+//! Verify a recording with `cargo test -p fieldglass --features conformance`,
+//! with no test name filter. Run again with the filter above, it would check
+//! only the tests whose names contain `conformance`, which leaves out most of
+//! `tests/conformance.rs`.
 
 use serde_json::{Value, json};
 
@@ -78,7 +88,7 @@ use fieldglass_core::FieldglassError;
 use fieldglass_core::bytes::{ByteRange, ByteSource};
 use std::borrow::Cow;
 
-use crate::api::{DisplayField, Dtype, Field, Line, Stats};
+use crate::api::{AxisValues, DisplayField, Dtype, Field, Line, Stats};
 use crate::error::Error;
 use crate::session::{
     ContourOptions, DecodeOptions, DisplayDecodeOptions, PaletteOptions, Session, WarpOptions,
@@ -95,8 +105,13 @@ pub const SUITE_JSON: &str = include_str!("../conformance/suite.json");
 /// `|observed - expected| <= absolute + relative * |expected|`. Both numbers
 /// are recorded in the suite file so a host in another language reads the same
 /// contract rather than inventing its own epsilon.
+///
+/// `#[non_exhaustive]`, so a later release can add a bound without breaking a
+/// host. Build one with [`Tolerance::new`]; a struct literal does not compile
+/// outside this crate.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Tolerance {
     /// The relative bound: scale-free, applied to `|expected|`.
     pub relative: f64,
@@ -131,8 +146,13 @@ impl Default for Tolerance {
 /// `fieldglass::render`'s pixel probe, overlay projection and CSV are called by
 /// `fieldglass-napi` alone, so a suite case over them would have one runner and
 /// prove nothing about agreement. The characterization golden covers those.
+///
+/// `#[non_exhaustive]`: a release that adds an operation adds a variant, so a
+/// host's `match` needs a wildcard arm. Make that arm fail or skip with a
+/// reason; an arm that passes would hide an operation the host never ran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum Op {
     /// [`Session::open`] plus `format`, `count` and `addressing`.
     Open,
@@ -205,19 +225,36 @@ pub enum Op {
     /// [`Session::palette_display`], with the full stats as for
     /// [`Op::RenderDisplay`].
     PaletteDisplay,
+    /// [`Session::axis_values`] of [`Args::variable`] along [`Args::along_dim`]:
+    /// one axis's coordinates, with the `units`, `calendar` and vertical
+    /// orientation a host labels and orders it by (#1575).
+    AxisValues,
+    /// [`Session::message_listing`] of [`Args::index`]: the `MessageInfo` a
+    /// list shows, without the grid's per-row counts and engine geometry
+    /// (#811). Both hosts bind it as `messageListing(index)`.
+    MessageListing,
+    /// [`Session::vector_mismatch`] of [`Args::index`] (u) with
+    /// [`Args::index_v`] (v): whether the two are at one level and time, from
+    /// one run and one ensemble member (#1140). Both hosts bind it as
+    /// `vectorMismatch(u, v)`.
+    VectorMismatch,
 }
 
 /// Everything a runner needs to reproduce one call.
 ///
 /// The suite's own cases state every knob and never lean on a default: a case
 /// whose meaning changed when a `Default` moved would fail on the wrong commit.
+///
+/// `#[non_exhaustive]`, so a later release can add an argument. A host reads the
+/// fields, or starts from [`Args::default`] and assigns the ones it sets.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[non_exhaustive]
 pub struct Args {
     /// Message index for the operations that take one.
     pub index: u32,
-    /// The second index of [`Op::VectorPairing`], the v component to
-    /// [`Args::index`]'s u. Read by no other operation.
+    /// The second index of [`Op::VectorPairing`] and [`Op::VectorMismatch`],
+    /// the v component to [`Args::index`]'s u. Read by no other operation.
     pub index_v: u32,
     /// Keep only this many leading bytes of the fixture before opening it.
     /// `None` opens the whole file. The corrupt-input cases use it, so the
@@ -302,7 +339,9 @@ pub struct Args {
     /// axis it reads along.
     pub slice_indices: Option<Vec<u32>>,
     /// The axis [`Op::DecodeLine`] reads along, as a position in the variable's
-    /// own dimensions (#172).
+    /// own dimensions (#172), and the axis [`Op::AxisValues`] reads the
+    /// coordinates of (#1575). One field for both rather than a second one
+    /// beside it, since both name one of the variable's own axes.
     pub along_dim: Option<u32>,
     /// [`DisplayDecodeOptions::reduction`] for the display ops (#1082).
     pub reduction: Option<u8>,
@@ -324,8 +363,11 @@ pub struct Args {
 }
 
 /// One case: an operation on a fixture, and what it produced.
+///
+/// `#[non_exhaustive]`: hosts read cases from the suite and do not build them.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Case {
     /// Unique, stable, and readable in a failure message.
     pub id: String,
@@ -340,8 +382,11 @@ pub struct Case {
 }
 
 /// A case together with the observation recorded for it.
+///
+/// `#[non_exhaustive]`: read from the suite, so a pattern over it ends in `..`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct RecordedCase {
     /// The case itself.
     #[serde(flatten)]
@@ -351,8 +396,11 @@ pub struct RecordedCase {
 }
 
 /// The suite as `conformance/suite.json` holds it.
+///
+/// `#[non_exhaustive]`: read from the suite, so a pattern over it ends in `..`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Suite {
     /// How close a real-valued leaf has to be.
     pub tolerance: Tolerance,
@@ -767,10 +815,242 @@ pub fn cases() -> Vec<Case> {
             Op::DecodeLine,
             line(0, 1, vec![0, 0, *y, *x]),
         );
-        // The coordinates of each axis are cases too, but not here: `Op` has no
-        // variant for them in 0.6.x, so they run from `conformance/axis_values.json`
-        // (see `tests::axis`, #1679). 0.7.0 moves them back (#1683).
     }
+
+    // ---- The coordinates of each axis (#1575) ------------------------------
+    //
+    // Every axis of the first variable of each NetCDF subject, the coordinates
+    // a host labels a cross-section with: time with its calendar, the level
+    // with its orientation, and the two horizontal axes with neither.
+    let axis = |variable: u32, dim: u32| Args {
+        variable: Some(variable),
+        along_dim: Some(dim),
+        ..Args::default()
+    };
+    for (tag, file, _, _) in SUBJECTS_NC {
+        for dim in 0..4 {
+            out.push(Case {
+                id: format!("{tag}/axis_values/{dim}"),
+                fixture: format!("{NC}{file}"),
+                op: Op::AxisValues,
+                args: axis(0, dim),
+            });
+        }
+    }
+    // Axes whose attributes were not read (#1687), each with its `notDated`:
+    // `pr`'s `step`, whose calendar was read only in part, and the `y` and `x`
+    // that lost their units.
+    for dim in 0..3 {
+        out.push(Case {
+            id: format!("unread_axes/axis_values/{dim}"),
+            fixture: format!("{NC}netcdf4_unread_axes.nc"),
+            op: Op::AxisValues,
+            args: axis(0, dim),
+        });
+    }
+    // Times whose `calendar` is a number (#1645), each with its
+    // `calendarNotDated`: `t`'s, one number, and `u`'s, a list. `v`'s is empty,
+    // noted in `notDated` instead.
+    for (id, variable) in [("t", 0), ("u", 1), ("v", 2)] {
+        out.push(Case {
+            id: format!("numeric_calendar/axis_values/{id}"),
+            fixture: format!("{NC}netcdf_numeric_calendar.nc"),
+            op: Op::AxisValues,
+            args: axis(variable, 0),
+        });
+    }
+
+    // ---- A message as a list shows it (#811) -------------------------------
+    //
+    // Message 0 of every GRIB subject, so the reduced Gaussian one is among
+    // them; the band-limited spectral message; two derived forecasts; then an
+    // index past the end and a variable-addressed file. Each listing is also
+    // held to its subject's `message` case (`tests::every_listing_is_its_message`).
+    let listing = |id: String, fixture: String, index: u32| Case {
+        id,
+        fixture,
+        op: Op::MessageListing,
+        args: Args {
+            index,
+            ..Args::default()
+        },
+    };
+    out.extend(
+        SUBJECTS
+            .iter()
+            .map(|(tag, file)| (tag, format!("{G2}{file}")))
+            .chain(
+                SUBJECTS_G1
+                    .iter()
+                    .map(|(tag, file)| (tag, format!("{G1}{file}"))),
+            )
+            .map(|(tag, fixture)| listing(format!("{tag}/message_listing"), fixture, 0)),
+    );
+    out.extend([
+        listing(
+            "spectral_truncated/message_listing".to_string(),
+            format!("{G2}spectral_simple_t383.grib2"),
+            0,
+        ),
+        // A derived forecast, and one whose kind is coded missing, so a host is
+        // seen to send `derivedForecast` with a value (#1850).
+        listing(
+            "uv_derived_grib2/message_listing/spread".to_string(),
+            "fieldglass/tests/fixtures/uv_derived.grib2".to_string(),
+            3,
+        ),
+        listing(
+            "uv_derived_grib2/message_listing/missing".to_string(),
+            "fieldglass/tests/fixtures/uv_derived.grib2".to_string(),
+            4,
+        ),
+        listing(
+            "error/message_listing/no_such_message".to_string(),
+            format!("{G2}regular_latlon_surface.grib2"),
+            9_999,
+        ),
+        listing(
+            "error/message_listing/wrong_addressing".to_string(),
+            format!("{NC}ersst_v5_187001_cdf1.nc"),
+            0,
+        ),
+    ]);
+
+    // ---- Whether u and v belong together (#1140) ---------------------------
+    //
+    // Message 0, the u at 10 m, with each v of the two files (see
+    // `tools/build_conformance_uv_fixtures.py` for what each is), and the
+    // 850 hPa v as u; then an index past the end of each file; the pairs that
+    // need their own u (one height in two spellings, one layer, one named
+    // level, two ensemble members); a derived forecast against a member and
+    // against another derived forecast; and the first two ERSST variables.
+    let mismatch = |id: String, fixture: &str, (u, v): (u32, u32)| Case {
+        id,
+        fixture: fixture.to_string(),
+        op: Op::VectorMismatch,
+        args: Args {
+            index: u,
+            index_v: v,
+            ..Args::default()
+        },
+    };
+    let uv2 = "fieldglass/tests/fixtures/uv_mismatch.grib2";
+    let uv1 = "fieldglass/tests/fixtures/uv_mismatch.grib1";
+    let ersst = format!("{NC}ersst_v5_187001_cdf1.nc");
+    for (tag, fixture, names) in [
+        (
+            "uv_mismatch_grib2",
+            uv2,
+            &[
+                "same",
+                "level",
+                "time",
+                "level_and_time",
+                "same_height_rescaled",
+                "same_valid_time_other_run",
+                "tenths_of_a_metre",
+                "tenths_rescaled",
+                "named_surface",
+                "missing_surface",
+                "missing_value",
+                "layer_to_the_ground",
+                "layer_to_the_ground_other_octets",
+            ][..],
+        ),
+        (
+            "uv_mismatch_grib1",
+            uv1,
+            &[
+                "same",
+                "level",
+                "time",
+                "level_and_time",
+                "named_level",
+                "named_level_other_octets",
+                "missing_level",
+            ][..],
+        ),
+    ] {
+        for (v, name) in (1..).zip(names) {
+            out.push(mismatch(
+                format!("{tag}/vector_mismatch/{name}"),
+                fixture,
+                (0, v),
+            ));
+        }
+        let end = 1 + u32::try_from(names.len()).expect("a few");
+        out.push(mismatch(
+            format!("{tag}/vector_mismatch/past_the_end"),
+            fixture,
+            (0, end),
+        ));
+    }
+    out.push(mismatch(
+        "uv_mismatch_grib2/vector_mismatch/level_other_way_round".to_string(),
+        uv2,
+        (2, 0),
+    ));
+    out.push(mismatch(
+        "uv_mismatch_grib2/vector_mismatch/u_past_the_end".to_string(),
+        uv2,
+        (14, 0),
+    ));
+    // One height in two spellings, and one layer with two ground values, each
+    // pair asked of its own u.
+    out.push(mismatch(
+        "uv_mismatch_grib2/vector_mismatch/tenths_two_spellings".to_string(),
+        uv2,
+        (7, 8),
+    ));
+    out.push(mismatch(
+        "uv_mismatch_grib2/vector_mismatch/one_layer_two_ground_values".to_string(),
+        uv2,
+        (12, 13),
+    ));
+    out.push(mismatch(
+        "uv_mismatch_grib1/vector_mismatch/one_named_level_two_octets".to_string(),
+        uv1,
+        (5, 6),
+    ));
+    let members = "fieldglass/tests/fixtures/uv_members.grib2";
+    out.push(mismatch(
+        "uv_members_grib2/vector_mismatch/same_member".to_string(),
+        members,
+        (0, 1),
+    ));
+    out.push(mismatch(
+        "uv_members_grib2/vector_mismatch/two_members".to_string(),
+        members,
+        (0, 2),
+    ));
+    // A derived forecast against a member and against another derived
+    // forecast (#1794).
+    let derived = "fieldglass/tests/fixtures/uv_derived.grib2";
+    for (name, pair) in [
+        ("mean_against_mean", (0, 1)),
+        ("mean_against_member", (0, 2)),
+        ("mean_against_spread", (0, 3)),
+        ("mean_against_missing", (0, 4)),
+        ("mean_against_4_12_mean", (0, 5)),
+        ("member_against_4_12_mean", (6, 5)),
+        ("two_members", (6, 2)),
+    ] {
+        out.push(mismatch(
+            format!("uv_derived_grib2/vector_mismatch/{name}"),
+            derived,
+            pair,
+        ));
+    }
+    out.push(mismatch(
+        "ersst/vector_mismatch/variables".to_string(),
+        &ersst,
+        (0, 1),
+    ));
+    out.push(mismatch(
+        "ersst/vector_mismatch/past_the_end".to_string(),
+        &ersst,
+        (0, 9),
+    ));
 
     // ---- A colormap sent as a table (#236) ---------------------------------
     //
@@ -1903,6 +2183,26 @@ fn line_value(line: &Line) -> Value {
     })
 }
 
+/// The observation for one axis's coordinates (#1575): the [`AxisValues`] a
+/// host hands over, every field of it, with the coordinates through [`real`]
+/// as [`line_value`] spells them.
+///
+/// Serialized whole rather than key by key, so a field the DTO gains is in the
+/// observation from the next recording on, and a host that leaves it out
+/// fails rather than going unasked.
+fn axis_value(axis: &AxisValues) -> Value {
+    let mut v = value_of(axis);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert(
+            "coordinates".to_string(),
+            axis.coordinates.as_ref().map_or(Value::Null, |c| {
+                Value::Array(c.iter().map(|&x| real(Some(x))).collect())
+            }),
+        );
+    }
+    v
+}
+
 /// The observation for a failed call.
 ///
 /// The message is deliberately reduced to "is there one": `code` is the stable
@@ -2207,6 +2507,22 @@ fn run(bytes: &[u8], case: &Case) -> Result<Value, Error> {
             let indices = args.slice_indices.as_deref().ok_or_else(missing)?;
             line_value(&session.decode_line(variable, along, indices, &decode_options(args)?)?)
         }
+        Op::AxisValues => {
+            let missing = || {
+                Error::invalid_option(
+                    "an axis_values case states its variable and axis".to_string(),
+                )
+            };
+            let variable = case.args.variable.ok_or_else(missing)?;
+            let dim = case.args.along_dim.ok_or_else(missing)?;
+            axis_value(&session.axis_values(variable, dim)?)
+        }
+        // Both answered whole: every field of the DTO, so a host that drops
+        // one fails.
+        Op::MessageListing => value_of(&session.message_listing(case.args.index)?),
+        Op::VectorMismatch => {
+            value_of(&session.vector_mismatch(case.args.index, case.args.index_v)?)
+        }
     };
     Ok(value)
 }
@@ -2362,9 +2678,9 @@ mod tests {
 
     /// Every `Op` variant has a case in [`cases`].
     ///
-    /// A host's compiler reports a variant its `match` does not handle, but not
-    /// one that `observe` handles and no case exercises; this notices that.
-    /// The variant list comes from serde's own derive, so a variant
+    /// `Op` is `#[non_exhaustive]`, so a host's compiler no longer reports a new
+    /// variant; this is what notices one that `observe` handles and no case
+    /// exercises. The variant list comes from serde's own derive, so a variant
     /// added to the enum cannot be missed by a list kept by hand. Serde also
     /// lists `#[serde(alias)]` names, so an alias added later must be filtered
     /// out of the list here.
@@ -2454,300 +2770,102 @@ mod tests {
         assert_eq!(ids.len(), total, "duplicate conformance case ids");
     }
 
-    /// The coordinates of each axis, as cases kept out of [`Op`] (#1679).
-    ///
-    /// 0.6.0 published `Op` as an exhaustive enum, so a 0.6.x patch cannot add
-    /// the variant `Session::axis_values` would need. Its eight cases, every
-    /// axis of the first variable of both NetCDF subjects, are recorded in
-    /// `conformance/axis_values.json` instead, in a suite case's own shape, and
-    /// run from here and from `fieldglass-napi`'s host, which reads the file as
-    /// JSON. Nothing here is public. 0.7.0 adds the variant and moves the cases
-    /// back into the suite (#1683).
-    ///
-    /// They are recorded by the same `FIELDGLASS_UPDATE_CONFORMANCE=1` run as
-    /// the suite, and fail afterwards for the same reason.
-    mod axis {
-        use crate::api::AxisValues;
-        use crate::conformance::*;
-        use crate::test_fixtures::{outside_workspace, sibling};
-
-        /// Where the cases are recorded, from this crate's directory.
-        const PATH: &str = "conformance/axis_values.json";
-        /// The recording as this build carries it.
-        const RECORDED: &str = include_str!("../conformance/axis_values.json");
-        /// Set to re-record rather than compare, as for the suite.
-        const UPDATE_ENV: &str = "FIELDGLASS_UPDATE_CONFORMANCE";
-
-        /// The one operation these cases run, named in the file as `Op` would
-        /// name it: `"axisValues"`.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        enum AxisOp {
-            /// `Session::axis_values` of `Args::variable` along `Args::along_dim`:
-            /// one axis's coordinates, with the `units`, `calendar` and vertical
-            /// orientation a host labels and orders it by (#1575).
-            AxisValues,
-        }
-
-        /// One case, in [`Case`]'s shape with the op above.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct AxisCase {
-            id: String,
-            fixture: String,
-            op: AxisOp,
-            args: Args,
-        }
-
-        /// A case and what it produced, in [`RecordedCase`]'s shape.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct AxisRecorded {
-            #[serde(flatten)]
-            case: AxisCase,
-            expect: Value,
-        }
-
-        /// The file: the cases alone. The tolerance is the suite's.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct AxisFile {
-            cases: Vec<AxisRecorded>,
-        }
-
-        /// Every axis of the first variable of each NetCDF subject: time with
-        /// its calendar, the level with its orientation, and the two horizontal
-        /// axes with neither. Then the axes of a file whose axis attributes
-        /// were not read, each with its `notDated`, and two times whose
-        /// `calendar` is a number, each with its `calendarNotDated`.
-        fn axis_cases() -> Vec<AxisCase> {
-            SUBJECTS_NC
-                .iter()
-                .flat_map(|(tag, file, _, _)| {
-                    (0..4).map(move |dim| AxisCase {
-                        id: format!("{tag}/axis_values/{dim}"),
-                        fixture: format!("{NC}{file}"),
-                        op: AxisOp::AxisValues,
-                        args: Args {
-                            variable: Some(0),
-                            along_dim: Some(dim),
-                            ..Args::default()
-                        },
-                    })
-                })
-                .chain(
-                    // Axes whose attributes were not read (#1687): `pr`'s
-                    // `step`, whose calendar was read only in part, and the
-                    // `y` and `x` that lost their units.
-                    (0..3).map(|dim| AxisCase {
-                        id: format!("unread_axes/axis_values/{dim}"),
-                        fixture: format!("{NC}netcdf4_unread_axes.nc"),
-                        op: AxisOp::AxisValues,
-                        args: Args {
-                            variable: Some(0),
-                            along_dim: Some(dim),
-                            ..Args::default()
-                        },
-                    }),
-                )
-                .chain(
-                    // Times whose `calendar` is a number (#1645), each with
-                    // its `calendarNotDated`: `t`'s, one number, and `u`'s,
-                    // a list. `v`'s is empty, noted in `notDated` instead.
-                    [("t", 0), ("u", 1), ("v", 2)].map(|(id, variable)| AxisCase {
-                        id: format!("numeric_calendar/axis_values/{id}"),
-                        fixture: format!("{NC}netcdf_numeric_calendar.nc"),
-                        op: AxisOp::AxisValues,
-                        args: Args {
-                            variable: Some(variable),
-                            along_dim: Some(0),
-                            ..Args::default()
-                        },
-                    }),
-                )
-                .collect()
-        }
-
-        /// The observation for one axis's coordinates (#1575): the
-        /// [`AxisValues`] a host hands over, every field of it, with the
-        /// coordinates through `real` as `line_value` spells them.
-        ///
-        /// Serialized whole rather than key by key, so a field the DTO gains is
-        /// in the observation from the next recording on, and a host that
-        /// leaves it out fails rather than going unasked.
-        fn axis_value(axis: &AxisValues) -> Value {
-            let mut v = value_of(axis);
-            if let Some(obj) = v.as_object_mut() {
-                obj.insert(
-                    "coordinates".to_string(),
-                    axis.coordinates.as_ref().map_or(Value::Null, |c| {
-                        Value::Array(c.iter().map(|&x| real(Some(x))).collect())
-                    }),
-                );
-            }
-            v
-        }
-
-        /// What `Session` answers for one case, a refusal included, as
-        /// [`observe`] answers for a suite case.
-        fn observe_axis(bytes: &[u8], case: &AxisCase) -> Value {
-            let run = || -> Result<Value, Error> {
-                let session = Session::open(bytes.to_vec())?;
-                let missing = || {
-                    Error::invalid_option(
-                        "an axis_values case states its variable and axis".to_string(),
-                    )
-                };
-                let variable = case.args.variable.ok_or_else(missing)?;
-                let dim = case.args.along_dim.ok_or_else(missing)?;
-                Ok(axis_value(&session.axis_values(variable, dim)?))
-            };
-            run().unwrap_or_else(|e| error_value(&e))
-        }
-
-        /// A case's fixture, named relative to `crates/` as a suite case's is.
-        fn fixture(case: &AxisCase) -> Vec<u8> {
-            sibling(&format!("../{}", case.fixture))
-        }
-
-        fn recorded() -> AxisFile {
-            serde_json::from_str(RECORDED).unwrap_or_else(|e| {
-                panic!("{PATH} does not parse: {e}\nre-record with {UPDATE_ENV}=1")
-            })
-        }
-
-        /// The recording holds exactly the cases [`axis_cases`] names, and each
-        /// observation still matches it, with the suite's tolerance.
-        #[test]
-        fn every_axis_case_matches_its_recording() {
-            if outside_workspace() {
-                return;
-            }
-            if std::env::var_os(UPDATE_ENV).is_some() {
-                let file = AxisFile {
-                    cases: axis_cases()
-                        .into_iter()
-                        .map(|case| AxisRecorded {
-                            expect: observe_axis(&fixture(&case), &case),
-                            case,
-                        })
-                        .collect(),
-                };
-                let mut json = serde_json::to_string_pretty(&file).expect("the file serializes");
-                json.push('\n');
-                std::fs::write(PATH, json).expect("the recording is writable");
-                panic!(
-                    "{PATH} rewritten from this run ({} cases). \
-                     Unset {UPDATE_ENV} and run again to verify it.",
-                    file.cases.len()
-                );
-            }
-
-            let file = recorded();
-            let held: Vec<AxisCase> = file.cases.iter().map(|r| r.case.clone()).collect();
-            assert_eq!(
-                held,
-                axis_cases(),
-                "{PATH} does not hold the cases the code names; re-record with {UPDATE_ENV}=1"
-            );
-            assert_eq!(
-                held.len(),
-                14,
-                "the eight axis cases of #1575, the three of #1687 and the three of #1645"
-            );
-
-            let tolerance = suite().expect("the shipped suite parses").tolerance;
-            let mut failures = Vec::new();
-            for AxisRecorded { case, expect } in &file.cases {
-                let observed = observe_axis(&fixture(case), case);
-                for line in compare(expect, &observed, tolerance) {
-                    failures.push(format!("{}: {line}", case.id));
-                }
-            }
-            assert!(
-                failures.is_empty(),
-                "{} axis case disagreement(s):\n{}",
-                failures.len(),
-                failures.join("\n")
-            );
-        }
-
-        /// A recording moved by a thousand times the tolerance, at every real
-        /// leaf, disagrees with what `Session` answers, so the comparison above
-        /// is not a no-op. Every axis case records coordinates, so each one has
-        /// a leaf to move.
-        #[test]
-        fn the_axis_cases_would_notice_if_the_answers_moved() {
-            fn perturb(v: &mut Value, tol: Tolerance) -> bool {
-                match v {
-                    Value::Number(n) if n.is_f64() => {
-                        let x = n.as_f64().expect("an f64 leaf");
-                        *v = json!(x + 1000.0 * (tol.absolute + tol.relative * x.abs()));
-                        true
-                    }
-                    Value::Array(a) => a.iter_mut().fold(false, |m, e| perturb(e, tol) | m),
-                    Value::Object(o) => o.values_mut().fold(false, |m, e| perturb(e, tol) | m),
-                    _ => false,
-                }
-            }
-            if outside_workspace() {
-                return;
-            }
-            let tolerance = suite().expect("the shipped suite parses").tolerance;
-            for AxisRecorded { case, expect } in recorded().cases {
-                let observed = observe_axis(&fixture(&case), &case);
-                let mut moved = expect.clone();
-                assert!(perturb(&mut moved, tolerance), "{}: no real leaf", case.id);
-                assert!(
-                    !compare(&moved, &observed, tolerance).is_empty(),
-                    "{}: a moved recording still agrees",
-                    case.id
-                );
-            }
-        }
-
-        /// Every field of an `AxisValues` is in its recorded observation, so no
-        /// host can drop one unnoticed (#1575). `tests/conformance.rs` holds
-        /// `Line` to the same rule.
-        #[test]
-        fn every_axis_field_is_observed() {
-            if outside_workspace() {
-                return;
-            }
-            let mut checked = 0usize;
-            for AxisRecorded { case, expect } in recorded().cases {
-                if expect.get("error").is_some() {
-                    continue;
-                }
-                let session = Session::open(fixture(&case)).expect("the fixture opens");
-                let (variable, dim) = (
-                    case.args.variable.expect("the case names a variable"),
-                    case.args.along_dim.expect("the case names an axis"),
-                );
-                let axis = session
-                    .axis_values(variable, dim)
-                    .expect("a case that recorded an axis reads one");
-                let dto = serde_json::to_value(axis).expect("an axis serializes");
-                let unobserved: Vec<&String> = dto
-                    .as_object()
-                    .expect("the DTO is an object")
-                    .keys()
-                    .filter(|k| expect.get(k.as_str()).is_none())
-                    .collect();
-                assert!(
-                    unobserved.is_empty(),
-                    "{}: the observation leaves out {unobserved:?}, so no host is held to them",
-                    case.id
-                );
-                checked += 1;
-            }
-            assert_eq!(checked, 14, "only {checked} axes were checked");
-        }
+    /// The recorded cases of one op.
+    fn recorded_of(suite: &Suite, op: Op) -> Vec<&RecordedCase> {
+        suite.cases.iter().filter(|r| r.case.op == op).collect()
     }
 
-    /// The combined probe, `Session::probe_combined` (#815), as cases kept out
-    /// of [`Op`] for the reason [`axis`] gives: 0.6.0 published `Op` as an
-    /// exhaustive enum, so a 0.6.x patch cannot add the variant.
+    /// Each recorded listing is its subject's recorded `message` with
+    /// `pointsPerRow` gone from its grid and nothing else changed, so the two
+    /// calls cannot drift (#811). `tests/conformance.rs` holds each listing to
+    /// `Session`; this holds the two recordings to each other.
+    #[test]
+    fn every_listing_is_its_message() {
+        let suite = suite().expect("the shipped suite parses");
+        let listings = recorded_of(&suite, Op::MessageListing);
+        assert_eq!(
+            listings.len(),
+            16,
+            "a listing per GRIB subject, the band-limited spectral one, two derived forecasts \
+             (#1850), and two refusals"
+        );
+        let mut failures = Vec::new();
+        let (mut against_message, mut reduced) = (0usize, 0usize);
+        for listing in listings {
+            // The suite's `message` case for the same subject, where it has
+            // one: the listing is that, less the per-row counts.
+            let message_id = listing.case.id.replace("/message_listing", "/message");
+            let Some(message) = suite.cases.iter().find(|r| r.case.id == message_id) else {
+                continue;
+            };
+            against_message += 1;
+            let mut want = message.expect.clone();
+            if let Some(grid) = want.get_mut("grid").and_then(Value::as_object_mut)
+                && grid
+                    .remove("pointsPerRow")
+                    .is_some_and(|rows| rows.is_array())
+            {
+                reduced += 1;
+            }
+            for line in compare(&want, &listing.expect, suite.tolerance) {
+                failures.push(format!("{} against {message_id}: {line}", listing.case.id));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "{} listing disagreement(s):\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+        assert_eq!(
+            against_message,
+            SUBJECTS.len() + SUBJECTS_G1.len() + 1,
+            "listings held to a recorded message"
+        );
+        assert_eq!(
+            reduced, 1,
+            "the reduced Gaussian subject's rows were dropped"
+        );
+    }
+
+    /// The vector mismatch recordings say a level, a time, a run, a member and
+    /// a derived forecast apart where the fixtures hold them, and refuse the
+    /// indices past the end (#1140, #1794).
+    #[test]
+    fn the_vector_mismatch_recordings_say_what_differs() {
+        let suite = suite().expect("the shipped suite parses");
+        let mismatches = recorded_of(&suite, Op::VectorMismatch);
+        assert_eq!(
+            mismatches.len(),
+            38,
+            "every v of the two built files, one pair the other way round, the pairs with their \
+             own u, two members, seven derived-forecast pairs, the NetCDF variables, and four \
+             refusals"
+        );
+        let (mut levels, mut times, mut runs, mut members, mut derived, mut refusals) =
+            (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+        for RecordedCase { expect, .. } in mismatches {
+            levels += usize::from(expect["level"].is_array());
+            times += usize::from(expect["time"].is_array());
+            runs += usize::from(expect["run"].is_array());
+            members += usize::from(expect["ensemble"].is_array());
+            derived += usize::from(expect["derivedForecast"].is_array());
+            refusals += usize::from(expect.get("error").is_some());
+        }
+        assert_eq!(
+            (levels, times, runs, members, derived, refusals),
+            (12, 7, 1, 2, 3, 4),
+            "levels apart, times apart, runs apart, members apart, derived forecasts apart, \
+             refusals"
+        );
+    }
+
+    /// The combined probe, `Session::probe_combined` (#815), as cases kept
+    /// beside the suite rather than in [`Op`]. They stay there until a
+    /// follow-up moves them, because their arguments need a design choice: a
+    /// case carries a second message and a second fixture, which [`Case`] and
+    /// [`Args`] have no field for, and `fieldglass-napi`'s host does not
+    /// replay them.
     ///
     /// The cases are recorded in `conformance/probe_combined.json`, in a suite
     /// case's shape plus two keys a suite case does not have: `indexB`, the
@@ -2761,7 +2879,8 @@ mod tests {
     /// [`Op::ProbeMessage`], and its characterization golden pins it. Nothing
     /// here is public.
     ///
-    /// Recorded by the same `FIELDGLASS_UPDATE_CONFORMANCE=1` run as the suite.
+    /// Recorded by the same `FIELDGLASS_UPDATE_CONFORMANCE=1` run as the suite,
+    /// with the command the module docs give.
     mod probe_combined {
         use crate::combine::CombineOp;
         use crate::conformance::*;
@@ -3015,7 +3134,8 @@ mod tests {
                 std::fs::write(PATH, json).expect("the recording is writable");
                 panic!(
                     "{PATH} rewritten from this run ({} cases). \
-                     Unset {UPDATE_ENV} and run again to verify it.",
+                     Unset {UPDATE_ENV} and verify it with \
+                     `cargo test -p fieldglass --features conformance`, with no test name filter.",
                     file.cases.len()
                 );
             }
@@ -3058,512 +3178,6 @@ mod tests {
             // Every T383 case that lands on the grid reads a second value:
             // the five ops, the south-west node, GRIB1, and both mixed pairs.
             assert_eq!(full_details, 9, "cases recording a full-detail value");
-        }
-    }
-
-    /// The message listing, `Session::message_listing` (#811), as cases kept
-    /// out of [`Op`] for the reason [`axis`] gives: 0.6.0 published `Op` as an
-    /// exhaustive enum, so a 0.6.x patch cannot add the variant.
-    ///
-    /// The cases are recorded in `conformance/message_listing.json`, in a suite
-    /// case's own shape with the op `"messageListing"`: one per GRIB subject,
-    /// the spectral message past its synthesis grid, and the two refusals. Both
-    /// hosts bind the call as `messageListing(index)`, and both runners replay
-    /// the file: `fieldglass-napi`'s host and the browser module's
-    /// `crates/fieldglass-wasm/tests/node/conformance.mjs`. Nothing here is
-    /// public.
-    ///
-    /// Each recorded listing is also held to the suite's own `message` case for
-    /// the same subject: it must be that `MessageInfo` with `pointsPerRow` gone
-    /// from its grid, and nothing else changed, so the two calls cannot drift.
-    ///
-    /// Recorded by the same `FIELDGLASS_UPDATE_CONFORMANCE=1` run as the suite.
-    mod listing {
-        use crate::conformance::*;
-        use crate::test_fixtures::{outside_workspace, sibling};
-
-        /// Where the cases are recorded, from this crate's directory.
-        const PATH: &str = "conformance/message_listing.json";
-        /// The recording as this build carries it.
-        const RECORDED: &str = include_str!("../conformance/message_listing.json");
-        /// Set to re-record rather than compare, as for the suite.
-        const UPDATE_ENV: &str = "FIELDGLASS_UPDATE_CONFORMANCE";
-
-        /// The one operation these cases run, named as `Op` would name it.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        enum ListingOp {
-            /// `Session::message_listing` of `Args::index`.
-            MessageListing,
-        }
-
-        /// One case, in [`Case`]'s shape with the op above.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct ListingCase {
-            id: String,
-            fixture: String,
-            op: ListingOp,
-            args: Args,
-        }
-
-        /// A case and what it produced, in [`RecordedCase`]'s shape.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct ListingRecorded {
-            #[serde(flatten)]
-            case: ListingCase,
-            expect: Value,
-        }
-
-        /// The file: the cases alone. The tolerance is the suite's.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct ListingFile {
-            cases: Vec<ListingRecorded>,
-        }
-
-        /// Message 0 of every GRIB subject, so the reduced Gaussian one is
-        /// among them; the band-limited spectral message; two derived
-        /// forecasts; then an index past the end and a variable-addressed
-        /// file.
-        fn listing_cases() -> Vec<ListingCase> {
-            let case = |id: String, fixture: String, index: u32| ListingCase {
-                id,
-                fixture,
-                op: ListingOp::MessageListing,
-                args: Args {
-                    index,
-                    ..Args::default()
-                },
-            };
-            let mut out: Vec<ListingCase> = SUBJECTS
-                .iter()
-                .map(|(tag, file)| (tag, format!("{G2}{file}")))
-                .chain(
-                    SUBJECTS_G1
-                        .iter()
-                        .map(|(tag, file)| (tag, format!("{G1}{file}"))),
-                )
-                .map(|(tag, fixture)| case(format!("{tag}/message_listing"), fixture, 0))
-                .collect();
-            out.extend([
-                case(
-                    "spectral_truncated/message_listing".to_string(),
-                    format!("{G2}spectral_simple_t383.grib2"),
-                    0,
-                ),
-                // A derived forecast, and one whose kind is coded missing,
-                // so a host is seen to send `derivedForecast` with a value
-                // (#1850).
-                case(
-                    "uv_derived_grib2/message_listing/spread".to_string(),
-                    "fieldglass/tests/fixtures/uv_derived.grib2".to_string(),
-                    3,
-                ),
-                case(
-                    "uv_derived_grib2/message_listing/missing".to_string(),
-                    "fieldglass/tests/fixtures/uv_derived.grib2".to_string(),
-                    4,
-                ),
-                case(
-                    "error/message_listing/no_such_message".to_string(),
-                    format!("{G2}regular_latlon_surface.grib2"),
-                    9_999,
-                ),
-                case(
-                    "error/message_listing/wrong_addressing".to_string(),
-                    format!("{NC}ersst_v5_187001_cdf1.nc"),
-                    0,
-                ),
-            ]);
-            out
-        }
-
-        /// What `Session` answers for one case, a refusal included, as
-        /// [`observe`] answers for a suite case: the `MessageListing` whole.
-        fn observe_listing(case: &ListingCase) -> Value {
-            let run = || -> Result<Value, Error> {
-                let session = Session::open(sibling(&format!("../{}", case.fixture)))?;
-                Ok(value_of(&session.message_listing(case.args.index)?))
-            };
-            run().unwrap_or_else(|e| error_value(&e))
-        }
-
-        fn recorded() -> ListingFile {
-            serde_json::from_str(RECORDED).unwrap_or_else(|e| {
-                panic!("{PATH} does not parse: {e}\nre-record with {UPDATE_ENV}=1")
-            })
-        }
-
-        /// The recording holds exactly the cases [`listing_cases`] names, each
-        /// observation still matches it, and each listing is its subject's
-        /// recorded `message` with no `pointsPerRow`.
-        #[test]
-        fn every_listing_case_matches_its_recording() {
-            if outside_workspace() {
-                return;
-            }
-            if std::env::var_os(UPDATE_ENV).is_some() {
-                let file = ListingFile {
-                    cases: listing_cases()
-                        .into_iter()
-                        .map(|case| ListingRecorded {
-                            expect: observe_listing(&case),
-                            case,
-                        })
-                        .collect(),
-                };
-                let mut json = serde_json::to_string_pretty(&file).expect("the file serializes");
-                json.push('\n');
-                std::fs::write(PATH, json).expect("the recording is writable");
-                panic!(
-                    "{PATH} rewritten from this run ({} cases). \
-                     Unset {UPDATE_ENV} and run again to verify it.",
-                    file.cases.len()
-                );
-            }
-
-            let file = recorded();
-            let held: Vec<ListingCase> = file.cases.iter().map(|r| r.case.clone()).collect();
-            assert_eq!(
-                held,
-                listing_cases(),
-                "{PATH} does not hold the cases the code names; re-record with {UPDATE_ENV}=1"
-            );
-
-            let suite = suite().expect("the shipped suite parses");
-            let mut failures = Vec::new();
-            let mut against_message = 0usize;
-            let mut reduced = 0usize;
-            for ListingRecorded { case, expect } in &file.cases {
-                for line in compare(expect, &observe_listing(case), suite.tolerance) {
-                    failures.push(format!("{}: {line}", case.id));
-                }
-                // The suite's `message` case for the same subject, where it
-                // has one: the listing is that, less the per-row counts.
-                let message_id = case.id.replace("/message_listing", "/message");
-                let Some(message) = suite.cases.iter().find(|r| r.case.id == message_id) else {
-                    continue;
-                };
-                against_message += 1;
-                let mut want = message.expect.clone();
-                if let Some(grid) = want.get_mut("grid").and_then(Value::as_object_mut)
-                    && grid
-                        .remove("pointsPerRow")
-                        .is_some_and(|rows| rows.is_array())
-                {
-                    reduced += 1;
-                }
-                for line in compare(&want, expect, suite.tolerance) {
-                    failures.push(format!("{} against {message_id}: {line}", case.id));
-                }
-            }
-            assert!(
-                failures.is_empty(),
-                "{} listing case disagreement(s):\n{}",
-                failures.len(),
-                failures.join("\n")
-            );
-            assert_eq!(
-                against_message,
-                SUBJECTS.len() + SUBJECTS_G1.len() + 1,
-                "listings held to a recorded message"
-            );
-            assert_eq!(
-                reduced, 1,
-                "the reduced Gaussian subject's rows were dropped"
-            );
-        }
-    }
-
-    /// Whether the arrows' u and v are at one level and time, from one run
-    /// and one ensemble member,
-    /// `Session::vector_mismatch` (#1140), as cases kept out of [`Op`] for the
-    /// reason [`axis`] gives: 0.6.0 published `Op` as an exhaustive enum, so a
-    /// 0.6.x patch cannot add the variant.
-    ///
-    /// The cases are recorded in `conformance/vector_mismatch.json`, in a suite
-    /// case's own shape with the op `"vectorMismatch"`: a u against every v of
-    /// `uv_mismatch.grib2` and `uv_mismatch.grib1`, one pair the other way
-    /// round, the members and derived forecasts of `uv_members.grib2` and
-    /// `uv_derived.grib2`, the NetCDF variables, and an index past the end of
-    /// each. Both
-    /// hosts bind the call as `vectorMismatch(u, v)`, and both runners replay
-    /// the file: `fieldglass-napi`'s host and the browser module's
-    /// `crates/fieldglass-wasm/tests/node/conformance.mjs`. Nothing here is
-    /// public.
-    ///
-    /// Recorded by the same `FIELDGLASS_UPDATE_CONFORMANCE=1` run as the suite.
-    mod vector_mismatch {
-        use crate::conformance::*;
-        use crate::test_fixtures::{outside_workspace, sibling};
-
-        /// Where the cases are recorded, from this crate's directory.
-        const PATH: &str = "conformance/vector_mismatch.json";
-        /// The recording as this build carries it.
-        const RECORDED: &str = include_str!("../conformance/vector_mismatch.json");
-        /// Set to re-record rather than compare, as for the suite.
-        const UPDATE_ENV: &str = "FIELDGLASS_UPDATE_CONFORMANCE";
-        /// How many cases the file holds, so a run over fewer fails.
-        const COUNT: usize = 38;
-
-        /// The one operation these cases run, named as `Op` would name it.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        enum MismatchOp {
-            /// `Session::vector_mismatch` of `Args::index` (u) with
-            /// `Args::index_v` (v).
-            VectorMismatch,
-        }
-
-        /// One case, in [`Case`]'s shape with the op above.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct MismatchCase {
-            id: String,
-            fixture: String,
-            op: MismatchOp,
-            args: Args,
-        }
-
-        /// A case and what it produced, in [`RecordedCase`]'s shape.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct MismatchRecorded {
-            #[serde(flatten)]
-            case: MismatchCase,
-            expect: Value,
-        }
-
-        /// The file: the cases alone. The tolerance is the suite's.
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct MismatchFile {
-            cases: Vec<MismatchRecorded>,
-        }
-
-        /// Message 0, the u at 10 m, with each v of the two files (see
-        /// `tools/build_conformance_uv_fixtures.py` for what each is), and the
-        /// 850 hPa v as u; then an index past the end of each file; the pairs
-        /// that need their own u (one height in two spellings, one layer, one
-        /// named level, two ensemble members); a derived forecast against a
-        /// member and against another derived forecast; and the first two
-        /// ERSST variables.
-        fn mismatch_cases() -> Vec<MismatchCase> {
-            let case = |id: String, fixture: &str, (u, v): (u32, u32)| MismatchCase {
-                id,
-                fixture: fixture.to_string(),
-                op: MismatchOp::VectorMismatch,
-                args: Args {
-                    index: u,
-                    index_v: v,
-                    ..Args::default()
-                },
-            };
-            let uv2 = "fieldglass/tests/fixtures/uv_mismatch.grib2";
-            let uv1 = "fieldglass/tests/fixtures/uv_mismatch.grib1";
-            let ersst = format!("{NC}ersst_v5_187001_cdf1.nc");
-            let mut out = Vec::new();
-            for (tag, fixture, names) in [
-                (
-                    "uv_mismatch_grib2",
-                    uv2,
-                    &[
-                        "same",
-                        "level",
-                        "time",
-                        "level_and_time",
-                        "same_height_rescaled",
-                        "same_valid_time_other_run",
-                        "tenths_of_a_metre",
-                        "tenths_rescaled",
-                        "named_surface",
-                        "missing_surface",
-                        "missing_value",
-                        "layer_to_the_ground",
-                        "layer_to_the_ground_other_octets",
-                    ][..],
-                ),
-                (
-                    "uv_mismatch_grib1",
-                    uv1,
-                    &[
-                        "same",
-                        "level",
-                        "time",
-                        "level_and_time",
-                        "named_level",
-                        "named_level_other_octets",
-                        "missing_level",
-                    ][..],
-                ),
-            ] {
-                for (v, name) in (1..).zip(names) {
-                    out.push(case(
-                        format!("{tag}/vector_mismatch/{name}"),
-                        fixture,
-                        (0, v),
-                    ));
-                }
-                let end = 1 + u32::try_from(names.len()).expect("a few");
-                out.push(case(
-                    format!("{tag}/vector_mismatch/past_the_end"),
-                    fixture,
-                    (0, end),
-                ));
-            }
-            out.push(case(
-                "uv_mismatch_grib2/vector_mismatch/level_other_way_round".to_string(),
-                uv2,
-                (2, 0),
-            ));
-            out.push(case(
-                "uv_mismatch_grib2/vector_mismatch/u_past_the_end".to_string(),
-                uv2,
-                (14, 0),
-            ));
-            // One height in two spellings, and one layer with two ground
-            // values, each pair asked of its own u.
-            out.push(case(
-                "uv_mismatch_grib2/vector_mismatch/tenths_two_spellings".to_string(),
-                uv2,
-                (7, 8),
-            ));
-            out.push(case(
-                "uv_mismatch_grib2/vector_mismatch/one_layer_two_ground_values".to_string(),
-                uv2,
-                (12, 13),
-            ));
-            out.push(case(
-                "uv_mismatch_grib1/vector_mismatch/one_named_level_two_octets".to_string(),
-                uv1,
-                (5, 6),
-            ));
-            let members = "fieldglass/tests/fixtures/uv_members.grib2";
-            out.push(case(
-                "uv_members_grib2/vector_mismatch/same_member".to_string(),
-                members,
-                (0, 1),
-            ));
-            out.push(case(
-                "uv_members_grib2/vector_mismatch/two_members".to_string(),
-                members,
-                (0, 2),
-            ));
-            // A derived forecast against a member and against another
-            // derived forecast (#1794).
-            let derived = "fieldglass/tests/fixtures/uv_derived.grib2";
-            for (name, pair) in [
-                ("mean_against_mean", (0, 1)),
-                ("mean_against_member", (0, 2)),
-                ("mean_against_spread", (0, 3)),
-                ("mean_against_missing", (0, 4)),
-                ("mean_against_4_12_mean", (0, 5)),
-                ("member_against_4_12_mean", (6, 5)),
-                ("two_members", (6, 2)),
-            ] {
-                out.push(case(
-                    format!("uv_derived_grib2/vector_mismatch/{name}"),
-                    derived,
-                    pair,
-                ));
-            }
-            out.push(case(
-                "ersst/vector_mismatch/variables".to_string(),
-                &ersst,
-                (0, 1),
-            ));
-            out.push(case(
-                "ersst/vector_mismatch/past_the_end".to_string(),
-                &ersst,
-                (0, 9),
-            ));
-            out
-        }
-
-        /// What `Session` answers for one case, a refusal included, as
-        /// [`observe`] answers for a suite case: the `VectorMismatch` whole.
-        fn observe_mismatch(case: &MismatchCase) -> Value {
-            let run = || -> Result<Value, Error> {
-                let session = Session::open(sibling(&format!("../{}", case.fixture)))?;
-                Ok(value_of(
-                    &session.vector_mismatch(case.args.index, case.args.index_v)?,
-                ))
-            };
-            run().unwrap_or_else(|e| error_value(&e))
-        }
-
-        fn recorded() -> MismatchFile {
-            serde_json::from_str(RECORDED).unwrap_or_else(|e| {
-                panic!("{PATH} does not parse: {e}\nre-record with {UPDATE_ENV}=1")
-            })
-        }
-
-        /// The recording holds exactly the cases [`mismatch_cases`] names,
-        /// each observation still matches it, and the recording says a level
-        /// and a time apart where the fixtures hold them.
-        #[test]
-        fn every_vector_mismatch_case_matches_its_recording() {
-            if outside_workspace() {
-                return;
-            }
-            if std::env::var_os(UPDATE_ENV).is_some() {
-                let file = MismatchFile {
-                    cases: mismatch_cases()
-                        .into_iter()
-                        .map(|case| MismatchRecorded {
-                            expect: observe_mismatch(&case),
-                            case,
-                        })
-                        .collect(),
-                };
-                let mut json = serde_json::to_string_pretty(&file).expect("the file serializes");
-                json.push('\n');
-                std::fs::write(PATH, json).expect("the recording is writable");
-                panic!(
-                    "{PATH} rewritten from this run ({} cases). \
-                     Unset {UPDATE_ENV} and run again to verify it.",
-                    file.cases.len()
-                );
-            }
-
-            let file = recorded();
-            let held: Vec<MismatchCase> = file.cases.iter().map(|r| r.case.clone()).collect();
-            assert_eq!(
-                held,
-                mismatch_cases(),
-                "{PATH} does not hold the cases the code names; re-record with {UPDATE_ENV}=1"
-            );
-            assert_eq!(held.len(), COUNT);
-
-            let tolerance = suite().expect("the shipped suite parses").tolerance;
-            let mut failures = Vec::new();
-            let (mut levels, mut times, mut runs, mut members, mut derived, mut refusals) =
-                (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
-            for MismatchRecorded { case, expect } in &file.cases {
-                for line in compare(expect, &observe_mismatch(case), tolerance) {
-                    failures.push(format!("{}: {line}", case.id));
-                }
-                levels += usize::from(expect["level"].is_array());
-                times += usize::from(expect["time"].is_array());
-                runs += usize::from(expect["run"].is_array());
-                members += usize::from(expect["ensemble"].is_array());
-                derived += usize::from(expect["derivedForecast"].is_array());
-                refusals += usize::from(expect.get("error").is_some());
-            }
-            assert!(
-                failures.is_empty(),
-                "{} vector mismatch case disagreement(s):\n{}",
-                failures.len(),
-                failures.join("\n")
-            );
-            assert_eq!(
-                (levels, times, runs, members, derived, refusals),
-                (12, 7, 1, 2, 3, 4),
-                "levels apart, times apart, runs apart, members apart, \
-                 derived forecasts apart, refusals"
-            );
         }
     }
 }

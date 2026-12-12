@@ -69,9 +69,11 @@ impl fmt::Display for Problem {
 #[non_exhaustive]
 pub enum Action {
     /// The tag's value could not be read: it runs past the end of the file,
-    /// or has a type that can't hold what the tag means. The entry is still
-    /// in [`Ifd::entries`](crate::Ifd::entries); the field that reads the
-    /// tag is `None`, as if the tag were absent. GDAL ignores the tag too.
+    /// or has a type that can't hold what the tag means. Or it does not
+    /// apply: a `Predictor` on an uncompressed or PackBits image. The entry
+    /// is still in [`Ifd::entries`](crate::Ifd::entries); the field that
+    /// reads the tag says what it would without the tag (`None`, or 1 for
+    /// the predictor). GDAL ignores the tag too.
     TagIgnored,
     /// The IFD's next-IFD offset leads to nothing this reader can read: an
     /// IFD that can't be read, one already read (a loop), or one past the

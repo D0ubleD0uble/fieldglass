@@ -396,7 +396,7 @@ in memory as `tests/vector_pairing.rs` does.
 Not real products. Built the same way and by the same script as `uv_pairs`,
 with the level, time and member octets rewritten as well, for
 `vector_mismatch` and the `vectorMismatch` cases in
-`conformance/vector_mismatch.json` (#1140). In GRIB2 the level is §4 octets
+`conformance/suite.json` (#1140). In GRIB2 the level is §4 octets
 23-28 (first surface type, scale and value) and 29-34 (a layer's second
 surface), the forecast time octets 19-22, the reference hour §1 octet 17, and
 the ensemble member §4 octet 36 of template 4.1. In GRIB1 the level is PDS
@@ -412,7 +412,7 @@ octets 10-12 and P1 octet 19. A value written as all ones is coded missing.
 
 Not a real product. Built by the same script, for `vector_mismatch`'s
 `derived_forecast` and the `uv_derived_grib2` cases in
-`conformance/vector_mismatch.json` (#1794): a derived forecast (Code Table
+`conformance/suite.json` (#1794): a derived forecast (Code Table
 4.7, §4 octet 35 of templates 4.2 and 4.12) against a member and against
 another derived forecast. No committed GRIB2 file holds a 4.2 message small
 enough to repeat, so the 4.2 messages are `ensemble_member_4_1.grib2` (built,

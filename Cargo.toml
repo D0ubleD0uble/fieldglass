@@ -72,6 +72,12 @@ miniz_oxide = "0.9"
 # widely-used general-purpose crate, in the same class as `png` and
 # `miniz_oxide`. Decode only — we never write zstd.
 ruzstd = "0.9.1"
+# Pure-Rust LZW decoder for TIFF's LZW compression (5) in `fieldglass-geotiff`.
+# MIT OR Apache-2.0, no dependencies with its default features, no build
+# script, and the LZW the `image` crate's TIFF and GIF readers use. It has a
+# TIFF mode for the code-width switch one code early that libtiff writes,
+# which a hand-rolled decoder would have to get right on its own.
+weezl = "0.2"
 
 # The wasm host's release profile. `panic = "abort"` and `opt-level = "z"` are
 # the browser bundle's, not the workspace's: a custom profile keeps them off
