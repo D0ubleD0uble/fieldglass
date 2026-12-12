@@ -1981,16 +1981,25 @@ export interface MessageInfo {
    *
    * GRIB1 has no octet for the member in FM 92, so it is read from the
    * two center extensions that carry one (#1793), as
-   * `fieldglass_grib1::Grib1Reader::ensemble_member` reads it. ECMWF's
-   * local definitions (center 98, or sub-center 98): the perturbation
-   * number (eccodes `number`), where the local definition carries a
-   * perturbation number and an ensemble size above 0, as eccodes maps
-   * it to GRIB2 template 4.1 or 4.11; the control is 0. NCEP's ensemble
-   * extension (octets 41 to 43): a control is 0, a perturbed forecast
-   * its identification number. `None` for a GRIB1 message with no such
-   * extension, an extension from another center, or one that names no
-   * member, such as an analysis or the ensemble mean. Before 0.7.0 it
-   * was `None` for every GRIB1 message.
+   * `fieldglass_grib1::Grib1Reader::ensemble_member` reads it.
+   *
+   * ECMWF's local definitions (center 98, or sub-center 98): the
+   * perturbation number (eccodes `number`), where the local definition
+   * carries a perturbation number and an ensemble size above 0, as
+   * eccodes maps it to GRIB2 template 4.1 or 4.11. The control is 0.
+   * The exceptions: definitions 15, 18, 26, 30 and 218 are a member at
+   * any ensemble size; 13 (wave spectra), 19 (the extreme forecast index
+   * and shift of tails, whose number is a quantile) and 192 are `None`;
+   * the ensemble mean or standard deviation (MARS type `em` or `es`) is
+   * `None` in every definition; and a perturbation number above 255 is
+   * `None`, as it does not fit this field.
+   *
+   * NCEP's ensemble extension (octets 41 to 43): a control is 0, a
+   * perturbed forecast its identification number.
+   *
+   * `None` for a GRIB1 message with no such extension, an extension from
+   * another center, or one that names no member, such as an analysis.
+   * Before 0.7.0 it was `None` for every GRIB1 message.
    */
   ensembleMember: number | null;
   /**

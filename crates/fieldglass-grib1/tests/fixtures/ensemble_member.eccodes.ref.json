@@ -338,6 +338,104 @@
         "number": 11,
         "productDefinitionTemplateNumber": 0
       }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 56,
+      "localDefinitionNumber": 40,
+      "marsType": "em",
+      "number": 0,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 1080,
+      "localDefinitionNumber": 14,
+      "marsType": "em",
+      "number": 0,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 0,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 120,
+      "localDefinitionNumber": 218,
+      "marsType": "pf",
+      "number": 3,
+      "numberOfForecastsInEnsemble": 0,
+      "productDefinitionTemplateNumber": 1,
+      "wheel": {
+        "number": 3,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 240,
+      "localDefinitionNumber": 244,
+      "marsType": "pf",
+      "number": 4,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 4,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 240,
+      "localDefinitionNumber": 244,
+      "marsType": "pf",
+      "number": 4,
+      "numberOfForecastsInEnsemble": 0,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 4,
+        "productDefinitionTemplateNumber": 0
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 160,
+      "localDefinitionNumber": 245,
+      "marsType": "pf",
+      "number": 5,
+      "numberOfForecastsInEnsemble": 50,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 5,
+        "productDefinitionTemplateNumber": 1
+      }
+    },
+    {
+      "centre": "ecmf",
+      "subCentre": 0,
+      "section1Length": 80,
+      "localDefinitionNumber": 19,
+      "marsType": "sot",
+      "number": 10,
+      "numberOfForecastsInEnsemble": null,
+      "productDefinitionTemplateNumber": 0,
+      "wheel": {
+        "number": 10,
+        "productDefinitionTemplateNumber": 1
+      }
     }
   ],
   "ensemble_member_ncep.grib1": [

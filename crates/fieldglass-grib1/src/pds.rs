@@ -120,47 +120,36 @@ pub fn parse_product_definition(bytes: &[u8]) -> Result<ProductDefinition, Field
 const MARS_TYPE_EM: u8 = 17;
 const MARS_TYPE_ES: u8 = 18;
 
-/// When an ECMWF local definition's perturbation number is a member: the
-/// rule eccodes follows in mapping the message to GRIB2 template 4.1 or 4.11.
-#[derive(Clone, Copy)]
-enum EcmwfMemberRule {
-    /// Always (definitions 15, 18 and 26, which eccodes maps to 4.1 or 4.11
-    /// whatever they hold).
-    Always,
-    /// Where the ensemble size is above 0 (ECC-1954, eccodes 2.39.0).
-    Sized,
-    /// Where the MARS type is not `em` or `es` (definition 30).
-    NotDerived,
-    /// Both (definitions 1 and 36).
-    SizedNotDerived,
-}
-
 /// A field of a PDS extension: its first octet and its width in octets.
 type Field = (usize, usize);
 
 /// Where one ECMWF local definition keeps its perturbation number and its
-/// ensemble size, as (first octet, width), and when the number is a member.
+/// ensemble size, as (first octet, width), and whether its number is a member
+/// whatever the size. Each layout is the definition's `grib1/local.98.<n>.def`.
+///
+/// Most definitions are a member only with an ensemble size above 0, the rule
+/// eccodes 2.39.0 and later (ECC-1954) follow in mapping them to GRIB2
+/// template 4.1 or 4.11. 15, 18, 26, 30 and 218 map to those templates
+/// whatever they hold, so their number is a member at any size.
+///
 /// `None` for a definition that carries no perturbation number and ensemble
-/// size, or one eccodes never maps to a member: 13, wave spectra (templates
-/// 4.99 and 4.100), and 19, the extreme forecast index, whose number is a
-/// quantile. Each layout is the definition's `grib1/local.98.<n>.def`.
-fn ecmwf_member_layout(definition: u8) -> Option<(Field, Field, EcmwfMemberRule)> {
-    use EcmwfMemberRule::{Always, NotDerived, Sized, SizedNotDerived};
+/// size (2 to 11, 20 to 22, 24, 25, 29, 32 to 35, 38, 39, 190 and 191; 4
+/// and 29 have a number but no size, and 7 and 21 a size but no number), and
+/// for three that do but are not read: 13, wave spectra, which eccodes maps
+/// to templates 4.99 and 4.100; 19, the extreme forecast index and shift of
+/// tails, whose number is a quantile; and 192, several local definitions in
+/// one, whose offsets depend on the definitions inside it.
+fn ecmwf_member_layout(definition: u8) -> Option<(Field, Field, bool)> {
     let one = ((50, 1), (51, 1));
     let (number, size) = match definition {
-        1 | 14 | 17 | 18 | 26 | 27 | 28 | 30 | 31 | 36 | 37 | 40 | 49 | 50 => one,
+        1 | 14 | 17 | 18 | 26 | 27 | 28 | 30 | 31 | 36 | 37 | 40 | 49 | 50 | 218 | 244 | 245 => one,
         12 | 16 => ((50, 2), (63, 2)),
         15 => ((50, 2), (56, 2)),
         23 => ((50, 2), (81, 2)),
         _ => return None,
     };
-    let rule = match definition {
-        15 | 18 | 26 => Always,
-        30 => NotDerived,
-        1 | 36 => SizedNotDerived,
-        _ => Sized,
-    };
-    Some((number, size, rule))
+    let any_size = matches!(definition, 15 | 18 | 26 | 30 | 218);
+    Some((number, size, any_size))
 }
 
 /// The ensemble member a message names in its center's PDS extension, or
@@ -174,12 +163,20 @@ fn ecmwf_member_layout(definition: u8) -> Option<(Field, Field, EcmwfMemberRule)
 /// - ECMWF's local definitions, which ECMWF uses for center 98 and for any
 ///   center whose sub-center is 98. Octet 41 is the definition and 43 the
 ///   MARS type. Where the definition carries a perturbation number (eccodes
-///   `number`) and an ensemble size, they are read at the octets that
-///   definition gives them, and the number is a member where eccodes (2.39.0
-///   and later, ECC-1954) maps the message to template 4.1 or 4.11: in most
-///   definitions where the ensemble size is above 0, and in 1, 30 and 36 not
-///   for the ensemble mean (`em`) or standard deviation (`es`). A control
-///   forecast is member 0. A two-octet number above 255 has no member here.
+///   `number`) and an ensemble size, both are read at the octets that
+///   definition gives them, and the number is the member where the ensemble
+///   size is above 0, as eccodes 2.39.0 and later (ECC-1954) map the message
+///   to template 4.1 or 4.11. The exceptions:
+///   - 15, 18, 26, 30 and 218 are a member at any ensemble size, as eccodes
+///     maps them;
+///   - 13 (wave spectra), 19 (the extreme forecast index and shift of tails,
+///     whose number is a quantile) and 192 (several definitions in one) have
+///     none;
+///   - the ensemble mean (`em`) or standard deviation (`es`) has none in any
+///     definition, being no member of the ensemble;
+///   - a two-octet number above 255 has none, since the member is a `u8`.
+///
+///   A control forecast is member 0.
 /// - NCEP's ensemble extension, for center 7, when octet 41 (the application)
 ///   is 1, an ensemble, as ON388 Appendix C and eccodes' `grib1/local.7.def`
 ///   read it. Octet 42 is the type and 43 the identification number. The
@@ -207,16 +204,12 @@ pub(crate) fn ensemble_member(pds: &ProductDefinition, octets: &[u8]) -> Option<
             .try_fold(0u32, |acc, &b| Some((acc << 8) | u32::from(b)))
     };
     if pds.originating_centre == CENTRE_ECMWF || pds.sub_centre == CENTRE_ECMWF {
-        let (number, size, rule) = ecmwf_member_layout(octet(41)?)?;
+        let (number, size, any_size) = ecmwf_member_layout(octet(41)?)?;
         let (number, size) = (value(number)?, value(size)?);
-        let derived = || octet(43).is_some_and(|t| matches!(t, MARS_TYPE_EM | MARS_TYPE_ES));
-        let member = match rule {
-            EcmwfMemberRule::Always => true,
-            EcmwfMemberRule::Sized => size > 0,
-            EcmwfMemberRule::NotDerived => !derived(),
-            EcmwfMemberRule::SizedNotDerived => size > 0 && !derived(),
-        };
-        member.then(|| u8::try_from(number).ok()).flatten()
+        if matches!(octet(43)?, MARS_TYPE_EM | MARS_TYPE_ES) || !(any_size || size > 0) {
+            return None;
+        }
+        u8::try_from(number).ok()
     } else if pds.originating_centre == CENTRE_NCEP {
         if octet(41)? != 1 {
             return None;
@@ -314,18 +307,31 @@ mod tests {
     }
 
     /// ECC-1954 (eccodes 2.39.0): a definition that carries a perturbation
-    /// number and an ensemble size is a member where the size is above 0,
-    /// even the mean, since eccodes reads no MARS type there.
+    /// number and an ensemble size is a member where the size is above 0.
     #[test]
     fn an_ecmwf_definition_with_a_sized_ensemble_is_a_member() {
-        for definition in [14, 17, 27, 28, 31, 37, 40, 49, 50] {
+        for definition in [1, 14, 17, 27, 28, 31, 36, 37, 40, 49, 50, 244, 245] {
             let pf = ecmwf_member(definition, 11, 5, 50);
             assert_eq!(member(&extended(98, 0, 60, &pf)), Some(5), "{definition}");
             let no_size = ecmwf_member(definition, 11, 5, 0);
             assert_eq!(member(&extended(98, 0, 60, &no_size)), None, "{definition}");
         }
-        let em = ecmwf_member(40, 17, 0, 50);
-        assert_eq!(member(&extended(98, 0, 56, &em)), Some(0));
+    }
+
+    /// The ensemble mean and standard deviation are no member in any
+    /// definition, whatever eccodes maps them to.
+    #[test]
+    fn an_ecmwf_mean_or_spread_is_no_member() {
+        for definition in [1, 14, 15, 17, 18, 26, 30, 36, 40, 50, 218, 244, 245] {
+            for mars_type in [17, 18] {
+                let derived = ecmwf_member(definition, mars_type, 0, 50);
+                assert_eq!(
+                    member(&extended(98, 0, 90, &derived)),
+                    None,
+                    "{definition} {mars_type}"
+                );
+            }
+        }
     }
 
     /// Definitions 12, 15, 16 and 23 keep the number in octets 50-51 and the
@@ -366,9 +372,9 @@ mod tests {
         assert_eq!(member(&extended(98, 0, 81, &wide(23, 11, 81, 25))), None);
     }
 
-    /// Definition 30 is a member unless it is the mean or spread, whatever
-    /// its size; 18 and 26 always are; 13 (wave spectra) and 19 (the extreme
-    /// forecast index, whose number is a quantile) never are.
+    /// 18, 26, 30 and 218 are a member at any ensemble size; 13 (wave
+    /// spectra), 19 (the extreme forecast index, whose number is a quantile)
+    /// and 192 never are.
     #[test]
     fn each_ecmwf_definition_follows_its_own_rule() {
         let at = |definition, mars_type, size| {
@@ -381,8 +387,11 @@ mod tests {
         };
         assert_eq!(at(30, 11, 0), Some(2));
         assert_eq!(at(30, 18, 50), None);
-        assert_eq!(at(18, 17, 0), Some(2));
+        assert_eq!(at(18, 11, 0), Some(2));
         assert_eq!(at(26, 11, 0), Some(2));
+        assert_eq!(at(218, 11, 0), Some(2));
+        assert_eq!(at(244, 11, 0), None);
+        assert_eq!(at(19, 11, 0), None);
         assert_eq!(at(13, 11, 50), None);
         assert_eq!(at(19, 11, 50), None);
         assert_eq!(at(192, 11, 50), None);

@@ -309,15 +309,18 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// - ECMWF's local definitions, for center 98 or sub-center 98 (the local
     ///   definition number is octet 41). Where the definition carries a
     ///   perturbation number (eccodes `number`, from octet 50) and an ensemble
-    ///   size above 0, it is the member, as eccodes 2.39.0 and later (ECC-1954)
-    ///   map the message to GRIB2 template 4.1 or 4.11. Each is read at the
-    ///   octets its definition gives it. In definitions 1, 30 and 36 the
-    ///   ensemble mean (`em`) or standard deviation (`es`, MARS type at octet
-    ///   43) is no member, and 15, 18, 26 and 30 are members whatever their
-    ///   ensemble size, as eccodes reads them. The control is member 0. An
-    ///   analysis or a deterministic forecast written with local definition 1
-    ///   has `None`, though eccodes reads its `number` as 0, and so does a
-    ///   two-octet number above 255.
+    ///   size above 0, the number is the member, as eccodes 2.39.0 and later
+    ///   (ECC-1954) map the message to GRIB2 template 4.1 or 4.11. Each is read
+    ///   at the octets its definition gives it. The exceptions: definitions 15,
+    ///   18, 26, 30 and 218 are a member at any ensemble size, as eccodes maps
+    ///   them; 13 (wave spectra), 19 (the extreme forecast index and shift of
+    ///   tails, whose number is a quantile) and 192 (several definitions in
+    ///   one) have `None`; the ensemble mean (`em`) or standard deviation
+    ///   (`es`, MARS type at octet 43) has `None` in every definition; and a
+    ///   two-octet number above 255 has `None`, since the member is a `u8`.
+    ///   The control is member 0. An analysis or a deterministic forecast
+    ///   written with local definition 1 has `None`, though eccodes reads its
+    ///   `number` as 0.
     /// - NCEP's ensemble extension, for center 7 with octet 41 set to 1
     ///   (ensemble), as ON388 Appendix C and eccodes read it: 0 for a control
     ///   forecast (type 1, octet 42), and the identification number (octet 43)

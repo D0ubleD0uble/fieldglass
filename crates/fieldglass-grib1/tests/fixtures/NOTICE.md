@@ -349,7 +349,7 @@ extension rewritten by the pinned eccodes 2.34.1 `grib_set`, through
 values are that fixture's. Two messages then have one octet patched by hand,
 to put another center's number on an extension eccodes wrote.
 
-`ensemble_member_ecmwf.grib1` (6,140 bytes, 24 messages), ECMWF local
+`ensemble_member_ecmwf.grib1` (9,068 bytes, 31 messages), ECMWF local
 definitions. Octet 41 is the definition and 43 the MARS type; the
 perturbation number is from octet 50, one octet or two, and the ensemble size
 where the definition puts it (octet 51, or 56 for definition 15, 63 for 16,
@@ -363,8 +363,12 @@ octet 26) patched to 0; 9 definition 14, `pf` 4 of 50; 10 definition 40, `pf`
 definition 23, `pf` 11 of 25; 16 definition 15, `pf` 8 with a size of 0; 17
 definition 30, `pf` 2 with a size of 0; 18 definition 30, `es` of 50; 19
 definition 13 (wave spectra), 7 of 50; 20 definition 19 (extreme forecast
-index), `efi` number 10 of 50; 21 the `em` of 50 of `tp` (parameter 228); 22 definition 16, `pf` 9 with a
-size of 0; 23 definition 23, `pf` 11 with a size of 0.
+index), `efi` number 10 of 50; 21 the `em` of 50 of `tp` (parameter 228); 22
+definition 16, `pf` 9 with a size of 0; 23 definition 23, `pf` 11 with a size
+of 0; 24 definition 40, `em` of 50; 25 definition 14, `em` of 50; 26 definition
+218, `pf` 3 with a size of 0; 27 definition 244, `pf` 4 of 50; 28 definition
+244, `pf` 4 with a size of 0; 29 definition 245, `pf` 5 of 50; 30 definition
+19, `sot` (shift of tails) number 10 of 50.
 
 `ensemble_member_ncep.grib1` (1,448 bytes, 8 messages), center 7 with
 sub-center 2, table 2 temperature, the ON388 Appendix C ensemble extension
@@ -388,29 +392,45 @@ pin. `tests/ensemble_member.rs` holds the reader to it:
 
 - **ECMWF: the value oracle is the wheel, not the pin.** eccodes maps a
   member to GRIB2 template 4.1 or 4.11, and the member is then its `number`.
-  The pin does that only in definitions 1, 15, 18, 26, 30 and 36. ECC-1954,
+  The pin does that only in definitions 1, 15, 18, 26, 30, 36 and 218. ECC-1954,
   in eccodes 2.39.0 (after the pin), adds a rule at the end of
   `grib1/section.1.def`: any local definition with a perturbation number and
   an ensemble size above 0 is a member (4.1, or 4.11 for an interval). So
-  for messages 9, 10, 12, 13, 14 and 15 the pin says template 0 and the
-  wheel says 1. The test asserts both lists, so a rebuild with another
+  for messages 9, 10, 12, 13, 14, 15, 24, 25, 27, 29 and 30 the pin says
+  template 0 and the wheel says 1. The test asserts both lists, so a rebuild with another
   eccodes shows. eccodes reads a `number` from every local definition 1
   message, 0 for an analysis (message 4, and every other committed ECMWF
   fixture) and 7 for message 5. Those are of no ensemble and have no member.
-- **Two known divergences from the wheel.** Message 14's number, 300, does
-  not fit `ensemble_member`'s `u8`, so it has none where eccodes reads member
-  300. Message 21 is the ensemble mean of `tp`. eccodes maps `em` to template
-  4.2, then (ECC-457) turns it into 4.8 for a parameter it converts as an
-  accumulation, and ECC-1954 turns that into 4.11, a member. The MARS type
-  says it is the mean, and the mean of `2t` (message 2) is no member in
-  eccodes either, so it has none here.
-- **Definitions read and not read.** The reader reads definitions 1, 12, 14,
-  15, 16, 17, 18, 23, 26, 27, 28, 30, 31, 36, 37, 40, 49 and 50, each at its
-  own octets. It reads no member from 13 (wave spectra, which eccodes maps to
-  templates 4.99 and 4.100 whatever they hold), 19 (the extreme forecast
-  index, whose `number` is a quantile; eccodes reads no member from message
-  20 either), or 192 (several local definitions in one, whose offsets depend
-  on what comes first).
+- **Known divergences from the wheel**, each on purpose:
+  - Message 14's number, 300, does not fit `ensemble_member`'s `u8`, so it
+    has none where eccodes reads member 300. It is a member; the field cannot
+    hold it.
+  - Message 21 is the ensemble mean of `tp`. eccodes maps `em` to template
+    4.2, then (ECC-457) turns it into 4.8 for a parameter it converts as an
+    accumulation, and ECC-1954 turns that into 4.11, a member. The MARS type
+    says it is the mean, and the mean of `2t` (message 2) is no member in
+    eccodes either, so it has none here.
+  - Messages 24 and 25 are the ensemble mean in definitions 40 and 14.
+    eccodes looks at the MARS type only in definitions 1, 30, 36 and 192, so
+    in the others ECC-1954 makes any type with an ensemble size a member. A
+    mean or standard deviation is no perturbed member, so the reader gives
+    `em` and `es` none in every definition, as for message 21. That includes
+    15, 18, 26 and 218, which eccodes maps to a member whatever the type.
+  - Message 30 is definition 19 with MARS type `sot`, the shift of tails.
+    eccodes maps it to template 4.1, but its `number` is a quantile, as for
+    `efi` (message 20, which eccodes reads no member from), so it has none.
+- **Definitions read and not read**, from every `grib1/local.98.*.def` in
+  eccodes, not only those `localDefinitionNumber.98.table` lists (it omits
+  218, 244 and 245, which eccodes still reads). The reader reads definitions
+  1, 12, 14, 15, 16, 17, 18, 23, 26, 27, 28, 30, 31, 36, 37, 40, 49, 50, 218,
+  244 and 245, each at its own octets; 15, 18, 26, 30 and 218 are a member at
+  any ensemble size, as eccodes maps them. It reads no member from 13 (wave
+  spectra, which eccodes maps to templates 4.99 and 4.100 whatever they
+  hold), 19 (the extreme forecast index and shift of tails, whose `number` is
+  a quantile), or 192 (several local definitions in one, whose offsets depend
+  on what comes first). 4 and 29 carry a number but no ensemble size, and 7
+  and 21 a size but no number, so eccodes maps none of them to a member
+  either. No other definition carries a perturbation number.
 - **NCEP.** eccodes 2.34.1, and the 2.48 wheel, define no `number` for NCEP's
   extension. It is the oracle for the octets (`type`, `identificationNumber`).
   When an extension is NCEP's ensemble one follows ON388 Appendix C and

@@ -11,6 +11,8 @@ own PDS extension, from octet 41:
   `perturbationNumber`, `number`) has it from octet 50, one octet or two, and
   its ensemble size (`numberOfForecastsInEnsemble`) where the definition puts
   it: octet 51 for most, 56 for definition 15, 63 for 12 and 16, 81 for 23.
+  eccodes reads definitions 218, 244 and 245 though its
+  `localDefinitionNumber.98.table` does not list them.
 - NCEP, the ensemble extension of ON388 Appendix C: octet 41 is the
   application identifier (1, ensemble), 42 the type (1 control, 2 negatively
   and 3 positively perturbed, 4 cluster, 5 whole ensemble), 43 the
@@ -52,6 +54,13 @@ hand, to put another center's number on an extension eccodes wrote:
     21 local definition 1, em of 50, tp (228)       none: the mean
     22 local definition 16, pf 9, ensemble size 0   none
     23 local definition 23, pf 11, ensemble size 0  none
+    24 local definition 40, em of 50                none: the mean
+    25 local definition 14, em of 50                none: the mean
+    26 local definition 218, pf 3, ensemble size 0  member 3
+    27 local definition 244, pf 4 of 50             member 4
+    28 local definition 244, pf 4, ensemble size 0  none
+    29 local definition 245, pf 5 of 50             member 5
+    30 local definition 19, sot number 10 of 50     none: a quantile
 
 `ensemble_member_ncep.grib1` (center 7, sub-center 2, table 2 temperature)
 
@@ -73,7 +82,7 @@ under `wheel` the `number` and `productDefinitionTemplateNumber` of the
 4.11, one member) for a member. The wheel is the value oracle because the pin
 predates ECC-1954 (eccodes 2.39.0), which maps a perturbation number with an
 ensemble size above 0 to a member in every local definition; 2.34.1 does so
-only in definitions 1, 15, 18, 26, 30 and 36. For NCEP, `type` and
+only in definitions 1, 15, 18, 26, 30, 36 and 218. For NCEP, `type` and
 `identificationNumber`, since eccodes defines no `number` for NCEP's
 extension.
 
@@ -228,6 +237,16 @@ def main() -> None:
         # that is not 0.
         member(16, 9, 0),
         member(23, 11, 0),
+        # The mean in definitions eccodes maps to a member whatever the type.
+        member(40, 0, 50, "em"),
+        member(14, 0, 50, "em"),
+        # Definitions missing from eccodes' localDefinitionNumber.98.table.
+        member(218, 3, 0),
+        member(244, 4, 50),
+        member(244, 4, 0),
+        member(245, 5, 50),
+        # The shift of tails, a quantile eccodes maps to template 4.1.
+        ecmwf("localDefinitionNumber=19,type=sot,number=10,ensembleSize=50"),
     ]
     ECMWF_OUT.write_bytes(b"".join(messages))
 

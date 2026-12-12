@@ -43,7 +43,13 @@ fn int(row: &Value, key: &str) -> Option<u8> {
 ///   converts as an accumulation (ECC-457), to 4.8, which ECC-1954 turns into
 ///   the member template 4.11. The MARS type says it is the mean, so it has
 ///   none, as the mean of `2t` (message 2) has none in eccodes too.
-const DIVERGES: [usize; 2] = [14, 21];
+/// - 24 and 25, the ensemble mean in local definitions 40 and 14: eccodes
+///   maps any MARS type there to template 4.1 once the ensemble size is above
+///   0. A mean is no perturbed member, so it has none, as in definition 1.
+/// - 30, local definition 19 with MARS type `sot` (shift of tails): eccodes
+///   maps it to template 4.1, but its number is a quantile, as for `efi`
+///   (message 20, which eccodes reads no member from), so it has none.
+const DIVERGES: [usize; 5] = [14, 21, 24, 25, 30];
 
 /// An ECMWF message is a member where the eccodes wheel maps it to template
 /// 4.1 or 4.11 (one member of an ensemble), and its member is then eccodes'
@@ -97,13 +103,20 @@ fn an_ecmwf_member_is_eccodes_number_where_eccodes_reads_a_member() {
             None,     // the mean of tp
             None,     // local definition 16, no ensemble size (octets 63-64)
             None,     // local definition 23, no ensemble size (octets 81-82)
+            None,     // local definition 40, em
+            None,     // local definition 14, em
+            Some(3),  // local definition 218, a member at any size
+            Some(4),  // local definition 244
+            None,     // local definition 244, no ensemble size
+            Some(5),  // local definition 245
+            None,     // local definition 19, sot: a quantile
         ]
     );
 }
 
 /// The pinned eccodes 2.34.1 reads a member only from local definitions 1,
-/// 15, 18, 26, 30 and 36: the rest are ECC-1954's, which is why the member
-/// oracle is the wheel's.
+/// 15, 18, 26, 30, 36 and 218: the rest are ECC-1954's, which is why the
+/// member oracle is the wheel's.
 #[test]
 fn the_pin_reads_fewer_members_than_the_wheel() {
     let rows = oracle("ensemble_member_ecmwf.grib1");
@@ -117,8 +130,13 @@ fn the_pin_reads_fewer_members_than_the_wheel() {
     let wheel: Vec<usize> = (0..rows.len())
         .filter(|&i| from(&rows[i]["wheel"]))
         .collect();
-    assert_eq!(pin, vec![0, 1, 6, 7, 16, 17]);
-    assert_eq!(wheel, vec![0, 1, 6, 7, 9, 10, 12, 13, 14, 15, 16, 17, 21]);
+    assert_eq!(pin, vec![0, 1, 6, 7, 16, 17, 26]);
+    assert_eq!(
+        wheel,
+        vec![
+            0, 1, 6, 7, 9, 10, 12, 13, 14, 15, 16, 17, 21, 24, 25, 26, 27, 29, 30
+        ]
+    );
 }
 
 /// An NCEP member is what NCEP's own GRIB1-to-GRIB2 converter (`cnvgrib`,
