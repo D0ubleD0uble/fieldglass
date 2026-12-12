@@ -1223,6 +1223,11 @@ grib2/second_order_regular_latlon.grib2#00	combine/a_minus_b/render/source/neare
 grib2/second_order_regular_latlon.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08
 grib2/second_order_regular_latlon.grib2#00	render/equirectangular/nearest	ok w=372 h=720 opaque=267840	dcba16d00c2a3d8c
 grib2/second_order_regular_latlon.grib2#00	render/source/nearest	ok w=16 h=31 opaque=496	0746ff90912ffb78
+grib2/southern_lambert.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/southern_lambert.grib2#00	combine/a_minus_b/render/source/nearest	ok w=6 h=5 opaque=30	2da570419e1becd0
+grib2/southern_lambert.grib2#00	meta	family=lambert ni=6 nj=5 reprojectable=true supports=contours,vectors,long_csv,bilinear	a62949198025472c
+grib2/southern_lambert.grib2#00	render/equirectangular/nearest	ok w=720 h=600 opaque=364173	63a8130b7b5c9e04
+grib2/southern_lambert.grib2#00	render/source/nearest	ok w=6 h=5 opaque=30	2da570419e1becd0
 grib2/spectral_complex_t63.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/spectral_complex_t63.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
 grib2/spectral_complex_t63.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
@@ -1366,6 +1371,71 @@ netcdf/cf_packed_data.nc#temp	combine/a_minus_b/render/source/nearest	ok w=4 h=3
 netcdf/cf_packed_data.nc#temp	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	c932f3caad439d34
 netcdf/cf_packed_data.nc#temp	render/equirectangular/nearest	ok w=720 h=540 opaque=275400	cd567b7bcc8be7ad
 netcdf/cf_packed_data.nc#temp	render/source/nearest	ok w=4 h=3 opaque=9	3b6179ecadfc32f9
+netcdf/cf_projected_mappings.nc	file	parsed=true fields=16	2beda60631cb88f9
+netcdf/cf_projected_mappings.nc#laea	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	daa3c438247a8dcc
+netcdf/cf_projected_mappings.nc#laea	meta	family=lambert_azimuthal ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	4ed848d211d72177
+netcdf/cf_projected_mappings.nc#laea	render/equirectangular/nearest	ok w=720 h=540 opaque=307451	5af0c2584907dfe2
+netcdf/cf_projected_mappings.nc#laea	render/source/nearest	ok w=4 h=3 opaque=12	6fdcb9122e4f1282
+netcdf/cf_projected_mappings.nc#lcc	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	0dc6865a2fee5158
+netcdf/cf_projected_mappings.nc#lcc	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	20dc747527305da7
+netcdf/cf_projected_mappings.nc#lcc	render/equirectangular/nearest	ok w=720 h=540 opaque=290087	3322b4aca20db67c
+netcdf/cf_projected_mappings.nc#lcc	render/source/nearest	ok w=4 h=3 opaque=12	cc30e7fbdcd1ec9e
+netcdf/cf_projected_mappings.nc#lcc_1sp	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	0dc6865a2fee5158
+netcdf/cf_projected_mappings.nc#lcc_1sp	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	c32904393b90208f
+netcdf/cf_projected_mappings.nc#lcc_1sp	render/equirectangular/nearest	ok w=720 h=540 opaque=315748	2b9a6baadd55685c
+netcdf/cf_projected_mappings.nc#lcc_1sp	render/source/nearest	ok w=4 h=3 opaque=12	cc30e7fbdcd1ec9e
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid	meta	family=source ni=4 nj=3 reprojectable=false supports=none	64a8cd59206571ed
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid_nan_axis	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid_nan_axis	meta	family=source ni=4 nj=3 reprojectable=false supports=none	64a8cd59206571ed
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid_nan_axis	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/cf_projected_mappings.nc#lcc_ellipsoid_nan_axis	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
+netcdf/cf_projected_mappings.nc#lcc_km	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	0dc6865a2fee5158
+netcdf/cf_projected_mappings.nc#lcc_km	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	20dc747527305da7
+netcdf/cf_projected_mappings.nc#lcc_km	render/equirectangular/nearest	ok w=720 h=540 opaque=290087	3322b4aca20db67c
+netcdf/cf_projected_mappings.nc#lcc_km	render/source/nearest	ok w=4 h=3 opaque=12	cc30e7fbdcd1ec9e
+netcdf/cf_projected_mappings.nc#lcc_km_f32	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	0dc6865a2fee5158
+netcdf/cf_projected_mappings.nc#lcc_km_f32	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	c246475d167302b4
+netcdf/cf_projected_mappings.nc#lcc_km_f32	render/equirectangular/nearest	ok w=720 h=540 opaque=207356	ffc438baa57e6170
+netcdf/cf_projected_mappings.nc#lcc_km_f32	render/source/nearest	ok w=4 h=3 opaque=12	cc30e7fbdcd1ec9e
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	meta	family=unresolved err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	render/equirectangular/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	render/source/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
+netcdf/cf_projected_mappings.nc#lcc_no_earth	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/cf_projected_mappings.nc#lcc_no_earth	meta	family=source ni=4 nj=3 reprojectable=false supports=none	64a8cd59206571ed
+netcdf/cf_projected_mappings.nc#lcc_no_earth	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/cf_projected_mappings.nc#lcc_no_earth	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
+netcdf/cf_projected_mappings.nc#lcc_prime_meridian	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/cf_projected_mappings.nc#lcc_prime_meridian	meta	family=source ni=4 nj=3 reprojectable=false supports=none	64a8cd59206571ed
+netcdf/cf_projected_mappings.nc#lcc_prime_meridian	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/cf_projected_mappings.nc#lcc_prime_meridian	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
+netcdf/cf_projected_mappings.nc#lcc_south	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	0dc6865a2fee5158
+netcdf/cf_projected_mappings.nc#lcc_south	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	10b947205250c6ee
+netcdf/cf_projected_mappings.nc#lcc_south	render/equirectangular/nearest	ok w=720 h=540 opaque=343251	8e1bc7ddbe9aa04f
+netcdf/cf_projected_mappings.nc#lcc_south	render/source/nearest	ok w=4 h=3 opaque=12	cc30e7fbdcd1ec9e
+netcdf/cf_projected_mappings.nc#lcc_uneven	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/cf_projected_mappings.nc#lcc_uneven	meta	family=source ni=4 nj=3 reprojectable=false supports=none	64a8cd59206571ed
+netcdf/cf_projected_mappings.nc#lcc_uneven	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/cf_projected_mappings.nc#lcc_uneven	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
+netcdf/cf_projected_mappings.nc#merc	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	054756ecf3e135c2
+netcdf/cf_projected_mappings.nc#merc	meta	family=mercator ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	8abf62fc67b533a2
+netcdf/cf_projected_mappings.nc#merc	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	ea6fed68bda2973a
+netcdf/cf_projected_mappings.nc#merc	render/source/nearest	ok w=4 h=3 opaque=12	2e99d9050859643c
+netcdf/cf_projected_mappings.nc#polar	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	250875f38c460c72
+netcdf/cf_projected_mappings.nc#polar	meta	family=polar_stereo ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	2c6566d12238e825
+netcdf/cf_projected_mappings.nc#polar	render/equirectangular/nearest	ok w=720 h=540 opaque=239385	038e585c62ca2de7
+netcdf/cf_projected_mappings.nc#polar	render/source/nearest	ok w=4 h=3 opaque=12	5ab907f9c618f364
+netcdf/cf_projected_mappings.nc#polar_south_k	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	250875f38c460c72
+netcdf/cf_projected_mappings.nc#polar_south_k	meta	family=polar_stereo ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	96d8f5043acb47b9
+netcdf/cf_projected_mappings.nc#polar_south_k	render/equirectangular/nearest	ok w=720 h=540 opaque=190217	9c18c99b9607da62
+netcdf/cf_projected_mappings.nc#polar_south_k	render/source/nearest	ok w=4 h=3 opaque=12	5ab907f9c618f364
+netcdf/cf_projected_mappings.nc#tmerc	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	39462156d31c1240
+netcdf/cf_projected_mappings.nc#tmerc	meta	family=transverse_mercator ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear	d65192e1c9a9c1ed
+netcdf/cf_projected_mappings.nc#tmerc	render/equirectangular/nearest	ok w=720 h=540 opaque=360914	f531e0b1c1c3a57c
+netcdf/cf_projected_mappings.nc#tmerc	render/source/nearest	ok w=4 h=3 opaque=12	de38c6e71274ba0e
 netcdf/ersst_v5_187001_cdf1.nc	file	parsed=true fields=2	fc2e429795c3205d
 netcdf/ersst_v5_187001_cdf1.nc#sst	combine/a_minus_b/render/source/nearest	ok w=180 h=89 opaque=10988	baaa627aeb7a203b
 netcdf/ersst_v5_187001_cdf1.nc#sst	meta	family=latlon ni=180 nj=89 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	ce24374dbcd4cfb7

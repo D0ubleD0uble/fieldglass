@@ -27,6 +27,7 @@
 "hours since 2020-01-01 00:00:00"	"hours since 2020-01-01 00:00:00"
 "hours since 2021-03-01 00:00:00"	"hours since 2021-03-01 00:00:00"
 "kelvin"	"kelvin"
+"km"	"km"
 "m"	"m"
 "m/s"	"m s⁻¹"
 "meters"	"meters"

@@ -20,6 +20,10 @@
 //! - [`transverse_mercator`], transverse Mercator;
 //! - [`geostationary`], the view from a geostationary satellite.
 //!
+//! [`crs`] is not a family: it turns a coordinate reference system stated by
+//! its parameters, as GeoTIFF and CF state one, and an affine transform into
+//! the family that places it.
+//!
 //! Every public item of the submodules is also available from this module.
 //!
 //! Each family converts in both directions. Going from a grid position to a
@@ -54,6 +58,7 @@
 
 use std::f64::consts::PI;
 
+pub mod crs;
 pub mod gaussian;
 pub mod geostationary;
 pub mod lambert;
@@ -69,6 +74,9 @@ use mercator::mercator_ordinate;
 // Re-exported so the split is invisible from outside: every one of these has
 // been reachable at `fieldglass_core::projection::<name>` since before the
 // families had modules of their own.
+pub use crs::{
+    CrsParams, CrsRefusal, CrsRefusalKind, Earth, RasterTransform, RasterType, raster_geometry,
+};
 pub use gaussian::{
     GaussianParams, GaussianProjector, expand_reduced_to_regular, gaussian_latitudes,
     is_octahedral_pl, reduced_grid_is_global, reduced_raster_lon_last, reduced_raster_width,
