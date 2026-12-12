@@ -673,7 +673,7 @@ impl GaussianProjector {
     /// node `lat_first` names and run toward `lat_last`, so a grid cut to a
     /// band of latitude, or to a single row, is placed on its own nodes rather
     /// than from the pole (#1986). A global grid starts at the outermost node
-    /// and is unchanged. When `lat_first` is within [`NODE_MATCH_EPS`] of no
+    /// and is unchanged. When `lat_first` is within a millidegree of no
     /// node, or the run would pass the last node, the whole list is kept as it
     /// always was, since no row can be named without guessing.
     pub fn new(params: GaussianParams) -> Self {
