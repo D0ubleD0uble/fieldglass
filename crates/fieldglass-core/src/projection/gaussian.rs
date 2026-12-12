@@ -647,6 +647,11 @@ pub(crate) fn gaussian_inverse(p: &GaussianParams, lat: f64, lon: f64) -> Option
     GaussianProjector::new(*p).inverse(lat, lon)
 }
 
+/// How far `lat_first` may sit from a Gauss–Legendre node, in degrees, and
+/// still name it. A GRIB1 corner is in whole millidegrees, so it can be off its
+/// node by half of one.
+const NODE_MATCH_EPS: f64 = 1e-3;
+
 /// Precomputed inverse map for a Gaussian source grid. Holds the cached
 /// row latitudes ordered to match the grid's `lat_first` → `lat_last`
 /// scan direction, so `inverse` does one bracket search per call without
@@ -663,11 +668,35 @@ pub struct GaussianProjector {
 
 impl GaussianProjector {
     /// Precompute the node list for `params`. Build once outside a warp loop.
+    ///
+    /// The rows are the `nj` consecutive Gauss–Legendre nodes that start at the
+    /// node `lat_first` names and run toward `lat_last`, so a grid cut to a
+    /// band of latitude, or to a single row, is placed on its own nodes rather
+    /// than from the pole (#1986). A global grid starts at the outermost node
+    /// and is unchanged. When `lat_first` is within [`NODE_MATCH_EPS`] of no
+    /// node, or the run would pass the last node, the whole list is kept as it
+    /// always was, since no row can be named without guessing.
     pub fn new(params: GaussianParams) -> Self {
         let north_to_south = params.lat_first > params.lat_last;
         let mut row_lats = gaussian_latitudes(params.n_parallels);
         if !north_to_south {
             row_lats.reverse();
+        }
+        let start = row_lats
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                (*a - params.lat_first)
+                    .abs()
+                    .total_cmp(&(*b - params.lat_first).abs())
+            })
+            .filter(|(_, lat)| (**lat - params.lat_first).abs() <= NODE_MATCH_EPS)
+            .map(|(k, _)| k);
+        if let Some(k) = start {
+            let end = k.saturating_add(params.nj as usize);
+            if params.nj >= 1 && end <= row_lats.len() {
+                row_lats = row_lats[k..end].to_vec();
+            }
         }
         Self {
             params,

@@ -1263,3 +1263,20 @@ point from `grib_get_data -L '%.9f %.9f'` on the same eccodes, whose
 `lambert_conformal` iterator agrees with PROJ 9.5.1 to 5e-10 degrees on this
 grid. It is the oracle for the negative-cone-constant inverse fixed in #1978.
 Its `.eccodes.ref.json` is from `tools/regenerate-eccodes-snapshots.py`.
+
+## `band_cut_gaussian_n8.grib2`, `single_row_gaussian_n8.grib2` (#1986)
+
+Hand-built with eccodes 2.34.1 by `tools/build_band_cut_gaussian_fixtures.py`
+from eccodes' own `gg_sfc_grib2.tmpl` sample: template 3.40 regular Gaussian
+grids with N = 8 and 16 columns, cut to rows 3 to 7 of the 16 Gauss-Legendre
+nodes (49.060719 N to 5.45204 N) and to the single row at node 5 (27.259208 N).
+The first latitudes are the roots to the microdegree, because eccodes refuses
+a first latitude that is no node. Every value is 0; the messages are for
+placement. No data from anywhere else is in them, so there is no upstream
+provenance or licensing constraint.
+
+Each `.latlon.json` is the latitude and longitude of every point from
+`grib_get_data -L '%.9f %.9f'` on the same eccodes: its `gaussian` iterator
+places rows from the node `latitudeOfFirstGridPoint` names, which is the oracle
+for the band-cut placement fixed in #1986. Each `.eccodes.ref.json` is from
+`tools/regenerate-eccodes-snapshots.py`.

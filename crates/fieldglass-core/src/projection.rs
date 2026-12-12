@@ -925,13 +925,6 @@ pub fn normalize_lon(lon: f64) -> f64 {
     (lon + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// Position along an axis of `n` evenly spaced points running `first` → `last`.
-///
-/// The endpoints are returned *exactly*, not as `first + (n-1)·step`: the
-/// declared corner is the grid's own definition of where its edge is, and
-/// walking there in floating point lands an ulp away. That ulp is enough for
-/// the `*_inverse` maps' inclusive range checks to reject the point as
-/// off-grid, so an exporter would lose the last row of every field.
 /// The longitude step of a row of `ni` columns running `lon_first` to
 /// `lon_last` eastward. A one-column grid has no step to take and places its
 /// one column at `lon_first`, so the step is `0` there (#1986).
@@ -943,6 +936,13 @@ fn lon_step(lon_first: f64, lon_last: f64, ni: u32) -> f64 {
     }
 }
 
+/// Position along an axis of `n` evenly spaced points running `first` → `last`.
+///
+/// The endpoints are returned *exactly*, not as `first + (n-1)·step`: the
+/// declared corner is the grid's own definition of where its edge is, and
+/// walking there in floating point lands an ulp away. That ulp is enough for
+/// the `*_inverse` maps' inclusive range checks to reject the point as
+/// off-grid, so an exporter would lose the last row of every field.
 fn axis_position(first: f64, last: f64, n: u32, k: u32) -> f64 {
     if k == 0 {
         first
@@ -3179,6 +3179,72 @@ mod tests {
         let d0 = roots[1] - roots[0];
         let d3 = roots[4] - roots[3];
         assert!((d0 - d3).abs() > 1e-3, "roots should not be uniform");
+    }
+
+    /// A regular Gaussian grid cut to a band of latitude, or to one row, is
+    /// placed on the nodes `lat_first` names, not from the pole (#1986). The
+    /// forward and the inverse map agree, in either scan direction.
+    #[test]
+    fn a_band_cut_gaussian_grid_is_placed_on_its_own_nodes() {
+        let roots = gaussian_latitudes(4);
+        // Rows 2..5 of the eight nodes, north to south and south to north.
+        for (first, last, want) in [
+            (roots[2], roots[4], [roots[2], roots[3], roots[4]]),
+            (roots[4], roots[2], [roots[4], roots[3], roots[2]]),
+        ] {
+            let p = GaussianParams {
+                ni: 8,
+                nj: 3,
+                lat_first: first,
+                lon_first: 0.0,
+                lat_last: last,
+                lon_last: 315.0,
+                n_parallels: 4,
+            };
+            let proj = GaussianProjector::new(p);
+            for (j, lat) in want.iter().enumerate() {
+                let (got, _) = proj.grid_point_lonlat(0, j as u32).expect("on grid");
+                assert!(near(got, *lat, 1e-12), "row {j}: {got} vs {lat}");
+            }
+            assert_round_trips(
+                p.ni,
+                p.nj,
+                |i, j| proj.grid_point_lonlat(i, j),
+                |lat, lon| proj.inverse(lat, lon),
+                1e-9,
+                "band-cut gaussian",
+            );
+        }
+        // A single row sits on the node `lat_first` names.
+        let one = GaussianProjector::new(GaussianParams {
+            ni: 12,
+            nj: 1,
+            lat_first: roots[5],
+            lon_first: 0.0,
+            lat_last: roots[5],
+            lon_last: 330.0,
+            n_parallels: 4,
+        });
+        let (lat, lon) = one.grid_point_lonlat(11, 0).expect("on grid");
+        assert!(
+            near(lat, roots[5], 1e-12) && near(lon, 330.0, 1e-9),
+            "{lat} {lon}"
+        );
+        // A first latitude that names no node keeps the whole list from the pole.
+        let off = GaussianProjector::new(GaussianParams {
+            ni: 8,
+            nj: 3,
+            lat_first: 10.0,
+            lon_first: 0.0,
+            lat_last: -10.0,
+            lon_last: 315.0,
+            n_parallels: 4,
+        });
+        assert!(near(
+            off.grid_point_lonlat(0, 0).expect("on grid").0,
+            roots[0],
+            1e-12
+        ));
     }
 
     #[test]

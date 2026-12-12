@@ -6767,6 +6767,21 @@ mod planar_geolocation_tests {
                 }
             }
         }
+        // More rows than the Gaussian nodes have: its last rows have no
+        // latitude, so a zonal mean is refused while the points that are
+        // placed still write.
+        grids.push((
+            "gaussian with rows past its nodes".into(),
+            GridGeometry::Gaussian(GaussianParams {
+                ni: 8,
+                nj: 12,
+                lat_first: 73.8,
+                lon_first: 0.0,
+                lat_last: -73.8,
+                lon_last: 315.0,
+                n_parallels: 4,
+            }),
+        ));
         grids.push((
             "unsupported".into(),
             GridGeometry::Unsupported {
