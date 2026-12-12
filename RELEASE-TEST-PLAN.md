@@ -278,6 +278,8 @@ Each file is opened once; this is where its checks are.
 | `B: samples/0.6.0/gfs_wind.grib2`, `S: samples/mirs_swath.nc` | 1, 5 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2` (copied to `samples/0.6.0/pick.grib2`) | 1, 5 |
 | `F: crates/fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1` | 6 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
+| `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 
 ---
 
@@ -743,7 +745,7 @@ under it.
       `Toulouse (RSMC) - Météo-France (Sub-center 105)`. Failure looks like
       `Sub-centre 105`, as 0.6 showed it, or no sub-center at all.
 
-## 7. An integer variable reads as whole numbers (#1950)
+## 8. An integer variable reads as whole numbers (#1950)
 
 `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`, an int32
 variable `dset_szip` with no scale or offset, and
@@ -760,6 +762,55 @@ that a `scale_factor` and `add_offset` unpack to kelvin.
       `temp`. Click a cell. The value reads with decimals and units, such as
       `262.19 K`, and the color bar's labels have decimals too. Failure looks
       like a whole number of kelvin.
+
+---
+
+## 7. CF projected grids are drawn on the map (#1978)
+
+`F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc`, one
+small field (4 x 3 cells, values 0 to 11 counting along each row from the
+first stored row) per CF grid mapping, each on its own `x` and `y` axes. Where
+each cell lands is checked against GDAL in
+`crates/fieldglass-netcdf/tests/cf_projected_mappings.rs`, so these checks
+are about what the panel shows, not the exact position.
+
+- [ ] **priority: each placed mapping draws over its region on the map.**
+      Open the file and render each variable on the equirectangular map with
+      the coastline overlay. `lcc` and `lcc_km` draw the same picture over the
+      southwestern United States and northern Mexico (26° to 35° N),
+      `lcc_1sp` over the northwestern United States and southern Canada,
+      `polar` from the Gulf of Alaska to northern Canada, `polar_south_k`
+      over Antarctica and the Southern Ocean, `tmerc` as a small patch on
+      the German and Czech border near 50.4° N 12.5° E, `laea` over southern
+      England, the Channel and northern France, and `merc` over the Bay of
+      Bengal. The caption names the
+      family (Lambert, polar stereographic, transverse Mercator, Lambert
+      azimuthal, Mercator), not `source`. Failure looks like a field shown
+      without a map, or a field off West Africa near 0° N 0° E, which is
+      metres read as degrees.
+- [ ] **The first stored row is where the file puts it.** In `lcc` the value
+      0 cell is the southwest corner, since its `y` axis runs south to north;
+      in `lcc_1sp` the value 0 cell is the northwest corner, since its `y`
+      runs north to south. Probe each corner. Failure looks like the field
+      drawn upside down.
+- [ ] **What cannot be placed is shown without a map.** `lcc_ellipsoid`
+      (WGS 84, until #1982), `lcc_no_earth` (no figure of the Earth) and
+      `lcc_uneven` (uneven `x`) each render in their own grid, captioned
+      `source`, as every one of these mappings did in 0.6.2. Failure looks
+      like any of them on the map. So do `lcc_prime_meridian` (longitudes
+      from Paris) and `lcc_ellipsoid_nan_axis`, which shows without a map
+      and without an error although its `x` holds a NaN. `lcc_nan_axis`,
+      which would be placed, shows an error naming `x_lcc_nan_axis`.
+- [ ] **priority: a Lambert grid south of the equator lands where it is.**
+      Render `lcc_south` on the equirectangular map with coastlines: it
+      covers northwestern and central Australia, about 15° to 23° S and
+      120° to 135° E. Then open
+      `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` the
+      same way: it covers the Great Australian Bight and the coast west of
+      it, about 31° to 35° S and 120° to 126° E. Failure looks like either
+      one somewhere else or blank, as the GRIB file was in 0.6.2.
+
+---
 
 ## No manual check
 

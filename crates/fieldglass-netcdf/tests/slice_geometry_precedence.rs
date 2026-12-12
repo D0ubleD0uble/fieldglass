@@ -108,7 +108,9 @@ fn an_unknown_grid_mapping_is_refused_not_assumed_geographic() {
         classify_grid_mapping(&named("latitude_longitude")),
         CfMapping::LatLon
     );
-    // The families this build has projectors for but no CF classification yet.
+    // Projected families. The placement reads their parameters (#1978), but
+    // the classifier still says only that they are not geographic, so a
+    // caller that stops at it never reads their `x`/`y` as degrees.
     for projected in ["lambert_conformal_conic", "polar_stereographic", "mercator"] {
         assert_eq!(
             classify_grid_mapping(&named(projected)),

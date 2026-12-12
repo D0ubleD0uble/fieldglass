@@ -1240,3 +1240,19 @@ is U.S. government work in the public domain. Its `.eccodes.ref.json` is from
 the pinned eccodes 2.34.1, which lists it as two messages as the reader does.
 `crates/fieldglass/tests/multi_field_messages.rs` holds `fieldInMessage` to the
 sidecar's `N.k` through the fetch planner.
+
+## `southern_lambert.grib2` (#1978)
+
+Hand-built with eccodes 2.34.1 by `tools/build_grib2_southern_lambert_fixture.py`
+from eccodes' own `GRIB2.tmpl` sample: one template 3.30 message on a Lambert
+cone that opens south (Latin1 -10, Latin2 -40, LaD -25, LoV 135 E), 6 x 5
+points 100 km apart from 35 S 120 E, on the WMO sphere of 6 371 229 m, the
+South Pole on the projection plane and rows scanned northwards. Every value
+is 0; the message is for placement. No data from anywhere else is in it, so
+there is no upstream provenance or licensing constraint.
+
+`southern_lambert.grib2.latlon.json` is the latitude and longitude of every
+point from `grib_get_data -L '%.9f %.9f'` on the same eccodes, whose
+`lambert_conformal` iterator agrees with PROJ 9.5.1 to 5e-10 degrees on this
+grid. It is the oracle for the negative-cone-constant inverse fixed in #1978.
+Its `.eccodes.ref.json` is from `tools/regenerate-eccodes-snapshots.py`.

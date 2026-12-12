@@ -128,7 +128,12 @@ fn lambert_forward_with(k: &LambertConstants, lov: f64, lat: f64, lon: f64) -> (
 fn lambert_inverse_xy_with(k: &LambertConstants, lov: f64, x: f64, y: f64) -> (f64, f64) {
     let dy = k.rho0 - y;
     let rho = k.n.signum() * (x * x + dy * dy).sqrt();
-    let theta = x.atan2(dy);
+    // Snyder (15-10): for a cone that opens south (n < 0) the signs of x, y
+    // and ρ₀ are reversed before taking θ. Without that, θ lands in the
+    // opposite half-plane and a southern grid's longitudes come out hundreds
+    // of degrees off.
+    let s = k.n.signum();
+    let theta = (s * x).atan2(s * dy);
     let lon = lov + (theta / k.n) * RAD2DEG;
     let lat = (2.0 * ((k.earth_r * k.f_const / rho).powf(1.0 / k.n)).atan() - PI / 2.0) * RAD2DEG;
     (lat, lon)
@@ -285,6 +290,74 @@ mod tests {
         let (lat, lon) = proj.inverse_xy(x, y);
         assert!(near(lat, 40.0, 1e-6));
         assert!(near(lon, -100.0, 1e-6));
+    }
+
+    /// A cone that opens south (both parallels south of the equator, n < 0),
+    /// against PROJ 9.5.1 through pyproj 3.7.2:
+    /// `+proj=lcc +lat_1=-10 +lat_2=-40 +lat_0=-25 +lon_0=135 +R=6371229`.
+    #[test]
+    fn a_southern_cone_matches_proj_both_ways() {
+        let proj = LambertProjector::new(LambertParams {
+            earth_radius_m: 6_371_229.0,
+            lat_first: -25.0,
+            lon_first: 135.0,
+            lad: -25.0,
+            lov: 135.0,
+            latin1: -10.0,
+            latin2: -40.0,
+            ..lambert_params()
+        });
+        for (lat, lon, x, y) in [
+            (-10.0, 120.0, -1_639_214.754_481, 1_538_544.437_403),
+            (-40.0, 150.0, 1_275_082.725_444, -1_700_644.284_479),
+            (-45.0, 110.0, -2_012_671.478_069, -2_381_284.038_076),
+        ] {
+            let (fx, fy) = proj.forward(lat, lon);
+            assert!(
+                near(fx, x, 1e-3) && near(fy, y, 1e-3),
+                "forward ({lat}, {lon}): ({fx}, {fy})"
+            );
+            let (blat, blon) = proj.inverse_xy(x, y);
+            assert!(
+                near(blat, lat, 1e-9) && near(blon, lon, 1e-9),
+                "inverse ({x}, {y}): ({blat}, {blon})"
+            );
+        }
+    }
+
+    /// Forward then inverse gives the point back, for cones opening north
+    /// (n > 0) and south (n < 0), secant and tangent, over a spread of points
+    /// on either side of the central meridian.
+    #[test]
+    fn forward_then_inverse_is_the_identity_for_either_hemisphere() {
+        for (latin1, latin2, lad) in [
+            (25.0, 25.0, 25.0),
+            (33.0, 45.0, 40.0),
+            (-25.0, -25.0, -25.0),
+            (-10.0, -40.0, -25.0),
+            (-60.0, -30.0, -45.0),
+            (-5.0, -5.0, -20.0),
+        ] {
+            let sign = f64::signum(latin1);
+            let proj = LambertProjector::new(LambertParams {
+                lad,
+                lov: 135.0,
+                latin1,
+                latin2,
+                ..lambert_params()
+            });
+            for dlat in [0.0, 10.0, 25.0, 45.0] {
+                for dlon in [-60.0, -20.0, 0.0, 15.0, 70.0] {
+                    let (lat, lon) = (sign * (5.0 + dlat), 135.0 + dlon);
+                    let (x, y) = proj.forward(lat, lon);
+                    let (blat, blon) = proj.inverse_xy(x, y);
+                    assert!(
+                        near(blat, lat, 1e-9) && near(blon, lon, 1e-9),
+                        "cone ({latin1}, {latin2}): ({lat}, {lon}) came back ({blat}, {blon})"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
