@@ -380,6 +380,13 @@ const FOREIGN_REEXPORTS: &[(&str, Class, &str)] = &[
         "what every method of both seams returns, so a host implementing one has \
          to be able to name it; `Error` is what a host *receives*",
     ),
+    (
+        "FieldglassErrorLocation",
+        Class::Engine,
+        "what `FieldglassError::at` takes and `location` returns, so a source \
+         author who places an error has to be able to name it (#2034); the wire \
+         form a host *receives* is `ErrorLocation`",
+    ),
     // What a host names so it can depend on this crate alone (#574): the addon
     // dropped its direct `fieldglass-core` edge, and these are the pieces of
     // `core` it had been reaching for.
