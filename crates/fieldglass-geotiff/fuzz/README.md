@@ -8,7 +8,11 @@ arbitrary bytes and then walks everything the result exposes, and asserts
 nothing panics, loops, or reports a block outside the file. It then decodes
 every block of every IFD whose blocks hold at most 1 MiB (the first 256 of
 them), and the whole image when it has at most 4 Mi samples, and asserts each
-decoded block holds exactly the cells it says it covers (#1977).
+decoded block holds exactly the cells it says it covers (#1977). Last it
+presents what was read as arrays (#1980): `GeoTiffArrays::new`, each image's
+no-data value, band metadata and placement, the unpacking rule for a whole
+image and for one cell, and the whole image in physical units when it is as
+small as above.
 
 This crate is intentionally **not** a member of the workspace, so the standard
 stable-toolchain gates (`cargo fmt/clippy/test --workspace`) never try to build
