@@ -5,7 +5,10 @@
 //! per pixel, or as many as its image, of at most 8 bits. GDAL writes one
 //! bit, `PhotometricInterpretation` 4, compressed as the image is. A cell is
 //! valid where its sample is not 0, as GDAL's mask band reads it (0 is
-//! masked, anything else 255).
+//! masked, anything else 255). Samples of any depth from 1 to 8 bits are
+//! read as libtiff packs them, most significant bit first, a sample running
+//! on into the next byte where it must; a mask stored with `FillOrder` 2
+//! has each byte's bits reversed before it is decompressed.
 //!
 //! This is crate-private: what the array source needs from a mask, not a
 //! decode surface of its own.
@@ -42,7 +45,7 @@ fn malformed(message: String) -> FieldglassError {
 /// # Errors
 ///
 /// [`FieldglassError::UnsupportedSection`] for a mask this does not read (a
-/// compression the crate does not decode, or a predictor on samples under
+/// compression this build does not decode, or a predictor on samples under
 /// 8 bits), [`FieldglassError::Parse`] for one that is damaged or ends
 /// short, and [`ArrayError::RegionTooLarge`] for a region that touches more
 /// than [`MAX_PLANNED_CHUNKS`] of its blocks; each located at the mask's
@@ -57,29 +60,48 @@ pub(crate) fn valid_cells<S: ByteSource + ?Sized>(
     read(mask, source, sample, rows, columns).map_err(|e| mask.locate(e))
 }
 
-fn read<S: ByteSource + ?Sized>(
-    mask: &Ifd,
-    source: &S,
-    sample: u64,
-    rows: &Range<u64>,
-    columns: &Range<u64>,
-) -> Result<Vec<bool>, FieldglassError> {
+/// What a read of the mask needs, checked before any block is.
+struct Plan {
+    bits: u64,
+    samples: u64,
+    planar: bool,
+    codec: Codec,
+    predictor: u16,
+    reverse_bits: bool,
+    block_rows: u64,
+    block_columns: u64,
+    tiled: bool,
+    /// Bytes in one row of a block.
+    row_bytes: u64,
+    /// Bytes in a whole block.
+    full: u64,
+}
+
+/// Why no read of `mask` can succeed, or `None` when one can: what
+/// [`valid_cells`] refuses before it reads a block, located at the mask's
+/// IFD. The array source lists an image whose mask this refuses as
+/// undecodable, so the image is not shown as drawable while every
+/// physical read of it fails.
+pub(crate) fn refusal(mask: &Ifd) -> Option<FieldglassError> {
+    plan(mask).err().map(|e| mask.locate(e))
+}
+
+fn plan(mask: &Ifd) -> Result<Plan, FieldglassError> {
     let bits = u64::from(mask.bits_per_sample().first().copied().unwrap_or(1));
     if !(1..=8).contains(&bits) {
         return Err(unsupported(format!("samples of {bits} bits are not read")));
     }
     let samples = u64::from(mask.samples_per_pixel()).max(1);
-    let sample = if samples == 1 { 0 } else { sample };
-    if sample >= samples {
-        return Err(malformed(format!(
-            "it holds {samples} samples per pixel, none for sample {sample}"
-        )));
-    }
     let planar = mask.planar_configuration() == 2 && samples > 1;
-    let per_pixel = if planar { 1 } else { samples };
-    let in_pixel = if planar { 0 } else { sample };
-    let codec = Codec::from_code(mask.compression())
-        .ok_or_else(|| unsupported(format!("compression {} is not decoded", mask.compression())))?;
+    let codec = Codec::from_code(mask.compression()).ok_or_else(|| {
+        let code = mask.compression();
+        unsupported(match codec::unsupported_name(code) {
+            Some(name) => format!("compression {code} ({name}) is not decoded"),
+            None => format!("compression {code} is not one this crate knows"),
+        })
+    })?;
+    // libtiff differences only 8-, 16-, 32- and 64-bit samples, and a mask
+    // is at most 8 bits.
     let predictor = mask.predictor();
     match predictor {
         1 => {}
@@ -90,20 +112,73 @@ fn read<S: ByteSource + ?Sized>(
             )));
         }
     }
-    let blocks = mask.blocks();
-    let (block_rows, block_columns, tiled) = match blocks.layout() {
+    let (block_rows, block_columns, tiled) = match mask.blocks().layout() {
         BlockLayout::Strips { rows_per_strip } => (rows_per_strip, mask.width(), false),
         BlockLayout::Tiles { width, length } => (length, width, true),
     };
     if block_rows == 0 || block_columns == 0 {
         return Err(malformed("a block has no rows or no columns".to_owned()));
     }
+    let per_pixel = if planar { 1 } else { samples };
+    let too_large = || unsupported(format!("a block is larger than {MAX_BLOCK_BYTES} bytes"));
     // Each row of a block starts on a byte (TIFF 6.0, section 6).
-    let row_bytes = (block_columns * per_pixel * bits).div_ceil(8);
+    let row_bytes = block_columns
+        .checked_mul(per_pixel * bits)
+        .map(|b| b.div_ceil(8))
+        .ok_or_else(too_large)?;
     let full = row_bytes
         .checked_mul(block_rows)
         .filter(|&n| n <= MAX_BLOCK_BYTES)
-        .ok_or_else(|| unsupported(format!("a block is larger than {MAX_BLOCK_BYTES} bytes")))?;
+        .ok_or_else(too_large)?;
+    // Without `codecs` only uncompressed blocks decode.
+    #[cfg(not(feature = "codecs"))]
+    if codec != Codec::None {
+        return Err(codec::needs_codecs(codec));
+    }
+    Ok(Plan {
+        bits,
+        samples,
+        planar,
+        codec,
+        predictor,
+        reverse_bits: mask.fill_order == 2,
+        block_rows,
+        block_columns,
+        tiled,
+        row_bytes,
+        full,
+    })
+}
+
+fn read<S: ByteSource + ?Sized>(
+    mask: &Ifd,
+    source: &S,
+    sample: u64,
+    rows: &Range<u64>,
+    columns: &Range<u64>,
+) -> Result<Vec<bool>, FieldglassError> {
+    let Plan {
+        bits,
+        samples,
+        planar,
+        codec,
+        predictor,
+        reverse_bits,
+        block_rows,
+        block_columns,
+        tiled,
+        row_bytes,
+        full,
+    } = plan(mask)?;
+    let sample = if samples == 1 { 0 } else { sample };
+    if sample >= samples {
+        return Err(malformed(format!(
+            "it holds {samples} samples per pixel, none for sample {sample}"
+        )));
+    }
+    let per_pixel = if planar { 1 } else { samples };
+    let in_pixel = if planar { 0 } else { sample };
+    let blocks = mask.blocks();
     let (height, width) = (mask.height(), mask.width());
     if rows.end > height
         || columns.end > width
@@ -161,7 +236,10 @@ fn read<S: ByteSource + ?Sized>(
             // Unwritten: 0, masked, as `out` already holds.
             continue;
         };
-        let stored = read_exact(source, range)?;
+        let mut stored = read_exact(source, range)?;
+        if reverse_bits {
+            stored = crate::decode::reverse_bits(&stored).into();
+        }
         let mut raw = if codec == Codec::None {
             stored.into_owned()
         } else {
@@ -189,13 +267,46 @@ fn read<S: ByteSource + ?Sized>(
             let row_start = (r - top) * row_bytes * 8;
             for c in cell_columns.clone() {
                 let bit = row_start + ((c - left) * per_pixel + in_pixel) * bits;
-                let byte = raw[usize::try_from(bit / 8).unwrap_or(usize::MAX)];
-                let shift = 8 - bits - bit % 8;
-                let value = (u64::from(byte) >> shift) & ((1 << bits) - 1);
+                let value = sample_at(&raw, bit, bits);
                 let at = (r - rows.start) * n_columns + (c - columns.start);
                 out[usize::try_from(at).unwrap_or(usize::MAX)] = value != 0;
             }
         }
     }
     Ok(out)
+}
+
+/// The `bits`-bit sample (1 to 8) that starts `bit` bits into `raw`, most
+/// significant bit first, as libtiff packs samples under 8 bits: one may
+/// run on into the next byte, as a 3-bit sample at bit 6 does. Only the
+/// end of a row is padded, so the row holds every bit of it.
+fn sample_at(raw: &[u8], bit: u64, bits: u64) -> u64 {
+    let at = usize::try_from(bit / 8).unwrap_or(usize::MAX);
+    let high = raw.get(at).copied().map_or(0, u64::from);
+    let low = raw.get(at.saturating_add(1)).copied().map_or(0, u64::from);
+    let pair = (high << 8) | low;
+    (pair >> (16 - bits - bit % 8)) & ((1 << bits) - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sample_at;
+
+    /// Every depth from 1 to 8 bits at every offset in a byte, against a
+    /// reader that takes one bit at a time, most significant first.
+    #[test]
+    fn each_sample_is_its_bits_whatever_the_depth_and_offset() {
+        let raw = [0b1011_0010, 0b0111_1001, 0b1100_0101];
+        let bit = |n: u64| u64::from(raw[(n / 8) as usize] >> (7 - n % 8) & 1);
+        for bits in 1..=8 {
+            for start in 0..=(24 - bits) {
+                let expected = (start..start + bits).fold(0, |v, n| v << 1 | bit(n));
+                assert_eq!(
+                    sample_at(&raw, start, bits),
+                    expected,
+                    "{bits} bits at {start}"
+                );
+            }
+        }
+    }
 }

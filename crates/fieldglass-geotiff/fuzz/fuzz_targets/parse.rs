@@ -18,7 +18,8 @@
 //! `GeoTiffArrays::new`, every image's `nodata()` and `band_metadata`,
 //! `stated_placement` on the image axes, and `read_region_physical` and
 //! `unpacking` over each small enough image, so the per-band rules, the
-//! `GDAL_METADATA` reader and the placement see the same hostile files.
+//! `GDAL_METADATA` reader, the masks and the placement see the same hostile
+//! files.
 
 #![no_main]
 
@@ -96,9 +97,20 @@ fn arrays(tiff: Tiff, data: &[u8]) {
         if let Some(Ok(placement)) = arrays.stated_placement(name, 1, 2) {
             let _ = placement.geometry.label();
         }
-        let bands = u64::from(ifd.samples_per_pixel());
+        // The `band` axis, which leaves out an alpha sample, so the region
+        // reaches the alpha path rather than running past the axis.
+        let band_dim = arrays.array(name).and_then(|a| a.dimensions.first());
+        let Some(bands) = band_dim.and_then(|dim| {
+            let dims = &arrays.group().dimensions;
+            dims.iter().find(|d| d.name == *dim).map(|d| d.length)
+        }) else {
+            panic!("{name} has no band axis");
+        };
         let region = [0..bands, 0..ifd.height(), 0..ifd.width()];
         let _ = arrays.unpacking(name, &region);
+        // A reversed and an empty band range answer, never panic.
+        let _ = arrays.read_region(name, &[bands..0, 0..1, 0..1]);
+        let _ = arrays.read_region_physical(name, &[bands..bands, 0..1, 0..1]);
         let _ = arrays.unpacking(name, &[0..1, 0..1, 0..1]);
         let samples = ifd
             .width()

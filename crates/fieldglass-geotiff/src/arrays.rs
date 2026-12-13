@@ -67,10 +67,16 @@ pub const BAND_DATA: &str = "band_data";
 ///   (associated or unassociated alpha), where it is 0. A partly
 ///   transparent cell, alpha above 0, keeps its value, as GDAL keeps it.
 ///   An image with more than one alpha sample is masked by the first.
+///   Every alpha sample is left off the `band` axis, so on such a file
+///   band `n` here need not be GDAL's band `n + 1`.
 ///
 /// GDAL's mask band follows only one of them, in the order the internal
 /// mask, no-data, alpha. Here a cell any of them hides is masked; a file
 /// GDAL wrote states one, or two that agree.
+///
+/// An image whose internal mask this crate can't read (a compression it
+/// does not decode, say) is listed by [`ArraySource::undecodable`] with the
+/// mask's refusal, which every physical read of it gives.
 ///
 /// [`read_region`](ArraySource::read_region) applies none of them.
 ///
@@ -565,11 +571,11 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
             .ifds()
             .get(image.ifd)
             .ok_or_else(|| Self::no_such_array(array))?;
-        let Some(alpha) = image.alpha else {
+        if image.alpha.is_none() {
             return Ok(to_values(ifd.read_region(&self.source, region)?));
-        };
-        // The alpha sample is off the `band` axis: read the samples the
-        // bands asked for span, then leave it out.
+        }
+        // Alpha samples are off the `band` axis: read the samples the
+        // bands asked for span, then keep only those bands.
         let [bands, rows, columns] = region else {
             // `Ifd::read_region` gives the error for a region of another rank.
             return Ok(to_values(ifd.read_region(&self.source, region)?));
@@ -583,7 +589,13 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
             }
             .into());
         }
-        let wanted = &image.bands[bands.start as usize..bands.end.max(bands.start) as usize];
+        // A reversed range holds no band, as it does on an image without
+        // alpha.
+        let wanted = usize::try_from(bands.start)
+            .ok()
+            .zip(usize::try_from(bands.end).ok())
+            .and_then(|(start, end)| image.bands.get(start..end))
+            .unwrap_or_default();
         let (Some(&first), Some(&last)) = (wanted.first(), wanted.last()) else {
             return Ok(Vec::new());
         };
@@ -595,7 +607,7 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
         Ok(values
             .chunks(per_band.max(1))
             .zip(span)
-            .filter(|&(_, sample)| sample != u64::from(alpha))
+            .filter(|&(_, sample)| u16::try_from(sample).is_ok_and(|s| wanted.contains(&s)))
             .flat_map(|(chunk, _)| chunk.iter().copied())
             .collect())
     }
@@ -632,13 +644,20 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
     }
 
     /// The arrays whose pixels a read refuses, each with that refusal: see
-    /// [`Ifd::decode_refusal`].
+    /// [`Ifd::decode_refusal`]. An image whose internal mask this crate
+    /// can't read (a compression it does not decode, or a predictor or
+    /// sample size it does not read) is listed with the mask's refusal,
+    /// which every physical read of it gives.
     fn undecodable(&self) -> Vec<LeftOut> {
         self.images
             .iter()
             .filter_map(|image| {
                 let ifd = self.tiff.ifds().get(image.ifd)?;
-                let refusal = ifd.decode_refusal()?;
+                let mask = || {
+                    let mask = self.tiff.ifds().get(image.mask?)?;
+                    crate::mask::refusal(mask)
+                };
+                let refusal = ifd.decode_refusal().or_else(mask)?;
                 let cause = if ifd.sample_type().is_none() {
                     LeftOutCause::UnsupportedDtype { dtype: dtype(ifd) }
                 } else if matches!(refusal.kind(), FieldglassError::Parse(_)) {

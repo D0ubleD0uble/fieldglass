@@ -68,7 +68,26 @@ what GDAL never writes but a reader must still read as GDAL does (a predictor
 tag on uncompressed and PackBits blocks, and no-data values that a sample
 type can't hold, on unwritten blocks and as written). Each has a
 `<name>.values.ref.json` from the same rasterio wheel, one entry per IFD
-(read as `GTIFF_DIR:n:`). `--hand` writes only those.
+(read as `GTIFF_DIR:n:`). `--hand` writes only those. One of them,
+`fill_order`, holds samples stored with `FillOrder` 2, each byte's bits
+reversed before (as libtiff reads it) any decompression.
+
+And `tests/fixtures/masks/` (#1980): small mask cases, each with a
+`<name>.mask.ref.json` holding per band its color interpretation,
+`GetMaskFlags()`, every value of `GetMaskBand()` and of the band, and
+`ComputeStatistics(False)`, from the image's own `osgeo.gdal`.
+
+* `mask_bits3`, `mask_fill_order` and `mask_g4` are built byte by byte
+  here: an internal mask of 3-bit samples that run across bytes, a one-bit
+  mask stored with `FillOrder` 2 and deflated, and a one-bit mask in CCITT
+  Group 4, which this crate does not decode.
+* `union_f32` and `alpha_three_band` are written by GDAL, the two cases
+  where the reader departs from GDAL's mask band on purpose: no-data and an
+  internal mask that disagree (GDAL's mask band follows the mask, its
+  statistics follow both), and alpha named by `ExtraSamples` on three bands
+  (GDAL's mask band takes alpha only on 2 or 4 bands).
+
+`--mask-cases` writes only those.
 
 Run from the repository root, with Docker and the pinned rasterio installed in
 the pre-commit Python environment:
@@ -91,6 +110,7 @@ import struct
 import subprocess
 import sys
 import urllib.request
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -834,8 +854,35 @@ def nodata_fractional() -> bytes:
     return hand_tiff(ifds, blobs)
 
 
+def fill_order() -> bytes:
+    """Samples stored with `FillOrder` 2: libtiff reverses each stored
+    byte's bits before it decompresses, whatever the sample size, so GDAL
+    reads these as written before the reversal.
+
+    One IFD each: Byte uncompressed, UInt16 deflated, Byte under PackBits;
+    and a `FillOrder` of 7, which TIFF does not define and libtiff ignores,
+    reading the bytes as stored.
+    """
+    def flip(data: bytes) -> bytes:
+        return bytes(int(f"{b:08b}"[::-1], 2) for b in data)
+
+    u8 = bytes([1, 2, 3, 200])
+    u16 = zlib.compress(b"".join(x.to_bytes(2, "little") for x in [1, 1000, 65533]))
+    packbits = bytes([2, 9, 3, 250])  # a literal run of three bytes
+    plain = bytes([4, 5, 6])
+    blobs = [flip(u8), flip(u16), flip(packbits), plain]
+    ifds = [
+        hand_image(4, 8, 1, 1, 1, 0, len(u8)) + [(266, 3, [2])],
+        hand_image(3, 16, 1, 8, 1, 1, len(u16)) + [(266, 3, [2])],
+        hand_image(3, 8, 1, 32773, 1, 2, len(packbits)) + [(266, 3, [2])],
+        hand_image(3, 8, 1, 1, 1, 3, len(plain)) + [(266, 3, [7])],
+    ]
+    return hand_tiff(ifds, blobs)
+
+
 HAND_FILES = {
     "predictor_ignored": predictor_ignored,
+    "fill_order": fill_order,
     "nodata_casts": nodata_casts,
     "nodata_fractional": nodata_fractional,
 }
@@ -881,6 +928,138 @@ def build_hand() -> None:
         print(f"hand/{name}.tif  {path.stat().st_size} bytes")
 
 
+MASK_CASES = FIXTURES / "masks"
+
+
+def pack_samples(values: list[int], bits: int) -> bytes:
+    """One row of `bits`-bit samples, most significant bit first, padded
+    to a byte at its end (TIFF 6.0, section 6)."""
+    text = "".join(f"{v:0{bits}b}" for v in values)
+    text += "0" * (-len(text) % 8)
+    return bytes(int(text[i:i + 8], 2) for i in range(0, len(text), 8))
+
+
+def masked_image(width: int, height: int, mask: list[tuple[int, int, list]],
+                 mask_blob: bytes) -> bytes:
+    """A Byte image of `width` x `height` (its values 10, 11, ...) in one
+    strip, and after it an internal mask IFD: `mask` holds its entries but
+    the size, offset and byte count, which this adds."""
+    image = bytes(range(10, 10 + width * height))
+    ifds = [
+        [(256, 4, [width]), (257, 4, [height]), (258, 3, [8]), (259, 3, [1]), (262, 3, [1]),
+         (273, 4, [("blob", 0)]), (277, 3, [1]), (278, 4, [height]), (279, 4, [len(image)])],
+        [(254, 4, [4]), (256, 4, [width]), (257, 4, [height]), (262, 3, [4]),
+         (273, 4, [("blob", 1)]), (277, 3, [1]), (278, 4, [height]),
+         (279, 4, [len(mask_blob)]), *mask],
+    ]
+    return hand_tiff(ifds, [image, mask_blob])
+
+
+def mask_bits3() -> bytes:
+    """An 8 x 2 image whose internal mask has 3-bit samples. In each
+    3-byte row the third and sixth samples run from one byte into the
+    next; in the second row each of those is 0 in its first byte, so only
+    the next byte makes it valid. GDAL reads a mask of up to 8 bits as
+    Byte; a cell is valid where its sample is not 0."""
+    rows = [[0, 5, 0, 7, 1, 0, 3, 0], [7, 0, 1, 0, 0, 3, 0, 4]]
+    blob = b"".join(pack_samples(row, 3) for row in rows)
+    return masked_image(8, 2, [(258, 3, [3]), (259, 3, [1])], blob)
+
+
+def mask_fill_order() -> bytes:
+    """An 8 x 1 image whose one-bit mask is deflated and stored with
+    `FillOrder` 2: the zlib stream's bytes are bit-reversed, and libtiff
+    reverses them back before it inflates."""
+    stream = zlib.compress(pack_samples([1, 1, 0, 1, 0, 0, 1, 0], 1))
+    blob = bytes(int(f"{b:08b}"[::-1], 2) for b in stream)
+    return masked_image(8, 1, [(258, 3, [1]), (259, 3, [8]), (266, 3, [2])], blob)
+
+
+def mask_g4() -> bytes:
+    """A 4 x 1 image whose one-bit mask is CCITT Group 4 (T.6): one
+    vertical-mode code (`1`) codes the row as all white, as the imaginary
+    white line above it is."""
+    return masked_image(4, 1, [(258, 3, [1]), (259, 3, [4])], bytes([0x80]))
+
+
+HAND_MASKS = {
+    "mask_bits3": mask_bits3,
+    "mask_fill_order": mask_fill_order,
+    "mask_g4": mask_g4,
+}
+
+# The two departures from GDAL's mask band (#1980), written by GDAL.
+GDAL_MASKS_SCRIPT = """
+import sys
+import numpy as np
+from osgeo import gdal
+gdal.UseExceptions()
+gdal.SetConfigOption("GDAL_TIFF_INTERNAL_MASK", "YES")
+gtiff = gdal.GetDriverByName("GTiff")
+# No-data -9999 on the first cell, and an internal mask that hides the third.
+ds = gtiff.Create("masks/union_f32.tif", 4, 1, 1, gdal.GDT_Float32)
+ds.SetGeoTransform([0, 1, 0, 1, 0, -1])
+band = ds.GetRasterBand(1)
+band.WriteArray(np.array([[-9999, 1, 2, 3]], dtype=np.float32))
+band.SetNoDataValue(-9999)
+ds.CreateMaskBand(gdal.GMF_PER_DATASET)
+band.GetMaskBand().WriteArray(np.array([[255, 255, 0, 255]], dtype=np.uint8))
+ds = None
+# Three Byte bands, gray: `ALPHA=YES` makes the first extra sample, band 2,
+# unassociated alpha (ExtraSamples 2, 0).
+ds = gtiff.Create("masks/alpha_three_band.tif", 4, 1, 3, gdal.GDT_Byte,
+                  ["PHOTOMETRIC=MINISBLACK", "ALPHA=YES"])
+ds.GetRasterBand(1).WriteArray(np.array([[10, 11, 12, 13]], dtype=np.uint8))
+ds.GetRasterBand(2).WriteArray(np.array([[0, 255, 128, 0]], dtype=np.uint8))
+ds.GetRasterBand(3).WriteArray(np.array([[30, 31, 32, 33]], dtype=np.uint8))
+ds = None
+"""
+
+MASK_CASE_SCRIPT = """
+import json, sys
+from osgeo import gdal
+gdal.UseExceptions()
+ds = gdal.Open(sys.argv[1])
+bands = []
+for i in range(1, ds.RasterCount + 1):
+    b = ds.GetRasterBand(i)
+    entry = {
+        "color": gdal.GetColorInterpretationName(b.GetColorInterpretation()),
+        "flags": b.GetMaskFlags(),
+        "mask": [int(v) for v in b.GetMaskBand().ReadAsArray().ravel()],
+        "values": [float(v) for v in b.ReadAsArray().ravel()],
+        "nodata": b.GetNoDataValue(),
+    }
+    try:
+        entry["statistics"] = list(b.ComputeStatistics(False))
+    except RuntimeError as why:
+        entry["statistics"] = str(why)
+    bands.append(entry)
+print(json.dumps(bands))
+"""
+
+
+def build_mask_cases() -> None:
+    """`tests/fixtures/masks/`: the hand-built mask cases, the two GDAL
+    writes, and each one's mask oracle."""
+    MASK_CASES.mkdir(exist_ok=True)
+    for name, make in HAND_MASKS.items():
+        (MASK_CASES / f"{name}.tif").write_bytes(make())
+    gdal("python3", "-c", GDAL_MASKS_SCRIPT, config=False)
+    for name in [*HAND_MASKS, "union_f32", "alpha_three_band"]:
+        bands = json.loads(gdal("python3", "-c", MASK_CASE_SCRIPT, f"masks/{name}.tif", config=False))
+        oracle = {
+            "oracle": f"{GDAL_IMAGE} osgeo.gdal: GetColorInterpretation(), GetMaskFlags(), "
+                      "GetMaskBand().ReadAsArray(), ReadAsArray(), GetNoDataValue(), "
+                      "ComputeStatistics(False) as [min, max, mean, stddev]",
+            "encoding": "per band, row by row: a mask of 0 is masked",
+            "bands": bands,
+        }
+        text = json.dumps(oracle, sort_keys=True, separators=(",", ":"))
+        (MASK_CASES / f"{name}.mask.ref.json").write_text(text + "\n", encoding="utf-8")
+        print(f"masks/{name}.tif  {(MASK_CASES / f'{name}.tif').stat().st_size} bytes")
+
+
 def mask_addresses(name: str) -> list:
     """Per level, the internal mask's block grid and addresses, or None."""
     return json.loads(gdal("python3", "-c", MASK_SCRIPT, f"{name}.tif", config=False))
@@ -905,6 +1084,9 @@ def main() -> None:
         return
     if sys.argv[1:] == ["--masks"]:
         build_masks_only()
+        return
+    if sys.argv[1:] == ["--mask-cases"]:
+        build_mask_cases()
         return
 
     crop = "_crop.tif"
@@ -944,6 +1126,7 @@ def main() -> None:
         write_json(FIXTURES / f"{name}.locations.ref.json", locations(name))
     cog_layouts()
     build_hand()
+    build_mask_cases()
     # gdalinfo never writes a sidecar without -stats, but fail loudly if one appears.
     stray = sorted(p.name for p in FIXTURES.rglob("*.aux.xml"))
     if stray:

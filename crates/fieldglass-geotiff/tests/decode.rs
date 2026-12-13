@@ -905,6 +905,26 @@ fn a_predictor_on_blocks_libtiff_runs_none_over_is_ignored_as_gdal_ignores_it() 
     }
 }
 
+/// `FillOrder` 2: libtiff reverses the bits of each stored byte before it
+/// decompresses, whatever the sample size, so GDAL reads each IFD as it was
+/// written before the reversal: Byte uncompressed, UInt16 deflated, Byte
+/// under PackBits. A `FillOrder` TIFF does not define (7) is ignored, as
+/// libtiff ignores it, and said so.
+#[test]
+fn bytes_stored_least_significant_bit_first_read_as_gdal_reads_them() {
+    let tiff = equals_gdal_per_ifd(&hand!("fill_order"));
+    let ignored: Vec<usize> = tiff
+        .problems()
+        .iter()
+        .filter(|p| p.tag() == Some(266))
+        .map(|p| {
+            assert_eq!(p.action(), fieldglass_geotiff::Action::TagIgnored);
+            p.ifd()
+        })
+        .collect();
+    assert_eq!(ignored, [3]);
+}
+
 /// An unwritten block reads as GDAL fills it: its no-data text cast to the
 /// sample type, rounded half away from zero and clamped for integers, NaN
 /// to 0, 64-bit integers parsed as integers (`strtoll`/`strtoull`), and a

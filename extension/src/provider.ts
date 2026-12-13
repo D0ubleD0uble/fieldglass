@@ -110,6 +110,7 @@ const FORMAT_LABELS: Record<string, string> = {
   grib1: "GRIB Edition 1",
   grib2: "GRIB Edition 2",
   netcdf: "NetCDF",
+  geotiff: "GeoTIFF",
   unknown: "Unknown",
 };
 
