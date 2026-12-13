@@ -22,7 +22,6 @@ import { extensionPath, isType, type Msg, openEditor, openReal, provider } from 
 
 const FIXTURE = path.join(extensionPath(), "src", "test", "fixtures", "regular_latlon_surface.grib2");
 const NETCDF_FIXTURES = path.join(extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures");
-const GEOTIFF_FIXTURES = path.join(extensionPath(), "..", "crates", "fieldglass-geotiff", "tests", "fixtures");
 
 const MANUAL = { selector: 'input[name="range-mode"][value="manual"]', checked: true };
 
@@ -162,27 +161,5 @@ suite("The file page in each format's own words (#1053)", function () {
     assert.strictEqual(nothingListed("netcdf"), "Nothing to list in this file.");
     assert.strictEqual(nothingListed("grib2"), "No messages found.");
     assert.strictEqual(nothingListed("grib1"), "No messages found.");
-  });
-
-  test("a GeoTIFF opened here says this editor can't show it yet (#1980)", async () => {
-    // The addon reads GeoTIFF, but until the editor shows it the page names
-    // the format and says so, rather than calling the file empty.
-    const p = await provider();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1980-"));
-    const file = path.join(dir, "strips_le_f32.tif");
-    fs.copyFileSync(path.join(GEOTIFF_FIXTURES, "strips_le_f32.tif"), file);
-    const editor = await openEditor(p, file);
-    try {
-      const html = editor.html();
-      assert.ok(html.includes('<div class="badge">GeoTIFF</div>'), "the format badge says GeoTIFF");
-      assert.ok(
-        html.includes("GeoTIFF files open in the library and the browser build; this editor can&#39;t show them yet."),
-        "the page says the editor can't show it yet",
-      );
-      assert.ok(!html.includes("Nothing to list in this file."), "not called empty");
-    } finally {
-      editor.close();
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

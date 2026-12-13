@@ -166,6 +166,44 @@ Two more oracles, from the Docker image:
   so the case where they differ in kind is built in code
   (`tests/gdal_oracle.rs`, data first).
 
+The extension's tests (`extension/src/test/suite/geotiff.test.ts`) open
+`strips_le_f32.tif` and `scaled_i16_3band.tif` from this directory and
+check the probe against `gdallocationinfo` from the same Docker image, run
+by hand with no network and `GDAL_PAM_ENABLED=NO`:
+
+```
+$ gdallocationinfo strips_le_f32.tif 10 5
+Report:
+  Location: (10P,5L)
+  Band 1:
+    Value: 576.933349609375
+$ gdallocationinfo -wgs84 strips_le_f32.tif 49.123 -17.777
+Report:
+  Location: (30P,35L)
+  Band 1:
+    Value: 253.450622558594
+$ gdallocationinfo strips_le_f32.tif 63 47
+Report:
+  Location: (63P,47L)
+  Band 1:
+    Value: -9999
+$ gdallocationinfo scaled_i16_3band.tif 10 5
+Report:
+  Location: (10P,5L)
+  Band 1:
+    Value: 5769
+    Descaled Value: 576.9
+  Band 2:
+    Value: 627
+    Descaled Value: 577
+  Band 3:
+    Value: 1054
+    Descaled Value: 577
+```
+
+The same values are in the two files' `.locations.ref.json`. -9999 is the
+crop's no-data value, so the probe reads nothing there.
+
 ### Masks (#1980)
 
 The last three rows are built with `python3 tools/build_geotiff_fixtures.py
