@@ -1,6 +1,7 @@
-//! The structure this crate reads, checked against GDAL 3.12.2 on twenty-five
-//! `gdal_translate` layouts of one real CHIRPS crop (`tests/fixtures/`, built
-//! by `tools/build_geotiff_fixtures.py`; provenance in `NOTICE.md`).
+//! The structure this crate reads, checked against GDAL 3.12.2 on thirty
+//! layouts GDAL wrote, all but one of them of one real CHIRPS crop
+//! (`tests/fixtures/`, built by `tools/build_geotiff_fixtures.py`; provenance
+//! in `NOTICE.md`).
 //!
 //! Two oracles per fixture. `<name>.gdal.ref.json` is `gdalinfo -json`: size,
 //! bands, each band's type and block size, overviews, mask flags and mask
@@ -68,6 +69,12 @@ const FIXTURES: &[Fixture] = &[
     fixture!("mask_internal_f32"),
     fixture!("mask_sparse_f32"),
     fixture!("alpha_u8_gray"),
+    // Added for half precision (#2064), written by GDAL 3.12.3.
+    fixture!("tiles_be_f16_deflate_pred3"),
+    fixture!("strips_be_f16_lzw_pred2"),
+    fixture!("tiles_le_f16_sparse_nodata"),
+    fixture!("chunky_tiles_f16_3band_zstd_pred3"),
+    fixture!("specials_le_f16_deflate_pred3"),
 ];
 
 fn read(fixture: &Fixture) -> Tiff {
@@ -91,6 +98,7 @@ fn gdal_type(t: Option<SampleType>) -> &'static str {
         Some(SampleType::I64) => "Int64",
         Some(SampleType::F32) => "Float32",
         Some(SampleType::F64) => "Float64",
+        Some(SampleType::F16) => "Float16",
         _ => "none of ours",
     }
 }
@@ -197,6 +205,11 @@ fn structure_matches_gdalinfo() {
                     let ours_value = base.nodata().unwrap().to_f64();
                     if base.sample_type() == Some(SampleType::F32) {
                         assert_eq!(f64::from(gdal as f32), ours_value, "{what}: nodata");
+                    } else if base.sample_type() == Some(SampleType::F16) {
+                        // GDAL reports the tag (-9999); the band holds the
+                        // nearest half (-10000), which is what is masked.
+                        assert_eq!(Some(gdal), ours.parse::<f64>().ok(), "{what}: nodata");
+                        assert_eq!((gdal, ours_value), (-9999.0, -10000.0), "{what}: nodata");
                     } else {
                         assert_eq!(Some(gdal), ours.parse::<f64>().ok(), "{what}: nodata");
                         assert_eq!(gdal, ours_value, "{what}: nodata");

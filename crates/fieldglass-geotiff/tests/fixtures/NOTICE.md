@@ -1,7 +1,8 @@
 # Test fixture provenance
 
 Every `.tif` directly in this directory (not in `hand/`, `masks/` or `crs/`, which
-have their own sections below) is the same real 64 x 48 crop of a CHIRPS precipitation
+have their own sections below) but `specials_le_f16_deflate_pred3.tif` (see
+"Half precision" below) is the same real 64 x 48 crop of a CHIRPS precipitation
 file, rewritten by GDAL in a different layout, by
 `tools/build_geotiff_fixtures.py` in the repository root. None of the bytes
 were written by this repository. The three-band fixtures go through a VRT
@@ -195,6 +196,63 @@ What each holds:
 GDAL writes no per-band internal mask (a write to a second band's mask is
 refused), so none is committed; the crate reads one as GDAL reads it, mask
 sample `n` for band `n`.
+
+### Half precision (#2064)
+
+Five `Float16` fixtures, built with `python3 tools/build_geotiff_fixtures.py
+--float16`, which writes them, their usual oracles and `cog_layout.ref.json`.
+
+GDAL 3.12.2 refuses to write `Float16` with the floating-point predictor
+("PREDICTOR=3 is only supported with Float32 or Float64"), so these five are
+written by **`ghcr.io/osgeo/gdal:ubuntu-small-3.12.3`** (digest
+`sha256:a82193802ff7a3510bd6214d47898cd194267ec608d23ef532ace07c3d07352d`),
+the first release that writes it. Every oracle still reads them with the
+same GDAL 3.12.2 as the rest of the matrix (rasterio 1.5.2 and the 3.12.2
+image), so the reader that checks them is not the one that wrote them. The
+builder checks the 3.12.3 image's version too. A `float16` sample's value
+oracle is its 16 bits as GDAL reads them; `tests/decode.rs` turns each
+decoded `f32` back into a half's bits on its own, without the crate's
+conversion, and compares those.
+
+| Fixture | Layout | Compression | Predictor | Other |
+| --- | --- | --- | --- | --- |
+| `tiles_be_f16_deflate_pred3` | MM, 48 x 32 tiles (partial edges) | Deflate | 3 | no-data -9999 |
+| `strips_be_f16_lzw_pred2` | MM, strips of 10 | LZW | 2 | no-data -9999, differencing on the 16 bits |
+| `tiles_le_f16_sparse_nodata` | II, 16 x 16 tiles | none | 1 | no-data -9999, one all-sea block unwritten |
+| `chunky_tiles_f16_3band_zstd_pred3` | chunky, 32 x 16 tiles | ZSTD | 3 | the three-band VRT |
+| `specials_le_f16_deflate_pred3` | II, 32 x 16 tiles, 64 x 32 | Deflate | 3 | every kind of half |
+
+- The first three are `gdal_translate -ot Float16` of the committed
+  `strips_le_f32.tif`, whose no-data -9999 the band inherits. No half equals
+  -9999: GDAL stores the sea as -10000 (`0xf0e2`), the nearest half, and
+  keeps the tag's text as -9999. `gdal_translate -a_nodata -9999 -ot Float16`
+  would not do: 3.12.3 then drops the no-data, saying the type can't hold it.
+- `tiles_le_f16_sparse_nodata` is written block by block through the image's
+  `osgeo.gdal`, with `SPARSE_OK`, skipping the one block that is all sea.
+  `gdal_translate` writes every `Float16` block even with `SPARSE_OK`. GDAL
+  reads the unwritten block as -9999 rounded to a half, -10000.
+- `specials_le_f16_deflate_pred3` is not CHIRPS. It holds half bit patterns
+  the crop can't: zeros of both signs, subnormals (`0x0001`, `0x03ff`,
+  `0x8001`, `0x83ff`), the smallest normal, one, the largest finite half
+  (`0x7bff`), both infinities, quiet NaNs, a signaling NaN (`0x7c01`) and NaNs
+  with payloads, then every 31st bit pattern from 0 to `0xf4f9`. It is written
+  through the image's `osgeo.gdal` from a NumPy `float16` array, and the
+  builder checks that GDAL reads back the same 16 bits it was given.
+
+Known divergences from GDAL 3.12, each following IEEE 754 instead:
+
+- **The mask of a no-data no half equals.** GDAL's mask band works on a
+  `Float16` band in single precision (`GDALNoDataMaskBand`, work type
+  `GDT_Float32`) and compares each sample with the no-data as a float, -9999,
+  which no half is. So it hides none of the 1068 sea cells of the first three
+  fixtures, not even the unwritten block GDAL itself reads as -10000. GDAL's
+  statistics do leave them out (they cast the no-data to the band's type).
+  The crate masks -10000, the value a writer stores and an unwritten block
+  reads as, and lists the repair on tag 42113.
+- **A no-data just past the largest half.** IEEE 754 rounds 65504 < x <
+  65520 to 65504. GDAL 3.12.3 fills an unwritten block with an infinity for
+  65519 (checked with the image's `osgeo.gdal`). The crate rounds to 65504.
+  No fixture holds this case; `tests/arrays.rs` checks the crate's rounding.
 
 ## `hand/`: built byte by byte
 

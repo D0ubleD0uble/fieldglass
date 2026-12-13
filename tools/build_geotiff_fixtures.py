@@ -89,6 +89,21 @@ And `tests/fixtures/masks/` (#1980): small mask cases, each with a
 
 `--mask-cases` writes only those.
 
+For half precision (#2064) it writes five `Float16` fixtures. GDAL 3.12.2
+refuses to write `Float16` with the floating-point predictor ("PREDICTOR=3 is
+only supported with Float32 or Float64"); 3.12.3 writes it, so these are
+written by the GDAL 3.12.3 image, by digest, and read back for every oracle
+by the same 3.12.2 installs as the rest of the matrix. Three are the
+committed `strips_le_f32.tif`, whose no-data -9999 they inherit and whose
+-9999 sea GDAL stores as -10000, the nearest half: big-endian tiles with
+predictor 3, big-endian strips with horizontal differencing, and
+little-endian uncompressed tiles with `SPARSE_OK`. The fourth is the
+three-band VRT, chunky, with predictor 3. The fifth, `specials_le_f16_deflate_pred3`, holds half bit
+patterns the crop can't: signed zeros, subnormals, the largest finite half,
+infinities and NaNs, written through the image's `osgeo.gdal`. A `float16`
+sample's value oracle is its 16 bits. `--float16` writes only those, and
+`cog_layout.ref.json`.
+
 Run from the repository root, with Docker and the pinned rasterio installed in
 the pre-commit Python environment:
 
@@ -129,6 +144,14 @@ GDAL_IMAGE = (
 )
 GDAL_VERSION = "3.12.2"
 RASTERIO_VERSION = "1.5.2"
+
+# `ghcr.io/osgeo/gdal:ubuntu-small-3.12.3`, by digest: the first release that
+# writes Float16 with the floating-point predictor. It only writes the
+# Float16 fixtures; every oracle still reads with 3.12.2.
+GDAL_F16_IMAGE = (
+    "ghcr.io/osgeo/gdal@sha256:a82193802ff7a3510bd6214d47898cd194267ec608d23ef532ace07c3d07352d"
+)
+GDAL_F16_VERSION = "3.12.3"
 
 # 64 x 48 pixels at 0.05 degrees: 47.6E to 50.8E, 16.0S to 18.4S, the east
 # coast of Madagascar in January. Land and Indian Ocean both, so the -9999
@@ -328,7 +351,7 @@ def fetch_source() -> Path:
     return path
 
 
-def gdal(*args: str, config: bool = True) -> str:
+def gdal(*args: str, config: bool = True, image: str = GDAL_IMAGE) -> str:
     """Run one GDAL command-line tool in the pinned image, cwd = the fixtures."""
     # No `.aux.xml` sidecars: what GDAL reports must come from the TIFF alone,
     # since the sidecar is not committed and the reader never sees it. A GDAL
@@ -338,7 +361,7 @@ def gdal(*args: str, config: bool = True) -> str:
         "docker", "run", "--rm", "--network", "none",
         "--user", f"{os.getuid()}:{os.getgid()}", "-e", "GDAL_PAM_ENABLED=NO",
         "-v", f"{CACHE}:/src:ro", "-v", f"{FIXTURES}:/out", "-w", "/out",
-        GDAL_IMAGE, args[0], *flags, *args[1:],
+        image, args[0], *flags, *args[1:],
     ]
     return subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
@@ -510,6 +533,140 @@ def build_arrays_only() -> None:
         print(f"{name}.tif  {(FIXTURES / f'{name}.tif').stat().st_size} bytes")
     for name in LOCATIONS:
         write_json(FIXTURES / f"{name}.locations.ref.json", locations(name))
+    cog_layouts()
+
+
+# Half-precision fixtures (#2064): name -> gdal_translate arguments, written
+# by GDAL 3.12.3 (`GDAL_F16_IMAGE`) from the committed `strips_le_f32.tif`, whose
+# no-data -9999 the band inherits. GDAL stores the -9999 sea as -10000, the
+# nearest half, and keeps the tag as -9999. (`-a_nodata -9999` would not do:
+# GDAL 3.12.3 drops a no-data value given that way that the type can't hold.)
+FLOAT16: dict[str, list[str]] = {
+    # MM tiles with partial edges and the floating-point predictor, whose
+    # byte planes are most significant first whatever the file's order.
+    "tiles_be_f16_deflate_pred3": [
+        "-ot", "Float16", "-co", "ENDIANNESS=BIG", "-co", "TILED=YES",
+        "-co", "BLOCKXSIZE=48", "-co", "BLOCKYSIZE=32", "-co", "COMPRESS=DEFLATE",
+        "-co", "PREDICTOR=3",
+    ],
+    # MM strips, horizontal differencing on each sample's 16 bits.
+    "strips_be_f16_lzw_pred2": [
+        "-ot", "Float16", "-co", "ENDIANNESS=BIG", "-co", "BLOCKYSIZE=10",
+        "-co", "COMPRESS=LZW", "-co", "PREDICTOR=2",
+    ],
+}
+# II tiles, no codec, `SPARSE_OK`, no-data -9999: the all-sea block is never
+# written, and GDAL reads it as -9999 as a half, -10000. `gdal_translate`
+# writes every Float16 block even with `SPARSE_OK`, so this one is written
+# block by block through the image's `osgeo.gdal`, skipping the blocks that
+# are all sea.
+FLOAT16_SPARSE = "tiles_le_f16_sparse_nodata"
+SPARSE_SCRIPT = """
+import sys
+import numpy as np
+from osgeo import gdal
+gdal.UseExceptions()
+src = gdal.Open(sys.argv[1])
+data = src.GetRasterBand(1).ReadAsArray()
+ds = gdal.GetDriverByName("GTiff").Create(
+    sys.argv[2], src.RasterXSize, src.RasterYSize, 1, gdal.GDT_Float16,
+    ["TILED=YES", "BLOCKXSIZE=16", "BLOCKYSIZE=16", "SPARSE_OK=TRUE"])
+ds.SetGeoTransform(src.GetGeoTransform())
+ds.SetProjection(src.GetProjection())
+band = ds.GetRasterBand(1)
+band.SetNoDataValue(-9999)
+skipped = 0
+for y in range(0, src.RasterYSize, 16):
+    for x in range(0, src.RasterXSize, 16):
+        block = data[y:y + 16, x:x + 16]
+        if (block == -9999).all():
+            skipped += 1
+            continue
+        band.WriteArray(block.astype(np.float16), x, y)
+ds = None
+if skipped == 0:
+    sys.exit("no block was all sea, so none is unwritten")
+"""
+# From `_bands.vrt`: three bands chunky, so the predictor's byte differencing
+# runs at a stride of three samples of two bytes.
+FLOAT16_BANDS = (
+    "chunky_tiles_f16_3band_zstd_pred3",
+    [
+        "-a_nodata", "none", "-ot", "Float16", "-co", "PHOTOMETRIC=MINISBLACK",
+        "-co", "INTERLEAVE=PIXEL", "-co", "TILED=YES", "-co", "BLOCKXSIZE=32",
+        "-co", "BLOCKYSIZE=16", "-co", "COMPRESS=ZSTD", "-co", "PREDICTOR=3",
+    ],
+)
+FLOAT16_SPECIALS = "specials_le_f16_deflate_pred3"
+# Every kind of half: zeros of both signs, the smallest and largest
+# subnormals and normals, one, the largest finite half, infinities, quiet and
+# signaling NaNs with payloads, then every 31st bit pattern up to 0xF4F9,
+# which crosses every exponent of both signs. 64 x 32, in 32 x 16 tiles.
+SPECIALS_SCRIPT = """
+import sys
+import numpy as np
+from osgeo import gdal
+gdal.UseExceptions()
+first = [0x0000, 0x8000, 0x0001, 0x8001, 0x0002, 0x0155, 0x03FF, 0x83FF, 0x0400, 0x8400,
+         0x3C00, 0xBC00, 0x3555, 0x7BFF, 0xFBFF, 0x7C00, 0xFC00, 0x7E00, 0xFE00, 0x7C01,
+         0x7D55, 0xFFFF, 0x3BFF, 0x3C01]
+bits = first + list(range(0, 65536, 31))
+bits = np.array(bits[:64 * 32], dtype=np.uint16).reshape(32, 64)
+ds = gdal.GetDriverByName("GTiff").Create(
+    sys.argv[1], 64, 32, 1, gdal.GDT_Float16,
+    ["TILED=YES", "BLOCKXSIZE=32", "BLOCKYSIZE=16", "COMPRESS=DEFLATE", "PREDICTOR=3"])
+# Placed where the crop is, so every fixture has a geotransform.
+ds.SetGeoTransform([47.6, 0.05, 0.0, -16.0, 0.0, -0.05])
+ds.SetProjection("EPSG:4326")
+ds.GetRasterBand(1).WriteArray(bits.view(np.float16))
+ds = None
+written = gdal.Open(sys.argv[1])
+back = written.GetRasterBand(1).ReadAsArray().view(np.uint16)
+if not np.array_equal(back, bits):
+    sys.exit("GDAL changed a half's bits on the way through")
+"""
+
+
+def build_float16(crop: str) -> list[str]:
+    """The half-precision fixtures (#2064), from `strips_le_f32.tif` and the
+    crop. Returns their names."""
+    version = subprocess.run(
+        ["docker", "run", "--rm", GDAL_F16_IMAGE, "gdalinfo", "--version"],
+        check=True, capture_output=True, text=True, encoding="utf-8",
+    ).stdout
+    if not version.startswith(f"GDAL {GDAL_F16_VERSION} "):
+        sys.exit(f"{GDAL_F16_IMAGE} reports {version!r}")
+    names = []
+    for name, extra in FLOAT16.items():
+        gdal("gdal_translate", "-q", *extra, "strips_le_f32.tif", f"{name}.tif", image=GDAL_F16_IMAGE)
+        names.append(name)
+    (FIXTURES / "_bands.vrt").write_text(bands_vrt(), encoding="utf-8")
+    try:
+        name, extra = FLOAT16_BANDS
+        gdal("gdal_translate", "-q", *extra, "_bands.vrt", f"{name}.tif", image=GDAL_F16_IMAGE)
+        names.append(name)
+    finally:
+        (FIXTURES / "_bands.vrt").unlink()
+    gdal("python3", "-c", SPARSE_SCRIPT, "strips_le_f32.tif", f"{FLOAT16_SPARSE}.tif",
+         config=False, image=GDAL_F16_IMAGE)
+    names.append(FLOAT16_SPARSE)
+    gdal("python3", "-c", SPECIALS_SCRIPT, f"{FLOAT16_SPECIALS}.tif", config=False,
+         image=GDAL_F16_IMAGE)
+    names.append(FLOAT16_SPECIALS)
+    return names
+
+
+def build_float16_only() -> None:
+    """`--float16`: the half-precision fixtures, their oracles, and the COG report."""
+    crop = "_crop.tif"
+    gdal("gdal_translate", "-q", "-srcwin", *SRCWIN, f"/src/{SOURCE_NAME}", crop)
+    try:
+        names = build_float16(crop)
+    finally:
+        (FIXTURES / crop).unlink()
+    for name in names:
+        write_oracles(name)
+        print(f"{name}.tif  {(FIXTURES / f'{name}.tif').stat().st_size} bytes")
     cog_layouts()
 
 
@@ -708,6 +865,8 @@ def pixel_values(name: str) -> dict:
                     data = data.view(np.uint32)
                 elif data.dtype == np.float64:
                     data = data.view(np.uint64)
+                elif data.dtype == np.float16:
+                    data = data.view(np.uint16)
                 bands.append([int(v) for v in data.ravel()])
             levels.append({
                 "overview": level,
@@ -717,7 +876,11 @@ def pixel_values(name: str) -> dict:
             })
     return {
         "oracle": f"rasterio {RASTERIO_VERSION}, GDAL {GDAL_VERSION}, DatasetReader.read",
-        "encoding": "row by row; float32 and float64 as their IEEE 754 bits",
+        # Worded as before for the fixtures that hold no half, so a rebuild
+        # of those stays byte-identical.
+        "encoding": "row by row; float16, float32 and float64 as their IEEE 754 bits"
+        if any(level["type"] == "float16" for level in levels)
+        else "row by row; float32 and float64 as their IEEE 754 bits",
         "levels": levels,
     }
 
@@ -1088,6 +1251,9 @@ def main() -> None:
     if sys.argv[1:] == ["--mask-cases"]:
         build_mask_cases()
         return
+    if sys.argv[1:] == ["--float16"]:
+        build_float16_only()
+        return
 
     crop = "_crop.tif"
     gdal("gdal_translate", "-q", "-srcwin", *SRCWIN, f"/src/{SOURCE_NAME}", crop)
@@ -1113,6 +1279,7 @@ def main() -> None:
         finally:
             (FIXTURES / "_bands.vrt").unlink()
         names += build_arrays(crop)
+        names += build_float16(crop)
     finally:
         (FIXTURES / crop).unlink()
     # After the matrix: built from its `strips_le_f32.tif`.

@@ -181,6 +181,125 @@ fn a_float32_no_data_is_the_value_the_band_holds() {
     }
 }
 
+/// A `Float16` band (#2064): its element type is a 16-bit float, its values
+/// are GDAL's to the bit, and its no-data -9999, which no half equals, masks
+/// -10000, the nearest half, which GDAL stored over the sea. That repair is
+/// listed. GDAL 3.12's own mask band compares against -9999 in single
+/// precision and hides none of those cells (see `Ifd::nodata`).
+#[test]
+// Its fixture is compressed.
+#[cfg(feature = "codecs")]
+fn a_float16_band_masks_the_half_its_no_data_rounds_to() {
+    let tif: &[u8] = include_bytes!("fixtures/tiles_be_f16_deflate_pred3.tif");
+    let values = json(include_str!(
+        "fixtures/tiles_be_f16_deflate_pred3.values.ref.json"
+    ));
+    let gdal_info = json(include_str!(
+        "fixtures/tiles_be_f16_deflate_pred3.gdal.ref.json"
+    ));
+    assert_eq!(gdal_info["bands"][0]["type"], "Float16");
+    assert_eq!(gdal_info["bands"][0]["noDataValue"], -9999.0);
+    let arrays = open(tif);
+    assert_eq!(
+        arrays.group().arrays[0].element_type,
+        ElementType::Float(16)
+    );
+    let ifd = arrays.ifd(BAND_DATA).unwrap();
+    assert_eq!(ifd.gdal_nodata(), Some("-9999"));
+    assert_eq!(ifd.nodata(), Some(SampleValue::F16(-10_000.0)));
+    let attributes = &arrays.group().arrays[0].attributes;
+    assert_eq!(
+        attribute(attributes, "_FillValue").and_then(AttributeValue::number),
+        Some(-10_000.0)
+    );
+    // GDAL's samples are half bit patterns; 0xf0e2 is -10000.
+    let level = &values["levels"][0];
+    assert_eq!(level["type"], "float16");
+    let bits: Vec<u64> = level["bands"][0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
+    let raw = arrays.read_region(BAND_DATA, &whole(&arrays)).unwrap();
+    let physical = arrays
+        .read_region_physical(BAND_DATA, &whole(&arrays))
+        .unwrap();
+    let mut sea = 0;
+    for (cell, ((&gdal, raw), physical)) in bits.iter().zip(&raw).zip(&physical).enumerate() {
+        if gdal == 0xf0e2 {
+            sea += 1;
+            assert_eq!(*raw, Some(-10_000.0), "cell {cell}");
+            assert_eq!(*physical, None, "cell {cell}");
+        } else {
+            // Rainfall in millimeters, at most a few hundred, which halves hold.
+            let value = raw.unwrap();
+            assert!((0.0..2048.0).contains(&value), "cell {cell}: {value}");
+            assert_eq!(*physical, Some(value), "cell {cell}");
+        }
+    }
+    assert_eq!(sea, 1068, "the crop's sea");
+    let tiff = Tiff::read(tif).unwrap();
+    let said: Vec<_> = tiff
+        .problems()
+        .iter()
+        .filter(|p| p.tag() == Some(42113))
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].action(), Action::TagRepaired);
+    assert!(
+        said[0].message().contains("\"-9999\"")
+            && said[0].message().contains("-10000 (the nearest half"),
+        "{}",
+        said[0].message()
+    );
+}
+
+/// A half-precision no-data that a half holds is not listed as repaired,
+/// and one past the largest half rounds as IEEE 754 rounds, to the largest
+/// half below 65520 and to an infinity from there.
+#[test]
+fn a_float16_no_data_a_half_holds_is_not_repaired() {
+    let read = |nodata: &str| {
+        let mut entries = vec![
+            e(256, LONG, &[1]),
+            e(257, LONG, &[1]),
+            e(258, SHORT, &[16]),
+            e(339, SHORT, &[3]),
+            e(273, LONG, &[0]),
+            e(279, LONG, &[0]),
+        ];
+        entries.push(text(42113, nodata));
+        build(CLASSIC_LE, &[entries]).bytes
+    };
+    for (nodata, value, repaired) in [
+        ("-10000", -10_000.0, false),
+        ("0.5", 0.5, false),
+        ("-9999", -10_000.0, true),
+        ("0.1", 0.099_975_585_937_5, true),
+        ("65519", 65504.0, true),
+        ("65520", f64::INFINITY, true),
+        ("-inf", f64::NEG_INFINITY, false),
+    ] {
+        let bytes = read(nodata);
+        let tiff = Tiff::read(&bytes).unwrap();
+        assert_eq!(
+            tiff.ifds()[0].nodata().map(SampleValue::to_f64),
+            Some(value),
+            "{nodata}"
+        );
+        let said = tiff
+            .problems()
+            .iter()
+            .filter(|p| p.tag() == Some(42113))
+            .count();
+        assert_eq!(said, usize::from(repaired), "{nodata}");
+    }
+    let nan = Tiff::read(&read("nan")[..]).unwrap();
+    assert!(matches!(nan.ifds()[0].nodata(), Some(SampleValue::F16(v)) if v.is_nan()));
+    assert!(nan.problems().iter().all(|p| p.tag() != Some(42113)));
+}
+
 #[test]
 fn a_no_data_written_as_its_type_cannot_hold_it_masks_its_cast_and_gdals() {
     // An Int16 band with -9999.5 and a Float32 band with -9999.9, as

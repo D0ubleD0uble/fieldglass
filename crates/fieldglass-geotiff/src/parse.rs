@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use fieldglass_core::bytes::read_exact;
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 
+use crate::decode::{SampleValue, cpl_atof_m};
 use crate::gdal_metadata;
 use crate::ifd::{
     BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, TiffVariant, ValueLocation,
@@ -1097,6 +1098,27 @@ fn build_ifd<S: ByteSource + ?Sized>(
                 truncated.to_f64(),
             ),
         ));
+    }
+
+    // A half-precision band's no-data that no half equals: the nearest half
+    // is what a writer stores and an unwritten block reads as, so it is
+    // masked, and the repair is said, since GDAL's mask band hides nothing
+    // then (it compares in single precision against the text).
+    if let Some(SampleValue::F16(half)) = ifd.nodata() {
+        let text = ifd.gdal_nodata().unwrap_or_default();
+        let stated = cpl_atof_m(text);
+        if !stated.is_nan() && f64::from(half) != stated {
+            found.push((
+                Some(tag::GDAL_NODATA),
+                Action::TagRepaired,
+                format!(
+                    "tag {} gives the no-data value {text:?}, which a half-precision band \
+                     cannot hold; {half} (the nearest half, what a writer stores and an \
+                     unwritten block reads as) is masked",
+                    tag::GDAL_NODATA,
+                ),
+            ));
+        }
     }
 
     // Every entry whose values run past the end: the ones the image needs
