@@ -1,0 +1,105 @@
+// The render panel's page logic that touches neither the page nor VS Code
+// (#1809), tested in plain mocha: `npm run test:unit` runs it without
+// Electron. The Electron suite runs these files too.
+//
+// The expectations are the ones the Electron suite holds these functions to
+// through the panel; here they are checked on the module itself.
+
+import * as assert from "assert";
+
+import {
+  colorbarLabels,
+  composeRangeText,
+  composeSubtitle,
+  displayAspect,
+  isWorldProjection,
+  nextFrame,
+  niceTicks,
+  typesetMinus,
+  unavailableItemsHtml,
+  unavailableSummary,
+  warpsLatLon,
+} from "../../webview/render-panel/shared";
+
+const MINUS = "−";
+
+suite("Render panel page logic, without Electron (#1809)", () => {
+  test("only the lat/lon targets take a bounds window, and only the world maps a central meridian", () => {
+    assert.strictEqual(warpsLatLon("equirectangular"), true);
+    assert.strictEqual(warpsLatLon("web_mercator"), true);
+    assert.strictEqual(warpsLatLon("mollweide"), false);
+    assert.strictEqual(warpsLatLon("source"), false);
+    for (const p of ["mollweide", "robinson", "equal_earth"]) assert.strictEqual(isWorldProjection(p), true, p);
+    assert.strictEqual(isWorldProjection("equirectangular"), false);
+  });
+
+  test("an animation steps, wraps when looped, and stops at the end when not", () => {
+    assert.strictEqual(nextFrame(0, 5, 1, true), 1);
+    assert.strictEqual(nextFrame(4, 5, 1, true), 0);
+    assert.strictEqual(nextFrame(4, 5, 1, false), null);
+    assert.strictEqual(nextFrame(0, 5, -1, true), 4);
+    assert.strictEqual(nextFrame(0, 5, -1, false), null);
+    assert.strictEqual(nextFrame(0, 1, 1, true), null, "one step is nothing to animate");
+    assert.strictEqual(nextFrame(0, 0, 1, true), null);
+  });
+
+  test("a minus sign is typeset, and a negative zero loses it", () => {
+    assert.strictEqual(typesetMinus("-72.8"), "−72.8");
+    assert.strictEqual(typesetMinus("1.5e-7"), "1.5e−7");
+    assert.strictEqual(typesetMinus("-0.0"), "0.0");
+    assert.strictEqual(typesetMinus("300"), "300");
+  });
+
+  test("a value axis is ticked at round numbers inside its range (#1043)", () => {
+    assert.deepStrictEqual(niceTicks(-72.8, 31.5, 5), [-50, -25, 0, 25]);
+    assert.deepStrictEqual(niceTicks(238.35, 300.83, 4), [240, 260, 280, 300]);
+    assert.deepStrictEqual(niceTicks(0, 1, 5), [0, 0.2, 0.4, 0.6, 0.8, 1], "no float noise");
+    assert.deepStrictEqual(niceTicks(5, 5, 4), [], "no span, no ticks");
+    assert.deepStrictEqual(niceTicks(Number.NaN, 1, 4), []);
+    assert.deepStrictEqual(niceTicks(-87.86, 87.86, 6, true), [-60, -30, 0, 30, 60]);
+  });
+
+  test("a displayed aspect is clamped at 8 to 1 either way", () => {
+    assert.strictEqual(displayAspect(2, 366), "1 / 8");
+    assert.strictEqual(displayAspect(366, 2), "8 / 1");
+    assert.strictEqual(displayAspect(9, 1), "8 / 1");
+  });
+
+  test("a constant field's color bar has one label, a range three", () => {
+    assert.deepStrictEqual(colorbarLabels(4, 4, false), ["4.000"]);
+    assert.deepStrictEqual(colorbarLabels(0, 5, false), ["5.000", "2.500", "0.000"]);
+  });
+
+  test("the range line and the subtitle", () => {
+    assert.strictEqual(composeRangeText(-30, 30), `range ${MINUS}30.00 … 30.00`);
+    assert.strictEqual(composeRangeText(0.5, 2), "range 0.5000 … 2.000");
+    assert.strictEqual(composeRangeText(null, null), "no values");
+    assert.strictEqual(composeSubtitle("500 (hPa) Isobaric level", null), "500 (hPa) Isobaric level");
+    assert.strictEqual(
+      composeSubtitle("500 (hPa) Isobaric level", "shown at T359 of T383"),
+      "500 (hPa) Isobaric level · shown at T359 of T383",
+    );
+    assert.strictEqual(composeSubtitle("", null), "");
+  });
+
+  test("the unavailable-controls line names each control and escapes its reason (#1036)", () => {
+    const groups = [
+      {
+        kind: "structural" as const,
+        reason: "a <reduced> grid",
+        controls: [
+          { key: "projection" as const, label: "Projection" },
+          { key: "contours" as const, label: "Contours" },
+        ],
+      },
+    ];
+    assert.strictEqual(unavailableSummary(groups), "Not available for this grid: Projection, Contours");
+    assert.strictEqual(unavailableSummary([]), "");
+    assert.strictEqual(unavailableSummary(null), "");
+    assert.strictEqual(
+      unavailableItemsHtml(groups),
+      '<li data-kind="structural">Projection, Contours: a &lt;reduced&gt; grid</li>',
+    );
+    assert.strictEqual(unavailableItemsHtml(undefined), "");
+  });
+});

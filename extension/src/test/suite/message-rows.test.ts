@@ -326,7 +326,7 @@ interface Table {
 
 /** The page with the reader added under its nonce. */
 function withReader(html: string): string {
-  const nonce = /<script nonce="([^"]+)">/.exec(html)?.[1];
+  const nonce = /<script nonce="([^"]+)"/.exec(html)?.[1];
   assert.ok(nonce, "the page has a nonce'd script");
   // The page's script asks for the VS Code API once; hand the same one to
   // the reader.

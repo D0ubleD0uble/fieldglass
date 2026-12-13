@@ -21,9 +21,10 @@
 //   nothing drawn show what acts on a picture: its frame, the Line plot box,
 //   the cross-section note, Flip Y, or the Colors, Color Range and Overlay
 //   rows (#1426).
-// - Every helper the script injects with `.toString()` reaches the page, shown
-//   by using it (#841). The script parse check cannot see an unbound name, so a
-//   dropped injection parses fine and throws only when it is called.
+// - Every helper the script uses reaches the page, shown by using it (#841).
+//   It was injected with `.toString()` then, and a dropped injection parsed
+//   fine and threw only when it was called. The script is a module now
+//   (#1809), and tsc refuses a name it does not import.
 
 import * as assert from "assert";
 import * as fs from "fs";

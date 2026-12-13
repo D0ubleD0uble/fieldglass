@@ -15,12 +15,12 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
-import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
 import { renderHtml } from "../../provider";
 import { cfTimeOrigin, formatAxisValue } from "../../render-panel";
 import { extensionPath } from "./real-panel";
+import { fakeWebview } from "./fake-webview";
 
 const FIXTURE = () => path.join(
   extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures", "netcdf4_string_lists.nc",
@@ -50,7 +50,7 @@ suite("NetCDF-4 string attributes (#1570)", function () {
     assert.ok(time, "the fixture has a time variable");
 
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf", FIXTURE(), undefined, meta, undefined, false, undefined,
     );
     const shown = Object.fromEntries(tableRows(html, "Global attributes").map((cells) => [cells[0], cells[1]]));
