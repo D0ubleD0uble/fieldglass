@@ -660,3 +660,49 @@ the conformance suite's `same_name` and `error/variable/ambiguous` cases.
 | File | Bytes | SHA-256 |
 |---|---|---|
 | `netcdf4_same_name_in_groups.nc` | 10616 | `c08dceac9802089f69a1f20e0f1252c8ef6f0983169a9e144b627de1821be2fc` |
+
+## CDO oracle for the ICON fixture (#420)
+
+### `icon_d2_t_2m.remapnn.json`
+
+What CDO's `remapnn` gives for DWD's ICON-D2 2 m temperature,
+`crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2`, placed by the
+CLAT and CLON beside it (provenance in that directory's `NOTICE.md`), on
+0.1° nodes over 47 to 54° N and 6 to 15° E: 91 × 71 values, north row first.
+`tools/build_icon_remapnn_oracle.py` reads the three messages with the eccodes
+PyPI wheel (2.48), writes them as one NetCDF field on an unstructured grid
+with `clat` and `clon` cell centers, and runs `cdo remapnn` (CDO 2.1.1,
+Debian bookworm's package) in a container. `remapnn` takes each node's
+nearest cell center on the sphere, the rule a Fieldglass lookup grid draws
+with, so the test expects every pixel of the same window to carry the same
+cell's value. None of the 6,461 nodes falls on a masked cell.
+
+### `icon_d2_t_2m.remapnn_rim.json` and `icon_d2_clat.remapnn_rim.json`
+
+The same remap across the domain's northern rim, on 0.1° nodes over 56 to
+59.5° N and 8 to 14° E (61 × 36 values), from the same run of the same
+script: the 2 m temperature, and CLAT itself as a field. The grid's last
+centers are at 58.16° N, and the temperature masks the boundary cells along
+it, so the test checks masked cells against CDO: a node whose nearest cell is
+masked has no value in both.
+
+Past the edge, the temperature's nearest cell is always a masked one, so it
+cannot show what a tool does off the grid. CLAT masks nothing, and shows a
+known divergence. CDO 2.1.1 `remapnn` searches the whole sphere and gives all
+854 nodes north of the edge (59.5 to 58.2° N) the value of the nearest cell
+on the last row. A Fieldglass warp leaves a node more than twice the grid's
+spacing from every center empty, as it does for every grid placed by its
+coordinates, rather than draw the edge out across the map. No specification
+defines how far a nearest-neighbor remap reaches past a grid, so this is a
+choice, not a correction of CDO. The test expects CLAT to match at all 1,342
+nodes on the grid and to differ at exactly those 854, where CDO has a value
+and Fieldglass has none.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `icon_d2_t_2m.remapnn.json` | 84156 | `2534fd25f4ef14b8025c5f227618a9fa5b7423e90a4e14c44fc4736ab29080fd` |
+| `icon_d2_t_2m.remapnn_rim.json` | 25315 | `a98cc435a54eef04a0097c6346f29bdcc43cd4605b2b40b72b3c6a9207bb018d` |
+| `icon_d2_clat.remapnn_rim.json` | 26761 | `c5f17eb052bb0de7740d8d9a73474ffd7c03cac19ceedd5e0fc22a440af1faea` |
+
+The values are derived from DWD's data: CC BY 4.0, "Source: Deutscher
+Wetterdienst". Remapped as described.

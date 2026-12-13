@@ -618,6 +618,7 @@ impl Source<'_> {
     fn refused_as(&self) -> &str {
         match self.geometry {
             Ok(GridGeometry::Unsupported { label, .. }) => label,
+            Ok(g @ GridGeometry::Unstructured(_)) => g.label(),
             _ => self.family,
         }
     }
@@ -1565,6 +1566,14 @@ pub(crate) fn require_reprojectable(
                 )))
             }
         }
+        // Modeled, and placed by coordinates from another file once this
+        // session has them; until then nothing places a point (ADR-0019 D9).
+        GridGeometry::Unstructured(g) => Err(Error::unsupported(format!(
+            "the unstructured grid (grid {}, reference {}) has its cell positions in a \
+             separate grid file that this session does not have, so it cannot be reprojected",
+            g.number_of_grid_used(),
+            g.number_of_grid_in_reference()
+        ))),
         GridGeometry::Unsupported { .. } => {
             Err(Error::unsupported(match geometry.declined_family() {
                 Some(declined) => {
@@ -2828,8 +2837,8 @@ fn rows_are_latitude_circles(geometry: &GridGeometry) -> bool {
 /// them to another: the tracer walks the gaps between rows and columns, and
 /// there are none, so a contour or an arrow field over it draws nothing. It
 /// reaches the display as a NetCDF slice on an axis of length one, a
-/// one-row lat/lon message, or a 1 × N lookup grid (ICON will reach this once
-/// #420 lands). The shape the geometry already records is the answer, so no
+/// one-row lat/lon message, or a 1 × N lookup grid (an ICON field placed by
+/// its CLAT and CLON, #420). The shape the geometry already records is the answer, so no
 /// flag is kept beside it, and it holds for every family that knows its
 /// dimensions. A family with no dimensions places nothing, and is refused
 /// by the gates before this is asked.
@@ -2931,7 +2940,10 @@ impl crate::api::GridSupport {
         // does not model never warps, and is answered without formatting the
         // refusal `require_reprojectable` would build for it.
         let bilinear = geometry.resampling() == GridResampling::Any
-            && !matches!(geometry, GridGeometry::Unsupported { .. })
+            && !matches!(
+                geometry,
+                GridGeometry::Unsupported { .. } | GridGeometry::Unstructured(_)
+            )
             && (positions || reprojects());
         Self {
             contours: joins,
