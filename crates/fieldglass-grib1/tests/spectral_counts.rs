@@ -165,3 +165,44 @@ fn the_long_simple_section_decodes_to_its_sources_eccodes_values() {
         );
     }
 }
+
+/// `original` repacked at `bits` per value, with a BDS of `len` octets: its
+/// header kept and the rest zero (BDS octets 1-3, octet 4's unused-bit count
+/// and octet 11, and the total length, rewritten to match).
+fn repacked(original: &[u8], bits: u8, len: usize) -> Vec<u8> {
+    let bds = bds_offset(original);
+    let mut out = original[..bds + 18].to_vec();
+    out.resize(bds + len, 0);
+    out[bds..bds + 3].copy_from_slice(&u32::try_from(len).unwrap().to_be_bytes()[1..]);
+    out[bds + 3] &= 0xF0;
+    out[bds + 10] = bits;
+    out.extend_from_slice(b"7777");
+    let total = u32::try_from(out.len()).unwrap();
+    out[4..7].copy_from_slice(&total.to_be_bytes()[1..]);
+    out
+}
+
+/// A packed bit total that is not a whole number of octets ends in a part
+/// octet, which the truncation reads. A section that ends there, plus the
+/// octet that makes its length even, holds nothing past it; one that stops
+/// an octet short of the part octet is refused.
+#[test]
+fn a_packed_run_ending_inside_an_octet_is_counted_to_that_octet() {
+    // Simple packs all but (0,0) from octet 16: 4159 values at 20 bits is
+    // 83180 bits. Complex stores 462 values as 4-octet floats from octet 19
+    // and packs 3698: at 11 bits, 40678 bits. Both end on an odd octet, so
+    // a padding octet follows.
+    for (original, bits, end) in [
+        (SIMPLE, 20u8, 15 + 83_180usize.div_ceil(8)),
+        (COMPLEX, 11, 18 + 462 * 4 + 40_678usize.div_ceil(8)),
+    ] {
+        assert_eq!(end % 2, 1, "{bits} bits end on an odd octet");
+        let exact = reader(&repacked(original, bits, end + 1));
+        assert!(exact.decode_spectral_message(0).is_ok(), "{bits} bits");
+        assert_eq!(exact.spectral_counts_disagree(0), None, "{bits} bits");
+
+        let short = reader(&repacked(original, bits, end - 1));
+        assert!(short.decode_spectral_message(0).is_err(), "{bits} bits");
+        assert_eq!(short.spectral_counts_disagree(0), None, "{bits} bits");
+    }
+}

@@ -194,3 +194,57 @@ fn a_short_section_7_is_refused_whatever_its_counts_say() {
     assert!(r.decode_spectral_message(0).is_err());
     assert_eq!(r.spectral_counts_disagree(0), None);
 }
+
+/// `original` repacked at `bits` per value, with a §7 of `payload` zero
+/// octets (§5 octet 20 and the §7 and total lengths rewritten to match).
+fn repacked(original: &[u8], bits: u8, payload: usize) -> Vec<u8> {
+    let s5 = section(original, 5);
+    let s7 = section(original, 7);
+    let mut out = original[..s7 + 5].to_vec();
+    out[s5 + 19] = bits;
+    out[s7..s7 + 4].copy_from_slice(&u32::try_from(5 + payload).unwrap().to_be_bytes());
+    out.resize(s7 + 5 + payload, 0);
+    out.extend_from_slice(b"7777");
+    let total = u64::try_from(out.len()).unwrap();
+    out[8..16].copy_from_slice(&total.to_be_bytes());
+    out
+}
+
+/// A packed bit total that is not a whole number of octets ends in a part
+/// octet, which the truncation reads: a §7 that ends there holds nothing past
+/// it, and one an octet shorter is refused.
+#[test]
+fn a_packed_run_ending_inside_an_octet_is_counted_to_that_octet() {
+    // 5.50 packs all but (0,0): 4159 values, at 12 bits 49908 bits.
+    // 5.51 at KS=20 stores 462 values as 4-octet floats and packs 3698: at
+    // 13 bits, 48074 bits.
+    for (original, bits, octets) in [
+        (SIMPLE, 12u8, 49_908usize.div_ceil(8)),
+        (COMPLEX, 13, 462 * 4 + 48_074usize.div_ceil(8)),
+    ] {
+        let exact = reader(&repacked(original, bits, octets));
+        assert!(exact.decode_spectral_message(0).is_ok(), "{bits} bits");
+        assert_eq!(exact.spectral_counts_disagree(0), None, "{bits} bits");
+
+        let short = reader(&repacked(original, bits, octets - 1));
+        assert!(short.decode_spectral_message(0).is_err(), "{bits} bits");
+        assert_eq!(short.spectral_counts_disagree(0), None, "{bits} bits");
+    }
+}
+
+/// Template 5.51 with an unpacked-subset precision other than IEEE single
+/// (code table 5.7, value 1) is refused, so it reports no counts.
+#[test]
+fn a_subset_precision_the_decode_refuses_reports_no_counts() {
+    let mut bytes = include_bytes!("fixtures/spectral_complex_t63_values_100.grib2").to_vec();
+    let s5 = section(&bytes, 5);
+    assert_eq!(bytes[s5 + 34], 1, "the fixture's precision, octet 35");
+    assert!(
+        reader(&bytes).spectral_counts_disagree(0).is_some(),
+        "the fixture's note"
+    );
+    bytes[s5 + 34] = 2;
+    let r = reader(&bytes);
+    assert!(r.decode_spectral_message(0).is_err());
+    assert_eq!(r.spectral_counts_disagree(0), None);
+}
