@@ -104,6 +104,14 @@ infinities and NaNs, written through the image's `osgeo.gdal`. A `float16`
 sample's value oracle is its 16 bits. `--float16` writes only those, and
 `cog_layout.ref.json`.
 
+`--float16-evidence` records where GDAL and IEEE 754 part ways on halves, in
+`divergence/f16_gdal_overflow.gdal_evidence.ref.json`, for both pinned GDAL
+images. It writes `divergence/f16_gdal_overflow.tif` with 3.12.3 (doubles just past the largest half,
+no-data 65519, one block left unwritten), scans every `float32` from 65400 to
+65600 through `gdal_translate -ot Float16` and through `WriteArray` against
+NumPy's IEEE rounding, and reads GDAL's mask band and statistics on
+`tiles_be_f16_deflate_pred3`.
+
 Run from the repository root, with Docker and the pinned rasterio installed in
 the pre-commit Python environment:
 
@@ -668,6 +676,110 @@ def build_float16_only() -> None:
         write_oracles(name)
         print(f"{name}.tif  {(FIXTURES / f'{name}.tif').stat().st_size} bytes")
     cog_layouts()
+
+
+# Where GDAL and IEEE 754 part ways on halves (#2064 review). Written by
+# 3.12.3, read by both images; stdout is the JSON for one image.
+# In `divergence/`, beside the matrix, which expects every file to agree with GDAL.
+FLOAT16_OVERFLOW = "divergence/f16_gdal_overflow"
+OVERFLOW_VALUES = [65504.0, 65504.5, 65505.0, 65510.0, 65519.0, 65519.996, 65520.0, 65536.0,
+                   -65510.0, 1.0]
+OVERFLOW_WRITE_SCRIPT = """
+import sys
+import numpy as np
+from osgeo import gdal
+gdal.UseExceptions()
+values = np.array([float(v) for v in sys.argv[2].split(",")])
+ds = gdal.GetDriverByName("GTiff").Create(
+    sys.argv[1], 32, 16, 1, gdal.GDT_Float16,
+    ["TILED=YES", "BLOCKXSIZE=16", "BLOCKYSIZE=16", "SPARSE_OK=TRUE"])
+ds.SetGeoTransform([47.6, 0.05, 0.0, -16.0, 0.0, -0.05])
+ds.SetProjection("EPSG:4326")
+band = ds.GetRasterBand(1)
+band.SetNoDataValue(65519)
+block = np.ones((16, 16))
+block[0, :values.size] = values
+# Doubles, so GDAL does the rounding. The right block is never written.
+band.WriteArray(block, 0, 0)
+ds = None
+"""
+EVIDENCE_SCRIPT = """
+import json
+import sys
+import numpy as np
+from osgeo import gdal
+gdal.UseExceptions()
+gdal.SetConfigOption("GDAL_PAM_ENABLED", "NO")
+out = {"gdal": gdal.__version__}
+# Every float32 from 65400 to 65600, through gdal_translate and WriteArray.
+f32 = np.arange(np.float32(65400), np.float32(65600), np.float32(1 / 256), dtype=np.float32)
+with np.errstate(over="ignore"):
+    ieee = f32.astype(np.float16).view(np.uint16)
+src = gdal.GetDriverByName("MEM").Create("", f32.size, 1, 1, gdal.GDT_Float32)
+src.GetRasterBand(1).WriteArray(f32.reshape(1, -1))
+translated = gdal.Translate("/vsimem/t.tif", src, outputType=gdal.GDT_Float16)
+written = gdal.GetDriverByName("MEM").Create("", f32.size, 1, 1, gdal.GDT_Float16)
+written.GetRasterBand(1).WriteArray(f32.astype(np.float64).reshape(1, -1))
+scan = {"from": 65400.0, "to": 65600.0, "step": 1 / 256, "count": int(f32.size)}
+for how, ds in (("gdal_translate", translated), ("WriteArray", written)):
+    got = ds.GetRasterBand(1).ReadAsArray().ravel().view(np.uint16)
+    differ = got != ieee
+    scan[how] = {
+        "differ": int(differ.sum()),
+        "min": float(f32[differ].min()) if differ.any() else None,
+        "max": float(f32[differ].max()) if differ.any() else None,
+        "gdal_bits": sorted({int(b) for b in got[differ]}),
+        "ieee_bits": sorted({int(b) for b in ieee[differ]}),
+    }
+out["float32_scan"] = scan
+# The committed overflow fixture, as this GDAL reads it.
+fixture = gdal.Open(sys.argv[1])
+band = fixture.GetRasterBand(1)
+cells = band.ReadAsArray().view(np.uint16)
+out["overflow_fixture"] = {
+    "nodata": band.GetNoDataValue(),
+    "row0_bits": [int(b) for b in cells[0, :16]],
+    "unwritten_block_bits": sorted({int(b) for b in cells[:, 16:].ravel()}),
+}
+# The mask band and statistics on the CHIRPS crop, no-data -9999 stored as -10000.
+chirps = gdal.Open(sys.argv[2])
+band = chirps.GetRasterBand(1)
+bits = band.ReadAsArray().view(np.uint16)
+mask = band.GetMaskBand().ReadAsArray()
+stats = band.ComputeStatistics(False)
+out["mask_band"] = {
+    "fixture": sys.argv[2],
+    "nodata": band.GetNoDataValue(),
+    "mask_flags": band.GetMaskFlags(),
+    "cells_holding_0xf0e2": int((bits == 0xF0E2).sum()),
+    "cells_the_mask_hides": int((mask == 0).sum()),
+    "statistics_min_max": [stats[0], stats[1]],
+}
+print(json.dumps(out))
+"""
+
+
+def build_float16_evidence() -> None:
+    """`--float16-evidence`: `divergence/f16_gdal_overflow.tif`, and what both
+    pinned GDALs do with halves, beside it in `.gdal_evidence.ref.json`."""
+    gdal("python3", "-c", OVERFLOW_WRITE_SCRIPT, f"{FLOAT16_OVERFLOW}.tif",
+         ",".join(repr(v) for v in OVERFLOW_VALUES), config=False, image=GDAL_F16_IMAGE)
+    by_version = {}
+    for image in (GDAL_IMAGE, GDAL_F16_IMAGE):
+        report = json.loads(gdal("python3", "-c", EVIDENCE_SCRIPT, f"{FLOAT16_OVERFLOW}.tif",
+                                 "tiles_be_f16_deflate_pred3.tif", config=False, image=image))
+        by_version[report.pop("gdal")] = report
+    write_json(FIXTURES / f"{FLOAT16_OVERFLOW}.gdal_evidence.ref.json", {
+        "oracle": f"{GDAL_IMAGE} and {GDAL_F16_IMAGE}, osgeo.gdal",
+        "written_by": GDAL_F16_IMAGE,
+        "overflow_values": OVERFLOW_VALUES,
+        "note": "Row 0 of the overflow fixture holds `overflow_values` then 1.0, "
+                "written as doubles; the right 16 x 16 block is unwritten. "
+                "`float32_scan` compares GDAL's half with NumPy's IEEE 754 "
+                "round-to-nearest-even half for every float32 in the range.",
+        "by_gdal_version": by_version,
+    })
+    print(f"{FLOAT16_OVERFLOW}.tif  {(FIXTURES / f'{FLOAT16_OVERFLOW}.tif').stat().st_size} bytes")
 
 
 # Mask fixtures (#1980): name -> (gdal_translate arguments, the mask flags
@@ -1254,6 +1366,9 @@ def main() -> None:
     if sys.argv[1:] == ["--float16"]:
         build_float16_only()
         return
+    if sys.argv[1:] == ["--float16-evidence"]:
+        build_float16_evidence()
+        return
 
     crop = "_crop.tif"
     gdal("gdal_translate", "-q", "-srcwin", *SRCWIN, f"/src/{SOURCE_NAME}", crop)
@@ -1294,6 +1409,7 @@ def main() -> None:
     cog_layouts()
     build_hand()
     build_mask_cases()
+    build_float16_evidence()
     # gdalinfo never writes a sidecar without -stats, but fail loudly if one appears.
     stray = sorted(p.name for p in FIXTURES.rglob("*.aux.xml"))
     if stray:

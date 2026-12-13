@@ -1052,8 +1052,7 @@ impl Ifd {
     /// integer read as an integer, all 64 bits; a double narrowed to `f32`
     /// as a cast narrows it, past its range to an infinity; a double rounded
     /// to half precision for a `Float16` band, to the nearest half, ties to
-    /// even, from 65520 up to an infinity, as IEEE 754 rounds (GDAL 3.12
-    /// fills an unwritten block with an infinity from just past 65504). A
+    /// even, from 65520 up to an infinity, as IEEE 754 rounds. A
     /// float32 band whose tag says
     /// `-9999.9` gives `-9999.900390625`, a `Float16` band whose tag says
     /// `-9999` gives -10000, and an `Int16` band whose tag says `-9999.5`
@@ -1061,7 +1060,13 @@ impl Ifd {
     /// before any point is the decimal mark, and `1.#QNAN` is NaN.
     ///
     /// It is the value a writer that fills with this no-data value stores,
-    /// so it is what to compare samples against. On an integer band whose
+    /// so it is what to compare samples against. For a `Float16` band that
+    /// holds for a writer that rounds as IEEE 754 does. GDAL 3.12 does, except
+    /// for a double strictly between 65504 and 65520 of either sign, which it
+    /// writes as an infinity, in data and in an unwritten block alike; IEEE
+    /// rounds it to ±65504. On such a band with no-data 65519 this masks
+    /// 65504, and GDAL's cells hold an infinity, which is not masked (the
+    /// crate's `tests/fixtures/NOTICE.md`, "Known divergences"). On an integer band whose
     /// text has a fraction, GDAL's mask band compares against the text
     /// truncated instead (-9999 for `-9999.5`), and [`GeoTiffArrays`]
     /// masks that value as well, as `missing_value`. On a `Float16` band,

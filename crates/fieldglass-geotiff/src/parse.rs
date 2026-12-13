@@ -1100,10 +1100,13 @@ fn build_ifd<S: ByteSource + ?Sized>(
         ));
     }
 
-    // A half-precision band's no-data that no half equals: the nearest half
-    // is what a writer stores and an unwritten block reads as, so it is
-    // masked, and the repair is said, since GDAL's mask band hides nothing
-    // then (it compares in single precision against the text).
+    // A half-precision band's no-data that no half equals: the nearest half,
+    // by IEEE 754 rounding, is masked, and the repair is said, since GDAL's
+    // mask band hides nothing then (it compares in single precision against
+    // the text). GDAL stores that half too, except between 65504 and 65520,
+    // where it writes an infinity (see `Ifd::nodata`). Each IFD has its own
+    // tag, and reads its own unwritten blocks with it, so the repair is said
+    // for each, as every problem is, located by its IFD.
     if let Some(SampleValue::F16(half)) = ifd.nodata() {
         let text = ifd.gdal_nodata().unwrap_or_default();
         let stated = cpl_atof_m(text);
@@ -1113,8 +1116,7 @@ fn build_ifd<S: ByteSource + ?Sized>(
                 Action::TagRepaired,
                 format!(
                     "tag {} gives the no-data value {text:?}, which a half-precision band \
-                     cannot hold; {half} (the nearest half, what a writer stores and an \
-                     unwritten block reads as) is masked",
+                     cannot hold; {half} (the nearest half, by IEEE 754 rounding) is masked",
                     tag::GDAL_NODATA,
                 ),
             ));

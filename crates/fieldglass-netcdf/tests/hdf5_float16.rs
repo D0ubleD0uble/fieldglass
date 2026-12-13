@@ -1,9 +1,9 @@
 //! HDF5 half-precision floats, NumPy's `f2` (issue #2064).
 //!
 //! libhdf5 stores `<f2` and `>f2` as a two-byte floating-point datatype with
-//! the IEEE 754 binary16 layout. NetCDF has no 16-bit float type, so the
-//! reader reads each element as the `NC_FLOAT` it equals: every half is a
-//! float, so nothing is rounded.
+//! the IEEE 754 binary16 layout. NetCDF defines no `nc_type` for it, so the
+//! reader names it [`NcType::Float16`], `float16`, as the GeoTIFF reader
+//! names a GDAL `Float16` band, and reads each element as the value it holds.
 //!
 //! `hdf5_float16.h5` is built by `tools/build_hdf5_fixtures.py`
 //! (`build_float16`) with h5py, and its oracle holds what h5py reads back,
@@ -212,24 +212,26 @@ fn unwritten_chunks_read_as_the_half_fill_value() {
     assert!(be[12..].iter().all(|&v| v == Some(0.5)));
 }
 
-/// A half dataset is a float variable, `NC_FLOAT`, and a half attribute
-/// reads as its values, the numbers and the display text alike.
+/// A half dataset is a `float16` variable, and a half attribute reads as its
+/// values, the numbers and the display text alike.
 #[test]
-fn a_half_is_described_and_read_as_a_float() {
+fn a_half_is_described_as_float16() {
     let oracle = oracle();
     let reader = NetcdfReader::from_bytes(FIXTURE.to_vec()).unwrap();
     let meta = reader.hdf5_metadata().unwrap();
     assert!(meta.unsupported.is_empty(), "{:?}", meta.unsupported);
     assert_eq!(meta.variables.len(), 4);
     for v in &meta.variables {
-        assert_eq!(v.nc_type, NcType::Float, "{}", v.name);
-        assert_eq!(v.nc_type.element_type(), ElementType::Float(32));
+        assert_eq!(v.nc_type, NcType::Float16, "{}", v.name);
+        assert_eq!(v.nc_type.name(), "float16");
+        assert_eq!(v.nc_type.element_type(), ElementType::Float(16));
     }
     let attr = meta
         .global_attributes
         .iter()
         .find(|a| a.name == "half_attr")
         .unwrap();
+    assert_eq!(attr.nc_type(), NcType::Float16);
     let want: Vec<f64> = bits_of(&oracle["attributes"], "half_attr")
         .into_iter()
         .map(half_by_definition)

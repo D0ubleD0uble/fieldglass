@@ -1314,8 +1314,12 @@ and the fill values. libhdf5 agrees with IEEE 754 for this layout, so it is
 the value oracle. The builder refuses to write the oracle if libhdf5 changes
 a half's bits or stores another layout. The build is reproducible (same
 sha256 on a rerun). `tests/hdf5_float16.rs` checks every element against a
-value worked out from the IEEE 754 definition. NetCDF has no 16-bit float
-type, so each half is read as the `NC_FLOAT` it equals.
+value worked out from the IEEE 754 definition. NetCDF defines no `nc_type`
+for a half, so the reader names it `float16` (`NcType::Float16`), as the
+GeoTIFF reader names a GDAL `Float16` band, and reads each element as the
+value it holds. netCDF-C 4.9.3 (through netCDF4-python) opens such a file,
+but gives the dataset a type it does not recognize, and leaves an `f2`
+attribute out without a word.
 
 ## Curvilinear corpus (`rtofs_tripolar_arctic.nc`, `rtofs_tripolar_fold.nc`, `mirs_swath_n21.nc`)
 

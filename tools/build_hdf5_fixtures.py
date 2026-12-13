@@ -1413,8 +1413,8 @@ def build_float16(name: str) -> None:
 
     libhdf5 stores ``<f2`` / ``>f2`` as a floating-point datatype of two bytes
     with the IEEE binary16 layout (sign at 15, 5-bit exponent at 10, 10-bit
-    mantissa, bias 15). NetCDF has no 16-bit float type, so the reader reads
-    each as the ``NC_FLOAT`` it equals. libhdf5 agrees with IEEE 754 here, so
+    mantissa, bias 15). NetCDF defines no type for it; the reader names it
+    ``float16``. libhdf5 agrees with IEEE 754 here, so
     what h5py reads back is the value oracle, recorded as each element's 16
     bits so NaN payloads and signed zeros compare too.
 

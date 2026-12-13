@@ -21,6 +21,7 @@ use fieldglass_core::quoted;
 use std::ops::Range;
 
 use fieldglass_core::array::ArrayError;
+use fieldglass_core::bits::{half_to_f32, half_to_f64};
 use fieldglass_core::bytes::{FileCursor, checked_usize, read_exact, read_head};
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
 
@@ -111,6 +112,11 @@ pub enum NcType {
     Int64,
     /// `NC_UINT64` (11) — unsigned 64-bit. CDF-5 only.
     UInt64,
+    /// IEEE 754 half precision (binary16), as HDF5 stores NumPy's `float16`
+    /// (`f2`). NetCDF defines no `nc_type` code for it, so a classic file never
+    /// holds one; only an HDF5 (NetCDF-4) file does. Each element is read as
+    /// the `f32` it equals, so nothing is rounded (#2064).
+    Float16,
 }
 
 impl NcType {
@@ -150,6 +156,7 @@ impl NcType {
             Self::UInt => ElementType::Uint(32),
             Self::Int64 => ElementType::Int(64),
             Self::UInt64 => ElementType::Uint(64),
+            Self::Float16 => ElementType::Float(16),
         }
     }
 
@@ -170,6 +177,7 @@ impl NcType {
             ElementType::Uint(32) => Self::UInt,
             ElementType::Int(64) => Self::Int64,
             ElementType::Uint(64) => Self::UInt64,
+            ElementType::Float(16) => Self::Float16,
             _ => return None,
         })
     }
@@ -188,6 +196,7 @@ impl NcType {
             Self::UInt => "uint",
             Self::Int64 => "int64",
             Self::UInt64 => "uint64",
+            Self::Float16 => "float16",
         }
     }
 
@@ -195,7 +204,7 @@ impl NcType {
     fn element_size(self) -> usize {
         match self {
             Self::Byte | Self::UByte | Self::Char => 1,
-            Self::Short | Self::UShort => 2,
+            Self::Short | Self::UShort | Self::Float16 => 2,
             Self::Int | Self::UInt | Self::Float => 4,
             Self::Double | Self::Int64 | Self::UInt64 => 8,
         }
@@ -1008,6 +1017,7 @@ fn decode_element_f64(bytes: &[u8], nc_type: NcType) -> Option<f64> {
         NcType::Double => f64::from_be_bytes(*bytes.first_chunk()?),
         NcType::Int64 => i64::from_be_bytes(*bytes.first_chunk()?) as f64,
         NcType::UInt64 => u64::from_be_bytes(*bytes.first_chunk()?) as f64,
+        NcType::Float16 => half_to_f64(u16::from_be_bytes(*bytes.first_chunk()?)),
     })
 }
 
@@ -1412,6 +1422,7 @@ fn render_element(raw: &[u8], nc_type: NcType) -> Option<String> {
         NcType::Double => format_float(f64::from_be_bytes(*raw.first_chunk()?)),
         NcType::Int64 => i64::from_be_bytes(*raw.first_chunk()?).to_string(),
         NcType::UInt64 => u64::from_be_bytes(*raw.first_chunk()?).to_string(),
+        NcType::Float16 => format_float(half_to_f32(u16::from_be_bytes(*raw.first_chunk()?))),
     })
 }
 
@@ -1621,6 +1632,7 @@ mod tests {
             NcType::UInt,
             NcType::Int64,
             NcType::UInt64,
+            NcType::Float16,
         ] {
             assert_eq!(
                 NcType::from_element_type(&nc_type.element_type()),

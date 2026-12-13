@@ -75,3 +75,25 @@ The evidence, all with GDAL 3.12.2 in the pinned Docker image, committed in
 - Following GDAL's mask band exactly later would change which cells a read
   masks, and the band axis of alpha files: a behavior change for the next
   minor, not a patch.
+
+## Note: a `Float16` band's no-data (#2064)
+
+Decision 1 also covers a no-data value a `Float16` band can't hold. GDAL
+3.12's mask band works on a `Float16` band in single precision
+(`GetWorkDataType` in `gcore/gdalnodatamaskband.cpp`, v3.12.2 lines
+120-124, maps `GDT_Float16` to `GDT_Float32`) and compares each sample with
+the no-data as a float. With CHIRPS's -9999, which no half equals, it hides
+none of the 1068 sea cells of `tiles_be_f16_deflate_pred3.tif`, which GDAL
+stored as -10000, the nearest half. `ComputeStatistics` leaves them out
+(minimum 225.5). The reader masks the no-data rounded to a half as IEEE 754
+rounds it, -10000 here, and lists that repair on tag 42113. The counts, for
+GDAL 3.12.2 and 3.12.3, are in
+`crates/fieldglass-geotiff/tests/fixtures/divergence/f16_gdal_overflow.gdal_evidence.ref.json`
+(`mask_band`), read by `gdal_writes_an_infinity_where_ieee_rounds_to_the_largest_half`
+in `tests/arrays.rs`.
+
+One no-data range differs in what GDAL stores, not only in what it masks:
+GDAL writes a double strictly between 65504 and 65520, of either sign, as
+an infinity, in data and in an unwritten block's fill, where IEEE 754
+rounds it to ±65504. With no-data 65519 the reader masks 65504, and the
+infinities GDAL wrote stay unmasked. The same evidence file records it.

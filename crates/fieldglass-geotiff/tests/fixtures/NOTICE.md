@@ -280,17 +280,48 @@ conversion, and compares those.
 Known divergences from GDAL 3.12, each following IEEE 754 instead:
 
 - **The mask of a no-data no half equals.** GDAL's mask band works on a
-  `Float16` band in single precision (`GDALNoDataMaskBand`, work type
-  `GDT_Float32`) and compares each sample with the no-data as a float, -9999,
-  which no half is. So it hides none of the 1068 sea cells of the first three
-  fixtures, not even the unwritten block GDAL itself reads as -10000. GDAL's
-  statistics do leave them out (they cast the no-data to the band's type).
-  The crate masks -10000, the value a writer stores and an unwritten block
-  reads as, and lists the repair on tag 42113.
-- **A no-data just past the largest half.** IEEE 754 rounds 65504 < x <
-  65520 to 65504. GDAL 3.12.3 fills an unwritten block with an infinity for
-  65519 (checked with the image's `osgeo.gdal`). The crate rounds to 65504.
-  No fixture holds this case; `tests/arrays.rs` checks the crate's rounding.
+  `Float16` band in single precision (`GetWorkDataType` in
+  `gcore/gdalnodatamaskband.cpp`, v3.12.2 lines 120-124, maps `GDT_Float16`
+  to `GDT_Float32`) and compares each sample with the no-data as a float,
+  -9999, which no half is. So it hides none of the 1068 sea cells of the
+  first three fixtures, not even the unwritten block GDAL itself reads as
+  -10000. GDAL's statistics do leave them out (`ComputeStatistics` gives a
+  minimum of 225.5). Both counts, for 3.12.2 and 3.12.3, are recorded in
+  `divergence/f16_gdal_overflow.gdal_evidence.ref.json` (`mask_band`). The
+  crate masks -10000, the no-data rounded to a half as IEEE 754 rounds it,
+  and lists the repair on tag 42113. ADR-0021 has a note on this.
+- **Doubles just past the largest half.** IEEE 754 rounds every x with
+  65504 < |x| < 65520 to ±65504, and the crate's no-data does too. GDAL
+  3.12.2 and 3.12.3 turn each of those into an infinity of its sign, in
+  written data (`gdal_translate -ot Float16` from Float32, and `WriteArray`
+  of doubles) and in an unwritten block's fill alike. Across every float32
+  from 65400 to 65600, those 4095 values are the only ones where GDAL and
+  NumPy's IEEE rounding differ. So on a `Float16` band with no-data 65519
+  the crate masks 65504, while GDAL's cells that came from 65519 hold an
+  infinity, which stays unmasked. `divergence/` below reproduces it.
+
+### `divergence/`: where GDAL and IEEE 754 part ways on halves
+
+Built with `python3 tools/build_geotiff_fixtures.py --float16-evidence`. It
+sits in its own directory because the matrix above expects every file to
+read as GDAL reads it.
+
+- `f16_gdal_overflow.tif`: written by the GDAL 3.12.3 image (digest above)
+  through its `osgeo.gdal`, `Float16`, 32 x 16 in 16 x 16 tiles with
+  `SPARSE_OK`, no-data 65519. Row 0 of the left tile holds 65504, 65504.5,
+  65505, 65510, 65519, 65519.996, 65520, 65536, -65510 and 1, written as
+  doubles so GDAL does the rounding; the rest of the tile is 1. The right
+  tile is never written.
+- `f16_gdal_overflow.gdal_evidence.ref.json`: for each of the GDAL 3.12.2
+  and 3.12.3 images, the scan of every float32 from 65400 to 65600 through
+  `gdal_translate` and through `WriteArray`, compared with NumPy's IEEE
+  half; the bits GDAL reads from the file's row 0 and unwritten tile; and
+  GDAL's mask band and `ComputeStatistics` on
+  `tiles_be_f16_deflate_pred3.tif`.
+
+The build is reproducible (the same sha256 on a rerun).
+`gdal_writes_an_infinity_where_ieee_rounds_to_the_largest_half` in
+`tests/arrays.rs` reads both.
 
 ## `hand/`: built byte by byte
 
