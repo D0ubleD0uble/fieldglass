@@ -57,11 +57,12 @@ mod guest {
             std::io::Error::new(std::io::ErrorKind::NotFound, format!("no file {name}"))
         })?;
         let mut bytes = vec![0; len];
-        // SAFETY: `bytes` is a live, writable buffer of exactly `bytes.len()`
-        // bytes, and the host writes at most `dst_len` bytes into it.
-        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
-        let status =
-            unsafe { file_read(name.as_ptr(), name.len(), bytes.as_mut_ptr(), bytes.len()) };
+        let (path, path_len) = (name.as_ptr(), name.len());
+        let (dst, dst_len) = (bytes.as_mut_ptr(), bytes.len());
+        // SAFETY: `dst` is a live, writable buffer of exactly `dst_len` bytes,
+        // and the host writes at most `dst_len` bytes into it.
+        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage -- the import's contract is above
+        let status = unsafe { file_read(path, path_len, dst, dst_len) };
         if status == 0 {
             Ok(bytes)
         } else {

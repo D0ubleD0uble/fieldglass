@@ -49,19 +49,34 @@ fn only_the_work_between_the_marks_is_counted() {
     assert_eq!(loop_fuel(10), Ok(ten), "the same run, the same fuel");
 }
 
-#[test]
-fn a_guest_that_does_not_mark_twice_is_refused() {
-    let once = r#"
-        (module
-          (import "fieldglass_perf" "mark" (func $mark))
-          (memory (export "memory") 1)
-          (func (export "run") (param i32) (result i64)
+/// A guest that calls `mark` as many times as `run`'s argument says.
+const MARKS_GUEST: &str = r#"
+    (module
+      (import "fieldglass_perf" "mark" (func $mark))
+      (memory (export "memory") 1)
+      (func (export "run") (param $n i32) (result i64)
+        (block $done
+          (loop $again
+            local.get $n
+            i32.eqz
+            br_if $done
             call $mark
-            i64.const 0))
-    "#;
-    let meter = Meter::from_module(once.as_bytes()).expect("the guest compiles");
-    let refused = meter.run(Path::new("."), b"{}", 0).unwrap_err();
-    assert!(refused.contains("marked the fuel"), "{refused}");
+            local.get $n
+            i32.const 1
+            i32.sub
+            local.set $n
+            br $again))
+        i64.const 0))
+"#;
+
+#[test]
+fn a_guest_that_does_not_mark_exactly_twice_is_refused() {
+    let meter = Meter::from_module(MARKS_GUEST.as_bytes()).expect("the guest compiles");
+    assert!(meter.run(Path::new("."), b"{}", 2).is_ok());
+    for marks in [0, 1, 3] {
+        let refused = meter.run(Path::new("."), b"{}", marks).unwrap_err();
+        assert!(refused.contains("marked the fuel"), "{marks}: {refused}");
+    }
 }
 
 #[test]
@@ -170,7 +185,7 @@ fn doc(fuel_table: &str) -> String {
     )
 }
 
-fn readme(table: &str) -> String {
+fn readme_with(table: &str) -> String {
     format!("# wasm\n\n{README_BEGIN}\n{table}{README_END}\n\nAfter.\n")
 }
 
@@ -198,54 +213,63 @@ fn measured(scale: f64) -> Measured {
     }
 }
 
-/// The doc and README as `--write` records them from `measured(1.0)`.
-fn recorded() -> (String, String) {
-    write(&doc(""), &readme(""), &measured(1.0)).expect("the tables render")
+/// The doc as `--write` records it from `measured(1.0)`.
+fn recorded() -> String {
+    write(&doc(""), &measured(1.0)).expect("the table renders")
 }
 
 #[test]
 fn a_written_table_checks_clean_and_shows_every_column() {
-    let (doc, readme) = recorded();
-    assert_eq!(check(&doc, &readme, &measured(1.0)), Ok(vec![]));
+    let doc = recorded();
+    assert_eq!(check(&doc, &measured(1.0)), Ok(vec![]));
     assert!(
         doc.contains("| `grib2-5.42-L/decode` | 10,000,000 | 9,742,453 | 1.03 |"),
         "{doc}"
     );
-    assert!(
-        readme.contains("(`grib2-5.40-L/decode`) | 65,160 | 30,606,733 | 40,000,000 | 1.31× |"),
-        "{readme}"
-    );
-    assert!(readme.starts_with("# wasm\n\n"), "{readme}");
-    assert!(
-        readme.ends_with(&format!("{README_END}\n\nAfter.\n")),
-        "{readme}"
-    );
     // Writing again over a written doc changes nothing.
-    assert_eq!(
-        write(&doc, &readme, &measured(1.0)),
-        Ok((doc.clone(), readme.clone()))
+    assert_eq!(write(&doc, &measured(1.0)), Ok(doc.clone()));
+}
+
+#[test]
+fn the_readme_renders_from_what_the_doc_records() {
+    let doc = recorded();
+    let rendered = readme(&doc, &readme_with("")).expect("the README renders");
+    assert!(
+        rendered.contains("(`grib2-5.40-L/decode`) | 65,160 | 30,606,733 | 40,000,000 | 1.31× |"),
+        "{rendered}"
     );
+    assert!(rendered.starts_with("# wasm\n\n"), "{rendered}");
+    assert!(
+        rendered.ends_with(&format!("{README_END}\n\nAfter.\n")),
+        "{rendered}"
+    );
+    assert_eq!(readme(&doc, &rendered), Ok(rendered.clone()));
+    // Not part of the gate: a README the doc has moved past still checks
+    // clean, because release prep re-renders it.
+    let stale = rendered.replace("40,000,000", "41,000,000");
+    assert_ne!(stale, rendered);
+    assert_eq!(check(&doc, &measured(1.0)), Ok(vec![]));
 }
 
 #[test]
 fn a_count_may_move_two_percent_either_way_and_no_more() {
-    let (doc, readme) = recorded();
-    assert_eq!(check(&doc, &readme, &measured(1.02)), Ok(vec![]));
-    assert_eq!(check(&doc, &readme, &measured(0.98)), Ok(vec![]));
-    let up = check(&doc, &readme, &measured(1.021)).expect("the doc parses");
+    let doc = recorded();
+    assert_eq!(check(&doc, &measured(1.02)), Ok(vec![]));
+    assert_eq!(check(&doc, &measured(0.98)), Ok(vec![]));
+    let up = check(&doc, &measured(1.021)).expect("the doc parses");
     assert_eq!(up.len(), 4, "{up:?}");
     assert!(up[0].ends_with("(+2.1%)"), "{up:?}");
-    let down = check(&doc, &readme, &measured(0.979)).expect("the doc parses");
+    let down = check(&doc, &measured(0.979)).expect("the doc parses");
     assert_eq!(down.len(), 4, "{down:?}");
     assert!(down[0].ends_with("(-2.1%)"), "{down:?}");
 }
 
 #[test]
 fn a_scenario_added_or_gone_fails() {
-    let (doc, readme) = recorded();
+    let doc = recorded();
     let mut more = measured(1.0);
     more.rows.push(("grib2-5.42-L/open".to_string(), 5));
-    let failures = check(&doc, &readme, &more).expect("the doc parses");
+    let failures = check(&doc, &more).expect("the doc parses");
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
         failures[0].starts_with("grib2-5.42-L/open: measured 5 fuel"),
@@ -254,7 +278,7 @@ fn a_scenario_added_or_gone_fails() {
 
     let mut fewer = measured(1.0);
     fewer.rows.retain(|(id, _)| id != "grib2-5.3-L/decode");
-    let failures = check(&doc, &readme, &fewer).expect("the doc parses");
+    let failures = check(&doc, &fewer).expect("the doc parses");
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
         failures[0].starts_with("grib2-5.3-L/decode: in the fuel table but not measured"),
@@ -263,37 +287,33 @@ fn a_scenario_added_or_gone_fails() {
 }
 
 #[test]
-fn a_hand_edit_or_a_readme_left_behind_fails() {
-    let (doc, readme) = recorded();
+fn a_hand_edit_or_a_table_left_behind_fails() {
+    let doc = recorded();
     let edited = doc.replace("| 1.03 |", "| 1.10 |");
     assert_ne!(edited, doc);
-    let failures = check(&edited, &readme, &measured(1.0)).expect("the doc parses");
+    let failures = check(&edited, &measured(1.0)).expect("the doc parses");
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
         failures[0].starts_with("the fuel table is not"),
         "{failures:?}"
     );
 
-    let edited = readme.replace("40,000,000", "41,000,000");
-    let failures = check(&doc, &edited, &measured(1.0)).expect("the doc parses");
+    // The instruction table re-recorded and the fuel table not.
+    let moved = doc.replace("9,742,453", "9,000,000");
+    let failures = check(&moved, &measured(1.0)).expect("the doc parses");
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
-        failures[0].starts_with("the wasm README's decode table"),
+        failures[0].starts_with("the fuel table is not"),
         "{failures:?}"
     );
-
-    // The instruction table re-recorded and the fuel tables not.
-    let moved = doc.replace("9,742,453", "9,000,000");
-    let failures = check(&moved, &readme, &measured(1.0)).expect("the doc parses");
-    assert_eq!(failures.len(), 2, "{failures:?}");
 }
 
 #[test]
 fn another_corpus_fails() {
-    let (doc, readme) = recorded();
+    let doc = recorded();
     let mut other = measured(1.0);
     other.digest = "def456".to_string();
-    let failures = check(&doc, &readme, &other).expect("the doc parses");
+    let failures = check(&doc, &other).expect("the doc parses");
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
         failures[0].starts_with("the corpus digest is def456"),
@@ -303,14 +323,14 @@ fn another_corpus_fails() {
 
 #[test]
 fn missing_markers_or_rows_are_errors() {
-    let (doc, readme) = recorded();
-    assert!(check(&doc.replace(TABLE_END, ""), &readme, &measured(1.0)).is_err());
-    assert!(check(&doc, &readme.replace(README_BEGIN, ""), &measured(1.0)).is_err());
-    assert!(write(&doc, "no markers", &measured(1.0)).is_err());
+    let doc = recorded();
+    assert!(check(&doc.replace(TABLE_END, ""), &measured(1.0)).is_err());
+    assert!(write("no markers", &measured(1.0)).is_err());
+    assert!(readme(&doc, "no markers").is_err());
 
     let mut unknown = measured(1.0);
     unknown.rows.push(("grib1-simple-L/decode".to_string(), 1));
-    let refused = write(&doc, &readme, &unknown).unwrap_err();
+    let refused = write(&doc, &unknown).unwrap_err();
     assert!(
         refused.contains("no row in the instruction table"),
         "{refused}"
@@ -318,14 +338,15 @@ fn missing_markers_or_rows_are_errors() {
 
     let mut short = measured(1.0);
     short.rows.retain(|(id, _)| id != "grib2-5.40-L/decode");
-    let refused = write(&doc, &readme, &short).unwrap_err();
+    let short_doc = write(&doc, &short).expect("the table renders");
+    let refused = readme(&short_doc, &readme_with("")).unwrap_err();
     assert!(refused.contains("which has no fuel row"), "{refused}");
 
     let twice = doc.replace(
         "| `grib2-5.3-L/decode` | 65,160",
         "| `grib2-5.42-L/decode` | 65,160 | 1 | 1 |\n| `grib2-5.3-L/decode` | 65,160",
     );
-    assert!(check(&twice, &readme, &measured(1.0)).is_err());
+    assert!(check(&twice, &measured(1.0)).is_err());
 }
 
 #[test]

@@ -74,9 +74,10 @@ and wasm memory depend on the generated code, so all of these can move with the
 compiler, which is why the harness pins one Rust release (see
 [Re-recording](#re-recording)). Instruction counts also wander a little from
 run to run, hence their tolerance, and wasm memory is allowed one 64 KiB page.
-Wasm fuel counts the wasm instructions a fixed module runs, so it does not
-wander at all; it depends on the compiler, binaryen and Wasmtime, which are
-pinned for that reason.
+Wasm fuel counts the wasm instructions a module runs, so for one build of the
+module it is exact. A rebuild elsewhere can produce slightly different bytes and
+move a row by a few tenths of a percent, and the compiler, binaryen and Wasmtime
+are pinned so that nothing larger moves it.
 
 Each scenario is **prepared** first and **measured** second: the input is read,
 the session opened and anything the operation takes as given (a render starts
@@ -608,9 +609,11 @@ decode, slice, scrub and codec row. It runs the scenario in
 [Wasmtime](https://docs.wasmtime.dev/) with fuel metering on. Wasmtime charges
 one unit of fuel for most wasm instructions and none for the few that do no
 work of their own, such as `nop`, `drop`, `block` and `loop`, so the same
-module on the same input uses the same fuel every time, on any machine,
-however busy it is. The `fuel` binary runs every scenario twice, each in a
-fresh instance, and fails if the two counts differ.
+module on the same input uses the same fuel every time, however busy the
+machine is. The `fuel` binary runs every scenario twice, each in a fresh
+instance, and fails if the two counts differ. That proves the count is exact
+for the module it ran, and no more: a rebuild of the module is a different
+module (see **Pinned**).
 
 **Which module.** The published `@fieldglass/wasm` module can't run in
 Wasmtime as it is: its exports take JavaScript values through wasm-bindgen,
@@ -650,16 +653,22 @@ corpus (#1774).
 **Pinned.** Fuel follows the module's bytes and what Wasmtime charges per
 instruction. The bytes follow the Rust release (`rust-toolchain.toml`), the
 dependencies (`Cargo.lock`) and binaryen (the `BINARYEN_VERSION` the workflows
-pin; `run.sh` refuses another). Source paths are remapped, so where the
-repository is checked out does not change them. What Wasmtime charges is
+pin; `run.sh` refuses another). Those pins do not make the bytes identical
+everywhere. Source paths are remapped so the checkout's path is not compiled
+in, but a guest built at another path in review came out 242 bytes larger
+with a different code section, and 14 of the 79 rows moved, by up to +0.245%
+(about one unit of fuel per cell on the GRIB2 decodes). So a count is exact for
+one build and can move by a few tenths of a percent with the build
+environment. What Wasmtime charges is
 Wasmtime's choice, with no promise that it stays the same between releases, so
 the `wasmtime` crate is pinned exactly in `crates/fieldglass-perf/Cargo.toml`.
 Bumping it is a re-record with the bump named as the reason, like a toolchain
 bump.
 
-**Tolerance: 2%, either way, with no floor.** Fuel does not wander, so the
-tolerance is not there for noise. It sets how big a change has to be before the
-pull request must re-record. 2% matches the instruction tier, so a decoder
+**Tolerance: 2%, either way, with no floor.** Fuel does not wander from run to
+run, and between build environments it has moved by at most 0.245%, so most of
+the tolerance is not there for noise. It sets how big a change has to be before
+the pull request must re-record. 2% matches the instruction tier, so a decoder
 change the native count lets through is let through here too, and one it stops
 is stopped here. The instruction tier's 40,000 floor is for glibc's allocator
 jumping by a fixed amount depending on what preparation left behind. The guest
@@ -669,7 +678,12 @@ nothing here needs it.
 The ratio column compares the two counts, not two speeds: a wasm instruction
 and an x86-64 instruction are different units, and Wasmtime compiles the wasm
 to machine code before it runs. A ratio that moves says the two builds
-diverged; the README's decode table shows a few of these rows.
+diverged. The wasm README's decode table shows a few of these rows; it is not
+gated, and release prep re-renders it from this table with
+`FIELDGLASS_PERF_FUEL=readme FIELDGLASS_PERF_DOC=docs/performance.md
+FIELDGLASS_PERF_README=crates/fieldglass-wasm/README.md cargo run --release
+--manifest-path crates/fieldglass-perf/Cargo.toml --bin fuel`, so a change that
+moves a count does not also rewrite a README that ships to npm.
 
 <!-- perf-fuel:table:begin — regenerate with crates/fieldglass-perf/run.sh --write -->
 | Scenario | Fuel | Instructions | Fuel per instruction |
@@ -813,9 +827,11 @@ first.
 - **wasm memory** is allowed one 64 KiB page either way, the unit linear memory
   grows in.
 - **Fuel** is allowed 2% either way, for the reasons in [Fuel](#fuel). `--write`
-  re-records its table after the instruction table, and the wasm README's
-  decode table with it, because both show instruction counts beside fuel. The
-  gate fails when either table is not what the recorded counts render to.
+  re-records its table after the instruction table, because it shows
+  instruction counts beside fuel, and the gate fails when the table is not what
+  the recorded counts render to. Like the instruction table, it is recorded
+  from CI's run. The wasm README's decode table is left alone until release
+  prep.
 - **The corpus digest** changes when a generator or a pinned writer does. Every
   number may then move with it, and the checker says so before listing them.
 

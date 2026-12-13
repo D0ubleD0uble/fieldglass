@@ -290,7 +290,7 @@ Two things are worth knowing before you try to make it smaller:
 a warm-up, against the native release build of the same code going through
 the same `Session::decode`. On one x86-64 Linux machine, with Node 22:
 
-<!-- perf-fuel:readme:begin — regenerate with crates/fieldglass-perf/run.sh --write -->
+<!-- perf-fuel:readme:begin — regenerate with FIELDGLASS_PERF_FUEL=readme (see docs/performance.md) -->
 | Decode | Cells | native instructions | wasm fuel | wasm / native |
 |---|---:|---:|---:|---:|
 | GRIB2, [CCSDS](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-42.shtml) (`grib2-5.42-L/decode`) | 65,160 | 9,742,453 | 26,565,805 | 2.73× |

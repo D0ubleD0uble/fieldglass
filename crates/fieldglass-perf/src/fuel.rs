@@ -5,10 +5,13 @@
 //! what the wasm build executes, in the same unit-for-unit way: with fuel
 //! metering on, Wasmtime charges one unit for most wasm instructions and none
 //! for a few that do no work of their own (`nop`, `drop`, `block`, `loop`). The
-//! same module on the same input therefore always uses the same fuel, on any
-//! machine and however busy it is, which is what lets it gate a pull request.
+//! same module on the same input therefore always uses the same fuel, however
+//! busy the machine is, which is what lets it gate a pull request.
 //! [`measure`] runs every scenario twice, each in a fresh instance, and
-//! refuses a run where the two disagree.
+//! refuses a run where the two disagree. That proves the count exact for the
+//! module that ran, not across builds: a guest rebuilt in another environment
+//! can differ by a few hundred bytes and move a row by a few tenths of a
+//! percent, which [`TOLERANCE`] covers.
 //!
 //! The module is `src/bin/fuel_guest.rs`: this crate's own catalog and
 //! [`Prepared`](crate::Prepared), built for `wasm32-unknown-unknown` under the
@@ -54,8 +57,7 @@ pub const TABLE_BEGIN: &str =
 pub const TABLE_END: &str = "<!-- perf-fuel:table:end -->";
 
 /// The markers around the decode table in `crates/fieldglass-wasm/README.md`.
-pub const README_BEGIN: &str =
-    "<!-- perf-fuel:readme:begin — regenerate with crates/fieldglass-perf/run.sh --write -->";
+pub const README_BEGIN: &str = "<!-- perf-fuel:readme:begin — regenerate with FIELDGLASS_PERF_FUEL=readme (see docs/performance.md) -->";
 /// See [`README_BEGIN`].
 pub const README_END: &str = "<!-- perf-fuel:readme:end -->";
 
@@ -582,18 +584,19 @@ fn recorded_digest(doc: &str) -> Option<&str> {
     Some(digest)
 }
 
-/// Check `measured` against `doc` (`docs/performance.md`) and `readme`
-/// (`crates/fieldglass-wasm/README.md`). Returns every failure; empty is a
-/// pass.
+/// Check `measured` against `doc` (`docs/performance.md`). Returns every
+/// failure; empty is a pass.
 ///
-/// Both tables must also be exactly what the recorded fuel and the recorded
-/// instruction counts render to, so neither can be edited by hand or left
-/// behind when the instruction table is re-recorded.
+/// The fuel table must also be exactly what the recorded fuel and the recorded
+/// instruction counts render to, so it can be neither edited by hand nor left
+/// behind when the instruction table is re-recorded. The wasm README's decode
+/// table is not checked: it ships to npm, so it is re-rendered with [`readme`]
+/// when a release is prepared, not on every change that moves a count.
 ///
 /// # Errors
 ///
-/// When either file is missing a table or its markers.
-pub fn check(doc: &str, readme: &str, measured: &Measured) -> Result<Vec<String>, String> {
+/// When `doc` is missing a table or its markers.
+pub fn check(doc: &str, measured: &Measured) -> Result<Vec<String>, String> {
     let native = native(doc)?;
     let recorded = recorded(doc)?;
     let mut failures = Vec::new();
@@ -617,46 +620,45 @@ pub fn check(doc: &str, readme: &str, measured: &Measured) -> Result<Vec<String>
         ),
         Err(e) => failures.push(e),
     }
-    match render_readme(&recorded, &native) {
-        Ok(want)
-            if want
-                == section(readme, README_BEGIN, README_END, "the wasm README")?
-                    .trim_start_matches('\n') => {}
-        Ok(_) => failures.push(
-            "the wasm README's decode table is not what docs/performance.md records; \
-             re-record with --write"
-                .to_string(),
-        ),
-        Err(e) => failures.push(e),
-    }
     Ok(failures)
 }
 
-/// `doc` and `readme` with both tables re-recorded from `measured`, against the
+/// `doc` with the fuel table re-recorded from `measured`, against the
 /// instruction counts `doc` already holds. Run after the instruction table is
 /// re-recorded, so the two agree.
 ///
 /// # Errors
 ///
-/// When a file is missing its markers, or a measured scenario has no
+/// When `doc` is missing its markers, or a measured scenario has no
 /// instruction row.
-pub fn write(doc: &str, readme: &str, measured: &Measured) -> Result<(String, String), String> {
+pub fn write(doc: &str, measured: &Measured) -> Result<String, String> {
     let native = native(doc)?;
-    let doc = splice(
+    splice(
         doc,
         TABLE_BEGIN,
         TABLE_END,
         &render_table(&measured.rows, &native)?,
         "docs/performance.md",
-    )?;
-    let readme = splice(
+    )
+}
+
+/// `readme` (`crates/fieldglass-wasm/README.md`) with its decode table
+/// re-rendered from the fuel and instruction counts `doc` records.
+///
+/// # Errors
+///
+/// When either file is missing its markers, or `doc` lacks a row the README
+/// shows.
+pub fn readme(doc: &str, readme: &str) -> Result<String, String> {
+    let native = native(doc)?;
+    let recorded = recorded(doc)?;
+    splice(
         readme,
         README_BEGIN,
         README_END,
-        &render_readme(&measured.rows, &native)?,
+        &render_readme(&recorded, &native)?,
         "the wasm README",
-    )?;
-    Ok((doc, readme))
+    )
 }
 
 /// `measured` as JSON, the form `fuel measure` writes and `fuel gate` reads.
