@@ -94,6 +94,7 @@ use crate::crc32c;
 use crate::dtype::{DType, Endian};
 use fieldglass_core::FieldglassError;
 use fieldglass_core::bytes::ByteRange;
+use fieldglass_core::quoted;
 use serde_json::Value;
 
 /// Bytes one index entry occupies: an offset and a length, both `uint64`.
@@ -373,7 +374,11 @@ impl ShardLayout {
             Some(Value::String(at)) if at == "start" => IndexLocation::Start,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "a `sharding_indexed` codec states index_location {other}"
+                    "a `sharding_indexed` codec states index_location {}",
+                    match other {
+                        Value::String(s) => quoted(s),
+                        v => v.to_string(),
+                    }
                 )));
             }
         };
@@ -1229,6 +1234,20 @@ mod tests {
             let err = config(Some(bad.clone())).expect_err("refused");
             assert!(err.to_string().contains("index_location"), "{bad}: {err}");
         }
+    }
+
+    /// A string `index_location` that is not read is quoted with its
+    /// invisible characters shown (#1659).
+    #[test]
+    fn an_unread_index_location_is_quoted_with_its_invisible_characters_shown() {
+        let err = ShardLayout::from_v3(&json!({
+            "chunk_shape": [2, 2],
+            "codecs": [{"name": "bytes"}],
+            "index_codecs": [{"name": "bytes", "configuration": {"endian": "little"}}],
+            "index_location": "sta\u{200b}rt",
+        }))
+        .expect_err("refused");
+        assert!(err.to_string().contains("\"sta\\u{200b}rt\""), "{err}");
     }
 
     /// An inner grid whose entry count overflows is refused, not wrapped into

@@ -934,6 +934,13 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
   in `crates/fieldglass/tests/non_finite_geometry.rs` holds the text and the
   `unsupported` code at render, probe, overlay, contours, arrows, long CSV and
   warp, for each of the four reduced arms and the N32 ending at 354.375°.
+- **#1659, names in refusals quoted as typed.** The wording reaches the
+  extension only for a name that is not plain ASCII, which no fixture of a
+  manual pass has. `quoted_writes_a_decomposed_name_as_typed` in
+  `crates/fieldglass-core/src/error.rs`,
+  `an_array_asked_for_by_a_decomposed_name_is_quoted_as_typed` in
+  `crates/fieldglass-zarr/src/store.rs` and the NFD check in
+  `crates/fieldglass-wasm/tests/node/zarr.mjs` hold it.
 - **#1171, the `not_fetched` code.** Only a store opened in the browser
   package from objects a page fetched can be short of keys; the extension
   opens a whole folder, which answers every key. `tests/structured_errors.rs`

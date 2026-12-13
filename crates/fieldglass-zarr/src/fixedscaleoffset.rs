@@ -28,6 +28,7 @@
 
 use crate::dtype::{DType, Endian, ScalarKind};
 use fieldglass_core::FieldglassError;
+use fieldglass_core::quoted;
 use serde_json::{Number, Value};
 
 /// One numcodecs `fixedscaleoffset` filter, today read only from a Zarr v2
@@ -282,8 +283,9 @@ fn numeric(spec: &str, key: &str) -> Result<DType, FieldglassError> {
     let dtype = DType::parse_v2(spec)?;
     if dtype.kind == ScalarKind::Bool {
         return Err(FieldglassError::UnsupportedSection(format!(
-            "a Zarr v2 `fixedscaleoffset` filter states `{key}` {spec:?}, a boolean, which it \
-             does not scale"
+            "a Zarr v2 `fixedscaleoffset` filter states `{key}` {spec}, a boolean, which it \
+             does not scale",
+            spec = quoted(spec)
         )));
     }
     Ok(dtype)

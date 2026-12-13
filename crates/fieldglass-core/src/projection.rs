@@ -56,6 +56,7 @@
 //!   [`is_oblate_spheroid`] checks that two axis lengths describe an Earth a
 //!   projection can be built on.
 
+use crate::error::quoted;
 use std::f64::consts::PI;
 
 pub mod crs;
@@ -1097,11 +1098,17 @@ impl TryFrom<String> for GridFingerprint {
     fn try_from(s: String) -> Result<Self, Self::Error> {
         // Checked digit by digit: `from_str_radix` also takes a leading `+`.
         if s.len() != 16 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(format!("a grid fingerprint is 16 hex digits, not {s:?}"));
+            return Err(format!(
+                "a grid fingerprint is 16 hex digits, not {s}",
+                s = quoted(&s)
+            ));
         }
-        u64::from_str_radix(&s, 16)
-            .map(Self)
-            .map_err(|_| format!("a grid fingerprint is 16 hex digits, not {s:?}"))
+        u64::from_str_radix(&s, 16).map(Self).map_err(|_| {
+            format!(
+                "a grid fingerprint is 16 hex digits, not {s}",
+                s = quoted(&s)
+            )
+        })
     }
 }
 
