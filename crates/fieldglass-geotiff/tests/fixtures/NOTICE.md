@@ -51,9 +51,12 @@ image at a fixed tag for any command-line tool the wheel lacks.
   the same GDAL version as the wheel. It runs `gdal_translate` and `gdaladdo`
   to write the fixtures and `gdalinfo -json` for the `*.gdal.ref.json`
   oracles.
-- The wheel also reads every sample (`*.values.ref.json`, #1977). The image also has `gdaltransform` and `gdallocationinfo` for the
-  later GeoTIFF issues. The container runs with no network, and with
-  `GDAL_PAM_ENABLED=NO` so no `.aux.xml` sidecar adds to what GDAL reports.
+- The wheel also reads every sample (`*.values.ref.json`, #1977). The image
+  also runs `gdallocationinfo` (`*.locations.ref.json`) and GDAL's COG
+  validator (`cog_layout.ref.json`) for the array source (#1980), and has
+  `gdaltransform` for the later GeoTIFF issues. The container runs with no
+  network, and with `GDAL_PAM_ENABLED=NO` so no `.aux.xml` sidecar adds to
+  what GDAL reports.
 
 The builder checks both versions and stops on a mismatch. The tests need
 neither: the fixtures and oracles are committed. A rebuild is byte-identical.
@@ -116,15 +119,52 @@ still reads. The crate refuses both (`tests/decode.rs`).
 | `planar_strips_be_f64_3band_deflate_pred3` | planar, MM, strips of 11 (last 4) | Float64 x 3 | Deflate | 3 | three different bands |
 | `chunky_tiles_be_i32_3band_deflate_pred2` | chunky, MM, 16 x 32 tiles | Int32 x 3 | Deflate | 2 | three different bands |
 | `cog_f32_zstd22` | COG, 16 x 16 tiles | Float32 | ZSTD level 22 | 1 | every tile's frame states a 128 MiB window |
+| `nodata_frac_f32` | classic, II, strips of 32 | Float32 | LZW | 1 | no-data -9999.9, which GDAL writes as the float it holds, `-9999.900390625` |
+| `nodata_nan_f32` | classic, II, strips of 32 | Float32 | Deflate | 1 | no-data `nan` |
+| `scaled_i16_3band` | planar, 32 x 16 tiles | Int16 x 3 | Deflate | 1 | per-band scale, offset, units and description in `GDAL_METADATA` |
 
 The integer and Byte fixtures are GDAL's casts of the precipitation values
 (clamped to the type's range), so they are real values in a type GDAL wrote,
 not synthetic ones. The palette fixture goes through a VRT that scales by 0.6
 and attaches a 256-entry color table.
 
+### The array source (#1980)
+
+The last three rows are built with `python3 tools/build_geotiff_fixtures.py
+--arrays`, which writes only them and the two oracles below.
+
+- `nodata_frac_f32` and `nodata_nan_f32` are `gdalwarp` copies of the crop
+  with its -9999 sea rewritten as the new no-data, so the sea is the cells
+  to mask. GDAL's `gdalinfo` reports the first as -9999.9, rounded for
+  display, while the band and the tag hold `-9999.900390625`; compared as
+  reported, the sea would be data.
+- `scaled_i16_3band` goes through a VRT that stores each band as `Int16`
+  under a different `scale_factor` and offset (0.1 and 0, 1 and -50, 0.5
+  and 50), with its own units and description. The third description has
+  `&` and `<` in it, so `GDAL_METADATA` holds them escaped.
+
+Two more oracles, from the Docker image:
+
+- `<name>.locations.ref.json`: `gdallocationinfo -xml` at six pixels and at
+  four longitude/latitude points (`-wgs84`), on these three fixtures and on
+  `strips_le_f32`, `cog_f32_deflate_overviews` and
+  `chunky_tiles_f32_3band_lzw_pred3`. Each point records the pixel GDAL
+  found it in and every band's raw value there, as GDAL prints it (`%.15g`).
+  The tests place each point with the file's own grid geometry and read the
+  value through `ArraySource`, raw and with GDAL's scale and offset applied.
+- `cog_layout.ref.json`: what `validate_cloud_optimized_geotiff.py`
+  (`osgeo_utils.samples`, full check) reports for every top-level fixture.
+  It reports nothing wrong with the layout of any of them but
+  `tiles_le_f32_mask_overviews`, whose overviews `gdaladdo` appended after
+  the full-resolution data. `Tiff::headers_before_data` is true on exactly
+  the others. The validator only asks that the smallest overview's first
+  block come after the last IFD; the crate asks it of every IFD and block,
+  so the case where they differ in kind is built in code
+  (`tests/gdal_oracle.rs`, data first).
+
 ## `hand/`: built byte by byte
 
-Two files are not GDAL's: `tools/build_geotiff_fixtures.py` writes them
+Three files are not GDAL's: `tools/build_geotiff_fixtures.py` writes them
 byte by byte, for cases GDAL never writes but reads all the same, and its
 pinned rasterio wheel (GDAL 3.12.2) gives each `<name>.values.ref.json`,
 every sample of every IFD, opened as `GTIFF_DIR:n:`. They are in their own
@@ -147,6 +187,14 @@ image per file, don't take them.
   and `strtoull` read them), and doubles past `f32`. The last were thought
   to clamp to the largest float; GDAL gives infinity, as a plain cast does,
   and so does the crate.
+
+- `nodata_fractional.tif`: two one-row images whose `GDAL_NODATA` their
+  type can't hold as written, as writers other than GDAL write them: Int16
+  with `-9999.5` and Float32 with `-9999.9`. GDAL refuses to write the
+  first ("cannot be represented on its data type") and writes the second as
+  `-9999.900390625`. Each row holds the cast value (-10000 and
+  -9999.900390625), the value the text truncates to (-9999), and data. GDAL
+  reads both rows as stored.
 
 Malformed files are not committed here. They are built in code from valid
 ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).
@@ -235,6 +283,51 @@ raster coordinates are its pixel centers (Annex B.2.2), which is how GDAL has
 read them since its RFC 33.
 
 ### Known divergences from GDAL and PROJ
+
+- An integer band whose `GDAL_NODATA` has a fraction
+  (`hand/nodata_fractional.tif`, Int16 with -9999.5): GDAL 3.12.2 fills an
+  unwritten block with the value rounded (-10000, `GDALCopyWords`), but its
+  mask band hides the value truncated toward zero, since
+  `GDALNoDataMaskBand::IRasterIO` compares each cell against
+  `static_cast<T>(m_dfNoDataValue)` (`gcore/gdalnodatamaskband.cpp`, lines
+  440 to 476 for Byte, Int16, UInt16, UInt32 and Int32). Checked with GDAL
+  3.12.2 in Docker: an Int16 row of -10000, -9999, 5 and 0 with -9999.5
+  masks -9999 alone; a Byte band masks 254 for 254.6, 1 for 1.5 and 0 for
+  .5. The crate masks both values, the rounded one as `_FillValue`, so the
+  fill an unwritten block reads as is masked, and the truncated one as
+  `missing_value`, so every cell GDAL masks is masked too. It lists that
+  repair as `Action::TagRepaired` on tag 42113, naming both values
+  (`tests/arrays.rs`,
+  `a_no_data_written_as_its_type_cannot_hold_it_masks_its_cast_and_gdals`
+  and `a_fractional_no_data_on_an_integer_band_masks_rounded_and_truncated`).
+
+  Beside it, and matching GDAL: an 8-, 16- or 32-bit integer band whose
+  `GDAL_NODATA` is outside the type's range (`-9999` or `300` on a `Byte`
+  band, `-1` on a `UInt16` one) or NaN has no no-data value. GDAL 3.12.2
+  fills an unwritten block with the value clamped to the type, but its mask
+  band (`GDALNoDataMaskBand::IsNoDataInRange`) treats every cell as valid.
+  The crate does the same: `Ifd::nodata` is `None` and the array has no
+  `_FillValue`, so the 0s or 255s a clamp would give stay data
+  (`tests/arrays.rs`, `a_no_data_outside_an_integer_bands_range_masks_nothing`).
+  The fractional case above differs from this one on purpose: there the
+  text names a value in the type's range, and GDAL masks one.
+
+- `GDAL_METADATA`, where GDAL 3.12.2's reading is a defect
+  (`tests/arrays.rs`, the unit tests in `src/gdal_metadata.rs`):
+  - An escape that names no character, such as `&bogus;`: GDAL's
+    `CPLUnescapeString` cuts the text short at it. The crate keeps it as
+    written.
+  - A `sample` past the range of a C `int`, such as `4294967296`: GDAL's
+    `atoi` wraps it (to band 0 there). The crate reads it as past every
+    band and skips the item.
+
+  Checked against GDAL 3.12.2's `gdalinfo` on files built for the purpose
+  (not committed): an end tag in another case, unquoted attribute values and
+  text outside the root are read past with a warning, or none for the text,
+  and the crate reads them the same and lists each as `TagRepaired`; a comma
+  decimal mark (`0,25`) is 0.25; a comment beside an item's text leaves it
+  no value; an item with `domain="IMAGE_STRUCTURE"` is skipped, and one with
+  any other domain (`domain="FOO"`) is read like one with none.
 
 - **A south-pole stereographic true at the equator.** PROJ's
   `+proj=stere +lat_0=-90 +lat_ts=0` is EPSG's polar stereographic variant B
