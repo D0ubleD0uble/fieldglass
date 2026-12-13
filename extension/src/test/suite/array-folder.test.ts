@@ -15,7 +15,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { extensionPath, isType, openReal, provider, type RealPanel, waitUntil } from "./real-panel";
+import { extensionPath, isType, openStore, provider, type RealPanel, waitUntil } from "./real-panel";
 
 const STORES = () => path.join(extensionPath(), "..", "crates", "fieldglass-zarr", "tests", "fixtures", "stores");
 
@@ -70,10 +70,12 @@ suite("A Zarr array opened from its own folder is named by it (#1468)", function
       }
 
       const p = await provider();
-      const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(dir)));
+      const panel = await openStore(p, vscode.Uri.file(dir));
       try {
         const ready = await panel.waitSent(isType("gridReady"), 0, "the first render");
-        assert.strictEqual(panel.title(), `${name} · ${name}`, "the tab");
+        // The store's page is its one tab, named by the store as a file's editor
+        // is by the file (#1055).
+        assert.strictEqual(panel.title(), name, "the tab");
         const state = await panel.drive([]);
         assert.strictEqual(state.title, ready.titleLine);
         assert.ok(state.title === name || state.title.startsWith(`${name} (`), `the heading: "${state.title}"`);

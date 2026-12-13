@@ -17,7 +17,7 @@ import * as vscode from "vscode";
 
 import type { FieldglassApi } from "../../extension";
 import { loadNative } from "../../native";
-import type { FieldglassDocument, FieldglassEditorProvider, GridReadyMessage } from "../../provider";
+import { listVariables, type FieldglassDocument, type FieldglassEditorProvider, type GridReadyMessage } from "../../provider";
 import {
   applyReprojectable,
   MAP_PROJECTIONS,
@@ -98,7 +98,9 @@ interface FakePanel {
 /** Open a slice panel through `open`, against a stand-in for the webview panel
  *  that records what the provider registers and posts. */
 function withSlicePanel(p: FieldglassEditorProvider, open: () => void): FakePanel {
-  let onMessage: ((m: object) => void) | undefined;
+  // Every listener the provider registers hears each message, as in VS Code:
+  // a store page has two, its requests and Open in New Panel (#1055).
+  const listeners: ((m: object) => void)[] = [];
   const posted: Posted[] = [];
   const fake = {
     webview: {
@@ -106,7 +108,7 @@ function withSlicePanel(p: FieldglassEditorProvider, open: () => void): FakePane
       cspSource: "vscode-webview:",
       asWebviewUri,
       onDidReceiveMessage: (cb: (m: object) => void) => {
-        onMessage = cb;
+        listeners.push(cb);
         return { dispose: () => undefined };
       },
       postMessage: (m: Posted) => {
@@ -126,8 +128,8 @@ function withSlicePanel(p: FieldglassEditorProvider, open: () => void): FakePane
   } finally {
     vscode.window.createWebviewPanel = origCreate;
   }
-  assert.ok(onMessage, "the slice panel registers a message handler");
-  const handler = onMessage;
+  assert.ok(listeners.length > 0, "the slice panel registers a message handler");
+  const handler = (m: object) => { for (const l of listeners) l(m); };
   // The builder `trackRenderPanel` keeps for this panel: what a theme change
   // or an imported colormap runs to write the panel again.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -418,10 +420,18 @@ suite("Slice panel projection picker", () => {
     const picker = new Picker(panel.html());
     assert.strictEqual(picker.noteHidden, true);
 
-    const first = (await panel.ask({ type: "ready", projection: "source", resampling: "nearest", flipY: false })) as GridReadyMessage;
-    assert.strictEqual(first.type, "gridReady");
+    // The store holds more than one variable, so its page opens on the list
+    // and draws nothing until one is picked (#1055).
+    const asked = await panel.ask({ type: "ready", projection: "source", resampling: "nearest", flipY: false });
+    assert.strictEqual(asked.type, "gridError");
+    assert.strictEqual(asked.choose, true, "asked for a pick");
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const handle = native.openStore(store);
+    const variableIndex = listVariables(native, handle)[0].index;
+    handle.close();
+    const first = await render(panel, { variableIndex, yDim: 0, xDim: 1, sliceIndices: [0, 0] }, "source");
     assert.deepStrictEqual(first.sliceGrid, { label: "latlon", reprojectable: true, placed: true, supports: LATLON, unavailable: [] });
-    const variableIndex = first.messageIndex;
 
     picker.choose("equirectangular");
     const mapped = await render(panel, { variableIndex, yDim: 0, xDim: 1, sliceIndices: [0, 0] }, picker.value);

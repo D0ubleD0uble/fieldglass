@@ -20,16 +20,17 @@ import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
 import {
-  classicNetcdf,
   type AxisLabel,
   type Box,
+  classicNetcdf,
   extensionPath,
   isType,
   type Msg,
   openEditor,
   openReal,
-  provider,
+  openStorePanel,
   type PageState,
+  provider,
   type RailsState,
   type RealPanel,
   waitUntil,
@@ -152,7 +153,10 @@ async function storePanel(build: (root: string) => void): Promise<{ panel: RealP
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1043-"));
   const store = path.join(dir, "axes.zarr");
   build(store);
-  const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+  // The store's own render panel on its first variable, as Open in New Panel
+  // opens it from the store's page: these measure the plot across the
+  // panel's whole width, with no list beside it (#1055).
+  const panel = await openStorePanel(p, vscode.Uri.file(store));
   await panel.waitSent(isType("gridReady"), 0, "the first render");
   return {
     panel,

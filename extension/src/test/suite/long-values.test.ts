@@ -194,11 +194,14 @@ suite("A long attribute value can be read in full on the file page (#1232)", fun
     const p = await provider();
     const editor = await openEditor(p, file);
     try {
+      // The file can be drawn, so its variables are in the list beside the
+      // map, each attribute in the row's details (#1055).
       const html = editor.html();
-      const row = tableRows(html, "Variables").find((cells) => textOf(cells[0]) === "v");
-      assert.ok(row, "v is in the Variables table");
-      assert.ok(!/<script|<img/i.test(row[4]), "the value is text, not markup");
-      assert.ok(longValues(row[4]).some((d) => d.body === hostile), "and reads back whole");
+      const at = html.indexOf(`<span class="inv-name">v</span>`);
+      assert.ok(at >= 0, "v is in the list");
+      const row = html.slice(at, html.indexOf("</li>", at));
+      assert.ok(!/<script|<img/i.test(row), "the value is text, not markup");
+      assert.ok(longValues(row).some((d) => d.body === hostile), "and reads back whole");
       // The only script on the page is the nonce'd one; the disclosure is
       // native, so no inline handler was added to make it work. The page's
       // data block beside it is JSON, which does not run (#1809).

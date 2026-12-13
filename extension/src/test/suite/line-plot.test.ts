@@ -26,8 +26,9 @@ import {
   type Msg,
   openEditor,
   openReal,
-  provider,
+  openStore,
   type PageState,
+  provider,
   type RealPanel,
   waitUntil,
 } from "./real-panel";
@@ -113,7 +114,7 @@ async function storePanel(steps: number[], double = false): Promise<{ panel: Rea
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1037-"));
   const store = path.join(dir, "line.zarr");
   lineStore(store, steps, double);
-  const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+  const panel = await openStore(p, vscode.Uri.file(store));
   await panel.waitSent(isType("gridReady"), 0, "the first render");
   return {
     panel,

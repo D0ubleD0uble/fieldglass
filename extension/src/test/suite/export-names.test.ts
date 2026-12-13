@@ -34,6 +34,7 @@ import {
   type Msg,
   openEditor,
   openReal,
+  openStore,
   type PageState,
   provider,
   type RealPanel,
@@ -341,7 +342,7 @@ suite("Export names, folders and buttons (#1039, #1112)", function () {
   test("a Zarr panel has both buttons in one row, and its CSV dialog starts in the store", async () => {
     const p = await provider();
     const store = fixture(path.join(ZARR_STORES(), "cf_v2"));
-    const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+    const panel = await openStore(p, vscode.Uri.file(store));
     try {
       await panel.waitSent(isType("gridReady"), 0, "the first render");
       const ids = exportButtons(await panel.drive([]), "the Zarr panel");

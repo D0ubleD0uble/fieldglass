@@ -22,7 +22,7 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import { ATTR_FULL_LIMIT, axisNotDated, lineNotDated, renderHtml } from "../../provider";
 import { cfTimeOrigin, coordinateTicks, datedAxis, heldSliceParts, noteLine, railTicks } from "../../render-panel";
-import { extensionPath, isType, type Msg, openEditor, openReal, provider } from "./real-panel";
+import { extensionPath, inventoryRowText, isType, type Msg, openEditor, openReal, openStore, provider } from "./real-panel";
 import { fakeWebview } from "./fake-webview";
 
 const DAMAGED = () => path.join(
@@ -204,8 +204,10 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     assert.ok(temperature, "temperature is kept");
     const p = await provider();
     const editor = await openEditor(p, DAMAGED());
-    const row = rowText(editor.html(), "Variables", "temperature");
-    assert.ok(row.includes(LONG_NAME_NOTE), `the editor's own page has it: ${row}`);
+    // The file can be drawn, so the editor lists it beside the map, the note
+    // in the variable's details (#1055).
+    const row = inventoryRowText(editor.html(), "temperature");
+    assert.ok(row?.includes(LONG_NAME_NOTE), `the editor's own page has it: ${row}`);
     const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: temperature.index }));
     try {
       await panel.waitSent(isType("gridReady"), 0, "temperature drawn");
@@ -417,7 +419,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const note = "the store holds no \"latitude/c/2\", so those values of \"latitude\" are its fill value, 0";
     assert.strictEqual(variable.coordinatesNotWritten, note, "the binding hands it on");
     const p = await provider();
-    const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(WINDOW_S2N())));
+    const panel = await openStore(p, vscode.Uri.file(WINDOW_S2N()), "t2m");
     try {
       await panel.waitSent(isType("gridReady"), 0, "t2m drawn");
       const state = await panel.drive([]);
