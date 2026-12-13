@@ -29,6 +29,7 @@ import {
   type UnavailableGroup,
 } from "../../render-panel";
 import { pageNumberOf, waitUntil } from "./real-panel";
+import { asWebviewUri, fakeWebview, pageData, withPageScript } from "./fake-webview";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -103,6 +104,7 @@ function withSlicePanel(p: FieldglassEditorProvider, open: () => void): FakePane
     webview: {
       html: "",
       cspSource: "vscode-webview:",
+      asWebviewUri,
       onDidReceiveMessage: (cb: (m: object) => void) => {
         onMessage = cb;
         return { dispose: () => undefined };
@@ -289,7 +291,7 @@ suite("Slice panel projection picker", () => {
     const native = loadNative();
     assert.ok(native, "native binding required");
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       { grid: { label: "source" }, reprojectable: false } as unknown as PanelField,
       "summary",
       native.colormaps(),
@@ -298,23 +300,23 @@ suite("Slice panel projection picker", () => {
     assert.match(html, /^\s*\[hidden\] \{ display: none !important; \}$/m);
   });
 
-  // The panel script calls these by name. A missing `.toString()` still
-  // parses — the script parse check cannot see an unbound name — and then
-  // throws on the first slice render.
+  // The panel script calls these by name, and its bundle carries them
+  // (#1809). An unbound name would parse and then throw on the first slice
+  // render.
   test("the panel script defines the picker helpers it calls", () => {
     const native = loadNative();
     assert.ok(native, "native binding required");
-    const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+    const html = withPageScript(renderImagePanelHtml(
+      fakeWebview(),
       { grid: { label: "latlon" }, reprojectable: true } as unknown as PanelField,
       "summary",
       native.colormaps(),
       native.combineOps(),
-    );
+    ));
     for (const name of ["applyReprojectable", "projectionOptionsHtml", "unavailableSummary", "unavailableItemsHtml"]) {
       assert.ok(html.includes(`function ${name}(`), `${name} is serialized into the script`);
     }
-    assert.match(html, /const MAP_PROJECTIONS = \[/, "and the targets it builds from");
+    assert.match(html, /(const|var) MAP_PROJECTIONS = \[/, "and the targets it builds from");
   });
 
   test("a NetCDF panel opened on an unplaceable variable offers the map targets for a placed one", async () => {
@@ -371,7 +373,7 @@ suite("Slice panel projection picker", () => {
     // The export is named for the variable drawn, not the one the panel opened
     // on — the same frozen-at-open shape as the picker.
     // Named for the file too, and with no "message", a GRIB word (#1038).
-    assert.match(panel.html(), /DEFAULT_PNG_NAME = "netcdf4_dimscale_lat_bnds\.png"/);
+    assert.strictEqual(pageData(panel.html()).defaultPngName, "netcdf4_dimscale_lat_bnds.png");
     // The slice drawn is in the name too (#1112): time 0 is 2020-01-01.
     assert.strictEqual(onTemperature.defaultPngName, "netcdf4_dimscale_temperature_time-2020-01-01.png");
 

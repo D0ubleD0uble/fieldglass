@@ -920,6 +920,14 @@ EOF
   (`location`, `help`, `cause`) are covered by
   `extension/src/test/suite/structured-errors.test.ts` and the browser
   conformance run.
+- **#1809, the page scripts as bundled modules.** Nothing a user sees is
+  meant to change, and every other section of this plan opens the render
+  panel or the file page, so it runs the bundled scripts from the installed
+  `.vsix`. A missing or broken bundle shows there as a panel that never
+  draws. The whole Electron suite runs both pages' scripts, and
+  `extension/src/test/suite/page-scripts.test.ts` holds the CSP, the one
+  nonce'd script per page, the JSON data block and the `localResourceRoots`.
+  The packaged smoke test opens a render panel from the built `.vsix`.
 - **#1974, `Format` detects TIFF and BUFR.** Nothing reads either yet, and
   the addon's `detectBytes` still answers `unknown` for both, so the extension
   shows a TIFF or BUFR file's first bytes as it did before. The detection rules

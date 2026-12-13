@@ -124,18 +124,19 @@
     "commands": [
       {
         "command": "fieldglass.openZarrStore",
-        "title": "Open Zarr Store\u2026",
+        "title": "Open Zarr Store…",
         "category": "Fieldglass"
       },
       {
         "command": "fieldglass.importColorTable",
-        "title": "Import Color Table\u2026",
+        "title": "Import Color Table…",
         "category": "Fieldglass"
       }
     ]
   },
   "scripts": {
-    "compile": "tsc -p ./",
+    "compile": "tsc -p ./ && npm run bundle",
+    "bundle": "esbuild render-panel=src/webview/render-panel/main.ts editor=src/webview/editor/main.ts --bundle --format=iife --platform=browser --target=es2020 --outdir=out/webview --log-level=warning",
     "watch": "tsc -watch -p ./",
     "lint": "eslint .",
     "pretest": "npm run compile",
@@ -149,6 +150,7 @@
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.60.0",
     "@vscode/test-electron": "^3.1.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
     "glob": "^15.0.0",

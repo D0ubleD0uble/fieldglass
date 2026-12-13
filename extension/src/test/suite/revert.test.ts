@@ -17,6 +17,7 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import { type FieldglassEditorProvider } from "../../provider";
 import { extensionPath, isType, type Msg, openEditor, openReal, pageNumberOf, provider } from "./real-panel";
+import { pageBundle, pageData } from "./fake-webview";
 
 function gribFixture(name: string): Buffer {
   return fs.readFileSync(path.join(extensionPath(), "src", "test", "fixtures", name));
@@ -427,11 +428,14 @@ suite("File: Revert File", function () {
 
 /** The editor page's own script, run against a stand-in document: the status
  *  elements it writes to, and the messages it posts. `receive` delivers a
- *  message to it as the webview would. */
+ *  message to it as the webview would. The script is the bundle the page
+ *  loads, and it reads the page's data block as it does there (#1809). */
 function runEditorScript(html: string) {
-  const script = /<script nonce="[^"]*">([\s\S]*?)<\/script>/.exec(html);
+  const script = pageBundle(html);
   assert.ok(script, "the page has its script");
-  const elements = new Map<string, { textContent: string }>();
+  const elements = new Map<string, { textContent: string }>([
+    ["fieldglass-page-data", { textContent: JSON.stringify(pageData(html)) }],
+  ]);
   const posted: Msg[] = [];
   const listeners: Array<(e: { data: Msg }) => void> = [];
   const el = (id: string) => {
@@ -439,7 +443,7 @@ function runEditorScript(html: string) {
     if (!e) elements.set(id, (e = { textContent: "" }));
     return e;
   };
-  vm.runInNewContext(script[1], {
+  vm.runInNewContext(script, {
     acquireVsCodeApi: () => ({ postMessage: (m: Msg) => posted.push(m) }),
     document: {
       getElementById: el,

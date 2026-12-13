@@ -16,6 +16,7 @@ import * as vscode from "vscode";
 
 import type { FieldglassApi } from "../../extension";
 import type { FieldglassDocument, FieldglassEditorProvider } from "../../provider";
+import { asWebviewUri, pageData } from "./fake-webview";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -1617,7 +1618,7 @@ const DRIVER = `
 
 /** The page with the driver ahead of the panel's script, under its nonce. */
 function withDriver(html: string): string {
-  const nonce = /<script nonce="([^"]+)">/.exec(html);
+  const nonce = /<script nonce="([^"]+)"/.exec(html);
   assert.ok(nonce, "the panel script carries a nonce");
   return html.replace("</head>", `<script nonce="${nonce[1]}">${DRIVER}</script>\n</head>`);
 }
@@ -2035,6 +2036,8 @@ export interface Editor {
   send(m: object): void;
   /** The editor page's HTML as the provider last wrote it. */
   html(): string;
+  /** The webview options the provider set on the editor page. */
+  options(): vscode.WebviewOptions;
   /** Every message the provider has posted to the editor page. */
   sent: Msg[];
   /** The document the editor is open on. */
@@ -2059,6 +2062,7 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
       html: "",
       options: {},
       cspSource: "vscode-webview:",
+      asWebviewUri,
       onDidReceiveMessage: (cb: (m: object) => void) => {
         handler = cb;
         return { dispose: () => undefined };
@@ -2081,6 +2085,7 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
   return {
     send: (m) => send({ page: pageNumberOf(editor.webview.html), ...m }),
     html: () => editor.webview.html,
+    options: () => editor.webview.options,
     sent,
     document: doc,
     close: () => {
@@ -2094,9 +2099,9 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
  *  would has to carry it too, or the provider takes the message for a page it
  *  has replaced. */
 export function pageNumberOf(html: string): number {
-  const page = /const PAGE = (\d+);/.exec(html);
-  assert.ok(page, "the panel script is numbered");
-  return Number(page[1]);
+  const page = pageData(html).page;
+  assert.ok(typeof page === "number", "the panel script is numbered");
+  return page;
 }
 
 export const isType = (type: string) => (m: Msg) => m && m.type === type;

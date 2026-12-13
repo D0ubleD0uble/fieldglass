@@ -1,7 +1,7 @@
 // Zoom and pan on the lat/lon targets (#245).
 //
 // A gesture is turned into a new lat/lon window by two pure functions, which the
-// panel script runs as serialized copies of the ones tested here. What is pinned:
+// panel script imports: the ones tested here. What is pinned:
 // the point under the pointer stays under it when zooming, in latitude on the
 // equirectangular target and in Mercator Y on Web Mercator (the space the image
 // rows are linear in); spans stay inside the world; a window is slid back from a
@@ -26,6 +26,7 @@ import {
   type PanelField,
 } from "../../render-panel";
 import { type Box, isType, type Msg, openEditor, openReal, provider, type RealPanel, waitUntil } from "./real-panel";
+import { fakeWebview, withPageScript } from "./fake-webview";
 
 const MERCATOR_MAX_LAT = 85.05112877980659;
 const EPS = 1e-9;
@@ -180,13 +181,13 @@ suite("Zoom and pan", () => {
   test("the panel offers the zoom controls with the bounds, and wires the gestures", () => {
     const native = loadNative();
     assert.ok(native, "native module must load");
-    const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+    const html = withPageScript(renderImagePanelHtml(
+      fakeWebview(),
       { grid: { label: "latlon" }, reprojectable: true } as unknown as PanelField,
       "summary",
       native.colormaps(),
       native.combineOps(),
-    );
+    ));
     const bounds = /<fieldset id="bounds-fieldset"[^>]* hidden>([\s\S]*?)<\/fieldset>/.exec(html);
     assert.ok(bounds, "the bounds fieldset exists, hidden until a lat/lon target is picked");
     for (const id of ["zoom-in", "zoom-out", "zoom-reset"]) {

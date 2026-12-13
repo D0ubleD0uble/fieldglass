@@ -9,6 +9,7 @@ import { loadNative, type MessageListing } from "../../native";
 import type { FieldglassDocument, FieldglassEditorProvider } from "../../provider";
 import { composeSubtitle, renderImagePanelHtml } from "../../render-panel";
 import { pageNumberOf, waitUntil } from "./real-panel";
+import { asWebviewUri, fakeWebview, withPageScript } from "./fake-webview";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -244,6 +245,7 @@ suite("Compare map band-limit label (#814)", () => {
         webview: {
           html: "",
           cspSource: "vscode-webview:",
+          asWebviewUri,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           onDidReceiveMessage: (cb: (m: any) => void) => {
             onMessage = cb;
@@ -331,7 +333,7 @@ suite("Compare map band-limit label (#814)", () => {
       vscode.extensions.getExtension(EXT_ID)!.extensionPath, "src", "test", "fixtures");
     const meta = native.open(
       fs.readFileSync(path.join(fixtures, "spectral_simple_t383.grib2"))).message(0);
-    const html = renderImagePanelHtml({ cspSource: "" } as unknown as vscode.Webview, meta, "summary", [], []);
+    const html = withPageScript(renderImagePanelHtml(fakeWebview(), meta, "summary", [], []));
     assert.ok(html.includes("function composeSubtitle("), "the panel script defines composeSubtitle");
     // Unconditional: at the handler's own indentation, not inside an `if`,
     // which would keep a label only field B carried after Compare is off.
