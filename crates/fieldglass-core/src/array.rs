@@ -1149,12 +1149,14 @@ impl UnreadAttributeNames {
 /// A code carries what names the thing at fault: the element type as the
 /// container spells it, the dimension, the rank.
 ///
-/// **Exhaustive on purpose**, unlike most of this crate's enums. The umbrella
-/// maps each code onto its wire twin with a `match`, and the workspace's `=`
-/// pins mean it always builds against this exact crate. A new code is then a
-/// compile error at the one place the wire must learn it, rather than a code
-/// that quietly crosses as something else. The wire type is the one that is
-/// `#[non_exhaustive]`, and a host keeps a fallback wording there.
+/// `#[non_exhaustive]`: a later release may add a code, when a reader declines
+/// something none of these name, so a `match` on it outside this crate keeps
+/// a wildcard arm that words a code it does not know. The `fieldglass` crate
+/// sends such a code to a host as `unsupported`, with the reader's `reason`
+/// unchanged. A test there holds every code in `one_of_each` (behind the
+/// `testing` feature) to a wire code of its own, so a code added here
+/// without a wire twin fails that test rather than crossing as `unsupported`
+/// unnoticed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
@@ -1165,6 +1167,7 @@ impl UnreadAttributeNames {
         rename_all_fields = "camelCase"
     )
 )]
+#[non_exhaustive]
 pub enum LeftOutCause {
     /// An element type this build does not decode: a compound or
     /// variable-length HDF5 type, a 16-bit float, a complex number.
@@ -1210,6 +1213,48 @@ pub enum LeftOutCause {
         /// array's; not a key into any table.
         codec: String,
     },
+}
+
+impl LeftOutCause {
+    /// One value of every code, in declaration order, for a test of code
+    /// that maps or words each one. Behind the `testing` feature.
+    ///
+    /// The `match` inside names every code with no wildcard, and
+    /// `#[non_exhaustive]` does not apply inside this crate, so a code added
+    /// to the enum stops this crate's tests from building until it is named
+    /// there, beside the list it has to join.
+    #[cfg(any(feature = "testing", test))]
+    pub fn one_of_each() -> Vec<Self> {
+        let all = vec![
+            Self::UnsupportedDtype {
+                dtype: "<f2".to_string(),
+            },
+            Self::Text,
+            Self::DimensionClash {
+                dimension: "x".to_string(),
+            },
+            Self::Unsupported,
+            Self::UnreadableMetadata,
+            Self::TooFewDimensions { rank: 1 },
+            Self::Coordinate,
+            Self::UnsupportedCodec {
+                codec: "bz2".to_string(),
+            },
+        ];
+        for cause in &all {
+            match cause {
+                Self::UnsupportedDtype { .. }
+                | Self::Text
+                | Self::DimensionClash { .. }
+                | Self::Unsupported
+                | Self::UnreadableMetadata
+                | Self::TooFewDimensions { .. }
+                | Self::Coordinate
+                | Self::UnsupportedCodec { .. } => {}
+            }
+        }
+        all
+    }
 }
 
 /// Where a container's arrays are read from: the array-level IO seam (#658).
@@ -1800,6 +1845,15 @@ impl CfUnpacking {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `one_of_each` holds each code once (#2055), so a test that walks it
+    /// sees every code and no code twice.
+    #[test]
+    fn one_of_each_left_out_cause_names_each_code_once() {
+        let all = LeftOutCause::one_of_each();
+        let codes: std::collections::HashSet<_> = all.iter().map(std::mem::discriminant).collect();
+        assert_eq!(codes.len(), all.len(), "a code listed twice: {all:?}");
+    }
 
     /// Every refusal that says the file is fine ends its sentence with a
     /// period (#1677), the one a host shows as the note's last word.
