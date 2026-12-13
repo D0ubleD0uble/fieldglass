@@ -398,8 +398,9 @@ pub(crate) fn resolve_colormap(
                 .map(|c| c.name())
                 .collect();
             Error::invalid_option(format!(
-                "unknown colormap {name:?} (expected one of {})",
-                known.join(", ")
+                "unknown colormap {name} (expected one of {})",
+                known.join(", "),
+                name = fieldglass_core::quoted(name)
             ))
         }),
     }
@@ -429,7 +430,8 @@ pub(crate) fn parse_scale(name: Option<&str>) -> Result<ScaleMode, Error> {
 pub(crate) fn colormap_from_table(table: &[u8], name: Option<&str>) -> Result<Colormap, Error> {
     if let Some(name) = name {
         return Err(Error::invalid_option(format!(
-            "both a colormap name ({name:?}) and a colormap table were given; send one"
+            "both a colormap name ({name}) and a colormap table were given; send one",
+            name = fieldglass_core::quoted(name)
         )));
     }
     let lut: &[u8; 256 * 3] = table.try_into().map_err(|_| {
@@ -580,9 +582,10 @@ impl ResolvedOptions {
             }),
             other => {
                 return Err(Error::invalid_option(format!(
-                    "unknown projection {other:?} (expected \"source\", \"equirectangular\", \
+                    "unknown projection {other} (expected \"source\", \"equirectangular\", \
                          \"web_mercator\", \"orthographic\", \"polar_stereographic\", \
-                         \"mollweide\", \"robinson\", or \"equal_earth\")"
+                         \"mollweide\", \"robinson\", or \"equal_earth\")",
+                    other = fieldglass_core::quoted(other)
                 )));
             }
         };
@@ -591,7 +594,8 @@ impl ResolvedOptions {
             "bilinear" => Resampling::Bilinear,
             other => {
                 return Err(Error::invalid_option(format!(
-                    "unknown resampling {other:?} (expected \"nearest\" or \"bilinear\")"
+                    "unknown resampling {other} (expected \"nearest\" or \"bilinear\")",
+                    other = fieldglass_core::quoted(other)
                 )));
             }
         };
@@ -4329,7 +4333,8 @@ pub fn field_csv(
             })
         }
         other => Err(Error::invalid_option(format!(
-            "unknown CSV format {other:?} (expected \"long\" or \"matrix\")"
+            "unknown CSV format {other} (expected \"long\" or \"matrix\")",
+            other = fieldglass_core::quoted(other)
         ))),
     }
 }

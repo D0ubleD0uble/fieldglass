@@ -3470,10 +3470,13 @@ impl ZarrStore {
         if !directory_store::is_store_root(&root) {
             return Err(Error::UnsupportedFormat {
                 detail: format!(
-                    "{path} is not a Zarr store: it holds none of {}. A store is a \
+                    "{} is not a Zarr store: it holds none of {}. A store is a \
                      directory of metadata documents and chunks; the `.zarr` suffix is \
                      a convention and not what this checks.",
-                    directory_store::ROOT_MARKERS.join(", ")
+                    fieldglass::quoted(&path),
+                    directory_store::ROOT_MARKERS
+                        .map(|m| format!("`{m}`"))
+                        .join(", ")
                 ),
             }
             .into());
@@ -5718,7 +5721,7 @@ mod zarr_handle_tests {
                 .render_slice(0, 0, 1, vec![], opts())
                 .expect_err("too few indices");
             assert!(
-                e.to_string().contains(&format!("{name:?}")),
+                e.to_string().contains(&fieldglass::quoted(name)),
                 "{folder}: {e}"
             );
         }
@@ -6012,7 +6015,7 @@ mod netcdf_slice_tests {
             .into_iter()
             .next()
             .expect("a renderable variable");
-        let quoted = format!("{:?}", var.name);
+        let quoted = fieldglass::quoted(&var.name);
         assert!(quoted.starts_with('"'), "{quoted}");
 
         let err = handle
@@ -6068,7 +6071,7 @@ mod netcdf_slice_tests {
             "stored with its group: {}",
             var.name
         );
-        let quoted = format!("{:?}", presented_name(&var.name));
+        let quoted = fieldglass::quoted(presented_name(&var.name));
 
         let rank = handle
             .slice_plane(&var, 1, 1, &[0, 0, 0])
