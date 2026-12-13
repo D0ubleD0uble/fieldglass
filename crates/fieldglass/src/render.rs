@@ -330,6 +330,7 @@ impl Source<'_> {
     fn refused_as(&self) -> &str {
         match self.geometry {
             Ok(GridGeometry::Unsupported { label, .. }) => label,
+            Ok(g @ GridGeometry::Unstructured(_)) => g.label(),
             _ => self.family,
         }
     }
@@ -1286,6 +1287,14 @@ pub(crate) fn require_reprojectable(
                 )))
             }
         }
+        // Modeled, and placed by coordinates from another file once this
+        // session has them; until then nothing places a point (ADR-0019 D9).
+        GridGeometry::Unstructured(g) => Err(Error::unsupported(format!(
+            "the unstructured grid (grid {}, reference {}) has its cell positions in a \
+             separate grid file that this session does not have, so it cannot be reprojected",
+            g.number_of_grid_used(),
+            g.number_of_grid_in_reference()
+        ))),
         GridGeometry::Unsupported { .. } => {
             Err(Error::unsupported(match geometry.declined_family() {
                 Some(declined) => {
@@ -2648,7 +2657,10 @@ impl crate::api::GridSupport {
         // does not model never warps, and is answered without formatting the
         // refusal `require_reprojectable` would build for it.
         let bilinear = geometry.resampling() == GridResampling::Any
-            && !matches!(geometry, GridGeometry::Unsupported { .. })
+            && !matches!(
+                geometry,
+                GridGeometry::Unsupported { .. } | GridGeometry::Unstructured(_)
+            )
             && (positions || reprojects());
         Self {
             contours: joins,

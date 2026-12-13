@@ -42,10 +42,14 @@ use crate::projection::{GridFingerprint, GridIndex, GridResampling, LonLatBox};
 /// middle of each range, so it costs one `u32` per cell beyond the coordinates
 /// themselves.
 ///
-/// `Clone` and `PartialEq` are both `O(n)` and, at a million cells, both move
-/// or read about 28 MB. Neither belongs on a per-repaint path: borrow the index
-/// and key a cache on [`fingerprint`](Self::fingerprint).
-#[derive(Debug, Clone, PartialEq)]
+/// `Clone` is cheap: the centers and the tree are shared, so a clone costs two
+/// reference counts, not the 28 bytes a cell the index holds (#420; an ICON
+/// global grid is 2,949,120 cells, about 83 MB). `PartialEq` is `O(n)` and,
+/// at a million cells, reads about 28 MB, except between an index and its own
+/// clones, which it answers by pointer. It does not belong on a per-repaint
+/// path: key a cache on [`fingerprint`](Self::fingerprint), which is computed
+/// once, when the index is built.
+#[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -58,11 +62,28 @@ pub struct SpatialIndex {
     /// the source left non-finite (a NetCDF fill value in a coordinate
     /// variable) is stored so indices stay aligned, but never entered into the
     /// tree, so it can never be returned.
-    xyz: Vec<[f64; 3]>,
+    xyz: std::sync::Arc<[[f64; 3]]>,
     /// Cell indices, permuted into k-d tree order. Excludes non-finite centers.
-    tree: Vec<u32>,
+    tree: std::sync::Arc<[u32]>,
     /// Chord beyond which a query is off the grid rather than near its edge.
     max_chord: f64,
+    /// [`fingerprint`](Self::fingerprint)'s answer, computed when the centers
+    /// or the cutoff are set, so asking it is free.
+    fingerprint: u64,
+}
+
+impl PartialEq for SpatialIndex {
+    /// Every center, every tree entry and the cutoff, as the derived
+    /// comparison read them, after a pointer check that answers an index and
+    /// its own clones without reading their cells.
+    fn eq(&self, other: &Self) -> bool {
+        let shared = std::sync::Arc::ptr_eq(&self.xyz, &other.xyz)
+            && std::sync::Arc::ptr_eq(&self.tree, &other.tree);
+        self.ni == other.ni
+            && self.nj == other.nj
+            && self.max_chord.to_bits() == other.max_chord.to_bits()
+            && (shared || (self.xyz == other.xyz && self.tree == other.tree))
+    }
 }
 
 /// How far past the grid's own spacing a query may sit and still be counted as
@@ -114,11 +135,13 @@ impl SpatialIndex {
         let mut index = Self {
             ni,
             nj,
-            xyz,
-            tree,
+            xyz: xyz.into(),
+            tree: tree.into(),
             max_chord: f64::INFINITY,
+            fingerprint: 0,
         };
         index.max_chord = index.measure_spacing() * EDGE_SLACK;
+        index.fingerprint = index.measure_fingerprint();
         Some(index)
     }
 
@@ -128,6 +151,7 @@ impl SpatialIndex {
     pub fn with_max_distance(mut self, metres: f64, earth_radius_m: f64) -> Self {
         let theta = (metres / earth_radius_m).clamp(0.0, std::f64::consts::PI);
         self.max_chord = 2.0 * (theta / 2.0).sin();
+        self.fingerprint = self.measure_fingerprint();
         self
     }
 
@@ -149,6 +173,11 @@ impl SpatialIndex {
     /// where the alternative — an `O(n)` comparison per repaint — is the real
     /// hazard. `==` remains available and exact for anywhere else.
     pub fn fingerprint(&self) -> u64 {
+        self.fingerprint
+    }
+
+    /// What [`fingerprint`](Self::fingerprint) answers, read from the cells.
+    fn measure_fingerprint(&self) -> u64 {
         // Over the raw bit patterns, a word at a time, through the one fold
         // the crate has (`GridFingerprint`). Not cryptographic: the threat
         // here is two grids in one session colliding, not an adversary.
@@ -282,7 +311,7 @@ impl SpatialIndex {
         let mut lat_min = f64::INFINITY;
         let mut lat_max = f64::NEG_INFINITY;
         let mut lons: Vec<f64> = Vec::with_capacity(self.tree.len());
-        for &cell in &self.tree {
+        for &cell in self.tree.iter() {
             let v = self.xyz[cell as usize];
             lat_min = lat_min.min(v[2].clamp(-1.0, 1.0).asin().to_degrees());
             lat_max = lat_max.max(v[2].clamp(-1.0, 1.0).asin().to_degrees());

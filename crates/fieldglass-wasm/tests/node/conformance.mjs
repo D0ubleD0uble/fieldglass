@@ -391,6 +391,11 @@ function run(caseSpec, bytes) {
   // 149 leaked sessions over the committed corpus is not much, but a runner
   // that ignores the contract it is checking is not a good example of it.
   try {
+    // The files the case attaches, in order, as a page hands over a grid's
+    // CLAT and CLON (#420).
+    for (const more of caseSpec.args.attach ?? []) {
+      handle.attachGrid(new Uint8Array(readFileSync(join(repoRoot, 'crates', more))));
+    }
     // A call on a handle the caller closed (#1203).
     if (caseSpec.args.closed === true) handle.close();
     return withHandle(caseSpec, handle);

@@ -20,7 +20,7 @@
 
 use fieldglass_core::{
     GaussianParams, GridGeometry, LatLonParams, MercatorParams, RotatedLatLonParams,
-    is_oblate_spheroid, reduced_raster_width,
+    UnstructuredGrid, is_oblate_spheroid, reduced_raster_width,
 };
 
 use crate::gds::{GridDefinitionSection, GridTemplate};
@@ -222,14 +222,16 @@ impl From<&GridDefinitionSection> for GridGeometry {
                 None => declined(gds),
             },
             // An unstructured grid has no geometry of its own until its
-            // coordinates arrive from another file (ADR-0019). It carries the
-            // section's fingerprint, which covers the UUID, the grid and
+            // coordinates arrive from another file (ADR-0019 D9). It carries
+            // the identity they are matched by, the UUID, the grid and
             // reference numbers and the point count, so two fields on
             // different meshes never line up by the family name alone (#962).
-            GridTemplate::Unstructured(_) => Self::Unsupported {
-                label: gds.template_name(),
-                declared: Some(gds.fingerprint),
-            },
+            GridTemplate::Unstructured(t) => Self::Unstructured(UnstructuredGrid::new(
+                t.uuid_of_h_grid,
+                t.number_of_grid_used,
+                t.number_of_grid_in_reference,
+                t.number_of_points,
+            )),
             _ => Self::Unsupported {
                 label: gds.template_name(),
                 declared: None,
@@ -270,7 +272,12 @@ mod tests {
             };
             for msg in &reader.messages {
                 let geom = GridGeometry::from(&*msg.gds);
-                if matches!(geom, GridGeometry::Unsupported { .. }) {
+                // Neither places a point: an unstructured grid's positions
+                // are in another file (ADR-0019).
+                if matches!(
+                    geom,
+                    GridGeometry::Unsupported { .. } | GridGeometry::Unstructured(_)
+                ) {
                     continue;
                 }
                 seen.insert(geom.kind().to_string());

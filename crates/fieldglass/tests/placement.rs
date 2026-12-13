@@ -251,7 +251,21 @@ fn an_unstructured_grid_without_coordinates_is_grid_unresolved() {
     let grid = info.grid.as_ref().expect("a GRIB2 message declares a grid");
     assert_eq!(grid.placement, Placement::GridUnresolved);
     assert_eq!(grid.label, "unstructured_grid");
+    assert_eq!(grid.kind, "unstructured");
     assert_eq!((grid.ni, grid.nj), (Some(542_040), Some(1)));
+    // The grid it needs is named beside the placement (ADR-0019 D8), so a
+    // host can say which CLAT and CLON to attach.
+    let named = info
+        .unstructured_grid
+        .as_ref()
+        .expect("a §3.101 message names its grid");
+    assert_eq!(named.uuid, "c6b12daa-91ad-6404-5b26-c1b6452a2a20");
+    assert_eq!(
+        (named.number_of_grid_used, named.number_of_grid_in_reference),
+        (47, 1)
+    );
+    assert_eq!(named.points, 542_040);
+    assert_eq!(named.model.as_deref(), Some("ICON-D2"));
     assert_eq!(grid.corners, None);
     assert_eq!(grid.bounds_lonlat, None);
     assert_eq!(
@@ -287,8 +301,8 @@ fn an_unstructured_grid_without_coordinates_is_grid_unresolved() {
 }
 
 /// Two §3.101 fields on different meshes never combine cell for cell, even
-/// with the same point count: the geometry carries §3's fingerprint, which
-/// covers the grid's UUID (#962's hazard, for the label `unstructured_grid`).
+/// with the same point count: the geometry carries the grid's identity, its
+/// UUID among it (#962's hazard, for the label `unstructured_grid`).
 /// The same field combines with itself.
 #[test]
 fn unstructured_grids_on_different_meshes_do_not_combine() {

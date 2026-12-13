@@ -1,0 +1,463 @@
+//! Coordinates for a grid that keeps them outside its messages: GRIB2
+//! template 3.101, the general unstructured grid DWD publishes ICON on
+//! (ADR-0019, #420).
+//!
+//! A §3.101 message names its grid by four numbers and states no position.
+//! DWD publishes each grid's cell centers as two more messages on the same
+//! grid, CLAT and CLON (parameters 0/191/1 and 0/191/2). This module finds
+//! them, in the order ADR-0019 D2 gives:
+//!
+//! 1. CLAT and CLON messages in the session's own file;
+//! 2. CLAT and CLON a host hands to [`Session::attach_grid`].
+//!
+//! A field and its coordinates match when all four numbers agree (D3):
+//! `uuidOfHGrid`, `numberOfGridUsed`, `numberOfGridInReference` and the point
+//! count. DWD's edge midpoints (`ELAT`) share the first two with the cell
+//! centers and differ in the other two, so a key on fewer would place a field
+//! on the wrong points without an error. Coordinates are read only from DWD
+//! (center 78) in this release: ECMWF names the same parameters on its ocean
+//! grids, with a numbering of its own.
+//!
+//! Once a grid has both halves, its cell centers become a
+//! [`SpatialIndex`](fieldglass_core::SpatialIndex), and the placement over it
+//! is built once per grid and kept for the session (D5): every field on the
+//! grid shares it, and the index is shared rather than copied by everything
+//! that places one of them.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use fieldglass_core::{GridGeometry, Scan, SpatialIndex, UnstructuredGrid};
+use fieldglass_grib2::UnstructuredAxis;
+use fieldglass_grib2::gds::{GridDefinitionSection, GridTemplate};
+
+use super::{Bytes, Reader, Session};
+use crate::api::{Georef, Placement, UnstructuredGridInfo};
+use crate::error::Error;
+
+/// DWD's center number, the one center whose 0/191/1 and 0/191/2 are read as
+/// coordinates in this release (ADR-0019 D3).
+const CENTRE_DWD: u16 = 78;
+
+/// How far past a pole a latitude may read and still be taken as the pole's
+/// side of it: more than the packing error of a 16-bit CLAT (under a
+/// thousandth of a degree over the whole sphere) and far less than any real
+/// cell. Past it the value is no latitude, and the coordinates are refused.
+const POLE_SLACK_DEG: f64 = 0.01;
+
+/// The coordinates a session has for its unstructured grids: what hosts
+/// attached, and the placement built for each grid once it was asked for.
+#[derive(Default)]
+pub(super) struct UnstructuredGrids {
+    /// Halves handed to [`Session::attach_grid`], by the grid they place.
+    attached: HashMap<UnstructuredGrid, Halves>,
+    /// The placement of each grid asked about, `None` where it has no
+    /// coordinates or they place nothing. Cleared for a grid when more of its
+    /// coordinates are attached.
+    placed: RefCell<HashMap<UnstructuredGrid, Option<Arc<Georef>>>>,
+}
+
+/// Not the coordinates: they are a number a cell, and a session's `Debug`
+/// would print half a million of them.
+impl std::fmt::Debug for UnstructuredGrids {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnstructuredGrids")
+            .field("attached", &self.attached.len())
+            .field("placed", &self.placed.borrow().len())
+            .finish()
+    }
+}
+
+/// One grid's attached latitudes and longitudes, in degrees, one per point; a
+/// point the message masks is `NaN`, which the index leaves out.
+#[derive(Default)]
+struct Halves {
+    lat: Option<Arc<[f64]>>,
+    lon: Option<Arc<[f64]>>,
+}
+
+impl Halves {
+    fn get(&self, axis: UnstructuredAxis) -> Option<&Arc<[f64]>> {
+        match axis {
+            UnstructuredAxis::Latitude => self.lat.as_ref(),
+            // `UnstructuredAxis` is `#[non_exhaustive]`; only the two above
+            // are ever collected (see `coordinate_of`).
+            _ => self.lon.as_ref(),
+        }
+    }
+
+    fn set(&mut self, axis: UnstructuredAxis, values: Arc<[f64]>) {
+        match axis {
+            UnstructuredAxis::Latitude => self.lat = Some(values),
+            _ => self.lon = Some(values),
+        }
+    }
+}
+
+/// The identity a §3.101 section states, and `None` for any other template.
+pub(super) fn identity(gds: &GridDefinitionSection) -> Option<UnstructuredGrid> {
+    match gds.template {
+        GridTemplate::Unstructured(t) => Some(UnstructuredGrid::new(
+            t.uuid_of_h_grid,
+            t.number_of_grid_used,
+            t.number_of_grid_in_reference,
+            t.number_of_points,
+        )),
+        _ => None,
+    }
+}
+
+/// What [`MessageInfo::unstructured_grid`](crate::api::MessageInfo::unstructured_grid)
+/// reports for a message from `centre` on `gds`: `Some` for §3.101 only.
+pub(super) fn info(centre: u16, gds: &GridDefinitionSection) -> Option<UnstructuredGridInfo> {
+    let grid = identity(gds)?;
+    Some(UnstructuredGridInfo {
+        uuid: grid.uuid_text(),
+        number_of_grid_used: grid.number_of_grid_used(),
+        number_of_grid_in_reference: grid.number_of_grid_in_reference(),
+        points: grid.points(),
+        model: model(centre, grid.number_of_grid_used()).map(str::to_string),
+    })
+}
+
+/// The model DWD runs on its grid `number`, from the grid numbers the
+/// scoping of #419 read off DWD's open data (ADR-0019 D2). For display only:
+/// DWD regridded ICON-EU in 2026, so a number can be reused, and nothing is
+/// matched on this.
+fn model(centre: u16, number: u32) -> Option<&'static str> {
+    match (centre, number) {
+        (CENTRE_DWD, 47) => Some("ICON-D2"),
+        (CENTRE_DWD, 62) => Some("ICON-EU"),
+        (CENTRE_DWD, 26) => Some("ICON"),
+        _ => None,
+    }
+}
+
+/// The coordinate message `msg` is, when it is one this release reads: a
+/// §3.101 CLAT or CLON from DWD.
+fn coordinate_of(
+    msg: &fieldglass_grib2::Grib2Message,
+) -> Option<(UnstructuredAxis, UnstructuredGrid)> {
+    let c = msg.unstructured_coordinate()?;
+    if msg.ids.centre != CENTRE_DWD {
+        return None;
+    }
+    let axis = match c.axis {
+        UnstructuredAxis::Latitude => UnstructuredAxis::Latitude,
+        UnstructuredAxis::Longitude => UnstructuredAxis::Longitude,
+        _ => return None,
+    };
+    Some((axis, identity(&msg.gds)?))
+}
+
+/// Message `j`'s values as one coordinate of `grid`'s points, in degrees, or
+/// why they are not.
+///
+/// A point the message masks is `NaN`, so the index leaves it out and the
+/// field's value there is never drawn; the other points keep their places.
+fn coordinate_values(
+    reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+    j: usize,
+    axis: UnstructuredAxis,
+    grid: &UnstructuredGrid,
+) -> Result<Arc<[f64]>, Error> {
+    let raw = reader.decode_message_values(j)?;
+    if raw.len() != grid.points() as usize {
+        return Err(Error::decode(format!(
+            "the {} message decodes {} values for a grid of {} points",
+            axis_name(axis),
+            raw.len(),
+            grid.points()
+        )));
+    }
+    let values: Arc<[f64]> = raw.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+    if axis == UnstructuredAxis::Latitude
+        && let Some((k, lat)) = values
+            .iter()
+            .enumerate()
+            .find(|(_, v)| v.abs() > 90.0 + POLE_SLACK_DEG)
+    {
+        return Err(Error::decode(format!(
+            "the CLAT message gives point {k} a latitude of {lat}, which is past a pole"
+        )));
+    }
+    if let Some(k) = values.iter().position(|v| v.is_infinite()) {
+        return Err(Error::decode(format!(
+            "the {} message gives point {k} no finite position",
+            axis_name(axis)
+        )));
+    }
+    Ok(values)
+}
+
+fn axis_name(axis: UnstructuredAxis) -> &'static str {
+    match axis {
+        UnstructuredAxis::Latitude => "CLAT",
+        _ => "CLON",
+    }
+}
+
+/// `grid` as a refusal names it.
+fn describe(grid: &UnstructuredGrid) -> String {
+    format!(
+        "grid {}, reference {}, {} points, UUID {}",
+        grid.number_of_grid_used(),
+        grid.number_of_grid_in_reference(),
+        grid.points(),
+        grid.uuid_text()
+    )
+}
+
+/// The parts of the match key (ADR-0019 D3) on which `a` and `b` differ, by
+/// their eccodes names, in the key's order.
+fn differences(a: &UnstructuredGrid, b: &UnstructuredGrid) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if a.uuid() != b.uuid() {
+        out.push("uuidOfHGrid");
+    }
+    if a.number_of_grid_used() != b.number_of_grid_used() {
+        out.push("numberOfGridUsed");
+    }
+    if a.number_of_grid_in_reference() != b.number_of_grid_in_reference() {
+        out.push("numberOfGridInReference");
+    }
+    if a.points() != b.points() {
+        out.push("numberOfDataPoints");
+    }
+    out
+}
+
+/// The refusal for coordinates of `grid` that no field in a session on
+/// `fields` matches: the field nearest it, and what differs.
+fn no_field_matches(grid: &UnstructuredGrid, fields: &[(usize, UnstructuredGrid)]) -> Error {
+    let nearest = fields
+        .iter()
+        .map(|(i, f)| (i, f, differences(grid, f)))
+        .min_by_key(|(_, _, d)| d.len());
+    let detail = match nearest {
+        None => format!(
+            "the coordinates are for {}, and no message in this session is on a §3.101 \
+             unstructured grid",
+            describe(grid)
+        ),
+        Some((i, field, differ)) => format!(
+            "the coordinates are for {}, and no message in this session is on that grid: the \
+             nearest, message {i}, is on {} and differs in {}",
+            describe(grid),
+            describe(field),
+            differ.join(", ")
+        ),
+    };
+    Error::InvalidOption {
+        detail,
+        range_refusal: None,
+    }
+}
+
+impl Session {
+    /// Attach the cell coordinates of an unstructured grid from another file,
+    /// so the session's fields on that grid can be drawn (ADR-0019 D2 step 2).
+    ///
+    /// `bytes` are a GRIB2 file holding DWD's CLAT or CLON messages, or both:
+    /// the latitude (0/191/1) and longitude (0/191/2) of the points of a
+    /// §3.101 grid, from center 78. DWD publishes each as its own file, so a
+    /// host attaches them one call at a time, in either order. A grid with one
+    /// half stays [`Placement::GridUnresolved`] until the other arrives, from
+    /// a later call or from the session's own file. Its other messages are not
+    /// coordinates, and nothing is read from them.
+    ///
+    /// Every coordinate message must match a field already in this session on
+    /// all four numbers of the grid key: `uuidOfHGrid`, `numberOfGridUsed`,
+    /// `numberOfGridInReference` and the point count (D3). Once both halves
+    /// of a grid are here, every message on it is placed: list it again, and
+    /// its placement reads `placed`. A call that is refused keeps nothing it
+    /// was given.
+    ///
+    /// A session keeps the first coordinates it has for a grid: CLAT and CLON
+    /// in its own file come before any attached, and a half already attached
+    /// is not replaced.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WrongAddressing`] for a session over a container of
+    /// variables, asked before the bytes are read.
+    /// [`Error::UnsupportedFormat`] for bytes that are no GRIB2 file, and what
+    /// opening them refuses with otherwise. [`Error::InvalidOption`] when they
+    /// hold no CLAT or CLON message; when one matches no message in this
+    /// session, naming the nearest and the parts of the key that differ; and
+    /// when this session already has that half of that grid.
+    /// [`Error::Unsupported`] when the only coordinates in them are from a
+    /// center other than DWD's. [`Error::Decode`] when a coordinate message
+    /// does not decode to one finite position a point, or gives a latitude
+    /// past a pole.
+    pub fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
+        // Asked first, as `message` asks it: a container of variables has no
+        // message for coordinates to place, whatever the bytes hold.
+        #[cfg(any(feature = "netcdf", feature = "zarr"))]
+        if matches!(self.reader, Reader::Arrays(_)) {
+            return Err(Error::WrongAddressing {
+                expected: "variables".to_string(),
+                detail: "`attach_grid` places messages on a §3.101 grid, and a container of \
+                         variables holds none"
+                    .to_string(),
+            });
+        }
+        let other = Session::open(bytes)?;
+        let theirs = match &other.reader {
+            Reader::Grib2(theirs) => theirs,
+            // A build with GRIB2 alone opens nothing else.
+            #[allow(unreachable_patterns)]
+            _ => {
+                return Err(Error::UnsupportedFormat {
+                    detail: "grid coordinates are GRIB2 CLAT and CLON messages, and these bytes \
+                             are no GRIB2 file"
+                        .to_string(),
+                });
+            }
+        };
+        let mut found = Vec::new();
+        let mut foreign = false;
+        for (j, msg) in theirs.messages.iter().enumerate() {
+            match coordinate_of(msg) {
+                Some((axis, grid)) => found.push((j, axis, grid)),
+                None => foreign |= msg.unstructured_coordinate().is_some(),
+            }
+        }
+        if found.is_empty() {
+            return Err(if foreign {
+                Error::unsupported(
+                    "these bytes hold the coordinates of an unstructured grid from a center \
+                     other than DWD (78), whose CLAT and CLON are the only ones this build reads",
+                )
+            } else {
+                Error::InvalidOption {
+                    detail: "these bytes hold no CLAT or CLON message: no latitude (0/191/1) or \
+                             longitude (0/191/2) on a §3.101 unstructured grid"
+                        .to_string(),
+                    range_refusal: None,
+                }
+            });
+        }
+        let fields = self.unstructured_fields();
+        let mut staged: Vec<(UnstructuredGrid, UnstructuredAxis, Arc<[f64]>)> = Vec::new();
+        for (j, axis, grid) in found {
+            if !fields.iter().any(|(_, f)| *f == grid) {
+                return Err(no_field_matches(&grid, &fields));
+            }
+            let held = self.in_file_coordinate(&grid, axis).is_some()
+                || self
+                    .grids
+                    .attached
+                    .get(&grid)
+                    .and_then(|h| h.get(axis))
+                    .is_some()
+                || staged.iter().any(|(g, a, _)| *g == grid && *a == axis);
+            if held {
+                return Err(Error::InvalidOption {
+                    detail: format!(
+                        "this session already has the {} of {}, and keeps the first it was given",
+                        axis_name(axis),
+                        describe(&grid)
+                    ),
+                    range_refusal: None,
+                });
+            }
+            let values = coordinate_values(theirs, j, axis, &grid)?;
+            staged.push((grid, axis, values));
+        }
+        for (grid, axis, values) in staged {
+            self.grids
+                .attached
+                .entry(grid)
+                .or_default()
+                .set(axis, values);
+            self.grids.placed.get_mut().remove(&grid);
+        }
+        Ok(())
+    }
+
+    /// Every message of this session on a §3.101 grid, with its grid.
+    fn unstructured_fields(&self) -> Vec<(usize, UnstructuredGrid)> {
+        match &self.reader {
+            Reader::Grib2(r) => r
+                .messages
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| identity(&m.gds).map(|g| (i, g)))
+                .collect(),
+            // Only GRIB2 has the template.
+            #[allow(unreachable_patterns)]
+            _ => Vec::new(),
+        }
+    }
+
+    /// The first message of this session's own file that is the `axis`
+    /// coordinate of `grid`.
+    fn in_file_coordinate(&self, grid: &UnstructuredGrid, axis: UnstructuredAxis) -> Option<usize> {
+        let r = match &self.reader {
+            Reader::Grib2(r) => r,
+            #[allow(unreachable_patterns)]
+            _ => return None,
+        };
+        r.messages
+            .iter()
+            .position(|m| coordinate_of(m).is_some_and(|(a, g)| a == axis && g == *grid))
+    }
+
+    /// The placement of message `i`'s §3.101 grid, when this session has
+    /// coordinates for it that place something: built the first time a grid
+    /// is asked about and kept (ADR-0019 D5). `None` for any other template.
+    pub(super) fn unstructured_placement(
+        &self,
+        reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+        i: usize,
+    ) -> Option<Arc<Georef>> {
+        let grid = identity(&reader.messages[i].gds)?;
+        if let Some(kept) = self.grids.placed.borrow().get(&grid) {
+            return kept.clone();
+        }
+        let built = self.place_unstructured(reader, &grid).map(Arc::new);
+        self.grids.placed.borrow_mut().insert(grid, built.clone());
+        built
+    }
+
+    /// `grid`'s placement from the first coordinates this session has for it,
+    /// in the order of ADR-0019 D2: its own file's, then attached ones.
+    ///
+    /// `None` when a half is missing, and when the coordinates in the file do
+    /// not decode to positions: such a grid stays `grid_unresolved`, and the
+    /// same CLAT and CLON attached say why.
+    fn place_unstructured(
+        &self,
+        reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+        grid: &UnstructuredGrid,
+    ) -> Option<Georef> {
+        let half = |axis| -> Option<Arc<[f64]>> {
+            match self.in_file_coordinate(grid, axis) {
+                Some(j) => coordinate_values(reader, j, axis, grid).ok(),
+                None => self.grids.attached.get(grid)?.get(axis).cloned(),
+            }
+        };
+        let lat = half(UnstructuredAxis::Latitude)?;
+        let lon = half(UnstructuredAxis::Longitude)?;
+        // One row of N cells, as the values decode: never a 2-D shape
+        // factored from N, which would offer contours over cells in list
+        // order (#1986).
+        let index = SpatialIndex::new(grid.points(), 1, &lat, &lon)?;
+        drop((lat, lon));
+        let geometry = GridGeometry::Lookup(index);
+        let georef = Georef::from_container(
+            &geometry,
+            // §3.101 states no scanning mode: the points are in the order of
+            // the grid's own list, which is the order `grib2_scan` reads for
+            // a template with none.
+            Scan::north_down(),
+            "unstructured_grid",
+            None,
+            Placement::NoRaster,
+            Some((grid.points(), 1)),
+        );
+        Some(georef)
+    }
+}

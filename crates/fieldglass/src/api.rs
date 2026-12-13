@@ -766,9 +766,11 @@ api_type! {
         /// template, and its values decode: one row of cells, in the order the
         /// grid lists its points, so statistics and the matrix export work.
         /// Nothing that needs a position does, and a host offers no render.
-        /// The coordinates are in a file the user can supply (for ICON, the
-        /// CLAT and CLON messages DWD publishes beside every field); this
-        /// release does not yet attach them (#420).
+        /// The coordinates are in a file the user can supply: for ICON, the
+        /// CLAT and CLON messages DWD publishes beside every field. When they
+        /// are in the same file, or a host hands them to `Session::attach_grid`,
+        /// the field is [`Placed`](Self::Placed) instead (#420), and
+        /// [`MessageInfo::unstructured_grid`] names the grid either way.
         GridUnresolved,
     }
 
@@ -890,7 +892,10 @@ api_type! {
         pub geometry: GridGeometry,
         /// The family tag `core` reports: `latlon`, `gaussian`, `mercator`,
         /// `rotated_latlon`, `lambert`, `polar_stereo`, `transverse_mercator`,
-        /// `lambert_azimuthal`, `space_view`, `lookup`, or `unsupported`.
+        /// `lambert_azimuthal`, `space_view`, `lookup`, `unstructured`, or
+        /// `unsupported`. `unstructured` is a GRIB2 §3.101 grid whose
+        /// coordinates this session does not have; once it has them the same
+        /// grid is `lookup`.
         pub kind: String,
         /// The family name the **file** uses for its own grid — the decoder's
         /// own grid-type string, and what a grid-type column should show.
@@ -1352,13 +1357,32 @@ api_type! {
         /// [`Placement::NoRaster`] when it names none (grid number 255).
         ///
         /// A GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in
-        /// its `grid`: its values decode, and its positions are in another
-        /// file.
+        /// its `grid` when this session has no coordinates for it: its values
+        /// decode, and its positions are in another file. With coordinates
+        /// that match it, from the same file or attached, it is placed like any
+        /// other grid. [`unstructured_grid`](Self::unstructured_grid) names the
+        /// grid in both cases.
         ///
         /// Placed is not decodable: a GRIB1 matrix-of-values or GRIB2
         /// bi-Fourier message is refused by [`crate::Session::decode`]
         /// whatever this says, and the refusal names the call that reads it.
         pub placement: Placement,
+        /// The grid's identity when the message is on a GRIB2 §3.101 general
+        /// unstructured grid, such as DWD's ICON: the four numbers coordinates
+        /// are matched to it by, and the model where this build knows it
+        /// (ADR-0019 D3, D8). `None` for every other grid.
+        ///
+        /// Set whether or not coordinates for the grid are attached, so a host
+        /// can name the grid a [`Placement::GridUnresolved`] message needs, and
+        /// the grid a placed one was drawn with.
+        ///
+        /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+        /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
+        /// the way in, and the declarations make it optional, as with
+        /// [`originating_centre_code`](Self::originating_centre_code).
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
+        pub unstructured_grid: Option<UnstructuredGridInfo>,
         /// Whether the grid this message's values land on can be reprojected —
         /// the answer a projection picker reads, and
         /// [`Georef::reprojectable`] of the same grid
@@ -1611,6 +1635,8 @@ api_type! {
         pub grid: Option<ListedGrid>,
         /// As [`MessageInfo::placement`].
         pub placement: Placement,
+        /// As [`MessageInfo::unstructured_grid`]. Added in 0.7.0.
+        pub unstructured_grid: Option<UnstructuredGridInfo>,
         /// As [`MessageInfo::reprojectable`].
         pub reprojectable: bool,
         /// As [`MessageInfo::supports`].
@@ -1641,6 +1667,34 @@ api_type! {
         pub total_length_bytes: u64,
         /// As [`MessageInfo::uv_relative_to_grid`].
         pub uv_relative_to_grid: Option<bool>,
+    }
+
+    /// The identity of a GRIB2 §3.101 general unstructured grid, as its
+    /// message states it: what [`MessageInfo::unstructured_grid`] reports
+    /// (ADR-0019 D3, D8).
+    ///
+    /// A field and its coordinates match when all four numbers agree.
+    /// `model` is a name for display only and is never matched on.
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+    pub struct UnstructuredGridInfo {
+        /// The horizontal grid's UUID (`uuidOfHGrid`), in lowercase hex,
+        /// hyphenated 8-4-4-4-12.
+        pub uuid: String,
+        /// The number the originating center gives the grid
+        /// (`numberOfGridUsed`).
+        pub number_of_grid_used: u32,
+        /// Which of the grid's point sets the values are on
+        /// (`numberOfGridInReference`). DWD's cell centers are 1.
+        pub number_of_grid_in_reference: u8,
+        /// How many points the values are on (`numberOfDataPoints`).
+        pub points: u32,
+        /// The model the originating center runs on this grid, where this
+        /// build knows it: for DWD (center 78), `ICON-D2` for grid 47,
+        /// `ICON-EU` for 62 and `ICON` for the global grid 26. `None` for any
+        /// other center or grid number. Worded for display: a center can
+        /// renumber its grids, so nothing is matched on it.
+        pub model: Option<String>,
     }
 
     /// A declared grid as a message list shows it: the flattened view of a
@@ -2394,7 +2448,13 @@ impl Placement {
     /// For a host that holds a geometry without a [`Georef`] around it. Where
     /// there is one, read its field: this walks the grid's perimeter, which
     /// building the `Georef` has already done.
+    ///
+    /// [`GridUnresolved`](Self::GridUnresolved) for a
+    /// [`GridGeometry::Unstructured`] grid, whose coordinates are elsewhere.
     pub fn of(geom: &GridGeometry) -> Self {
+        if matches!(geom, GridGeometry::Unstructured(_)) {
+            return Self::GridUnresolved;
+        }
         Self::from_extent(geom.dims(), geom.lonlat_bbox().is_some())
     }
 
@@ -2407,6 +2467,7 @@ impl Placement {
     /// and a lookup grid's geometry is every cell center it has (#574).
     pub fn of_raster(geom: &GridGeometry, ni: u32, nj: u32) -> Self {
         match geom.dims() {
+            _ if matches!(geom, GridGeometry::Unstructured(_)) => Self::GridUnresolved,
             None => Self::raster_without_geometry(ni, nj),
             dims => Self::from_extent(dims, geom.lonlat_bbox().is_some()),
         }
@@ -2523,6 +2584,7 @@ impl From<MessageInfo> for MessageListing {
             packing,
             grid,
             placement,
+            unstructured_grid,
             reprojectable,
             supports,
             size_label,
@@ -2553,6 +2615,7 @@ impl From<MessageInfo> for MessageListing {
             packing,
             grid: grid.map(ListedGrid::from),
             placement,
+            unstructured_grid,
             reprojectable,
             supports,
             size_label,
@@ -2582,7 +2645,10 @@ impl Georef {
     /// isoline of that row says nothing about the grid. A later state this
     /// build cannot draw is refused here too, so a caller needs no second
     /// check. The refusal is [`crate::Error::Unsupported`], as for any valid
-    /// file this build cannot draw (#1061).
+    /// file this build cannot draw (#1061). Its message is worded for a
+    /// person: on an unstructured grid it gives the grid's number, reference,
+    /// point count and UUID, so they know which coordinates to attach
+    /// (`Session::attach_grid`, #420).
     ///
     /// `Session::render`, `Session::warp` and `Session::contours`, their
     /// display and lon/lat forms, ask it before anything else, and
@@ -2597,10 +2663,22 @@ impl Georef {
         if self.placement != Placement::GridUnresolved {
             return Ok(());
         }
-        Err(crate::Error::unsupported(
-            "this field's cell positions are in a separate grid file, which this build \
-             cannot attach yet, so nothing is drawn, warped, probed or contoured on it",
-        ))
+        let grid = match &self.geometry {
+            GridGeometry::Unstructured(g) => format!(
+                " (grid {}, reference {}, {} points, UUID {})",
+                g.number_of_grid_used(),
+                g.number_of_grid_in_reference(),
+                g.points(),
+                g.uuid_text()
+            ),
+            _ => String::new(),
+        };
+        Err(crate::Error::unsupported(format!(
+            "this field's cell positions are in a separate grid file{grid}, and this \
+             session has no coordinates for it, so nothing is drawn, warped, probed or \
+             contoured on it; attach the grid's latitude and longitude (for ICON, its CLAT \
+             and CLON) to place it"
+        )))
     }
 
     /// Flatten a [`GridGeometry`] and the scan order of its decoded values
@@ -2814,6 +2892,9 @@ impl Georef {
                 .corner_pair()
                 .map(|c| [c.lat_first, c.lon_first, c.lat_last, c.lon_last]),
             placement: match geom.dims() {
+                // Its positions are in another file, whatever the container
+                // says about its shape (ADR-0019 D9).
+                _ if matches!(geom, GridGeometry::Unstructured(_)) => Placement::GridUnresolved,
                 None => without_geometry,
                 dims => Placement::from_extent(dims, bbox.is_some()),
             },
@@ -3202,6 +3283,32 @@ mod tests {
             lon_last: 359.0,
         });
         assert_eq!(Placement::of(&empty), Placement::NoRaster);
+    }
+
+    /// A §3.101 grid on its own, without the coordinates a session attaches,
+    /// is `grid_unresolved` (ADR-0019 D7), not "nothing to place": its cells
+    /// exist, their positions are elsewhere. It neither reprojects nor offers
+    /// anything that needs a position, and drawing it is refused naming the
+    /// grid.
+    #[test]
+    fn an_unstructured_grid_alone_is_grid_unresolved() {
+        let geom = GridGeometry::Unstructured(fieldglass_core::UnstructuredGrid::new(
+            [0xab; 16], 47, 1, 542_040,
+        ));
+        assert_eq!(Placement::of(&geom), Placement::GridUnresolved);
+        let g = Georef::from_geometry(&geom, scan());
+        assert_eq!(g.placement, Placement::GridUnresolved);
+        assert_eq!(g.kind, "unstructured");
+        assert!(!g.reprojectable);
+        assert_eq!(g.supports, GridSupport::default());
+        let e = g.check_drawable().expect_err("not drawable");
+        assert!(
+            e.to_string().contains(
+                "grid 47, reference 1, 542040 points, UUID \
+                 abababab-abab-abab-abab-abababababab"
+            ),
+            "{e}"
+        );
     }
 
     /// A placed grid that still declines to reproject: the reason

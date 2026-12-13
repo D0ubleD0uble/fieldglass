@@ -21,6 +21,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -62,6 +63,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -203,6 +205,7 @@
         "totalLengthBytes": 1188,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -212,6 +215,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -333,6 +337,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -454,6 +459,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -575,6 +581,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -650,6 +657,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -725,6 +733,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -805,6 +814,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -880,6 +890,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -960,6 +971,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1041,6 +1053,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1122,6 +1135,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1222,6 +1236,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1322,6 +1337,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1365,6 +1381,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1402,6 +1419,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1439,6 +1457,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1476,6 +1495,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1551,6 +1571,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1615,6 +1636,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1736,6 +1758,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1857,6 +1880,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -1978,6 +2002,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2099,6 +2124,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2220,6 +2246,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2261,6 +2288,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2402,6 +2430,7 @@
         "totalLengthBytes": 179,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -2411,6 +2440,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2532,6 +2562,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2653,6 +2684,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2774,6 +2806,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2849,6 +2882,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -2924,6 +2958,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3004,6 +3039,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3079,6 +3115,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3159,6 +3196,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3240,6 +3278,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3321,6 +3360,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3421,6 +3461,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3521,6 +3562,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3564,6 +3606,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3607,6 +3650,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3644,6 +3688,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3681,6 +3726,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3724,6 +3770,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3783,6 +3830,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -3904,6 +3952,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -4025,6 +4074,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -4146,6 +4196,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -4267,6 +4318,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -4388,6 +4440,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -4429,6 +4482,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -4635,6 +4689,7 @@
         "totalLengthBytes": 10260,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -4644,6 +4699,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -4830,6 +4886,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5016,6 +5073,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5202,6 +5260,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5277,6 +5336,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5352,6 +5412,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5432,6 +5493,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5507,6 +5569,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5587,6 +5650,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5668,6 +5732,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5749,6 +5814,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5849,6 +5915,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5949,6 +6016,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -5992,6 +6060,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6035,6 +6104,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6072,6 +6142,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6109,6 +6180,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6184,6 +6256,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6248,6 +6321,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6434,6 +6508,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6620,6 +6695,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6806,6 +6882,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -6992,6 +7069,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7178,6 +7256,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7219,6 +7298,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7360,6 +7440,7 @@
         "totalLengthBytes": 10012,
         "truncation": null,
         "units": "Pa",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": true
       }
     },
@@ -7369,6 +7450,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7490,6 +7572,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7611,6 +7694,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7732,6 +7816,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7807,6 +7892,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7882,6 +7968,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -7962,6 +8049,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8037,6 +8125,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8117,6 +8206,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8198,6 +8288,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8279,6 +8370,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8379,6 +8471,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8479,6 +8572,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8516,6 +8610,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8559,6 +8654,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8596,6 +8692,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8633,6 +8730,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8717,6 +8815,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8776,6 +8875,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -8897,6 +8997,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9018,6 +9119,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9139,6 +9241,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9260,6 +9363,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9381,6 +9485,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9422,6 +9527,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9563,6 +9669,7 @@
         "totalLengthBytes": 1631,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -9572,6 +9679,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9693,6 +9801,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9814,6 +9923,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -9935,6 +10045,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10010,6 +10121,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10085,6 +10197,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10165,6 +10278,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10240,6 +10354,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10320,6 +10435,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10401,6 +10517,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10482,6 +10599,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10582,6 +10700,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10682,6 +10801,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10719,6 +10839,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10756,6 +10877,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10793,6 +10915,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10830,6 +10953,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10911,6 +11035,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -10975,6 +11100,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11096,6 +11222,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11217,6 +11344,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11338,6 +11466,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11459,6 +11588,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11580,6 +11710,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11621,6 +11752,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11762,6 +11894,7 @@
         "totalLengthBytes": 191,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -11771,6 +11904,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -11892,6 +12026,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12013,6 +12148,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12134,6 +12270,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12209,6 +12346,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12284,6 +12422,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12364,6 +12503,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12439,6 +12579,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12519,6 +12660,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12600,6 +12742,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12681,6 +12824,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12781,6 +12925,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12881,6 +13026,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12918,6 +13064,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12955,6 +13102,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -12992,6 +13140,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13029,6 +13178,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13072,6 +13222,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13131,6 +13282,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13252,6 +13404,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13373,6 +13526,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13494,6 +13648,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13615,6 +13770,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13736,6 +13892,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13777,6 +13934,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -13902,6 +14060,7 @@
         "totalLengthBytes": 189,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -13911,6 +14070,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14016,6 +14176,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14121,6 +14282,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14226,6 +14388,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14268,6 +14431,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14310,6 +14474,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14357,6 +14522,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14399,6 +14565,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14446,6 +14613,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14527,6 +14695,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14608,6 +14777,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14708,6 +14878,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14808,6 +14979,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14845,6 +15017,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14882,6 +15055,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14919,6 +15093,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14956,6 +15131,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -14999,6 +15175,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15054,6 +15231,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15159,6 +15337,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15264,6 +15443,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15369,6 +15549,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15474,6 +15655,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15579,6 +15761,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15620,6 +15803,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15742,6 +15926,7 @@
         "totalLengthBytes": 8473,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": null
       }
     },
@@ -15751,6 +15936,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15872,6 +16058,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -15993,6 +16180,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16114,6 +16302,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16189,6 +16378,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16264,6 +16454,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16344,6 +16535,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16419,6 +16611,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16499,6 +16692,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16580,6 +16774,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16661,6 +16856,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16761,6 +16957,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16861,6 +17058,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16904,6 +17102,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16947,6 +17146,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -16990,6 +17190,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17033,6 +17234,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17108,6 +17310,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17172,6 +17375,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17293,6 +17497,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17414,6 +17619,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17535,6 +17741,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17656,6 +17863,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17777,6 +17985,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17818,6 +18027,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -17940,6 +18150,7 @@
         "totalLengthBytes": 725,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": null
       }
     },
@@ -17949,6 +18160,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18070,6 +18282,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18191,6 +18404,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18312,6 +18526,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18387,6 +18602,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18462,6 +18678,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18542,6 +18759,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18617,6 +18835,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18697,6 +18916,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18778,6 +18998,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18859,6 +19080,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -18959,6 +19181,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19059,6 +19282,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19102,6 +19326,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19145,6 +19370,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19188,6 +19414,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19231,6 +19458,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19309,6 +19537,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19368,6 +19597,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19489,6 +19719,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19610,6 +19841,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19731,6 +19963,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19852,6 +20085,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -19973,6 +20207,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20014,6 +20249,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20087,7 +20323,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -20139,6 +20375,13 @@
         "totalLengthBytes": 741724,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": {
+          "model": "ICON-D2",
+          "numberOfGridInReference": 1,
+          "numberOfGridUsed": 47,
+          "points": 542040,
+          "uuid": "c6b12daa-91ad-6404-5b26-c1b6452a2a20"
+        },
         "uvRelativeToGrid": null
       }
     },
@@ -20148,6 +20391,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20183,7 +20427,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -20253,6 +20497,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20288,7 +20533,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -20358,6 +20603,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20393,7 +20639,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -20463,6 +20709,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20505,6 +20752,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20547,6 +20795,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20594,6 +20843,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20636,6 +20886,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20683,6 +20934,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20764,6 +21016,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20845,6 +21098,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20887,6 +21141,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20929,6 +21184,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -20966,6 +21222,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21003,6 +21260,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21040,6 +21298,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21077,6 +21336,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21119,6 +21379,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21165,6 +21426,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21200,7 +21462,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -21270,6 +21532,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21305,7 +21568,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -21375,6 +21638,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21410,7 +21674,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -21480,6 +21744,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21515,7 +21780,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -21585,6 +21850,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21620,7 +21886,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -21690,6 +21956,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21731,6 +21998,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21860,6 +22128,7 @@
         "totalLengthBytes": 188,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -21869,6 +22138,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -21990,6 +22260,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22111,6 +22382,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22232,6 +22504,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22307,6 +22580,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22382,6 +22656,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22462,6 +22737,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22537,6 +22813,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22617,6 +22894,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22698,6 +22976,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22779,6 +23058,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22879,6 +23159,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -22979,6 +23260,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23016,6 +23298,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23053,6 +23336,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23090,6 +23374,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23127,6 +23412,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23205,6 +23491,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23264,6 +23551,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23385,6 +23673,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23506,6 +23795,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23627,6 +23917,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23748,6 +24039,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23869,6 +24161,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -23910,6 +24203,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24039,6 +24333,7 @@
         "totalLengthBytes": 14524,
         "truncation": null,
         "units": "m s⁻¹",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": true
       }
     },
@@ -24048,6 +24343,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24169,6 +24465,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24290,6 +24587,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24411,6 +24709,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24486,6 +24785,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24561,6 +24861,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24641,6 +24942,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24716,6 +25018,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24796,6 +25099,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24877,6 +25181,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -24958,6 +25263,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25058,6 +25364,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25158,6 +25465,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25195,6 +25503,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25238,6 +25547,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25275,6 +25585,7 @@
       "op": "probe",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25312,6 +25623,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25384,6 +25696,7 @@
       "op": "contours",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25443,6 +25756,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25564,6 +25878,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25685,6 +26000,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25806,6 +26122,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -25927,6 +26244,7 @@
       "op": "combine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26043,11 +26361,2190 @@
       }
     },
     {
+      "id": "icon_attached/open",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "addressing": "messages",
+        "count": 1,
+        "format": "grib2"
+      }
+    },
+    {
+      "id": "icon_attached/message",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "message",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "abbreviation": "TMP",
+        "derivedForecast": null,
+        "ensembleMember": null,
+        "fieldInMessage": 1,
+        "fingerprint": {
+          "dataPoints": 542040,
+          "derivedForecast": null,
+          "dimensions": [
+            542040,
+            1
+          ],
+          "discipline": 0,
+          "edition": "grib2",
+          "ensembleMember": null,
+          "ensembleType": null,
+          "firstSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 2,
+            "surfaceType": 103
+          },
+          "forecastTime": 0,
+          "forecastTimeUnit": 0,
+          "gridTemplate": 101,
+          "localCentre": null,
+          "parameterCategory": 0,
+          "parameterNumber": 0,
+          "productOctets": null,
+          "productTemplate": 0,
+          "rangeEnd": null,
+          "referenceTime": "2026-12-12T00:00:00Z",
+          "secondSurface": {
+            "scaleFactor": null,
+            "scaledValue": null,
+            "surfaceType": 255
+          },
+          "statistics": []
+        },
+        "forecast": "+0h",
+        "forecastHours": 0,
+        "grid": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "identification": {
+          "dataType": "Forecast products",
+          "discipline": "Meteorological products",
+          "edition": "grib2",
+          "productionStatus": "Operational products"
+        },
+        "index": 0,
+        "level": "2",
+        "levelType": "Specified height above ground (m)",
+        "offsetBytes": 0,
+        "originatingCentre": "Offenbach (RSMC) - DWD",
+        "originatingCentreCode": 78,
+        "packing": "ccsds",
+        "parameter": "Temperature",
+        "placement": "placed",
+        "referenceTime": "2026-12-12T00:00:00Z",
+        "reprojectable": true,
+        "sizeLabel": null,
+        "subCentre": "Sub-center 255",
+        "subCentreCode": 255,
+        "supports": {
+          "bilinear": false,
+          "contours": false,
+          "longCsv": true,
+          "vectors": false,
+          "zonalMean": false
+        },
+        "totalLengthBytes": 741724,
+        "truncation": null,
+        "units": "K",
+        "unstructuredGrid": {
+          "model": "ICON-D2",
+          "numberOfGridInReference": 1,
+          "numberOfGridUsed": 47,
+          "points": 542040,
+          "uuid": "c6b12daa-91ad-6404-5b26-c1b6452a2a20"
+        },
+        "uvRelativeToGrid": null
+      }
+    },
+    {
+      "id": "icon_attached/decode/auto",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 277.003173828125
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 274.606689453125
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 263.664306640625
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 268.467041015625
+          }
+        ],
+        "stats": {
+          "max": 290.491455078125,
+          "min": 253.847900390625,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_attached/decode/f32",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "f32",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 277.003173828125
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 274.606689453125
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 263.664306640625
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 268.467041015625
+          }
+        ],
+        "stats": {
+          "max": 290.491455078125,
+          "min": 253.847900390625,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_attached/decode/f64",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "f64",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f64",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 277.003173828125
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 274.606689453125
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 263.664306640625
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 268.467041015625
+          }
+        ],
+        "stats": {
+          "max": 290.491455078125,
+          "min": 253.847900390625,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_attached/warp/nearest",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": false,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "bounds": [
+          43.04404830932617,
+          58.16465377807617,
+          -4.1616363525390625,
+          20.544418334960938
+        ],
+        "height": 1,
+        "len": 542040,
+        "maskOnes": 0,
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 271020,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 406530,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 542039,
+            "m": 0,
+            "v": null
+          }
+        ],
+        "width": 542040
+      }
+    },
+    {
+      "id": "icon_attached/warp/bilinear",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": true,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "bounds": [
+          43.04404830932617,
+          58.16465377807617,
+          -4.1616363525390625,
+          20.544418334960938
+        ],
+        "height": 1,
+        "len": 542040,
+        "maskOnes": 0,
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 271020,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 406530,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 542039,
+            "m": 0,
+            "v": null
+          }
+        ],
+        "width": 542040
+      }
+    },
+    {
+      "id": "icon_attached/warp/window",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": true,
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "height": 1,
+        "len": 542040,
+        "maskOnes": 0,
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 271020,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 406530,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 542039,
+            "m": 0,
+            "v": null
+          }
+        ],
+        "width": 542040
+      }
+    },
+    {
+      "id": "icon_attached/warp/sized",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": true,
+        "bounds": null,
+        "width": 37,
+        "height": 23,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "bounds": [
+          43.04404830932617,
+          58.16465377807617,
+          -4.1616363525390625,
+          20.544418334960938
+        ],
+        "height": 23,
+        "len": 851,
+        "maskOnes": 636,
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 212,
+            "m": 1,
+            "v": 275.250244140625
+          },
+          {
+            "i": 425,
+            "m": 1,
+            "v": 275.292236328125
+          },
+          {
+            "i": 636,
+            "m": 1,
+            "v": 281.945556640625
+          },
+          {
+            "i": 850,
+            "m": 0,
+            "v": null
+          }
+        ],
+        "width": 37
+      }
+    },
+    {
+      "id": "icon_attached/warp/sized_window",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": true,
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "width": 37,
+        "height": 23,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "height": 23,
+        "len": 851,
+        "maskOnes": 0,
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 212,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 425,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 636,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 850,
+            "m": 0,
+            "v": null
+          }
+        ],
+        "width": 37
+      }
+    },
+    {
+      "id": "icon_attached/palette/viridis",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "palette",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "lutLen": 1024,
+        "lutSamples": [
+          {
+            "b": 68,
+            "i": 0
+          },
+          {
+            "b": 59,
+            "i": 256
+          },
+          {
+            "b": 33,
+            "i": 512
+          },
+          {
+            "b": 96,
+            "i": 768
+          },
+          {
+            "b": 255,
+            "i": 1023
+          }
+        ],
+        "maskedRgba": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "range": {
+          "above": 0,
+          "below": 0,
+          "center": null,
+          "outOfRange": "clamp",
+          "present": 525072,
+          "rangeSource": "auto",
+          "total": 542040,
+          "usedMax": 290.491455078125,
+          "usedMin": 253.847900390625
+        },
+        "scale": "linear",
+        "t0": 253.847900390625,
+        "t1": 290.491455078125
+      }
+    },
+    {
+      "id": "icon_attached/palette/log_reversed_ranged",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "palette",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "plasma",
+        "colormapTable": null,
+        "reversed": true,
+        "scale": "log10",
+        "rangeMin": 1.0,
+        "rangeMax": 1000.0,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "lutLen": 1024,
+        "lutSamples": [
+          {
+            "b": 240,
+            "i": 0
+          },
+          {
+            "b": 248,
+            "i": 256
+          },
+          {
+            "b": 203,
+            "i": 512
+          },
+          {
+            "b": 125,
+            "i": 768
+          },
+          {
+            "b": 255,
+            "i": 1023
+          }
+        ],
+        "maskedRgba": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "range": {
+          "above": 0,
+          "below": 0,
+          "center": null,
+          "outOfRange": "clamp",
+          "present": 525072,
+          "rangeSource": "manual",
+          "total": 542040,
+          "usedMax": 1000.0,
+          "usedMin": 1.0
+        },
+        "scale": "log10",
+        "t0": 0.0,
+        "t1": 3.0
+      }
+    },
+    {
+      "id": "icon_attached/render/flip_false",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "render",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": false,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "height": 1,
+        "opaque": 525072,
+        "pixels": [
+          {
+            "i": 0,
+            "rgba": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "i": 135510,
+            "rgba": [
+              45,
+              175,
+              126,
+              255
+            ]
+          },
+          {
+            "i": 271020,
+            "rgba": [
+              34,
+              160,
+              135,
+              255
+            ]
+          },
+          {
+            "i": 406530,
+            "rgba": [
+              57,
+              86,
+              139,
+              255
+            ]
+          },
+          {
+            "i": 542039,
+            "rgba": [
+              42,
+              120,
+              142,
+              255
+            ]
+          }
+        ],
+        "range": {
+          "above": 0,
+          "below": 0,
+          "center": null,
+          "outOfRange": "clamp",
+          "present": 525072,
+          "rangeSource": "auto",
+          "total": 542040,
+          "usedMax": 290.491455078125,
+          "usedMin": 253.847900390625
+        },
+        "rgbaLen": 2168160,
+        "width": 542040
+      }
+    },
+    {
+      "id": "icon_attached/render/flip_true",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "render",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": true,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "height": 1,
+        "opaque": 525072,
+        "pixels": [
+          {
+            "i": 0,
+            "rgba": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "i": 135510,
+            "rgba": [
+              45,
+              175,
+              126,
+              255
+            ]
+          },
+          {
+            "i": 271020,
+            "rgba": [
+              34,
+              160,
+              135,
+              255
+            ]
+          },
+          {
+            "i": 406530,
+            "rgba": [
+              57,
+              86,
+              139,
+              255
+            ]
+          },
+          {
+            "i": 542039,
+            "rgba": [
+              42,
+              120,
+              142,
+              255
+            ]
+          }
+        ],
+        "range": {
+          "above": 0,
+          "below": 0,
+          "center": null,
+          "outOfRange": "clamp",
+          "present": 525072,
+          "rangeSource": "auto",
+          "total": 542040,
+          "usedMax": 290.491455078125,
+          "usedMin": 253.847900390625
+        },
+        "rgbaLen": 2168160,
+        "width": 542040
+      }
+    },
+    {
+      "id": "icon_attached/probe/0_0",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": 0.0,
+        "lon": 0.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_attached/probe/45_-100",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": 45.0,
+        "lon": -100.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_attached/probe/89.5_10",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": 89.5,
+        "lon": 10.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_attached/probe/-89.5_-170",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": -89.5,
+        "lon": -170.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_attached/contours/auto",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "contours",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": [],
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "levelCount": 8,
+        "levels": [
+          255.0,
+          260.0,
+          265.0,
+          270.0,
+          275.0,
+          280.0,
+          285.0,
+          290.0
+        ],
+        "lonLatFirstSegment": null,
+        "lonLatSegmentCounts": null,
+        "segmentCounts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": "icon_attached/contours/explicit",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "contours",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": [
+          250.0,
+          275.0,
+          300.0
+        ],
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "levelCount": 3,
+        "levels": [
+          250.0,
+          275.0,
+          300.0
+        ],
+        "lonLatFirstSegment": null,
+        "lonLatSegmentCounts": null,
+        "segmentCounts": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": "icon_attached/combine/a_minus_b",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "a_minus_b",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 0.0
+          }
+        ],
+        "stats": {
+          "max": 0.0,
+          "min": 0.0,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_attached/combine/b_minus_a",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "b_minus_a",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 0.0
+          }
+        ],
+        "stats": {
+          "max": 0.0,
+          "min": 0.0,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_attached/combine/a_plus_b",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "a_plus_b",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 554.00634765625
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 549.21337890625
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 527.32861328125
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 536.93408203125
+          }
+        ],
+        "stats": {
+          "max": 580.98291015625,
+          "min": 507.69580078125,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_attached/combine/mean",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "mean",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 277.003173828125
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 274.606689453125
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 263.664306640625
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 268.467041015625
+          }
+        ],
+        "stats": {
+          "max": 290.491455078125,
+          "min": 253.847900390625,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_attached/combine/ratio",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "ratio",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 542040,
+        "maskLen": 542040,
+        "maskOnes": 525072,
+        "ni": 542040,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 135510,
+            "m": 1,
+            "v": 1.0
+          },
+          {
+            "i": 271020,
+            "m": 1,
+            "v": 1.0
+          },
+          {
+            "i": 406530,
+            "m": 1,
+            "v": 1.0
+          },
+          {
+            "i": 542039,
+            "m": 1,
+            "v": 1.0
+          }
+        ],
+        "stats": {
+          "max": 1.0,
+          "min": 1.0,
+          "validCount": 525072
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
       "id": "ersst/open",
       "fixture": "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc",
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26089,6 +28586,7 @@
       "op": "variables",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26195,6 +28693,7 @@
       "op": "dimensions",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26249,6 +28748,7 @@
       "op": "leftOut",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26286,6 +28786,7 @@
       "op": "undrawable",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26352,6 +28853,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26478,6 +28980,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26721,6 +29224,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -26847,6 +29351,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27090,6 +29595,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27159,6 +29665,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27229,6 +29736,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27270,6 +29778,7 @@
       "op": "variables",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27376,6 +29885,7 @@
       "op": "dimensions",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27430,6 +29940,7 @@
       "op": "leftOut",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27467,6 +29978,7 @@
       "op": "undrawable",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27533,6 +30045,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27659,6 +30172,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27788,6 +30302,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -27914,6 +30429,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28043,6 +30559,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28112,6 +30629,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28182,6 +30700,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28233,6 +30752,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28285,6 +30805,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28422,6 +30943,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28650,6 +31172,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28701,6 +31224,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28753,6 +31277,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28833,6 +31358,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28913,6 +31439,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -28963,6 +31490,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29013,6 +31541,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29064,6 +31593,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29114,6 +31644,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29164,6 +31695,7 @@
       "op": "axisValues",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29214,6 +31746,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29354,6 +31887,7 @@
         "totalLengthBytes": 1188,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -29363,6 +31897,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29503,6 +32038,7 @@
         "totalLengthBytes": 179,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -29512,6 +32048,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29652,6 +32189,7 @@
         "totalLengthBytes": 10260,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -29661,6 +32199,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29801,6 +32340,7 @@
         "totalLengthBytes": 10012,
         "truncation": null,
         "units": "Pa",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": true
       }
     },
@@ -29810,6 +32350,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -29950,6 +32491,7 @@
         "totalLengthBytes": 1631,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -29959,6 +32501,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -30099,6 +32642,7 @@
         "totalLengthBytes": 191,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -30108,6 +32652,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -30232,6 +32777,7 @@
         "totalLengthBytes": 189,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -30241,6 +32787,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -30362,6 +32909,7 @@
         "totalLengthBytes": 8473,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": null
       }
     },
@@ -30371,6 +32919,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -30492,6 +33041,7 @@
         "totalLengthBytes": 725,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": null
       }
     },
@@ -30501,6 +33051,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -30574,7 +33125,7 @@
           "affine": null,
           "boundsLonlat": null,
           "corners": null,
-          "kind": "unsupported",
+          "kind": "unstructured",
           "label": "unstructured_grid",
           "ni": 542040,
           "nj": 1,
@@ -30625,6 +33176,13 @@
         "totalLengthBytes": 741724,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": {
+          "model": "ICON-D2",
+          "numberOfGridInReference": 1,
+          "numberOfGridUsed": 47,
+          "points": 542040,
+          "uuid": "c6b12daa-91ad-6404-5b26-c1b6452a2a20"
+        },
         "uvRelativeToGrid": null
       }
     },
@@ -30634,6 +33192,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -30762,6 +33321,7 @@
         "totalLengthBytes": 188,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -30771,6 +33331,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -30899,7 +33460,157 @@
         "totalLengthBytes": 14524,
         "truncation": null,
         "units": "m s⁻¹",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": true
+      }
+    },
+    {
+      "id": "icon_attached/message_listing",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "messageListing",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null
+      },
+      "expect": {
+        "abbreviation": "TMP",
+        "derivedForecast": null,
+        "ensembleMember": null,
+        "fieldInMessage": 1,
+        "fingerprint": {
+          "dataPoints": 542040,
+          "derivedForecast": null,
+          "dimensions": [
+            542040,
+            1
+          ],
+          "discipline": 0,
+          "edition": "grib2",
+          "ensembleMember": null,
+          "ensembleType": null,
+          "firstSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 2,
+            "surfaceType": 103
+          },
+          "forecastTime": 0,
+          "forecastTimeUnit": 0,
+          "gridTemplate": 101,
+          "localCentre": null,
+          "parameterCategory": 0,
+          "parameterNumber": 0,
+          "productOctets": null,
+          "productTemplate": 0,
+          "rangeEnd": null,
+          "referenceTime": "2026-12-12T00:00:00Z",
+          "secondSurface": {
+            "scaleFactor": null,
+            "scaledValue": null,
+            "surfaceType": 255
+          },
+          "statistics": []
+        },
+        "forecast": "+0h",
+        "forecastHours": 0,
+        "grid": {
+          "affine": null,
+          "boundsLonlat": [
+            43.04404830932617,
+            58.16465377807617,
+            -4.1616363525390625,
+            20.544418334960938
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 542040,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "identification": {
+          "dataType": "Forecast products",
+          "discipline": "Meteorological products",
+          "edition": "grib2",
+          "productionStatus": "Operational products"
+        },
+        "index": 0,
+        "level": "2",
+        "levelType": "Specified height above ground (m)",
+        "offsetBytes": 0,
+        "originatingCentre": "Offenbach (RSMC) - DWD",
+        "originatingCentreCode": 78,
+        "packing": "ccsds",
+        "parameter": "Temperature",
+        "placement": "placed",
+        "referenceTime": "2026-12-12T00:00:00Z",
+        "reprojectable": true,
+        "sizeLabel": null,
+        "subCentre": "Sub-center 255",
+        "subCentreCode": 255,
+        "supports": {
+          "bilinear": false,
+          "contours": false,
+          "longCsv": true,
+          "vectors": false,
+          "zonalMean": false
+        },
+        "totalLengthBytes": 741724,
+        "truncation": null,
+        "units": "K",
+        "unstructuredGrid": {
+          "model": "ICON-D2",
+          "numberOfGridInReference": 1,
+          "numberOfGridUsed": 47,
+          "points": 542040,
+          "uuid": "c6b12daa-91ad-6404-5b26-c1b6452a2a20"
+        },
+        "uvRelativeToGrid": null
       }
     },
     {
@@ -30908,6 +33619,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -31032,6 +33744,7 @@
           "truncatedTo": 359
         },
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": null
       }
     },
@@ -31041,6 +33754,7 @@
       "op": "messageListing",
       "args": {
         "index": 3,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -31181,6 +33895,7 @@
         "totalLengthBytes": 1190,
         "truncation": null,
         "units": "m s⁻¹",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -31190,6 +33905,7 @@
       "op": "messageListing",
       "args": {
         "index": 4,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -31330,6 +34046,7 @@
         "totalLengthBytes": 1190,
         "truncation": null,
         "units": "m s⁻¹",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -31339,6 +34056,7 @@
       "op": "messageListing",
       "args": {
         "index": 9999,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -31381,6 +34099,7 @@
       "op": "messageListing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -31423,6 +34142,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -31466,6 +34186,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -31512,6 +34233,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 3,
         "truncate": null,
         "shortRead": null,
@@ -31558,6 +34280,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 4,
         "truncate": null,
         "shortRead": null,
@@ -31607,6 +34330,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 5,
         "truncate": null,
         "shortRead": null,
@@ -31650,6 +34374,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 6,
         "truncate": null,
         "shortRead": null,
@@ -31699,6 +34424,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 7,
         "truncate": null,
         "shortRead": null,
@@ -31745,6 +34471,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 8,
         "truncate": null,
         "shortRead": null,
@@ -31791,6 +34518,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 9,
         "truncate": null,
         "shortRead": null,
@@ -31837,6 +34565,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 10,
         "truncate": null,
         "shortRead": null,
@@ -31880,6 +34609,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 11,
         "truncate": null,
         "shortRead": null,
@@ -31923,6 +34653,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 12,
         "truncate": null,
         "shortRead": null,
@@ -31969,6 +34700,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 13,
         "truncate": null,
         "shortRead": null,
@@ -32015,6 +34747,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 14,
         "truncate": null,
         "shortRead": null,
@@ -32057,6 +34790,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -32100,6 +34834,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -32146,6 +34881,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 3,
         "truncate": null,
         "shortRead": null,
@@ -32192,6 +34928,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 4,
         "truncate": null,
         "shortRead": null,
@@ -32241,6 +34978,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 5,
         "truncate": null,
         "shortRead": null,
@@ -32287,6 +35025,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 6,
         "truncate": null,
         "shortRead": null,
@@ -32333,6 +35072,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 7,
         "truncate": null,
         "shortRead": null,
@@ -32376,6 +35116,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 8,
         "truncate": null,
         "shortRead": null,
@@ -32418,6 +35159,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 2,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -32464,6 +35206,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 14,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -32506,6 +35249,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 7,
+        "attach": null,
         "indexV": 8,
         "truncate": null,
         "shortRead": null,
@@ -32549,6 +35293,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 12,
+        "attach": null,
         "indexV": 13,
         "truncate": null,
         "shortRead": null,
@@ -32592,6 +35337,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 5,
+        "attach": null,
         "indexV": 6,
         "truncate": null,
         "shortRead": null,
@@ -32635,6 +35381,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -32678,6 +35425,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -32724,6 +35472,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -32767,6 +35516,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -32813,6 +35563,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 3,
+        "attach": null,
         "indexV": 4,
         "truncate": null,
         "shortRead": null,
@@ -32859,6 +35610,7 @@
       "op": "message",
       "args": {
         "index": 2,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -32988,6 +35740,7 @@
         "totalLengthBytes": 188,
         "truncation": null,
         "units": "m s⁻¹",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -32997,6 +35750,7 @@
       "op": "message",
       "args": {
         "index": 4,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -33126,6 +35880,7 @@
         "totalLengthBytes": 181,
         "truncation": null,
         "units": "m s⁻¹",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -33135,6 +35890,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -33178,6 +35934,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -33224,6 +35981,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 3,
         "truncate": null,
         "shortRead": null,
@@ -33270,6 +36028,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 4,
         "truncate": null,
         "shortRead": null,
@@ -33313,6 +36072,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 5,
         "truncate": null,
         "shortRead": null,
@@ -33359,6 +36119,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 6,
+        "attach": null,
         "indexV": 5,
         "truncate": null,
         "shortRead": null,
@@ -33408,6 +36169,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 6,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -33454,6 +36216,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -33497,6 +36260,7 @@
       "op": "vectorMismatch",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 9,
         "truncate": null,
         "shortRead": null,
@@ -33539,6 +36303,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -33664,6 +36429,7 @@
           "truncatedTo": 359
         },
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": null
       }
     },
@@ -33673,6 +36439,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -33797,6 +36564,7 @@
       "op": "probeMessage",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -33847,6 +36615,7 @@
       "op": "fullDetail",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -33890,6 +36659,7 @@
       "op": "fullDetail",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -33933,6 +36703,7 @@
       "op": "probeMessage",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -33977,6 +36748,7 @@
       "op": "fullDetail",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34014,6 +36786,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34114,6 +36887,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34195,6 +36969,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34295,6 +37070,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34376,6 +37152,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34476,6 +37253,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34557,6 +37335,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34657,6 +37436,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34738,6 +37518,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34838,6 +37619,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -34919,6 +37701,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -35769,6 +38552,7 @@
       "op": "render",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -36638,6 +39422,7 @@
       "op": "decodeDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -36755,6 +39540,7 @@
       "op": "decodeDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -36872,6 +39658,7 @@
       "op": "renderDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -36972,6 +39759,7 @@
       "op": "warpDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37047,6 +39835,7 @@
       "op": "paletteDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37128,6 +39917,7 @@
       "op": "paletteDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37209,6 +39999,7 @@
       "op": "paletteDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37251,6 +40042,7 @@
       "op": "decodeDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37293,6 +40085,7 @@
       "op": "decodeDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": 27257,
         "shortRead": null,
@@ -37410,6 +40203,7 @@
       "op": "decodeDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": 27256,
         "shortRead": null,
@@ -37527,6 +40321,7 @@
       "op": "decodeDisplay",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": 200,
         "shortRead": null,
@@ -37569,6 +40364,7 @@
       "op": "open",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": 3,
         "shortRead": null,
@@ -37611,6 +40407,7 @@
       "op": "message",
       "args": {
         "index": 9999,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37653,6 +40450,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": 200,
         "shortRead": null,
@@ -37695,6 +40493,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37737,6 +40536,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": 16,
@@ -37779,6 +40579,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -37823,6 +40624,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38634,6 +41436,7 @@
       "op": "palette",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38676,6 +41479,7 @@
       "op": "warp",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38718,6 +41522,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38760,6 +41565,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38805,6 +41611,7 @@
       "op": "leftOut",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38859,6 +41666,7 @@
       "op": "undrawable",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38912,6 +41720,7 @@
       "op": "leftOut",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38949,6 +41758,7 @@
       "op": "undrawable",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -38986,6 +41796,7 @@
       "op": "dimensions",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39032,6 +41843,7 @@
       "op": "dimensions",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39069,6 +41881,7 @@
       "op": "dimensions",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39119,6 +41932,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -39156,6 +41970,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 1,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39193,6 +42008,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -39230,6 +42046,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39267,6 +42084,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 3,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -39304,6 +42122,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 4,
         "truncate": null,
         "shortRead": null,
@@ -39346,6 +42165,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 4,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -39388,6 +42208,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -39425,6 +42246,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 1,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39462,6 +42284,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 2,
         "truncate": null,
         "shortRead": null,
@@ -39499,6 +42322,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39536,6 +42360,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 3,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -39573,6 +42398,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 4,
         "truncate": null,
         "shortRead": null,
@@ -39615,6 +42441,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 4,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -39657,6 +42484,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 1,
         "truncate": null,
         "shortRead": null,
@@ -39694,6 +42522,7 @@
       "op": "vectorPairing",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 9,
         "truncate": null,
         "shortRead": null,
@@ -39736,6 +42565,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -39865,6 +42695,7 @@
         "totalLengthBytes": 188,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -39874,6 +42705,7 @@
       "op": "message",
       "args": {
         "index": 1,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40003,6 +42835,7 @@
         "totalLengthBytes": 188,
         "truncation": null,
         "units": "K",
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -40012,6 +42845,7 @@
       "op": "message",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40153,6 +42987,7 @@
         "totalLengthBytes": 1201,
         "truncation": null,
         "units": null,
+        "unstructuredGrid": null,
         "uvRelativeToGrid": false
       }
     },
@@ -40162,6 +42997,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40270,6 +43106,7 @@
       "op": "variables",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40438,6 +43275,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40483,6 +43321,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40528,6 +43367,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40573,6 +43413,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40697,6 +43538,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40742,6 +43584,7 @@
       "op": "variables",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40840,6 +43683,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40908,6 +43752,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -40976,6 +43821,7 @@
       "op": "variables",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41104,6 +43950,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41172,6 +44019,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41240,6 +44088,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41308,6 +44157,7 @@
       "op": "variables",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41372,6 +44222,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41485,6 +44336,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41530,6 +44382,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41577,6 +44430,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41624,6 +44478,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41669,6 +44524,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41716,6 +44572,7 @@
       "op": "decodeSlice",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41763,6 +44620,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41808,6 +44666,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41853,6 +44712,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41900,6 +44760,7 @@
       "op": "decodeLine",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41947,6 +44808,7 @@
       "op": "decode",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,
@@ -41989,6 +44851,7 @@
       "op": "variables",
       "args": {
         "index": 0,
+        "attach": null,
         "indexV": 0,
         "truncate": null,
         "shortRead": null,

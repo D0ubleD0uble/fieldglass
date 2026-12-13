@@ -138,7 +138,7 @@ pub use pds::{
     parse_product_definition, scaled_value_f64,
 };
 pub use reader::{
-    CoordinateAxis, Grib2Message, Grib2Reader, MatrixField, MessagePrefix, UnstructuredCoordinate,
+    Grib2Message, Grib2Reader, MatrixField, MessagePrefix, UnstructuredAxis, UnstructuredCoordinate,
 };
 pub use reduced_resolution::{DecodeOptions, ReducedRaster};
 pub use section::{SECTION_HEADER_LEN, SectionHeader, parse_section_header};

@@ -1204,7 +1204,10 @@ export interface Georef {
   /**
    * The family tag `core` reports: `latlon`, `gaussian`, `mercator`,
    * `rotated_latlon`, `lambert`, `polar_stereo`, `transverse_mercator`,
-   * `lambert_azimuthal`, `space_view`, `lookup`, or `unsupported`.
+   * `lambert_azimuthal`, `space_view`, `lookup`, `unstructured`, or
+   * `unsupported`. `unstructured` is a GRIB2 §3.101 grid whose
+   * coordinates this session does not have; once it has them the same
+   * grid is `lookup`.
    */
   kind: string;
   /**
@@ -2259,8 +2262,11 @@ export interface MessageInfo {
    * `Placement::NoRaster` when it names none (grid number 255).
    *
    * A GRIB2 §3.101 message is `Placement::GridUnresolved` here and in
-   * its `grid`: its values decode, and its positions are in another
-   * file.
+   * its `grid` when this session has no coordinates for it: its values
+   * decode, and its positions are in another file. With coordinates
+   * that match it, from the same file or attached, it is placed like any
+   * other grid. `unstructured_grid` names the
+   * grid in both cases.
    *
    * Placed is not decodable: a GRIB1 matrix-of-values or GRIB2
    * bi-Fourier message is refused by `Session::decode`
@@ -2510,6 +2516,22 @@ export interface MessageInfo {
    * `MessageInfo` this version returns carries it.
    */
   subCentreCode?: number | null;
+  /**
+   * The grid's identity when the message is on a GRIB2 §3.101 general
+   * unstructured grid, such as DWD's ICON: the four numbers coordinates
+   * are matched to it by, and the model where this build knows it
+   * (ADR-0019 D3, D8). `None` for every other grid.
+   *
+   * Set whether or not coordinates for the grid are attached, so a host
+   * can name the grid a `Placement::GridUnresolved` message needs, and
+   * the grid a placed one was drawn with.
+   *
+   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
+   * the way in, and the declarations make it optional, as with
+   * `originating_centre_code`.
+   */
+  unstructuredGrid?: UnstructuredGridInfo | null;
 }
 
 /**
@@ -2584,6 +2606,10 @@ export interface MessageListing {
    * As `MessageInfo::placement`.
    */
   placement: Placement;
+  /**
+   * As `MessageInfo::unstructured_grid`. Added in 0.7.0.
+   */
+  unstructuredGrid: UnstructuredGridInfo | null;
   /**
    * As `MessageInfo::reprojectable`.
    */
@@ -2845,9 +2871,11 @@ export type Placement =
    * template, and its values decode: one row of cells, in the order the
    * grid lists its points, so statistics and the matrix export work.
    * Nothing that needs a position does, and a host offers no render.
-   * The coordinates are in a file the user can supply (for ICON, the
-   * CLAT and CLON messages DWD publishes beside every field); this
-   * release does not yet attach them (#420).
+   * The coordinates are in a file the user can supply: for ICON, the
+   * CLAT and CLON messages DWD publishes beside every field. When they
+   * are in the same file, or a host hands them to `Session::attach_grid`,
+   * the field is `Placed` instead (#420), and
+   * `MessageInfo::unstructured_grid` names the grid either way.
    */
   | "grid_unresolved";
 
@@ -3697,6 +3725,44 @@ export interface SurfaceCodes {
    * The scaled value, `None` when coded missing.
    */
   scaledValue: number | null;
+}
+
+/**
+ * The identity of a GRIB2 §3.101 general unstructured grid, as its
+ * message states it: what `MessageInfo::unstructured_grid` reports
+ * (ADR-0019 D3, D8).
+ *
+ * A field and its coordinates match when all four numbers agree.
+ * `model` is a name for display only and is never matched on.
+ */
+export interface UnstructuredGridInfo {
+  /**
+   * The horizontal grid's UUID (`uuidOfHGrid`), in lowercase hex,
+   * hyphenated 8-4-4-4-12.
+   */
+  uuid: string;
+  /**
+   * The number the originating center gives the grid
+   * (`numberOfGridUsed`).
+   */
+  numberOfGridUsed: number;
+  /**
+   * Which of the grid's point sets the values are on
+   * (`numberOfGridInReference`). DWD's cell centers are 1.
+   */
+  numberOfGridInReference: number;
+  /**
+   * How many points the values are on (`numberOfDataPoints`).
+   */
+  points: number;
+  /**
+   * The model the originating center runs on this grid, where this
+   * build knows it: for DWD (center 78), `ICON-D2` for grid 47,
+   * `ICON-EU` for 62 and `ICON` for the global grid 26. `None` for any
+   * other center or grid number. Worded for display: a center can
+   * renumber its grids, so nothing is matched on it.
+   */
+  model: string | null;
 }
 
 /**

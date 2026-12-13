@@ -2651,6 +2651,7 @@ mod tests {
             packing: Some("grid_simple".into()),
             grid: None,
             placement: crate::api::Placement::NoRaster,
+            unstructured_grid: None,
             reprojectable: false,
             supports: crate::api::GridSupport::default(),
             size_label: None,

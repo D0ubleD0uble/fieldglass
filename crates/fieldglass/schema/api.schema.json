@@ -1208,7 +1208,7 @@
           "type": "object"
         },
         "kind": {
-          "description": "The family tag `core` reports: `latlon`, `gaussian`, `mercator`,\n`rotated_latlon`, `lambert`, `polar_stereo`, `transverse_mercator`,\n`lambert_azimuthal`, `space_view`, `lookup`, or `unsupported`.",
+          "description": "The family tag `core` reports: `latlon`, `gaussian`, `mercator`,\n`rotated_latlon`, `lambert`, `polar_stereo`, `transverse_mercator`,\n`lambert_azimuthal`, `space_view`, `lookup`, `unstructured`, or\n`unsupported`. `unstructured` is a GRIB2 §3.101 grid whose\ncoordinates this session does not have; once it has them the same\ngrid is `lookup`.",
           "type": "string"
         },
         "label": {
@@ -2445,7 +2445,7 @@
         },
         "placement": {
           "$ref": "#/$defs/Placement",
-          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. Always the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nA GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in\nits `grid`: its values decode, and its positions are in another\nfile.\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
+          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. Always the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nA GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in\nits `grid` when this session has no coordinates for it: its values\ndecode, and its positions are in another file. With coordinates\nthat match it, from the same file or attached, it is placed like any\nother grid. [`unstructured_grid`](Self::unstructured_grid) names the\ngrid in both cases.\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
         },
         "referenceTime": {
           "description": "Reference (analysis) time as RFC 3339. Every GRIB message states\none, in its §1 (GRIB2) or PDS (GRIB1).",
@@ -2508,6 +2508,19 @@
             "string",
             "null"
           ]
+        },
+        "unstructuredGrid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnstructuredGridInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The grid's identity when the message is on a GRIB2 §3.101 general\nunstructured grid, such as DWD's ICON: the four numbers coordinates\nare matched to it by, and the model where this build knows it\n(ADR-0019 D3, D8). `None` for every other grid.\n\nSet whether or not coordinates for the grid are attached, so a host\ncan name the grid a [`Placement::GridUnresolved`] message needs, and\nthe grid a placed one was drawn with.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code).",
+          "x-fieldglass-added-in": "0.7.0"
         },
         "uvRelativeToGrid": {
           "description": "Whether this message's `u`/`v` components are resolved along the\ngrid's own axes rather than east and north (GRIB1 GDS octet 17 bit 5,\nGRIB2 §3 Flag Table 3.3 bit 5).\n\nWhat a vector plot must know before it draws an arrow (#241): a\ngrid-relative pair drawn as east/north points wrong by the grid's\nconvergence angle, which over a continental Lambert domain is tens of\ndegrees. HRRR and NAM set it. `None` for a message whose family\nstates no resolution flags, and for a container that is not GRIB.",
@@ -2733,6 +2746,17 @@
             "null"
           ]
         },
+        "unstructuredGrid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnstructuredGridInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "As [`MessageInfo::unstructured_grid`]. Added in 0.7.0."
+        },
         "uvRelativeToGrid": {
           "description": "As [`MessageInfo::uv_relative_to_grid`].",
           "type": [
@@ -2755,6 +2779,7 @@
         "packing",
         "grid",
         "placement",
+        "unstructuredGrid",
         "reprojectable",
         "supports",
         "sizeLabel",
@@ -2967,7 +2992,7 @@
         },
         {
           "const": "grid_unresolved",
-          "description": "A grid whose points are positioned by coordinates outside the\nmessage, and this session has none for it: a GRIB2 §3.101 general\nunstructured grid, such as DWD's ICON, which names its grid by a\nUUID and a grid number and carries no positions (ADR-0019).\n\nUnlike [`Unsupported`](Self::Unsupported), this build reads the\ntemplate, and its values decode: one row of cells, in the order the\ngrid lists its points, so statistics and the matrix export work.\nNothing that needs a position does, and a host offers no render.\nThe coordinates are in a file the user can supply (for ICON, the\nCLAT and CLON messages DWD publishes beside every field); this\nrelease does not yet attach them (#420).",
+          "description": "A grid whose points are positioned by coordinates outside the\nmessage, and this session has none for it: a GRIB2 §3.101 general\nunstructured grid, such as DWD's ICON, which names its grid by a\nUUID and a grid number and carries no positions (ADR-0019).\n\nUnlike [`Unsupported`](Self::Unsupported), this build reads the\ntemplate, and its values decode: one row of cells, in the order the\ngrid lists its points, so statistics and the matrix export work.\nNothing that needs a position does, and a host offers no render.\nThe coordinates are in a file the user can supply: for ICON, the\nCLAT and CLON messages DWD publishes beside every field. When they\nare in the same file, or a host hands them to `Session::attach_grid`,\nthe field is [`Placed`](Self::Placed) instead (#420), and\n[`MessageInfo::unstructured_grid`] names the grid either way.",
           "type": "string"
         }
       ]
@@ -3930,6 +3955,49 @@
       ],
       "type": "object"
     },
+    "UnstructuredGridInfo": {
+      "description": "The identity of a GRIB2 §3.101 general unstructured grid, as its\nmessage states it: what [`MessageInfo::unstructured_grid`] reports\n(ADR-0019 D3, D8).\n\nA field and its coordinates match when all four numbers agree.\n`model` is a name for display only and is never matched on.",
+      "properties": {
+        "model": {
+          "description": "The model the originating center runs on this grid, where this\nbuild knows it: for DWD (center 78), `ICON-D2` for grid 47,\n`ICON-EU` for 62 and `ICON` for the global grid 26. `None` for any\nother center or grid number. Worded for display: a center can\nrenumber its grids, so nothing is matched on it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "numberOfGridInReference": {
+          "description": "Which of the grid's point sets the values are on\n(`numberOfGridInReference`). DWD's cell centers are 1.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "numberOfGridUsed": {
+          "description": "The number the originating center gives the grid\n(`numberOfGridUsed`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "How many points the values are on (`numberOfDataPoints`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uuid": {
+          "description": "The horizontal grid's UUID (`uuidOfHGrid`), in lowercase hex,\nhyphenated 8-4-4-4-12.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uuid",
+        "numberOfGridUsed",
+        "numberOfGridInReference",
+        "points",
+        "model"
+      ],
+      "type": "object"
+    },
     "Values": {
       "description": "Decoded values, in whichever element type the source supports.",
       "oneOf": [
@@ -4536,6 +4604,7 @@
       "StatisticalStep",
       "Stats",
       "SurfaceCodes",
+      "UnstructuredGridInfo",
       "Values",
       "VariableInfo",
       "VectorMismatch",

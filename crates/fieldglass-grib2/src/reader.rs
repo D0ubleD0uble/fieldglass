@@ -123,7 +123,7 @@ pub struct Grib2Message {
 /// Which geographic coordinate a message's values are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum CoordinateAxis {
+pub enum UnstructuredAxis {
     /// Geographical latitude, degrees north (Code Table 4.2, 0/191/1).
     Latitude,
     /// Geographical longitude, degrees east (Code Table 4.2, 0/191/2).
@@ -136,7 +136,7 @@ pub enum CoordinateAxis {
 #[non_exhaustive]
 pub struct UnstructuredCoordinate {
     /// Which coordinate the values are.
-    pub axis: CoordinateAxis,
+    pub axis: UnstructuredAxis,
     /// The grid, and the point set within it, whose points they place.
     pub grid: UnstructuredTemplate,
 }
@@ -163,8 +163,8 @@ impl Grib2Message {
             return None;
         }
         let axis = match common.parameter_number {
-            1 => CoordinateAxis::Latitude,
-            2 => CoordinateAxis::Longitude,
+            1 => UnstructuredAxis::Latitude,
+            2 => UnstructuredAxis::Longitude,
             _ => return None,
         };
         Some(UnstructuredCoordinate { axis, grid })

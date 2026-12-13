@@ -240,8 +240,8 @@ pub use api::{
     Field, FullDetail, Georef, GridSupport, Identification, LeftOutArray, LeftOutCause, Line,
     ListedGrid, MessageFingerprint, MessageInfo, MessageListing, MessageProbe, OutOfRange,
     Placement, Positive, Probe, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Scan,
-    SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, Values, VariableInfo,
-    VectorMismatch, VectorPairing, Vertical,
+    SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, UnstructuredGridInfo,
+    Values, VariableInfo, VectorMismatch, VectorPairing, Vertical,
 };
 #[cfg(feature = "analysis")]
 pub use api::{CombineOpInfo, Isoline, LonLatIsoline};

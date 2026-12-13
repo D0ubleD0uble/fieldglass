@@ -396,6 +396,10 @@ pub struct Session {
     /// The nearest-point index of the reduced grid [`Session::probe`] last
     /// read, kept for the next probe of the same grid (#1796).
     reduced_hover: ReducedHover,
+    /// Coordinates for the §3.101 grids of this session's messages, and the
+    /// placement built over each (ADR-0019, #420).
+    #[cfg(feature = "grib2")]
+    grids: unstructured::UnstructuredGrids,
 }
 
 /// The nearest-point index of one reduced grid, kept between probes (#1796).
@@ -2786,6 +2790,8 @@ impl Session {
         Ok(Self {
             reader,
             reduced_hover: ReducedHover::default(),
+            #[cfg(feature = "grib2")]
+            grids: unstructured::UnstructuredGrids::default(),
         })
     }
 
@@ -2892,6 +2898,8 @@ impl Session {
         Ok(Self {
             reader,
             reduced_hover: ReducedHover::default(),
+            #[cfg(feature = "grib2")]
+            grids: unstructured::UnstructuredGrids::default(),
         })
     }
 
@@ -2934,6 +2942,8 @@ impl Session {
         Ok(Self {
             reader: Reader::Arrays(Box::new(Arrays::new(Box::new(store), SourceFormat::Zarr))),
             reduced_hover: ReducedHover::default(),
+            #[cfg(feature = "grib2")]
+            grids: unstructured::UnstructuredGrids::default(),
         })
     }
 
@@ -3121,7 +3131,7 @@ impl Session {
                 #[cfg(feature = "grib1")]
                 Reader::Grib1(r) => grib1_message(r, i),
                 #[cfg(feature = "grib2")]
-                Reader::Grib2(r) => grib2_message(r, i),
+                Reader::Grib2(r) => grib2_message(r, i, self.unstructured_placement(r, i)),
                 #[cfg(any(feature = "netcdf", feature = "zarr"))]
                 Reader::Arrays(_) => {
                     return Err(wrong_addressing(Addressing::Variables, called, "variables"));
@@ -3302,15 +3312,15 @@ impl Session {
             let mut field = build_field(
                 &raw, ni, nj, &geometry, scan, &declared, parameter, units, options,
             );
-            // An unstructured grid's one row of cells is not a raster that
-            // renders in grid coordinates (`unplaceable`): its cells have no
-            // neighbors across the row. It is the `grid_unresolved` the
-            // message reports.
+            // An unstructured grid is placed by coordinates from outside the
+            // message, when this session has them (ADR-0019): the placement
+            // built over them once, shared rather than recomputed. Without
+            // them the field is the `grid_unresolved` its geometry says.
             #[cfg(feature = "grib2")]
             if let Reader::Grib2(r) = &self.reader
-                && grid_unresolved(&r.messages[i].gds)
+                && let Some(placed) = self.unstructured_placement(r, i)
             {
-                field.georef.placement = Placement::GridUnresolved;
+                field.georef = (*placed).clone();
             }
             // A reduced grid's values arrive widened to its widest row, and the
             // field has to say how many of each row's cells are the file's own
@@ -4287,6 +4297,11 @@ impl Session {
                 }
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => {
+                    // Placed by coordinates from outside the message, when
+                    // this session has them (ADR-0019).
+                    if let Some(placed) = self.unstructured_placement(r, i) {
+                        return Ok((*placed).clone());
+                    }
                     let msg = &r.messages[i];
                     Ok(Georef::from_container(
                         &GridGeometry::from(&*msg.gds),
@@ -5526,17 +5541,6 @@ fn grib1_without_geometry(gds: &fieldglass_grib1::gds::GridDescription) -> Place
     raster_without_geometry(gds.dimensions())
 }
 
-/// Whether a GRIB2 grid is placed by coordinates from outside its message
-/// that this session does not have: a §3.101 unstructured grid, until
-/// coordinates can be attached (#420).
-#[cfg(feature = "grib2")]
-fn grid_unresolved(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> bool {
-    matches!(
-        gds.template,
-        fieldglass_grib2::gds::GridTemplate::Unstructured(_)
-    )
-}
-
 /// The GRIB2 half of [`grib1_without_geometry`]. A §3 template this build does
 /// not model is `unsupported` when the section states grid points at all
 /// (octets 7–10, present in every template); a modeled one with a raster the
@@ -5545,8 +5549,11 @@ fn grid_unresolved(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> bool {
 #[cfg(feature = "grib2")]
 fn grib2_without_geometry(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> Placement {
     // A §3.101 grid has its points in another file, and this session has
-    // none for it (ADR-0019).
-    if grid_unresolved(gds) {
+    // none for it (ADR-0019); its placement is built elsewhere when it has.
+    if matches!(
+        gds.template,
+        fieldglass_grib2::gds::GridTemplate::Unstructured(_)
+    ) {
         return Placement::GridUnresolved;
     }
     if matches!(
@@ -5668,6 +5675,8 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         derived_forecast: None,
         grid,
         placement,
+        // Only GRIB2 has a template that names its grid this way.
+        unstructured_grid: None,
         reprojectable,
         supports,
         // Where the product starts, by the rule both editions share, read
@@ -6137,7 +6146,14 @@ fn grib2_parameter(msg: &fieldglass_grib2::Grib2Message) -> ParameterNames {
 }
 
 #[cfg(feature = "grib2")]
-fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) -> MessageInfo {
+/// `unstructured` is the placement of the message's §3.101 grid when the
+/// session has coordinates for it (ADR-0019), and replaces the declared grid,
+/// which places nothing.
+fn grib2_message(
+    reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+    index: usize,
+    unstructured: Option<Arc<Georef>>,
+) -> MessageInfo {
     let msg = &reader.messages[index];
     let common = msg.pds.common();
     let (abbreviation, parameter, units) = grib2_parameter(msg);
@@ -6152,15 +6168,18 @@ fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) ->
         ),
         None => (None, None),
     };
-    let grid = Georef::from_container(
-        &GridGeometry::from(&*msg.gds),
-        grib2_scan(msg),
-        &msg.gds.template_name(),
-        msg.gds.bounds(),
-        grib2_without_geometry(&msg.gds),
-        msg.gds.dimensions(),
-    )
-    .with_points_per_row(msg.gds.points_per_row());
+    let grid = match unstructured {
+        Some(placed) => (*placed).clone(),
+        None => Georef::from_container(
+            &GridGeometry::from(&*msg.gds),
+            grib2_scan(msg),
+            &msg.gds.template_name(),
+            msg.gds.bounds(),
+            grib2_without_geometry(&msg.gds),
+            msg.gds.dimensions(),
+        )
+        .with_points_per_row(msg.gds.points_per_row()),
+    };
     // Every GRIB2 message carries a §3, so the no-grid answer is unreachable;
     // `NoRaster` is what it would be.
     let (placement, reprojectable, supports) = landing(
@@ -6185,6 +6204,7 @@ fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) ->
         packing: Some(msg.drs.template_name()),
         grid: Some(grid),
         placement,
+        unstructured_grid: unstructured::info(msg.ids.centre, &msg.gds),
         reprojectable,
         supports,
         size_label: msg.gds.size_label(),
@@ -6383,6 +6403,8 @@ mod tests {
                 .expect("parse"),
             )),
             reduced_hover: ReducedHover::default(),
+            #[cfg(feature = "grib2")]
+            grids: unstructured::UnstructuredGrids::default(),
         }
     }
 
@@ -6877,6 +6899,10 @@ mod grib2_compiled_out {
 // compiles exactly what it did before.
 #[cfg(feature = "zarr")]
 mod window;
+
+// Coordinates for GRIB2 §3.101 grids, which carry none (ADR-0019, #420).
+#[cfg(feature = "grib2")]
+mod unstructured;
 #[cfg(feature = "zarr")]
 pub use window::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
