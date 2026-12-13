@@ -159,11 +159,11 @@ function attach() {
   }
 }
 
-// A page hears messages only from VS Code's webview host: it has no other
-// frame or opener, and its CSP runs no script but its own, so there is no
-// other origin to check for.
-// nosemgrep: javascript.browser.security.insufficient-postmessage-origin-validation.insufficient-postmessage-origin-validation
+// A page hears messages only from VS Code's webview host, which posts them
+// from the page's own origin. A message from any other origin is not the
+// host's, so the page does nothing with it.
 window.addEventListener('message', (event) => {
+  if (event.origin !== window.origin) return;
   const msg = event.data;
   if (!msg || typeof msg.type !== 'string') return;
   // An answer to a request an earlier page sent (#1219): its row and

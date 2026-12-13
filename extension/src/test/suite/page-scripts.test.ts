@@ -9,6 +9,7 @@
 //   module.
 // - A page may load files from the bundles' folder only
 //   (`localResourceRoots`).
+// - A page acts only on messages from its own origin, the webview host's.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -63,8 +64,12 @@ suite("The pages' scripts are bundles (#1809)", () => {
       assert.ok(!script.includes("'unsafe-inline'"), `${label}: no 'unsafe-inline' for scripts`);
 
       const nonce = script.slice("'nonce-".length, -1);
-      const tags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-      const runs = tags.filter((t) => !/\stype="application\/json"/.test(t[1]));
+      // Any case, and a closing tag with anything before its `>`, as a
+      // browser reads them: a tag the pattern missed would be a script it
+      // never checked.
+      const tags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)];
+      assert.strictEqual(tags.length, (html.match(/<script\b/gi) ?? []).length, `${label}: every script tag is read`);
+      const runs = tags.filter((t) => !/\stype="application\/json"/i.test(t[1]));
       assert.strictEqual(runs.length, 1, `${label}: one script runs`);
       assert.ok(runs[0][1].startsWith(` nonce="${nonce}" src="`), `${label}: under the nonce`);
       const src = /^ nonce="[^"]*" src="([^"]*)"$/.exec(runs[0][1]);
@@ -122,6 +127,32 @@ suite("The pages' scripts are bundles (#1809)", () => {
       }
     } finally {
       (vscode.window as unknown as { createWebviewPanel: typeof create }).createWebviewPanel = create;
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a render panel ignores a message from another origin", async () => {
+    const p = await provider();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1809-"));
+    const file = path.join(dir, "one.grib2");
+    fs.copyFileSync(path.join(extensionPath(), "src", "test", "fixtures", "regular_latlon_surface.grib2"), file);
+    const editor = await openEditor(p, file);
+    try {
+      const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+      try {
+        await panel.waitSent(isType("gridReady"), 0, "the first render");
+        const canceled = { type: "exportPngDone", outcome: { status: "canceled" } };
+        await panel.deliverFrom("https://example.invalid", canceled);
+        assert.strictEqual((await panel.drive([])).exportStatus, "", "another origin's message is ignored");
+        // The same message from the page's own origin is acted on, so the
+        // check above is the origin's doing.
+        await panel.deliverFrom(null, canceled);
+        assert.strictEqual((await panel.drive([])).exportStatus, "PNG export canceled.");
+      } finally {
+        panel.dispose();
+      }
+    } finally {
       editor.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }

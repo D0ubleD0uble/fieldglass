@@ -659,7 +659,9 @@ function dimStepperHtml(v: VariableInfo, yDim: number, xDim: number, indices: nu
     if (i === yDim || i === xDim) continue;
     const len = v.dims[i].length;
     const max = Math.max(0, len - 1);
-    const val = indices[i] || 0;
+    // Escaped like every other value written into the markup: the indices
+    // come from the page's data block, which the page reads as text.
+    const val = escapeAttr(String(indices[i] || 0));
     // The index stays 0-based: it is the array index the probe
     // readout, the CSV export and the napi slice API all speak, and
     // what ncdump and every NetCDF binding show. Only the hint beside
@@ -1553,7 +1555,7 @@ function setupSlice() {
   const varSel = document.getElementById('slice-variable');
   if (varSel) {
     varSel.innerHTML = SLICE!.variables
-      .map((v) => '<option value="' + v.index + '">' + escapeAttr(v.name) + '</option>')
+      .map((v) => '<option value="' + escapeAttr(String(v.index)) + '">' + escapeAttr(v.name) + '</option>')
       .join('');
     varSel.value = String(sliceState.variableIndex);
     // A page written while a pick is awaited opens on a blank picker,
@@ -5946,11 +5948,11 @@ function attachControls() {
   if (cancelBtn) cancelBtn.addEventListener('click', cancelWork);
 }
 
-// A page hears messages only from VS Code's webview host: it has no other
-// frame or opener, and its CSP runs no script but its own, so there is no
-// other origin to check for.
-// nosemgrep: javascript.browser.security.insufficient-postmessage-origin-validation.insufficient-postmessage-origin-validation
+// A page hears messages only from VS Code's webview host, which posts them
+// from the page's own origin. A message from any other origin is not the
+// host's, so the page does nothing with it.
 window.addEventListener('message', (event) => {
+  if (event.origin !== window.origin) return;
   const msg = event.data;
   if (!msg || typeof msg.type !== 'string') return;
   if (msg.type === 'gridReady') {

@@ -1447,6 +1447,16 @@ const DRIVER = `
         api.postMessage(m.message);
         return;
       }
+      // A message delivered to the page's own listeners from \`m.origin\`, or
+      // from the page's own origin when that is null, as another frame
+      // would deliver one (#1809). Listeners run as it is dispatched, so the
+      // answer comes after they have.
+      if (m && m.type === 'test:deliver') {
+        const origin = m.origin === null ? window.origin : m.origin;
+        window.dispatchEvent(new MessageEvent('message', { data: m.message, origin }));
+        api.postMessage({ type: 'test:delivered', tag: m.tag });
+        return;
+      }
       if (m && m.type === 'test:perturb') {
         const done = perturb(m.skip, m.values);
         api.postMessage({ type: 'test:perturbed', tag: m.tag, moved: done.moved, stuck: done.stuck, unknown: done.unknown });
@@ -1700,6 +1710,10 @@ export interface RealPanel {
    *  unless `m.page` says otherwise, as a page this panel showed before
    *  would have posted it (#1202). Resolves once the provider has heard it. */
   sendAsPage(m: Msg): Promise<void>;
+  /** Deliver `m` to the page's listeners from `origin`, or from the page's
+   *  own origin when it is null, as a message event another frame would
+   *  raise (#1809). Resolves once the listeners have run. */
+  deliverFrom(origin: string | null, m: Msg): Promise<void>;
   /** Every control on the page, by id (radio groups as `radio:<name>`). */
   controls(): Promise<Record<string, string | boolean>>;
   /** Resolves once a timer of `ms` the page sets now has fired: after every
@@ -1953,6 +1967,14 @@ export async function openReal(p: FieldglassEditorProvider, open: () => void | P
       await waitUntil(
         () => (received.slice(from).some((r) => JSON.stringify(r) === wire) ? true : undefined),
         `the page's ${m.type}`,
+      );
+    },
+    deliverFrom: async (origin, m) => {
+      const mine = ++tag;
+      await panel.webview.postMessage({ type: "test:deliver", tag: mine, origin, message: m });
+      await waitUntil(
+        () => received.find((r) => r.type === "test:delivered" && r.tag === mine),
+        `the page's delivery ${mine}`,
       );
     },
     controls,

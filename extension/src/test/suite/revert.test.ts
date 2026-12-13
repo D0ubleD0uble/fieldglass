@@ -254,6 +254,25 @@ suite("File: Revert File", function () {
     }
   });
 
+  test("the file page ignores a message from another origin (#1809)", async () => {
+    const p = await provider();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1809-"));
+    const file = path.join(dir, "one.nc");
+    fs.writeFileSync(file, netcdfFixture("ersst_v5_187001_cdf1.nc"));
+    const editor = await openEditor(p, file);
+    try {
+      const page = runEditorScript(editor.html());
+      const answer = { type: "renderOpened", variableIndex: 0, page: pageNumberOf(editor.html()) };
+      page.receive(answer, "https://example.invalid");
+      assert.strictEqual(page.text("netcdf-render-status"), "", "another origin's message is ignored");
+      page.receive(answer);
+      assert.strictEqual(page.text("netcdf-render-status"), "Opened render in a new tab.");
+    } finally {
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a CSV export whose file was reverted during the layout prompt writes nothing (#1219)", async () => {
     const before = Buffer.concat([gribFixture("regular_latlon_surface.grib2"), gribFixture("eta_lambert_msg0.grib2")]);
     const after = Buffer.concat([gribFixture("eta_lambert_msg0.grib2"), gribFixture("regular_latlon_surface.grib2")]);
@@ -427,6 +446,9 @@ suite("File: Revert File", function () {
   }
 });
 
+/** The stand-in page's origin, as a webview's reads. */
+const PAGE_ORIGIN = "vscode-webview://fieldglass-test";
+
 /** The editor page's own script, run against a stand-in document: the status
  *  elements it writes to, and the messages it posts. `receive` delivers a
  *  message to it as the webview would. The script is the bundle the page
@@ -437,7 +459,7 @@ function runEditorScript(html: string) {
   const dataBlock = { textContent: JSON.stringify(pageData(html)) };
   const elements = new Map<string, { textContent: string }>();
   const posted: Msg[] = [];
-  const listeners: Array<(e: { data: Msg }) => void> = [];
+  const listeners: Array<(e: { data: Msg; origin: string }) => void> = [];
   const el = (id: string) => {
     let e = elements.get(id);
     if (!e) elements.set(id, (e = { textContent: "" }));
@@ -453,11 +475,16 @@ function runEditorScript(html: string) {
       activeElement: null,
       addEventListener: () => {},
     },
-    window: { addEventListener: (_t: string, cb: (e: { data: Msg }) => void) => listeners.push(cb) },
+    window: {
+      origin: PAGE_ORIGIN,
+      addEventListener: (_t: string, cb: (e: { data: Msg; origin: string }) => void) => listeners.push(cb),
+    },
   });
   return {
     posted,
-    receive: (m: Msg) => listeners.forEach((cb) => cb({ data: m })),
+    /** Deliver `m` as the webview host does, from the page's own origin, or
+     *  from `origin` as another frame would. */
+    receive: (m: Msg, origin = PAGE_ORIGIN) => listeners.forEach((cb) => cb({ data: m, origin })),
     text: (id: string) => el(id).textContent,
   };
 }
