@@ -2511,10 +2511,13 @@ fn has_forward_map(geometry: &GridGeometry) -> bool {
         | GridGeometry::TransverseMercator(_)
         | GridGeometry::LambertAzimuthal(_)
         | GridGeometry::LatLon(_)
-        | GridGeometry::Gaussian(_)
         | GridGeometry::Mercator(_)
         | GridGeometry::RotatedLatLon(_)
         | GridGeometry::Lookup(_) => true,
+        // A Gaussian band with no rows to sit on places nothing (#1986). The
+        // readers decline such a grid, so this is the answer for one built
+        // directly.
+        GridGeometry::Gaussian(p) => p.row_placement_refusal().is_none(),
         // `Geostationary` and `Unsupported`, and any family added later.
         _ => false,
     }
