@@ -833,13 +833,15 @@ of section 3 (`Lo`, microdegrees) to 0 and 100 500 000. No other byte differs,
 so the values are still the ramp and a point's value names the pixel it read.
 
 **The spec.** WMO FM 92 GRIB2, template 3.150, octets 36-39: "Lo - Longitude of
-the centre line of the first rhomboid", note 2 (WMO note 167 in the
-`wmo-im/GRIB2` repository): "Longitude of the first grid point of the first
-rhomboid. The 12 rhomboids are numbered as in figure 5 of the original paper
-describing the HEALPix and the longitude of the first point of the first
-rhomboid corresponds to the diagonal dividing rhomboid 0 and 8 vertically
-(Górski et al. 2005). The longitude is given in microdegrees. For instance,
-45.0 degrees is encoded as 45,000,000." The value is stated, with 45 as an
+the centre line of the first rhomboid", note 2 (note 167 of
+`notes/Template_notes.csv` in WMO's `wmo-im/GRIB2` repository): "Longitude of
+the first grid point of the first rhomboid. The 12 rhomboids are numbered as in
+figure 5 of the original paper describing the HEALPix and the longitude of the
+first point of the first rhomboid corresponds to the diagonal dividing rhomboid
+0 and 8 vertically (https://iopscience.iop.org/article/10.1086/427976). The
+longitude is given in microdegrees. For instance, 45.0 degrees is encoded as
+45,000,000." The paper is Górski et al. (2005), whose base pixels 0 and 8 are
+both centered on the 45° meridian. The value is stated, with 45 as an
 example, so a message stating another describes the Górski grid, where that
 line is at 45°, turned in longitude by `Lo − 45`. Fieldglass places it so.
 
