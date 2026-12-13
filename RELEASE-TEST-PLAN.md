@@ -283,6 +283,7 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
 | `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 | `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5` | 13 |
 
 ---
 
@@ -940,6 +941,28 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
       reads that the grid's cell positions are in a separate file, which
       Fieldglass can't open alongside this one yet. Failure looks like
       `this message can't be drawn`, a Render button, or an error.
+
+---
+
+## 13. A variable this build can't read is shown, not hidden (#1136)
+
+Which variables are marked, and with what, is held by
+`crates/fieldglass/tests/unreadable_variables.rs`, the conformance cases
+`unreadable/variables` and `unreadable/decode_slice`, and
+`extension/src/test/suite/render.test.ts`. What no test sees is how the
+picker shows it.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5`.**
+`packed` is stored through HDF5's scale-offset filter, which Fieldglass
+doesn't decode; `field` reads.
+
+- [ ] **The picker lists it, and won't pick it.** Open the file with
+      *Open With…*, *Fieldglass Viewer*, and render `field`. Open the
+      variable picker. `packed` is in the list, greyed out, reading
+      `can't be read in this build: scaleoffset`, and choosing it does
+      nothing. The same holds in the Field B picker. Failure looks like
+      `packed` missing from the list, or a choice of it that tries to draw
+      and fails.
 
 ---
 

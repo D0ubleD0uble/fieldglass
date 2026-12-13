@@ -1379,9 +1379,11 @@ export interface LeftOutArray {
  * `{"code": "unsupported_dtype", "dtype": "<f2"}` on the wire.
  *
  * The first five are why a container left an array out; `text`,
- * `unsupported_dtype` and the last two are why a readable array is no
- * map. A host should keep a fallback wording, since a later release may
- * add a code.
+ * `unsupported_dtype`, `too_few_dimensions` and `coordinate` are why a
+ * readable array is no map; `unsupported_codec`, and `unsupported_dtype`,
+ * `unsupported` or `unreadable_metadata`, are why a listed array cannot
+ * be read in this build. A host should keep a fallback wording, since a
+ * later release may add a code.
  */
 export type LeftOutCause =
   /**
@@ -1441,6 +1443,23 @@ export type LeftOutCause =
    */
   | {
     code: "coordinate";
+  }
+  /**
+   * Listed, but stored through a codec this build does not decode
+   * (#1136): a Zarr codec, an HDF5 filter or a TIFF compression. Given
+   * in `VariableInfo::unreadable` and `Session::undecodable`,
+   * never for an array left out.
+   */
+  | {
+    code: "unsupported_codec";
+    /**
+     * The codec's name: a Zarr codec's id or name as the document
+     * spells it (`"bz2"`); an HDF5 filter's name in the library for
+     * a predefined one (`"scaleoffset"`), its short name in The HDF
+     * Group's registry for a registered one (`"BZIP2"`, `"LZ4"`), or
+     * `"filter <id>"`. For showing; not a key into any table.
+     */
+    codec: string;
   };
 
 /**
@@ -3202,6 +3221,32 @@ export interface SurfaceCodes {
 }
 
 /**
+ * Why a listed variable cannot be read in this build (#1136): the
+ * error a read of it returns, and that as a code.
+ *
+ * The variable is still listed, so its `index` and every other
+ * variable's are as they would be in a build that reads it. A host
+ * shows it and declines to draw it, in its own words from `cause`:
+ * `can't be read in this build: bz2` for
+ * `{"code": "unsupported_codec", "codec": "bz2"}`.
+ */
+export interface Unreadable {
+  /**
+   * The error a read of the variable returns, for showing. The
+   * reader's prose; it may be reworded.
+   */
+  reason: string;
+  /**
+   * Why, as a code a host words for itself. This is what to branch
+   * on, where `reason` is for showing. One of `unsupported_codec`,
+   * `unsupported_dtype`, `unsupported` or `unreadable_metadata`
+   * today; a host keeps a fallback wording for a code it does not
+   * know.
+   */
+  cause: LeftOutCause;
+}
+
+/**
  * Decoded values, in whichever element type the source supports.
  */
 export type Values =
@@ -3396,6 +3441,20 @@ export interface VariableInfo {
    * for showing; it may be reworded.
    */
   coordinatesNotWritten: string | null;
+  /**
+   * Why a read of this variable fails in this build, or `None` when
+   * its storage is one this build decodes (#1136).
+   *
+   * Found when the container is opened, from what it states about
+   * the variable's storage, without reading a chunk: a Zarr array
+   * whose codec chain this build does not decode, such as `bz2`, or
+   * an HDF5 dataset stored through a filter it does not undo, such as
+   * scale-offset. The variable stays in the list at its own index,
+   * and `Session::undecodable` names it too. Reading a slice
+   * of it fails with the error `reason` gives. A host shows it in the
+   * picker and does not offer to draw it.
+   */
+  unreadable: Unreadable | null;
 }
 
 /**

@@ -466,7 +466,8 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
     }
 
     /// The arrays whose pixels a read refuses, each with that refusal: see
-    /// [`Ifd::decode_refusal`].
+    /// [`Ifd::decode_refusal`]. A compression this build doesn't decode is
+    /// [`LeftOutCause::UnsupportedCodec`], naming it (#1136).
     fn undecodable(&self) -> Vec<LeftOut> {
         self.images
             .iter()
@@ -475,6 +476,8 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
                 let refusal = ifd.decode_refusal()?;
                 let cause = if ifd.sample_type().is_none() {
                     LeftOutCause::UnsupportedDtype { dtype: dtype(ifd) }
+                } else if let Some(codec) = crate::decode::refused_compression(ifd, &refusal) {
+                    LeftOutCause::UnsupportedCodec { codec }
                 } else if matches!(refusal.kind(), FieldglassError::Parse(_)) {
                     LeftOutCause::UnreadableMetadata
                 } else {

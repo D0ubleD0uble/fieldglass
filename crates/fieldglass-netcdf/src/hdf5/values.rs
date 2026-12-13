@@ -111,13 +111,14 @@ pub fn read_dataset_region<S: ByteSource + ?Sized>(
 /// index block) is taken to have run every filter. An implicit index carrying a pipeline is
 /// malformed, which the read reports, and a header, layout, pipeline or index
 /// that does not parse is the read's to report too. Only an
-/// [`FieldglassError::UnsupportedSection`] is returned.
+/// [`FieldglassError::UnsupportedSection`] is returned, with the id of the
+/// filter it names (#1136).
 pub(crate) fn filter_refusal<S: ByteSource + ?Sized>(
     source: &S,
     header: &object_header::ObjectHeader,
     probe: &Hdf5Probe,
     extents: &[u64],
-) -> Option<FieldglassError> {
+) -> Option<(FieldglassError, u16)> {
     let body = |msg_type: u16| {
         header
             .messages
@@ -151,7 +152,7 @@ pub(crate) fn filter_refusal<S: ByteSource + ?Sized>(
         | ChunkIndex::V2Btree(None) => return None,
     };
     match pipeline.check_reversible(mask) {
-        Err(e @ FieldglassError::UnsupportedSection(_)) => Some(e),
+        Err(e @ FieldglassError::UnsupportedSection(_)) => Some((e, pipeline.refused_id(mask)?)),
         _ => None,
     }
 }

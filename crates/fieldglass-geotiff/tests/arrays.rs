@@ -599,6 +599,56 @@ fn imagery_and_damage_are_listed_with_the_refusal_a_read_gives() {
     ));
 }
 
+/// A compression this build doesn't decode is named as data, beside the
+/// refusal a read gives (#1136): one the crate names (`LZMA`), one it
+/// doesn't know (`compression 40000`), and, without the `codecs` feature,
+/// one it decodes only with the feature (`Deflate`). JPEG stays a refusal
+/// of imagery, not of a codec.
+#[test]
+fn a_compression_this_build_does_not_decode_is_named() {
+    let with = |compression: u64| {
+        let mut entries = strip_image(CLASSIC_LE, 4, 1, 4);
+        entries.push(e(258, SHORT, &[8]));
+        entries.push(e(259, SHORT, &[compression]));
+        open(&build(CLASSIC_LE, &[entries]).bytes)
+    };
+    let deflate = if cfg!(feature = "codecs") {
+        None
+    } else {
+        Some("Deflate")
+    };
+    for (compression, codec) in [
+        (34925, Some("LZMA")),
+        (40000, Some("compression 40000")),
+        (8, deflate),
+        (1, None),
+    ] {
+        let arrays = with(compression);
+        let listed = arrays.undecodable();
+        let Some(codec) = codec else {
+            assert!(listed.is_empty(), "{compression}: {listed:?}");
+            continue;
+        };
+        assert_eq!(listed.len(), 1, "{compression}");
+        assert_eq!(
+            listed[0].cause,
+            LeftOutCause::UnsupportedCodec {
+                codec: codec.to_string()
+            },
+            "{compression}"
+        );
+        let read = arrays
+            .read_region(&listed[0].name, &[0..1, 0..1, 0..1])
+            .unwrap_err();
+        assert_eq!(listed[0].reason, read.to_string(), "{compression}");
+    }
+    let mut entries = strip_image(CLASSIC_LE, 4, 1, 4);
+    entries.push(e(258, SHORT, &[8]));
+    entries.push(e(259, SHORT, &[7]));
+    let jpeg = open(&build(CLASSIC_LE, &[entries]).bytes);
+    assert_eq!(jpeg.undecodable()[0].cause, LeftOutCause::Unsupported);
+}
+
 #[test]
 fn a_name_that_is_no_array_is_refused() {
     let arrays = open(located("strips_le_f32").tif);

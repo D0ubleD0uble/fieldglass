@@ -41,8 +41,8 @@ use fieldglass::{
     MessageInfo, MessageListing, MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement,
     Positive, Probe, Projected, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster,
     RenderOptions, ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation,
-    StatisticalStep, Stats, SurfaceCodes, TargetKind, Values, VariableInfo, VectorMismatch,
-    VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
+    StatisticalStep, Stats, SurfaceCodes, TargetKind, Unreadable, Values, VariableInfo,
+    VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -164,6 +164,8 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("LeftOutArray", Class::Wire, ""),
     // Why an array is left out or no map, as a code a host words (#1129).
     ("LeftOutCause", Class::Wire, ""),
+    // Why a listed variable cannot be read in this build (#1136).
+    ("Unreadable", Class::Wire, ""),
     ("CombineOpInfo", Class::Wire, ""),
     ("Warped", Class::Wire, ""),
     ("Probe", Class::Wire, ""),
@@ -881,7 +883,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DimensionInfo>("DimensionInfo", r#"{"name":"time","length":12}"#);
     round_trip::<VariableInfo>(
         "VariableInfo",
-        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null}"#,
+        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported section: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
     );
     round_trip::<VectorOptions>(
         "VectorOptions",
@@ -916,6 +918,14 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<LeftOutCause>("LeftOutCause", r#"{"code":"unreadable_metadata"}"#);
     round_trip::<LeftOutCause>("LeftOutCause", r#"{"code":"too_few_dimensions","rank":1}"#);
     round_trip::<LeftOutCause>("LeftOutCause", r#"{"code":"coordinate"}"#);
+    round_trip::<LeftOutCause>(
+        "LeftOutCause",
+        r#"{"code":"unsupported_codec","codec":"bz2"}"#,
+    );
+    round_trip::<Unreadable>(
+        "Unreadable",
+        r#"{"reason":"unsupported section: HDF5 filter id 6 is not supported","cause":{"code":"unsupported_codec","codec":"scaleoffset"}}"#,
+    );
     round_trip::<RenderOptions>("RenderOptions", RENDER_OPTIONS_JSON);
     round_trip::<CandidateOptions>(
         "CandidateOptions",
@@ -1102,6 +1112,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "VectorOptions",
     "LeftOutArray",
     "LeftOutCause",
+    "Unreadable",
     "CandidateOptions",
     "WindowRequest",
     "WindowPlan",
@@ -2238,6 +2249,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<VectorOptions>("VectorOptions");
     check_schema::<LeftOutArray>("LeftOutArray");
     check_schema::<LeftOutCause>("LeftOutCause");
+    check_schema::<Unreadable>("Unreadable");
     check_schema::<CandidateOptions>("CandidateOptions");
     check_schema::<WindowRequest>("WindowRequest");
     check_schema::<WindowPlan>("WindowPlan");
@@ -2321,6 +2333,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "VectorOptions",
     "LeftOutArray",
     "LeftOutCause",
+    "Unreadable",
     "CandidateOptions",
     "WindowRequest",
     "WindowPlan",
@@ -2628,7 +2641,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     }
     register!(returned ["always"]:
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
-        MessageInfo, MessageListing, ListedGrid, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause,
+        MessageInfo, MessageListing, ListedGrid, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
         Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
     );

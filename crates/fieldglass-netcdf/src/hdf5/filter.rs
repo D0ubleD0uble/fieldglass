@@ -62,6 +62,70 @@ fn unsupported_filter(id: u16) -> FieldglassError {
     ))
 }
 
+/// A filter id's name, for a host to show beside a variable it cannot read
+/// (#1136): the library's own name for a predefined filter, the short name
+/// in The HDF Group's registry of filter plugins
+/// (`hdf5_plugins/docs/RegisteredFilterPlugins.md`) for a registered one,
+/// and `filter <id>` for an id neither names.
+///
+/// Not the name a file may store beside the id: that is the writer's free
+/// text, such as bitshuffle's `bitshuffle; see https://…`, and a version 2
+/// message leaves it out below id 256.
+pub(crate) fn filter_name(id: u16) -> String {
+    let name = match id {
+        // Predefined (`H5Zpublic.h`): `H5Z_FILTER_DEFLATE` and so on.
+        1 => "deflate",
+        2 => "shuffle",
+        3 => "fletcher32",
+        4 => "szip",
+        5 => "nbit",
+        6 => "scaleoffset",
+        // Registered, as the registry spells each.
+        257 => "hzip",
+        258 => "fpzip",
+        305 => "LZO",
+        307 => "BZIP2",
+        32000 => "LZF",
+        32001 => "BLOSC",
+        32002 => "MAFISC",
+        32003 => "Snappy",
+        32004 => "LZ4",
+        32005 => "APAX",
+        32006 => "CBF",
+        32007 => "JPEG-XR",
+        32008 => "bitshuffle",
+        32009 => "SPDP",
+        32010 => "LPC-Rice",
+        32011 => "CCSDS-123",
+        32012 => "JPEG-LS",
+        32013 => "zfp",
+        32014 => "fpzip",
+        32015 => "Zstandard",
+        32016 => "B³D",
+        32017 => "SZ",
+        32018 => "FCIDECOMP",
+        32019 => "JPEG",
+        32020 => "VBZ",
+        32021 => "FAPEC",
+        32022 => "BitGroom",
+        32023 => "Granular BitRound",
+        32024 => "SZ3",
+        32025 => "Delta-Rice",
+        32026 => "BLOSC2",
+        32027 => "FLAC",
+        32028 => "SPERR",
+        32029 => "TERSE/PROLIX",
+        32030 => "FFMPEG",
+        32031 => "JPEG2000",
+        32032 => "BitRound",
+        32033 => "HTJ2K",
+        32034 => "Phidelity Sci",
+        32035 => "MANS",
+        _ => return format!("filter {id}"),
+    };
+    name.to_string()
+}
+
 /// Bytes fletcher32 appends to a chunk (`FLETCHER_LEN` in libhdf5).
 const FLETCHER32_LEN: usize = 4;
 
@@ -345,16 +409,23 @@ impl FilterPipeline {
                 szip_params(&filter.client_data)?;
             }
         }
-        let refused = self
-            .filters
+        match self.refused_id(filter_mask) {
+            Some(id) => Err(unsupported_filter(id)),
+            None => Ok(()),
+        }
+    }
+
+    /// The filter id [`Self::check_reversible`] names for a chunk whose mask
+    /// is `filter_mask`, when it refuses one: of the ids that run and are not
+    /// decoded, the last in write order, which a read meets first.
+    pub(crate) fn refused_id(&self, filter_mask: u32) -> Option<u16> {
+        let runs = |index: usize| filter_mask & (1u32 << index) == 0;
+        self.filters
             .iter()
             .enumerate()
             .rev()
-            .find(|&(index, f)| runs(index) && !DECODED_FILTERS.contains(&f.id));
-        match refused {
-            Some((_, f)) => Err(unsupported_filter(f.id)),
-            None => Ok(()),
-        }
+            .find(|&(index, f)| runs(index) && !DECODED_FILTERS.contains(&f.id))
+            .map(|(_, f)| f.id)
     }
 
     /// The exact length filter `index` was handed on write, when it is known:
@@ -1532,6 +1603,20 @@ mod tests {
         );
         assert!(pipeline.check_reversible(mask_skips_5 | 1).is_ok());
         assert!(pipeline_of(&DECODED_FILTERS).check_reversible(0).is_ok());
+        // `refused_id` is the id the check names (#1136).
+        assert_eq!(pipeline.refused_id(0), Some(5));
+        assert_eq!(pipeline.refused_id(mask_skips_5), Some(6));
+        assert_eq!(pipeline.refused_id(mask_skips_5 | 1), None);
+    }
+
+    /// A filter is named by the library for a predefined id, by the
+    /// registry for a registered one, and by its number otherwise (#1136).
+    #[test]
+    fn a_filter_is_named_by_the_library_the_registry_or_its_id() {
+        assert_eq!(filter_name(6), "scaleoffset");
+        assert_eq!(filter_name(307), "BZIP2");
+        assert_eq!(filter_name(32004), "LZ4");
+        assert_eq!(filter_name(40000), "filter 40000");
     }
 
     /// An szip stream from `fieldglass_aec::sz`'s own documentation: 8-bit
