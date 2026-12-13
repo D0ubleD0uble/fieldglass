@@ -693,7 +693,7 @@ api_type! {
     }
 
     /// Which element type a caller wants back from a decode.
-    #[derive(Default)]
+    #[derive(Default, Copy)]
     #[serde(rename_all = "snake_case")]
     pub enum Dtype {
         /// Whatever the source supports losslessly — the default, and the only

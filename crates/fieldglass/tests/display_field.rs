@@ -104,7 +104,7 @@ fn reduction_zero_is_the_decoded_field() {
         let session = open(path);
         for dtype in [Dtype::Auto, Dtype::F64] {
             let field = session
-                .decode(0, &DecodeOptions::new(dtype.clone()))
+                .decode(0, &DecodeOptions::new(dtype))
                 .unwrap_or_else(|e| panic!("{path} decodes: {e:?}"));
             let mut options = DisplayDecodeOptions::new(0);
             options.dtype = dtype;

@@ -23,13 +23,14 @@ export interface CombinedFields {
 export type GridTarget = GridField | CombinedFields
 
 /** Two lines combined point by point under `op`, as `decodeLineCombined`
- *  reads them: the line through a combined map. `holdB` is whether the line
- *  runs along a held axis, where `b` is its one cell. */
+ *  reads them: the line through a combined map. `readB` is `"held"` when the
+ *  line runs along a held axis, where `b` is its one cell, and `"along"` when
+ *  it runs along an axis of the map. */
 export interface CombinedLines {
   a: LineRequest
   b: LineRequest
   op: string
-  holdB: boolean
+  readB: "along" | "held"
 }
 
 /** `close()`, under the name `using` calls. */

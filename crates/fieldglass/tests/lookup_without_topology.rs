@@ -147,7 +147,8 @@ fn a_one_row_or_one_column_latlon_grid_refuses_both_and_places_its_points() {
         // zonal mean has a latitude for each row.
         assert!(supports.zonal_mean, "{ni} x {nj}");
         let src = source(&geometry, ni, nj);
-        let csv = fieldglass::render::field_csv(&src, &ramp(12), "long").expect("long CSV");
+        let csv = fieldglass::render::field_csv(&src, &ramp(12), fieldglass::CsvFormat::Long)
+            .expect("long CSV");
         let rows: Vec<&str> = csv.lines().skip(1).collect();
         assert_eq!(rows.len(), 12, "{ni} x {nj}: a data row per point");
         for row in &rows {

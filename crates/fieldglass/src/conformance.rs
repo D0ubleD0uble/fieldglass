@@ -1553,6 +1553,17 @@ pub fn cases() -> Vec<Case> {
         },
     });
     out.push(Case {
+        // A key the options do not take, refused rather than read as nothing:
+        // a misspelt `dType` decoded at the source's own width (#1075).
+        id: "error/invalid_option_decode_key".to_string(),
+        fixture: latlon.clone(),
+        op: Op::Decode,
+        args: Args {
+            decode_options: Some(json!({ "dType": "f32" })),
+            ..Args::default()
+        },
+    });
+    out.push(Case {
         // A table and a name in one request: refused rather than choosing.
         id: "error/invalid_option_table_and_name".to_string(),
         fixture: latlon.clone(),
@@ -2518,7 +2529,7 @@ fn decode_options(args: &Args) -> Result<DecodeOptions, Error> {
         Some(raw) => serde_json::from_value(raw.clone())
             .map_err(|e| Error::invalid_option(format!("could not read the options object: {e}"))),
         None => Ok(DecodeOptions {
-            dtype: args.dtype.clone().unwrap_or_default(),
+            dtype: args.dtype.unwrap_or_default(),
         }),
     }
 }
@@ -2616,7 +2627,7 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
     // A message cut short is not opened; it is decoded to draw as it stands.
     if case.op == Op::DecodeDisplay && case.args.truncate.is_some() {
         let mut options = DisplayDecodeOptions::new(case.args.reduction.unwrap_or(0));
-        options.dtype = case.args.dtype.clone().unwrap_or_default();
+        options.dtype = case.args.dtype.unwrap_or_default();
         let field = Session::decode_display_prefix(truncated.to_vec(), &options)?;
         return Ok(display_field_value(&field));
     }
@@ -2641,7 +2652,7 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
     };
     let display = || -> Result<DisplayField, Error> {
         let mut options = DisplayDecodeOptions::new(case.args.reduction.unwrap_or(0));
-        options.dtype = case.args.dtype.clone().unwrap_or_default();
+        options.dtype = case.args.dtype.unwrap_or_default();
         session.decode_display(case.args.index, &options)
     };
     // The stats a host holds from its own full decode of the same message.

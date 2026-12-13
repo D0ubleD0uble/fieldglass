@@ -244,16 +244,6 @@ fn refuse_non_object(value: &JsValue, what: &str) -> Result<(), JsValue> {
     Ok(())
 }
 
-fn from_js<T: serde::de::DeserializeOwned + Default>(value: JsValue) -> Result<T, JsValue> {
-    if value.is_undefined() || value.is_null() {
-        return Ok(T::default());
-    }
-    refuse_non_object(&value, "options object")?;
-    // `invalid_option`, with its `code`, as every other refused argument is and
-    // as the Node addon refuses the same object (#1073).
-    serde_wasm_bindgen::from_value(value).map_err(|e| unreadable("options object", &e))
-}
-
 /// Read an argument whose type refuses unknown keys, so that it does.
 ///
 /// serde-wasm-bindgen reads a struct by asking the object for each field the
@@ -366,8 +356,18 @@ impl Fields for ContourOptions {
     const FIELDS: &'static [&'static str] = &["min", "max", "center", "scale"];
 }
 
-/// [`from_js`] for an options type that refuses a key it does not take, by
-/// [`request`]'s check.
+/// Checked, not left to serde, because a misspelt `dType` would otherwise be
+/// read as nothing and decode at the source's own width (#1075).
+impl Fields for DecodeOptions {
+    const FIELDS: &'static [&'static str] = &["dtype"];
+}
+
+impl Fields for DisplayDecodeOptions {
+    const FIELDS: &'static [&'static str] = &["reduction", "dtype"];
+}
+
+/// Read an options object, `undefined` and `null` being the defaults,
+/// refusing a key the type does not take by [`request`]'s check.
 fn strict_options<T: serde::de::DeserializeOwned + Default + Fields>(
     value: JsValue,
 ) -> Result<T, JsValue> {
@@ -493,7 +493,7 @@ pub fn decode_display_prefix(
     #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
     #[wasm_bindgen(unchecked_optional_param_type = "DisplayDecodeOptions | null")] options: JsValue,
 ) -> Result<WasmDisplayField, JsValue> {
-    let options: DisplayDecodeOptions = from_js(options)?;
+    let options: DisplayDecodeOptions = strict_options(options)?;
     let field = Session::decode_display_prefix(bytes.to_vec(), &options).map_err(throw)?;
     Ok(WasmDisplayField { field: Some(field) })
 }
@@ -611,7 +611,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
     ) -> Result<WasmField, JsValue> {
         let slice: SliceRequest = request(slice, "slice")?;
-        let options: DecodeOptions = from_js(options)?;
+        let options: DecodeOptions = strict_options(options)?;
         let field = self
             .session()?
             .decode_slice(
@@ -652,7 +652,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
         let line: LineRequest = request(line, "line")?;
-        let options: DecodeOptions = from_js(options)?;
+        let options: DecodeOptions = strict_options(options)?;
         let line = self
             .session()?
             .decode_line(line.variable, line.along_dim, &line.slice_indices, &options)
@@ -782,7 +782,7 @@ impl Handle {
         index: u32,
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
     ) -> Result<WasmField, JsValue> {
-        let options: DecodeOptions = from_js(options)?;
+        let options: DecodeOptions = strict_options(options)?;
         let field = self.session()?.decode(index, &options).map_err(throw)?;
         Ok(WasmField { field: Some(field) })
     }
@@ -810,7 +810,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_optional_param_type = "DisplayDecodeOptions | null")]
         options: JsValue,
     ) -> Result<WasmDisplayField, JsValue> {
-        let options: DisplayDecodeOptions = from_js(options)?;
+        let options: DisplayDecodeOptions = strict_options(options)?;
         let field = self
             .session()?
             .decode_display(index, &options)
@@ -1469,6 +1469,58 @@ impl WasmDisplayField {
         match &self.field()?.truncation {
             Some(t) => to_js(t),
             None => Ok(JsValue::NULL),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Fields;
+
+    /// The keys `api.schema.json` gives the type `name`, sorted.
+    fn schema_keys(name: &str) -> Vec<String> {
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../../fieldglass/schema/api.schema.json"))
+                .expect("the schema is JSON");
+        let mut keys: Vec<String> = schema["$defs"][name]["properties"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{name} has properties in the schema"))
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    /// `T`'s key list, sorted.
+    fn listed<T: Fields>() -> Vec<String> {
+        let mut keys: Vec<String> = T::FIELDS.iter().map(ToString::to_string).collect();
+        keys.sort();
+        keys
+    }
+
+    /// Each object this module reads key by key lists exactly the keys the
+    /// schema gives its type, so a field added to the Rust struct is not
+    /// refused here as unknown, and a key dropped from it is not let through
+    /// (#1075). The Node addon holds its own lists the same way.
+    #[test]
+    fn options_fields_match_the_schema() {
+        use fieldglass::{
+            ContourOptions, DecodeOptions, DisplayDecodeOptions, LineRequest, MessageFilter,
+            PaletteOptions, SliceRequest, WarpOptions,
+        };
+        let lists = [
+            ("SliceRequest", listed::<SliceRequest>()),
+            ("LineRequest", listed::<LineRequest>()),
+            ("WarpOptions", listed::<WarpOptions>()),
+            ("PaletteOptions", listed::<PaletteOptions>()),
+            ("ContourOptions", listed::<ContourOptions>()),
+            ("DecodeOptions", listed::<DecodeOptions>()),
+            ("DisplayDecodeOptions", listed::<DisplayDecodeOptions>()),
+            ("MessageFilter", listed::<MessageFilter>()),
+        ];
+        for (name, keys) in lists {
+            assert_eq!(keys, schema_keys(name), "{name}");
         }
     }
 }

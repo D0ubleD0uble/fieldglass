@@ -238,6 +238,9 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/find_messages/no_values",
     "error/find_messages/wrong_addressing",
     "error/invalid_option",
+    // A decode options object with a key it does not read (#1075): refused,
+    // where it used to decode at the file's own width.
+    "error/invalid_option_decode_key",
     // A decode options object no host can read (#1073): refused with the
     // code, on every host.
     "error/invalid_option_dtype",
@@ -560,7 +563,7 @@ fn assert_support_agrees(session: &fieldglass::Session, field: &fieldglass::Fiel
             arrows.as_ref().err(),
         );
     }
-    let long = session.field_csv(&source, &values, "long");
+    let long = session.field_csv(&source, &values, fieldglass::CsvFormat::Long);
     assert_eq!(
         supports.long_csv,
         long.is_ok(),
@@ -807,7 +810,7 @@ fn assert_refusals_name_the_family(
     .expect_err("a space view takes no arrows")
     .message();
     let long = session
-        .field_csv(&source, &values, "long")
+        .field_csv(&source, &values, fieldglass::CsvFormat::Long)
         .expect_err("a space view takes no long CSV")
         .message();
     for (op, message) in [

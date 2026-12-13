@@ -72,17 +72,32 @@ use crate::error::{Error, ErrorLocation};
 use fieldglass_core::ScaleMode;
 
 /// How a decode should be shaped.
+///
+/// A key this does not take is refused, not ignored (#1075): a misspelt
+/// `dType` read as nothing would decode at the source's own width and say
+/// nothing.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct DecodeOptions {
     /// Element type to decode into. [`Dtype::Auto`] keeps the source's own
     /// width and is the only setting that never loses precision.
     #[serde(default)]
+    #[cfg_attr(
+        any(feature = "render", feature = "analysis"),
+        serde(deserialize_with = "crate::vocabulary::named")
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Dtype"))]
     pub dtype: Dtype,
 }
+
+crate::vocabulary::option_vocabulary!(Dtype, "dtype", [
+    Auto => "auto",
+    F32 => "f32",
+    F64 => "f64",
+]);
 
 impl DecodeOptions {
     /// The one field this type has.
@@ -98,15 +113,22 @@ impl DecodeOptions {
     }
 }
 
+crate::vocabulary::with_setters!(DecodeOptions {
+    Set dtype: Dtype => with_dtype,
+});
+
 /// How a decode to **draw** should be shaped: [`Session::decode_display`]'s
 /// options (#1082).
 ///
 /// A type of its own rather than a field on [`DecodeOptions`], because the two
 /// decodes return different types: `decode` a [`Field`], whose values are the
 /// file's, and `decode_display` a [`DisplayField`], whose values may not be.
+///
+/// A key this does not take is refused, not ignored, as on
+/// [`DecodeOptions`].
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct DisplayDecodeOptions {
@@ -120,6 +142,11 @@ pub struct DisplayDecodeOptions {
     pub reduction: u8,
     /// Element type to decode into, as [`DecodeOptions::dtype`].
     #[serde(default)]
+    #[cfg_attr(
+        any(feature = "render", feature = "analysis"),
+        serde(deserialize_with = "crate::vocabulary::named")
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Dtype"))]
     pub dtype: Dtype,
 }
 
@@ -134,6 +161,11 @@ impl DisplayDecodeOptions {
         }
     }
 }
+
+crate::vocabulary::with_setters!(DisplayDecodeOptions {
+    Set reduction: u8 => with_reduction,
+    Set dtype: Dtype => with_dtype,
+});
 
 /// Which slice of a variable a host asks for: the variable, its two image axes,
 /// and a position on every axis (#1073).
@@ -220,6 +252,33 @@ impl LineRequest {
         }
     }
 }
+
+/// How line `b` of a combined line is read (#1075): along the axis the line
+/// runs on, or held at its one cell.
+///
+/// What [`Session::decode_line_combined`] and `line_through_combined` take in
+/// place of the `hold_b: bool` they took before. A JavaScript host sends it
+/// by name, as `"along"` or `"held"`, and refuses any other with the nearest
+/// suggested.
+#[cfg(feature = "analysis")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReadB {
+    /// The line runs along an axis of the map itself: `b` is read along it
+    /// too, point for point, and the line is a row or column of the combined
+    /// map. A host writes the clicked cell into both positions.
+    Along,
+    /// The line runs along a held axis (a time or a level): `b` is the one
+    /// value at its own position, its entry for the axis included, combined
+    /// with every step of `a`.
+    Held,
+}
+
+#[cfg(feature = "analysis")]
+crate::vocabulary::option_vocabulary!(ReadB, "readB", [
+    Along => "along",
+    Held => "held",
+]);
 
 /// How a field should be resampled onto a geographic box.
 #[cfg(feature = "render")]
@@ -800,11 +859,7 @@ pub fn pack_values(raw: &[Option<f64>], options: &DecodeOptions) -> (Values, Vec
         max: (valid_count > 0).then_some(max),
         valid_count,
     };
-    (
-        Values::build(values, &mask, options.dtype.clone()),
-        mask,
-        stats,
-    )
+    (Values::build(values, &mask, options.dtype), mask, stats)
 }
 
 /// The half of a decode that is the same whichever way the container was
@@ -1767,20 +1822,21 @@ pub fn line_through(
 /// [`line_through`] is.
 ///
 /// `a` and `b` each name an array and a position on every axis of it, as
-/// [`line_through`] takes them. Both lines run along `along_dim`. With `hold_b`
-/// false it must be the same axis, by name and length, in each array; with
-/// `hold_b` true `b` is one cell and its axes are its own (#1220).
+/// [`line_through`] takes them. Both lines run along `along_dim`. With
+/// [`ReadB::Along`] it must be the same axis, by name and length, in each
+/// array; with [`ReadB::Held`] `b` is one cell and its axes are its own
+/// (#1220).
 ///
-/// `hold_b` says which kind of axis the line runs along, which only the host
+/// `read_b` says which kind of axis the line runs along, which only the host
 /// knows:
 ///
-/// * `false`, an axis of the map itself: `b` is read along it too, point for
-///   point, and the line is a row or column of the combined map. A host writes
-///   the clicked cell into both positions. Each entry for `along_dim` is
-///   ignored, as on a single line.
-/// * `true`, a held axis (a time or a level): `b` is the one value at its own
-///   position, its entry for `along_dim` included, combined with every step of
-///   `a`. That is what the map shows as Field A steps along the axis with
+/// * [`ReadB::Along`], an axis of the map itself: `b` is read along it too,
+///   point for point, and the line is a row or column of the combined map. A
+///   host writes the clicked cell into both positions. Each entry for
+///   `along_dim` is ignored, as on a single line.
+/// * [`ReadB::Held`], a held axis (a time or a level): `b` is the one value at
+///   its own position, its entry for `along_dim` included, combined with every
+///   step of `a`. That is what the map shows as Field A steps along the axis with
 ///   Field B where it is drawn, so the point at `a`'s own entry is the map's
 ///   value (#1208).
 ///
@@ -1801,7 +1857,7 @@ pub fn line_through_combined(
     a: (&str, &[u32]),
     b: (&str, &[u32]),
     along_dim: u32,
-    hold_b: bool,
+    read_b: ReadB,
     op: CombineOp,
     options: &DecodeOptions,
 ) -> Result<Line, Error> {
@@ -1817,7 +1873,7 @@ pub fn line_through_combined(
         .collect();
     // A held `b` is its one cell, read alone and checked against `b`'s own
     // axes: its along axis need not match `a`'s in name or length (#1220).
-    let cells: Vec<Option<f64>> = if hold_b {
+    let cells: Vec<Option<f64>> = if read_b == ReadB::Held {
         let held = cell_through(source, b.0, along_dim, b.1)?;
         points_a
             .iter()
@@ -3507,7 +3563,7 @@ impl Session {
                 "decode_slice",
             ));
         }
-        let decode = DecodeOptions::new(options.dtype.clone());
+        let decode = DecodeOptions::new(options.dtype);
         if options.reduction == 0 {
             let field = self.decode(index, &decode)?;
             return Ok(DisplayField {
@@ -3615,7 +3671,7 @@ impl Session {
         let prefix = fieldglass_grib2::MessagePrefix::parse(bytes)?;
         let raster =
             prefix.decode_display(fieldglass_grib2::DecodeOptions::new(options.reduction))?;
-        let decode = DecodeOptions::new(options.dtype.clone());
+        let decode = DecodeOptions::new(options.dtype);
         Ok(grib2_display_field(prefix.message(), &raster, &decode))
     }
 
@@ -4067,11 +4123,11 @@ impl Session {
     /// One line through a combined map (#1208): line `a` combined point by
     /// point with line `b` under `op`, both along the same `along_dim`.
     ///
-    /// Each request is what [`Session::decode_line`] takes. With `hold_b`
-    /// false the line runs along an axis of the map and `b` is read along it
-    /// too; with `hold_b` true it runs along a held axis (a time or a level)
-    /// and `b` is its one cell at its own position, combined with every step
-    /// of `a`. See `line_through_combined` for the rule and what the line is
+    /// Each request is what [`Session::decode_line`] takes. With
+    /// [`ReadB::Along`] the line runs along an axis of the map and `b` is read
+    /// along it too; with [`ReadB::Held`] it runs along a held axis (a time or
+    /// a level) and `b` is its one cell at its own position, combined with
+    /// every step of `a`. See `line_through_combined` for the rule and what the line is
     /// labeled with (named in prose: it needs `netcdf` or `zarr` as well, and
     /// this method is on every build with `analysis`).
     ///
@@ -4085,12 +4141,12 @@ impl Session {
         &self,
         a: &LineRequest,
         b: &LineRequest,
-        hold_b: bool,
+        read_b: ReadB,
         op: CombineOp,
         options: &DecodeOptions,
     ) -> Result<Line, Error> {
         #[cfg(not(any(feature = "netcdf", feature = "zarr")))]
-        let _ = (a, b, hold_b, op, options);
+        let _ = (a, b, read_b, op, options);
         if a.along_dim != b.along_dim {
             return Err(Error::invalid_option(format!(
                 "the two lines of a combined line run along the same axis; `a` reads along \
@@ -4128,7 +4184,7 @@ impl Session {
                     (name(a.variable)?, &a.slice_indices),
                     (name(b.variable)?, &b.slice_indices),
                     a.along_dim,
-                    hold_b,
+                    read_b,
                     op,
                     options,
                 )

@@ -226,8 +226,9 @@ pub mod session;
 #[cfg(feature = "render")]
 pub mod shader;
 // How a string option becomes a typed choice, with the nearest name suggested
-// for one that is not (#1075).
-#[cfg(any(feature = "render", feature = "analysis"))]
+// for one that is not (#1075). On every build for the `with_*` setters and
+// the names of the option types every build has; what needs `UnknownName` is
+// gated inside.
 mod vocabulary;
 // The unit tests that read a format crate's fixtures, and how they stand aside
 // in the published crate, which cannot carry them (#926).
@@ -239,9 +240,9 @@ mod test_fixtures;
 #[cfg(any(feature = "render", feature = "analysis"))]
 pub use align::aligned;
 #[cfg(any(feature = "render", feature = "analysis"))]
-pub use align::component_frame;
-#[cfg(any(feature = "render", feature = "analysis"))]
 pub use align::same_grid;
+#[cfg(any(feature = "render", feature = "analysis"))]
+pub use align::{ComponentFrame, component_frame};
 #[cfg(feature = "render")]
 pub use api::Warped;
 pub use api::{
@@ -293,8 +294,14 @@ pub use fieldglass_core::units::normalize_units;
 /// Which container a buffer holds, from its leading bytes — what a host asks
 /// before choosing which handle to open, and what [`Session::open`] asks too.
 pub use fieldglass_core::{Format, detect_from_bytes};
+/// The layout `render::field_csv` writes (#1075).
+#[cfg(feature = "analysis")]
+pub use render::CsvFormat;
 #[cfg(feature = "analysis")]
 pub use session::ContourOptions;
+/// How line `b` of a combined line is read (#1075).
+#[cfg(feature = "analysis")]
+pub use session::ReadB;
 // The placement a host paints with (#659), beside the `Session` that hands it
 // over. Not in `api`: it carries a `GridGeometry`, which is the engine's own
 // shape rather than anything a host serializes.

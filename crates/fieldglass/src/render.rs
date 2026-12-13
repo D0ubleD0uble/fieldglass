@@ -3482,23 +3482,29 @@ fn contours_through(
 
 /// How to draw a vector field: which cells get an arrow, how long the arrows
 /// are, and which way the components point (#241).
+///
+/// A key this does not take is refused, not ignored (#1075): the
+/// `gridRelative` boolean that `componentFrame` replaced, read as nothing,
+/// would draw a grid-relative pair as east and north.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
 pub struct VectorOptions {
     /// Draw an arrow every `spacing` grid cells, in both directions. `None` and
     /// `0` mean "about 24 arrows across the grid", which reads at any size.
     #[serde(default)]
     pub spacing: Option<u32>,
-    /// **Are the components along the grid's axes rather than east and north?**
+    /// **Do the components run along the grid's axes, or east and north?**
     ///
     /// GRIB says so in its resolution flags, and the common projected files —
-    /// HRRR, NAM — set it. Drawn as if they were east and north, a grid-relative
-    /// pair points wrong by the grid's convergence angle: up to tens of degrees
-    /// away from the projection's central meridian. When this is set the
-    /// components are rotated through the grid's own north, per cell.
+    /// HRRR, NAM — say the grid's axes. Drawn as if they were east and north, a
+    /// grid-relative pair points wrong by the grid's convergence angle: up to
+    /// tens of degrees away from the projection's central meridian. A
+    /// grid-relative pair is rotated through the grid's own north, per cell.
+    /// Left out, earth-relative. An unknown name is refused with the nearest
+    /// one suggested.
     ///
     /// **One frame for both components.** GRIB states it per message, so a
     /// caller pairing two messages must check they agree before setting it: a
@@ -3506,8 +3512,9 @@ pub struct VectorOptions {
     /// would be drawn at the wrong bearing everywhere.
     /// [`component_frame`](crate::component_frame) refuses such a pair and
     /// resolves this from the frames the two messages state (#805).
-    #[serde(default)]
-    pub grid_relative: bool,
+    #[serde(default, deserialize_with = "crate::vocabulary::named")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::ComponentFrame"))]
+    pub component_frame: crate::ComponentFrame,
     /// The speed the longest arrow stands for.
     ///
     /// `None` takes the fastest cell **the arrow spacing samples**, so the plot
@@ -3527,6 +3534,13 @@ impl VectorOptions {
         Self::default()
     }
 }
+
+#[cfg(feature = "render")]
+crate::vocabulary::with_setters!(VectorOptions {
+    Some spacing: u32 => with_spacing,
+    Set component_frame: crate::ComponentFrame => with_component_frame,
+    Some reference_speed: f64 => with_reference_speed,
+});
 
 /// Roughly how many arrows the automatic spacing puts across the grid's long
 /// edge. Dense enough to show a flow pattern, sparse enough that the arrows do
@@ -3599,7 +3613,7 @@ fn no_direction_at(
     at: impl Fn(usize, usize) -> Option<(f64, f64)>,
     (i, j): (usize, usize),
     ni: usize,
-    grid_relative: bool,
+    frame: crate::ComponentFrame,
 ) -> bool {
     let Some(here) = at(i, j) else {
         return false;
@@ -3607,7 +3621,7 @@ fn no_direction_at(
     if here.0.abs() >= 90.0 - POLE_TOLERANCE_DEG {
         return true;
     }
-    if !grid_relative {
+    if !frame.is_grid_relative() {
         return false;
     }
     let beside = if i + 1 < ni {
@@ -3713,7 +3727,7 @@ impl Default for VectorArrows {
 /// overlays use (#241).
 ///
 /// `u` and `v` are two decoded fields — eastward and northward components, or
-/// the grid's own x and y under [`VectorOptions::grid_relative`] — each with
+/// the grid's own x and y under [`VectorOptions::component_frame`] — each with
 /// its own [`Source`]. Cell `k` of one is paired with cell `k` of the other, so
 /// the two must line up cell for cell, and they are checked with the same gate
 /// that combining two fields uses (`aligned`, #793). A cell missing in either
@@ -3842,7 +3856,7 @@ fn vectors_through(
     let sampled: Vec<(usize, usize)> = (0..nj as usize)
         .step_by(step)
         .flat_map(|j| (0..ni as usize).step_by(step).map(move |i| (i, j)))
-        .filter(|&cell| !no_direction_at(at, cell, ni as usize, vectors.grid_relative))
+        .filter(|&cell| !no_direction_at(at, cell, ni as usize, vectors.component_frame))
         .filter(|&cell| !lookup_source || grid_frame(&at, cell, dims).is_some())
         .collect();
     let fastest = vectors.reference_speed.filter(|s| *s > 0.0).or_else(|| {
@@ -3912,7 +3926,7 @@ fn vectors_through(
         // give it outright; grid-relative ones are measured from the grid's own
         // north, which is the bearing to the next row.
         let from_north = u.atan2(v);
-        let bearing = if vectors.grid_relative {
+        let bearing = if vectors.component_frame.is_grid_relative() {
             // The grid's `+y`, which its components are measured from, points
             // the way the *projection's* y increases — not the way the rows are
             // stored. A north-down grid (the common one) walks its rows
@@ -4672,11 +4686,32 @@ pub fn zonal_mean(
     })
 }
 
-/// Format a decoded field as CSV. The `"long"` (`lat,lon,value`) format needs
-/// the family's forward map, so it inherits that gate — space view and an
-/// unmodeled family are refused, and the message reads out what is left; the
-/// `"matrix"` format needs no coordinates and works for any grid with declared
-/// dimensions.
+/// The layout [`field_csv`] writes (#1075). A JavaScript host sends it by
+/// name, as `"long"` or `"matrix"`, and refuses any other with the nearest
+/// suggested.
+#[cfg(feature = "analysis")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CsvFormat {
+    /// A `lat,lon,value` table with a header, one row per grid point. It
+    /// needs every point's position.
+    Long,
+    /// The grid as a 2-D table of values, one CSV row per grid row. It needs
+    /// no coordinates.
+    Matrix,
+}
+
+#[cfg(feature = "analysis")]
+crate::vocabulary::option_vocabulary!(CsvFormat, "CSV format", [
+    Long => "long",
+    Matrix => "matrix",
+]);
+
+/// Format a decoded field as CSV. The [`CsvFormat::Long`] (`lat,lon,value`)
+/// format needs the family's forward map, so it inherits that gate — space
+/// view and an unmodeled family are refused, and the message reads out what is
+/// left; the [`CsvFormat::Matrix`] format needs no coordinates and works for
+/// any grid with declared dimensions.
 ///
 /// Both formats write a row or cell per grid point, so `values` must hold one
 /// entry per cell of the `ni × nj` grid; otherwise the call is refused before
@@ -4685,15 +4720,15 @@ pub fn zonal_mean(
 pub fn field_csv(
     source: &Source<'_>,
     values: &[Option<f64>],
-    format: &str,
+    format: CsvFormat,
 ) -> Result<String, Error> {
     // Both layouts write a cell for every grid point, so the output scales
     // with the stated shape, not with `values` (#913).
     require_values_for_shape(source, values)?;
     let (ni, nj) = (source.ni, source.nj);
     match format {
-        "matrix" => Ok(field_to_csv_matrix(values, ni as usize, nj as usize)),
-        "long" => {
+        CsvFormat::Matrix => Ok(field_to_csv_matrix(values, ni as usize, nj as usize)),
+        CsvFormat::Long => {
             let geo = require_forward_geolocation(
                 source,
                 |gt| {
@@ -4715,9 +4750,6 @@ pub fn field_csv(
                 // back to `u32` is exact.
                 _ => field_to_csv_long(values, ni, nj, |i, j| geo(i as u32, j as u32)),
             })
-        }
-        other => {
-            Err(fieldglass_core::UnknownName::new("CSV format", other, &["long", "matrix"]).into())
         }
     }
 }
@@ -4813,7 +4845,7 @@ impl crate::Session {
         &self,
         source: &Source<'_>,
         values: &[Option<f64>],
-        format: &str,
+        format: CsvFormat,
     ) -> Result<String, Error> {
         field_csv(source, values, format)
     }
@@ -5751,6 +5783,117 @@ mod resolved_options_tests {
         check(&Projection::ALL, Projection::as_str);
         check(&ProjectionPreset::ALL, ProjectionPreset::as_str);
         check(&Orientation::ALL, Orientation::as_str);
+        check(&crate::ComponentFrame::ALL, crate::ComponentFrame::as_str);
+        check(&crate::Dtype::ALL, crate::Dtype::as_str);
+    }
+
+    /// The analysis choices typed in slice 2 of #1075: each name a host sends
+    /// is read, a slip is refused with the nearest one, and a key the options
+    /// do not take, the replaced booleans included, is refused rather than
+    /// read as the default.
+    #[test]
+    fn an_analysis_name_or_key_is_refused_with_the_nearest() {
+        fn said<T: std::str::FromStr<Err = fieldglass_core::UnknownName>>(name: &str) -> String {
+            match name.parse::<T>() {
+                Ok(_) => panic!("{name} was read"),
+                Err(e) => Error::from(e).message(),
+            }
+        }
+        // (refusal, the whole message) for a slip in each vocabulary.
+        #[cfg(feature = "analysis")]
+        for (got, want) in [
+            (
+                said::<CsvFormat>("lnog"),
+                "unknown CSV format \"lnog\"; did you mean \"long\"? (expected \"long\" or \"matrix\")",
+            ),
+            (
+                said::<crate::ReadB>("hold"),
+                "unknown readB \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
+            ),
+            (
+                said::<crate::ReadB>("across"),
+                "unknown readB \"across\" (expected \"along\" or \"held\")",
+            ),
+        ] {
+            assert_eq!(got, want);
+        }
+        for (got, want) in [
+            (
+                said::<crate::ComponentFrame>("grid"),
+                "unknown component frame \"grid\"; did you mean \"grid_relative\"? \
+                 (expected \"earth_relative\" or \"grid_relative\")",
+            ),
+            (
+                said::<crate::ComponentFrame>("earth-relative"),
+                "unknown component frame \"earth-relative\"; did you mean \"earth_relative\"? \
+                 (expected \"earth_relative\" or \"grid_relative\")",
+            ),
+            (
+                said::<crate::Dtype>("F32"),
+                "unknown dtype \"F32\"; did you mean \"f32\"? (expected \"auto\", \"f32\", or \"f64\")",
+            ),
+        ] {
+            assert_eq!(got, want);
+        }
+        // Every name each vocabulary lists reads back as itself.
+        #[cfg(feature = "analysis")]
+        {
+            for v in CsvFormat::ALL {
+                assert_eq!(v.as_str().parse::<CsvFormat>(), Ok(v));
+            }
+            for v in crate::ReadB::ALL {
+                assert_eq!(v.as_str().parse::<crate::ReadB>(), Ok(v));
+            }
+        }
+
+        // Through serde, as a host's JSON reads: the name refused with the
+        // nearest, and the replaced key refused, not ignored.
+        let vectors =
+            |json| serde_json::from_value::<VectorOptions>(json).map_err(|e| e.to_string());
+        let err = vectors(serde_json::json!({ "componentFrame": "grid" })).expect_err("a slip");
+        assert!(err.contains("did you mean \"grid_relative\"?"), "{err}");
+        let err = vectors(serde_json::json!({ "gridRelative": true })).expect_err("the old key");
+        assert!(err.contains("unknown field `gridRelative`"), "{err}");
+        assert_eq!(
+            vectors(serde_json::json!({ "componentFrame": "grid_relative" }))
+                .expect("reads")
+                .component_frame,
+            crate::ComponentFrame::GridRelative
+        );
+        assert_eq!(
+            vectors(serde_json::json!({}))
+                .expect("reads")
+                .component_frame,
+            crate::ComponentFrame::EarthRelative
+        );
+        let decode =
+            |json| serde_json::from_value::<crate::DecodeOptions>(json).map_err(|e| e.to_string());
+        let err = decode(serde_json::json!({ "dtype": "f16" })).expect_err("no such width");
+        assert!(err.contains("unknown dtype \"f16\""), "{err}");
+        let err = decode(serde_json::json!({ "dType": "f32" })).expect_err("a misspelt key");
+        assert!(err.contains("unknown field `dType`"), "{err}");
+        let err = decode(serde_json::json!({ "dtype": null })).expect_err("null is no width");
+        assert!(err.contains("invalid type: null"), "{err}");
+        assert_eq!(
+            decode(serde_json::json!({})),
+            Ok(crate::DecodeOptions::default())
+        );
+        let err = serde_json::from_value::<crate::DisplayDecodeOptions>(
+            serde_json::json!({ "reduction": 1, "dtpye": "f32" }),
+        )
+        .expect_err("a misspelt key");
+        assert!(err.to_string().contains("unknown field `dtpye`"), "{err}");
+
+        // The hosts' key refusal names the replacement of the two booleans.
+        assert_eq!(
+            Error::unknown_option("gridRelative", &["u", "v", "spacing", "componentFrame"])
+                .message(),
+            "the option \"gridRelative\" was replaced by \"componentFrame\" and is no longer read"
+        );
+        assert_eq!(
+            Error::unknown_option("holdB", &["a", "b", "op", "readB"]).message(),
+            "the option \"holdB\" was replaced by \"readB\" and is no longer read"
+        );
     }
 
     /// A name and a table together are refused, from a host's two keys and
@@ -6642,7 +6785,8 @@ mod warp_target_tests {
         // 2×2 grid with a missing hole at (i=1, j=0).
         let values = vec![Some(1.0), None, Some(3.0), Some(4.0)];
         let geometry = GridGeometry::LatLon(latlon_2x2());
-        let csv = field_csv(&source(&geometry, "latlon"), &values, "matrix").expect("matrix");
+        let csv =
+            field_csv(&source(&geometry, "latlon"), &values, CsvFormat::Matrix).expect("matrix");
         assert_eq!(csv, "1,\n3,4\n");
     }
 
@@ -6650,7 +6794,7 @@ mod warp_target_tests {
     fn field_csv_long_format_has_header_and_values() {
         let values = vec![Some(1.0), None, Some(3.0), Some(4.0)];
         let geometry = GridGeometry::LatLon(latlon_2x2());
-        let csv = field_csv(&source(&geometry, "latlon"), &values, "long").expect("long");
+        let csv = field_csv(&source(&geometry, "latlon"), &values, CsvFormat::Long).expect("long");
         let mut lines = csv.lines();
         assert_eq!(lines.next(), Some("lat,lon,value"));
         // One row per grid point, values in scan order in the 3rd column;
@@ -6661,13 +6805,11 @@ mod warp_target_tests {
 
     #[test]
     fn field_csv_rejects_unknown_format() {
-        let geometry = GridGeometry::LatLon(latlon_2x2());
-        let err = field_csv(&source(&geometry, "latlon"), &[Some(1.0); 4], "tsv")
-            .expect_err("bad format");
+        let parse = |name: &str| Error::from(name.parse::<CsvFormat>().expect_err(name));
+        let err = parse("tsv");
         assert!(format!("{err}").contains("unknown CSV format"));
         assert_eq!(err.code(), "invalid_option");
-        let err =
-            field_csv(&source(&geometry, "latlon"), &[Some(1.0); 4], "matirx").expect_err("a slip");
+        let err = parse("matirx");
         assert_eq!(
             err.message(),
             "unknown CSV format \"matirx\"; did you mean \"matrix\"? (expected \"long\" or \"matrix\")"
@@ -6683,8 +6825,12 @@ mod warp_target_tests {
             nj: 1,
             ..cmc_polar()
         });
-        let csv = field_csv(&source(&polar, "polar_stereo"), &[Some(1.0)], "long")
-            .expect("a polar-stereographic grid exports the long format");
+        let csv = field_csv(
+            &source(&polar, "polar_stereo"),
+            &[Some(1.0)],
+            CsvFormat::Long,
+        )
+        .expect("a polar-stereographic grid exports the long format");
         let first = csv.lines().nth(1).expect("one data row");
         let cells: Vec<f64> = first
             .split(',')
@@ -6715,8 +6861,12 @@ mod warp_target_tests {
             y0: 0.1012,
             dy_rad: -0.0202,
         });
-        let err = field_csv(&source(&space_view, "space_view"), &[Some(1.0)], "long")
-            .expect_err("a grid without coordinates is gated");
+        let err = field_csv(
+            &source(&space_view, "space_view"),
+            &[Some(1.0)],
+            CsvFormat::Long,
+        )
+        .expect_err("a grid without coordinates is gated");
         let msg = format!("{err}");
         assert!(
             msg.contains("long CSV") && msg.contains("Matrix"),
@@ -7383,8 +7533,8 @@ mod planar_geolocation_tests {
             .is_ok_and(|a| !a.runs.seg_lengths.is_empty());
             let zonal =
                 zonal_mean(&source, &values, None, None).is_ok_and(|l| l.stats.valid_count > 0);
-            let long_csv =
-                field_csv(&source, &values, "long").is_ok_and(|csv| csv.lines().count() > 1);
+            let long_csv = field_csv(&source, &values, CsvFormat::Long)
+                .is_ok_and(|csv| csv.lines().count() > 1);
             assert_eq!(s.contours, contours, "{name}: contours");
             assert_eq!(s.vectors, vectors, "{name}: vectors");
             assert_eq!(s.zonal_mean, zonal, "{name}: zonal mean");

@@ -150,12 +150,75 @@ pub fn same_grid(a: &GridGeometry, b: &GridGeometry) -> bool {
     }
 }
 
+/// Which way a vector's two components run (#1075): east and north, or along
+/// the grid's own axes.
+///
+/// GRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3
+/// bit 5), which
+/// [`MessageInfo::component_frame`](crate::MessageInfo::component_frame) reads. What
+/// [`component_frame`] and the `render::VectorOptions::component_frame` field
+/// take in place of the `grid_relative` booleans they took before. A
+/// JavaScript host sends it by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ComponentFrame {
+    /// `u` runs east and `v` north, at every cell. The default.
+    #[default]
+    EarthRelative,
+    /// `u` runs along the grid's `x` axis and `v` along its `y` axis, which
+    /// on a projected grid turn away from east and north by the grid's
+    /// convergence angle. HRRR and NAM state this.
+    GridRelative,
+}
+
+crate::vocabulary::option_vocabulary!(ComponentFrame, "component frame", [
+    EarthRelative => "earth_relative",
+    GridRelative => "grid_relative",
+]);
+
+impl ComponentFrame {
+    /// Whether the components run along the grid's axes.
+    #[must_use]
+    pub fn is_grid_relative(self) -> bool {
+        match self {
+            ComponentFrame::EarthRelative => false,
+            ComponentFrame::GridRelative => true,
+        }
+    }
+
+    /// How a refusal names the frame.
+    fn label(self) -> &'static str {
+        match self {
+            ComponentFrame::EarthRelative => "earth-relative",
+            ComponentFrame::GridRelative => "grid-relative",
+        }
+    }
+}
+
+impl crate::MessageInfo {
+    /// The component frame this message states, from
+    /// [`uv_relative_to_grid`](Self::uv_relative_to_grid): `None` where it
+    /// states none, as for every NetCDF and Zarr variable.
+    #[must_use]
+    pub fn component_frame(&self) -> Option<ComponentFrame> {
+        self.uv_relative_to_grid.map(|grid| {
+            if grid {
+                ComponentFrame::GridRelative
+            } else {
+                ComponentFrame::EarthRelative
+            }
+        })
+    }
+}
+
 /// The component frame a u and a v field are drawn in, from the frame each
 /// message states and the one a caller asks for.
 ///
 /// GRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3
 /// bit 5): whether the components run along the grid's axes or east and
-/// north. `render::VectorOptions::grid_relative` is one frame for both, so a
+/// north. `render::VectorOptions::component_frame` is one frame for both, so a
 /// grid-relative u and an earth-relative v, which [`aligned`] passes when they
 /// share a grid, would have v rotated as if it ran along the grid and every
 /// arrow drawn at the wrong bearing (#805). Such a pair is refused, whatever
@@ -170,28 +233,21 @@ pub fn same_grid(a: &GridGeometry, b: &GridGeometry) -> bool {
 ///
 /// [`Error::Unsupported`] when both messages state a frame and they differ.
 pub fn component_frame(
-    u: Option<bool>,
-    v: Option<bool>,
-    requested: Option<bool>,
-) -> Result<bool, Error> {
+    u: Option<ComponentFrame>,
+    v: Option<ComponentFrame>,
+    requested: Option<ComponentFrame>,
+) -> Result<ComponentFrame, Error> {
     if let (Some(a), Some(b)) = (u, v)
         && a != b
     {
-        let name = |grid: bool| {
-            if grid {
-                "grid-relative"
-            } else {
-                "earth-relative"
-            }
-        };
         return Err(Error::unsupported(format!(
             "u and v cannot be drawn as one vector: their component frame differs \
                  (u: {}, v: {})",
-            name(a),
-            name(b)
+            a.label(),
+            b.label()
         )));
     }
-    Ok(requested.or(u).or(v).unwrap_or(false))
+    Ok(requested.or(u).or(v).unwrap_or_default())
 }
 
 /// How a grid that would not resolve is named in a refusal.
@@ -269,8 +325,8 @@ fn scan_label(s: crate::api::Scan) -> String {
 mod tests {
     use super::*;
 
-    const G: Option<bool> = Some(true);
-    const E: Option<bool> = Some(false);
+    const G: Option<ComponentFrame> = Some(ComponentFrame::GridRelative);
+    const E: Option<ComponentFrame> = Some(ComponentFrame::EarthRelative);
 
     /// A pair that states two frames is refused whatever the caller asks, and
     /// the refusal says which component is in which (#805).
@@ -300,19 +356,19 @@ mod tests {
     fn an_agreeing_pair_resolves_to_the_request_or_its_own_frame() {
         let cases = [
             // (u, v, requested, frame)
-            (G, G, None, true),
-            (E, E, None, false),
-            (G, None, None, true),
-            (None, G, None, true),
-            (None, None, None, false),
-            (G, G, E, false),
-            (E, E, G, true),
-            (None, None, G, true),
+            (G, G, None, G),
+            (E, E, None, E),
+            (G, None, None, G),
+            (None, G, None, G),
+            (None, None, None, E),
+            (G, G, E, E),
+            (E, E, G, G),
+            (None, None, G, G),
         ];
         for (u, v, requested, frame) in cases {
             assert_eq!(
                 component_frame(u, v, requested).ok(),
-                Some(frame),
+                frame,
                 "{u:?}/{v:?}/{requested:?}"
             );
         }

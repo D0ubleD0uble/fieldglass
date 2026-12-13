@@ -310,9 +310,11 @@ pub struct VectorPair {
     /// Grid cells between arrows; left out, a spacing for about forty arrows
     /// across the raster.
     pub spacing: Option<u32>,
-    /// Overrides the component frame the pair states: `true` along the grid's
-    /// own axes, `false` east and north. Left out, the pair's own is used.
-    pub grid_relative: Option<bool>,
+    /// Overrides the component frame the pair states: `"grid_relative"` along
+    /// the grid's own axes, `"earth_relative"` east and north. Left out, the
+    /// pair's own is used. Any other name throws `invalid_option`, with the
+    /// nearest suggested.
+    pub component_frame: Option<String>,
 }
 
 /// The two image axes of a variable, without a position on the rest: all that
@@ -679,6 +681,35 @@ impl Fields for ContourSpacing {
     const FIELDS: &'static [&'static str] = &["interval"];
 }
 
+impl Fields for VectorPair {
+    const FIELDS: &'static [&'static str] = &["u", "v", "spacing", "componentFrame"];
+}
+
+/// The keys of a decode options object, which serde reads (#1075). Checked
+/// here rather than by the type's `deny_unknown_fields` so the refusal is
+/// worded as the browser module words it, by `Error::unknown_option`.
+pub(crate) const DECODE_OPTIONS_FIELDS: &[&str] = &["dtype"];
+
+/// The keys of a display decode options object, as [`DECODE_OPTIONS_FIELDS`].
+pub(crate) const DISPLAY_DECODE_OPTIONS_FIELDS: &[&str] = &["reduction", "dtype"];
+
+/// The keys of a combined line, `{ a, b, op, readB }` (#1208, #1075).
+const COMBINED_LINE_FIELDS: &[&str] = &["a", "b", "op", "readB"];
+
+/// Refuse a key of a JSON options object that `accepted` does not list, as
+/// [`strict_object_arg`] refuses one napi reads itself.
+pub(crate) fn refuse_unknown_keys(
+    value: &serde_json::Value,
+    accepted: &[&'static str],
+) -> Result<(), RenderError> {
+    if let serde_json::Value::Object(map) = value
+        && let Some(key) = map.keys().find(|key| !accepted.contains(&key.as_str()))
+    {
+        return Err(Error::unknown_option(key, accepted).into());
+    }
+    Ok(())
+}
+
 /// [`object_arg`] for an options type, refusing a key it does not read, as
 /// `fieldglass::Error::unknown_option` words it, with its `invalid_option`
 /// code. The browser module refuses the same keys the same way.
@@ -736,7 +767,10 @@ pub(crate) fn target_arg(
 fn decode_options(value: Option<serde_json::Value>) -> Result<DecodeOptions, RenderError> {
     match object_or_absent(value, "options object")? {
         None => Ok(DecodeOptions::default()),
-        Some(v) => serde_json::from_value(v).map_err(|e| unreadable("options object", &e)),
+        Some(v) => {
+            refuse_unknown_keys(&v, DECODE_OPTIONS_FIELDS)?;
+            serde_json::from_value(v).map_err(|e| unreadable("options object", &e))
+        }
     }
 }
 
@@ -830,29 +864,35 @@ pub(crate) fn grid_target(value: serde_json::Value) -> Result<GridTarget, Render
 }
 
 /// Two lines combined point by point, read strictly as `grid_target` reads a
-/// combined map: `{ a, b, op }` and nothing else, `a` and `b` each a line
-/// request (#1208).
+/// combined map: `{ a, b, op, readB }` and nothing else, `a` and `b` each a
+/// line request (#1208). A key it does not take is refused by
+/// `Error::unknown_option`, so the `holdB` boolean `readB` replaced (#1075)
+/// is refused naming it.
 pub(crate) fn combined_lines(
     value: serde_json::Value,
-) -> Result<(LineRequest, LineRequest, String, bool), RenderError> {
-    // `holdB` is the one key a combined line adds to a combined map's three.
+) -> Result<(LineRequest, LineRequest, String, fieldglass::ReadB), RenderError> {
+    refuse_unknown_keys(&value, COMBINED_LINE_FIELDS)?;
+    // `readB` is the one key a combined line adds to a combined map's three.
     let mut value = value;
-    let hold_b = match &mut value {
-        serde_json::Value::Object(map) => map.remove("holdB"),
+    let read_b = match &mut value {
+        serde_json::Value::Object(map) => map.remove("readB"),
         _ => None,
     };
-    let hold_b = match hold_b {
-        Some(serde_json::Value::Bool(hold)) => hold,
+    let read_b = match read_b {
+        Some(serde_json::Value::String(name)) => name
+            .parse::<fieldglass::ReadB>()
+            .map_err(|e| RenderError::from(Error::from(e)))?,
         Some(other) => {
             return Err(unreadable(
                 "combined line",
-                &format!("`holdB` is true or false, not {other}"),
+                &format!("`readB` is \"along\" or \"held\", not {other}"),
             ));
         }
         None => {
             return Err(unreadable(
                 "combined line",
-                &"it takes `holdB`: whether the line runs along a held axis",
+                &"it takes `readB`: \"held\" when the line runs along a held axis, \
+                  \"along\" when it runs along an axis of the map",
             ));
         }
     };
@@ -861,11 +901,11 @@ pub(crate) fn combined_lines(
             read_request(a, "line `a`")?,
             read_request(b, "line `b`")?,
             op,
-            hold_b,
+            read_b,
         )),
         Err(_) => Err(unreadable(
             "combined line",
-            &"it takes `a` and `b`, two line requests, `op` and `holdB`",
+            &"it takes `a` and `b`, two line requests, `op` and `readB`",
         )),
     }
 }
@@ -1204,17 +1244,19 @@ impl Handle {
         self.decode_line(line, options).map_err(throw)
     }
 
-    /// One line through a combined map (#1208): `{ a, b, op, holdB }`, two
+    /// One line through a combined map (#1208): `{ a, b, op, readB }`, two
     /// line requests along the same `alongDim`, combined point by point under
     /// `op`, a `value` from `combineOps()`.
     ///
-    /// `holdB` says which kind of axis the line runs along. `false`, an axis
-    /// of the map: `b` is read along it too, and through a cell written into
-    /// both requests the line is a row or column of the combined map. `true`,
-    /// a held axis (a time or a level): `b` is its one cell at its own
-    /// position, its entry for `alongDim` included, combined with every step
-    /// of `a`, so the point at `a`'s entry is the combined map's value there.
-    /// Named, with units and coordinates, as `a`'s line.
+    /// `readB` says which kind of axis the line runs along. `"along"`, an
+    /// axis of the map: `b` is read along it too, and through a cell written
+    /// into both requests the line is a row or column of the combined map.
+    /// `"held"`, a held axis (a time or a level): `b` is its one cell at its
+    /// own position, its entry for `alongDim` included, combined with every
+    /// step of `a`, so the point at `a`'s entry is the combined map's value
+    /// there. Named, with units and coordinates, as `a`'s line. Any other
+    /// name, and the `holdB` boolean `readB` replaced (#1075), throw
+    /// `invalid_option`.
     #[napi(js_name = "decodeLineCombined")]
     pub fn decode_line_combined_for_js(
         &self,
@@ -1349,7 +1391,7 @@ impl Handle {
         #[napi(ts_arg_type = "RenderOptions")] options: Unknown<'_>,
     ) -> napi::Result<ProjectedVectors> {
         let throw = |e: RenderError| e.throw(&env);
-        let pair = object_arg(&env, pair, "vector pair").map_err(throw)?;
+        let pair = strict_object_arg(&env, pair, "vector pair").map_err(throw)?;
         let options =
             strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         self.project_vectors(pair, options).map_err(throw)
@@ -1396,7 +1438,8 @@ impl Handle {
     /// One field as CSV, as its UTF-8 bytes to write straight to disk (#341):
     /// `"matrix"` (a 2-D grid of values) or `"long"` (a `lat,lon,value`
     /// table), missing points as empty cells. The long form needs every
-    /// point's position, so it covers the grids contours do.
+    /// point's position, so it covers the grids contours do. Any other format
+    /// throws `invalid_option`, with the nearest suggested.
     #[napi(js_name = "exportCsv")]
     pub fn export_csv_for_js(
         &self,
@@ -1686,7 +1729,7 @@ impl Handle {
         line: serde_json::Value,
         options: Option<serde_json::Value>,
     ) -> Result<LineResult, RenderError> {
-        let (mut a, mut b, op, hold_b) = combined_lines(line)?;
+        let (mut a, mut b, op, read_b) = combined_lines(line)?;
         if a.along_dim != b.along_dim {
             return Err(Error::invalid_option(format!(
                 "the two lines of a combined line run along the same axis; `a` reads along \
@@ -1699,7 +1742,7 @@ impl Handle {
         b.variable = self.resolve_variable(b.variable)?;
         let options = decode_options(options)?;
         on_slices!(self.inner()?, |h| h
-            .line_combined(&a, &b, hold_b, &op, &options))
+            .line_combined(&a, &b, read_b, &op, &options))
         .ok_or_else(|| {
             wrong_addressing(
                 Addressing::Messages,
@@ -1781,14 +1824,18 @@ impl Handle {
             u,
             v,
             spacing,
-            grid_relative,
+            component_frame,
         } = pair;
+        let component_frame = component_frame
+            .map(|name| name.parse::<fieldglass::ComponentFrame>())
+            .transpose()
+            .map_err(Error::from)?;
         on_messages!(self.inner()?, |h| h.project_vectors(
             u,
             v,
             options,
             spacing,
-            grid_relative
+            component_frame
         ))
         .ok_or_else(|| {
             wrong_addressing(
@@ -1839,19 +1886,20 @@ impl Handle {
         field: serde_json::Value,
         format: String,
     ) -> Result<Vec<u8>, RenderError> {
-        Ok(
-            match (self.inner()?, self.resolve_field(grid_field(field)?)?) {
-                (Inner::Grib1(h), GridField::Message(i)) => h.export_csv(i, format)?,
-                (Inner::Grib2(h), GridField::Message(i)) => h.export_csv(i, format)?,
-                (Inner::Netcdf(h), GridField::Slice(s)) => {
-                    h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
-                }
-                (Inner::Zarr(h), GridField::Slice(s)) => {
-                    h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
-                }
-                (inner, _) => return Err(wrong_target(inner)),
-            },
-        )
+        let inner = self.inner()?;
+        let field = self.resolve_field(grid_field(field)?)?;
+        let format: fieldglass::CsvFormat = format.parse().map_err(Error::from)?;
+        Ok(match (inner, field) {
+            (Inner::Grib1(h), GridField::Message(i)) => h.export_csv(i, format)?,
+            (Inner::Grib2(h), GridField::Message(i)) => h.export_csv(i, format)?,
+            (Inner::Netcdf(h), GridField::Slice(s)) => {
+                h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
+            }
+            (Inner::Zarr(h), GridField::Slice(s)) => {
+                h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
+            }
+            (inner, _) => return Err(wrong_target(inner)),
+        })
     }
 
     /// See `slice_grid_for_js`.
@@ -2655,6 +2703,65 @@ mod tests {
         assert_eq!(code(&e), Some("invalid_option"), "{e}");
     }
 
+    /// Every name slice 2 of #1075 typed is refused with the nearest one, and
+    /// every key the options objects do not read is refused rather than
+    /// ignored: before, `{ dType: "f32" }` decoded at `auto` and a CSV format
+    /// slip had no suggestion.
+    #[test]
+    fn an_unknown_analysis_name_or_key_throws_with_the_nearest() {
+        let grib = Handle::from_vec(GRIB2.to_vec()).expect("opens");
+        let message = |e: &RenderError| e.api().map(|a| a.message()).unwrap_or_default();
+        let refused = |r: Result<_, RenderError>, want: &str| {
+            let Err(e) = r else {
+                panic!("accepted; wanted {want}")
+            };
+            assert_eq!(code(&e), Some("invalid_option"), "{e}");
+            assert_eq!(message(&e), want);
+        };
+        refused(
+            grib.decode(0, Some(json!({ "dtype": "f23" }))).map(|_| ()),
+            "could not read the options object: unknown dtype \"f23\"; did you mean \"f32\"? \
+             (expected \"auto\", \"f32\", or \"f64\")",
+        );
+        refused(
+            grib.decode(0, Some(json!({ "dType": "f32" }))).map(|_| ()),
+            "unknown option \"dType\"; did you mean \"dtype\"? (expected \"dtype\")",
+        );
+        refused(
+            grib.decode_display(0, Some(json!({ "reducton": 1 })))
+                .map(|_| ()),
+            "unknown option \"reducton\"; did you mean \"reduction\"? \
+             (expected \"reduction\" or \"dtype\")",
+        );
+        refused(
+            grib.export_csv(json!(0), "matirx".to_string()).map(|_| ()),
+            "unknown CSV format \"matirx\"; did you mean \"matrix\"? \
+             (expected \"long\" or \"matrix\")",
+        );
+        let pair = |frame: &str| VectorPair {
+            u: 0,
+            v: 0,
+            spacing: None,
+            component_frame: Some(frame.to_string()),
+        };
+        refused(
+            grib.project_vectors(pair("grid"), opts("source"))
+                .map(|_| ()),
+            "unknown component frame \"grid\"; did you mean \"grid_relative\"? \
+             (expected \"earth_relative\" or \"grid_relative\")",
+        );
+        // The names it does know are read.
+        assert!(grib.decode(0, Some(json!({ "dtype": "f64" }))).is_ok());
+        assert!(grib.export_csv(json!(0), "matrix".to_string()).is_ok());
+        assert!(grib.export_csv(json!(0), "long".to_string()).is_ok());
+        for frame in ["earth_relative", "grid_relative"] {
+            assert!(
+                grib.project_vectors(pair(frame), opts("source")).is_ok(),
+                "{frame}"
+            );
+        }
+    }
+
     /// A template the addon does not decode to a grid throws `unsupported`,
     /// and a damaged data section still throws `decode` (#1061).
     #[test]
@@ -2718,7 +2825,7 @@ mod tests {
         let line = |variable: u32, j: u32| json!({ "variable": variable, "alongDim": 3, "sliceIndices": [0, 0, j, 0] });
         let combined = handle
             .decode_line_combined(
-                json!({ "a": line(sst, 40), "b": line(ssta, 40), "op": "a_minus_b", "holdB": false }),
+                json!({ "a": line(sst, 40), "b": line(ssta, 40), "op": "a_minus_b", "readB": "along" }),
                 None,
             )
             .expect("the combined row");
@@ -2786,7 +2893,7 @@ mod tests {
                 let line = |variable: u32| json!({ "variable": variable, "alongDim": along, "sliceIndices": at });
                 let combined = handle
                     .decode_line_combined(
-                        json!({ "a": line(t), "b": line(a), "op": "a_minus_b", "holdB": false }),
+                        json!({ "a": line(t), "b": line(a), "op": "a_minus_b", "readB": "along" }),
                         None,
                     )
                     .expect("the combined line");
@@ -2805,7 +2912,7 @@ mod tests {
                 // point of its line at its own entry for the axis.
                 let held = handle
                     .decode_line_combined(
-                        json!({ "a": line(t), "b": line(a), "op": "a_minus_b", "holdB": true }),
+                        json!({ "a": line(t), "b": line(a), "op": "a_minus_b", "readB": "held" }),
                         None,
                     )
                     .expect("the held combined line");
@@ -2882,7 +2989,7 @@ mod tests {
         assert_eq!(code(&e), Some("invalid_option"), "{e}");
     }
 
-    /// Along a held axis, `holdB` reads Field B once, at its own position,
+    /// Along a held axis, `readB: "held"` reads Field B once, at its own position,
     /// and combines it with every step of Field A (#1208): on
     /// `temperature(time, lat, lon) = t·12 + j·4 + i`, A at the cell is
     /// `[6, 18]` along time and B at time 0 is 6.
@@ -2900,19 +3007,19 @@ mod tests {
             .map(|v| v.index)
             .expect("listed");
         let line = |at: [u32; 3]| json!({ "variable": t, "alongDim": 0, "sliceIndices": at });
-        let combined = |hold_b: bool| {
+        let combined = |read_b: &str| {
             points(
                 &handle
                     .decode_line_combined(
-                        json!({ "a": line([1, 1, 2]), "b": line([0, 1, 2]), "op": "a_minus_b", "holdB": hold_b }),
+                        json!({ "a": line([1, 1, 2]), "b": line([0, 1, 2]), "op": "a_minus_b", "readB": read_b }),
                         None,
                     )
                     .expect("the line"),
             )
         };
-        assert_eq!(combined(true), vec![Some(0.0), Some(12.0)]);
+        assert_eq!(combined("held"), vec![Some(0.0), Some(12.0)]);
         assert_eq!(
-            combined(false),
+            combined("along"),
             vec![Some(0.0), Some(0.0)],
             "read along, B steps with A"
         );
@@ -2924,23 +3031,46 @@ mod tests {
         let line = |variable: u32, along: u32| json!({ "variable": variable, "alongDim": along, "sliceIndices": [0, 0, 0, 0] });
         for bad in [
             line(sst, 3),
-            json!({ "a": line(sst, 3), "b": line(ssta, 3), "holdB": false }),
+            json!({ "a": line(sst, 3), "b": line(ssta, 3), "readB": "along" }),
             json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b" }),
-            json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "holdB": 1 }),
-            json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "holdB": false, "c": 0 }),
-            json!({ "a": 0, "b": line(ssta, 3), "op": "a_minus_b", "holdB": false }),
-            json!({ "a": line(sst, 3), "b": line(ssta, 2), "op": "a_minus_b", "holdB": false }),
-            json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_times_b", "holdB": false }),
+            json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readB": true }),
+            json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readB": "along", "c": 0 }),
+            json!({ "a": 0, "b": line(ssta, 3), "op": "a_minus_b", "readB": "along" }),
+            json!({ "a": line(sst, 3), "b": line(ssta, 2), "op": "a_minus_b", "readB": "along" }),
+            json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_times_b", "readB": "along" }),
         ] {
             let e = handle
                 .decode_line_combined(bad.clone(), None)
                 .expect_err("refused");
             assert_eq!(code(&e), Some("invalid_option"), "{bad}: {e}");
         }
+        // The boolean `readB` replaced is refused naming it, a slip in the
+        // name is answered with the nearest, and so is a slip in the key
+        // (#1075).
+        for (bad, want) in [
+            (
+                json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "holdB": true }),
+                "the option \"holdB\" was replaced by \"readB\" and is no longer read",
+            ),
+            (
+                json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readB": "hold" }),
+                "unknown readB \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
+            ),
+            (
+                json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readb": "held" }),
+                "unknown option \"readb\"; did you mean \"readB\"? (expected \"a\", \"b\", \"op\", or \"readB\")",
+            ),
+        ] {
+            let e = handle
+                .decode_line_combined(bad.clone(), None)
+                .expect_err("refused");
+            assert_eq!(code(&e), Some("invalid_option"), "{bad}: {e}");
+            assert_eq!(e.api().map(|a| a.message()).as_deref(), Some(want), "{bad}");
+        }
         let grib = Handle::from_vec(GRIB2.to_vec()).expect("opens");
         let e = grib
             .decode_line_combined(
-                json!({ "a": line(0, 0), "b": line(0, 0), "op": "a_minus_b", "holdB": false }),
+                json!({ "a": line(0, 0), "b": line(0, 0), "op": "a_minus_b", "readB": "along" }),
                 None,
             )
             .expect_err("a message has no axes");
@@ -3195,5 +3325,40 @@ mod fields_tests {
             declared(handle, "ContourSpacing"),
             <super::ContourSpacing as Fields>::FIELDS
         );
+        assert_eq!(
+            declared(handle, "VectorPair"),
+            <super::VectorPair as Fields>::FIELDS
+        );
+    }
+
+    /// The keys of a JSON options object, from `api.schema.json`.
+    fn schema_keys(name: &str) -> Vec<String> {
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../../fieldglass/schema/api.schema.json"))
+                .expect("the schema is JSON");
+        schema["$defs"][name]["properties"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{name} has properties in the schema"))
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    /// The decode options objects this addon reads through serde hold the
+    /// keys the schema gives them, so a field added to one in Rust is not
+    /// refused here as unknown (#1075).
+    #[test]
+    fn decode_option_fields_match_the_schema() {
+        let sorted = |keys: &[&str]| {
+            let mut keys: Vec<String> = keys.iter().map(ToString::to_string).collect();
+            keys.sort();
+            keys
+        };
+        let mut want = schema_keys("DecodeOptions");
+        want.sort();
+        assert_eq!(sorted(super::DECODE_OPTIONS_FIELDS), want);
+        let mut want = schema_keys("DisplayDecodeOptions");
+        want.sort();
+        assert_eq!(sorted(super::DISPLAY_DECODE_OPTIONS_FIELDS), want);
     }
 }

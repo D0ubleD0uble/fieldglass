@@ -408,6 +408,21 @@
       ],
       "type": "object"
     },
+    "ComponentFrame": {
+      "description": "Which way a vector's two components run (#1075): east and north, or along\nthe grid's own axes.\n\nGRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3\nbit 5), which\n[`MessageInfo::component_frame`](crate::MessageInfo::component_frame) reads. What\n[`component_frame`] and the `render::VectorOptions::component_frame` field\ntake in place of the `grid_relative` booleans they took before. A\nJavaScript host sends it by name.",
+      "oneOf": [
+        {
+          "const": "earth_relative",
+          "description": "`u` runs east and `v` north, at every cell. The default.",
+          "type": "string"
+        },
+        {
+          "const": "grid_relative",
+          "description": "`u` runs along the grid's `x` axis and `v` along its `y` axis, which\non a projected grid turn away from east and north by the grid's\nconvergence angle. HRRR and NAM state this.",
+          "type": "string"
+        }
+      ]
+    },
     "ContourOptions": {
       "additionalProperties": false,
       "description": "The color range contours are spaced over when no levels are named: the\nrange fields of `PaletteOptions`, so a host sends contours the range it\nrenders with and the two agree (#1155). Every field `None` is the field's\nown range on a linear scale.",
@@ -455,7 +470,8 @@
       "type": "object"
     },
     "DecodeOptions": {
-      "description": "How a decode should be shaped.",
+      "additionalProperties": false,
+      "description": "How a decode should be shaped.\n\nA key this does not take is refused, not ignored (#1075): a misspelt\n`dType` read as nothing would decode at the source's own width and say\nnothing.",
       "properties": {
         "dtype": {
           "$ref": "#/$defs/Dtype",
@@ -511,7 +527,8 @@
       "type": "object"
     },
     "DisplayDecodeOptions": {
-      "description": "How a decode to **draw** should be shaped: [`Session::decode_display`]'s\noptions (#1082).\n\nA type of its own rather than a field on [`DecodeOptions`], because the two\ndecodes return different types: `decode` a [`Field`], whose values are the\nfile's, and `decode_display` a [`DisplayField`], whose values may not be.",
+      "additionalProperties": false,
+      "description": "How a decode to **draw** should be shaped: [`Session::decode_display`]'s\noptions (#1082).\n\nA type of its own rather than a field on [`DecodeOptions`], because the two\ndecodes return different types: `decode` a [`Field`], whose values are the\nfile's, and `decode_display` a [`DisplayField`], whose values may not be.\n\nA key this does not take is refused, not ignored, as on\n[`DecodeOptions`].",
       "properties": {
         "dtype": {
           "$ref": "#/$defs/Dtype",
@@ -4588,12 +4605,13 @@
       "type": "object"
     },
     "VectorOptions": {
-      "description": "How to draw a vector field: which cells get an arrow, how long the arrows\nare, and which way the components point (#241).",
+      "additionalProperties": false,
+      "description": "How to draw a vector field: which cells get an arrow, how long the arrows\nare, and which way the components point (#241).\n\nA key this does not take is refused, not ignored (#1075): the\n`gridRelative` boolean that `componentFrame` replaced, read as nothing,\nwould draw a grid-relative pair as east and north.",
       "properties": {
-        "gridRelative": {
-          "default": false,
-          "description": "**Are the components along the grid's axes rather than east and north?**\n\nGRIB says so in its resolution flags, and the common projected files —\nHRRR, NAM — set it. Drawn as if they were east and north, a grid-relative\npair points wrong by the grid's convergence angle: up to tens of degrees\naway from the projection's central meridian. When this is set the\ncomponents are rotated through the grid's own north, per cell.\n\n**One frame for both components.** GRIB states it per message, so a\ncaller pairing two messages must check they agree before setting it: a\ngrid-relative u with an earth-relative v lines up cell for cell and\nwould be drawn at the wrong bearing everywhere.\n[`component_frame`](crate::component_frame) refuses such a pair and\nresolves this from the frames the two messages state (#805).",
-          "type": "boolean"
+        "componentFrame": {
+          "$ref": "#/$defs/ComponentFrame",
+          "default": "earth_relative",
+          "description": "**Do the components run along the grid's axes, or east and north?**\n\nGRIB says so in its resolution flags, and the common projected files —\nHRRR, NAM — say the grid's axes. Drawn as if they were east and north, a\ngrid-relative pair points wrong by the grid's convergence angle: up to\ntens of degrees away from the projection's central meridian. A\ngrid-relative pair is rotated through the grid's own north, per cell.\nLeft out, earth-relative. An unknown name is refused with the nearest\none suggested.\n\n**One frame for both components.** GRIB states it per message, so a\ncaller pairing two messages must check they agree before setting it: a\ngrid-relative u with an earth-relative v lines up cell for cell and\nwould be drawn at the wrong bearing everywhere.\n[`component_frame`](crate::component_frame) refuses such a pair and\nresolves this from the frames the two messages state (#805)."
         },
         "referenceSpeed": {
           "default": null,
@@ -4918,6 +4936,7 @@
       "AxisValues",
       "ColorRange",
       "CombineOpInfo",
+      "ComponentFrame",
       "ContourOptions",
       "DecodeOptions",
       "DimensionInfo",

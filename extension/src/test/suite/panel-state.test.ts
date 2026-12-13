@@ -21,6 +21,7 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import {
   extensionPath,
+  fourDimensionStore,
   isType,
   type Msg,
   openEditor,
@@ -93,49 +94,32 @@ async function roundTrip(
   const reverted = done.moved.filter((id) => before[id] === original[id] && !replaced.includes(id));
   assert.deepStrictEqual(reverted, [], "every moved control stays moved");
 
+  const saved = await panel.saved();
   await rebuilt(panel);
   const after = await panel.controls();
   const lost = Object.keys(before)
     .filter((id) => after[id] !== before[id])
     .map((id) => `${id}: ${JSON.stringify(before[id])} came back as ${JSON.stringify(after[id])}`);
   assert.deepStrictEqual(lost, [], "every control survives the rebuild");
-  return done.moved;
-}
-
-/** A Zarr v2 store with a time × level × lat × lon variable `t`: two axes to
- *  animate along besides the map's, which no committed fixture has. */
-function fourDimensionStore(root: string): void {
-  fs.mkdirSync(root);
-  fs.writeFileSync(path.join(root, ".zgroup"), JSON.stringify({ zarr_format: 2 }));
-  const array = (name: string, dims: string[], shape: number[], values: number[], units: string) => {
-    const dir = path.join(root, name);
-    fs.mkdirSync(dir);
-    fs.writeFileSync(
-      path.join(dir, ".zarray"),
-      JSON.stringify({
-        zarr_format: 2,
-        shape,
-        chunks: shape,
-        dtype: "<f4",
-        compressor: null,
-        fill_value: null,
-        order: "C",
-        filters: null,
-      }),
-    );
-    fs.writeFileSync(path.join(dir, ".zattrs"), JSON.stringify({ _ARRAY_DIMENSIONS: dims, units }));
-    const bytes = Buffer.alloc(values.length * 4);
-    values.forEach((v, i) => bytes.writeFloatLE(v, i * 4));
-    fs.writeFileSync(path.join(dir, shape.map(() => "0").join(".")), bytes);
+  // The record the restored page saves is the one it was restored from
+  // (#1065): snapshot, restore, snapshot. A change to the colormap it
+  // already shows makes the page save again.
+  await panel.drive([{ id: "picker-colormap", value: String(after["picker-colormap"]) }]);
+  await settle(panel);
+  const resaved = await panel.saved();
+  const comparable = (s: unknown) => {
+    const r = JSON.parse(JSON.stringify(s));
+    // A picture kept while a render is on its way (#1427) is the page's
+    // moment, not its view, and the drawer's last-used section is the
+    // colormap's after the change that made the page save.
+    if (r && r.page) {
+      delete r.page.kept;
+      if (r.page.drawer) delete r.page.drawer.last;
+    }
+    return r;
   };
-  array("lat", ["lat"], [3], [-10, 0, 10], "degrees_north");
-  array("lon", ["lon"], [4], [0, 90, 180, 270], "degrees_east");
-  array("time", ["time"], [2], [0, 1], "days since 2000-01-01");
-  array("level", ["level"], [2], [1000, 500], "hPa");
-  array("t", ["time", "level", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => 250 + i), "K");
-  // The same axes with time second: a default kept by position would animate
-  // `level` here.
-  array("u", ["level", "time", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => i), "m s-1");
+  assert.deepStrictEqual(comparable(resaved), comparable(saved), "the restored page saves the record it was restored from");
+  return done.moved;
 }
 
 suite("A render panel keeps its controls across a rebuild (#1027)", function () {
