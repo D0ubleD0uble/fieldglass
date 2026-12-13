@@ -1060,6 +1060,63 @@ doesn't decode; `field` reads.
 
 ---
 
+## 15. Views come back after a window reload (#1065)
+
+`extension/src/test/suite/view-reload.test.ts` opens panels and editors again
+the way VS Code does after a reload, from the state the page saved, and holds
+the picture, the field and every control to what they were. It can't run a
+real *Developer: Reload Window*, which restarts the test host, so that step is
+checked here. `extension/src/test/unit/view-record.test.ts` holds the saved
+record's reading and writing.
+
+**`F: crates/fieldglass-grib1/tests/fixtures/ensemble_member_ecmwf.grib1`
+(31 messages) and `extension/src/test/fixtures/netcdf4_dimscale.nc`.**
+
+- [ ] **priority: A render panel comes back.** Open the GRIB1 file, draw its
+      third message, change the colormap and the projection, zoom in, and use
+      *Open in New Panel*. Open the NetCDF file, draw `temperature`, step its
+      time to a later index, and open it in a new panel too. Run
+      *Developer: Reload Window*. Both panels come back on the same message
+      and the same time step, with the same colormap, projection and window
+      on the map. Failure looks like a panel that is gone, blank, on another
+      message or step, or back on its defaults.
+- [ ] **The editor comes back drawing its field.** With the GRIB1 file's
+      editor on its third message, reload the window. The editor draws the
+      third message, with its row marked in the list, rather than opening on
+      the list with nothing drawn.
+- [ ] **A file gone meanwhile is said, not hidden.** Open a render panel,
+      close VS Code, move the file away, and open VS Code again. The panel
+      reads `Nothing drawn` and says the file could not be read again,
+      naming it. Failure looks like a blank tab or a panel that vanished.
+- [ ] **A file that comes back brings the panel back.** Continue from the
+      last check: close VS Code, move the file back where it was, and open
+      VS Code again. The panel comes back drawing its field, with its view.
+      The refusal page runs no script and saves nothing, so this relies on
+      VS Code keeping the state it handed the panel the first time; no
+      automated test can see that. Failure looks like the panel still
+      reading `Nothing drawn`, a blank tab, or another field drawn: record
+      which, since it decides whether a refused view is lost for good.
+
+**`B: samples/0.6.0/air_v2.zarr`.**
+
+- [ ] **A Zarr store comes back.** Open it with *Fieldglass: Open Zarr
+      Store*, draw `air`, step its time to a later index and set a colormap,
+      then use *Open in New Panel*. Reload the window. The store's page comes
+      back with its list, drawing `air` at the same time step, and the panel
+      comes back on the same step and colormap. Failure looks like either tab
+      gone, blank, on its first time step, or the page on its list with
+      nothing drawn.
+
+**`B: samples/rtofs_ice.nc`** (fetched by section 0's setup; a 60 MB
+tripolar grid that takes seconds to draw on an orthographic map).
+
+- [ ] **A tab shown again is not drawn again.** Draw `ice_coverage` on the
+      orthographic projection and wait for the map. Switch to another tab and
+      back. The map is back at once, without `Rendering…` in its corner.
+      Failure looks like the map being drawn again from scratch.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
