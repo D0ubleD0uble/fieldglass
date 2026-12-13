@@ -1057,6 +1057,8 @@ def self_test() -> None:
         ("Below \u22125 °C", "Below -5 deg C"),
         ("Below \u20135 °C", "Below -5 deg C"),
         ("Between 10\u201320 m", "Between 10 20 m"),
+        # Only before a digit: an en dash between words stays a separator.
+        ("Sea\u2013ice cover", "Sea ice cover"),
     ):
         if same_text(a) != same_text(b):
             raise SystemExit(f"self-test: {a!r} and {b!r} read as different names")

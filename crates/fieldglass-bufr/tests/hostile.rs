@@ -237,6 +237,17 @@ fn a_wrong_length_hides_no_message_after_it() {
     }
 }
 
+/// A stated length too short to hold sections 0 and 5 is wrong even when
+/// the four bytes it ends on read `7777`: here they are the edition octet
+/// and the three after it.
+#[test]
+fn a_length_shorter_than_sections_0_and_5_is_malformed() {
+    let m = only(b"BUFR\x00\x00\x0b7777".to_vec());
+    assert_eq!(m.length(), Some(11));
+    assert_eq!(m.edition(), Some(b'7'));
+    assert_eq!(refusal(&m).kind(), RefusalKind::Malformed);
+}
+
 /// The sections of a message that is cut short still read as far as they
 /// go.
 #[test]
@@ -457,6 +468,7 @@ fn replications_the_list_does_not_complete_are_malformed() {
         &[206008, 301001][..],        // 2 06 before a sequence
         &[206008, 101002, 12101][..], // 2 06 before a replication
         &[101002, 206008][..],        // 2 06 ends a replication
+        &[101002, 206008, 12101][..], // and an element follows it
     ] {
         let m = with(list);
         assert_eq!(refusal(&m).kind(), RefusalKind::Malformed, "{list:?}");
@@ -565,4 +577,21 @@ fn a_pad_octet_is_not_read_as_a_descriptor() {
     let m = only(assemble(3, &[section_1(&spec), s3, section(&[0; 9])]));
     assert_eq!(m.refusal(), None);
     assert_eq!(m.description().unwrap().descriptors(), [d(12101), d(12103)]);
+}
+
+/// Two messages with one descriptor list and different versions expand
+/// each with its own tables: 0 04 008 is in Table B up to version 18 only.
+#[test]
+fn one_list_under_two_versions_reads_each_with_its_own() {
+    let at = |version| {
+        message(&Spec {
+            version,
+            descriptors: vec![4008, 12101],
+            ..Spec::default()
+        })
+    };
+    let reader = open([at(18), at(47), at(18)].concat());
+    assert_eq!(reader.messages()[0].refusal(), None);
+    assert_eq!(refusal(&reader.messages()[1]).descriptor(), Some(d(4008)));
+    assert_eq!(reader.messages()[2].refusal(), None);
 }
