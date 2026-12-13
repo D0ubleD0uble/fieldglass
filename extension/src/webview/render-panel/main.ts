@@ -91,6 +91,18 @@ import type {
 import type { GridErrorMessage, GridReadyMessage, SliceAnswer } from "../../provider";
 import type { GridSupport, LeftOutCause, RangeRefusal } from "../../api.generated";
 import type { CompareFieldOption, SliceSpec } from "../../render-panel";
+import {
+  type DrawerState,
+  type InventoryState,
+  readViewRecord,
+  type SavedLayer,
+  shareableView,
+  sliceFromSelection,
+  sliceSelection,
+  VIEW_RECORD_VERSION,
+  type ViewRecord,
+  type ViewSelection,
+} from "./view-record";
 
 /** The API VS Code gives a webview's page. */
 interface VsCodeApi {
@@ -222,6 +234,9 @@ interface Rider {
   compare?: CompareRider | null;
   /** The GRIB message an editor's page picked from its list (#1055). */
   message?: number;
+  /** The field an editor's saved view names, asked for with its ready
+   *  while it waits for a pick (#1065). */
+  restoring?: ViewSelection;
 }
 
 /** A render the page asked for, kept under its seq until its answer
@@ -250,91 +265,12 @@ interface KeptRefusal {
   fields: Array<string | null | undefined>;
 }
 
-/** The controls drawer as saved (#1054): open or put away, the sections
- *  the user closed, and the one last used. */
-interface DrawerState {
-  open: boolean;
-  closed: string[];
-  last: string | null;
-}
-
-/** A layer's toggle and style as saved. */
-interface SavedLayer {
-  on?: boolean;
-  color?: string;
-  colorUserSet?: boolean;
-  width?: string;
-}
-
-/** What snapshotState saves with `setState`, read back by the page when
- *  it is loaded again. A snapshot an older build saved can lack any of
- *  it, so every field is read as possibly absent. */
-interface SavedState {
-  projection?: string;
-  centerLon?: string;
-  centerLat?: string;
-  polarPreset?: string;
-  centralMeridian?: string;
-  worldMeridian?: string;
-  resampling?: string;
-  colormap?: string;
-  reverseColormap?: boolean;
-  scaleLog?: boolean;
-  compareOp?: string;
-  compareFieldB?: string;
-  compareKeyB?: string;
-  compareIndices?: number[];
-  flipY?: boolean;
-  rangeMode?: string;
-  rangeMin?: string;
-  rangeMax?: string;
-  rangeShown?: { min?: string; max?: string };
-  rangeFilled?: { min?: boolean; max?: boolean };
-  boundsFilled?: Record<string, boolean>;
-  boundsMode?: string;
-  boundsShown?: Record<string, string | undefined>;
-  boundsLatMin?: string;
-  boundsLatMax?: string;
-  boundsLonMin?: string;
-  boundsLonMax?: string;
-  layers?: Record<string, SavedLayer>;
-  graticuleSpacing?: string;
-  contours?: boolean;
-  contourColor?: string;
-  contourColorUserSet?: boolean;
-  contourWidth?: string;
-  contourInterval?: string;
-  contoursOnly?: boolean;
-  vectors?: boolean;
-  vectorFieldV?: string;
-  vectorKeyV?: string;
-  vectorSpacing?: string;
-  vectorColor?: string;
-  vectorColorUserSet?: boolean;
-  vectorWidth?: string;
-  zonal?: boolean;
-  linePlot?: boolean;
-  animateDim?: string;
-  animSpeed?: string;
-  animLoop?: boolean;
-  lineAxis?: string;
-  pausedRange?: number[];
-  pausedPage?: number;
-  kept?: { page: number; request: DrawnRequest | null; refusal?: KeptRefusal };
-  slice?: SliceSpec | null;
-  sliceName?: string;
-  drawer?: DrawerState;
-  focusAfterPick?: boolean;
-  inventory?: InventoryState;
-}
-
-/** The editor's list of the file's contents (#1055) as saved: shown or put
- *  away, the sections closed, how far it is scrolled, and the row to give
- *  the focus back to once the page is written again for a pick from it. */
-interface InventoryState {
-  open: boolean;
-  closed: string[];
-  scroll: number;
+/** A picture kept over a refusal (#1427), as the page saves it under
+ *  `page.kept`. */
+interface KeptPicture {
+  page: number;
+  request: DrawnRequest | null;
+  refusal?: KeptRefusal;
 }
 /** Arrows drawn for a u/v pair (#241): a `vectorResult` that is not a
  *  refusal. */
@@ -394,14 +330,42 @@ const vscode = {
     // After the code that posted has counted the request (#1060).
     queueMicrotask(syncBusy);
   },
-  getState: () => api.getState() as SavedState | undefined,
-  setState: (state: unknown) => api.setState(state),
+  // The page's saved view, as a record of this version (#1065): a state an
+  // older build saved is read into it, and one a newer build saved, which
+  // this page cannot read, is no view at all and is saved over.
+  getState: (): ViewRecord | undefined => {
+    const read = readViewRecord(api.getState(), DATA.slice ? DATA.slice.variables : undefined);
+    return read.status === 'read' ? read.record : undefined;
+  },
+  // A key left undefined is not saved, as VS Code's JSON drops it: the
+  // page reading its state back before a reload sees what it would after.
+  setState: (state: ViewRecord) => api.setState(withoutUndefined(state)),
 };
+function withoutUndefined(state: ViewRecord): ViewRecord {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(state)) {
+    if (v === undefined) continue;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const group: Record<string, unknown> = {};
+      for (const [gk, gv] of Object.entries(v)) if (gv !== undefined) group[gk] = gv;
+      out[k] = group;
+    } else out[k] = v;
+  }
+  return out as unknown as ViewRecord;
+}
 // A panel opened from the editor with "Open in New Panel" starts from the
 // view the editor saved (#1055), until it saves one of its own. The page
 // restores it as it restores its own: each value only where it fits a
 // control here.
 if (DATA.seed && !api.getState()) api.setState(DATA.seed);
+// Save `patch` into the page's own part of its saved view, beside the
+// rest: a key set to undefined is taken out.
+function savePage(patch: NonNullable<ViewRecord['page']>) {
+  const s = vscode.getState() || { version: VIEW_RECORD_VERSION };
+  const page = Object.assign({}, s.page || {}, patch) as Record<string, unknown>;
+  for (const k of Object.keys(page)) if (page[k] === undefined) delete page[k];
+  vscode.setState(Object.assign({}, s, { page }));
+}
 
 // The most-recently-received rendered grid. We only re-render
 // when the user changes a picker that affects the Rust output
@@ -429,6 +393,8 @@ let heldProjection: string | null = null;
 // the file; a render asked for meanwhile would draw a variable nobody
 // chose (#839).
 let awaitingPick = false;
+// Whether restoreState put the saved view's slice in the pickers (#1065).
+let sliceRestored = false;
 // Set while the heading says nothing is drawn (headNothingDrawn): a
 // pick is awaited, or the file cannot be read. Compare and the arrows
 // are put away then too, whatever the pickers hold (#1388): picking a
@@ -481,6 +447,9 @@ let UV_GRID_RELATIVE = DATA.uvRelativeToGrid;
 // V component (#1856): taken from every answer on the editor's page, which
 // names the message the host drew (#1055).
 let currentMessage: number | null = DATA.messageIndex;
+// Its identity, Rust's fingerprint, which the saved view names it by
+// (#1065), so a reload finds it again in a file that changed.
+let currentKey: string | null = DATA.messageKey;
 let vOffered = DATA.vOffered;
 // The message last picked from the list while its answer, or a later one,
 // has not come yet: the host draws it from then on.
@@ -638,6 +607,15 @@ function syncCompareFieldB() {
 // overlay layer's do.
 function syncVectorFields() {
   syncControls();
+}
+
+// Everything that follows the controls' values rather than holding one
+// (#1065): which controls show and take input (controlStates), and
+// whether the color field is drawn under Contours "only". A restored
+// view and a user's change both end here, so the two cannot disagree.
+function syncDependentControls() {
+  syncControls();
+  applyContoursOnly();
 }
 
 // Rebuild the per-variable axis controls: the X / Y dimension selectors
@@ -2301,6 +2279,7 @@ function endStaleWait() {
 function takePickedMessage(p: PickedMessage) {
   const moved = p.index !== currentMessage;
   currentMessage = p.index;
+  currentKey = p.key;
   if (askedMessage === p.index) askedMessage = null;
   SUB_BASE = p.subBase;
   UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
@@ -2322,6 +2301,9 @@ function takePickedMessage(p: PickedMessage) {
   if (note) note.textContent = UV_GRID_RELATIVE && vOffered ? GRID_RELATIVE_NOTE : '';
   applySliceAnswer(p.grid, false);
   syncInventoryCurrent(p.index);
+  // The saved view names the message drawn (#1065), which only now is
+  // this one.
+  if (moved) snapshotState();
 }
 
 function handleGridReady(msg: GridReadyMessage) {
@@ -2897,7 +2879,7 @@ function syncKeptPicture() {
     // new page puts the focus back where the user is (#1054).
     if (document.activeElement === sel) {
       pickFocusPending = true;
-      vscode.setState(Object.assign({}, vscode.getState() || {}, { focusAfterPick: true }));
+      savePage({ focusAfterPick: true });
     }
     vscode.postMessage({ type: 'pickMessage', messageIndex: Number(sel.value) });
     setStatus('Rendering…');
@@ -5000,8 +4982,9 @@ function syncProjectionControls() {
 // changes, so a page loaded again opens the drawer as it was left,
 // on the section last used. Sections are written open, so one the
 // page does not know of yet stays open.
-function readDrawerState(s: SavedState | undefined): DrawerState {
-  const d: Partial<DrawerState> = s && typeof s.drawer === 'object' && s.drawer !== null ? s.drawer : {};
+function readDrawerState(s: ViewRecord | undefined): DrawerState {
+  const saved = s && s.page ? s.page.drawer : undefined;
+  const d: Partial<DrawerState> = typeof saved === 'object' && saved !== null ? saved : {};
   const ids = Array.from(document.querySelectorAll<HTMLElement>('.drawer-section')).map((el) => el.dataset.section);
   return {
     open: d.open !== false,
@@ -5012,7 +4995,7 @@ function readDrawerState(s: SavedState | undefined): DrawerState {
 let drawerState = readDrawerState(vscode.getState());
 // A GRIB page written again for the message just picked: the picker
 // had the focus, and the new page gives it back (setupPickFocus).
-const focusAfterPick = !!(vscode.getState() || {}).focusAfterPick;
+const focusAfterPick = !!((vscode.getState() || {}).page || {}).focusAfterPick;
 // Set as the picker sends its pick, and saved with every snapshot
 // until the page is written again.
 let pickFocusPending = false;
@@ -5020,8 +5003,7 @@ let pickFocusPending = false;
 let pickShown = false;
 
 function saveDrawer() {
-  const s = vscode.getState() || {};
-  vscode.setState(Object.assign({}, s, { drawer: drawerState }));
+  savePage({ drawer: drawerState });
 }
 
 // --- The editor's list of the file's contents (#1055) ------------------
@@ -5034,8 +5016,8 @@ function saveDrawer() {
 // Down move between the rows, Home and End to the first and last.
 let inventoryState: InventoryState | null = DATA.viewer ? readInventoryState(vscode.getState()) : null;
 
-function readInventoryState(s: SavedState | undefined): InventoryState {
-  const d = (s && s.inventory) || {} as Partial<InventoryState>;
+function readInventoryState(s: ViewRecord | undefined): InventoryState {
+  const d = (s && s.page && s.page.inventory) || {} as Partial<InventoryState>;
   return {
     open: d.open !== false,
     closed: Array.isArray(d.closed) ? d.closed.filter((id: unknown) => typeof id === 'string') : [],
@@ -5045,8 +5027,7 @@ function readInventoryState(s: SavedState | undefined): InventoryState {
 
 function saveInventory() {
   if (!inventoryState) return;
-  const s = vscode.getState() || {};
-  vscode.setState(Object.assign({}, s, { inventory: inventoryState }));
+  savePage({ inventory: inventoryState });
 }
 
 // The row buttons a user can reach now: not those in a closed section.
@@ -5147,8 +5128,8 @@ function setupInventory() {
   if (open) {
     open.addEventListener('click', () => {
       snapshotState();
-      const seed = Object.assign({}, vscode.getState() || {});
-      for (const k of ['kept', 'inventory', 'focusAfterPick', 'pausedRange', 'pausedPage'] as const) delete seed[k];
+      const saved = vscode.getState();
+      const seed = saved ? shareableView(saved) : undefined;
       vscode.postMessage({
         type: 'openInNewPanel',
         seed,
@@ -5307,133 +5288,168 @@ function snapshotState() {
   };
   // While a pick is awaited the slice held is the new file's first
   // variable, which nobody chose: the one saved before stays, so a page
-  // written for a file that has it again restores it (#1237).
-  const held = SLICE && awaitingPick ? (vscode.getState() || {}) : null;
-  keptSaved = keptToSave();
-  vscode.setState({
-    projection: heldProjection !== null ? heldProjection : val('picker-projection'),
-    centerLon: val('picker-center-lon'),
-    centerLat: val('picker-center-lat'),
-    polarPreset: val('picker-preset-polar'),
-    centralMeridian: val('picker-central-meridian'),
-    worldMeridian: val('picker-world-meridian'),
-    resampling: val('picker-resampling'),
-    colormap: val('picker-colormap'),
-    reverseColormap: chk('reverse-colormap'),
-    scaleLog: chk('scale-log'),
-    compareOp: val('compare-op'),
-    compareFieldB: val('compare-field-b'),
-    // Field B's identity as well as its index: a GRIB panel written
-    // again for a file that changed finds Field B by it (#959).
-    compareKeyB: (() => {
-      const b = document.getElementById('compare-field-b');
-      const chosen = b && b.selectedOptions[0];
-      return chosen ? chosen.dataset.key : undefined;
-    })(),
-    compareIndices: compareIndices.slice(),
-    flipY: chk('flip-y'),
-    rangeMode: radio('range-mode'),
-    // Whole, and the text shown beside it, as the Bounds below (#1460).
-    rangeMin: readBound('range-min'),
-    rangeMax: readBound('range-max'),
-    rangeShown: { min: val('range-min'), max: val('range-max') },
-    // Which ends the page filled and the user has not changed, so a
-    // restored one whose text is its whole value (101325) can still
-    // be refilled (#1475).
-    rangeFilled: { min: filledEnd('range-min'), max: filledEnd('range-max') },
-    // The same for the Bounds fields (#1514).
-    boundsFilled: ['lat-min', 'lat-max', 'lon-min', 'lon-max'].reduce((acc: Record<string, boolean>, k) => {
-      acc[k] = filledEnd('bounds-' + k);
-      return acc;
-    }, {}),
-    boundsMode: radio('bounds-mode'),
-    boundsShown: ['lat-min', 'lat-max', 'lon-min', 'lon-max'].reduce((acc: Record<string, string | undefined>, k) => {
-      acc[k] = val('bounds-' + k);
-      return acc;
-    }, {}),
-    boundsLatMin: readBound('bounds-lat-min'),
-    boundsLatMax: readBound('bounds-lat-max'),
-    boundsLonMin: readBound('bounds-lon-min'),
-    boundsLonMax: readBound('bounds-lon-max'),
-    layers: OVERLAY_LAYERS.reduce((acc: Record<string, SavedLayer>, l) => {
-      acc[l.id] = {
-        on: chk('overlay-' + l.flag),
-        color: val('color-' + l.id),
-        // Only a picked color is kept as the user's; a seeded one
-        // follows the theme (#1340).
-        colorUserSet: userSet('color-' + l.id),
-        width: val('width-' + l.id),
-      };
-      return acc;
-    }, {}),
-    graticuleSpacing: val('graticule-spacing'),
-    contours: chk('overlay-contours'),
-    contourColor: val('color-contours'),
-    contourColorUserSet: userSet('color-contours'),
-    contourWidth: val('width-contours'),
-    contourInterval: val('contour-interval'),
-    contoursOnly: chk('contours-only'),
-    // This cycle's controls (#1027): arrows, the zonal average, the
-    // animation and the line plot's axis.
-    vectors: chk('overlay-vectors'),
-    vectorFieldV: val('vector-field-v'),
-    vectorKeyV: (() => {
-      const v = document.getElementById('vector-field-v');
-      const chosen = v && v.selectedOptions[0];
-      return chosen ? chosen.dataset.key : undefined;
-    })(),
-    vectorSpacing: val('vector-spacing'),
-    vectorColor: val('color-vectors'),
-    vectorColorUserSet: userSet('color-vectors'),
-    vectorWidth: val('width-vectors'),
-    zonal: chk('zonal-toggle'),
-    linePlot: chk('line-toggle'),
-    // Only an axis the user picked: buildAnimationControls applies it
-    // wherever it is offered, so the default on screen is not saved,
-    // or it would stick to its position for the next variable.
-    animateDim: preferredAnimateDim ?? undefined,
-    animSpeed: val('anim-speed'),
-    animLoop: chk('anim-loop'),
-    // The line plot's axis as shown, or the saved choice while its
-    // picker is empty.
-    lineAxis: val('line-axis') || preferredLineAxis || undefined,
-    // The range the frame on screen was drawn on when playback
-    // stopped there (#1227).
-    pausedRange: pausedRange ? pausedRange.slice() : undefined,
-    // The page number it was drawn under: the provider numbers a page
-    // afresh only when it writes it for a changed file (#839, #1217),
-    // whose data the range is not of.
-    pausedPage: pausedRange ? PAGE : undefined,
-    // The picture left on screen by a refusal, asked for first when
-    // the page is loaded again, and the refusal standing at the range
-    // fields, said again over it (#1427). Of this page's file only.
-    // Saved too while a render is on its way over a picture: the
-    // page can be hidden before its answer, which may be a refusal.
-    kept: keptToSave()
-      ? {
-        page: PAGE,
-        request: drawnRequest,
-        refusal: rangeRefused && lastRangeRefusal
-          ? Object.assign({ field: refusedFieldKey }, lastRangeRefusal)
-          : undefined,
-      }
-      : undefined,
-    slice: held ? held.slice : sliceState,
-    // The variable by name as well as by index: a panel rewritten for
-    // a file that changed under it restores by name (#839).
-    sliceName: held
-      ? held.sliceName
-      : sliceState && sliceVariable(sliceState.variableIndex)
-        ? sliceVariable(sliceState.variableIndex)!.name
+  // written for a file that has it again restores it (#1237). So does
+  // the message saved before while a GRIB page draws none.
+  const saved = vscode.getState();
+  const record: ViewRecord = {
+    version: VIEW_RECORD_VERSION,
+    // The file or store, which the provider opens a panel on again after
+    // a window reload (#1065).
+    source: DATA.source || undefined,
+    selection: currentSelection(saved),
+    colormap: { name: val('picker-colormap'), reverse: chk('reverse-colormap') },
+    scale: { log: chk('scale-log') },
+    range: {
+      mode: radio('range-mode'),
+      // Whole, and the text shown beside it, as the Bounds below (#1460).
+      min: readBound('range-min'),
+      max: readBound('range-max'),
+      shown: { min: val('range-min'), max: val('range-max') },
+      // Which ends the page filled and the user has not changed, so a
+      // restored one whose text is its whole value (101325) can still
+      // be refilled (#1475).
+      filled: { min: filledEnd('range-min'), max: filledEnd('range-max') },
+    },
+    projection: {
+      target: heldProjection !== null ? heldProjection : val('picker-projection'),
+      centerLon: val('picker-center-lon'),
+      centerLat: val('picker-center-lat'),
+      polarPreset: val('picker-preset-polar'),
+      centralMeridian: val('picker-central-meridian'),
+      worldMeridian: val('picker-world-meridian'),
+      resampling: val('picker-resampling'),
+      flipY: chk('flip-y'),
+    },
+    camera: {
+      mode: radio('bounds-mode'),
+      latMin: readBound('bounds-lat-min'),
+      latMax: readBound('bounds-lat-max'),
+      lonMin: readBound('bounds-lon-min'),
+      lonMax: readBound('bounds-lon-max'),
+      shown: ['lat-min', 'lat-max', 'lon-min', 'lon-max'].reduce((acc: Record<string, string | undefined>, k) => {
+        acc[k] = val('bounds-' + k);
+        return acc;
+      }, {}),
+      // The same for the Bounds fields as for the range's (#1514).
+      filled: ['lat-min', 'lat-max', 'lon-min', 'lon-max'].reduce((acc: Record<string, boolean>, k) => {
+        acc[k] = filledEnd('bounds-' + k);
+        return acc;
+      }, {}),
+    },
+    overlays: {
+      layers: OVERLAY_LAYERS.reduce((acc: Record<string, SavedLayer>, l) => {
+        acc[l.id] = {
+          on: chk('overlay-' + l.flag),
+          color: val('color-' + l.id),
+          // Only a picked color is kept as the user's; a seeded one
+          // follows the theme (#1340).
+          colorUserSet: userSet('color-' + l.id),
+          width: val('width-' + l.id),
+        };
+        return acc;
+      }, {}),
+      graticuleSpacing: val('graticule-spacing'),
+      contours: {
+        on: chk('overlay-contours'),
+        color: val('color-contours'),
+        colorUserSet: userSet('color-contours'),
+        width: val('width-contours'),
+        interval: val('contour-interval'),
+        only: chk('contours-only'),
+      },
+      // This cycle's controls (#1027): arrows, the zonal average, the
+      // animation and the line plot's axis.
+      vectors: {
+        on: chk('overlay-vectors'),
+        v: val('vector-field-v'),
+        vKey: (() => {
+          const v = document.getElementById('vector-field-v');
+          const chosen = v && v.selectedOptions[0];
+          return chosen ? chosen.dataset.key : undefined;
+        })(),
+        spacing: val('vector-spacing'),
+        color: val('color-vectors'),
+        colorUserSet: userSet('color-vectors'),
+        width: val('width-vectors'),
+      },
+    },
+    compare: {
+      op: val('compare-op'),
+      fieldB: val('compare-field-b'),
+      // Field B's identity as well as its index: a GRIB panel written
+      // again for a file that changed finds Field B by it (#959).
+      keyB: (() => {
+        const b = document.getElementById('compare-field-b');
+        const chosen = b && b.selectedOptions[0];
+        return chosen ? chosen.dataset.key : undefined;
+      })(),
+      indicesB: compareIndices.slice(),
+    },
+    animation: {
+      // Only an axis the user picked: buildAnimationControls applies it
+      // wherever it is offered, so the default on screen is not saved,
+      // or it would stick to its position for the next variable.
+      dim: preferredAnimateDim ?? undefined,
+      speed: val('anim-speed'),
+      loop: chk('anim-loop'),
+    },
+    plots: {
+      zonal: chk('zonal-toggle'),
+      line: chk('line-toggle'),
+      // The line plot's axis as shown, or the saved choice while its
+      // picker is empty.
+      lineAxis: val('line-axis') || preferredLineAxis || undefined,
+    },
+    page: {
+      // The Zarr store's own page, which a reload opens again as one.
+      viewer: DATA.viewer || undefined,
+      // The controls drawer (#1054), which saveDrawer also keeps.
+      drawer: drawerState,
+      // The editor's list (#1055), which saveInventory also keeps.
+      inventory: inventoryState || undefined,
+      // The picture left on screen by a refusal, asked for first when
+      // the page is loaded again, and the refusal standing at the range
+      // fields, said again over it (#1427). Of this page's file only.
+      // Saved too while a render is on its way over a picture: the
+      // page can be hidden before its answer, which may be a refusal.
+      kept: keptToSave()
+        ? {
+          page: PAGE,
+          request: drawnRequest,
+          refusal: rangeRefused && lastRangeRefusal
+            ? Object.assign({ field: refusedFieldKey }, lastRangeRefusal)
+            : undefined,
+        }
         : undefined,
-    // The controls drawer (#1054), which saveDrawer also keeps.
-    drawer: drawerState,
-    // The editor's list (#1055), which saveInventory also keeps.
-    inventory: inventoryState || undefined,
-    // Only while a pick is on its way, so a page written for any
-    // other reason finds no such key.
-    ...(pickFocusPending ? { focusAfterPick: true } : {}),
-  });
+      // The range the frame on screen was drawn on when playback
+      // stopped there (#1227), and the page number it was drawn under:
+      // the provider numbers a page afresh only when it writes it for a
+      // changed file (#839, #1217), whose data the range is not of.
+      pausedRange: pausedRange ? pausedRange.slice() : undefined,
+      pausedPage: pausedRange ? PAGE : undefined,
+      // Only while a pick is on its way, so a page written for any
+      // other reason finds no such key.
+      focusAfterPick: pickFocusPending ? true : undefined,
+    },
+  };
+  keptSaved = keptToSave();
+  vscode.setState(record);
+}
+
+// The field the page's view names, for its saved record (#1065). A slice
+// panel's is the slice its pickers hold, by name. A GRIB page's is the
+// message drawn, the one the host's last answer named, not one picked
+// from the list and still on its way. While the page draws nothing (a
+// pick is awaited) the selection saved before stays.
+function currentSelection(saved: ViewRecord | undefined): ViewSelection | undefined {
+  const before = saved ? saved.selection : undefined;
+  if (SLICE) {
+    if (awaitingPick || !sliceState) return before;
+    const v = sliceVariable(sliceState.variableIndex);
+    return (v && sliceSelection(v, sliceState)) || before;
+  }
+  if (currentMessage === null) return before;
+  return { kind: 'message', index: currentMessage, key: currentKey };
 }
 
 // Field B of a GRIB panel. The page can have been written again for a
@@ -5489,7 +5505,7 @@ function keptToSave() {
 // drawn. Null when there is none.
 function keptPicture(): { page: number; request: DrawnRequest; refusal?: KeptRefusal } | null {
   const s = vscode.getState();
-  const kept = s && s.kept;
+  const kept = s && s.page ? (s.page.kept as KeptPicture | undefined) : undefined;
   if (!kept || kept.page !== PAGE || awaitingPick) return null;
   const request = kept.request;
   if (!request || typeof request.options !== 'object' || request.options === null
@@ -5520,6 +5536,22 @@ function afterKeptReady(msg: { seq?: number } | null) {
   setStatus('Rendering…');
 }
 
+// The field the editor's saved view names, which its ready asks for
+// while the page is written waiting for a pick from its list (#1065):
+// after a window reload the host opens the editor on its list again, and
+// this draws what was drawn. A slice is asked for only where the saved
+// variable was found here (restoreState put it in the pickers); a GRIB
+// message is found by the host, by its identity. Nothing for any other
+// page: a page shown again after a pick is drawn from what the host holds.
+function restoringSelection(): ViewSelection | null {
+  if (!DATA.viewer || !DATA.picking) return null;
+  const s = vscode.getState();
+  const sel = s ? s.selection : undefined;
+  if (!sel) return null;
+  if (SLICE) return sel.kind === 'variable' && sliceRestored ? sel : null;
+  return sel.kind === 'message' ? sel : null;
+}
+
 // Write a saved snapshot back into the DOM (and sliceState). Runs
 // before attachControls so setupSlice builds the restored variable's
 // axis controls and syncProjectionControls shows the restored
@@ -5528,7 +5560,18 @@ function restoreState() {
   const s = vscode.getState();
   // A state that holds only the drawer (#1054), saved before any
   // control changed, has no selections to restore.
-  if (!s || Object.keys(s).every((k) => k === 'drawer')) return false;
+  if (!s || Object.keys(s).every((k) => k === 'version' || k === 'page' || k === 'source')) return false;
+  const colormap = s.colormap || {};
+  const range = s.range || {};
+  const projection = s.projection || {};
+  const camera = s.camera || {};
+  const overlays = s.overlays || {};
+  const contours = overlays.contours || {};
+  const vectors = overlays.vectors || {};
+  const compare = s.compare || {};
+  const animation = s.animation || {};
+  const plots = s.plots || {};
+  const page = s.page || {};
   // Whether a saved Field B or V component was not in this file, so
   // Compare or the arrows were turned off.
   let dropped = false;
@@ -5544,7 +5587,7 @@ function restoreState() {
   // A saved Bounds or range value is the whole one (readBound); the
   // field gets back the text it showed, and the whole value beside it
   // if the text left some out.
-  const shownBounds = s.boundsShown || {};
+  const shownBounds = camera.shown || {};
   // A Bounds field's shown text is in boundsShown; a range field's is
   // passed in.
   const setBound = (id: string, v: string | null | undefined, shown: string | undefined = id.startsWith('bounds-') ? shownBounds[id.slice('bounds-'.length)] : undefined, filled = false) => {
@@ -5581,43 +5624,43 @@ function restoreState() {
   // provider's first render — which draws it, or the source view if the
   // restored slice cannot take it — says which, through applySliceAnswer.
   // So does its error, if that render fails (#839).
-  if (SLICE && !mapsOffered && MAP_PROJECTIONS.some((t) => t.value === s.projection)) {
+  if (SLICE && !mapsOffered && MAP_PROJECTIONS.some((t) => t.value === projection.target)) {
     const projection = document.getElementById('picker-projection');
     if (projection) projection.innerHTML = projectionOptionsHtml(MAP_PROJECTIONS, true);
     mapsOffered = true;
   }
-  setVal('picker-projection', s.projection);
-  setVal('picker-center-lon', s.centerLon);
-  setVal('picker-center-lat', s.centerLat);
-  setVal('picker-preset-polar', s.polarPreset);
-  setVal('picker-central-meridian', s.centralMeridian);
-  setVal('picker-world-meridian', s.worldMeridian);
-  setVal('picker-resampling', s.resampling);
-  setVal('picker-colormap', s.colormap);
-  setChk('reverse-colormap', s.reverseColormap);
-  setChk('scale-log', s.scaleLog);
-  setVal('compare-op', s.compareOp);
+  setVal('picker-projection', projection.target);
+  setVal('picker-center-lon', projection.centerLon);
+  setVal('picker-center-lat', projection.centerLat);
+  setVal('picker-preset-polar', projection.polarPreset);
+  setVal('picker-central-meridian', projection.centralMeridian);
+  setVal('picker-world-meridian', projection.worldMeridian);
+  setVal('picker-resampling', projection.resampling);
+  setVal('picker-colormap', colormap.name);
+  setChk('reverse-colormap', colormap.reverse);
+  setChk('scale-log', (s.scale || {}).log);
+  setVal('compare-op', compare.op);
   // A Field B the changed file no longer holds once leaves Compare off,
   // with Field B to pick: an operation left on over no Field B named a
   // single field A − B (#1230).
-  if (restoreFieldB(s.compareFieldB, s.compareKeyB)) {
+  if (restoreFieldB(compare.fieldB, compare.keyB)) {
     setVal('compare-op', '');
     dropped = true;
   }
   // Restore Field B's indices before setupSlice builds its steppers.
-  if (Array.isArray(s.compareIndices)) compareIndices = s.compareIndices.slice();
-  setChk('flip-y', s.flipY);
-  setRadio('range-mode', s.rangeMode);
-  const shownRange = s.rangeShown || {};
-  const filledRange = s.rangeFilled || {};
-  setBound('range-min', s.rangeMin, shownRange.min, filledRange.min);
-  setBound('range-max', s.rangeMax, shownRange.max, filledRange.max);
-  setRadio('bounds-mode', s.boundsMode);
-  const filledBounds = s.boundsFilled || {};
-  setBound('bounds-lat-min', s.boundsLatMin, undefined, filledBounds['lat-min']);
-  setBound('bounds-lat-max', s.boundsLatMax, undefined, filledBounds['lat-max']);
-  setBound('bounds-lon-min', s.boundsLonMin, undefined, filledBounds['lon-min']);
-  setBound('bounds-lon-max', s.boundsLonMax, undefined, filledBounds['lon-max']);
+  if (Array.isArray(compare.indicesB)) compareIndices = compare.indicesB.slice();
+  setChk('flip-y', projection.flipY);
+  setRadio('range-mode', range.mode);
+  const shownRange = range.shown || {};
+  const filledRange = range.filled || {};
+  setBound('range-min', range.min, shownRange.min, filledRange.min);
+  setBound('range-max', range.max, shownRange.max, filledRange.max);
+  setRadio('bounds-mode', camera.mode);
+  const filledBounds = camera.filled || {};
+  setBound('bounds-lat-min', camera.latMin, undefined, filledBounds['lat-min']);
+  setBound('bounds-lat-max', camera.latMax, undefined, filledBounds['lat-max']);
+  setBound('bounds-lon-min', camera.lonMin, undefined, filledBounds['lon-min']);
+  setBound('bounds-lon-max', camera.lonMax, undefined, filledBounds['lon-max']);
   // Per-layer toggle + style. A restored color the user picked is marked
   // user-set so initLayerColors won't overwrite it with the theme
   // default; a seeded one is not saved as theirs and is seeded from the
@@ -5625,7 +5668,7 @@ function restoreState() {
   // has no say, so its colors stay as picked.
   const savedUserSet = (flag: boolean | undefined) => flag !== false;
   for (const layer of OVERLAY_LAYERS) {
-    const saved = (s.layers || {})[layer.id];
+    const saved = (overlays.layers || {})[layer.id];
     if (!saved) continue;
     setChk('overlay-' + layer.flag, saved.on);
     setVal('width-' + layer.id, saved.width);
@@ -5635,81 +5678,77 @@ function restoreState() {
       color.dataset.userSet = '1';
     }
   }
-  setVal('graticule-spacing', s.graticuleSpacing);
+  setVal('graticule-spacing', overlays.graticuleSpacing);
   // Contours (#238): restore the toggle, style, interval, and mode.
-  setChk('overlay-contours', s.contours);
-  setVal('width-contours', s.contourWidth);
-  setVal('contour-interval', s.contourInterval);
-  setChk('contours-only', s.contoursOnly);
+  setChk('overlay-contours', contours.on);
+  setVal('width-contours', contours.width);
+  setVal('contour-interval', contours.interval);
+  setChk('contours-only', contours.only);
   const cc = document.getElementById('color-contours');
-  if (cc && s.contourColor && savedUserSet(s.contourColorUserSet)) {
-    cc.value = s.contourColor;
+  if (cc && contours.color && savedUserSet(contours.colorUserSet)) {
+    cc.value = contours.color;
     cc.dataset.userSet = '1';
   }
   // Arrows, the zonal average, the animation and the line plot's axis
   // (#1027). Arrows restored on a panel that does not offer them stay
   // unchecked in effect: vectorsEnabled() also asks the field.
-  setChk('overlay-vectors', s.vectors);
+  setChk('overlay-vectors', vectors.on);
   // The arrows likewise go off with their V component (#1230).
-  if (restoreMessagePick('vector-field-v', s.vectorFieldV, s.vectorKeyV)) {
+  if (restoreMessagePick('vector-field-v', vectors.v, vectors.vKey)) {
     setChk('overlay-vectors', false);
     dropped = true;
   }
   syncVectorFields();
-  setVal('vector-spacing', s.vectorSpacing);
-  setVal('width-vectors', s.vectorWidth);
+  setVal('vector-spacing', vectors.spacing);
+  setVal('width-vectors', vectors.width);
   const vc = document.getElementById('color-vectors');
-  if (vc && s.vectorColor && savedUserSet(s.vectorColorUserSet)) {
-    vc.value = s.vectorColor;
+  if (vc && vectors.color && savedUserSet(vectors.colorUserSet)) {
+    vc.value = vectors.color;
     vc.dataset.userSet = '1';
   }
   // Seed the colors the user did not set from the theme now showing.
   initLayerColors();
-  setChk('zonal-toggle', s.zonal);
-  setChk('line-toggle', s.linePlot);
-  setVal('anim-speed', s.animSpeed);
+  setChk('zonal-toggle', plots.zonal);
+  setChk('line-toggle', plots.line);
+  setVal('anim-speed', animation.speed);
   // Loop starts on; a snapshot from before #1027 has no say.
-  if (typeof s.animLoop === 'boolean') setChk('anim-loop', s.animLoop);
+  if (typeof animation.loop === 'boolean') setChk('anim-loop', animation.loop);
   // The animated axis comes back, but not playback: a panel shown again
   // is paused on the step it was showing.
-  if (typeof s.animateDim === 'string' && s.animateDim !== '') preferredAnimateDim = s.animateDim;
-  if (typeof s.lineAxis === 'string' && s.lineAxis !== '') preferredLineAxis = s.lineAxis;
+  if (typeof animation.dim === 'string' && animation.dim !== '') preferredAnimateDim = animation.dim;
+  if (typeof plots.lineAxis === 'string' && plots.lineAxis !== '') preferredLineAxis = plots.lineAxis;
   // The controls that follow the toggles just restored. The snapshot
   // keeps the Graticule toggle under layers, restored to its checkbox
   // above; there is no s.graticule (#1530).
-  syncControls();
-  applyContoursOnly();
-  // NetCDF slice: adopt the saved spec only if it still describes a
-  // variable in this panel with sane axes; indices clamp per dimension.
-  // The variable is found by name when the snapshot has one: a panel
-  // rewritten for a file that changed under it numbers its variables
-  // afresh, and an index the new file reuses names another variable
-  // (#839). One it no longer has leaves the panel's own default.
-  const v = !SLICE || !s.slice
-    ? undefined
-    : typeof s.sliceName === 'string'
-      ? SLICE.variables.find((x) => x.name === s.sliceName)
-      : sliceVariable(s.slice.variableIndex);
+  syncDependentControls();
+  // NetCDF slice: adopt the saved selection only if it still names a
+  // variable in this panel, by name, with axes it has; indices clamp per
+  // dimension. The variable is found by name: a panel rewritten for a
+  // file that changed under it numbers its variables afresh, and an
+  // index the new file reuses names another variable (#839). One it no
+  // longer has leaves the panel's own default.
+  const sel = s.selection;
+  const v = SLICE && sel && sel.kind === 'variable'
+    ? SLICE.variables.find((x) => x.name === sel.variable)
+    : undefined;
   const clampTo = (dims: { length: number }[], saved: number[]) => dims.map((d, i) => {
     const raw = Math.floor(Number(saved[i]) || 0);
     return Math.min(Math.max(0, raw), Math.max(0, d.length - 1));
   });
   let adopted = false;
-  if (v) {
-    const nd = v.dims.length;
-    const okAxis = (a: number) => Number.isInteger(a) && a >= 0 && a < nd;
-    if (okAxis(s.slice!.yDim) && okAxis(s.slice!.xDim) && s.slice!.yDim !== s.slice!.xDim &&
-        Array.isArray(s.slice!.sliceIndices)) {
-      sliceState = {
-        variableIndex: v.index,
-        yDim: s.slice!.yDim,
-        xDim: s.slice!.xDim,
-        sliceIndices: clampTo(v.dims, s.slice!.sliceIndices),
-      };
-      // Field B's indices are positions on the same dimensions.
-      compareIndices = clampTo(v.dims, compareIndices);
-      adopted = true;
-    }
+  sliceRestored = false;
+  const at = v && sel ? sliceFromSelection(v, sel) : null;
+  if (v && at) {
+    sliceState = {
+      variableIndex: v.index,
+      yDim: at.yDim,
+      xDim: at.xDim,
+      sliceIndices: clampTo(v.dims, at.sliceIndices),
+    };
+    // Field B's indices are positions on the same dimensions.
+    compareIndices = clampTo(v.dims, compareIndices);
+    adopted = true;
+    sliceRestored = true;
   }
   // Field B's saved indices are for a variable this panel did not adopt.
   if (SLICE && !adopted && sliceState) compareIndices = sliceState.sliceIndices.slice();
@@ -5717,12 +5756,12 @@ function restoreState() {
   // where that frame is the one restored, from the same file (the
   // same page number), on an automatic range (#1227). Anything else
   // is drawn on its own range.
-  const r = s.pausedRange;
-  if (adopted && s.pausedPage === PAGE && s.rangeMode !== 'manual' &&
+  const r = page.pausedRange;
+  if (adopted && at && page.pausedPage === PAGE && range.mode !== 'manual' &&
       Array.isArray(r) && r.length === 2 &&
       Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[1] > r[0] &&
-      s.slice!.sliceIndices.length === sliceState!.sliceIndices.length &&
-      s.slice!.sliceIndices.every((x: number, i: number) => x === sliceState!.sliceIndices[i])) {
+      at.sliceIndices.length === sliceState!.sliceIndices.length &&
+      at.sliceIndices.every((x: number, i: number) => x === sliceState!.sliceIndices[i])) {
     pausedRange = [r[0], r[1]];
   }
   return dropped;
@@ -5962,8 +6001,7 @@ function attachControls() {
   const contourToggle = document.getElementById('overlay-contours');
   if (contourToggle) {
     contourToggle.addEventListener('change', () => {
-      syncControls();
-      applyContoursOnly();
+      syncDependentControls();
       requestContours();
     });
   }
@@ -6186,9 +6224,7 @@ window.addEventListener('message', (event) => {
     // no page written later is owed the picker's focus.
     if (pickFocusPending) {
       pickFocusPending = false;
-      const kept = Object.assign({}, vscode.getState() || {});
-      delete kept.focusAfterPick;
-      vscode.setState(kept);
+      savePage({ focusAfterPick: undefined });
     }
     const latest = channels.render.isLatest(msg);
     handleGridError(msg);
@@ -6231,7 +6267,7 @@ const keptAtLoad = keptPicture();
 // once: otherwise a later file that holds it again would restore the
 // old choice and turn Compare or the arrows back on, although the user
 // last saw them off (#1230).
-const droppedPicks = restoreState();
+restoreState();
 attachControls();
 setupDrawer();
 setupInventory();
@@ -6239,9 +6275,7 @@ setupInventory();
 // the focus goes to the drawer's button, not the page. With the
 // drawer open it goes back to the picker.
 if (focusAfterPick) {
-  const kept = Object.assign({}, vscode.getState() || {});
-  delete kept.focusAfterPick;
-  vscode.setState(kept);
+  savePage({ focusAfterPick: undefined });
   const body = document.getElementById('drawer-body');
   const to = document.getElementById(body && body.hidden ? 'drawer-toggle' : 'message-pick');
   if (to) to.focus();
@@ -6270,12 +6304,21 @@ if (keptAtLoad) {
   pictureKept = true;
   vscode.postMessage(Object.assign({ type: 'ready', seq }, options, rider));
 } else {
-  const rider = Object.assign({}, sliceFields(), compareRequest());
-  vscode.postMessage(Object.assign({ type: 'ready', seq: newAsk(readyOptions, rider) }, readyOptions, rider));
+  const restoring = restoringSelection();
+  const rider: Rider = Object.assign({}, sliceFields(), compareRequest(), restoring ? { restoring } : {});
+  // A GRIB message asked for by its saved view: the answer names the
+  // message drawn, which the host found by its identity, and which may
+  // sit at another index in a file that changed.
+  const asking = restoring && restoring.kind === 'message' ? restoring.index : null;
+  const seq = newAsk(readyOptions, rider, asking !== null ? fieldKey(asking) : undefined);
+  vscode.postMessage(Object.assign({ type: 'ready', seq }, readyOptions, rider));
 }
-// A dropped Field B or V component is saved off now (see above), with
-// the kept picture the ready asks for, so the save keeps it (#1427).
-if (droppedPicks) snapshotState();
+// The view is saved as the page loads, with the kept picture the ready
+// asks for, so the save keeps it (#1427). A dropped Field B or V
+// component is saved off now (see above). And a panel saves its view
+// before any control is moved: VS Code hands a panel back after a window
+// reload only with the state it saved (#1065).
+snapshotState();
 //
 // Restoring the page asked for its axes already, ahead of the ready,
 // and a page written again has those requests dropped. So they are

@@ -61,6 +61,11 @@ export interface RenderRequest extends FromPage, Partial<RenderOptions> {
   /** The GRIB message an editor's page picked from its list (#1055), which
    *  the panel draws from then on. */
   message?: unknown;
+  /** On an editor's `ready` while it waits for a pick from its list: the
+   *  field its saved view names (#1065), a `ViewSelection`. After a window
+   *  reload the editor opens on its list again, and draws this field if
+   *  the file still holds it. The slice drawn is `slice`. */
+  restoring?: unknown;
 }
 
 /** `overlayRequest` posted by the render panel when an overlay layer is

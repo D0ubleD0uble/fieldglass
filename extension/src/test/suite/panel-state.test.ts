@@ -93,12 +93,31 @@ async function roundTrip(
   const reverted = done.moved.filter((id) => before[id] === original[id] && !replaced.includes(id));
   assert.deepStrictEqual(reverted, [], "every moved control stays moved");
 
+  const saved = await panel.saved();
   await rebuilt(panel);
   const after = await panel.controls();
   const lost = Object.keys(before)
     .filter((id) => after[id] !== before[id])
     .map((id) => `${id}: ${JSON.stringify(before[id])} came back as ${JSON.stringify(after[id])}`);
   assert.deepStrictEqual(lost, [], "every control survives the rebuild");
+  // The record the restored page saves is the one it was restored from
+  // (#1065): snapshot, restore, snapshot. A change to the colormap it
+  // already shows makes the page save again.
+  await panel.drive([{ id: "picker-colormap", value: String(after["picker-colormap"]) }]);
+  await settle(panel);
+  const resaved = await panel.saved();
+  const comparable = (s: unknown) => {
+    const r = JSON.parse(JSON.stringify(s));
+    // A picture kept while a render is on its way (#1427) is the page's
+    // moment, not its view, and the drawer's last-used section is the
+    // colormap's after the change that made the page save.
+    if (r && r.page) {
+      delete r.page.kept;
+      if (r.page.drawer) delete r.page.drawer.last;
+    }
+    return r;
+  };
+  assert.deepStrictEqual(comparable(resaved), comparable(saved), "the restored page saves the record it was restored from");
   return done.moved;
 }
 

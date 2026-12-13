@@ -1060,6 +1060,41 @@ doesn't decode; `field` reads.
 
 ---
 
+## 15. Views come back after a window reload (#1065)
+
+`extension/src/test/suite/view-reload.test.ts` opens panels and editors again
+the way VS Code does after a reload, from the state the page saved, and holds
+the picture, the field and every control to what they were. It can't run a
+real *Developer: Reload Window*, which restarts the test host, so that step is
+checked here. `extension/src/test/unit/view-record.test.ts` holds the saved
+record's reading and writing.
+
+**`F: crates/fieldglass-grib1/tests/fixtures/ensemble_member_ecmwf.grib1`
+(31 messages) and `extension/src/test/fixtures/netcdf4_dimscale.nc`.**
+
+- [ ] **priority: A render panel comes back.** Open the GRIB1 file, draw its
+      third message, change the colormap and the projection, zoom in, and use
+      *Open in New Panel*. Open the NetCDF file, draw `temperature`, step its
+      time to a later index, and open it in a new panel too. Run
+      *Developer: Reload Window*. Both panels come back on the same message
+      and the same time step, with the same colormap, projection and window
+      on the map. Failure looks like a panel that is gone, blank, on another
+      message or step, or back on its defaults.
+- [ ] **The editor comes back drawing its field.** With the GRIB1 file's
+      editor on its third message, reload the window. The editor draws the
+      third message, with its row marked in the list, rather than opening on
+      the list with nothing drawn.
+- [ ] **A file gone meanwhile is said, not hidden.** Open a render panel,
+      close VS Code, move the file away, and open VS Code again. The panel
+      reads `Nothing drawn` and says the file could not be read again,
+      naming it. Failure looks like a blank tab or a panel that vanished.
+- [ ] **A tab shown again is not drawn again.** On a large file (an RTOFS or
+      0.1° global field), switch away from a render panel's tab and back. The
+      map is back at once, without `Rendering…` in its corner. Failure looks
+      like the map being drawn again from scratch.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
