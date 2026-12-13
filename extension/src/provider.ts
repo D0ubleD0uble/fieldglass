@@ -1396,13 +1396,17 @@ export class FieldglassEditorProvider
       compare: GribCompare | undefined,
       ask: { seq?: number },
       signal: AbortSignal,
-      moved = false,
+      named = false,
     ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
       // The message asked for: `shown` can move while the render runs.
       const drawn = shown;
-      // Read now, before the render: `listed` can move with the file.
-      const picked = moved && reader ? { picked: pickedOf(drawn, reader) } : {};
+      // On the editor's page every answer names the message it draws, not
+      // only a pick's own: a render asked after a pick, or by the page
+      // loaded again when its tab is shown, draws the message picked, and
+      // the page must label and mark that one (#1055). Read now, before the
+      // render: `listed` can move with the file.
+      const picked = named && reader ? { picked: pickedOf(drawn, reader) } : {};
       if (!reader) {
         // The page heads itself "Nothing drawn" on this answer (#1350), and
         // the tab says the same rather than name the message (#1388).
@@ -1527,7 +1531,7 @@ export class FieldglassEditorProvider
         const refused = moving ? moveTo(req.message, seqOf(req)) : null;
         if (refused) return refused;
         return refuse(seqOf(req)) ??
-          paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal, moving);
+          paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal, viewer);
       },
       // Every other request would read a message nobody chose.
       withheld: () => (picking ? MESSAGE_GONE : choosing ? PICK_FROM_LIST : null),

@@ -478,10 +478,13 @@ let DEFAULT_PNG_NAME = DATA.defaultPngName;
 // Not const, for the reason SUB_BASE is not.
 let UV_GRID_RELATIVE = DATA.uvRelativeToGrid;
 // The GRIB message drawn, and whether any message in the file can be its
-// V component (#1856): taken from each message picked from the editor's
-// list (#1055).
+// V component (#1856): taken from every answer on the editor's page, which
+// names the message the host drew (#1055).
 let currentMessage: number | null = DATA.messageIndex;
 let vOffered = DATA.vOffered;
+// The message last picked from the list while its answer, or a later one,
+// has not come yet: the host draws it from then on.
+let askedMessage: number | null = null;
 // Whether the picker offers the map targets. It starts as the answer
 // for the field the panel opened on; a slice panel replaces it with the
 // answer for each slice it draws (#822), since the picker can move onto
@@ -2277,8 +2280,13 @@ function endStaleWait() {
 // GRIB editor drew from its list (#1055): the line under the heading,
 // the grid's answers (as a slice's render carries them), and the
 // Vectors row's. A pick awaited ends, and the list marks the row.
+// Every answer on the editor's page names its message; only one that moved
+// to another message starts V afresh, so a V chosen for this one stays
+// through its other renders.
 function takePickedMessage(p: PickedMessage) {
+  const moved = p.index !== currentMessage;
   currentMessage = p.index;
+  if (askedMessage === p.index) askedMessage = null;
   SUB_BASE = p.subBase;
   UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
   vOffered = p.vOffered === true;
@@ -2289,7 +2297,7 @@ function takePickedMessage(p: PickedMessage) {
   // V starts on the message that pairs with this one (#1843), else on
   // the first that is not this one.
   const v = document.getElementById('vector-field-v');
-  if (v) {
+  if (v && moved) {
     const start = p.vPartner !== null
       ? String(p.vPartner)
       : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
@@ -2413,6 +2421,8 @@ function handleGridError(msg: GridErrorMessage) {
     drawnNoCells = msg.nothingToDraw === true;
   }
   const err = msg.error || 'render failed';
+  // A pick refused (a message that can't be drawn) moved nothing.
+  if (latest) askedMessage = null;
   if (latest && msg.picked) takePickedMessage(msg.picked);
   const askedKey = takeAskedKey(msg);
   mountAnswered = true;
@@ -2557,6 +2567,7 @@ function postPickMessage(index: number) {
   const options = currentOptions(true);
   const rider: Rider = Object.assign({}, compareRequest(), { message: index });
   const seq = newAsk(options, rider, fieldKey(index));
+  askedMessage = index;
   vscode.postMessage(Object.assign({ type: 'rerenderRequest', seq }, options, rider));
   snapshotState();
   setStatus('Rendering…');
@@ -5046,8 +5057,10 @@ function drawFromList(btn: HTMLButtonElement) {
   if (btn.dataset.messageIndex != null) {
     const index = Number(btn.dataset.messageIndex);
     if (!Number.isInteger(index) || index < 0) return;
-    // The message drawn already: nothing to ask for.
-    if (index === currentMessage && lastPayload && !namesNoField()) return;
+    // The message drawn already, or the one asked for last: nothing to ask
+    // for. The message drawn is the one the host's last answer named.
+    const drawnIndex = lastPayload && !namesNoField() ? lastPayload.messageIndex : null;
+    if (index === (askedMessage ?? drawnIndex)) return;
     postPickMessage(index);
     return;
   }

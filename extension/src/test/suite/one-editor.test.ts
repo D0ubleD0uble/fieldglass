@@ -29,6 +29,8 @@ import {
   type Msg,
   openEditor,
   openReal,
+  pageNumberOf,
+  type PageState,
   provider,
   type RealPanel,
   waitUntil,
@@ -49,6 +51,26 @@ function field(number: number, reference: number): Buffer {
     at += bytes.readUInt32BE(at);
   }
   return bytes;
+}
+
+/** The extension's one-message GRIB2 fixture on a Lambert conformal grid. */
+function lambert(): Buffer {
+  return fs.readFileSync(path.join(extensionPath(), "src", "test", "fixtures", "eta_lambert_msg0.grib2"));
+}
+
+/** What the editor's page says about the message it draws: its heading and
+ *  the line under it (which the PNG export's header repeats), the row the
+ *  list marks, the projections its grid offers, which controls its grid
+ *  shows, and whether Open in New Panel is offered. */
+function aboutDrawn(state: PageState) {
+  return {
+    title: state.title,
+    subtitle: state.subtitle,
+    current: state.inventory?.rows.map((r) => r.current),
+    projections: state.projectionOffers,
+    controls: state.drawnControlsShown,
+    openNewPanel: state.inventory?.openNewPanel?.shown,
+  };
 }
 
 /** A Bi-Fourier message, which has no raster and can't be drawn. */
@@ -293,6 +315,120 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       const state = await panel.drive([]);
       assert.match(state.title, /^Message 2\b/);
       assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [false, false, true]);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a page loaded again after a pick labels, marks and places the message picked", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "shown.grib2", Buffer.concat([field(0, 270), lambert()]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      await pickMessage(panel, 0);
+      const onFirst = aboutDrawn(await panel.drive([]));
+      const drawn = await pickMessage(panel, 1);
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      const onLambert = aboutDrawn(await panel.drive([]));
+      assert.notStrictEqual(onLambert.subtitle, onFirst.subtitle, "the two messages read differently");
+      assert.deepStrictEqual(onLambert.current, [false, true]);
+
+      // The tab hidden and shown again loads the page from the HTML written
+      // on open, which knew only message 0.
+      const from = panel.sent.length;
+      await panel.hideShow();
+      const again = await panel.waitSent(drawnOrRefused, from, "the page shown again drawn");
+      assert.strictEqual(again.type, "gridReady", `${again.error ?? ""}`);
+      assert.strictEqual(again.messageIndex, 1);
+      await panel.pageTimer(200);
+      assert.deepStrictEqual(aboutDrawn(await panel.drive([])), onLambert, "heading, row, grid and Open in New Panel are message 1's");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a pick and a control changed with it are drawn together, and the row before can be picked back", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "together.grib2", Buffer.concat([field(0, 270), lambert()]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      await pickMessage(panel, 0);
+      const onFirst = aboutDrawn(await panel.drive([]));
+      await pickMessage(panel, 1);
+      const onLambert = aboutDrawn(await panel.drive([]));
+      await pickMessage(panel, 0);
+
+      // The click and the colormap in one turn of the page: the colormap's
+      // render supersedes the pick's, and is the one answered.
+      let from = panel.sent.length;
+      await panel.drive([
+        { selector: `#inventory button.inv-draw[data-message-index="1"]`, click: true },
+        { id: "picker-colormap", value: "plasma" },
+      ]);
+      const drawn = await panel.waitSent(
+        (m) => isType("gridReady")(m) && m.messageIndex === 1 && m.options.colormap === "plasma",
+        from,
+        "message 1 in plasma",
+      );
+      assert.ok(drawn, "drawn");
+      await panel.pageTimer(200);
+      assert.deepStrictEqual(aboutDrawn(await panel.drive([])), onLambert, "heading, row, grid and Open in New Panel are message 1's");
+
+      // Message 0's row draws message 0 again.
+      from = panel.sent.length;
+      await panel.drive([{ selector: `#inventory button.inv-draw[data-message-index="0"]`, click: true }]);
+      const back = await panel.waitSent(drawnOrRefused, from, "message 0 drawn again");
+      assert.strictEqual(back.type, "gridReady", `${back.error ?? ""}`);
+      assert.strictEqual(back.messageIndex, 0);
+      assert.deepStrictEqual(aboutDrawn(await panel.drive([])), onFirst);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a V chosen for the message drawn stays through its other renders, and starts afresh on a pick", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "vee.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900)]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      await pickMessage(panel, 0);
+      assert.strictEqual((await panel.controls())["vector-field-v"], "1", "V starts on the first message that is not this one");
+      let from = panel.sent.length;
+      await panel.drive([{ id: "vector-field-v", value: "2" }, { id: "picker-colormap", value: "plasma" }]);
+      await panel.waitSent((m) => isType("gridReady")(m) && m.options.colormap === "plasma", from, "drawn in plasma");
+      from = panel.sent.length;
+      await panel.drive([{ id: "picker-colormap", value: "viridis" }]);
+      await panel.waitSent((m) => isType("gridReady")(m) && m.options.colormap === "viridis", from, "drawn in viridis");
+      assert.strictEqual((await panel.controls())["vector-field-v"], "2", "the V chosen stays");
+      await pickMessage(panel, 2);
+      assert.strictEqual((await panel.controls())["vector-field-v"], "0", "a new message starts V afresh");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a message's \"Can't be drawn\" reason in the list is the refusal a pick of it gets", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "refused.grib2", Buffer.concat([field(0, 270), bifourier()]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      const before = await panel.drive([]);
+      const reason = before.inventory?.rows[1].reason;
+      assert.ok(reason, "the list says why message 1 can't be drawn");
+      // The row is not a button, so the page can't ask; a page that did would
+      // be refused.
+      const from = panel.sent.length;
+      await panel.sendAsPage({ type: "rerenderRequest", page: pageNumberOf(panel.html()), seq: 900, message: 1 });
+      const refusal = await panel.waitSent((m) => drawnOrRefused(m) && m.seq === 900, from, "the refusal");
+      assert.strictEqual(refusal.type, "gridError");
+      assert.strictEqual(`Can't be drawn: ${refusal.error}`, reason, "the list and the refusal agree");
+      assert.strictEqual(refusal.picked, undefined, "and nothing moved");
+      const after = await panel.drive([]);
+      assert.deepStrictEqual(after.inventory?.rows.map((r) => r.current), [true, false], "message 0 is still the one drawn");
     } finally {
       await opened.close();
     }
