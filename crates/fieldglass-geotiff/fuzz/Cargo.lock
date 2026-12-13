@@ -53,6 +53,7 @@ dependencies = [
 name = "fieldglass-geotiff-fuzz"
 version = "0.0.0"
 dependencies = [
+ "fieldglass-core",
  "fieldglass-geotiff",
  "libfuzzer-sys",
 ]
