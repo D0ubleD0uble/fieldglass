@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use fieldglass_core::bytes::read_exact;
-use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 
 use crate::gdal_metadata;
 use crate::ifd::{
@@ -95,13 +95,13 @@ fn parse_error(message: String) -> FieldglassError {
 /// where that IFD starts. The section and template stay empty; a section
 /// number is a `u8` and a chain may hold 65,536 IFDs. The header is byte 0
 /// of no message.
-pub(crate) fn ifd_location(index: usize, offset: u64) -> ErrorLocation {
-    ErrorLocation::message(index).at_offset(offset)
+pub(crate) fn ifd_location(index: usize, offset: u64) -> FieldglassErrorLocation {
+    FieldglassErrorLocation::message(index).at_offset(offset)
 }
 
 /// The header, for an error in it.
-fn header_location() -> ErrorLocation {
-    ErrorLocation::default().at_offset(0)
+fn header_location() -> FieldglassErrorLocation {
+    FieldglassErrorLocation::default().at_offset(0)
 }
 
 /// Reads numbers in the file's byte order.

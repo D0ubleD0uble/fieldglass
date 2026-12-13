@@ -116,9 +116,9 @@ pub use ds::{DS_SECTION_NUMBER, decode_values};
 // `GridFingerprint` is what `GridDefinitionSection::fingerprint` holds (#962).
 pub use fieldglass_core::sht::SpectralTruncation;
 pub use fieldglass_core::{
-    ByteRange, ByteSource, CornerPair, FieldglassError, GeostationaryParams, GlobalGrid,
-    GridFingerprint, GridGeometry, LambertAzimuthalParams, StoredRuns, SynthesizedField,
-    TransverseMercatorParams,
+    ByteRange, ByteSource, CornerPair, FieldglassError, FieldglassErrorLocation,
+    GeostationaryParams, GlobalGrid, GridFingerprint, GridGeometry, LambertAzimuthalParams,
+    StoredRuns, SynthesizedField, TransverseMercatorParams,
 };
 pub use gds::{
     GDS_SECTION_NUMBER, GaussianTemplate, GridDefinitionSection, GridTemplate, LambertTemplate,

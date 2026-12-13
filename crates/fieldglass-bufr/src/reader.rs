@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use fieldglass_core::bytes::{FileCursor, find_forward, read_at, read_head};
-use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 
 use crate::Descriptor;
 use crate::expand::{self, Expansion};
@@ -110,8 +110,9 @@ impl<S: ByteSource> BufrReader<S> {
     /// The expansion is worked out again on each call.
     pub fn expanded_descriptors(&self, index: usize) -> Result<Expansion, FieldglassError> {
         let message = self.message(index)?;
-        let located =
-            |e: FieldglassError| e.at(ErrorLocation::message(index).at_offset(message.offset));
+        let located = |e: FieldglassError| {
+            e.at(FieldglassErrorLocation::message(index).at_offset(message.offset))
+        };
         let descriptors = message.description.as_ref().and_then(|d| d.descriptors());
         let (identification, descriptors) = match (&message.identification, descriptors) {
             (Some(i), Some(d)) => (i, d),
