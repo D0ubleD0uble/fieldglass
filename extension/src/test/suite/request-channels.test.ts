@@ -225,4 +225,60 @@ suite("The render panel takes only the answer to its latest request (#1810)", fu
       editor.close();
     }
   });
+
+  test("a line still on its way when a new picture is drawn is not plotted (#172)", async () => {
+    const { panel, close } = await slicePanel(path.join(FIXTURES, "netcdf4_dimscale.nc"), "temperature");
+    const held = panel.hold((m: Msg) => m.type === "lineResult");
+    try {
+      await panel.drive([{ id: "line-toggle", checked: true }]);
+      await panel.probe();
+      await waitUntil(() => held.held[0], "the line through the clicked cell, held back");
+      const from = marked(panel);
+      await panel.drive([{ id: "flip-y", checked: true }]);
+      const flipped = await answerToRender(panel, from, "the flipped render");
+      assert.strictEqual(flipped.type, "gridReady");
+      await held.deliver(() => true);
+      const state = await panel.drive([]);
+      assert.strictEqual(state.linePlot?.shown, false, "the old picture's line is not plotted over the new one");
+      assert.strictEqual(state.probe, "", "nor its cell read out");
+    } finally {
+      await held.release();
+      close();
+    }
+  });
+
+  test("an answer the host sends with no id ends the wait for the render", async () => {
+    // The host answers on its own, with no id, when it refuses or moves the
+    // panel to another file (`refuse` and `adopt` in provider.ts): that is
+    // the answer to the render last asked for.
+    const p = await provider();
+    const editor = await openEditor(p, GRIB);
+    const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+    let holding = false;
+    const held = panel.hold((m: Msg) => holding && m.type === "gridReady");
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "the first render");
+      holding = true;
+      const asked = panel.received.length;
+      await panel.drive([{ id: "flip-y", checked: true }]);
+      const render = await waitUntil(() => rerenders(panel, asked)[0], "the flipped render, asked");
+      await waitUntil(() => held.held.find((m: Msg) => m.seq === render.seq), "its answer, held back");
+      let state = await panel.drive([{ id: "export-png", click: true }]);
+      assert.match(state.exportStatus, /^Waiting for the picture to finish drawing/, "the export waits for the render");
+
+      await panel.post({ type: "gridError", messageIndex: 0, error: "the host refused on its own" });
+      state = await panel.drive([]);
+      assert.strictEqual(
+        state.exportStatus,
+        "Export failed: the last render failed; see the status line.",
+        "the export stops waiting and reads the refusal",
+      );
+      assert.strictEqual(state.busy?.shown, false, "and nothing is left drawing");
+    } finally {
+      holding = false;
+      await held.release();
+      panel.dispose();
+      editor.close();
+    }
+  });
 });

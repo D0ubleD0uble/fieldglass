@@ -79,6 +79,22 @@ suite("The render panel's request tracker (#1810)", () => {
     assert.strictEqual(all.overlay.accept({}), false, "the other kinds are always asked");
   });
 
+  test("the render channel takes only its latest id, not a higher one", () => {
+    // Another page's ids start elsewhere (firstId), so one above this
+    // page's latest is not an answer to it: `>=` would take it.
+    const { render } = new Channels<never>(START);
+    const older = render.ask();
+    const r = render.ask();
+    assert.strictEqual(render.isLatest({ seq: r + 1 }), false);
+    assert.strictEqual(render.accept({ seq: r + 1 }), false, "an id above the latest is not taken");
+    assert.strictEqual(render.accept({ seq: r + 1000 }), false);
+    assert.strictEqual(render.pending(), true, "and the latest is still awaited");
+    assert.strictEqual(render.accept({ seq: older }), false, "nor an older one");
+    assert.strictEqual(render.pending(), true);
+    assert.strictEqual(render.accept({ seq: r }), true);
+    assert.strictEqual(render.pending(), false);
+  });
+
   test("each scope cancels exactly the channels it names", () => {
     assert.deepStrictEqual(SCOPES.get("scene"), ["probe", "line"]);
     assert.deepStrictEqual(SCOPES.get("cleared"), ["overlay", "contour", "vector", "probe", "line"]);
