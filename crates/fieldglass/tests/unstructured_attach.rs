@@ -116,6 +116,30 @@ fn assert_placed(session: &Session, index: u32) {
     assert_eq!(field.georef.kind, "lookup");
 }
 
+/// The documented exception on `Placement::of` and `Georef::kind`: a placed
+/// §3.101 grid keeps its identity as `geometry`, so `geometry` alone answers
+/// unresolved while the `Georef` says placed, `lookup`. A host reads the
+/// `Georef`.
+#[test]
+fn a_placed_unstructured_grid_reports_placement_on_its_georef_not_its_geometry() {
+    let session = attached();
+    let grid = session.message(0).expect("message").grid.expect("grid");
+    assert!(matches!(
+        grid.geometry,
+        fieldglass::GridGeometry::Unstructured(_)
+    ));
+    assert_eq!(grid.geometry.kind(), "unstructured");
+    assert_eq!(Placement::of(&grid.geometry), Placement::GridUnresolved);
+    assert_eq!(grid.placement, Placement::Placed);
+    assert_eq!(grid.kind, "lookup");
+
+    // Unplaced, the two agree.
+    let session = Session::open(t_2m()).expect("opens");
+    let grid = session.message(0).expect("message").grid.expect("grid");
+    assert_eq!(Placement::of(&grid.geometry), grid.placement);
+    assert_eq!(grid.kind, grid.geometry.kind());
+}
+
 /// D2 step 1: CLAT and CLON in the same file place every field on their
 /// grid, themselves included, with nothing attached.
 #[test]

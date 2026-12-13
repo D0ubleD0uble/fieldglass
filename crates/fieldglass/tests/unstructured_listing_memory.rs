@@ -3,8 +3,8 @@
 //! Listing a §3.101 field places it when the file holds its CLAT and CLON,
 //! so a listing decodes the coordinates and builds their index. A header
 //! declares the point count, so a small crafted file could ask for a great
-//! deal. The bound held here: listing costs no more than two ordinary
-//! decodes of one coordinate message, the decode every reader already makes
+//! deal. The bound held here: listing costs no more than one ordinary
+//! decode of one coordinate message, the decode every reader already makes
 //! under its field cap, whatever the point count declares. The index and the
 //! values kept are sized by the points that have a value.
 //!
@@ -211,18 +211,29 @@ fn a_mostly_masked_pair_costs_one_decode_to_list() {
 }
 
 /// A 1-bit packing with no bitmap: every point present, two values a
-/// coordinate, so four places for 4 Mi points. Refused before an index is
-/// built; listing peaks under two decodes of one message.
+/// coordinate, so four places for 4 Mi points. §5 and §6 say so before
+/// anything is decoded, so listing holds the header reads and no more. At
+/// 16 Mi points it took 545 MB when both halves were decoded first.
 #[test]
-fn a_one_bit_pair_is_refused_within_two_decodes() {
+fn a_one_bit_pair_is_refused_before_decoding() {
     let data = vec![0b0101_0101; POINTS as usize / 8];
     let lat = rebuilt(CLAT, simple(POINTS, 50.0, 1), None, &data);
     let lon = rebuilt(CLON, simple(POINTS, 10.0, 1), None, &data);
-    let decode = decode_peak(&lat);
     let (peak, placement) = listing_peak(&lat, &lon);
     assert_eq!(placement, Placement::GridUnresolved);
+    assert!(peak < 1 << 20, "listing peaked at {peak} bytes");
+
+    // Attached, the same pair is refused in the decode's words, as cheaply.
+    let mut session = Session::open(field()).expect("opens");
+    let (peak, refused) = peak_while(|| session.attach_grid([lat, lon].concat()));
+    let message = refused.expect_err("refused").to_string();
     assert!(
-        peak <= 2 * decode,
-        "listing peaked at {peak} bytes, one decode at {decode}"
+        message.contains("at most 2 latitudes and 2 longitudes, fewer than one place a point"),
+        "{message}"
+    );
+    // The attached bytes are copied in once; nothing is decoded.
+    assert!(
+        peak < 2 * data.len() as isize + (1 << 20),
+        "attaching peaked at {peak} bytes"
     );
 }

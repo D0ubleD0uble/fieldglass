@@ -1000,6 +1000,12 @@ export interface Georef {
    * `unsupported`. `unstructured` is a GRIB2 §3.101 grid whose
    * coordinates this session does not have; once it has them the same
    * grid is `lookup`.
+   *
+   * On a placed §3.101 grid this is the one place `kind` is not the tag
+   * of `geometry`: `geometry` stays the grid's identity
+   * (`unstructured`), never its coordinates, so a message list stays
+   * small (ADR-0019 D9). Read `kind` and `placement`
+   * from this `Georef`, not from `geometry`.
    */
   kind: string;
   /**

@@ -1252,7 +1252,7 @@
           "type": "object"
         },
         "kind": {
-          "description": "The family tag `core` reports: `latlon`, `gaussian`, `mercator`,\n`rotated_latlon`, `lambert`, `polar_stereo`, `transverse_mercator`,\n`lambert_azimuthal`, `space_view`, `lookup`, `unstructured`, or\n`unsupported`. `unstructured` is a GRIB2 §3.101 grid whose\ncoordinates this session does not have; once it has them the same\ngrid is `lookup`.",
+          "description": "The family tag `core` reports: `latlon`, `gaussian`, `mercator`,\n`rotated_latlon`, `lambert`, `polar_stereo`, `transverse_mercator`,\n`lambert_azimuthal`, `space_view`, `lookup`, `unstructured`, or\n`unsupported`. `unstructured` is a GRIB2 §3.101 grid whose\ncoordinates this session does not have; once it has them the same\ngrid is `lookup`.\n\nOn a placed §3.101 grid this is the one place `kind` is not the tag\nof [`geometry`](Self::geometry): `geometry` stays the grid's identity\n(`unstructured`), never its coordinates, so a message list stays\nsmall (ADR-0019 D9). Read `kind` and [`placement`](Self::placement)\nfrom this `Georef`, not from `geometry`.",
           "type": "string"
         },
         "label": {

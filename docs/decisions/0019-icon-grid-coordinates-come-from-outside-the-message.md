@@ -218,8 +218,10 @@ value are kept. The index is built over the points that have both
 (`SpatialIndex::from_cells`). Before the index is built, the two
 coordinates must be able to give every point a place of its own: at most
 `2^bits` values for a packing that stores `bits` a value, or a count of the
-values otherwise. So listing a crafted file costs at most about two
-ordinary decodes of one coordinate message. The index is built when the
+values otherwise. When both packings state their width and the pair is
+the only one its grid would have, that is asked of §5 and §6 before either
+half is decoded. So listing a crafted file costs at most about one
+ordinary decode of one coordinate message. The index is built when the
 grid is first listed, not deferred to the first render, because the listing
 reports the extent, which needs every center the index holds.
 

@@ -345,6 +345,74 @@ fn present_points(
     Ok(present)
 }
 
+/// Why the CLAT in message `j_lat` and the CLON in `j_lon` cannot place each
+/// of `grid`'s points, read from §5 and §6 alone, before either is decoded.
+///
+/// When both packings store each value in a known width, the pair can give
+/// at most `2^bits_lat × 2^bits_lon` places, and the points both bitmaps mark
+/// present each need one. Fewer is the refusal [`build_index`] gives after
+/// decoding, in its words, so asking first spares two decodes of a crafted
+/// pair (a 1-bit pair over 16 Mi points cost 545 MB). `None` when the
+/// widths do not settle it; the decode then decides.
+fn crowded_before_decoding(
+    reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+    j_lat: usize,
+    j_lon: usize,
+    grid: &UnstructuredGrid,
+) -> Option<String> {
+    let lat = &reader.messages[j_lat];
+    let lon = &reader.messages[j_lon];
+    let places = |bits: u8| 1u64.checked_shl(u32::from(bits)).unwrap_or(u64::MAX);
+    let (a, b) = (
+        places(packed_bits(&lat.drs.template)?),
+        places(packed_bits(&lon.drs.template)?),
+    );
+    let both = both_present(reader, lat, lon, grid.points()).ok()?;
+    (both > 1 && a.saturating_mul(b) < both).then(|| crowded_reason(grid, both, a, b))
+}
+
+/// How many of `points` the bitmaps of both `a` and `b` mark present: a
+/// message with no bitmap marks every point.
+fn both_present(
+    reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+    a: &fieldglass_grib2::Grib2Message,
+    b: &fieldglass_grib2::Grib2Message,
+    points: u32,
+) -> Result<u64, Error> {
+    use fieldglass_core::ByteSource as _;
+    // §6's header is five bytes, then the indicator; a bitmap follows it.
+    const INDICATOR: usize = 5;
+    let a = reader.source().read(a.bms_range)?;
+    let b = reader.source().read(b.bms_range)?;
+    // The bitmap after the indicator, or `None` when every point is present.
+    fn bitmap(bms: &[u8]) -> Option<&[u8]> {
+        (bms.get(INDICATOR) == Some(&0)).then(|| &bms[INDICATOR + 1..])
+    }
+    let (a, b) = (bitmap(&a), bitmap(&b));
+    let byte = |m: Option<&[u8]>, k: usize| m.map_or(0xff, |m| m.get(k).copied().unwrap_or(0));
+    let bytes = points.div_ceil(8) as usize;
+    let rest = points % 8;
+    Ok((0..bytes)
+        .map(|k| {
+            let mut v = byte(a, k) & byte(b, k);
+            if k + 1 == bytes && rest > 0 {
+                v &= 0xffu8 << (8 - rest);
+            }
+            u64::from(v.count_ones())
+        })
+        .sum())
+}
+
+/// The refusal for a pair whose different values, `lat` latitudes and `lon`
+/// longitudes, give `both` points fewer places than points.
+fn crowded_reason(grid: &UnstructuredGrid, both: u64, lat: u64, lon: u64) -> String {
+    format!(
+        "the CLAT and CLON of {} give {both} points at most {lat} latitudes and {lon} \
+         longitudes, fewer than one place a point, so they do not place each cell",
+        describe(grid)
+    )
+}
+
 /// Whether the packing stores no bits a value, which the GRIB2 packings that
 /// scale an integer read as one constant for every point.
 fn constant_packing(template: &fieldglass_grib2::drs::DataRepresentationTemplate) -> bool {
@@ -391,15 +459,8 @@ fn build_index(
     };
     let crowded = |both: usize| {
         let places = (lat.distinct as u64).saturating_mul(lon.distinct as u64);
-        (both > 1 && places < both as u64).then(|| {
-            format!(
-                "the CLAT and CLON of {} give {both} points at most {} latitudes and {} \
-                 longitudes, fewer than one place a point, so they do not place each cell",
-                describe(grid),
-                lat.distinct,
-                lon.distinct
-            )
-        })
+        (both > 1 && places < both as u64)
+            .then(|| crowded_reason(grid, both as u64, lat.distinct as u64, lon.distinct as u64))
     };
     // One row of N cells, as the values decode: never a 2-D shape factored
     // from N, which would offer contours over cells in list order (#1986).
@@ -591,22 +652,47 @@ impl Session {
             });
         }
         let fields = self.unstructured_fields();
-        let mut staged: Vec<(UnstructuredGrid, UnstructuredAxis, Arc<Coordinate>)> = Vec::new();
-        for (j, axis, grid) in found {
-            if !fields.iter().any(|(_, f)| *f == grid) {
-                return Err(no_field_matches(&grid, &fields));
+        for (k, (_, axis, grid)) in found.iter().enumerate() {
+            if !fields.iter().any(|(_, f)| f == grid) {
+                return Err(no_field_matches(grid, &fields));
             }
-            if staged.iter().any(|(g, a, _)| *g == grid && *a == axis) {
-                return Err(twice("these bytes hold", axis, &grid));
+            if found[..k].iter().any(|(_, a, g)| g == grid && a == axis) {
+                return Err(twice("these bytes hold", *axis, grid));
             }
-            let values = coordinate_values(theirs, j, axis, &grid)?;
-            staged.push((grid, axis, values));
         }
         let mine = match &self.reader {
             Reader::Grib2(r) => Some(r),
             #[allow(unreachable_patterns)]
             _ => None,
         };
+        // A pair in these bytes that would be its grid's only one: when §5
+        // and §6 already say it places nothing, refuse it as the decode
+        // would, without decoding.
+        for (j_lat, _, grid) in found
+            .iter()
+            .filter(|(_, a, _)| *a == UnstructuredAxis::Latitude)
+        {
+            let in_mine = mine.is_some_and(|r| {
+                r.messages
+                    .iter()
+                    .any(|m| coordinate_of(m).is_some_and(|(_, g)| g == *grid))
+            });
+            if in_mine || self.grids.attached.contains_key(grid) {
+                continue;
+            }
+            if let Some((j_lon, _, _)) = found
+                .iter()
+                .find(|(_, a, g)| *a == UnstructuredAxis::Longitude && g == grid)
+                && let Some(reason) = crowded_before_decoding(theirs, *j_lat, *j_lon, grid)
+            {
+                return Err(Error::decode(reason));
+            }
+        }
+        let mut staged: Vec<(UnstructuredGrid, UnstructuredAxis, Arc<Coordinate>)> = Vec::new();
+        for (j, axis, grid) in found {
+            let values = coordinate_values(theirs, j, axis, &grid)?;
+            staged.push((grid, axis, values));
+        }
         for (grid, axis, _) in &staged {
             let other = other_axis(*axis);
             let attached = self.grids.attached.get(grid);
@@ -737,6 +823,17 @@ impl Session {
         reader: &fieldglass_grib2::Grib2Reader<Bytes>,
         grid: &UnstructuredGrid,
     ) -> Option<Georef> {
+        // With nothing attached, the file's own pair is the only one, so
+        // when §5 and §6 already say it places nothing, nothing is decoded.
+        if !self.grids.attached.contains_key(grid)
+            && let (Some(j_lat), Some(j_lon)) = (
+                in_file_message(reader, grid, UnstructuredAxis::Latitude),
+                in_file_message(reader, grid, UnstructuredAxis::Longitude),
+            )
+            && crowded_before_decoding(reader, j_lat, j_lon, grid).is_some()
+        {
+            return None;
+        }
         let half = |axis| -> Vec<Arc<Coordinate>> {
             in_file_half(reader, grid, axis)
                 .into_iter()
@@ -781,6 +878,17 @@ fn in_file_half(
     grid: &UnstructuredGrid,
     axis: UnstructuredAxis,
 ) -> Option<Arc<Coordinate>> {
+    let j = in_file_message(reader, grid, axis)?;
+    coordinate_values(reader, j, axis, grid).ok()
+}
+
+/// The one message in `reader`'s file for the `axis` coordinate of `grid`;
+/// `None` for none, or for two.
+fn in_file_message(
+    reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+    grid: &UnstructuredGrid,
+    axis: UnstructuredAxis,
+) -> Option<usize> {
     let mut matching = reader
         .messages
         .iter()
@@ -788,10 +896,7 @@ fn in_file_half(
         .filter(|(_, m)| coordinate_of(m).is_some_and(|(a, g)| a == axis && g == *grid))
         .map(|(j, _)| j);
     let j = matching.next()?;
-    if matching.next().is_some() {
-        return None;
-    }
-    coordinate_values(reader, j, axis, grid).ok()
+    matching.next().is_none().then_some(j)
 }
 
 /// The index of the first pair of halves that places `grid`, latitudes

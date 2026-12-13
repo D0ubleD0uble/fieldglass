@@ -896,6 +896,12 @@ api_type! {
         /// `unsupported`. `unstructured` is a GRIB2 §3.101 grid whose
         /// coordinates this session does not have; once it has them the same
         /// grid is `lookup`.
+        ///
+        /// On a placed §3.101 grid this is the one place `kind` is not the tag
+        /// of [`geometry`](Self::geometry): `geometry` stays the grid's identity
+        /// (`unstructured`), never its coordinates, so a message list stays
+        /// small (ADR-0019 D9). Read `kind` and [`placement`](Self::placement)
+        /// from this `Georef`, not from `geometry`.
         pub kind: String,
         /// The family name the **file** uses for its own grid — the decoder's
         /// own grid-type string, and what a grid-type column should show.
@@ -2461,6 +2467,13 @@ impl Placement {
     ///
     /// [`GridUnresolved`](Self::GridUnresolved) for a
     /// [`GridGeometry::Unstructured`] grid, whose coordinates are elsewhere.
+    ///
+    /// The one exception to matching [`Georef::placement`]: a §3.101 grid
+    /// this session has placed keeps the identity arm as its
+    /// [`Georef::geometry`], not its coordinates (ADR-0019 D9). For it this
+    /// answers `GridUnresolved` while the `Georef` says
+    /// [`Placed`](Self::Placed). Read [`Georef::placement`] and
+    /// [`Georef::kind`] there.
     pub fn of(geom: &GridGeometry) -> Self {
         if matches!(geom, GridGeometry::Unstructured(_)) {
             return Self::GridUnresolved;
