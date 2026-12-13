@@ -797,6 +797,11 @@ api_type! {
     /// or projected grid takes contours, arrows and the long CSV, and no
     /// zonal mean, because its rows are not circles of latitude.
     ///
+    /// `contours` and `vectors` also need cells to join: a grid with a single
+    /// row or column (a NetCDF slice on an axis of length one, a one-row
+    /// lat/lon message, a lookup grid that is a list of cells) has positions
+    /// and no neighbors, so both are `false` and `long_csv` is not.
+    ///
     /// Each answer is about the grid alone. A call can still be refused for
     /// its other inputs: a u and a v that do not line up, values of the wrong
     /// length.
@@ -812,7 +817,8 @@ api_type! {
         /// The long CSV layout (`lat,lon,value` per point) can be written. The
         /// matrix layout needs no position and is taken by every grid.
         pub long_csv: bool,
-        /// A zonal mean can be taken: the grid's rows are circles of latitude.
+        /// A zonal mean can be taken: the grid's rows are circles of latitude,
+        /// and each has a latitude to report.
         pub zonal_mean: bool,
         /// Bilinear resampling changes a map of this grid: the warp blends
         /// the cells around each pixel when asked to.
