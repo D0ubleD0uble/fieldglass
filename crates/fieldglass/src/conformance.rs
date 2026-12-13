@@ -262,6 +262,12 @@ pub enum Op {
 pub struct Args {
     /// Message index for the operations that take one.
     pub index: u32,
+    /// Fixtures, relative to `crates/` as [`Case::fixture`] is, whose bytes
+    /// are attached to the session with `Session::attach_grid` (`attachGrid`
+    /// in the JavaScript hosts), in this order, after it opens and before the
+    /// call (#420): an ICON field placed by the CLAT and CLON from their own
+    /// files. `None` attaches nothing.
+    pub attach: Option<Vec<String>>,
     /// The second index of [`Op::VectorPairing`] and [`Op::VectorMismatch`],
     /// the v component to [`Args::index`]'s u. Read by no other operation.
     pub index_v: u32,
@@ -507,6 +513,24 @@ const SUBJECTS: &[(&str, &str)] = &[
     ("icon", "icon_d2_t_2m.grib2"),
 ];
 
+/// GRIB2 subjects whose session is given more files before each call, by
+/// `Session::attach_grid` (#420): the subject's tag, its fixture, and the
+/// fixtures attached, in order.
+const SUBJECTS_ATTACHED: &[(&str, &str, &[&str])] = &[
+    // The same ICON-D2 field as `icon`, with its grid's CLAT and CLON attached
+    // from their own files, as DWD publishes them (ADR-0019 D2 step 2). Its
+    // placement is `placed` on a lookup grid of 542,040 cells, so it warps,
+    // probes and combines like any curvilinear grid, and contours are still
+    // refused on its one row of cells. A host that did not forward the
+    // attachment, or attached it and listed the message from before, is red
+    // on this subject alone.
+    (
+        "icon_attached",
+        "icon_d2_t_2m.grib2",
+        &["icon_d2_clat.grib2", "icon_d2_clon.grib2"],
+    ),
+];
+
 /// GRIB1 subjects, kept separate because the fixture directory differs.
 const SUBJECTS_G1: &[(&str, &str)] = &[
     // GRIB1, and a message whose points are stored `j`-consecutive. The
@@ -604,23 +628,33 @@ const PROBE_POINTS: [(f64, f64); 4] = [(0.0, 0.0), (45.0, -100.0), (89.5, 10.0),
 #[must_use]
 pub fn cases() -> Vec<Case> {
     let mut out = Vec::new();
-    let subjects: Vec<(String, String)> = SUBJECTS
+    let subjects: Vec<(String, String, Option<Vec<String>>)> = SUBJECTS
         .iter()
-        .map(|(tag, file)| ((*tag).to_string(), format!("{G2}{file}")))
+        .map(|(tag, file)| ((*tag).to_string(), format!("{G2}{file}"), None))
         .chain(
             SUBJECTS_G1
                 .iter()
-                .map(|(tag, file)| ((*tag).to_string(), format!("{G1}{file}"))),
+                .map(|(tag, file)| ((*tag).to_string(), format!("{G1}{file}"), None)),
         )
+        .chain(SUBJECTS_ATTACHED.iter().map(|(tag, file, attach)| {
+            (
+                (*tag).to_string(),
+                format!("{G2}{file}"),
+                Some(attach.iter().map(|a| format!("{G2}{a}")).collect()),
+            )
+        }))
         .collect();
 
-    for (tag, fixture) in &subjects {
+    for (tag, fixture, attach) in &subjects {
         let mut push = |suffix: &str, op: Op, args: Args| {
             out.push(Case {
                 id: format!("{tag}/{suffix}"),
                 fixture: fixture.clone(),
                 op,
-                args,
+                args: Args {
+                    attach: attach.clone(),
+                    ..args
+                },
             });
         };
 
@@ -974,6 +1008,11 @@ pub fn cases() -> Vec<Case> {
             )
             .map(|(tag, fixture)| listing(format!("{tag}/message_listing"), fixture, 0)),
     );
+    out.extend(SUBJECTS_ATTACHED.iter().map(|(tag, file, attach)| {
+        let mut case = listing(format!("{tag}/message_listing"), format!("{G2}{file}"), 0);
+        case.args.attach = Some(attach.iter().map(|a| format!("{G2}{a}")).collect());
+        case
+    }));
     out.extend([
         listing(
             "spectral_truncated/message_listing".to_string(),
@@ -2601,9 +2640,18 @@ fn palette_options(args: &Args) -> PaletteOptions {
 /// `bytes` is the fixture file. Every failure is an observation too — the
 /// error cases in [`cases`] are how [`Suite::error_codes`] is proved reachable
 /// — so this returns a value rather than a `Result`.
+///
+/// A case that attaches files ([`Args::attach`]) needs their bytes: see
+/// [`observe_attached`]. Here none are attached.
 #[must_use]
 pub fn observe(bytes: &[u8], case: &Case) -> Value {
-    match run(bytes, case) {
+    observe_attached(bytes, &[], case)
+}
+
+/// [`observe`], with `attached` the bytes of the case's [`Args::attach`]
+/// fixtures, in order, which the session is given before the call.
+pub fn observe_attached(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Value {
+    match run(bytes, attached, case) {
         Ok(v) => v,
         Err(e) => error_value(&e),
     }
@@ -2639,7 +2687,7 @@ impl ByteSource for ShortServing {
 
 /// [`observe`]'s body, written with `?` so every operation's failure funnels
 /// into the same observation.
-fn run(bytes: &[u8], case: &Case) -> Result<Value, Error> {
+fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> {
     let truncated = match case.args.truncate {
         Some(n) => &bytes[..n.min(bytes.len())],
         None => bytes,
@@ -2651,13 +2699,17 @@ fn run(bytes: &[u8], case: &Case) -> Result<Value, Error> {
         let field = Session::decode_display_prefix(truncated.to_vec(), &options)?;
         return Ok(display_field_value(&field));
     }
-    let session = match case.args.short_read {
+    let mut session = match case.args.short_read {
         Some(from) => Session::open_source(ShortServing {
             bytes: truncated.to_vec(),
             from,
         })?,
         None => Session::open(truncated.to_vec())?,
     };
+    for more in attached {
+        session.attach_grid(more.clone())?;
+    }
+    let session = session;
 
     if case.args.closed == Some(true) {
         return Err(Error::closed("handle"));
@@ -2970,7 +3022,14 @@ pub fn record(read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Suite, S
     let mut recorded = Vec::new();
     for case in cases() {
         let bytes = read(&case.fixture)?;
-        let expect = observe(&bytes, &case);
+        let attached = case
+            .args
+            .attach
+            .iter()
+            .flatten()
+            .map(|f| read(f))
+            .collect::<Result<Vec<_>, _>>()?;
+        let expect = observe_attached(&bytes, &attached, &case);
         recorded.push(RecordedCase { case, expect });
     }
     Ok(Suite {
@@ -3137,7 +3196,7 @@ mod tests {
         let listings = recorded_of(&suite, Op::MessageListing);
         assert_eq!(
             listings.len(),
-            17,
+            18,
             "a listing per GRIB subject, the band-limited spectral one, two derived forecasts \
              (#1850), and two refusals"
         );
@@ -3171,7 +3230,7 @@ mod tests {
         );
         assert_eq!(
             against_message,
-            SUBJECTS.len() + SUBJECTS_G1.len() + 1,
+            SUBJECTS.len() + SUBJECTS_G1.len() + SUBJECTS_ATTACHED.len() + 1,
             "listings held to a recorded message"
         );
         assert_eq!(

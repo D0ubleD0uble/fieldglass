@@ -8,7 +8,7 @@
 //! the template's own fields as `grib_dump -O` prints them, the shape the
 //! values decode onto, and which messages are coordinates.
 
-use fieldglass_grib2::{CoordinateAxis, Grib2Reader, GridTemplate, UnstructuredTemplate};
+use fieldglass_grib2::{Grib2Reader, GridTemplate, UnstructuredAxis, UnstructuredTemplate};
 
 const T_2M: &str = "tests/fixtures/icon_d2_t_2m.grib2";
 const CLAT: &str = "tests/fixtures/icon_d2_clat.grib2";
@@ -86,7 +86,7 @@ fn clat_and_clon_are_recognized_as_the_coordinates_of_their_grid() {
     let lat = open(CLAT).messages()[0]
         .unstructured_coordinate()
         .expect("CLAT is a coordinate");
-    assert_eq!(lat.axis, CoordinateAxis::Latitude);
+    assert_eq!(lat.axis, UnstructuredAxis::Latitude);
     assert_eq!(lat.grid.uuid_of_h_grid, D2_UUID);
     assert_eq!(lat.grid.number_of_grid_used, 47);
     assert_eq!(lat.grid.number_of_grid_in_reference, 1);
@@ -95,7 +95,7 @@ fn clat_and_clon_are_recognized_as_the_coordinates_of_their_grid() {
     let lon = open(CLON).messages()[0]
         .unstructured_coordinate()
         .expect("CLON is a coordinate");
-    assert_eq!(lon.axis, CoordinateAxis::Longitude);
+    assert_eq!(lon.axis, UnstructuredAxis::Longitude);
     assert_eq!(lon.grid, lat.grid);
 
     let field = open(T_2M);
@@ -131,4 +131,26 @@ fn clat_and_clon_values_are_degrees_over_the_d2_domain() {
     assert!(42.0 < lat_lo && lat_hi < 59.0, "lat {lat_lo}..{lat_hi}");
     let (lon_lo, lon_hi) = range(CLON);
     assert!(-5.0 < lon_lo && lon_hi < 21.0, "lon {lon_lo}..{lon_hi}");
+}
+
+/// The geometry a §3.101 message converts to carries the four numbers its
+/// coordinates are matched by (ADR-0019 D9), so the umbrella can say which
+/// grid a field needs and never takes two meshes for one.
+#[test]
+fn the_geometry_carries_the_grid_identity() {
+    let reader = open(T_2M);
+    let geometry = fieldglass_grib2::GridGeometry::from(reader.messages()[0].gds());
+    let fieldglass_grib2::GridGeometry::Unstructured(grid) = &geometry else {
+        panic!("expected the unstructured arm, got {geometry:?}");
+    };
+    assert_eq!(grid.uuid(), D2_UUID);
+    assert_eq!(grid.uuid_text(), "c6b12daa-91ad-6404-5b26-c1b6452a2a20");
+    assert_eq!(grid.number_of_grid_used(), 47);
+    assert_eq!(grid.number_of_grid_in_reference(), 1);
+    assert_eq!(grid.points(), D2_CELLS);
+    assert_eq!(geometry.kind(), "unstructured");
+    assert_eq!(geometry.label(), "unstructured_grid");
+    // It places nothing: the positions are in another file.
+    assert_eq!(geometry.dims(), None);
+    assert_eq!(geometry.lonlat_bbox(), None);
 }

@@ -1023,6 +1023,20 @@ pub enum GridGeometry {
     /// a position inside one; see [`GridResampling::NearestOnly`].
     #[cfg_attr(feature = "serde", serde(rename = "lookup"))]
     Lookup(crate::spatial_index::SpatialIndex),
+    /// A grid whose points are placed by coordinates from outside its
+    /// message, before any have been found: a GRIB2 §3.101 general
+    /// unstructured grid, such as DWD's ICON (ADR-0019 D9).
+    ///
+    /// It places no point, like [`Unsupported`](Self::Unsupported), and
+    /// differs from it in two ways. Its [`kind`](Self::kind) is
+    /// `"unstructured"` and its [`label`](Self::label) `"unstructured_grid"`,
+    /// so a host reads a grid that coordinates would place, not one this build
+    /// cannot read. And it carries the grid's identity, which `==` compares,
+    /// so two fields on different meshes with the same point count are never
+    /// taken for one grid (#962). Once its coordinates are found the field is
+    /// on a [`Lookup`](Self::Lookup) instead.
+    #[cfg_attr(feature = "serde", serde(rename = "unstructured"))]
+    Unstructured(UnstructuredGrid),
     /// A family this type does not model yet, or a grid of a modeled family
     /// that could not be built from its numbers
     /// ([`declined_family`](Self::declined_family)). `label` is the grid type
@@ -1123,6 +1137,153 @@ impl TryFrom<String> for GridFingerprint {
     }
 }
 
+/// The identity of an unstructured grid whose coordinates are elsewhere: what
+/// [`GridGeometry::Unstructured`] carries (ADR-0019 D3, D9).
+///
+/// GRIB2 template 3.101 names its grid by four numbers and states no
+/// position: the horizontal grid's UUID (`uuidOfHGrid`), the number the
+/// originating center gives the grid (`numberOfGridUsed`), which of the
+/// grid's point sets the values are on (`numberOfGridInReference`: cell
+/// centers, vertices and edge midpoints are each their own set), and the
+/// number of points. Coordinates place a field only when all four agree,
+/// which is also when two such fields are on one grid: `==` compares the
+/// four.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(into = "UnstructuredWire", try_from = "UnstructuredWire")
+)]
+#[non_exhaustive]
+pub struct UnstructuredGrid {
+    uuid: [u8; 16],
+    number_of_grid_used: u32,
+    number_of_grid_in_reference: u8,
+    points: u32,
+}
+
+impl UnstructuredGrid {
+    /// The identity a §3.101 message states: its `uuidOfHGrid` as the 16
+    /// bytes it stores, its `numberOfGridUsed`, its
+    /// `numberOfGridInReference`, and its number of points (§3's
+    /// `numberOfDataPoints`).
+    pub fn new(
+        uuid: [u8; 16],
+        number_of_grid_used: u32,
+        number_of_grid_in_reference: u8,
+        points: u32,
+    ) -> Self {
+        Self {
+            uuid,
+            number_of_grid_used,
+            number_of_grid_in_reference,
+            points,
+        }
+    }
+
+    /// The horizontal grid's UUID, as the 16 bytes the message stores.
+    pub fn uuid(&self) -> [u8; 16] {
+        self.uuid
+    }
+
+    /// The UUID as text: lowercase hex, hyphenated 8-4-4-4-12, as
+    /// `c6b12daa-91ad-6404-5b26-c1b6452a2a20`.
+    pub fn uuid_text(&self) -> String {
+        let mut out = String::with_capacity(36);
+        for (k, b) in self.uuid.iter().enumerate() {
+            if matches!(k, 4 | 6 | 8 | 10) {
+                out.push('-');
+            }
+            out.push_str(&format!("{b:02x}"));
+        }
+        out
+    }
+
+    /// The number the originating center gives the grid
+    /// (`numberOfGridUsed`).
+    pub fn number_of_grid_used(&self) -> u32 {
+        self.number_of_grid_used
+    }
+
+    /// Which of the grid's point sets the values are on
+    /// (`numberOfGridInReference`).
+    pub fn number_of_grid_in_reference(&self) -> u8 {
+        self.number_of_grid_in_reference
+    }
+
+    /// How many points the values are on.
+    pub fn points(&self) -> u32 {
+        self.points
+    }
+}
+
+/// [`UnstructuredGrid`]'s wire form: the UUID as its text, so it reads as
+/// the identity a host shows rather than as sixteen numbers.
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UnstructuredWire {
+    uuid: String,
+    number_of_grid_used: u32,
+    number_of_grid_in_reference: u8,
+    points: u32,
+}
+
+#[cfg(feature = "serde")]
+impl From<UnstructuredGrid> for UnstructuredWire {
+    fn from(g: UnstructuredGrid) -> Self {
+        Self {
+            uuid: g.uuid_text(),
+            number_of_grid_used: g.number_of_grid_used,
+            number_of_grid_in_reference: g.number_of_grid_in_reference,
+            points: g.points,
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<UnstructuredWire> for UnstructuredGrid {
+    type Error = String;
+
+    fn try_from(w: UnstructuredWire) -> Result<Self, Self::Error> {
+        let refused = || {
+            format!(
+                "a grid UUID is 32 hex digits hyphenated 8-4-4-4-12, not {}",
+                quoted(&w.uuid)
+            )
+        };
+        let text = w.uuid.as_bytes();
+        let well_placed = text.len() == 36 && [8, 13, 18, 23].iter().all(|&k| text[k] == b'-');
+        if !well_placed {
+            return Err(refused());
+        }
+        let nibbles: Vec<u8> = text
+            .iter()
+            .filter(|&&b| b != b'-')
+            .map(|&b| {
+                char::from(b)
+                    .to_digit(16)
+                    .and_then(|d| u8::try_from(d).ok())
+            })
+            .collect::<Option<_>>()
+            .ok_or_else(refused)?;
+        // A hyphen anywhere else leaves fewer than 32 digits.
+        if nibbles.len() != 32 {
+            return Err(refused());
+        }
+        let mut uuid = [0; 16];
+        for (k, byte) in uuid.iter_mut().enumerate() {
+            *byte = (nibbles[2 * k] << 4) | nibbles[2 * k + 1];
+        }
+        Ok(Self::new(
+            uuid,
+            w.number_of_grid_used,
+            w.number_of_grid_in_reference,
+            w.points,
+        ))
+    }
+}
+
 /// Every name a decoder gives a family [`GridGeometry`] has a variant for:
 /// each variant's [`kind`](GridGeometry::kind) and [`label`](GridGeometry::label),
 /// and the reduced grids, which arrive widened to their regular sibling.
@@ -1144,6 +1305,8 @@ const MODELED_FAMILIES: &[&str] = &[
     "space_view",
     "lookup",
     "curvilinear",
+    "unstructured",
+    "unstructured_grid",
 ];
 
 /// A grid's forward geolocation with the projection's constants built once:
@@ -1177,6 +1340,7 @@ impl GridGeometry {
             Self::LambertAzimuthal(_) => "lambert_azimuthal",
             Self::Geostationary(_) => "space_view",
             Self::Lookup(_) => "lookup",
+            Self::Unstructured(_) => "unstructured",
             Self::Unsupported { .. } => "unsupported",
         }
     }
@@ -1195,6 +1359,9 @@ impl GridGeometry {
         match self {
             Self::Unsupported { label, .. } => label,
             Self::Lookup(_) => "curvilinear",
+            // eccodes' `gridType` for the template, which the GRIB2 reader
+            // reports as the grid's name too.
+            Self::Unstructured(_) => "unstructured_grid",
             other => other.kind(),
         }
     }
@@ -1234,7 +1401,7 @@ impl GridGeometry {
             Self::LambertAzimuthal(p) => Some((p.ni, p.nj)),
             Self::Geostationary(p) => Some((p.ni, p.nj)),
             Self::Lookup(ix) => Some(ix.dims()),
-            Self::Unsupported { .. } => None,
+            Self::Unstructured(_) | Self::Unsupported { .. } => None,
         }
     }
 
@@ -1403,7 +1570,10 @@ impl GridGeometry {
                 dy_rad: p.dy_rad * f64::from(step),
                 ..*p
             })),
-            Self::Gaussian(_) | Self::Lookup(_) | Self::Unsupported { .. } => None,
+            Self::Gaussian(_)
+            | Self::Lookup(_)
+            | Self::Unstructured(_)
+            | Self::Unsupported { .. } => None,
         }
     }
 
@@ -1460,7 +1630,7 @@ impl GridGeometry {
             Self::TransverseMercator(_) | Self::Geostationary(_) => self.forward(0, 0),
             // No raster, so no first point: spectral coefficients before
             // synthesis, a cell list, a family this build cannot place.
-            Self::Lookup(_) | Self::Unsupported { .. } => None,
+            Self::Lookup(_) | Self::Unstructured(_) | Self::Unsupported { .. } => None,
         }
     }
 
@@ -1508,7 +1678,7 @@ impl GridGeometry {
             // Answered from the index's own centers (#445). The longitude
             // comes back normalized to [-180, 180]; see `SpatialIndex::center`.
             Self::Lookup(ix) => ix.center(i, j),
-            Self::Unsupported { .. } => None,
+            Self::Unstructured(_) | Self::Unsupported { .. } => None,
         }
     }
 
@@ -1569,7 +1739,7 @@ impl GridGeometry {
                 bounded!(move |i, j| proj.grid_point_lonlat(i, j))
             }
             Self::Lookup(ix) => bounded!(move |i, j| ix.center(i, j)),
-            Self::Unsupported { .. } => Box::new(|_, _| None),
+            Self::Unstructured(_) | Self::Unsupported { .. } => Box::new(|_, _| None),
         }
     }
 
@@ -1633,7 +1803,7 @@ impl GridGeometry {
                 Box::new(move |lat, lon| proj.inverse(lat, lon))
             }
             Self::Lookup(ix) => Box::new(move |lat, lon| ix.nearest(lat, lon)),
-            Self::Unsupported { .. } => Box::new(|_, _| None),
+            Self::Unstructured(_) | Self::Unsupported { .. } => Box::new(|_, _| None),
         }
     }
 
@@ -1769,7 +1939,7 @@ impl GridGeometry {
                 Box::new(move |lat, lon| proj.inverse_within(lat, lon, m))
             }
             Self::Lookup(ix) => Box::new(move |lat, lon| ix.nearest(lat, lon)),
-            Self::Unsupported { .. } => Box::new(|_, _| None),
+            Self::Unstructured(_) | Self::Unsupported { .. } => Box::new(|_, _| None),
         }
     }
 
@@ -1899,7 +2069,7 @@ impl GridGeometry {
                     ))
                 })
             }
-            Self::Unsupported { .. } => None,
+            Self::Unstructured(_) | Self::Unsupported { .. } => None,
         }
     }
 
@@ -2107,7 +2277,7 @@ impl GridGeometry {
                 let proj = GeostationaryProjector::new(*p);
                 proj.raster_is_walkable() && proj.is_well_defined()
             }
-            Self::Unsupported { .. } => false,
+            Self::Unstructured(_) | Self::Unsupported { .. } => false,
         }
     }
 
@@ -2265,7 +2435,7 @@ impl GridGeometry {
                 0.0 - p.south_pole_lat,
                 p.south_pole_lon - rotated_latlon::reduced_rotation(p.angle_of_rotation),
             )),
-            Self::Unsupported { .. } => None,
+            Self::Unstructured(_) | Self::Unsupported { .. } => None,
         }
     }
 
@@ -2406,7 +2576,7 @@ impl GridGeometry {
                 dy: step(p.lat_last - p.lat_first, p.nj),
                 units: PlaneUnits::Degrees,
             }),
-            Self::Lookup(_) | Self::Unsupported { .. } => None,
+            Self::Lookup(_) | Self::Unstructured(_) | Self::Unsupported { .. } => None,
         }
     }
 }
@@ -4960,6 +5130,9 @@ mod declined_family_tests {
             )
             .expect("four centers index"),
         ));
+        all.push(GridGeometry::Unstructured(UnstructuredGrid::new(
+            [7; 16], 47, 1, 542_040,
+        )));
         all
     }
 
@@ -4985,6 +5158,7 @@ mod declined_family_tests {
                 GridGeometry::LambertAzimuthal(_) => 7,
                 GridGeometry::Geostationary(_) => 8,
                 GridGeometry::Lookup(_) => 9,
+                GridGeometry::Unstructured(_) => 10,
                 GridGeometry::Unsupported { .. } => continue,
             });
             assert_eq!(
@@ -5001,7 +5175,7 @@ mod declined_family_tests {
                 assert_eq!(declined.declined_family(), Some(name), "{name}");
             }
         }
-        assert_eq!(seen.len(), 10, "one value of every modeled variant");
+        assert_eq!(seen.len(), 11, "one value of every modeled variant");
         // The decoders' names for the reduced grids, which arrive widened.
         for name in ["reduced_latlon", "reduced_gaussian"] {
             let declined = GridGeometry::Unsupported {

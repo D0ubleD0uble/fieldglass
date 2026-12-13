@@ -446,6 +446,7 @@ class TheRepoItself(unittest.TestCase):
                 "fieldInMessage?: number | null;",
                 "originatingCentreCode?: number | null;",
                 "subCentreCode?: number | null;",
+                "unstructuredGrid?: UnstructuredGridInfo | null;",
             ],
             fields,
         )

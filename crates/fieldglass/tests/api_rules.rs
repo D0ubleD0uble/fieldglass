@@ -43,8 +43,8 @@ use fieldglass::{
     Projected, Projection, ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason,
     RangeSource, Raster, ReadB, RenderOptions, Resampling, ResolvedOptions, ScaleMode,
     SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes,
-    TargetKind, Unreadable, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
-    Vertical, WarpOptions, WarpTarget, Warped,
+    TargetKind, Unreadable, UnstructuredGridInfo, Values, VariableInfo, VectorMismatch,
+    VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -128,6 +128,8 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // counts and engine geometry (#811).
     ("MessageListing", Class::Wire, ""),
     ("ListedGrid", Class::Wire, ""),
+    // The identity of a §3.101 grid, beside the placement (ADR-0019 D8).
+    ("UnstructuredGridInfo", Class::Wire, ""),
     // The edition and the identification only that edition carries (#773).
     ("Identification", Class::Wire, ""),
     // What makes a GRIB message the same message in a changed file (#959),
@@ -947,15 +949,18 @@ fn every_wire_type_round_trips_through_json() {
         "MessageInfo",
         &MESSAGE_INFO_JSON
             .replace("GEOREF", GEOREF_JSON)
+            .replace("UNSTRUCTURED", UNSTRUCTURED_GRID_JSON)
             .replace("FINGERPRINT", MESSAGE_FINGERPRINT_GRIB2_JSON),
     );
     round_trip::<ListedGrid>("ListedGrid", LISTED_GRID_JSON);
+    round_trip::<UnstructuredGridInfo>("UnstructuredGridInfo", UNSTRUCTURED_GRID_JSON);
     // The same message as a listing (#811): every `MessageInfo` key, its grid
     // without `geometry` and `pointsPerRow`.
     round_trip::<MessageListing>(
         "MessageListing",
         &MESSAGE_INFO_JSON
             .replace("GEOREF", LISTED_GRID_JSON)
+            .replace("UNSTRUCTURED", UNSTRUCTURED_GRID_JSON)
             .replace("FINGERPRINT", MESSAGE_FINGERPRINT_GRIB2_JSON),
     );
     round_trip::<CombineOpInfo>("CombineOpInfo", r#"{"value":"a_minus_b","label":"A − B"}"#);
@@ -1127,9 +1132,12 @@ const MESSAGE_FINGERPRINT_GRIB1_JSON: &str = r#"{"edition":"grib1","tableVersion
 /// range among them.
 const MESSAGE_FINGERPRINT_GRIB2_JSON: &str = r#"{"edition":"grib2","discipline":0,"productTemplate":11,"productOctets":"0d","ensembleType":3,"ensembleMember":7,"derivedForecast":2,"localCentre":7,"parameterCategory":1,"parameterNumber":8,"firstSurface":{"surfaceType":1,"scaleFactor":null,"scaledValue":null},"secondSurface":{"surfaceType":255,"scaleFactor":null,"scaledValue":null},"referenceTime":"2026-01-01T00:00:00Z","forecastTimeUnit":1,"forecastTime":0,"rangeEnd":"2026-01-01T06:00:00Z","statistics":[{"process":1,"lengthUnit":1,"length":6,"incrementType":2,"incrementUnit":1,"increment":0}],"gridTemplate":0,"dimensions":[1440,721],"dataPoints":1038240}"#;
 
+/// The identity of DWD's ICON-D2 grid, as a message on it states it (#420).
+const UNSTRUCTURED_GRID_JSON: &str = r#"{"uuid":"c6b12daa-91ad-6404-5b26-c1b6452a2a20","numberOfGridUsed":47,"numberOfGridInReference":1,"points":542040,"model":"ICON-D2"}"#;
+
 /// A `MessageInfo` with every optional field present, so none of them is pinned
 /// only in its absent form.
-const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
+const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","unstructuredGrid":UNSTRUCTURED,"reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
 
 /// A `RenderOptions` with every field stated. `width`/`height` carry real
 /// numbers rather than `null`, so the document pins them as JSON *integers*: a
@@ -1187,6 +1195,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "MessageInfo",
     "MessageListing",
     "ListedGrid",
+    "UnstructuredGridInfo",
     "CombineOpInfo",
     "RenderOptions",
     "Addressing",
@@ -2290,6 +2299,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<MessageInfo>("MessageInfo");
     check_schema::<MessageListing>("MessageListing");
     check_schema::<ListedGrid>("ListedGrid");
+    check_schema::<UnstructuredGridInfo>("UnstructuredGridInfo");
     check_schema::<CombineOpInfo>("CombineOpInfo");
     check_schema::<Warped>("Warped");
     check_schema::<Probe>("Probe");
@@ -2378,6 +2388,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "MessageInfo",
     "MessageListing",
     "ListedGrid",
+    "UnstructuredGridInfo",
     "CombineOpInfo",
     "Warped",
     "Probe",
@@ -2747,7 +2758,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     }
     register!(returned ["always"]:
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
-        MessageInfo, MessageListing, ListedGrid, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
+        MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
         Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
     );
@@ -3037,8 +3048,8 @@ fn every_returned_field_is_required_in_the_schema() {
 /// `MessageInfo.originatingCentreCode` (#1552), added in 0.6.1,
 /// `StatisticalStep`'s `increment`, `incrementType` and `incrementUnit`
 /// (#1636) and `MessageInfo.derivedForecast` (#1850), added in 0.6.2, and
-/// `MessageInfo.fieldInMessage` (#1840) and `MessageInfo.subCentreCode`
-/// (#1684), added in 0.7.0. Every marked
+/// `MessageInfo.fieldInMessage` (#1840), `MessageInfo.subCentreCode`
+/// (#1684) and `MessageInfo.unstructuredGrid` (#420), added in 0.7.0. Every marked
 /// key, at any depth of any definition (a struct variant's field, an object
 /// nested inline), admits `null` (what this version sends for a `None`), names
 /// a release, and is out of `required`.
@@ -3061,6 +3072,7 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
             "MessageInfo.fieldInMessage",
             "MessageInfo.originatingCentreCode",
             "MessageInfo.subCentreCode",
+            "MessageInfo.unstructuredGrid",
             "StatisticalStep.increment",
             "StatisticalStep.incrementType",
             "StatisticalStep.incrementUnit"
@@ -3076,6 +3088,7 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
     let older = MESSAGE_INFO_JSON
         .replace("\"originatingCentreCode\":98,", "")
         .replace("\"subCentreCode\":0,", "")
+        .replace("\"unstructuredGrid\":UNSTRUCTURED,", "")
         .replace("\"fieldInMessage\":2,", "")
         .replace(
             "\"derivedForecast\":\"Standard deviation with respect to cluster mean\",",
@@ -3085,11 +3098,13 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
         .replace("FINGERPRINT", MESSAGE_FINGERPRINT_GRIB2_JSON);
     assert!(!older.contains("originatingCentreCode"));
     assert!(!older.contains("subCentreCode"));
+    assert!(!older.contains("unstructuredGrid"));
     assert!(!older.contains("fieldInMessage"));
     assert!(!older.contains("\"derivedForecast\":\""));
     let info: MessageInfo = serde_json::from_str(&older).expect("a pre-0.6.1 MessageInfo reads");
     assert_eq!(info.originating_centre_code, None);
     assert_eq!(info.sub_centre_code, None);
+    assert_eq!(info.unstructured_grid, None);
     assert_eq!(info.derived_forecast, None);
     assert_eq!(info.field_in_message, None);
     assert_eq!(info.forecast_hours, Some(6));

@@ -393,6 +393,11 @@ function run(caseSpec, bytes) {
   // 149 leaked sessions over the committed corpus is not much, but a runner
   // that ignores the contract it is checking is not a good example of it.
   try {
+    // The files the case attaches, in order, as a page hands over a grid's
+    // CLAT and CLON (#420).
+    for (const more of caseSpec.args.attach ?? []) {
+      handle.attachGrid(new Uint8Array(readFileSync(join(repoRoot, 'crates', more))));
+    }
     // A call on a handle the caller closed (#1203).
     if (caseSpec.args.closed === true) handle.close();
     return withHandle(caseSpec, handle);
@@ -689,7 +694,7 @@ for (const entry of suite.cases) {
 // The ops that moved into the suite from files of their own (#1683), each with
 // its exact count, so a case that stops reaching this binding is noticed.
 for (const [op, want] of [
-  ['messageListing', 17],
+  ['messageListing', 18],
   ['vectorMismatch', 41],
   ['findMessages', 20],
   ['variable', 10],
@@ -882,6 +887,40 @@ let combinedCount = 0;
     lines.push(`message: ${message}`);
   }
   handle.free();
+  if (lines.length) {
+    failures += 1;
+    console.error(`FAIL ${current}`);
+    for (const line of lines) console.error(`       ${line}`);
+  }
+}
+
+// `message` on an ICON field placed by an attached CLAT and CLON (#420). The
+// suite strips `grid.geometry`, so it cannot see that the message list once
+// carried the grid's 2 x 542,040 coordinates: about 20 MB and 650 ms a call
+// here, and a refusal past napi's million-value JSON limit. The list carries
+// the grid's identity instead.
+{
+  current = 'message() on a placed ICON field (#420)';
+  const fixture = (name) =>
+    new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures', name)));
+  const handle = wasm.open(fixture('icon_d2_t_2m.grib2'));
+  const lines = [];
+  try {
+    handle.attachGrid(fixture('icon_d2_clat.grib2'));
+    handle.attachGrid(fixture('icon_d2_clon.grib2'));
+    const info = handle.message(0);
+    if (info.placement !== 'placed') lines.push(`placement ${info.placement}`);
+    if (info.grid?.kind !== 'lookup') lines.push(`grid.kind ${info.grid?.kind}`);
+    if (info.grid?.geometry?.kind !== 'unstructured') {
+      lines.push(`grid.geometry.kind ${info.grid?.geometry?.kind}`);
+    }
+    const size = JSON.stringify(info).length;
+    if (size > 10_000) lines.push(`the info is ${size} bytes of JSON`);
+  } catch (e) {
+    lines.push(`threw ${e}`);
+  } finally {
+    handle.free();
+  }
   if (lines.length) {
     failures += 1;
     console.error(`FAIL ${current}`);

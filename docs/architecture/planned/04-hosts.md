@@ -172,7 +172,7 @@ An ICON field names its grid and leaves the coordinates to another file
 ([ADR-0019](../../decisions/0019-icon-grid-coordinates-come-from-outside-the-message.md)).
 The split is the same as ADR-0005's: the host finds the bytes, and the
 session decides whether they fit. Both hosts take the same bytes-in call
-(`attachGrid`, provisional, #420), and the session matches by the grid's
+(`attachGrid`, shipped in #420), and the session matches by the grid's
 UUID, grid number, reference number and point count, never by a file name
 or a table.
 
