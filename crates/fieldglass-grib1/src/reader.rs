@@ -302,6 +302,9 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// [`FieldglassError::OutOfRange`] past the last message, a read error
     /// from the source, or [`FieldglassError::Parse`] when the section is too
     /// short for the header it declares.
+    // Hidden, with the header types, for the crate's integration tests; see
+    // the comment on their re-export in `lib.rs` (#2085).
+    #[doc(hidden)]
     pub fn bds_header(&self, message_index: usize) -> Result<BdsHeader, FieldglassError> {
         let msg = self
             .messages
