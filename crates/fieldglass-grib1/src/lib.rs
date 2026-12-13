@@ -103,8 +103,8 @@ pub use gds::{GridDescription, ScanningMode, SphericalHarmonicGrid};
 pub use fieldglass_core::MAX_FIELD_POINTS;
 pub use fieldglass_core::sht::SpectralTruncation;
 pub use fieldglass_core::{
-    ByteRange, ByteSource, CornerPair, FieldglassError, GlobalGrid, GridGeometry, StoredRuns,
-    SynthesizedField, expand_reduced_to_regular,
+    ByteRange, ByteSource, CornerPair, FieldglassError, FieldglassErrorLocation, GlobalGrid,
+    GridGeometry, StoredRuns, SynthesizedField, expand_reduced_to_regular,
 };
 pub use is::IndicatorSection;
 pub use packing::spherical::SpectralCoefficients;
@@ -114,6 +114,7 @@ pub use reader::{
     Grib1Message, Grib1MessageKind, Grib1Reader, MAX_GRID_POINTS, MatrixField, forecast_display,
     forecast_display_with_number_included, forecast_hours, forecast_hours_with_number_included,
     level_type_str, level_unit, level_value, level_value_str, reference_time,
+    time_range_unit_seconds,
 };
 
 /// Compiles and runs the README's usage snippet as a doc test, so the crate's

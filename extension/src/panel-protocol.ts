@@ -58,6 +58,9 @@ export interface RenderRequest extends FromPage, Partial<RenderOptions> {
   seq?: number;
   slice?: SliceSpec;
   compare?: unknown;
+  /** The GRIB message an editor's page picked from its list (#1055), which
+   *  the panel draws from then on. */
+  message?: unknown;
 }
 
 /** `overlayRequest` posted by the render panel when an overlay layer is

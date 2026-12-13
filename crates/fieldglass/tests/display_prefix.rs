@@ -186,7 +186,12 @@ fn a_prefix_field_renders() {
         .stats;
     let field = prefix(&bytes, RAP_LEVEL_2, 2).expect("reduction 2");
     let raster = session
-        .render_display(&field, Some(&stats), &PaletteOptions::default(), false)
+        .render_display(
+            &field,
+            Some(&stats),
+            &PaletteOptions::default(),
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("renders");
     assert_eq!((raster.width, raster.height), (field.ni, field.nj));
 }

@@ -82,7 +82,7 @@ async function run({ bytes, canvas, messageIndex, paletteOptions }) {
   const palette = handle.palette(field, paletteOptions);
 
   // The CPU oracle: exactly what a canvas would show without a GPU.
-  const cpu = handle.render(field, paletteOptions, false).rgba;
+  const cpu = handle.render(field, paletteOptions, 'north_up').rgba;
 
   // The GPU path: the same palette, the same field, through the exported
   // shader and nothing else.
@@ -138,7 +138,7 @@ async function run({ bytes, canvas, messageIndex, paletteOptions }) {
   // readPixels" mirrors the image and makes 97% of the pixels disagree, which
   // is how this comment came to be written.
   //
-  // `render(.., flipY = false)` emits data row `j` too, *unless* the message
+  // `render(.., 'north_up')` emits data row `j` too, *unless* the message
   // scans south to north: it composes `scan.jPositive` so its output is north
   // up (#573). The shader textures are uploaded in data order, so a GPU host
   // owes that same composition — here, by reading the CPU row this GPU row

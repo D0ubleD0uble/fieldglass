@@ -113,7 +113,10 @@ fn middle_of(pixels: &[(u32, u32)]) -> (f64, f64) {
 /// The lat/lon box at `scale` raster pixels per grid step: `scale == 1` is
 /// the grid at its own size, where pixel `(i, j)` samples grid point `(i, j)`.
 fn box_options(source: &Source<'_>, scale: u32) -> RenderOptions {
-    let mut options = RenderOptions::new("equirectangular", "nearest");
+    let mut options = RenderOptions::new(
+        fieldglass::Projection::Equirectangular,
+        fieldglass::Resampling::Nearest,
+    );
     options.width = Some(scale * (source.ni - 1) + 1);
     options.height = Some(scale * (source.nj - 1) + 1);
     options
@@ -158,7 +161,7 @@ fn at_the_grid_s_own_size_a_point_is_drawn_in_its_pixel_s_middle() {
     // Painted bottom-up, the hot pixel is on row `h - 1 - py`, and the point
     // is drawn in that row's middle; the probe reads it there.
     let mut flipped = options.clone();
-    flipped.flip_y = true;
+    flipped.orientation = fieldglass::Orientation::Flipped;
     let row = source.nj - 1 - py;
     let got = drawn(&source, &flipped, at, next);
     let want = (f64::from(px) + 0.5, f64::from(row) + 0.5);
@@ -215,11 +218,17 @@ fn a_disc_s_center_is_drawn_in_the_middle_of_the_raster() {
     let values = one_hot(&source);
     let (lat, lon) = point(&source, HOT);
 
-    let mut globe = RenderOptions::new("orthographic", "nearest");
+    let mut globe = RenderOptions::new(
+        fieldglass::Projection::Orthographic,
+        fieldglass::Resampling::Nearest,
+    );
     globe.center_lat = Some(lat);
     globe.center_lon = Some(lon);
-    let mut north = RenderOptions::new("polar_stereographic", "nearest");
-    north.projection_preset = Some("north".to_owned());
+    let mut north = RenderOptions::new(
+        fieldglass::Projection::PolarStereographic,
+        fieldglass::Resampling::Nearest,
+    );
+    north.projection_preset = Some("north".parse().expect("a preset"));
     for (what, options, center, near) in [
         ("orthographic", &globe, (lat, lon), (lat + 2.0, lon)),
         ("polar_stereographic", &north, (90.0, 0.0), (80.0, 0.0)),

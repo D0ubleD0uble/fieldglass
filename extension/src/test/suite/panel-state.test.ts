@@ -25,6 +25,7 @@ import {
   type Msg,
   openEditor,
   openReal,
+  openStore,
   provider,
   type RealPanel,
   waitUntil,
@@ -228,7 +229,7 @@ suite("A render panel keeps its controls across a rebuild (#1027)", function () 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1027-"));
     const store = path.join(dir, "four.zarr");
     fourDimensionStore(store);
-    const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+    const panel = await openStore(p, vscode.Uri.file(store));
     try {
       const moved = await roundTrip(
         panel,
@@ -265,7 +266,7 @@ suite("A render panel keeps its controls across a rebuild (#1027)", function () 
     const u = variables.find((v) => v.name === "u");
     assert.ok(t && u, "the store has t and u");
     assert.deepStrictEqual([t.detectedTimeDim, u.detectedTimeDim], [0, 1], "time sits first in t and second in u");
-    const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+    const panel = await openStore(p, vscode.Uri.file(store));
     try {
       await panel.waitSent(drawnOrRefused, 0, "the first render");
       await settle(panel);

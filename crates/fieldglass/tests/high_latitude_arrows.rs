@@ -71,7 +71,10 @@ fn across_the_pole() -> (Vec<Option<f64>>, Vec<Option<f64>>) {
 }
 
 fn options(projection: &str, center_lat: Option<f64>) -> RenderOptions {
-    let mut o = RenderOptions::new(projection, "nearest");
+    let mut o = RenderOptions::new(
+        projection.parse().expect("a projection"),
+        fieldglass::Resampling::Nearest,
+    );
     o.width = Some(720);
     o.height = Some(360);
     o.center_lat = center_lat;
@@ -238,7 +241,7 @@ fn no_arrow_starts_at_a_rotated_grid_s_own_pole() {
     let cells = (ni * nj) as usize;
     let (u, v) = (vec![Some(1.0); cells], vec![Some(0.0); cells]);
     let mut vectors = VectorOptions::new();
-    vectors.grid_relative = true;
+    vectors.component_frame = fieldglass::ComponentFrame::GridRelative;
     let o = options("equirectangular", None);
     let arrows = vector_polylines(&source, &u, &source, &v, &o, &vectors).expect("arrows project");
 
@@ -264,7 +267,7 @@ fn no_arrow_starts_at_a_rotated_grid_s_own_pole() {
     // Earth-relative components at the same point are a real east and north,
     // the same wind in every cell of the row, so those arrows are drawn: the
     // skip is for a frame that turns, not for a row that collapses.
-    vectors.grid_relative = false;
+    vectors.component_frame = fieldglass::ComponentFrame::EarthRelative;
     let arrows = vector_polylines(&source, &u, &source, &v, &o, &vectors).expect("arrows project");
     for (lat, lon) in [(40.0, -170.0), (-40.0, 10.0)] {
         let pole = pixel(&source, &o, lat, lon);

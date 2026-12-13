@@ -336,8 +336,8 @@ equal(
   'the undecodable datasets are named',
   filtered.undecodable().map((l) => [l.name, l.cause]),
   [
-    ['packed', { code: 'unsupported' }],
-    ['x', { code: 'unsupported' }],
+    ['packed', { code: 'unsupported_codec', codec: 'scaleoffset' }],
+    ['x', { code: 'unsupported_codec', codec: 'scaleoffset' }],
   ],
 );
 check(
@@ -349,6 +349,34 @@ check(
   'and are still listed',
   filteredVariables.some((v) => v.name === 'packed') &&
     filtered.undrawable().some((l) => l.name === 'x'),
+);
+// Each listed variable says whether a read of it fails in this build, and
+// why, as data (#1136): `packed` with the filter's name and the read's own
+// refusal, `field` not at all.
+const packed = filteredVariables.find((v) => v.name === 'packed');
+equal('the unreadable variable is marked with its filter', packed.unreadable.cause, {
+  code: 'unsupported_codec',
+  codec: 'scaleoffset',
+});
+check(
+  'and the reason a read gives',
+  packed.unreadable.reason.includes('HDF5 filter id 6'),
+  packed.unreadable.reason,
+);
+let packedRead = null;
+try {
+  filtered.decodeSlice(
+    { variable: packed.index, yDim: packed.defaultYDim, xDim: packed.defaultXDim, sliceIndices: [0, 0] },
+    {},
+  );
+} catch (e) {
+  packedRead = String(e.message ?? e);
+}
+check('and a read of it still fails with that reason', packedRead?.includes(packed.unreadable.reason), String(packedRead));
+equal(
+  'a variable a read decodes is not marked',
+  filteredVariables.find((v) => v.name === 'field').unreadable,
+  null,
 );
 const onX = filteredVariables.find((v) => v.name === 'field');
 const placedSourceOnly = filtered.decodeSlice(
@@ -388,7 +416,7 @@ once.close();
 once.close();
 closedThrows('field.values', () => once.values());
 closedThrows('field.ni', () => once.ni());
-closedThrows('a closed field handed to render', () => handle.render(once, {}, false));
+closedThrows('a closed field handed to render', () => handle.render(once, {}, 'north_up'));
 once[Symbol.dispose]();
 
 // A slice across an axis of length 0 is refused, naming the axis, rather than

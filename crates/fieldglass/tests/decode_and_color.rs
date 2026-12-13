@@ -159,7 +159,7 @@ fn a_warp_covers_the_sources_own_extent() {
         // GFS fixture is 27% present) would otherwise make any threshold here
         // a statement about the bitmap, not about the warp.
         let mut options = fieldglass::WarpOptions::default();
-        options.bilinear = false;
+        options.resampling = fieldglass::Resampling::Nearest;
         let out = session
             .warp(&field, &options)
             .unwrap_or_else(|e| panic!("{label}: {e}"));
@@ -193,13 +193,15 @@ fn a_warp_covers_the_sources_own_extent() {
 #[test]
 fn the_shader_arithmetic_matches_the_cpu_painter() {
     let mut reversed = PaletteOptions::default();
-    reversed.colormap = Some(colormaps()[3].name().to_string());
+    reversed = reversed.with_colormap(fieldglass::ColormapChoice::Named(
+        colormaps()[3].name().to_string(),
+    ));
     reversed.reversed = true;
 
     // A log ramp over a wide positive domain: the case where `t0` is a
     // logarithm and the rebasing has to happen before the narrowing.
     let mut log10 = PaletteOptions::default();
-    log10.scale = Some("log10".to_string());
+    log10.scale = fieldglass::ScaleMode::Log10;
     log10.min = Some(1.0);
     log10.max = Some(1.0e5);
 
@@ -362,7 +364,7 @@ fn a_log_scale_refuses_a_non_positive_minimum() {
         .expect("decode");
     for min in [0.0, -5.0, f64::NAN] {
         let mut options = PaletteOptions::default();
-        options.scale = Some("log10".to_string());
+        options.scale = fieldglass::ScaleMode::Log10;
         options.min = Some(min);
         options.max = Some(1000.0);
         let Err(err) = session.palette(&field, &options) else {
@@ -382,7 +384,9 @@ fn an_unknown_palette_name_is_refused() {
         .expect("decode");
 
     let mut bad_colormap = PaletteOptions::default();
-    bad_colormap.colormap = Some("not-a-colormap".to_string());
+    bad_colormap = bad_colormap.with_colormap(fieldglass::ColormapChoice::Named(
+        "not-a-colormap".to_string(),
+    ));
     assert_eq!(
         session
             .palette(&field, &bad_colormap)
@@ -391,14 +395,15 @@ fn an_unknown_palette_name_is_refused() {
         "invalid_option"
     );
 
-    let mut bad_scale = PaletteOptions::default();
-    bad_scale.scale = Some("logarithmic".to_string());
-    assert_eq!(
-        session
-            .palette(&field, &bad_scale)
-            .expect_err("unknown scale")
-            .code(),
-        "invalid_option"
+    // A scale is typed now (#1075): an unknown name cannot be built in Rust,
+    // and a host's is refused as the options are read, naming the nearest.
+    let bad_scale = serde_json::from_value::<PaletteOptions>(serde_json::json!({
+        "scale": "log"
+    }))
+    .expect_err("unknown scale");
+    assert!(
+        bad_scale.to_string().contains("did you mean \"log10\"?"),
+        "{bad_scale}"
     );
 }
 
@@ -500,9 +505,10 @@ fn render_and_the_pixel_probe_agree_about_which_row_a_pixel_is() {
             "{path}: the fixture no longer has the scan order this case is about"
         );
 
-        let palette_options = PaletteOptions::new(Some("viridis"), None);
+        let palette_options = PaletteOptions::default()
+            .with_colormap(fieldglass::ColormapChoice::Named("viridis".into()));
         let raster = session
-            .render(&field, &palette_options, false)
+            .render(&field, &palette_options, fieldglass::Orientation::NorthUp)
             .expect("the source raster paints");
         let palette = session
             .palette(&field, &palette_options)
@@ -541,7 +547,10 @@ fn render_and_the_pixel_probe_agree_about_which_row_a_pixel_is() {
         let probe = fieldglass::render::probe_pixel(
             &source,
             &cells,
-            &RenderOptions::new("source", "nearest"),
+            &RenderOptions::new(
+                fieldglass::Projection::Source,
+                fieldglass::Resampling::Nearest,
+            ),
             0,
             0,
         )
@@ -576,7 +585,10 @@ fn every_session_render_method_forwards_to_its_free_function() {
         .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
         .collect();
     let source = field.source();
-    let options = RenderOptions::new("equirectangular", "nearest");
+    let options = RenderOptions::new(
+        fieldglass::Projection::Equirectangular,
+        fieldglass::Resampling::Nearest,
+    );
 
     let free = fieldglass::render::project(&source, &cells, &options).expect("projects");
     let method = session
@@ -629,7 +641,7 @@ fn every_session_render_method_forwards_to_its_free_function() {
         "Session::overlay_polylines and render::overlay_polylines disagree"
     );
 
-    for format in ["matrix", "long"] {
+    for format in [fieldglass::CsvFormat::Matrix, fieldglass::CsvFormat::Long] {
         let free = fieldglass::render::field_csv(&source, &cells, format).expect("csv");
         let method = session.field_csv(&source, &cells, format).expect("csv");
         assert_eq!(

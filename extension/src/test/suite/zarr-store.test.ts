@@ -105,7 +105,7 @@ suite("Zarr store", () => {
       {
         projection: "equirectangular",
         resampling: "nearest",
-        flipY: false,
+        orientation: "north_up",
         colormap: "viridis",
       },
     );
@@ -136,8 +136,9 @@ suite("Zarr store", () => {
     const opened = after.length > before ? after[after.length - 1] : undefined;
     try {
       assert.strictEqual(after.length, before + 1, "a panel opened");
-      // Named for its first variable and the store (#1038).
-      assert.strictEqual(opened?.label, "a · cf_v3", `unexpected panel title: ${opened?.label}`);
+      // The store's one tab, named for the store as a file's editor is for
+      // the file (#1055).
+      assert.strictEqual(opened?.label, "cf_v3", `unexpected panel title: ${opened?.label}`);
     } finally {
       // Left open, the panel sat in the first column for every suite after
       // this one, where focusing the active group could land on it (#1257).

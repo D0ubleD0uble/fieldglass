@@ -104,7 +104,7 @@ fn reduction_zero_is_the_decoded_field() {
         let session = open(path);
         for dtype in [Dtype::Auto, Dtype::F64] {
             let field = session
-                .decode(0, &DecodeOptions::new(dtype.clone()))
+                .decode(0, &DecodeOptions::new(dtype))
                 .unwrap_or_else(|e| panic!("{path} decodes: {e:?}"));
             let mut options = DisplayDecodeOptions::new(0);
             options.dtype = dtype;
@@ -134,9 +134,15 @@ fn a_coarse_field_renders_and_warps_where_the_full_field_does() {
         .decode_display(0, &DisplayDecodeOptions::new(1))
         .expect("decodes at reduction 1");
 
-    let palette = PaletteOptions::new(Some("viridis"), None);
+    let palette = PaletteOptions::default()
+        .with_colormap(fieldglass::ColormapChoice::Named("viridis".into()));
     let raster = session
-        .render_display(&coarse, Some(&full.stats), &palette, false)
+        .render_display(
+            &coarse,
+            Some(&full.stats),
+            &palette,
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("a display field renders");
     assert_eq!((raster.width, raster.height), (coarse.ni, coarse.nj));
     assert_eq!(raster.rgba.len(), (coarse.ni * coarse.nj * 4) as usize);
@@ -151,10 +157,10 @@ fn a_coarse_field_renders_and_warps_where_the_full_field_does() {
 
     // One window, one raster size, for both fields: the source's own extent.
     let window = session
-        .warp(&full, &WarpOptions::new(false))
+        .warp(&full, &WarpOptions::new(fieldglass::Resampling::Nearest))
         .expect("the full field warps")
         .bounds;
-    let mut options = WarpOptions::new(true);
+    let mut options = WarpOptions::new(fieldglass::Resampling::Bilinear);
     options.bounds = Some(window);
     options.width = Some(200);
     options.height = Some(150);
@@ -184,7 +190,7 @@ fn a_coarse_field_renders_and_warps_where_the_full_field_does() {
 
     // With no window or size, the warp is the coarse grid's own shape.
     let own = session
-        .warp_display(&coarse, &WarpOptions::new(true))
+        .warp_display(&coarse, &WarpOptions::new(fieldglass::Resampling::Bilinear))
         .expect("warps onto its own extent");
     assert_eq!((own.width, own.height), (coarse.ni, coarse.nj));
 }
@@ -220,9 +226,14 @@ fn the_automatic_range_is_the_full_fields_not_the_coarse_ones() {
          so this fixture cannot tell the two rules apart"
     );
 
-    let options = PaletteOptions::new(None, None);
+    let options = PaletteOptions::default();
     let raster = session
-        .render_display(&coarse, Some(&full.stats), &options, false)
+        .render_display(
+            &coarse,
+            Some(&full.stats),
+            &options,
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("renders");
     assert_eq!(raster.range.used_min, Some(full_min));
     assert_eq!(raster.range.used_max, Some(full_max));
@@ -239,10 +250,15 @@ fn the_automatic_range_is_the_full_fields_not_the_coarse_ones() {
     assert_eq!(shown.lut, reference.lut);
 
     // One manual end: the other is still the full field's.
-    let mut low = PaletteOptions::new(None, None);
+    let mut low = PaletteOptions::default();
     low.min = Some(280.0);
     let raster = session
-        .render_display(&coarse, Some(&full.stats), &low, false)
+        .render_display(
+            &coarse,
+            Some(&full.stats),
+            &low,
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("renders with one manual end");
     assert_eq!(
         (raster.range.used_min, raster.range.used_max),
@@ -258,7 +274,7 @@ fn the_full_field_stats_are_checked() {
     let coarse = session
         .decode_display(0, &DisplayDecodeOptions::new(1))
         .expect("decodes at reduction 1");
-    let auto = PaletteOptions::new(None, None);
+    let auto = PaletteOptions::default();
 
     // No stats and an end left to the data: there is nothing to take it from.
     let err = session
@@ -266,16 +282,16 @@ fn the_full_field_stats_are_checked() {
         .expect_err("no stats for an automatic range");
     assert_eq!(err.code(), "invalid_option", "{err:?}");
     let err = session
-        .render_display(&coarse, None, &auto, false)
+        .render_display(&coarse, None, &auto, fieldglass::Orientation::NorthUp)
         .expect_err("render takes the same rule");
     assert_eq!(err.code(), "invalid_option", "{err:?}");
 
     // Both ends manual: no stats needed.
-    let mut manual = PaletteOptions::new(None, None);
+    let mut manual = PaletteOptions::default();
     manual.min = Some(270.0);
     manual.max = Some(320.0);
     let raster = session
-        .render_display(&coarse, None, &manual, false)
+        .render_display(&coarse, None, &manual, fieldglass::Orientation::NorthUp)
         .expect("a manual range needs no stats");
     assert_eq!(
         (raster.range.used_min, raster.range.used_max),

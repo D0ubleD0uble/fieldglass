@@ -35,6 +35,7 @@ import {
   type Msg,
   openEditor,
   openReal,
+  openStore as openStorePanel,
   type PageState,
   provider,
   type RealPanel,
@@ -135,7 +136,7 @@ async function openStore(name: string, write: (root: string) => void): Promise<O
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1041-"));
   const store = path.join(dir, name);
   write(store);
-  const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+  const panel = await openStorePanel(p, vscode.Uri.file(store));
   await panel.waitSent(isType("gridReady"), 0, "the first render");
   return {
     panel,

@@ -168,7 +168,7 @@
 //!
 //! # Where an error is
 //!
-//! An error from [`Tiff::read`] carries an [`ErrorLocation`]
+//! An error from [`Tiff::read`] carries a [`FieldglassErrorLocation`]
 //! ([`FieldglassError::location`]; match on [`FieldglassError::kind`] to see
 //! past it), and so does each [`Problem`] ([`Problem::location`]). A TIFF has
 //! no messages or sections in GRIB's sense, so each IFD counts as a message,
@@ -206,7 +206,7 @@ pub mod tag;
 pub use arrays::{BAND_DATA, GeoTiffArrays};
 pub use decode::{DecodedBlock, MAX_BLOCK_BYTES, SampleValue, Samples};
 pub use fieldglass_core::projection::{CrsParams, GridGeometry, RasterType};
-pub use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 pub use gdal_metadata::BandMetadata;
 pub use geokeys::{GeoKey, GeoKeyValue, GeoKeys};
 pub use georef::GeoCrs;

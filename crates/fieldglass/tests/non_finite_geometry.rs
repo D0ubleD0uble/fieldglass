@@ -672,7 +672,10 @@ fn assert_refused_with(
         .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
         .collect();
     let source = field.source();
-    let map = RenderOptions::new("equirectangular", "nearest");
+    let map = RenderOptions::new(
+        fieldglass::Projection::Equirectangular,
+        fieldglass::Resampling::Nearest,
+    );
     let latlon = [10.0, 20.0, 30.0, 40.0];
 
     let refusals = [
@@ -715,7 +718,9 @@ fn assert_refused_with(
         ),
         (
             "long CSV",
-            session.field_csv(&source, &cells, "long").map(|_| ()),
+            session
+                .field_csv(&source, &cells, fieldglass::CsvFormat::Long)
+                .map(|_| ()),
             "its points have no coordinates; export as the Matrix format instead",
         ),
         (
@@ -742,13 +747,16 @@ fn assert_refused_with(
     }
 
     // What needs no position still answers.
-    let source_view = RenderOptions::new("source", "nearest");
+    let source_view = RenderOptions::new(
+        fieldglass::Projection::Source,
+        fieldglass::Resampling::Nearest,
+    );
     let painted = session
         .project(&source, &cells, &source_view)
         .unwrap_or_else(|e| panic!("{what}: the source projection: {e}"));
     assert_eq!((painted.width, painted.height), (field.ni, field.nj));
     session
-        .field_csv(&source, &cells, "matrix")
+        .field_csv(&source, &cells, fieldglass::CsvFormat::Matrix)
         .unwrap_or_else(|e| panic!("{what}: the matrix CSV: {e}"));
 }
 
@@ -785,7 +793,10 @@ fn an_unmodeled_templates_refusal_still_says_it_is_not_supported() {
         .project(
             &source,
             &cells,
-            &RenderOptions::new("equirectangular", "nearest"),
+            &RenderOptions::new(
+                fieldglass::Projection::Equirectangular,
+                fieldglass::Resampling::Nearest,
+            ),
         )
         .expect_err("refused")
         .message();
@@ -797,7 +808,10 @@ fn an_unmodeled_templates_refusal_still_says_it_is_not_supported() {
         .contour_polylines(
             &source,
             &cells,
-            &RenderOptions::new("equirectangular", "nearest"),
+            &RenderOptions::new(
+                fieldglass::Projection::Equirectangular,
+                fieldglass::Resampling::Nearest,
+            ),
             None,
         )
         .expect_err("refused")
@@ -845,7 +859,10 @@ fn a_warp_of_a_slice_nothing_places_is_refused_with_or_without_a_window() {
         .project(
             &field.source(),
             &cells,
-            &RenderOptions::new("equirectangular", "nearest"),
+            &RenderOptions::new(
+                fieldglass::Projection::Equirectangular,
+                fieldglass::Resampling::Nearest,
+            ),
         )
         .expect_err("nothing places it")
         .message();
@@ -1300,7 +1317,10 @@ fn a_reduced_grid_over_part_of_a_circle_is_refused_as_not_yet_placed() {
             .project(
                 &source,
                 &cells,
-                &fieldglass::RenderOptions::new("equirectangular", "nearest"),
+                &fieldglass::RenderOptions::new(
+                    fieldglass::Projection::Equirectangular,
+                    fieldglass::Resampling::Nearest,
+                ),
             )
             .expect_err("refused");
         assert_eq!(refusal.code(), "unsupported", "{what}");
@@ -1335,7 +1355,10 @@ fn a_reduced_grid_whose_list_is_unusable_keeps_the_generic_refusal() {
         .project(
             &source,
             &[Some(1.0); 12],
-            &fieldglass::RenderOptions::new("equirectangular", "nearest"),
+            &fieldglass::RenderOptions::new(
+                fieldglass::Projection::Equirectangular,
+                fieldglass::Resampling::Nearest,
+            ),
         )
         .expect_err("refused");
     assert_eq!(refusal.code(), "unsupported");

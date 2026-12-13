@@ -102,7 +102,14 @@ fn scale_offset_datasets_are_named_undecodable_with_the_reads_reason() {
             u.name,
             u.reason
         );
-        assert_eq!(u.cause, LeftOutCause::Unsupported, "{}", u.name);
+        assert_eq!(
+            u.cause,
+            LeftOutCause::UnsupportedCodec {
+                codec: "scaleoffset".to_string()
+            },
+            "{}",
+            u.name
+        );
     }
     let declined: Vec<&str> = meta.unsupported.iter().map(|u| u.name.as_str()).collect();
     assert_eq!(declined, ["Nbit_float_data_be", "Nbit_float_data_le"]);
@@ -280,9 +287,14 @@ fn of_several_chunks_a_filter_every_chunk_skipped_is_not_named() {
 /// extensible array, each also with its first chunk alone skipping it.
 #[test]
 fn of_several_chunks_an_optional_filter_that_ran_is_named() {
-    for (bytes, names, id) in [
-        (LZ4, &["lz4", "lz4_btree", "lz4_unlimited"][..], "32004"),
-        (BZIP2, &["bz"][..], "307"),
+    for (bytes, names, id, codec) in [
+        (
+            LZ4,
+            &["lz4", "lz4_btree", "lz4_unlimited"][..],
+            "32004",
+            "LZ4",
+        ),
+        (BZIP2, &["bz"][..], "307", "BZIP2"),
         // The first chunk skipped LZ4, as libhdf5 skips an optional filter
         // on a chunk it fails on, and the other three ran it: a filter that
         // ran on any chunk of the index's first block is named.
@@ -290,6 +302,7 @@ fn of_several_chunks_an_optional_filter_that_ran_is_named() {
             FIRST_SKIPPED,
             &["bt_first_skipped", "ea_first_skipped", "fa_first_skipped"][..],
             "32004",
+            "LZ4",
         ),
     ] {
         let r = reader(bytes);
@@ -311,6 +324,15 @@ fn of_several_chunks_an_optional_filter_that_ran_is_named() {
                 .expect_err("the read refuses it");
             assert_eq!(u.reason, err.to_string(), "{}", u.name);
             assert!(u.reason.contains(id), "{}: {}", u.name, u.reason);
+            // The filter by its registered name, as data (#1136).
+            assert_eq!(
+                u.cause,
+                LeftOutCause::UnsupportedCodec {
+                    codec: codec.to_string()
+                },
+                "{}",
+                u.name
+            );
         }
     }
 }

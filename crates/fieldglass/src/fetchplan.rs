@@ -138,6 +138,10 @@ impl CandidateOptions {
     }
 }
 
+crate::vocabulary::with_setters!(CandidateOptions {
+    Set step_hours: u32 => with_step_hours,
+});
+
 /// The runs of `source` that should have posted by the options' clock, newest
 /// first, as [`candidates`] answers it but in this crate's [`Error`].
 pub fn candidates_at(

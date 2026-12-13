@@ -79,7 +79,7 @@ pub use descriptor::Descriptor;
 pub use expand::{
     Expansion, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, Node, Replication, ReplicationCount,
 };
-pub use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 #[cfg(feature = "wmo-tables")]
 pub use message::{
     DataDescription, Identification, Message, Refusal, RefusalKind, TypicalTime, Year,

@@ -68,22 +68,41 @@ use crate::api::MessageFingerprint;
 // (#171), so the import is gated the way its readers are.
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 use crate::api::AxisValues;
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+use crate::api::Unreadable;
 #[cfg(feature = "analysis")]
 use crate::combine::CombineOp;
 use crate::error::{Error, ErrorLocation};
+#[cfg(any(feature = "render", feature = "analysis"))]
+use fieldglass_core::ScaleMode;
 
 /// How a decode should be shaped.
+///
+/// A key this does not take is refused, not ignored (#1075): a misspelt
+/// `dType` read as nothing would decode at the source's own width and say
+/// nothing.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct DecodeOptions {
     /// Element type to decode into. [`Dtype::Auto`] keeps the source's own
     /// width and is the only setting that never loses precision.
     #[serde(default)]
+    #[cfg_attr(
+        any(feature = "render", feature = "analysis"),
+        serde(deserialize_with = "crate::vocabulary::named")
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Dtype"))]
     pub dtype: Dtype,
 }
+
+crate::vocabulary::option_vocabulary!(Dtype, "dtype", [
+    Auto => "auto",
+    F32 => "f32",
+    F64 => "f64",
+]);
 
 impl DecodeOptions {
     /// The one field this type has.
@@ -99,15 +118,22 @@ impl DecodeOptions {
     }
 }
 
+crate::vocabulary::with_setters!(DecodeOptions {
+    Set dtype: Dtype => with_dtype,
+});
+
 /// How a decode to **draw** should be shaped: [`Session::decode_display`]'s
 /// options (#1082).
 ///
 /// A type of its own rather than a field on [`DecodeOptions`], because the two
 /// decodes return different types: `decode` a [`Field`], whose values are the
 /// file's, and `decode_display` a [`DisplayField`], whose values may not be.
+///
+/// A key this does not take is refused, not ignored, as on
+/// [`DecodeOptions`].
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct DisplayDecodeOptions {
@@ -121,6 +147,11 @@ pub struct DisplayDecodeOptions {
     pub reduction: u8,
     /// Element type to decode into, as [`DecodeOptions::dtype`].
     #[serde(default)]
+    #[cfg_attr(
+        any(feature = "render", feature = "analysis"),
+        serde(deserialize_with = "crate::vocabulary::named")
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Dtype"))]
     pub dtype: Dtype,
 }
 
@@ -135,6 +166,11 @@ impl DisplayDecodeOptions {
         }
     }
 }
+
+crate::vocabulary::with_setters!(DisplayDecodeOptions {
+    Set reduction: u8 => with_reduction,
+    Set dtype: Dtype => with_dtype,
+});
 
 /// Which slice of a variable a host asks for: the variable, its two image axes,
 /// and a position on every axis (#1073).
@@ -222,18 +258,56 @@ impl LineRequest {
     }
 }
 
+/// How line `b` of a combined line is read (#1075): along the axis the line
+/// runs on, or held at its one cell.
+///
+/// What [`Session::decode_line_combined`] and `line_through_combined` take in
+/// place of the `hold_b: bool` they took before. A JavaScript host sends it
+/// by name, as `"along"` or `"held"`, and refuses any other with the nearest
+/// suggested.
+#[cfg(feature = "analysis")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReadB {
+    /// The line runs along an axis of the map itself: `b` is read along it
+    /// too, point for point, and the line is a row or column of the combined
+    /// map. A host writes the clicked cell into both positions.
+    Along,
+    /// The line runs along a held axis (a time or a level): `b` is the one
+    /// value at its own position, its entry for the axis included, combined
+    /// with every step of `a`.
+    Held,
+}
+
+#[cfg(feature = "analysis")]
+crate::vocabulary::option_vocabulary!(ReadB, "readB", [
+    Along => "along",
+    Held => "held",
+]);
+
 /// How a field should be resampled onto a geographic box.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct WarpOptions {
-    /// Bilinear when true, nearest otherwise. A grid that is a list of cell
-    /// centers downgrades to nearest whatever this says.
-    #[serde(default = "yes")]
-    pub bilinear: bool,
+    /// Nearest or bilinear, bilinear when left out or `null`. A grid that is
+    /// a list of cell centers downgrades to nearest whatever this says.
+    ///
+    /// It replaced the `bilinear` boolean (#1075), and an unknown key is
+    /// refused, so a caller still sending `bilinear: false` hears about it
+    /// rather than getting a bilinear warp.
+    #[serde(
+        default = "bilinear",
+        deserialize_with = "crate::vocabulary::named_or_bilinear"
+    )]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::resampling_or_null")
+    )]
+    pub resampling: Resampling,
     /// Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the
     /// source grid's own extent.
     #[serde(default)]
@@ -255,15 +329,15 @@ pub struct WarpOptions {
 }
 
 #[cfg(feature = "render")]
-fn yes() -> bool {
-    true
+fn bilinear() -> Resampling {
+    Resampling::Bilinear
 }
 
 #[cfg(feature = "render")]
 impl Default for WarpOptions {
     fn default() -> Self {
         Self {
-            bilinear: true,
+            resampling: Resampling::Bilinear,
             bounds: None,
             width: None,
             height: None,
@@ -274,25 +348,32 @@ impl Default for WarpOptions {
 #[cfg(feature = "render")]
 impl WarpOptions {
     /// The resampling this warp wants, with the source grid's own extent as the
-    /// window. Assign [`bounds`](Self::bounds) afterwards for a manual one.
+    /// window. Set [`bounds`](Self::bounds) with
+    /// [`with_bounds`](Self::with_bounds) for a manual one.
     ///
     /// A constructor for the reason [`DecodeOptions::new`] gives.
     #[must_use]
-    pub fn new(bilinear: bool) -> Self {
+    pub fn new(resampling: Resampling) -> Self {
         Self {
-            bilinear,
-            bounds: None,
-            width: None,
-            height: None,
+            resampling,
+            ..Self::default()
         }
     }
 }
+
+#[cfg(feature = "render")]
+crate::vocabulary::with_setters!(WarpOptions {
+    Set resampling: Resampling => with_resampling,
+    Some bounds: [f64; 4] => with_bounds,
+    Some width: u32 => with_width,
+    Some height: u32 => with_height,
+});
 
 /// Color, decided once in Rust and exported as data.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct PaletteOptions {
@@ -301,8 +382,8 @@ pub struct PaletteOptions {
     #[serde(default)]
     pub colormap: Option<String>,
     /// A colormap given as its 768-byte lookup table instead of by name, as
-    /// [`RenderOptions::colormap_table`](crate::RenderOptions::colormap_table)
-    /// describes, and refused on the same terms.
+    /// [`ColormapChoice::Table`](crate::ColormapChoice::Table) describes, and
+    /// refused on the same terms. Naming a `colormap` as well is refused.
     #[serde(default)]
     pub colormap_table: Option<Vec<u8>>,
     /// Walk the colormap high-to-low. Applied after `colormap` is resolved,
@@ -320,33 +401,42 @@ pub struct PaletteOptions {
     /// symmetric about it. Validated like the two ends.
     #[serde(default)]
     pub center: Option<f64>,
-    /// `"linear"` (default) or `"log10"`.
-    #[serde(default)]
-    pub scale: Option<String>,
+    /// Linear or log10. Left out or `null`, linear.
+    #[serde(default, deserialize_with = "crate::vocabulary::named_or_default")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::scale_mode_or_null")
+    )]
+    pub scale: ScaleMode,
 }
 
 #[cfg(feature = "render")]
 impl PaletteOptions {
-    /// The two fields that pick the ramp and the transform; the display range
-    /// and the reversal are assigned afterwards.
-    ///
-    /// Both are `Option` because `None` is a real answer for each — the default
-    /// colormap, and the linear scale — so this is not "the required fields" so
-    /// much as "the ones a caller almost always states". A constructor for the
-    /// reason [`DecodeOptions::new`] gives.
+    /// Paint with `colormap`, by name or as a table. Every other field is set
+    /// with its own `with_*` setter, starting from [`Default`]: the default
+    /// colormap, linear, over the field's own range (#1075).
     #[must_use]
-    pub fn new(colormap: Option<&str>, scale: Option<&str>) -> Self {
-        Self {
-            colormap: colormap.map(str::to_string),
-            colormap_table: None,
-            reversed: false,
-            min: None,
-            max: None,
-            center: None,
-            scale: scale.map(str::to_string),
-        }
+    pub fn with_colormap(mut self, colormap: crate::ColormapChoice) -> Self {
+        (self.colormap, self.colormap_table) = crate::ColormapChoice::into_parts(Some(colormap));
+        self
+    }
+
+    /// The colormap these options name, by name or table, or the default.
+    pub(crate) fn resolved_colormap(
+        &self,
+    ) -> Result<std::borrow::Cow<'static, fieldglass_core::colormap::Colormap>, Error> {
+        crate::render::resolve_colormap(self.colormap_table.as_deref(), self.colormap.as_deref())
     }
 }
+
+#[cfg(feature = "render")]
+crate::vocabulary::with_setters!(PaletteOptions {
+    Set reversed: bool => with_reversed,
+    Some min: f64 => with_min,
+    Some max: f64 => with_max,
+    Some center: f64 => with_center,
+    Set scale: ScaleMode => with_scale,
+});
 
 /// The color range contours are spaced over when no levels are named: the
 /// range fields of `PaletteOptions`, so a host sends contours the range it
@@ -355,7 +445,7 @@ impl PaletteOptions {
 #[cfg(feature = "analysis")]
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct ContourOptions {
@@ -368,11 +458,24 @@ pub struct ContourOptions {
     /// A value to center the range on, as `PaletteOptions::center`.
     #[serde(default)]
     pub center: Option<f64>,
-    /// `"linear"` (default) or `"log10"`. The levels stay evenly spaced; the
-    /// scale decides which ranges are refused, as it does for a render.
-    #[serde(default)]
-    pub scale: Option<String>,
+    /// Linear or log10, linear when left out or `null`. The levels stay evenly
+    /// spaced; the scale decides which ranges are refused, as it does for a
+    /// render.
+    #[serde(default, deserialize_with = "crate::vocabulary::named_or_default")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::scale_mode_or_null")
+    )]
+    pub scale: ScaleMode,
 }
+
+#[cfg(feature = "analysis")]
+crate::vocabulary::with_setters!(ContourOptions {
+    Some min: f64 => with_min,
+    Some max: f64 => with_max,
+    Some center: f64 => with_center,
+    Set scale: ScaleMode => with_scale,
+});
 
 /// A painted raster: RGBA bytes plus the dimensions they cover.
 #[cfg(feature = "render")]
@@ -757,11 +860,7 @@ pub fn pack_values(raw: &[Option<f64>], options: &DecodeOptions) -> (Values, Vec
         max: (valid_count > 0).then_some(max),
         valid_count,
     };
-    (
-        Values::build(values, &mask, options.dtype.clone()),
-        mask,
-        stats,
-    )
+    (Values::build(values, &mask, options.dtype), mask, stats)
 }
 
 /// The half of a decode that is the same whichever way the container was
@@ -995,6 +1094,7 @@ fn left_out_wire(l: fieldglass_core::LeftOut) -> LeftOutArray {
         Core::UnreadableMetadata => LeftOutCause::UnreadableMetadata,
         Core::TooFewDimensions { rank } => LeftOutCause::TooFewDimensions { rank },
         Core::Coordinate => LeftOutCause::Coordinate,
+        Core::UnsupportedCodec { codec } => LeftOutCause::UnsupportedCodec { codec },
         // No wildcard: core's enum is exhaustive so that a new code fails to
         // build here, where its wire spelling has to be decided.
     };
@@ -1027,7 +1127,10 @@ fn listing(
     source: &dyn ArraySource,
     not_written: &mut dyn FnMut(&RenderableArray, usize, usize) -> Option<String>,
 ) -> Vec<VariableInfo> {
-    let notes = PlacementNotes::new(source);
+    // Asked once for the whole listing: a Zarr store answers it by building
+    // each array's codec chain (#1136).
+    let undecodable = source.undecodable();
+    let notes = PlacementNotes::new(source, &undecodable);
     renderable_arrays(source.group())
         .into_iter()
         .enumerate()
@@ -1040,6 +1143,15 @@ fn listing(
             );
             let (placed_by_name, not_placed) = notes.of(&v, default_y, default_x);
             let coordinates_not_written = not_written(&v, default_y, default_x);
+            // A read of it fails in this build, and says why (#1136). Listed
+            // all the same, so no index moves with the build's codecs.
+            let unreadable = undecodable
+                .iter()
+                .find(|u| u.name == v.name)
+                .map(|u| Unreadable {
+                    reason: u.reason.clone(),
+                    cause: left_out_wire(u.clone()).cause,
+                });
             VariableInfo {
                 // Position in *this* list, not anything the reader numbers by: a
                 // host should never have to know that a reader counts every array
@@ -1065,6 +1177,7 @@ fn listing(
                 placed_by_name,
                 not_placed,
                 coordinates_not_written,
+                unreadable,
                 name: v.name,
             }
         })
@@ -1718,20 +1831,21 @@ pub fn line_through(
 /// [`line_through`] is.
 ///
 /// `a` and `b` each name an array and a position on every axis of it, as
-/// [`line_through`] takes them. Both lines run along `along_dim`. With `hold_b`
-/// false it must be the same axis, by name and length, in each array; with
-/// `hold_b` true `b` is one cell and its axes are its own (#1220).
+/// [`line_through`] takes them. Both lines run along `along_dim`. With
+/// [`ReadB::Along`] it must be the same axis, by name and length, in each
+/// array; with [`ReadB::Held`] `b` is one cell and its axes are its own
+/// (#1220).
 ///
-/// `hold_b` says which kind of axis the line runs along, which only the host
+/// `read_b` says which kind of axis the line runs along, which only the host
 /// knows:
 ///
-/// * `false`, an axis of the map itself: `b` is read along it too, point for
-///   point, and the line is a row or column of the combined map. A host writes
-///   the clicked cell into both positions. Each entry for `along_dim` is
-///   ignored, as on a single line.
-/// * `true`, a held axis (a time or a level): `b` is the one value at its own
-///   position, its entry for `along_dim` included, combined with every step of
-///   `a`. That is what the map shows as Field A steps along the axis with
+/// * [`ReadB::Along`], an axis of the map itself: `b` is read along it too,
+///   point for point, and the line is a row or column of the combined map. A
+///   host writes the clicked cell into both positions. Each entry for
+///   `along_dim` is ignored, as on a single line.
+/// * [`ReadB::Held`], a held axis (a time or a level): `b` is the one value at
+///   its own position, its entry for `along_dim` included, combined with every
+///   step of `a`. That is what the map shows as Field A steps along the axis with
 ///   Field B where it is drawn, so the point at `a`'s own entry is the map's
 ///   value (#1208).
 ///
@@ -1755,7 +1869,7 @@ pub fn line_through_combined(
     a: (&str, &[u32]),
     b: (&str, &[u32]),
     along_dim: u32,
-    hold_b: bool,
+    read_b: ReadB,
     op: CombineOp,
     options: &DecodeOptions,
 ) -> Result<Line, Error> {
@@ -1771,7 +1885,7 @@ pub fn line_through_combined(
         .collect();
     // A held `b` is its one cell, read alone and checked against `b`'s own
     // axes: its along axis need not match `a`'s in name or length (#1220).
-    let cells: Vec<Option<f64>> = if hold_b {
+    let cells: Vec<Option<f64>> = if read_b == ReadB::Held {
         let held = cell_through(source, b.0, along_dim, b.1)?;
         points_a
             .iter()
@@ -2231,11 +2345,13 @@ struct PlacementNotes<'s> {
 
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl<'s> PlacementNotes<'s> {
-    fn new(source: &'s dyn ArraySource) -> Self {
+    /// `undecodable` is what `source` names undecodable, asked once by the
+    /// listing.
+    fn new(source: &'s dyn ArraySource, undecodable: &[fieldglass_core::LeftOut]) -> Self {
         Self {
             source,
             ranges: std::cell::RefCell::new(HashMap::new()),
-            undecodable: source.undecodable().into_iter().map(|l| l.name).collect(),
+            undecodable: undecodable.iter().map(|l| l.name.clone()).collect(),
         }
     }
 
@@ -3470,7 +3586,7 @@ impl Session {
                 "decode_slice",
             ));
         }
-        let decode = DecodeOptions::new(options.dtype.clone());
+        let decode = DecodeOptions::new(options.dtype);
         if options.reduction == 0 {
             let field = self.decode(index, &decode)?;
             return Ok(DisplayField {
@@ -3578,7 +3694,7 @@ impl Session {
         let prefix = fieldglass_grib2::MessagePrefix::parse(bytes)?;
         let raster =
             prefix.decode_display(fieldglass_grib2::DecodeOptions::new(options.reduction))?;
-        let decode = DecodeOptions::new(options.dtype.clone());
+        let decode = DecodeOptions::new(options.dtype);
         Ok(grib2_display_field(prefix.message(), &raster, &decode))
     }
 
@@ -3667,10 +3783,15 @@ impl Session {
     /// The arrays this container lists that a read cannot decode in this
     /// build, each with the error a read of it returns (#1855): an HDF5
     /// dataset stored with a filter Fieldglass does not undo, such as
-    /// scale-offset.
+    /// scale-offset, or a Zarr array whose codec chain this build does not
+    /// decode, such as bz2, or any array of a build without the Zarr
+    /// `codecs` feature (#1136). The cause names the codec or filter when
+    /// the reader can.
     ///
-    /// Each is still in [`Session::variables`] or [`Session::undrawable`],
-    /// whichever it was in; this names them beside those lists, so a host
+    /// Each is still in [`Session::variables`], marked by its
+    /// [`VariableInfo::unreadable`](crate::VariableInfo::unreadable), or in
+    /// [`Session::undrawable`], whichever it was in; this names them beside
+    /// those lists, so a host
     /// offers none of them for drawing and says why. A coordinate named here
     /// is placed as if absent, a 1-D axis, a 2-D pair, WRF's corners or a
     /// geostationary scan angle, so a variable on it is drawn source-only or
@@ -4025,11 +4146,11 @@ impl Session {
     /// One line through a combined map (#1208): line `a` combined point by
     /// point with line `b` under `op`, both along the same `along_dim`.
     ///
-    /// Each request is what [`Session::decode_line`] takes. With `hold_b`
-    /// false the line runs along an axis of the map and `b` is read along it
-    /// too; with `hold_b` true it runs along a held axis (a time or a level)
-    /// and `b` is its one cell at its own position, combined with every step
-    /// of `a`. See `line_through_combined` for the rule and what the line is
+    /// Each request is what [`Session::decode_line`] takes. With
+    /// [`ReadB::Along`] the line runs along an axis of the map and `b` is read
+    /// along it too; with [`ReadB::Held`] it runs along a held axis (a time or
+    /// a level) and `b` is its one cell at its own position, combined with
+    /// every step of `a`. See `line_through_combined` for the rule and what the line is
     /// labeled with (named in prose: it needs `netcdf` or `zarr` as well, and
     /// this method is on every build with `analysis`).
     ///
@@ -4043,12 +4164,12 @@ impl Session {
         &self,
         a: &LineRequest,
         b: &LineRequest,
-        hold_b: bool,
+        read_b: ReadB,
         op: CombineOp,
         options: &DecodeOptions,
     ) -> Result<Line, Error> {
         #[cfg(not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
-        let _ = (a, b, hold_b, op, options);
+        let _ = (a, b, read_b, op, options);
         if a.along_dim != b.along_dim {
             return Err(Error::invalid_option(format!(
                 "the two lines of a combined line run along the same axis; `a` reads along \
@@ -4086,7 +4207,7 @@ impl Session {
                     (name(a.variable)?, &a.slice_indices),
                     (name(b.variable)?, &b.slice_indices),
                     a.along_dim,
-                    hold_b,
+                    read_b,
                     op,
                     options,
                 )
@@ -4542,29 +4663,32 @@ impl Session {
     /// is [`GridUnresolved`](crate::Placement::GridUnresolved) is refused as [`Error::Unsupported`]
     /// before anything else: its one row of cells is not a picture of its grid.
     ///
-    /// **`flip_y` composes with the field's own row order, it does not replace
-    /// it.** Grid point `(i, j)` paints at pixel `(i, j)`, so a field
+    /// **`orientation` composes with the field's own row order, it does not
+    /// replace it.** Grid point `(i, j)` paints at pixel `(i, j)`, so a field
     /// stored south-to-north (`jScansPositively`) arrives upside down on a
-    /// canvas whose first row is the top; `false` therefore means *north up*,
-    /// not *rows as stored*, and `true` asks for the other one. This is the same
-    /// question [`Scan::flips_source_rows`] answers for
+    /// canvas whose first row is the top; [`Orientation::NorthUp`] therefore
+    /// turns it over, and [`Orientation::Flipped`] asks for the other one. This
+    /// is the same question [`Scan::flips_source_rows`] answers for
     /// [`crate::render::probe_pixel`] and [`crate::render::overlay_polylines`],
     /// asked here so all three agree about which row a pixel is (#573). A host
-    /// that composed the flag itself before calling this would flip twice;
+    /// that composed the scan itself before calling this would flip twice;
     /// hand the user's request straight through instead.
+    ///
+    /// [`Orientation::NorthUp`]: crate::Orientation::NorthUp
+    /// [`Orientation::Flipped`]: crate::Orientation::Flipped
     #[cfg(feature = "render")]
     pub fn render(
         &self,
         field: &Field,
         options: &PaletteOptions,
-        flip_y: bool,
+        orientation: crate::Orientation,
     ) -> Result<Raster, Error> {
         field.georef.check_drawable()?;
         paint_cells(
             &Cells::from(field),
             field.stats.min.zip(field.stats.max),
             options,
-            flip_y,
+            orientation,
         )
     }
 
@@ -4584,12 +4708,12 @@ impl Session {
         field: &DisplayField,
         full: Option<&Stats>,
         options: &PaletteOptions,
-        flip_y: bool,
+        orientation: crate::Orientation,
     ) -> Result<Raster, Error> {
         field.georef.check_drawable()?;
         let extremes =
             crate::full_field_extremes(full, field.mask.contains(&1), options.min, options.max)?;
-        paint_cells(&Cells::from(field), extremes, options, flip_y)
+        paint_cells(&Cells::from(field), extremes, options, orientation)
     }
 
     /// Sample one geographic point out of a field.
@@ -4984,7 +5108,7 @@ fn trace_contours(
         options.min,
         options.max,
         options.center,
-        crate::color_range::scale_is_log10(options.scale.as_deref())?,
+        options.scale.is_logarithmic(),
     )?;
     let chosen: Vec<f64> = if levels.is_empty() {
         match range.used() {
@@ -5187,11 +5311,7 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
         }
         field.values.get(k)
     };
-    let method = if options.bilinear {
-        Resampling::Bilinear
-    } else {
-        Resampling::Nearest
-    };
+    let method = options.resampling;
     // As the render path chooses it: a nearest sample on a reduced grid reads
     // the cell showing the point nearest the pixel (#1759).
     let inverse = match Resampling::from_grid(geometry.resampling(), method) {
@@ -5272,11 +5392,8 @@ fn build_palette(
 ) -> Result<(Palette, ColorRange), Error> {
     #[cfg(test)]
     PALETTE_BUILDS.with(|n| n.set(n.get() + 1));
-    let colormap = crate::render::resolve_colormap(
-        options.colormap_table.as_deref(),
-        options.colormap.as_deref(),
-    )?;
-    let scale = crate::render::parse_scale(options.scale.as_deref())?;
+    let colormap = options.resolved_colormap()?;
+    let scale = options.scale;
     let range = crate::color_range(
         extremes,
         options.min,
@@ -5298,7 +5415,7 @@ fn paint_cells(
     field: &Cells<'_>,
     extremes: Option<(f64, f64)>,
     options: &PaletteOptions,
-    flip_y: bool,
+    orientation: crate::Orientation,
 ) -> Result<Raster, Error> {
     // The raster is the field's stated shape, so that has to be the shape
     // of the values it holds (#913).
@@ -5314,7 +5431,10 @@ fn paint_cells(
     }
     let (palette, range) = build_palette(extremes, options)?;
     let values = field.values.to_f64();
-    let flip = field.georef.scan.flips_source_rows(flip_y);
+    let flip = field
+        .georef
+        .scan
+        .flips_source_rows(orientation.is_flipped());
     let (rgba, counts) = palette.paint_counted(&values, Some(field.mask), field.ni, field.nj, flip);
     // `paint` answers an empty buffer for a raster whose byte count this
     // target cannot address (`usize` is 32 bits on wasm32, the host this
@@ -6480,7 +6600,7 @@ mod tests {
             &field,
             &WarpOptions {
                 bounds: None,
-                bilinear: false,
+                resampling: Resampling::Nearest,
                 width: None,
                 height: None,
             },
@@ -6902,6 +7022,11 @@ mod grib2_compiled_out {
         }
     }
 }
+
+// Finding messages and variables by name (#1071). A child module, as `window`
+// is, so the rest of this file is unchanged by it.
+mod lookup;
+pub use lookup::{KeyCondition, MessageFilter, variable_named};
 
 // A lat/lon box planned into the chunks of a Zarr store it touches, and decoded
 // from them (#1083). A child module so it reaches the arrays arm without

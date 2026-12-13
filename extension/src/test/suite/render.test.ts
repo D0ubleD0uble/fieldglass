@@ -35,6 +35,8 @@ import {
   gribFieldLabel,
   lineIndices,
   listVariables,
+  readable,
+  sliceInventory,
   refreshedP1Value,
   resolveGribCompare,
   resolveInterval,
@@ -43,6 +45,7 @@ import {
   type GridReadyMessage,
 } from "../../provider";
 import { loadNative, type MessageListing, type RenderOptions } from "../../native";
+import { inventoryHtml } from "../../inventory";
 import {
   buildGraticule,
   flattenLonLatLines,
@@ -90,7 +93,7 @@ function fixturePath(name: string): string {
 }
 
 function defaultRenderOptions(): RenderOptions {
-  return { projection: "source", resampling: "nearest", flipY: false };
+  return { projection: "source", resampling: "nearest", orientation: "north_up" };
 }
 
 // --------------------------------------------------------------------------
@@ -451,7 +454,7 @@ suite("Render pipeline", () => {
     const eqr: RenderOptions = {
       projection: "equirectangular",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const auto = handle.renderGrid(0, eqr);
 
@@ -505,7 +508,7 @@ suite("Render pipeline", () => {
     const merc = handle.renderGrid(0, {
       projection: "web_mercator",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     });
 
     // Web Mercator is a warped lat/lon target, so it echoes geographic bounds.
@@ -539,7 +542,7 @@ suite("Render pipeline", () => {
       centerLat: 55.0,
       centerLon: -100.0,
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     });
     // Azimuthal targets fit a disc to the raster — no lat/lon-box extent.
     assert.ok(
@@ -555,7 +558,7 @@ suite("Render pipeline", () => {
       projectionPreset: "north",
       centerLon: -45.0,
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     });
     assert.ok(polar.usedLatMin === undefined || polar.usedLatMin === null);
     assert.ok(/polar stereographic/.test(polar.projectionSummary), polar.projectionSummary);
@@ -1222,7 +1225,6 @@ suite("render-panel HTML", () => {
         undefined,
         false,
       );
-      assert.strictEqual(html.includes('class="render-btn"'), renders, `${name}: Render button`);
       assert.strictEqual(html.includes("Render not available"), !renders, `${name}: unrenderable note`);
     }
   });
@@ -1299,8 +1301,7 @@ suite("render-panel HTML", () => {
       undefined,
       false,
     );
-    assert.ok(!html.includes('class="render-btn"'), "no Render button for an unmodeled template");
-    assert.ok(html.includes("Render not available"), "the unrenderable note instead");
+    assert.ok(html.includes("Render not available"), "the unrenderable note");
   });
 
   test("an unplaceable grid renders but offers no map target (#776)", () => {
@@ -1543,7 +1544,7 @@ suite("overlay projection (native)", () => {
     const eqr: RenderOptions = {
       projection: "equirectangular",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const out = handle.projectOverlay(0, eqr, { latlon: coast.latlon, ringLengths: coast.ringLengths });
     const total = Array.from(out.segLengths).reduce((a, b) => a + b, 0);
@@ -1573,7 +1574,7 @@ suite("overlay projection (native)", () => {
     const opts: RenderOptions = {
       projection: "web_mercator",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
       boundsLatMin: 86,
       boundsLatMax: 88,
       boundsLonMin: -10,
@@ -1623,7 +1624,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
 
     const warped = handle.renderGrid(
       { variable: sst.index, yDim: 2, xDim: 3, sliceIndices: indices },
-      { projection: "equirectangular", resampling: "nearest", flipY: false },
+      { projection: "equirectangular", resampling: "nearest", orientation: "north_up" },
     );
     assert.ok(warped.width > 0 && warped.height > 0);
     assert.ok(warped.usedLatMin !== undefined, "warp echoes its extent back");
@@ -1678,7 +1679,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       {
       projection: "equirectangular",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     },
     );
     assert.ok(auto.xy.length > 0, "auto-level contours produce runs");
@@ -1691,7 +1692,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     },
       { interval: 2 },
     );
@@ -1704,7 +1705,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     assert.ok(sst);
     const indices = sst.dims.map(() => 0);
     const [y, x] = [sst.detectedYDim ?? 2, sst.detectedXDim ?? 3];
-    const opts = { projection: "source" as const, resampling: "nearest" as const, flipY: false };
+    const opts = { projection: "source" as const, resampling: "nearest" as const, orientation: "north_up" as const };
 
     // A pixel well inside the 180×89 grid resolves to a cell.
     const r = handle.probePixel({ variable: sst.index, yDim: y, xDim: x, sliceIndices: indices }, opts, 90, 44);
@@ -1832,7 +1833,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     const coast = loadVectorLayer("coastline");
     const out = handle.projectOverlay(
       { variable: sst.index, yDim: 2, xDim: 3, sliceIndices: [] },
-      { projection: "equirectangular", resampling: "nearest", flipY: false },
+      { projection: "equirectangular", resampling: "nearest", orientation: "north_up" },
       { latlon: coast.latlon, ringLengths: coast.ringLengths },
     );
     const total = Array.from(out.segLengths).reduce((a, b) => a + b, 0);
@@ -1890,7 +1891,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       // And the default actually geolocates — reprojection is what #218 is for.
       const rendered = handle.renderGrid(
         { variable: v.index, yDim: y, xDim: x, sliceIndices: v.dims.map(() => 0) },
-        { projection: "equirectangular", resampling: "nearest", flipY: false },
+        { projection: "equirectangular", resampling: "nearest", orientation: "north_up" },
       );
       assert.ok(
         rendered.projectionSummary.includes("curvilinear"),
@@ -1943,7 +1944,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     );
     const rendered = handle.renderGrid(
       { variable: qa.index, yDim: spec.yDim, xDim: spec.xDim, sliceIndices: spec.sliceIndices },
-      { projection: "source", resampling: "nearest", flipY: false },
+      { projection: "source", resampling: "nearest", orientation: "north_up" },
     );
     assert.ok(rendered.width > 0 && rendered.height > 0, "the default plane draws");
 
@@ -2263,20 +2264,20 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       meta,
       undefined,
       false,
-      listVariables(native, handle),
     );
-    assert.ok(!html.includes("Render packed<"), "no Render for packed");
-    for (const name of ["field", "skipped", "unwritten"]) {
-      assert.ok(html.includes(`Render ${name}<`), `${name} keeps its Render`);
-    }
     assert.ok(html.includes("<td>packed</td>"), "packed is in the not-decoded table");
 
-    // The handle names the same two, and no picker of the render panel (the
-    // variable, Field B, the V component) offers packed.
+    // The handle names the same two. The render panel's picker lists packed,
+    // marked with the filter by name, so it can show it grayed out with why
+    // rather than hide it (#1136), and no render starts on it.
     assert.deepStrictEqual(handle.undecodable().map((u) => u.name), ["packed", "x"]);
     const listed = listVariables(native, handle);
-    assert.ok(!listed.some((v) => v.name === "packed"), "no picker offers packed");
-    assert.ok(handle.variables().some((v) => v.name === "packed"), "it is still listed");
+    const packed = listed.find((v) => v.name === "packed");
+    assert.ok(packed, "the picker lists packed");
+    assert.deepStrictEqual(packed.unreadable?.cause, { code: "unsupported_codec", codec: "scaleoffset" });
+    assert.match(packed.unreadable?.reason ?? "", /HDF5 filter id 6/, "with the read's refusal");
+    assert.ok(!readable(packed), "and no render starts on it");
+    assert.ok(listed.filter((v) => v.name !== "packed").every(readable), "the others are readable");
 
     // `field` lies on `x`, which cannot be decoded: it renders source-only,
     // where every render of it failed with the filter's refusal, and says why.
@@ -2287,6 +2288,36 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     const drawn = handle.decodeSlice({ ...slice, sliceIndices: [0, 0] });
     assert.deepStrictEqual([drawn.ni, drawn.nj], [6, 4], "and decodes");
     assert.match(field.notPlaced ?? "", /"x" cannot be decoded/, "and says why it is not placed");
+
+    // The editor's list beside the map shows packed, but its row has no Draw
+    // button: a click would start a render that fails. It says which filter,
+    // with the read's refusal as the tooltip (#1136).
+    const inventory = sliceInventory(handle, listed, meta, "file");
+    const rows = inventory.sections.flatMap((s) => s.rows);
+    const row = rows.find((r) => r.name === "packed");
+    assert.ok(row, "the list has packed");
+    assert.strictEqual(row.target, null, "packed has no target");
+    assert.strictEqual(row.reason, "can't be read in this build: scaleoffset");
+    assert.match(row.reasonTitle ?? "", /HDF5 filter id 6/);
+    assert.ok(rows.find((r) => r.name === "field")?.target, "field still draws");
+    // Read off the handle alone, as a Zarr store's list is, packed is one of
+    // the variables rather than of the file's undecoded ones: the same.
+    const bare = sliceInventory(handle, listed, undefined, "store").sections.flatMap((s) => s.rows);
+    const bareRow = bare.find((r) => r.name === "packed");
+    assert.ok(bareRow, "the bare list has packed");
+    assert.strictEqual(bareRow.target, null, "with no target there either");
+    assert.strictEqual(bareRow.reason, "can't be read in this build: scaleoffset");
+    assert.match(bareRow.reasonTitle ?? "", /HDF5 filter id 6/);
+    const listHtml = inventoryHtml(inventory, null);
+    assert.ok(
+      !new RegExp(`class="inv-draw" data-variable-index="${packed.index}"`).test(listHtml),
+      "no button.inv-draw for packed",
+    );
+    assert.match(listHtml, new RegExp(`class="inv-draw" data-variable-index="${field.index}"`), "field has one");
+    assert.match(
+      listHtml,
+      /<div class="inv-reason" title="[^"]*HDF5 filter id 6[^"]*">Can't be drawn: can&#39;t be read in this build: scaleoffset<\/div>/,
+    );
     handle.close();
   });
 

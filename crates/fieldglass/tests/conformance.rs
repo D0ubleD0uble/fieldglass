@@ -224,7 +224,16 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/display_prefix_without_a_pyramid",
     "error/display_without_a_pyramid",
     "error/display_without_full_stats",
+    // A filter condition with nothing to compare, a filter asked of a file
+    // addressed by variable, and the variable lookup's three refusals: a name
+    // in two groups, a name no variable has, and a message stream (#1071).
+    "error/find_messages/empty_value",
+    "error/find_messages/no_values",
+    "error/find_messages/wrong_addressing",
     "error/invalid_option",
+    // A decode options object with a key it does not read (#1075): refused,
+    // where it used to decode at the file's own width.
+    "error/invalid_option_decode_key",
     // A decode options object no host can read (#1073): refused with the
     // code, on every host.
     "error/invalid_option_dtype",
@@ -243,6 +252,10 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/unsupported",
     "error/unsupported_format",
     "error/unsupported_template",
+    "error/variable/ambiguous",
+    "error/variable/no_such_variable",
+    "error/variable/not_at_the_root",
+    "error/variable/wrong_addressing",
     "error/wrong_addressing",
     // A line's refusals (#172): the three a slice has, plus an axis to read
     // along that the variable does not have.
@@ -261,8 +274,8 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // (ADR-0019 D7); a probe answers `null`.
     "icon/contours/auto",
     "icon/contours/explicit",
-    "icon/render/flip_false",
-    "icon/render/flip_true",
+    "icon/render/flipped",
+    "icon/render/north_up",
     "icon/warp/bilinear",
     "icon/warp/nearest",
     "icon/warp/sized",
@@ -278,6 +291,9 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "non_finite_coordinates/decode_slice/hole",
     "non_finite_coordinates/decode_slice/infinite_end",
     "non_finite_coordinates/decode_slice/masked",
+    // A slice of a variable stored through a filter this build does not
+    // decode, which its `unreadable` names (#1136).
+    "unreadable/decode_slice",
     "uv_grib1/vector_pairing/past_the_end",
     "uv_grib1/vector_pairing/u_past_the_end",
     "uv_grib2/vector_pairing/past_the_end",
@@ -516,7 +532,7 @@ fn assert_support_agrees(session: &fieldglass::Session, field: &fieldglass::Fiel
             continue;
         }
         let mut options = RenderOptions::default();
-        options.projection = projection.to_string();
+        options.projection = projection.parse().expect("a projection");
         let contours = contour_polylines(&source, &values, &options, None);
         assert_eq!(
             supports.contours,
@@ -540,7 +556,7 @@ fn assert_support_agrees(session: &fieldglass::Session, field: &fieldglass::Fiel
             arrows.as_ref().err(),
         );
     }
-    let long = session.field_csv(&source, &values, "long");
+    let long = session.field_csv(&source, &values, fieldglass::CsvFormat::Long);
     assert_eq!(
         supports.long_csv,
         long.is_ok(),
@@ -594,8 +610,8 @@ fn assert_bilinear_agrees(
     }
     let draw = |resampling: &str| {
         let mut options = RenderOptions::default();
-        options.projection = "mollweide".to_string();
-        options.resampling = resampling.to_string();
+        options.projection = fieldglass::Projection::Mollweide;
+        options.resampling = resampling.parse().expect("a resampling");
         project(source, values, &options)
             .unwrap_or_else(|e| panic!("{what}: a reprojectable grid warps: {e}"))
     };
@@ -787,7 +803,7 @@ fn assert_refusals_name_the_family(
     .expect_err("a space view takes no arrows")
     .message();
     let long = session
-        .field_csv(&source, &values, "long")
+        .field_csv(&source, &values, fieldglass::CsvFormat::Long)
         .expect_err("a space view takes no long CSV")
         .message();
     for (op, message) in [

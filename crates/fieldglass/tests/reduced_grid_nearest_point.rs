@@ -48,7 +48,10 @@ fn values(field: &Field) -> Vec<Option<f64>> {
 }
 
 fn options(resampling: &str) -> RenderOptions {
-    RenderOptions::new("equirectangular", resampling)
+    RenderOptions::new(
+        fieldglass::Projection::Equirectangular,
+        resampling.parse().expect("a resampling"),
+    )
 }
 
 /// The grid as its definition places it: each row's latitude and length, and
@@ -205,7 +208,7 @@ fn a_pixel_shows_the_nearer_point_of_its_row_not_its_columns() {
     assert!((probe.i - 51.5 / 2.8125).abs() < 1e-9, "i = {}", probe.i);
     // And its nearest warp, one pixel centered there.
     let mut nearest = WarpOptions::default();
-    nearest.bilinear = false;
+    nearest.resampling = fieldglass::Resampling::Nearest;
     nearest.bounds = Some([lat - 1e-6, lat + 1e-6, 51.5 - 1e-6, 51.5 + 1e-6]);
     nearest.width = Some(1);
     nearest.height = Some(1);
@@ -416,7 +419,7 @@ fn a_bilinear_render_blends_the_widened_raster_as_before() {
         let mut widened = field.clone();
         widened.georef.points_per_row = None;
         let mut bilinear = WarpOptions::default();
-        bilinear.bilinear = true;
+        bilinear.resampling = fieldglass::Resampling::Bilinear;
         bilinear.width = Some(400);
         bilinear.height = Some(200);
         bilinear.bounds = Some([-90.0, 90.0, 0.0, 360.0]);
@@ -425,7 +428,7 @@ fn a_bilinear_render_blends_the_widened_raster_as_before() {
         assert_eq!(a, b, "Session::warp");
         // And a nearest warp does tell them apart, so the two above are the
         // rows read alike rather than ignored.
-        bilinear.bilinear = false;
+        bilinear.resampling = fieldglass::Resampling::Nearest;
         assert_ne!(
             session.warp(&field, &bilinear).unwrap(),
             session.warp(&widened, &bilinear).unwrap()

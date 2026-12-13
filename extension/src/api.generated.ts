@@ -522,6 +522,29 @@ export interface CombineOpInfo {
 }
 
 /**
+ * Which way a vector's two components run (#1075): east and north, or along
+ * the grid's own axes.
+ *
+ * GRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3
+ * bit 5), which
+ * `MessageInfo::component_frame` reads. What
+ * `component_frame` and the `render::VectorOptions::component_frame` field
+ * take in place of the `grid_relative` booleans they took before. A
+ * JavaScript host sends it by name.
+ */
+export type ComponentFrame =
+  /**
+   * `u` runs east and `v` north, at every cell. The default.
+   */
+  | "earth_relative"
+  /**
+   * `u` runs along the grid's `x` axis and `v` along its `y` axis, which
+   * on a projected grid turn away from east and north by the grid's
+   * convergence angle. HRRR and NAM state this.
+   */
+  | "grid_relative";
+
+/**
  * The color range contours are spaced over when no levels are named: the
  * range fields of `PaletteOptions`, so a host sends contours the range it
  * renders with and the two agree (#1155). Every field `None` is the field's
@@ -541,14 +564,19 @@ export interface ContourOptions {
    */
   min?: number | null;
   /**
-   * `"linear"` (default) or `"log10"`. The levels stay evenly spaced; the
-   * scale decides which ranges are refused, as it does for a render.
+   * Linear or log10, linear when left out or `null`. The levels stay evenly
+   * spaced; the scale decides which ranges are refused, as it does for a
+   * render.
    */
-  scale?: string | null;
+  scale?: ScaleMode | null;
 }
 
 /**
  * How a decode should be shaped.
+ *
+ * A key this does not take is refused, not ignored (#1075): a misspelt
+ * `dType` read as nothing would decode at the source's own width and say
+ * nothing.
  */
 export interface DecodeOptions {
   /**
@@ -613,6 +641,9 @@ export interface DimensionInfo {
  * A type of its own rather than a field on `DecodeOptions`, because the two
  * decodes return different types: `decode` a `Field`, whose values are the
  * file's, and `decode_display` a `DisplayField`, whose values may not be.
+ *
+ * A key this does not take is refused, not ignored, as on
+ * `DecodeOptions`.
  */
 export interface DisplayDecodeOptions {
   /**
@@ -933,6 +964,39 @@ export type ApiError =
      * Which variable the call was reading, when it was one.
      */
     location: ErrorLocation;
+  }
+  /**
+   * A variable name that names no variable (#1071): no variable listed by
+   * `Session::variables` is called that, or ends in it.
+   */
+  | {
+    code: "no_such_variable";
+    /**
+     * The name that was asked for, as given. Not `name`, which a
+     * thrown JavaScript error already has.
+     */
+    variable: string;
+  }
+  /**
+   * A variable name that could mean more than one variable (#1071): it is
+   * the end of several variables' paths, such as `t2m` for both
+   * `analysis/t2m` and `forecast/t2m`, and the whole name of none.
+   *
+   * Refused rather than picked, since either answer could be the wrong
+   * field. A host shows the candidates and asks for one by its whole name,
+   * which always finds it.
+   */
+  | {
+    code: "ambiguous_variable";
+    /**
+     * The name that was asked for, as given.
+     */
+    variable: string;
+    /**
+     * The whole name of every variable it could mean, in the order
+     * `Session::variables` lists them.
+     */
+    candidates: string[];
   };
 
 /**
@@ -942,7 +1006,7 @@ export type ApiError =
  * the section and its byte offset, and for a data section the template it
  * unpacks; a session reading arrays knows the variable. The same fields say
  * where a validator's finding is (#2003). Built from the reader's
- * `ErrorLocation`.
+ * `FieldglassErrorLocation`.
  */
 export interface ErrorLocation {
   /**
@@ -1534,7 +1598,8 @@ export interface InnerChunkRef {
  * the half pixel a line sits up and left of the cells it separates.
  *
  * Rows follow `render`. When `render` flips the rows (the field's
- * `georef().scan.jPositive` differs from the `flipY` passed to `render`), row
+ * `georef().scan.jPositive` is true and the orientation passed to `render`
+ * is `"north_up"`, or it is false and the orientation `"flipped"`), row
  * `j` is pixel row `nj - 1 - j`, so the vertex is drawn at
  * `y = nj - j - 0.5`; `x` is never flipped. `nj` is the field's row count.
  * On a global west-to-east grid the tracer also crosses the seam, so `i`
@@ -1558,6 +1623,50 @@ export interface Isoline {
    */
   segments: ([number, number, number, number])[];
 }
+
+/**
+ * One condition of a `MessageFilter`: the key's value is one of these, or
+ * none of them (#1071).
+ *
+ * `grib_ls -w` writes the two as `key=a/b` and `key!=a/b`. A value is
+ * compared the way `grib_ls` compares it:
+ *
+ * * as text, exactly, case and all;
+ * * as a number when it reads as one and the key has a number, so `10.0`
+ *   is the level `10` and `6` the step of a message 6 hours out. An integer,
+ *   a decimal or an exponent reads as a number; `inf` and `NaN` do not;
+ * * for `step` alone, as a period when it reads as two numbers joined by
+ *   `-`, as eccodes' `stepRange` is written: `0-6` is the period from hour 0
+ *   to hour 6. A field at an instant has no period, and neither has a
+ *   period that starts where it ends, which eccodes writes as one number;
+ * * `missing` (or `MISSING`, or `Missing`) is also a message that states no
+ *   value for the key: `MessageInfo`'s field is `null`. For `step` that is
+ *   `MessageInfo::forecast_hours`. It is still text as well, so `Missing`
+ *   keeps a level type a table names `Missing`, as eccodes'
+ *   `typeOfFirstFixedSurface=missing` keeps a surface coded 255.
+ *
+ * A message that states no value for a key never equals a value, so `oneOf`
+ * does not keep it and `noneOf` does. eccodes 2.34.1 differs there for a key
+ * it computes as a number: it reads a key it cannot get as 0.
+ *
+ * **On the wire** it is an object of one key, `{ "oneOf": [...] }` or
+ * `{ "noneOf": [...] }`. Every value is text, numbers included, as on the
+ * `grib_ls` command line. A condition with no values, or with an empty one,
+ * is refused as `invalid_option`.
+ */
+export type KeyCondition =
+  /**
+   * The key's value is one of these: `key=a/b`.
+   */
+  | {
+    oneOf: string[];
+  }
+  /**
+   * The key's value is none of these: `key!=a/b`.
+   */
+  | {
+    noneOf: string[];
+  };
 
 /**
  * One array a container holds that `Session::variables` does not
@@ -1593,9 +1702,11 @@ export interface LeftOutArray {
  * `{"code": "unsupported_dtype", "dtype": "<f2"}` on the wire.
  *
  * The first five are why a container left an array out; `text`,
- * `unsupported_dtype` and the last two are why a readable array is no
- * map. A host should keep a fallback wording, since a later release may
- * add a code.
+ * `unsupported_dtype`, `too_few_dimensions` and `coordinate` are why a
+ * readable array is no map; `unsupported_codec`, and `unsupported_dtype`,
+ * `unsupported` or `unreadable_metadata`, are why a listed array cannot
+ * be read in this build. A host should keep a fallback wording, since a
+ * later release may add a code.
  */
 export type LeftOutCause =
   /**
@@ -1655,6 +1766,23 @@ export type LeftOutCause =
    */
   | {
     code: "coordinate";
+  }
+  /**
+   * Listed, but stored through a codec this build does not decode
+   * (#1136): a Zarr codec, an HDF5 filter or a TIFF compression. Given
+   * in `VariableInfo::unreadable` and `Session::undecodable`,
+   * never for an array left out.
+   */
+  | {
+    code: "unsupported_codec";
+    /**
+     * The codec's name: a Zarr codec's id or name as the document
+     * spells it (`"bz2"`); an HDF5 filter's name in the library for
+     * a predefined one (`"scaleoffset"`), its short name in The HDF
+     * Group's registry for a registered one (`"BZIP2"`, `"LZ4"`), or
+     * `"filter <id>"`. For showing; not a key into any table.
+     */
+    codec: string;
   };
 
 /**
@@ -1909,6 +2037,93 @@ export interface LonLatIsoline {
    * and in `[-180, 180]` (see the type).
    */
   segments: ([number, number, number, number])[];
+}
+
+/**
+ * Which messages `Session::find_messages` keeps: a `grib_ls -w`
+ * where-clause, as data (#1071).
+ *
+ * Each key set is one condition, and a message is kept when it meets every
+ * one, as `grib_ls -w shortName=t,level=500` keeps a message that is both. A
+ * key left `None` keeps every message. A filter with no key set keeps them
+ * all, as `grib_ls` without `-w` lists them all.
+ *
+ * The keys are read from what `Session::message` reports, not from
+ * eccodes' keys of the same name, so a value is written as a message list
+ * shows it, which is not always eccodes' value:
+ *
+ * * a GRIB2 `level` is as the message states it, in the surface's SI unit:
+ *   `92500` for the 925 hPa isobaric surface, which GRIB2 states in pascals,
+ *   where eccodes' `level` is `925`. GRIB1 states an isobaric level in
+ *   hectopascals, so there it is `850`;
+ * * a GRIB2 `short_name` is `MessageInfo::abbreviation`, which is wgrib2's
+ *   name for every center: `TMP`, where eccodes says `t` or `2t`.
+ *
+ * | key | compared with |
+ * |---|---|
+ * | `short_name` | `MessageInfo::abbreviation` |
+ * | `level_type` | `MessageInfo::level_type` |
+ * | `level` | `MessageInfo::level` |
+ * | `step` | the hours to the end of the message's period for a number, the period for `a-b`, `MessageInfo::forecast` for any other text |
+ *
+ * Text that a table or the display wording supplies can change in any
+ * release: a `level_type` such as `Isobaric surface (Pa)`, a `level` that
+ * names a surface such as `Mean sea level`, and a `step` compared with
+ * `MessageInfo::forecast`. A filter meant to work across versions names a
+ * short name, a level by its number and a step by its hours.
+ *
+ * How one value is compared is `KeyCondition`'s.
+ *
+ * **On the wire** it is a camelCase object, each key optional and an unknown
+ * one refused: a misspelt `shortname` dropped silently would keep every
+ * message. `{ "shortName": { "oneOf": ["VGRD"] }, "level": { "noneOf":
+ * ["10"] } }` is `grib_ls -w shortName=VGRD,level!=10`.
+ */
+export interface MessageFilter {
+  /**
+   * The level, compared with `MessageInfo::level`: `92500` (a GRIB2
+   * isobaric level, in pascals), `850` (a GRIB1 one, in hectopascals), `2`,
+   * or the name of a surface such as `Mean sea level`, which is table
+   * wording and can change in any release.
+   */
+  level?: KeyCondition | null;
+  /**
+   * The level's surface type, compared with `MessageInfo::level_type`:
+   * `Isobaric surface (Pa)`, `Ground or water surface`. This is table
+   * wording, which can change in any release.
+   */
+  levelType?: KeyCondition | null;
+  /**
+   * The parameter's short name, compared with
+   * `MessageInfo::abbreviation`: `2t`, `TMP`, `WEASD`. A GRIB2 message's
+   * is wgrib2's for every center, so ECMWF's 2 m temperature is `TMP`.
+   */
+  shortName?: KeyCondition | null;
+  /**
+   * The step, as `grib_ls -w step=` reads it. A number is the hours to the
+   * end of what the message describes: the forecast hour of a field at an
+   * instant, and the end of a statistic's period, so `6` keeps a `0–6h`
+   * accumulation and not a `6–12h` one. `a-b` is eccodes' `stepRange`, the
+   * period from hour `a` to hour `b` exactly, so `0-6` keeps the `0–6h`
+   * accumulation alone. Any other text is compared with
+   * `MessageInfo::forecast`, whose wording is for display and can change
+   * in any release, so a filter kept across versions names the hours.
+   *
+   * The period is the one eccodes' `endStep` reads. For GRIB2 it is the
+   * time range of templates 4.8 to 4.12 within one run (Code Table 4.11
+   * type 2); a statistic over successive runs at one forecast time, type
+   * 1, has its step at that forecast time. For GRIB1 it is P1 to P2 of
+   * time-range indicators 2 to 5. Every other GRIB1 indicator has its step
+   * where `MessageInfo::forecast_hours` puts it, so an analysis
+   * (indicator 1) is at `0` whatever P1 holds, as FM 92 Code Table 5
+   * defines it. A period whose end has no length in hours, a month for
+   * instance, has no number, where eccodes counts a month as 30 days.
+   *
+   * `a-b` is the period this reads, which can differ from eccodes'
+   * `stepRange` text: for a month of 6-hour accumulations, whose `endStep`
+   * is 6, eccodes writes `0-262800`, and `0-6` finds it here.
+   */
+  step?: KeyCondition | null;
 }
 
 /**
@@ -2174,7 +2389,10 @@ export interface MessageInfo {
    */
   units: string | null;
   /**
-   * The level, rendered — `"500 hPa"`, `"2 m above ground"`. `None`
+   * The level's value as the message states it, without a unit, which
+   * `level_type` names: `"85000"` for a GRIB2 isobaric surface,
+   * which GRIB2 states in pascals, `"850"` for a GRIB1 one, which GRIB1
+   * states in hectopascals, and `"10"` for 10 m above ground. `None`
    * when the message states no level value: a GRIB1 surface or
    * whole-column type, a GRIB2 surface coded missing, or a GRIB2
    * product template that carries no surface (#775). A GRIB2 surface
@@ -2684,6 +2902,32 @@ export interface MessageProbe {
 }
 
 /**
+ * Which way up a render paints its rows (#1075).
+ *
+ * Composes with the field's own row order rather than replacing it: a grid
+ * stored south to north is turned over for `NorthUp` like
+ * any other. This is what the `flip_y: bool` it replaces meant, `false` being
+ * north up.
+ */
+export type Orientation =
+  /**
+   * The raster the way up its target draws it. The default.
+   *
+   * On a lat/lon box or a world target the top is north. On an
+   * orthographic or polar-stereographic target the top is that
+   * projection's own up, which is north only along its central meridian.
+   * On the source view the rows follow the field's scan: a field stored
+   * south to north is turned over, and a field whose scan is not known,
+   * such as a slice with no placement, is painted in the order it is
+   * stored, which need not be north up.
+   */
+  | "north_up"
+  /**
+   * The north-up raster turned over, top to bottom.
+   */
+  | "flipped";
+
+/**
  * What a present cell outside a `ColorRange` paints as.
  */
 export type OutOfRange =
@@ -2712,8 +2956,8 @@ export interface PaletteOptions {
   colormap?: string | null;
   /**
    * A colormap given as its 768-byte lookup table instead of by name, as
-   * `RenderOptions::colormap_table`
-   * describes, and refused on the same terms.
+   * `ColormapChoice::Table` describes, and
+   * refused on the same terms. Naming a `colormap` as well is refused.
    */
   colormapTable?: number[] | null;
   /**
@@ -2731,9 +2975,9 @@ export interface PaletteOptions {
    */
   reversed?: boolean;
   /**
-   * `"linear"` (default) or `"log10"`.
+   * Linear or log10. Left out or `null`, linear.
    */
-  scale?: string | null;
+  scale?: ScaleMode | null;
 }
 
 /**
@@ -2962,6 +3206,95 @@ export interface Probe {
 }
 
 /**
+ * Which target a render paints into (#1075).
+ *
+ * A host sends the `as_str` name; any other name is refused
+ * with the nearest one suggested. `#[non_exhaustive]`, so a later release can
+ * add a target.
+ */
+export type Projection =
+  /**
+   * The grid as stored, one pixel per point, nothing resampled.
+   */
+  | "source"
+  /**
+   * Rows linear in latitude, over a latitude and longitude window.
+   */
+  | "equirectangular"
+  /**
+   * Rows linear in Mercator y, over a latitude and longitude window.
+   */
+  | "web_mercator"
+  /**
+   * The globe seen from space, centered on
+   * `center_lat` and
+   * `center_lon`, or an orthographic
+   * `ProjectionPreset`.
+   */
+  | "orthographic"
+  /**
+   * A pole at the center, the hemisphere a polar `ProjectionPreset`
+   * names, with `center_lon` toward the
+   * bottom edge.
+   */
+  | "polar_stereographic"
+  /**
+   * The whole world, equal-area, centered on
+   * `center_lon`.
+   */
+  | "mollweide"
+  /**
+   * The whole world, Robinson's compromise, centered as Mollweide is.
+   */
+  | "robinson"
+  /**
+   * The whole world, equal-area Equal Earth, centered as Mollweide is.
+   */
+  | "equal_earth";
+
+/**
+ * A named view for the two targets that take one (#1075):
+ * `Projection::Orthographic` reads the six centers, and
+ * `Projection::PolarStereographic` the two hemispheres.
+ *
+ * A preset of the other target's kind is refused rather than read as that
+ * target's default. `#[non_exhaustive]`, so a later release can add one.
+ */
+export type ProjectionPreset =
+  /**
+   * Orthographic, centered on 0°N 0°E: the default.
+   */
+  | "atlantic"
+  /**
+   * Orthographic, centered on 0°N 90°E.
+   */
+  | "indian"
+  /**
+   * Orthographic, centered on 0°N 180°E.
+   */
+  | "pacific"
+  /**
+   * Orthographic, centered on 0°N 270°E.
+   */
+  | "americas"
+  /**
+   * Orthographic, centered on the North Pole.
+   */
+  | "north_pole"
+  /**
+   * Orthographic, centered on the South Pole.
+   */
+  | "south_pole"
+  /**
+   * Polar stereographic, north aspect: the default.
+   */
+  | "north"
+  /**
+   * Polar stereographic, south aspect.
+   */
+  | "south";
+
+/**
  * What to select out of a manifest.
  *
  * Every stated constraint must hold; an unstated one matches anything, so
@@ -3170,32 +3503,31 @@ export interface Raster {
 /**
  * How a field should be projected and painted.
  *
- * The loose strings are deliberate and are the host's wire shape: a picker
- * sends `"equirectangular"`, not an enum discriminant. `ResolvedOptions` is
- * where they become a closed vocabulary, and an unrecognized one is an error
- * there rather than a silent fallback — a typo should say so instead of
- * painting the wrong thing.
+ * Every choice is typed (#1075): a `Projection`, a `ProjectionPreset`, a
+ * `Resampling`, an `Orientation`, a `ScaleMode` and a
+ * `ColormapChoice`. A JavaScript host sends their names as strings, and a
+ * name that is not one is refused with the nearest suggested, never read as a
+ * default.
  *
- * `#[non_exhaustive]`, like every other option struct here, so start from
- * `Default` and assign the fields the call needs.
+ * `#[non_exhaustive]`, like every other option struct here: build one with
+ * `new` and the `with_*` setters.
+ *
+ * A key this does not take is refused, not ignored. An unknown preset is
+ * answered with the nearest of every preset, since serde reads the keys in
+ * the order they come; `ProjectionPreset::parse_for` reads one against its
+ * projection's own.
  */
 export interface RenderOptions {
   /**
-   * Which target to paint into: `"source"`, `"equirectangular"`,
-   * `"web_mercator"`, `"orthographic"`, `"polar_stereographic"`,
-   * `"mollweide"`, `"robinson"` or `"equal_earth"`.
+   * Which target to paint into.
    */
-  projection: string;
+  projection: Projection;
   /**
-   * `"nearest"` or `"bilinear"`. A grid that is a list of cell centers
-   * downgrades to nearest whatever this says, since its index-adjacent cells
-   * need not be spatially adjacent.
+   * Nearest or bilinear. A grid that is a list of cell centers downgrades
+   * to nearest whatever this says, since its index-adjacent cells need not
+   * be spatially adjacent.
    */
-  resampling: string;
-  /**
-   * Paint row 0 at the bottom rather than the top.
-   */
-  flipY: boolean;
+  resampling: Resampling;
   /**
    * North edge of the manual window — see
    * `bounds_lat_min`.
@@ -3284,18 +3616,20 @@ export interface RenderOptions {
    */
   height?: number | null;
   /**
-   * Preset selector for the parameterized targets. `"orthographic"` reads a
-   * center preset (`"atlantic"` (0°N 0°E, default), `"indian"` (0°N 90°E),
-   * `"pacific"` (0°N 180°E), `"americas"` (0°N 270°E), `"north_pole"`,
-   * `"south_pole"`); `"polar_stereographic"` reads a hemisphere preset
-   * (`"north"` (default), `"south"`). Ignored by the lat/lon-box targets.
-   * `None`/unknown falls back to the default.
+   * Which way up the rows are painted. Left out or `null`, north up.
+   */
+  orientation?: Orientation | null;
+  /**
+   * A named view for the targets that take one: an orthographic center or
+   * a polar hemisphere. Ignored by the other targets, and refused for the
+   * one of those two it does not belong to. `None` is that target's
+   * default, the Atlantic view or the north aspect.
    *
    * Superseded by `center_lat` /
    * `center_lon` when those are supplied: the free-form
    * center wins, the preset is only the fallback.
    */
-  projectionPreset?: string | null;
+  projectionPreset?: ProjectionPreset | null;
   /**
    * A value to center the ramp on, for a diverging map: the range is made
    * symmetric about it. Validated like the two ends.
@@ -3316,16 +3650,46 @@ export interface RenderOptions {
    */
   reverseColormap?: boolean | null;
   /**
-   * `"linear"` (default) or `"log10"`. `None` is linear; anything else is an
-   * error, matching the colormap field.
+   * Linear or log10. Left out or `null`, linear.
    */
-  scaleMode?: string | null;
+  scaleMode?: ScaleMode | null;
   /**
    * Output raster columns for the lat/lon-box targets (#465). `None` keeps
    * the sizing described on `height`.
    */
   width?: number | null;
 }
+
+/**
+ * `core`'s `Resampling` as a schema consumer sees it, restated for the
+ * reason `ScaleModeSchema` is.
+ */
+export type Resampling =
+  /**
+   * Take the nearest source cell's value unchanged.
+   */
+  | "nearest"
+  /**
+   * Blend the four surrounding cells. A grid that is a list of cell
+   * centers is drawn nearest whatever this says.
+   */
+  | "bilinear";
+
+/**
+ * `core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive
+ * `JsonSchema`, so the names are restated here, and
+ * `the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.
+ */
+export type ScaleMode =
+  /**
+   * Color position is the value's position in the range.
+   */
+  | "linear"
+  /**
+   * Color position is `log10(value)`'s position in the range; a
+   * non-positive value paints as missing.
+   */
+  | "log10";
 
 /**
  * Where one shard's index is: the first range a host fetches of a shard it
@@ -3705,6 +4069,32 @@ export interface SurfaceCodes {
 }
 
 /**
+ * Why a listed variable cannot be read in this build (#1136): the
+ * error a read of it returns, and that as a code.
+ *
+ * The variable is still listed, so its `index` and every other
+ * variable's are as they would be in a build that reads it. A host
+ * shows it and declines to draw it, in its own words from `cause`:
+ * `can't be read in this build: bz2` for
+ * `{"code": "unsupported_codec", "codec": "bz2"}`.
+ */
+export interface Unreadable {
+  /**
+   * The error a read of the variable returns, for showing. The
+   * reader's prose; it may be reworded.
+   */
+  reason: string;
+  /**
+   * Why, as a code a host words for itself. This is what to branch
+   * on, where `reason` is for showing. One of `unsupported_codec`,
+   * `unsupported_dtype`, `unsupported` or `unreadable_metadata`
+   * today; a host keeps a fallback wording for a code it does not
+   * know.
+   */
+  cause: LeftOutCause;
+}
+
+/**
  * Decoded values, in whichever element type the source supports.
  */
 export type Values =
@@ -3899,6 +4289,20 @@ export interface VariableInfo {
    * for showing; it may be reworded.
    */
   coordinatesNotWritten: string | null;
+  /**
+   * Why a read of this variable fails in this build, or `None` when
+   * its storage is one this build decodes (#1136).
+   *
+   * Found when the container is opened, from what it states about
+   * the variable's storage, without reading a chunk: a Zarr array
+   * whose codec chain this build does not decode, such as `bz2`, or
+   * an HDF5 dataset stored through a filter it does not undo, such as
+   * scale-offset. The variable stays in the list at its own index,
+   * and `Session::undecodable` names it too. Reading a slice
+   * of it fails with the error `reason` gives. A host shows it in the
+   * picker and does not offer to draw it.
+   */
+  unreadable: Unreadable | null;
 }
 
 /**
@@ -3983,16 +4387,22 @@ export interface VectorMismatch {
 /**
  * How to draw a vector field: which cells get an arrow, how long the arrows
  * are, and which way the components point (#241).
+ *
+ * A key this does not take is refused, not ignored (#1075): the
+ * `gridRelative` boolean that `componentFrame` replaced, read as nothing,
+ * would draw a grid-relative pair as east and north.
  */
 export interface VectorOptions {
   /**
-   * **Are the components along the grid's axes rather than east and north?**
+   * **Do the components run along the grid's axes, or east and north?**
    *
    * GRIB says so in its resolution flags, and the common projected files —
-   * HRRR, NAM — set it. Drawn as if they were east and north, a grid-relative
-   * pair points wrong by the grid's convergence angle: up to tens of degrees
-   * away from the projection's central meridian. When this is set the
-   * components are rotated through the grid's own north, per cell.
+   * HRRR, NAM — say the grid's axes. Drawn as if they were east and north, a
+   * grid-relative pair points wrong by the grid's convergence angle: up to
+   * tens of degrees away from the projection's central meridian. A
+   * grid-relative pair is rotated through the grid's own north, per cell.
+   * Left out, earth-relative. An unknown name is refused with the nearest
+   * one suggested.
    *
    * **One frame for both components.** GRIB states it per message, so a
    * caller pairing two messages must check they agree before setting it: a
@@ -4001,7 +4411,7 @@ export interface VectorOptions {
    * `component_frame` refuses such a pair and
    * resolves this from the frames the two messages state (#805).
    */
-  gridRelative?: boolean;
+  componentFrame?: ComponentFrame;
   /**
    * The speed the longest arrow stands for.
    *
@@ -4082,11 +4492,6 @@ export interface Vertical {
  */
 export interface WarpOptions {
   /**
-   * Bilinear when true, nearest otherwise. A grid that is a list of cell
-   * centers downgrades to nearest whatever this says.
-   */
-  bilinear?: boolean;
-  /**
    * Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the
    * source grid's own extent.
    */
@@ -4103,6 +4508,15 @@ export interface WarpOptions {
    * allocated.
    */
   height?: number | null;
+  /**
+   * Nearest or bilinear, bilinear when left out or `null`. A grid that is
+   * a list of cell centers downgrades to nearest whatever this says.
+   *
+   * It replaced the `bilinear` boolean (#1075), and an unknown key is
+   * refused, so a caller still sending `bilinear: false` hears about it
+   * rather than getting a bilinear warp.
+   */
+  resampling?: Resampling | null;
   /**
    * Output raster columns. `None` keeps the source grid's `ni` (#465).
    */

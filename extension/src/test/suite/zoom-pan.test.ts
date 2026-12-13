@@ -151,7 +151,7 @@ suite("Zoom and pan", () => {
       const options: RenderOptions = {
         projection: "equirectangular",
         resampling: "nearest",
-        flipY: false,
+        orientation: "north_up",
         boundsLatMin: w.latMin,
         boundsLatMax: w.latMax,
         boundsLonMin: w.lonMin,
@@ -240,7 +240,7 @@ suite("Zoom and pan through the panel (#1147)", function () {
       if (flip) {
         from = panel.sent.length;
         await panel.drive([{ id: "flip-y", checked: true }]);
-        await panel.waitSent((m) => m.type === "gridReady" && m.options.flipY === true, from, "the map, flipped");
+        await panel.waitSent((m) => m.type === "gridReady" && m.options.orientation === "flipped", from, "the map, flipped");
       }
       await body(panel);
     } finally {
@@ -297,7 +297,7 @@ suite("Zoom and pan through the panel (#1147)", function () {
           assert.strictEqual(top < bottom, flip, flip ? "the top of a flipped map is south" : "and north otherwise");
 
           const after = await rendered(panel, () => panel.wheel([0.5, 0.1], -250), "the wheel");
-          assert.strictEqual(after.options.flipY, flip, "drawn the same way up");
+          assert.strictEqual(after.options.orientation, flip ? "flipped" : "north_up", "drawn the same way up");
           assert.ok(after.usedLatMax - after.usedLatMin < before.usedLatMax - before.usedLatMin, "the wheel zoomed in");
           const still = await latAt(panel, 0.1, "after the zoom");
           assert.ok(

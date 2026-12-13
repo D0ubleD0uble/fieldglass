@@ -28,6 +28,8 @@
 //! | `axis_values` | `axisValues(variable, dim)` | the whole `AxisValues`, key for key: coordinates, `units`, `calendar`, `dates` and `vertical` (#1575, #1033) |
 //! | `message_listing` | `messageListing(i)` | the whole `MessageListing`, key for key, with no projection (#811) |
 //! | `vector_mismatch` | `vectorMismatch(u, v)` | the whole `VectorMismatch`, key for key, with no projection (#1140) |
+//! | `find_messages` | `findMessages(filter)` | the indices it keeps, in order (#1071) |
+//! | `variable` | `variable(name)` | the whole `VariableInfo`, key for key, with no projection, or the refusal's code (#1071) |
 //! | `decode_display` | `decodeDisplay(i, { reduction })` | raster shape, reduction, the derived `Georef`, value count, mask sum, the sampled cells (#1082) |
 //! | `decode_display` with `truncate` | `decodeDisplayPrefix(bytes, { reduction })` | as `decode_display` (#1785) |
 //! | `render_display` | `renderDisplayGrid(display, stats, …)` with `projection: "source"`, the stats `decode` returns | as `render` |
@@ -84,7 +86,8 @@
 //!
 //! `Error::code()` is the stable half of the API contract. Every refusal this
 //! `Handle` throws carries it (#1073, #1203), as the browser module's do, so an
-//! error observation is `{ error: { code, hasMessage } }` and is compared whole.
+//! error observation is `{ error: { code, hasMessage } }`, with the
+//! `candidates` of an `ambiguous_variable` (#1071), and is compared whole.
 //! A refusal that arrives without a code is a disagreement, not a bare failure.
 
 use super::*;
@@ -113,6 +116,9 @@ const COMPARED: &[Op] = &[
     // together (#1140): both compared whole, with no projection.
     Op::MessageListing,
     Op::VectorMismatch,
+    // Messages and variables found by name (#1071).
+    Op::FindMessages,
+    Op::Variable,
     // A field decoded to draw (#1082): `decodeDisplay`, and its render through
     // `renderDisplayGrid` in the source projection.
     Op::DecodeDisplay,
@@ -122,7 +128,12 @@ const COMPARED: &[Op] = &[
 /// The ops this host answers with the API's own DTO, so the recording is
 /// compared as it stands rather than projected onto this host's keys: a key
 /// dropped or added at any depth is a disagreement.
-const UNPROJECTED: &[Op] = &[Op::MessageListing, Op::VectorMismatch];
+const UNPROJECTED: &[Op] = &[
+    Op::MessageListing,
+    Op::VectorMismatch,
+    Op::FindMessages,
+    Op::Variable,
+];
 
 /// The ops whose recorded keys this host answers every one of, each with the
 /// keys it is excused from and why.
@@ -210,7 +221,7 @@ fn render_options(args: &Args) -> RenderOptions {
         center_lat: None,
         center_lon: None,
         resampling: "nearest".to_string(),
-        flip_y: args.flip_y.unwrap_or(false),
+        orientation: Some(args.orientation.unwrap_or_default().as_str().to_string()),
         range_min: args.range_min,
         range_max: args.range_max,
         range_center: None,
@@ -221,7 +232,7 @@ fn render_options(args: &Args) -> RenderOptions {
         colormap: args.colormap.clone(),
         colormap_table: args.colormap_table.clone(),
         reverse_colormap: args.reversed,
-        scale_mode: args.scale.clone(),
+        scale_mode: args.scale.map(|s| s.as_str().to_string()),
         width: None,
         height: None,
     }
@@ -392,6 +403,11 @@ fn observe(case: &Case) -> Option<Value> {
         // Both exactly as the addon hands them to JavaScript.
         Op::MessageListing => handle.message_listing(args.index),
         Op::VectorMismatch => handle.vector_mismatch(args.index, args.index_v),
+        // The filter as JavaScript sends it, and the name.
+        Op::FindMessages => handle
+            .find_messages(serde_json::to_value(&args.filter).expect("a filter serializes"))
+            .map(|kept| json!(kept)),
+        Op::Variable => handle.variable(args.name.as_deref().expect("a variable case names it")),
         Op::DecodeDisplay => handle
             .decode_display(args.index, display_options(args))
             .and_then(|display| display_value(&display)),
@@ -437,7 +453,12 @@ fn observe(case: &Case) -> Option<Value> {
 fn refusal(e: &RenderError) -> Value {
     match e.api() {
         Some(api) => {
-            json!({ "error": { "code": api.code(), "hasMessage": !api.message().is_empty() } })
+            let mut error = json!({ "code": api.code(), "hasMessage": !api.message().is_empty() });
+            // The suite records an `ambiguous_variable`'s candidates (#1071).
+            if let fieldglass::Error::AmbiguousVariable { candidates, .. } = api {
+                error["candidates"] = json!(candidates);
+            }
+            json!({ "error": error })
         }
         None => json!({ "error": { "code": null, "hasMessage": !e.reason().is_empty() } }),
     }
@@ -595,6 +616,8 @@ fn this_host_agrees_with_the_conformance_suite() {
         ("AxisValues", 20),
         ("MessageListing", 17),
         ("VectorMismatch", 41),
+        ("FindMessages", 20),
+        ("Variable", 10),
     ] {
         assert_eq!(
             reached.get(op).copied().unwrap_or(0),

@@ -164,7 +164,10 @@ fn edge_pixels_per_layer(bytes: &[u8]) -> Vec<(&'static str, usize)> {
     let (field, placed) = ice_coverage(bytes);
     let source = field.source();
     let (ni, nj) = (source.ni, source.nj);
-    let options = RenderOptions::new("source", "nearest");
+    let options = RenderOptions::new(
+        fieldglass::Projection::Source,
+        fieldglass::Resampling::Nearest,
+    );
 
     // Which edge the fold is on: the render may flip rows to face north up, so
     // read it off the same call rather than restating that rule. The probe is

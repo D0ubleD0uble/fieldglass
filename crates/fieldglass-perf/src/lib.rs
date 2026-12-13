@@ -3,7 +3,8 @@
 //! One catalog of scenarios, built from the generated corpus, and one way to
 //! run each of them. The `measure` binary runs a scenario under the heap
 //! profiler and again over a recording source; the Gungraun bench runs the same
-//! scenario under Callgrind; the `report` binary times it. Keeping the scenario
+//! scenario under Callgrind; the `fuel` binary runs it in wasm under Wasmtime's
+//! fuel meter; the `report` binary times it. Keeping the scenario
 //! in one place is what lets a row in `docs/performance.md` mean the same work
 //! in every column.
 //!
@@ -15,6 +16,8 @@
 //! the loading around it.
 
 mod corpus;
+#[cfg(not(target_family = "wasm"))]
+pub mod fuel;
 mod io;
 pub mod isolated;
 pub mod real;
@@ -26,7 +29,7 @@ use fieldglass::{DecodeOptions, Field, PaletteOptions, Session, WarpOptions};
 use fieldglass_core::bytes::{FIRST_WINDOW_BYTES, MemoryObjects};
 use fieldglass_core::testing::Recording;
 
-pub use corpus::Corpus;
+pub use corpus::{Corpus, ReadFile};
 pub use io::Io;
 use io::{Recorder, SharedBytes, SharedObjects};
 
@@ -391,7 +394,9 @@ impl Prepared {
             }
             (Op::Warp, State::Field(boxed)) => {
                 let (session, field) = *boxed;
-                let warped = session.warp(&field, &WarpOptions::new(true)).expect("warp");
+                let warped = session
+                    .warp(&field, &WarpOptions::new(fieldglass::Resampling::Bilinear))
+                    .expect("warp");
                 done!(warped.values.len() as u64, (session, field, warped))
             }
             (Op::Palette, State::Field(boxed)) => {
@@ -399,14 +404,18 @@ impl Prepared {
                 // What `Handle.palette` calls: the palette and the range it
                 // spans, with the field counted against it (#1196).
                 let palette = session
-                    .palette_with_range(&field, &PaletteOptions::new(None, None))
+                    .palette_with_range(&field, &PaletteOptions::default())
                     .expect("palette");
                 done!(0, (session, field, palette))
             }
             (Op::Render, State::Field(boxed)) => {
                 let (session, field) = *boxed;
                 let raster = session
-                    .render(&field, &PaletteOptions::new(None, None), false)
+                    .render(
+                        &field,
+                        &PaletteOptions::default(),
+                        fieldglass::Orientation::NorthUp,
+                    )
                     .expect("render");
                 done!(raster.rgba.len() as u64 / 4, (session, field, raster))
             }

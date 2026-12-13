@@ -60,8 +60,11 @@ fn values(field: &Field) -> Vec<Option<f64>> {
 /// source view paints it at.
 fn probe_cell(source: &Source<'_>, values: &[Option<f64>], i: u32, j: u32) -> PixelProbe {
     let options = RenderOptions::default();
-    assert_eq!(options.projection, "source");
-    let py = if source.scan.flips_source_rows(options.flip_y) {
+    assert_eq!(options.projection, fieldglass::Projection::Source);
+    let py = if source
+        .scan
+        .flips_source_rows(options.orientation.is_flipped())
+    {
         source.nj - 1 - j
     } else {
         j
@@ -102,7 +105,10 @@ fn the_source_view_probe_places_a_space_view_cell_where_proj_does() {
 
     // On a map the same grid's cell has the same spacing, so the two readouts
     // of one cell are written alike.
-    let map = RenderOptions::new("equirectangular", "nearest");
+    let map = RenderOptions::new(
+        fieldglass::Projection::Equirectangular,
+        fieldglass::Resampling::Nearest,
+    );
     let raster = fieldglass::render::project(&field.source(), &values, &map).expect("projects");
     let (w, h) = (raster.width, raster.height);
     let on_map = (0..h)

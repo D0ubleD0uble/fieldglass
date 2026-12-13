@@ -141,13 +141,13 @@ function runChild(id) {
         }
         return () => {};
       case 'warp':
-        handle.warp(field, { bilinear: true, bounds: null, width: null, height: null });
+        handle.warp(field, { resampling: 'bilinear', bounds: null, width: null, height: null });
         return () => {};
       case 'palette':
         handle.palette(field, {});
         return () => {};
       case 'render':
-        handle.render(field, {}, false);
+        handle.render(field, {}, 'north_up');
         return () => {};
       case 'contours':
         handle.contours(field, CONTOUR_LEVELS, null);

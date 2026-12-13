@@ -53,14 +53,14 @@ function cmcWind() {
   return native.open(fs.readFileSync(p));
 }
 
-const SOURCE = { projection: "source" as const, resampling: "nearest" as const, flipY: false };
+const SOURCE = { projection: "source" as const, resampling: "nearest" as const, orientation: "north_up" as const };
 
 /** A window over the southern Indian Ocean, which this northern polar grid
  *  never reaches: every cell of the render is masked and every arrow clips. */
 const OFF_THE_GRID = {
   projection: "equirectangular" as const,
   resampling: "nearest" as const,
-  flipY: false,
+  orientation: "north_up" as const,
   boundsLatMin: -50,
   boundsLatMax: -30,
   boundsLonMin: 60,
@@ -87,8 +87,8 @@ suite("Vector arrows", () => {
     const handle = cmcWind();
     // The corpus holds one message per file, so the pair is this field against
     // itself: a flow at 45° to the grid. What matters here is the plumbing.
-    const dense = handle.projectVectors({ u: 0, v: 0, spacing: 4, gridRelative: true }, SOURCE);
-    const sparse = handle.projectVectors({ u: 0, v: 0, spacing: 16, gridRelative: true }, SOURCE);
+    const dense = handle.projectVectors({ u: 0, v: 0, spacing: 4, componentFrame: "grid_relative" }, SOURCE);
+    const sparse = handle.projectVectors({ u: 0, v: 0, spacing: 16, componentFrame: "grid_relative" }, SOURCE);
     for (const arrows of [dense, sparse]) {
       assert.ok(arrows.segLengths.length > 0, "some arrows");
       assert.ok(
@@ -121,7 +121,7 @@ suite("Vector arrows", () => {
     assert.deepStrictEqual([rendered.usedMin, rendered.usedMax], [own.usedMin, own.usedMax]);
     assert.ok(rendered.rgba.every((b, i) => i % 4 !== 3 || b === 0), "nothing is painted");
     assert.strictEqual(rendered.range.present, 0, "no present cell in the window");
-    const arrows = handle.projectVectors({ u: 0, v: 0, spacing: 8, gridRelative: true }, OFF_THE_GRID);
+    const arrows = handle.projectVectors({ u: 0, v: 0, spacing: 8, componentFrame: "grid_relative" }, OFF_THE_GRID);
     assert.strictEqual(arrows.segLengths.length, 0, "no arrow is on the window");
     assert.strictEqual(arrows.referenceSpeed, null, "no speed when no arrow was drawn");
 
@@ -139,7 +139,7 @@ suite("Vector arrows", () => {
       composeRangeText(drawn.usedMin, drawn.usedMax),
       `range ${typesetMinus(drawn.usedMin.toPrecision(4))} … ${typesetMinus(drawn.usedMax.toPrecision(4))}`,
     );
-    const speed = handle.projectVectors({ u: 0, v: 0, spacing: 8, gridRelative: true }, SOURCE).referenceSpeed;
+    const speed = handle.projectVectors({ u: 0, v: 0, spacing: 8, componentFrame: "grid_relative" }, SOURCE).referenceSpeed;
     assert.ok(speed != null && speed > 0, `got ${speed}`);
     // The key's label: the speed and its units. The key itself is an arrow
     // drawn on the map (#1046), so no glyph stands in for one.
@@ -148,8 +148,8 @@ suite("Vector arrows", () => {
 
   test("the two conventions point differently on a projected grid", () => {
     const handle = cmcWind();
-    const grid = handle.projectVectors({ u: 0, v: 0, spacing: 8, gridRelative: true }, SOURCE);
-    const earth = handle.projectVectors({ u: 0, v: 0, spacing: 8, gridRelative: false }, SOURCE);
+    const grid = handle.projectVectors({ u: 0, v: 0, spacing: 8, componentFrame: "grid_relative" }, SOURCE);
+    const earth = handle.projectVectors({ u: 0, v: 0, spacing: 8, componentFrame: "earth_relative" }, SOURCE);
     assert.strictEqual(grid.segLengths.length, earth.segLengths.length);
     // Same tails, different tips: the rotation is the whole difference.
     let moved = 0;
@@ -177,7 +177,7 @@ suite("Vector arrows", () => {
       "polar_stereographic_surface.grib2",
     );
     const handle = native.open(fs.readFileSync(p));
-    assert.throws(() => handle.projectVectors({ u: 0, v: 0, spacing: 8, gridRelative: false }, SOURCE), /grid|extent|reproject|support/i);
+    assert.throws(() => handle.projectVectors({ u: 0, v: 0, spacing: 8, componentFrame: "earth_relative" }, SOURCE), /grid|extent|reproject|support/i);
   });
 
   test("the Vectors row appears with a pair to choose from, and carries the file's convention", () => {

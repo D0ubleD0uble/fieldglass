@@ -135,9 +135,10 @@ suite("The file page in each format's own words (#1053)", function () {
     const editor = await openEditor(p, FIXTURE);
     try {
       const html = editor.html();
-      assert.ok(html.includes('class="table-hint"'), "the message table has its Render hint");
+      // The file can be drawn, so its messages are listed beside the map
+      // (#1055), with the hint the list gives.
+      assert.ok(html.includes('id="inventory-hint"'), "the list has its hint");
       assert.ok(!html.includes("no map reprojection"), "no claim that there is no reprojection");
-      assert.ok(html.includes("on a map projection where the grid allows one"));
     } finally {
       editor.close();
     }

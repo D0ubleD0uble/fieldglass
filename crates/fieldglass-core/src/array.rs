@@ -1132,12 +1132,19 @@ impl UnreadAttributeNames {
 
 /// Why an array is not one a map can be drawn from, as a code (#1129).
 ///
-/// Two kinds of answer share it. An array a container **left out**, one this
-/// build does not read, gets one of the first five, from the reader that
+/// Three kinds of answer share it. An array a container **left out**, one
+/// this build does not read, gets one of the first five, from the reader that
 /// declined it ([`ArraySource::left_out`]). A **readable** array that is no
-/// map gets [`Text`](Self::Text), [`UnsupportedDtype`](Self::UnsupportedDtype)
-/// or one of the last two, from [`crate::cf::undrawable_arrays`]. One
-/// vocabulary, so a host words each case once.
+/// map gets [`Text`](Self::Text), [`UnsupportedDtype`](Self::UnsupportedDtype),
+/// [`TooFewDimensions`](Self::TooFewDimensions) or
+/// [`Coordinate`](Self::Coordinate), from [`crate::cf::undrawable_arrays`].
+/// An array a container lists but a read cannot decode
+/// ([`ArraySource::undecodable`]) gets
+/// [`UnsupportedCodec`](Self::UnsupportedCodec),
+/// [`UnsupportedDtype`](Self::UnsupportedDtype),
+/// [`Unsupported`](Self::Unsupported) or
+/// [`UnreadableMetadata`](Self::UnreadableMetadata). One vocabulary, so a
+/// host words each case once.
 ///
 /// A code carries what names the thing at fault: the element type as the
 /// container spells it, the dimension, the rank.
@@ -1189,6 +1196,20 @@ pub enum LeftOutCause {
     /// the latitude or longitude of another array's grid, rather than a field
     /// of its own.
     Coordinate,
+    /// Described, but stored through a codec this build does not decode
+    /// (#1136): a Zarr codec, an HDF5 filter or a TIFF compression. Given
+    /// for an array [`ArraySource::undecodable`] names, which is still
+    /// listed, and never for one left out.
+    UnsupportedCodec {
+        /// The codec's name: a Zarr codec's id or name as the document
+        /// spells it (`"bz2"`); an HDF5 filter's name in the library for a
+        /// predefined one (`"scaleoffset"`), its short name in The HDF
+        /// Group's registry for a registered one (`"BZIP2"`, `"LZ4"`), or
+        /// `"filter <id>"`; a TIFF compression's name (`"LZMA"`), or
+        /// `"compression <code>"`. For showing, and to compare with another
+        /// array's; not a key into any table.
+        codec: String,
+    },
 }
 
 /// Where a container's arrays are read from: the array-level IO seam (#658).
@@ -1256,7 +1277,9 @@ pub trait ArraySource {
     /// The arrays in [`group`](Self::group) a read cannot decode in this
     /// build, each with the error a read of it returns, though the container
     /// describes them (#1855): an HDF5 dataset stored with a filter this build
-    /// does not undo. They are listed as any other array is, and are never in
+    /// does not undo, or a Zarr array whose codec chain it does not (#1136).
+    /// A codec or filter it does not decode is
+    /// [`LeftOutCause::UnsupportedCodec`], naming it. They are listed as any other array is, and are never in
     /// [`left_out`](Self::left_out), which names the arrays not in the group.
     /// A host offers none of them for drawing, and places a field on such a
     /// coordinate as if it were absent, by passing these names to

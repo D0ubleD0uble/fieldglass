@@ -77,38 +77,285 @@ use crate::error::Error;
 // The caller's request
 // ---------------------------------------------------------------------------
 
+/// Which target a render paints into (#1075).
+///
+/// A host sends the [`as_str`](Self::as_str) name; any other name is refused
+/// with the nearest one suggested. `#[non_exhaustive]`, so a later release can
+/// add a target.
+#[cfg(feature = "render")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Projection {
+    /// The grid as stored, one pixel per point, nothing resampled.
+    #[default]
+    Source,
+    /// Rows linear in latitude, over a latitude and longitude window.
+    Equirectangular,
+    /// Rows linear in Mercator y, over a latitude and longitude window.
+    WebMercator,
+    /// The globe seen from space, centered on
+    /// [`center_lat`](RenderOptions::center_lat) and
+    /// [`center_lon`](RenderOptions::center_lon), or an orthographic
+    /// [`ProjectionPreset`].
+    Orthographic,
+    /// A pole at the center, the hemisphere a polar [`ProjectionPreset`]
+    /// names, with [`center_lon`](RenderOptions::center_lon) toward the
+    /// bottom edge.
+    PolarStereographic,
+    /// The whole world, equal-area, centered on
+    /// [`center_lon`](RenderOptions::center_lon).
+    Mollweide,
+    /// The whole world, Robinson's compromise, centered as Mollweide is.
+    Robinson,
+    /// The whole world, equal-area Equal Earth, centered as Mollweide is.
+    EqualEarth,
+}
+
+#[cfg(feature = "render")]
+crate::vocabulary::option_vocabulary!(Projection, "projection", [
+    Source => "source",
+    Equirectangular => "equirectangular",
+    WebMercator => "web_mercator",
+    Orthographic => "orthographic",
+    PolarStereographic => "polar_stereographic",
+    Mollweide => "mollweide",
+    Robinson => "robinson",
+    EqualEarth => "equal_earth",
+]);
+
+/// A named view for the two targets that take one (#1075):
+/// [`Projection::Orthographic`] reads the six centers, and
+/// [`Projection::PolarStereographic`] the two hemispheres.
+///
+/// A preset of the other target's kind is refused rather than read as that
+/// target's default. `#[non_exhaustive]`, so a later release can add one.
+#[cfg(feature = "render")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ProjectionPreset {
+    /// Orthographic, centered on 0°N 0°E: the default.
+    Atlantic,
+    /// Orthographic, centered on 0°N 90°E.
+    Indian,
+    /// Orthographic, centered on 0°N 180°E.
+    Pacific,
+    /// Orthographic, centered on 0°N 270°E.
+    Americas,
+    /// Orthographic, centered on the North Pole.
+    NorthPole,
+    /// Orthographic, centered on the South Pole.
+    SouthPole,
+    /// Polar stereographic, north aspect: the default.
+    North,
+    /// Polar stereographic, south aspect.
+    South,
+}
+
+#[cfg(feature = "render")]
+crate::vocabulary::option_vocabulary!(ProjectionPreset, "projection preset", [
+    Atlantic => "atlantic",
+    Indian => "indian",
+    Pacific => "pacific",
+    Americas => "americas",
+    NorthPole => "north_pole",
+    SouthPole => "south_pole",
+    North => "north",
+    South => "south",
+]);
+
+#[cfg(feature = "render")]
+impl ProjectionPreset {
+    /// The presets `projection` takes, in menu order: the four equatorial
+    /// views and the two poles for [`Projection::Orthographic`], the two
+    /// aspects for [`Projection::PolarStereographic`], and none for any other
+    /// target, which ignores a preset.
+    #[must_use]
+    pub fn of(projection: Projection) -> &'static [Self] {
+        match projection {
+            Projection::Orthographic => &[
+                Self::Atlantic,
+                Self::Indian,
+                Self::Pacific,
+                Self::Americas,
+                Self::NorthPole,
+                Self::SouthPole,
+            ],
+            Projection::PolarStereographic => &[Self::North, Self::South],
+            _ => &[],
+        }
+    }
+
+    /// `name` read as a preset for `projection`.
+    ///
+    /// A name that is no preset is refused with the nearest of the ones
+    /// `projection` takes, not of every preset, so a slip is never answered
+    /// with a preset the target would refuse next. A preset of the other
+    /// target is returned as it is; resolving the options refuses it.
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownName`](fieldglass_core::UnknownName) when `name` is no preset.
+    pub fn parse_for(
+        projection: Projection,
+        name: &str,
+    ) -> Result<Self, fieldglass_core::UnknownName> {
+        name.parse().map_err(|e| {
+            let takes: Vec<&'static str> =
+                Self::of(projection).iter().map(|p| p.as_str()).collect();
+            if takes.is_empty() {
+                e
+            } else {
+                fieldglass_core::UnknownName::new("projection preset", name, &takes)
+            }
+        })
+    }
+}
+
+/// Which way up a render paints its rows (#1075).
+///
+/// Composes with the field's own row order rather than replacing it: a grid
+/// stored south to north is turned over for [`NorthUp`](Self::NorthUp) like
+/// any other. This is what the `flip_y: bool` it replaces meant, `false` being
+/// north up.
+#[cfg(feature = "render")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Orientation {
+    /// The raster the way up its target draws it. The default.
+    ///
+    /// On a lat/lon box or a world target the top is north. On an
+    /// orthographic or polar-stereographic target the top is that
+    /// projection's own up, which is north only along its central meridian.
+    /// On the source view the rows follow the field's scan: a field stored
+    /// south to north is turned over, and a field whose scan is not known,
+    /// such as a slice with no placement, is painted in the order it is
+    /// stored, which need not be north up.
+    #[default]
+    NorthUp,
+    /// The north-up raster turned over, top to bottom.
+    Flipped,
+}
+
+#[cfg(feature = "render")]
+crate::vocabulary::option_vocabulary!(Orientation, "orientation", [
+    NorthUp => "north_up",
+    Flipped => "flipped",
+]);
+
+#[cfg(feature = "render")]
+impl Orientation {
+    /// Whether the north-up raster is turned over, the request a painter's
+    /// `flip_y` argument and `Scan::flips_source_rows` take.
+    #[must_use]
+    pub fn is_flipped(self) -> bool {
+        match self {
+            Orientation::NorthUp => false,
+            Orientation::Flipped => true,
+        }
+    }
+}
+
+/// A colormap, by name or as a lookup table (#1075).
+///
+/// What [`RenderOptions::with_colormap`] and
+/// [`PaletteOptions::with_colormap`](crate::PaletteOptions::with_colormap)
+/// take. The setter sets the `colormap` or `colormap_table` field and clears
+/// the other, so it never leaves both. A JavaScript host sends the two as the
+/// `colormap` and `colormapTable` keys; naming both there, or setting both
+/// fields in Rust, is refused when the options are used.
+#[cfg(feature = "render")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ColormapChoice {
+    /// A name `core` knows, one of `fieldglass::colormaps()`. An unknown name
+    /// is refused when the options are used, with the list.
+    Named(String),
+    /// A lookup table: 768 bytes, 256 RGB entries from the low end of the
+    /// ramp to the high end, as `fieldglass::parse_cpt` compiles an imported
+    /// color table to. Any other length is refused when the options are used.
+    Table(Vec<u8>),
+}
+
+#[cfg(feature = "render")]
+impl ColormapChoice {
+    /// The choice a host's two keys make: `None` when neither is given, and
+    /// [`Error::InvalidOption`] when both are, rather than a guess at which
+    /// was meant.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidOption`] for a name and a table together.
+    pub fn from_parts(name: Option<String>, table: Option<Vec<u8>>) -> Result<Option<Self>, Error> {
+        match (name, table) {
+            (None, None) => Ok(None),
+            (Some(name), None) => Ok(Some(Self::Named(name))),
+            (None, Some(table)) => Ok(Some(Self::Table(table))),
+            (Some(name), Some(_)) => Err(both_colormaps(&name)),
+        }
+    }
+
+    /// The two keys a host sends, one of them `None`.
+    pub(crate) fn into_parts(choice: Option<Self>) -> (Option<String>, Option<Vec<u8>>) {
+        match choice {
+            None => (None, None),
+            Some(Self::Named(name)) => (Some(name), None),
+            Some(Self::Table(table)) => (None, Some(table)),
+        }
+    }
+}
+
+/// The refusal for a colormap named and sent as a table in one request.
+#[cfg(feature = "render")]
+fn both_colormaps(name: &str) -> Error {
+    Error::invalid_option(format!(
+        "both a colormap name ({name}) and a colormap table were given; send one",
+        name = fieldglass_core::quoted(name)
+    ))
+}
+
 /// How a field should be projected and painted.
 ///
-/// The loose strings are deliberate and are the host's wire shape: a picker
-/// sends `"equirectangular"`, not an enum discriminant. [`ResolvedOptions`] is
-/// where they become a closed vocabulary, and an unrecognized one is an error
-/// there rather than a silent fallback — a typo should say so instead of
-/// painting the wrong thing.
+/// Every choice is typed (#1075): a [`Projection`], a [`ProjectionPreset`], a
+/// [`Resampling`], an [`Orientation`], a [`ScaleMode`] and a
+/// [`ColormapChoice`]. A JavaScript host sends their names as strings, and a
+/// name that is not one is refused with the nearest suggested, never read as a
+/// default.
 ///
-/// `#[non_exhaustive]`, like every other option struct here, so start from
-/// [`Default`] and assign the fields the call needs.
+/// `#[non_exhaustive]`, like every other option struct here: build one with
+/// [`new`](Self::new) and the `with_*` setters.
+///
+/// A key this does not take is refused, not ignored. An unknown preset is
+/// answered with the nearest of every preset, since serde reads the keys in
+/// the order they come; [`ProjectionPreset::parse_for`] reads one against its
+/// projection's own.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct RenderOptions {
-    /// Which target to paint into: `"source"`, `"equirectangular"`,
-    /// `"web_mercator"`, `"orthographic"`, `"polar_stereographic"`,
-    /// `"mollweide"`, `"robinson"` or `"equal_earth"`.
-    pub projection: String,
-    /// Preset selector for the parameterized targets. `"orthographic"` reads a
-    /// center preset (`"atlantic"` (0°N 0°E, default), `"indian"` (0°N 90°E),
-    /// `"pacific"` (0°N 180°E), `"americas"` (0°N 270°E), `"north_pole"`,
-    /// `"south_pole"`); `"polar_stereographic"` reads a hemisphere preset
-    /// (`"north"` (default), `"south"`). Ignored by the lat/lon-box targets.
-    /// `None`/unknown falls back to the default.
+    /// Which target to paint into.
+    #[serde(deserialize_with = "crate::vocabulary::named")]
+    #[cfg_attr(feature = "schema", schemars(with = "Projection"))]
+    pub projection: Projection,
+    /// A named view for the targets that take one: an orthographic center or
+    /// a polar hemisphere. Ignored by the other targets, and refused for the
+    /// one of those two it does not belong to. `None` is that target's
+    /// default, the Atlantic view or the north aspect.
     ///
     /// Superseded by [`center_lat`](Self::center_lat) /
     /// [`center_lon`](Self::center_lon) when those are supplied: the free-form
     /// center wins, the preset is only the fallback.
-    pub projection_preset: Option<String>,
+    #[serde(default, deserialize_with = "crate::vocabulary::named_opt")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<ProjectionPreset>"))]
+    pub projection_preset: Option<ProjectionPreset>,
     /// Free-form projection center for the azimuthal targets (degrees).
     /// `"orthographic"` reads both; `"polar_stereographic"` and the three world
     /// targets read only [`center_lon`](Self::center_lon), as their central
@@ -118,12 +365,19 @@ pub struct RenderOptions {
     /// Free-form projection-center longitude — see
     /// [`center_lat`](Self::center_lat).
     pub center_lon: Option<f64>,
-    /// `"nearest"` or `"bilinear"`. A grid that is a list of cell centers
-    /// downgrades to nearest whatever this says, since its index-adjacent cells
-    /// need not be spatially adjacent.
-    pub resampling: String,
-    /// Paint row 0 at the bottom rather than the top.
-    pub flip_y: bool,
+    /// Nearest or bilinear. A grid that is a list of cell centers downgrades
+    /// to nearest whatever this says, since its index-adjacent cells need not
+    /// be spatially adjacent.
+    #[serde(deserialize_with = "crate::vocabulary::named")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::resampling")
+    )]
+    pub resampling: Resampling,
+    /// Which way up the rows are painted. Left out or `null`, north up.
+    #[serde(default, deserialize_with = "crate::vocabulary::named_or_default")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Orientation>"))]
+    pub orientation: Orientation,
     /// Low end of a manual display range. `None` takes the field's own
     /// present-cell minimum, over the whole field before any warp, by the rule
     /// `fieldglass::color_range` states (#1155).
@@ -161,9 +415,13 @@ pub struct RenderOptions {
     pub colormap_table: Option<Vec<u8>>,
     /// Walk the colormap high-to-low. `None` is `false`.
     pub reverse_colormap: Option<bool>,
-    /// `"linear"` (default) or `"log10"`. `None` is linear; anything else is an
-    /// error, matching the colormap field.
-    pub scale_mode: Option<String>,
+    /// Linear or log10. Left out or `null`, linear.
+    #[serde(default, deserialize_with = "crate::vocabulary::named_or_default")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::scale_mode_or_null")
+    )]
+    pub scale_mode: ScaleMode,
     /// Output raster columns for the lat/lon-box targets (#465). `None` keeps
     /// the sizing described on [`height`](Self::height).
     pub width: Option<u32>,
@@ -211,15 +469,45 @@ impl RenderOptions {
     /// A constructor rather than `Default` plus field assignment because this
     /// type is `#[non_exhaustive]`: a host cannot write a struct literal for it,
     /// and starting from [`Default`] to overwrite two required fields is the
-    /// pattern `clippy::field_reassign_with_default` exists to discourage.
-    pub fn new(projection: impl Into<String>, resampling: impl Into<String>) -> Self {
+    /// pattern `clippy::field_reassign_with_default` exists to discourage. The
+    /// rest are set with the `with_*` setters.
+    #[must_use]
+    pub fn new(projection: Projection, resampling: Resampling) -> Self {
         Self {
-            projection: projection.into(),
-            resampling: resampling.into(),
+            projection,
+            resampling,
             ..Self::default()
         }
     }
+
+    /// Paint with `colormap`, by name or as a table.
+    #[must_use]
+    pub fn with_colormap(mut self, colormap: ColormapChoice) -> Self {
+        (self.colormap, self.colormap_table) = ColormapChoice::into_parts(Some(colormap));
+        self
+    }
 }
+
+#[cfg(feature = "render")]
+crate::vocabulary::with_setters!(RenderOptions {
+    Set projection: Projection => with_projection,
+    Some projection_preset: ProjectionPreset => with_projection_preset,
+    Some center_lat: f64 => with_center_lat,
+    Some center_lon: f64 => with_center_lon,
+    Set resampling: Resampling => with_resampling,
+    Set orientation: Orientation => with_orientation,
+    Some range_min: f64 => with_range_min,
+    Some range_max: f64 => with_range_max,
+    Some range_center: f64 => with_range_center,
+    Some bounds_lat_min: f64 => with_bounds_lat_min,
+    Some bounds_lat_max: f64 => with_bounds_lat_max,
+    Some bounds_lon_min: f64 => with_bounds_lon_min,
+    Some bounds_lon_max: f64 => with_bounds_lon_max,
+    Some reverse_colormap: bool => with_reverse_colormap,
+    Set scale_mode: ScaleMode => with_scale_mode,
+    Some width: u32 => with_width,
+    Some height: u32 => with_height,
+});
 
 #[cfg(feature = "render")]
 impl Default for RenderOptions {
@@ -228,12 +516,12 @@ impl Default for RenderOptions {
     /// has not set is one it has not asked to change.
     fn default() -> Self {
         Self {
-            projection: "source".to_string(),
+            projection: Projection::Source,
             projection_preset: None,
             center_lat: None,
             center_lon: None,
-            resampling: "nearest".to_string(),
-            flip_y: false,
+            resampling: Resampling::Nearest,
+            orientation: Orientation::NorthUp,
             range_min: None,
             range_max: None,
             range_center: None,
@@ -244,7 +532,7 @@ impl Default for RenderOptions {
             colormap: None,
             colormap_table: None,
             reverse_colormap: None,
-            scale_mode: None,
+            scale_mode: ScaleMode::Linear,
             width: None,
             height: None,
         }
@@ -350,12 +638,12 @@ impl Source<'_> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ResolvedOptions {
-    /// What the `projection` string resolved to.
+    /// What the `projection` resolved to.
     pub target: TargetKind,
     /// Nearest or bilinear, as asked for. A lookup grid downgrades this later.
     pub resampling: Resampling,
-    /// Paint row 0 at the bottom.
-    pub flip_y: bool,
+    /// Which way up the rows are painted.
+    pub orientation: Orientation,
     /// Low end of the manual display range.
     pub range_min: Option<f64>,
     /// High end of the manual display range.
@@ -393,31 +681,13 @@ pub(crate) fn resolve_colormap(
         (Some(table), name) => Ok(Cow::Owned(colormap_from_table(table, name)?)),
         (None, None) => Ok(Cow::Borrowed(default_colormap())),
         (None, Some(name)) => Colormap::by_name(name).map(Cow::Borrowed).ok_or_else(|| {
-            let known: Vec<&str> = fieldglass_core::colormap::colormaps()
+            let known: Vec<&'static str> = fieldglass_core::colormap::colormaps()
                 .iter()
                 .map(|c| c.name())
                 .collect();
-            Error::invalid_option(format!(
-                "unknown colormap {name} (expected one of {})",
-                known.join(", "),
-                name = fieldglass_core::quoted(name)
-            ))
+            fieldglass_core::UnknownName::new("colormap", name, &known).into()
         }),
     }
-}
-
-/// The scale a request names, `None` being linear.
-///
-/// Shared by both option types for the reason [`resolve_colormap`] is. An
-/// unknown scale is an error for the same reason an unknown colormap is: a
-/// typo should say so, not silently paint linearly.
-#[cfg(feature = "render")]
-pub(crate) fn parse_scale(name: Option<&str>) -> Result<ScaleMode, Error> {
-    Ok(if crate::color_range::scale_is_log10(name)? {
-        ScaleMode::Log10
-    } else {
-        ScaleMode::Linear
-    })
 }
 
 /// The colormap a caller sent as a lookup table — [`RenderOptions::colormap_table`]
@@ -429,10 +699,7 @@ pub(crate) fn parse_scale(name: Option<&str>) -> Result<ScaleMode, Error> {
 #[cfg(feature = "render")]
 pub(crate) fn colormap_from_table(table: &[u8], name: Option<&str>) -> Result<Colormap, Error> {
     if let Some(name) = name {
-        return Err(Error::invalid_option(format!(
-            "both a colormap name ({name}) and a colormap table were given; send one",
-            name = fieldglass_core::quoted(name)
-        )));
+        return Err(both_colormaps(name));
     }
     let lut: &[u8; 256 * 3] = table.try_into().map_err(|_| {
         Error::invalid_option(format!(
@@ -560,54 +827,39 @@ pub(crate) fn raster_is_allocatable(width: u32, height: u32, limit: u64) -> bool
 
 #[cfg(feature = "render")]
 impl ResolvedOptions {
-    /// Resolve every string in `options`, or say which one was not recognized.
+    /// Resolve `options`, or say which part of them is not a request: a
+    /// preset of the other target's kind, an unknown colormap, a colormap
+    /// named and sent as a table, or an output size that is not one.
     pub fn parse(options: &RenderOptions) -> Result<Self, Error> {
-        let preset = options.projection_preset.as_deref();
-        let target = match options.projection.as_str() {
-            "source" => TargetKind::Source,
-            "equirectangular" => TargetKind::Warp(WarpTarget::Equirectangular),
-            "web_mercator" => TargetKind::Warp(WarpTarget::WebMercator),
-            "orthographic" => TargetKind::Warp(orthographic_from_options(options, preset)),
-            "polar_stereographic" => {
-                TargetKind::Warp(polar_stereographic_from_options(options, preset))
+        let preset = options.projection_preset;
+        let target = match options.projection {
+            Projection::Source => TargetKind::Source,
+            Projection::Equirectangular => TargetKind::Warp(WarpTarget::Equirectangular),
+            Projection::WebMercator => TargetKind::Warp(WarpTarget::WebMercator),
+            Projection::Orthographic => {
+                TargetKind::Warp(orthographic_from_options(options, preset)?)
             }
-            "mollweide" => TargetKind::Warp(WarpTarget::Mollweide {
+            Projection::PolarStereographic => {
+                TargetKind::Warp(polar_stereographic_from_options(options, preset)?)
+            }
+            Projection::Mollweide => TargetKind::Warp(WarpTarget::Mollweide {
                 lon0: world_central_meridian(options),
             }),
-            "robinson" => TargetKind::Warp(WarpTarget::Robinson {
+            Projection::Robinson => TargetKind::Warp(WarpTarget::Robinson {
                 lon0: world_central_meridian(options),
             }),
-            "equal_earth" => TargetKind::Warp(WarpTarget::EqualEarth {
+            Projection::EqualEarth => TargetKind::Warp(WarpTarget::EqualEarth {
                 lon0: world_central_meridian(options),
             }),
-            other => {
-                return Err(Error::invalid_option(format!(
-                    "unknown projection {other} (expected \"source\", \"equirectangular\", \
-                         \"web_mercator\", \"orthographic\", \"polar_stereographic\", \
-                         \"mollweide\", \"robinson\", or \"equal_earth\")",
-                    other = fieldglass_core::quoted(other)
-                )));
-            }
-        };
-        let resampling = match options.resampling.as_str() {
-            "nearest" => Resampling::Nearest,
-            "bilinear" => Resampling::Bilinear,
-            other => {
-                return Err(Error::invalid_option(format!(
-                    "unknown resampling {other} (expected \"nearest\" or \"bilinear\")",
-                    other = fieldglass_core::quoted(other)
-                )));
-            }
         };
         let colormap = resolve_colormap(
             options.colormap_table.as_deref(),
             options.colormap.as_deref(),
         )?;
-        let scale = parse_scale(options.scale_mode.as_deref())?;
         Ok(Self {
             target,
-            resampling,
-            flip_y: options.flip_y,
+            resampling: options.resampling,
+            orientation: options.orientation,
             range_min: options.range_min,
             range_max: options.range_max,
             range_center: options.range_center,
@@ -615,7 +867,7 @@ impl ResolvedOptions {
             size: resolve_output_size(options.width, options.height)?,
             colormap,
             reverse_colormap: options.reverse_colormap.unwrap_or(false),
-            scale,
+            scale: options.scale_mode,
         })
     }
 
@@ -629,41 +881,68 @@ impl ResolvedOptions {
 /// (degrees) wins per component; otherwise the named preset supplies it; with
 /// neither the center is the Atlantic view (0°N 0°E). (#71 shipped presets
 /// only; #113 added the free-form center, of which the presets are now named
-/// shortcuts.)
+/// shortcuts.) A polar hemisphere preset is refused, not read as the Atlantic
+/// view (#1075).
 #[cfg(feature = "render")]
-fn orthographic_from_options(o: &RenderOptions, preset: Option<&str>) -> WarpTarget {
-    let (preset_lat, preset_lon) = orthographic_preset_center(preset);
-    WarpTarget::Orthographic {
+fn orthographic_from_options(
+    o: &RenderOptions,
+    preset: Option<ProjectionPreset>,
+) -> Result<WarpTarget, Error> {
+    use ProjectionPreset as P;
+    let (preset_lat, preset_lon) = match preset {
+        None | Some(P::Atlantic) => (0.0, 0.0),
+        Some(P::Indian) => (0.0, 90.0),
+        Some(P::Pacific) => (0.0, 180.0),
+        Some(P::Americas) => (0.0, 270.0),
+        Some(P::NorthPole) => (90.0, 0.0),
+        Some(P::SouthPole) => (-90.0, 0.0),
+        Some(other) => {
+            return Err(preset_not_for(other, Projection::Orthographic));
+        }
+    };
+    Ok(WarpTarget::Orthographic {
         lat0: o.center_lat.unwrap_or(preset_lat),
         lon0: o.center_lon.unwrap_or(preset_lon),
-    }
+    })
 }
 
-/// The `(lat0, lon0)` of an orthographic center preset. Unknown/`None`
-/// defaults to the Atlantic view (0°N 0°E).
+/// Resolve the polar-stereographic target. The pole is the hemisphere preset,
+/// north when none is given. `lon0` — the central meridian oriented toward the
+/// bottom edge — is the free-form `center_lon` when given, else 0°. (#113
+/// added the free-form central meridian; #71 fixed it at 0°.) An orthographic
+/// preset is refused, not read as the north aspect (#1075).
 #[cfg(feature = "render")]
-fn orthographic_preset_center(preset: Option<&str>) -> (f64, f64) {
-    match preset {
-        Some("indian") => (0.0, 90.0),
-        Some("pacific") => (0.0, 180.0),
-        Some("americas") => (0.0, 270.0),
-        Some("north_pole") => (90.0, 0.0),
-        Some("south_pole") => (-90.0, 0.0),
-        // "atlantic" / None / unknown
-        _ => (0.0, 0.0),
-    }
-}
-
-/// Resolve the polar-stereographic target. The pole is the hemisphere preset
-/// (`"south"` ⇒ south aspect; otherwise north). `lon0` — the central meridian
-/// oriented toward the bottom edge — is the free-form `center_lon` when given,
-/// else 0°. (#113 added the free-form central meridian; #71 fixed it at 0°.)
-#[cfg(feature = "render")]
-fn polar_stereographic_from_options(o: &RenderOptions, preset: Option<&str>) -> WarpTarget {
-    WarpTarget::PolarStereographic {
-        south_pole: matches!(preset, Some("south")),
+fn polar_stereographic_from_options(
+    o: &RenderOptions,
+    preset: Option<ProjectionPreset>,
+) -> Result<WarpTarget, Error> {
+    use ProjectionPreset as P;
+    let south_pole = match preset {
+        None | Some(P::North) => false,
+        Some(P::South) => true,
+        Some(other) => {
+            return Err(preset_not_for(other, Projection::PolarStereographic));
+        }
+    };
+    Ok(WarpTarget::PolarStereographic {
+        south_pole,
         lon0: o.center_lon.unwrap_or(0.0),
-    }
+    })
+}
+
+/// The refusal for a preset of the other target's kind (#1075).
+#[cfg(feature = "render")]
+fn preset_not_for(preset: ProjectionPreset, target: Projection) -> Error {
+    let takes: Vec<String> = ProjectionPreset::of(target)
+        .iter()
+        .map(|p| fieldglass_core::quoted(p.as_str()))
+        .collect();
+    Error::invalid_option(format!(
+        "the preset {preset} is not one {target} takes (expected {})",
+        takes.join(", "),
+        preset = fieldglass_core::quoted(preset.as_str()),
+        target = fieldglass_core::quoted(target.as_str()),
+    ))
 }
 
 /// The central meridian of a whole-world target (Mollweide, Robinson, Equal
@@ -1954,7 +2233,7 @@ impl WarpMemo {
                 (placed, source.points_per_row),
                 values,
                 (ni, nj),
-                resolved.flip_y,
+                resolved.orientation.is_flipped(),
                 (px, py),
             ));
         };
@@ -1967,13 +2246,15 @@ impl WarpMemo {
                 (placed, source.points_per_row),
                 values,
                 (ni, nj),
-                resolved.flip_y,
+                resolved.orientation.is_flipped(),
                 (px, py),
             ));
         }
         self.probed
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let Some((ry, lat, lon)) = pixel_on_target(&planned.built, resolved.flip_y, px, py) else {
+        let Some((ry, lat, lon)) =
+            pixel_on_target(&planned.built, resolved.orientation.is_flipped(), px, py)
+        else {
             return Ok(None);
         };
         let cell = planned
@@ -2256,7 +2537,9 @@ fn source_raster(source: &Source<'_>, resolved: &ResolvedOptions) -> OverlayRast
     OverlayRaster {
         width: source.ni,
         height: source.nj,
-        flip_y: source.scan.flips_source_rows(resolved.flip_y),
+        flip_y: source
+            .scan
+            .flips_source_rows(resolved.orientation.is_flipped()),
         offset: PIXEL_CENTER_OFFSET,
     }
 }
@@ -2362,7 +2645,7 @@ fn with_overlay_map<R>(
                 let raster = OverlayRaster {
                     width,
                     height,
-                    flip_y: resolved.flip_y,
+                    flip_y: resolved.orientation.is_flipped(),
                     offset: map.pixel_offset(),
                 };
                 f(map, raster)
@@ -3187,23 +3470,29 @@ fn contours_through(
 
 /// How to draw a vector field: which cells get an arrow, how long the arrows
 /// are, and which way the components point (#241).
+///
+/// A key this does not take is refused, not ignored (#1075): the
+/// `gridRelative` boolean that `componentFrame` replaced, read as nothing,
+/// would draw a grid-relative pair as east and north.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
 pub struct VectorOptions {
     /// Draw an arrow every `spacing` grid cells, in both directions. `None` and
     /// `0` mean "about 24 arrows across the grid", which reads at any size.
     #[serde(default)]
     pub spacing: Option<u32>,
-    /// **Are the components along the grid's axes rather than east and north?**
+    /// **Do the components run along the grid's axes, or east and north?**
     ///
     /// GRIB says so in its resolution flags, and the common projected files —
-    /// HRRR, NAM — set it. Drawn as if they were east and north, a grid-relative
-    /// pair points wrong by the grid's convergence angle: up to tens of degrees
-    /// away from the projection's central meridian. When this is set the
-    /// components are rotated through the grid's own north, per cell.
+    /// HRRR, NAM — say the grid's axes. Drawn as if they were east and north, a
+    /// grid-relative pair points wrong by the grid's convergence angle: up to
+    /// tens of degrees away from the projection's central meridian. A
+    /// grid-relative pair is rotated through the grid's own north, per cell.
+    /// Left out, earth-relative. An unknown name is refused with the nearest
+    /// one suggested.
     ///
     /// **One frame for both components.** GRIB states it per message, so a
     /// caller pairing two messages must check they agree before setting it: a
@@ -3211,8 +3500,9 @@ pub struct VectorOptions {
     /// would be drawn at the wrong bearing everywhere.
     /// [`component_frame`](crate::component_frame) refuses such a pair and
     /// resolves this from the frames the two messages state (#805).
-    #[serde(default)]
-    pub grid_relative: bool,
+    #[serde(default, deserialize_with = "crate::vocabulary::named")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::ComponentFrame"))]
+    pub component_frame: crate::ComponentFrame,
     /// The speed the longest arrow stands for.
     ///
     /// `None` takes the fastest cell **the arrow spacing samples**, so the plot
@@ -3232,6 +3522,13 @@ impl VectorOptions {
         Self::default()
     }
 }
+
+#[cfg(feature = "render")]
+crate::vocabulary::with_setters!(VectorOptions {
+    Some spacing: u32 => with_spacing,
+    Set component_frame: crate::ComponentFrame => with_component_frame,
+    Some reference_speed: f64 => with_reference_speed,
+});
 
 /// Roughly how many arrows the automatic spacing puts across the grid's long
 /// edge. Dense enough to show a flow pattern, sparse enough that the arrows do
@@ -3304,7 +3601,7 @@ fn no_direction_at(
     at: impl Fn(usize, usize) -> Option<(f64, f64)>,
     (i, j): (usize, usize),
     ni: usize,
-    grid_relative: bool,
+    frame: crate::ComponentFrame,
 ) -> bool {
     let Some(here) = at(i, j) else {
         return false;
@@ -3312,7 +3609,7 @@ fn no_direction_at(
     if here.0.abs() >= 90.0 - POLE_TOLERANCE_DEG {
         return true;
     }
-    if !grid_relative {
+    if !frame.is_grid_relative() {
         return false;
     }
     let beside = if i + 1 < ni {
@@ -3418,7 +3715,7 @@ impl Default for VectorArrows {
 /// overlays use (#241).
 ///
 /// `u` and `v` are two decoded fields — eastward and northward components, or
-/// the grid's own x and y under [`VectorOptions::grid_relative`] — each with
+/// the grid's own x and y under [`VectorOptions::component_frame`] — each with
 /// its own [`Source`]. Cell `k` of one is paired with cell `k` of the other, so
 /// the two must line up cell for cell, and they are checked with the same gate
 /// that combining two fields uses (`aligned`, #793). A cell missing in either
@@ -3547,7 +3844,7 @@ fn vectors_through(
     let sampled: Vec<(usize, usize)> = (0..nj as usize)
         .step_by(step)
         .flat_map(|j| (0..ni as usize).step_by(step).map(move |i| (i, j)))
-        .filter(|&cell| !no_direction_at(at, cell, ni as usize, vectors.grid_relative))
+        .filter(|&cell| !no_direction_at(at, cell, ni as usize, vectors.component_frame))
         .filter(|&cell| !lookup_source || grid_frame(&at, cell, dims).is_some())
         .collect();
     let fastest = vectors.reference_speed.filter(|s| *s > 0.0).or_else(|| {
@@ -3617,7 +3914,7 @@ fn vectors_through(
         // give it outright; grid-relative ones are measured from the grid's own
         // north, which is the bearing to the next row.
         let from_north = u.atan2(v);
-        let bearing = if vectors.grid_relative {
+        let bearing = if vectors.component_frame.is_grid_relative() {
             // The grid's `+y`, which its components are measured from, points
             // the way the *projection's* y increases — not the way the rows are
             // stored. A north-down grid (the common one) walks its rows
@@ -4154,7 +4451,9 @@ pub fn probe_pixel(
             }
             // The source view paints grid (i, j) at pixel (i, j), then flips
             // vertically to face north-up; undo that flip to recover the row.
-            let flip = source.scan.flips_source_rows(resolved.flip_y);
+            let flip = source
+                .scan
+                .flips_source_rows(resolved.orientation.is_flipped());
             let gj = if flip { nj - 1 - py } else { py };
             let (gi, gj) = (px, gj);
             let value = value_at(gi as i64, gj as i64);
@@ -4193,7 +4492,7 @@ pub fn probe_pixel(
                 (geometry, source.points_per_row),
                 values,
                 (ni, nj),
-                resolved.flip_y,
+                resolved.orientation.is_flipped(),
                 (px, py),
             ))
         }
@@ -4375,11 +4674,32 @@ pub fn zonal_mean(
     })
 }
 
-/// Format a decoded field as CSV. The `"long"` (`lat,lon,value`) format needs
-/// the family's forward map, so it inherits that gate — space view and an
-/// unmodeled family are refused, and the message reads out what is left; the
-/// `"matrix"` format needs no coordinates and works for any grid with declared
-/// dimensions.
+/// The layout [`field_csv`] writes (#1075). A JavaScript host sends it by
+/// name, as `"long"` or `"matrix"`, and refuses any other with the nearest
+/// suggested.
+#[cfg(feature = "analysis")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CsvFormat {
+    /// A `lat,lon,value` table with a header, one row per grid point. It
+    /// needs every point's position.
+    Long,
+    /// The grid as a 2-D table of values, one CSV row per grid row. It needs
+    /// no coordinates.
+    Matrix,
+}
+
+#[cfg(feature = "analysis")]
+crate::vocabulary::option_vocabulary!(CsvFormat, "CSV format", [
+    Long => "long",
+    Matrix => "matrix",
+]);
+
+/// Format a decoded field as CSV. The [`CsvFormat::Long`] (`lat,lon,value`)
+/// format needs the family's forward map, so it inherits that gate — space
+/// view and an unmodeled family are refused, and the message reads out what is
+/// left; the [`CsvFormat::Matrix`] format needs no coordinates and works for
+/// any grid with declared dimensions.
 ///
 /// Both formats write a row or cell per grid point, so `values` must hold one
 /// entry per cell of the `ni × nj` grid; otherwise the call is refused before
@@ -4388,15 +4708,15 @@ pub fn zonal_mean(
 pub fn field_csv(
     source: &Source<'_>,
     values: &[Option<f64>],
-    format: &str,
+    format: CsvFormat,
 ) -> Result<String, Error> {
     // Both layouts write a cell for every grid point, so the output scales
     // with the stated shape, not with `values` (#913).
     require_values_for_shape(source, values)?;
     let (ni, nj) = (source.ni, source.nj);
     match format {
-        "matrix" => Ok(field_to_csv_matrix(values, ni as usize, nj as usize)),
-        "long" => {
+        CsvFormat::Matrix => Ok(field_to_csv_matrix(values, ni as usize, nj as usize)),
+        CsvFormat::Long => {
             let geo = require_forward_geolocation(
                 source,
                 |gt| {
@@ -4419,10 +4739,6 @@ pub fn field_csv(
                 _ => field_to_csv_long(values, ni, nj, |i, j| geo(i as u32, j as u32)),
             })
         }
-        other => Err(Error::invalid_option(format!(
-            "unknown CSV format {other} (expected \"long\" or \"matrix\")",
-            other = fieldglass_core::quoted(other)
-        ))),
     }
 }
 
@@ -4517,7 +4833,7 @@ impl crate::Session {
         &self,
         source: &Source<'_>,
         values: &[Option<f64>],
-        format: &str,
+        format: CsvFormat,
     ) -> Result<String, Error> {
         field_csv(source, values, format)
     }
@@ -4540,7 +4856,10 @@ mod resolved_options_tests {
     use super::*;
 
     fn opts(projection: &str, resampling: &str) -> RenderOptions {
-        RenderOptions::new(projection, resampling)
+        RenderOptions::new(
+            projection.parse().expect("a projection"),
+            resampling.parse().expect("a resampling"),
+        )
     }
 
     #[test]
@@ -4615,28 +4934,30 @@ mod resolved_options_tests {
     #[test]
     fn orthographic_preset_selects_center() {
         let mut o = opts("orthographic", "nearest");
-        o.projection_preset = Some("pacific".to_string());
+        o.projection_preset = Some("pacific".parse().expect("a preset"));
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::Orthographic { lat0, lon0 }) if lat0 == 0.0 && lon0 == 180.0
         ));
-        o.projection_preset = Some("indian".to_string());
+        o.projection_preset = Some("indian".parse().expect("a preset"));
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::Orthographic { lat0, lon0 }) if lat0 == 0.0 && lon0 == 90.0
         ));
-        o.projection_preset = Some("americas".to_string());
+        o.projection_preset = Some("americas".parse().expect("a preset"));
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::Orthographic { lat0, lon0 }) if lat0 == 0.0 && lon0 == 270.0
         ));
-        o.projection_preset = Some("north_pole".to_string());
+        o.projection_preset = Some("north_pole".parse().expect("a preset"));
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::Orthographic { lat0, .. }) if lat0 == 90.0
         ));
-        // Unknown preset falls back to the Atlantic default.
-        o.projection_preset = Some("nonsense".to_string());
+        // No preset is the Atlantic default. An unknown name no longer falls
+        // back to it: it does not parse (#1075).
+        assert!("nonsense".parse::<ProjectionPreset>().is_err());
+        o.projection_preset = None;
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::Orthographic { lat0, lon0 }) if lat0 == 0.0 && lon0 == 0.0
@@ -4646,7 +4967,7 @@ mod resolved_options_tests {
     #[test]
     fn polar_stereographic_preset_selects_hemisphere() {
         let mut o = opts("polar_stereographic", "nearest");
-        o.projection_preset = Some("south".to_string());
+        o.projection_preset = Some("south".parse().expect("a preset"));
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::PolarStereographic {
@@ -4669,7 +4990,7 @@ mod resolved_options_tests {
         ));
 
         // Free-form center wins over a preset that would say otherwise.
-        o.projection_preset = Some("pacific".to_string());
+        o.projection_preset = Some("pacific".parse().expect("a preset"));
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::Orthographic { lat0, lon0 })
@@ -4691,7 +5012,7 @@ mod resolved_options_tests {
     fn polar_stereographic_free_form_central_meridian() {
         // center_lon sets the central meridian; hemisphere still from the preset.
         let mut o = opts("polar_stereographic", "nearest");
-        o.projection_preset = Some("south".to_string());
+        o.projection_preset = Some("south".parse().expect("a preset"));
         o.center_lon = Some(-45.0);
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
@@ -5185,7 +5506,7 @@ mod resolved_options_tests {
         }
 
         let mut both = opts("source", "nearest");
-        both.colormap = Some("viridis".to_string());
+        both = both.with_colormap(crate::ColormapChoice::Named("viridis".into()));
         both.colormap_table = Some(vec![0; 768]);
         let err = ResolvedOptions::parse(&both).expect_err("a name and a table");
         assert!(matches!(err, Error::InvalidOption { .. }), "{err}");
@@ -5199,7 +5520,7 @@ mod resolved_options_tests {
     #[test]
     fn rejects_unknown_colormap_naming_the_known_ones() {
         let mut o = opts("source", "nearest");
-        o.colormap = Some("jet".to_string());
+        o = o.with_colormap(crate::ColormapChoice::Named("jet".into()));
         let err = ResolvedOptions::parse(&o).expect_err("unknown colormap must error");
         let msg = err.to_string();
         assert!(msg.contains("unknown colormap"), "{msg}");
@@ -5214,44 +5535,377 @@ mod resolved_options_tests {
         assert_eq!(r.scale, ScaleMode::Linear);
 
         for (wire, want) in [("linear", ScaleMode::Linear), ("log10", ScaleMode::Log10)] {
-            let mut o = opts("source", "nearest");
-            o.scale_mode = Some(wire.to_string());
+            let o = read(serde_json::json!({
+                "projection": "source", "resampling": "nearest", "scaleMode": wire
+            }))
+            .expect("valid scale mode");
             let r = ResolvedOptions::parse(&o).expect("valid scale mode");
             assert_eq!(r.scale, want, "wire {wire:?}");
         }
+        // `null` is the default, as a key left out is.
+        let o = read(serde_json::json!({
+            "projection": "source", "resampling": "nearest", "scaleMode": null
+        }))
+        .expect("a null scale");
+        assert_eq!(o.scale_mode, ScaleMode::Linear);
     }
 
+    /// The options a host's JSON reads as, or the refusal's text.
+    fn read(json: serde_json::Value) -> Result<RenderOptions, String> {
+        serde_json::from_value(json).map_err(|e| e.to_string())
+    }
+
+    /// Every string a host sends is refused when it names nothing, never read
+    /// as a default, and the refusal suggests the nearest name (#1075).
     #[test]
-    fn rejects_unknown_scale_mode() {
-        let mut o = opts("source", "nearest");
-        o.scale_mode = Some("symlog".to_string());
-        let err = ResolvedOptions::parse(&o).expect_err("unknown scale mode must error");
-        let msg = err.to_string();
-        assert!(msg.contains("unknown scale mode"), "{msg}");
+    fn an_unknown_name_is_refused_with_the_nearest() {
+        // (key, name sent, projection, the name suggested or none). The
+        // refusal says `did you mean "<x>"?` exactly when one is near.
+        for (key, given, projection, want) in [
+            ("projection", "mercator", "source", Some("web_mercator")),
+            ("projection", "aitoff", "source", None),
+            ("projection", "orth", "source", Some("orthographic")),
+            ("resampling", "bilinera", "source", Some("bilinear")),
+            ("resampling", "Nearest", "source", Some("nearest")),
+            ("resampling", "bicubic", "source", None),
+            ("scaleMode", "symlog", "source", None),
+            ("scaleMode", "lg10", "source", Some("log10")),
+            ("scaleMode", "LOG10", "source", Some("log10")),
+            ("orientation", "north-up", "source", Some("north_up")),
+            // A whole preset name beats a word of another: "south" before
+            // "south_pole".
+            (
+                "projectionPreset",
+                "South",
+                "polar_stereographic",
+                Some("south"),
+            ),
+            (
+                "projectionPreset",
+                "NORTH",
+                "polar_stereographic",
+                Some("north"),
+            ),
+            (
+                "projectionPreset",
+                "souht",
+                "polar_stereographic",
+                Some("south"),
+            ),
+            (
+                "projectionPreset",
+                "nort",
+                "polar_stereographic",
+                Some("north"),
+            ),
+            (
+                "projectionPreset",
+                "sout",
+                "polar_stereographic",
+                Some("south"),
+            ),
+        ] {
+            let mut json = serde_json::json!({ "projection": projection, "resampling": "nearest" });
+            json[key] = serde_json::json!(given);
+            let err = read(json).expect_err(given);
+            match want {
+                Some(name) => assert!(
+                    err.contains(&format!("\"{given}\"; did you mean \"{name}\"?")),
+                    "{key} {given} under {projection}: {err}"
+                ),
+                None => assert!(
+                    err.contains(&format!("\"{given}\" (expected")),
+                    "{key} {given} under {projection}: {err}"
+                ),
+            }
+        }
+        // A host that has the projection reads a preset against its own: a
+        // slip of "pacific" under the polar target suggests none of its two.
+        let for_target = |projection, name| {
+            ProjectionPreset::parse_for(projection, name)
+                .expect_err(name)
+                .to_string()
+        };
+        assert_eq!(
+            for_target(Projection::PolarStereographic, "pacfic"),
+            "unknown projection preset \"pacfic\" (expected \"north\" or \"south\")"
+        );
         assert!(
-            msg.contains("log10"),
-            "message names the valid modes: {msg}"
+            for_target(Projection::Orthographic, "pacfic")
+                .contains("\"pacfic\"; did you mean \"pacific\"?")
+        );
+        assert!(
+            for_target(Projection::Orthographic, "sout")
+                .contains("\"sout\"; did you mean \"south_pole\"?")
+        );
+        // A target that reads no preset answers against all of them, and a
+        // preset of the other target is returned for resolving to refuse.
+        assert!(for_target(Projection::Mollweide, "nort").contains("did you mean \"north\"?"));
+        assert_eq!(
+            ProjectionPreset::parse_for(Projection::Orthographic, "north"),
+            Ok(ProjectionPreset::North)
+        );
+        // The flag the orientation replaced is a type error, not a default.
+        let err = read(serde_json::json!({
+            "projection": "source", "resampling": "nearest", "orientation": true
+        }))
+        .expect_err("a boolean orientation");
+        assert!(err.contains("invalid type"), "{err}");
+    }
+
+    /// A key the options do not take is refused, never ignored: `flipY`
+    /// beside the `orientation` that replaced it, `scale` for `scaleMode`
+    /// (#1075).
+    #[test]
+    fn an_unknown_key_is_refused() {
+        for key in ["flipY", "scale", "bilinear"] {
+            let mut json = serde_json::json!({ "projection": "source", "resampling": "nearest" });
+            json[key] = serde_json::json!(true);
+            let err = read(json).expect_err(key);
+            assert!(
+                err.contains(&format!("unknown field `{key}`")),
+                "{key}: {err}"
+            );
+        }
+        for json in [
+            serde_json::json!({ "scaleMode": "log10" }),
+            serde_json::json!({ "flipY": true }),
+        ] {
+            let err = serde_json::from_value::<crate::PaletteOptions>(json.clone())
+                .expect_err("not a palette option");
+            assert!(err.to_string().contains("unknown field"), "{json}: {err}");
+            // Contour options are `analysis`'s, which a render-only build
+            // leaves out.
+            #[cfg(feature = "analysis")]
+            {
+                let err = serde_json::from_value::<crate::ContourOptions>(json.clone())
+                    .expect_err("not a contour option");
+                assert!(err.to_string().contains("unknown field"), "{json}: {err}");
+            }
+        }
+    }
+
+    /// The hosts' refusal of an unknown key: the replacement for a key this
+    /// release replaced, else the nearest key (#1075).
+    #[test]
+    fn an_unknown_option_key_names_its_replacement_or_the_nearest() {
+        const KEYS: &[&str] = &["projection", "resampling", "orientation", "scaleMode"];
+        let said = |key: &str, keys: &[&'static str]| {
+            let e = Error::unknown_option(key, keys);
+            assert_eq!(e.code(), "invalid_option");
+            e.message()
+        };
+        assert_eq!(
+            said("flipY", KEYS),
+            "the option \"flipY\" was replaced by \"orientation\" and is no longer read"
+        );
+        assert_eq!(
+            said("bilinear", &["resampling", "bounds"]),
+            "the option \"bilinear\" was replaced by \"resampling\" and is no longer read"
+        );
+        assert!(
+            said("scale", KEYS)
+                .starts_with("unknown option \"scale\"; did you mean \"scaleMode\"?"),
+            "{}",
+            said("scale", KEYS)
+        );
+        assert!(
+            said("scaleMode", &["min", "max", "center", "scale"])
+                .starts_with("unknown option \"scaleMode\"; did you mean \"scale\"?"),
+        );
+        // A replaced key whose replacement this object does not take is just
+        // unknown.
+        assert!(said("flipY", &["min", "max"]).starts_with("unknown option \"flipY\" (expected"));
+    }
+
+    /// A preset of the other target's kind is refused, not read as the
+    /// target's default view (#1075).
+    #[test]
+    fn a_preset_of_the_other_target_is_refused() {
+        let polar_with_center = opts("polar_stereographic", "nearest")
+            .with_projection_preset(ProjectionPreset::Pacific);
+        let err = ResolvedOptions::parse(&polar_with_center).expect_err("a center on a pole");
+        assert!(
+            err.to_string()
+                .contains("\"pacific\" is not one \"polar_stereographic\" takes"),
+            "{err}"
+        );
+        let globe_with_pole =
+            opts("orthographic", "nearest").with_projection_preset(ProjectionPreset::South);
+        let err = ResolvedOptions::parse(&globe_with_pole).expect_err("a hemisphere on a globe");
+        assert!(
+            err.to_string()
+                .contains("\"south\" is not one \"orthographic\""),
+            "{err}"
+        );
+        // Every preset of the right kind is taken, and none is refused for a
+        // target that reads no preset.
+        for p in ProjectionPreset::ALL {
+            let polar = matches!(p, ProjectionPreset::North | ProjectionPreset::South);
+            let target = if polar {
+                "polar_stereographic"
+            } else {
+                "orthographic"
+            };
+            ResolvedOptions::parse(&opts(target, "nearest").with_projection_preset(p))
+                .unwrap_or_else(|e| panic!("{target} {p:?}: {e}"));
+            ResolvedOptions::parse(&opts("mollweide", "nearest").with_projection_preset(p))
+                .unwrap_or_else(|e| panic!("mollweide {p:?}: {e}"));
+        }
+    }
+
+    /// The names each vocabulary's serde form writes are the ones its
+    /// `as_str` gives and its `FromStr` reads, in both directions.
+    #[test]
+    fn every_option_name_round_trips() {
+        fn check<T>(all: &[T], name: fn(T) -> &'static str)
+        where
+            T: Copy + PartialEq + std::fmt::Debug + serde::Serialize + serde::de::DeserializeOwned,
+        {
+            for &v in all {
+                let wire = serde_json::to_value(v).expect("serializes");
+                assert_eq!(wire, serde_json::json!(name(v)), "{v:?}");
+                assert_eq!(serde_json::from_value::<T>(wire).expect("reads"), v);
+            }
+        }
+        check(&Projection::ALL, Projection::as_str);
+        check(&ProjectionPreset::ALL, ProjectionPreset::as_str);
+        check(&Orientation::ALL, Orientation::as_str);
+        check(&crate::ComponentFrame::ALL, crate::ComponentFrame::as_str);
+        check(&crate::Dtype::ALL, crate::Dtype::as_str);
+    }
+
+    /// The analysis choices typed in slice 2 of #1075: each name a host sends
+    /// is read, a slip is refused with the nearest one, and a key the options
+    /// do not take, the replaced booleans included, is refused rather than
+    /// read as the default.
+    #[test]
+    fn an_analysis_name_or_key_is_refused_with_the_nearest() {
+        fn said<T: std::str::FromStr<Err = fieldglass_core::UnknownName>>(name: &str) -> String {
+            match name.parse::<T>() {
+                Ok(_) => panic!("{name} was read"),
+                Err(e) => Error::from(e).message(),
+            }
+        }
+        // (refusal, the whole message) for a slip in each vocabulary.
+        #[cfg(feature = "analysis")]
+        for (got, want) in [
+            (
+                said::<CsvFormat>("lnog"),
+                "unknown CSV format \"lnog\"; did you mean \"long\"? (expected \"long\" or \"matrix\")",
+            ),
+            (
+                said::<crate::ReadB>("hold"),
+                "unknown readB \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
+            ),
+            (
+                said::<crate::ReadB>("across"),
+                "unknown readB \"across\" (expected \"along\" or \"held\")",
+            ),
+        ] {
+            assert_eq!(got, want);
+        }
+        for (got, want) in [
+            (
+                said::<crate::ComponentFrame>("grid"),
+                "unknown component frame \"grid\"; did you mean \"grid_relative\"? \
+                 (expected \"earth_relative\" or \"grid_relative\")",
+            ),
+            (
+                said::<crate::ComponentFrame>("earth-relative"),
+                "unknown component frame \"earth-relative\"; did you mean \"earth_relative\"? \
+                 (expected \"earth_relative\" or \"grid_relative\")",
+            ),
+            (
+                said::<crate::Dtype>("F32"),
+                "unknown dtype \"F32\"; did you mean \"f32\"? (expected \"auto\", \"f32\", or \"f64\")",
+            ),
+        ] {
+            assert_eq!(got, want);
+        }
+        // Every name each vocabulary lists reads back as itself.
+        #[cfg(feature = "analysis")]
+        {
+            for v in CsvFormat::ALL {
+                assert_eq!(v.as_str().parse::<CsvFormat>(), Ok(v));
+            }
+            for v in crate::ReadB::ALL {
+                assert_eq!(v.as_str().parse::<crate::ReadB>(), Ok(v));
+            }
+        }
+
+        // Through serde, as a host's JSON reads: the name refused with the
+        // nearest, and the replaced key refused, not ignored.
+        let vectors =
+            |json| serde_json::from_value::<VectorOptions>(json).map_err(|e| e.to_string());
+        let err = vectors(serde_json::json!({ "componentFrame": "grid" })).expect_err("a slip");
+        assert!(err.contains("did you mean \"grid_relative\"?"), "{err}");
+        let err = vectors(serde_json::json!({ "gridRelative": true })).expect_err("the old key");
+        assert!(err.contains("unknown field `gridRelative`"), "{err}");
+        assert_eq!(
+            vectors(serde_json::json!({ "componentFrame": "grid_relative" }))
+                .expect("reads")
+                .component_frame,
+            crate::ComponentFrame::GridRelative
+        );
+        assert_eq!(
+            vectors(serde_json::json!({}))
+                .expect("reads")
+                .component_frame,
+            crate::ComponentFrame::EarthRelative
+        );
+        let decode =
+            |json| serde_json::from_value::<crate::DecodeOptions>(json).map_err(|e| e.to_string());
+        let err = decode(serde_json::json!({ "dtype": "f16" })).expect_err("no such width");
+        assert!(err.contains("unknown dtype \"f16\""), "{err}");
+        let err = decode(serde_json::json!({ "dType": "f32" })).expect_err("a misspelt key");
+        assert!(err.contains("unknown field `dType`"), "{err}");
+        let err = decode(serde_json::json!({ "dtype": null })).expect_err("null is no width");
+        assert!(err.contains("invalid type: null"), "{err}");
+        assert_eq!(
+            decode(serde_json::json!({})),
+            Ok(crate::DecodeOptions::default())
+        );
+        let err = serde_json::from_value::<crate::DisplayDecodeOptions>(
+            serde_json::json!({ "reduction": 1, "dtpye": "f32" }),
+        )
+        .expect_err("a misspelt key");
+        assert!(err.to_string().contains("unknown field `dtpye`"), "{err}");
+
+        // The hosts' key refusal names the replacement of the two booleans.
+        assert_eq!(
+            Error::unknown_option("gridRelative", &["u", "v", "spacing", "componentFrame"])
+                .message(),
+            "the option \"gridRelative\" was replaced by \"componentFrame\" and is no longer read"
+        );
+        assert_eq!(
+            Error::unknown_option("holdB", &["a", "b", "op", "readB"]).message(),
+            "the option \"holdB\" was replaced by \"readB\" and is no longer read"
         );
     }
 
+    /// A name and a table together are refused, from a host's two keys and
+    /// from the two halves a Rust caller hands `from_parts`.
     #[test]
-    fn rejects_unknown_projection() {
-        let err = ResolvedOptions::parse(&opts("aitoff", "nearest"))
-            .expect_err("unknown projection must error");
-        assert!(
-            err.to_string().contains("unknown projection"),
-            "error names the field, got: {err}"
+    fn a_colormap_named_and_sent_as_a_table_is_refused() {
+        let err = ColormapChoice::from_parts(Some("viridis".into()), Some(vec![0; 768]))
+            .expect_err("both");
+        assert!(err.to_string().contains("send one"), "{err}");
+        assert_eq!(
+            ColormapChoice::from_parts(None, None).expect("neither"),
+            None
         );
-    }
-
-    #[test]
-    fn rejects_unknown_resampling() {
-        let err = ResolvedOptions::parse(&opts("source", "bicubic"))
-            .expect_err("unknown resampling must error");
-        assert!(
-            err.to_string().contains("unknown resampling"),
-            "error names the field, got: {err}"
+        assert_eq!(
+            ColormapChoice::from_parts(None, Some(vec![1; 768])).expect("a table"),
+            Some(ColormapChoice::Table(vec![1; 768]))
         );
+        let both = read(serde_json::json!({
+            "projection": "source", "resampling": "nearest",
+            "colormap": "viridis", "colormapTable": vec![0u8; 768]
+        }))
+        .expect("both keys read");
+        let err = ResolvedOptions::parse(&both).expect_err("both keys");
+        assert!(err.to_string().contains("send one"), "{err}");
     }
 }
 
@@ -5486,7 +6140,10 @@ mod warp_target_tests {
     /// window. [`warp_field`] takes its target as an argument, so the
     /// `projection` string here only has to be one the parser accepts.
     fn resolved(resampling: &str, window: Option<LonLatBox>) -> ResolvedOptions {
-        let mut opts = RenderOptions::new("equirectangular", resampling);
+        let mut opts = RenderOptions::new(
+            crate::Projection::Equirectangular,
+            resampling.parse().expect("a resampling"),
+        );
         if let Some(w) = window {
             opts.bounds_lat_min = Some(w.lat_min);
             opts.bounds_lat_max = Some(w.lat_max);
@@ -5521,7 +6178,7 @@ mod warp_target_tests {
         // not just regular lat/lon — it reuses the grid's own inverse map. A
         // short polyline over North America (inside the CMC polar grid)
         // projects to a non-empty, shape-consistent run.
-        let opts = RenderOptions::new("source", "nearest");
+        let opts = RenderOptions::new(crate::Projection::Source, crate::Resampling::Nearest);
         let geometry = GridGeometry::PolarStereo(cmc_polar());
         let latlon = [40.0, -100.0, 41.0, -99.0, 42.0, -98.0];
         let out = overlay_polylines(&source(&geometry, "polar_stereo"), &opts, &latlon, &[3])
@@ -5853,7 +6510,7 @@ mod warp_target_tests {
         // A small output, which still samples rows near `nj`, where `j * ni`
         // passes `u32::MAX`; the default would size the raster from the source.
         let options = RenderOptions {
-            projection: "equirectangular".to_string(),
+            projection: Projection::Equirectangular,
             width: Some(64),
             height: Some(32),
             ..RenderOptions::default()
@@ -6116,7 +6773,8 @@ mod warp_target_tests {
         // 2×2 grid with a missing hole at (i=1, j=0).
         let values = vec![Some(1.0), None, Some(3.0), Some(4.0)];
         let geometry = GridGeometry::LatLon(latlon_2x2());
-        let csv = field_csv(&source(&geometry, "latlon"), &values, "matrix").expect("matrix");
+        let csv =
+            field_csv(&source(&geometry, "latlon"), &values, CsvFormat::Matrix).expect("matrix");
         assert_eq!(csv, "1,\n3,4\n");
     }
 
@@ -6124,7 +6782,7 @@ mod warp_target_tests {
     fn field_csv_long_format_has_header_and_values() {
         let values = vec![Some(1.0), None, Some(3.0), Some(4.0)];
         let geometry = GridGeometry::LatLon(latlon_2x2());
-        let csv = field_csv(&source(&geometry, "latlon"), &values, "long").expect("long");
+        let csv = field_csv(&source(&geometry, "latlon"), &values, CsvFormat::Long).expect("long");
         let mut lines = csv.lines();
         assert_eq!(lines.next(), Some("lat,lon,value"));
         // One row per grid point, values in scan order in the 3rd column;
@@ -6135,10 +6793,15 @@ mod warp_target_tests {
 
     #[test]
     fn field_csv_rejects_unknown_format() {
-        let geometry = GridGeometry::LatLon(latlon_2x2());
-        let err = field_csv(&source(&geometry, "latlon"), &[Some(1.0); 4], "tsv")
-            .expect_err("bad format");
+        let parse = |name: &str| Error::from(name.parse::<CsvFormat>().expect_err(name));
+        let err = parse("tsv");
         assert!(format!("{err}").contains("unknown CSV format"));
+        assert_eq!(err.code(), "invalid_option");
+        let err = parse("matirx");
+        assert_eq!(
+            err.message(),
+            "unknown CSV format \"matirx\"; did you mean \"matrix\"? (expected \"long\" or \"matrix\")"
+        );
     }
 
     #[test]
@@ -6150,8 +6813,12 @@ mod warp_target_tests {
             nj: 1,
             ..cmc_polar()
         });
-        let csv = field_csv(&source(&polar, "polar_stereo"), &[Some(1.0)], "long")
-            .expect("a polar-stereographic grid exports the long format");
+        let csv = field_csv(
+            &source(&polar, "polar_stereo"),
+            &[Some(1.0)],
+            CsvFormat::Long,
+        )
+        .expect("a polar-stereographic grid exports the long format");
         let first = csv.lines().nth(1).expect("one data row");
         let cells: Vec<f64> = first
             .split(',')
@@ -6182,8 +6849,12 @@ mod warp_target_tests {
             y0: 0.1012,
             dy_rad: -0.0202,
         });
-        let err = field_csv(&source(&space_view, "space_view"), &[Some(1.0)], "long")
-            .expect_err("a grid without coordinates is gated");
+        let err = field_csv(
+            &source(&space_view, "space_view"),
+            &[Some(1.0)],
+            CsvFormat::Long,
+        )
+        .expect_err("a grid without coordinates is gated");
         let msg = format!("{err}");
         assert!(
             msg.contains("long CSV") && msg.contains("Matrix"),
@@ -6675,8 +7346,8 @@ mod planar_geolocation_tests {
         let src = source(geometry, geometry.label());
         let (ni, nj) = (src.ni, src.nj);
         let values = vec![Some(1.0); (ni * nj) as usize];
-        let options = RenderOptions::new("source", "nearest");
-        let flip = src.scan.flips_source_rows(options.flip_y);
+        let options = RenderOptions::new(crate::Projection::Source, crate::Resampling::Nearest);
+        let flip = src.scan.flips_source_rows(options.orientation.is_flipped());
         (0..nj)
             .flat_map(|j| (0..ni).map(move |i| (i, j)))
             .map(|(i, j)| {
@@ -6836,7 +7507,7 @@ mod planar_geolocation_tests {
             let values: Vec<Option<f64>> = (0..ni as usize * nj as usize)
                 .map(|k| Some((k % 7) as f64 + (k / 7) as f64 * 0.5))
                 .collect();
-            let options = RenderOptions::new("source", "nearest");
+            let options = RenderOptions::new(crate::Projection::Source, crate::Resampling::Nearest);
             let contours = contour_polylines(&source, &values, &options, None)
                 .is_ok_and(|c| !c.seg_lengths.is_empty());
             let vectors = vector_polylines(
@@ -6850,8 +7521,8 @@ mod planar_geolocation_tests {
             .is_ok_and(|a| !a.runs.seg_lengths.is_empty());
             let zonal =
                 zonal_mean(&source, &values, None, None).is_ok_and(|l| l.stats.valid_count > 0);
-            let long_csv =
-                field_csv(&source, &values, "long").is_ok_and(|csv| csv.lines().count() > 1);
+            let long_csv = field_csv(&source, &values, CsvFormat::Long)
+                .is_ok_and(|csv| csv.lines().count() > 1);
             assert_eq!(s.contours, contours, "{name}: contours");
             assert_eq!(s.vectors, vectors, "{name}: vectors");
             assert_eq!(s.zonal_mean, zonal, "{name}: zonal mean");

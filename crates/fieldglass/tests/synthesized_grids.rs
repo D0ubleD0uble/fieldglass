@@ -166,7 +166,11 @@ fn every_operation_runs_on_a_synthesized_field_with_no_special_case() {
         );
 
         let raster = session
-            .render(&field, &Default::default(), false)
+            .render(
+                &field,
+                &Default::default(),
+                fieldglass::Orientation::NorthUp,
+            )
             .unwrap_or_else(|e| panic!("{name}: render: {e}"));
         assert_eq!(
             raster.rgba.len(),

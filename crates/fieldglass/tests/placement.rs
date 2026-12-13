@@ -277,11 +277,13 @@ fn an_unstructured_grid_without_coordinates_is_grid_unresolved() {
         .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
         .collect();
     let csv = session
-        .field_csv(&field.source(), &values, "matrix")
+        .field_csv(&field.source(), &values, fieldglass::CsvFormat::Matrix)
         .expect("the matrix export needs no position");
     assert_eq!(csv.lines().count(), 1);
     assert!(
-        session.field_csv(&field.source(), &values, "long").is_err(),
+        session
+            .field_csv(&field.source(), &values, fieldglass::CsvFormat::Long)
+            .is_err(),
         "the long export needs a position for every cell"
     );
 }
@@ -340,7 +342,11 @@ fn a_grid_unresolved_field_is_not_drawn_warped_probed_or_contoured() {
     refused(
         "render",
         session
-            .render(&field, &fieldglass::PaletteOptions::default(), false)
+            .render(
+                &field,
+                &fieldglass::PaletteOptions::default(),
+                fieldglass::Orientation::NorthUp,
+            )
             .expect_err("render"),
     );
     refused(
@@ -372,7 +378,7 @@ fn a_grid_unresolved_field_is_not_drawn_warped_probed_or_contoured() {
                 &display,
                 Some(&field.stats),
                 &fieldglass::PaletteOptions::default(),
-                false,
+                fieldglass::Orientation::NorthUp,
             )
             .expect_err("render_display"),
     );

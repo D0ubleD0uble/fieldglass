@@ -108,6 +108,18 @@ impl CombineOp {
     }
 }
 
+impl std::str::FromStr for CombineOp {
+    type Err = crate::UnknownName;
+
+    /// The op a wire tag names, as [`CombineOp::from_wire`] reads it, or an
+    /// [`UnknownName`](crate::UnknownName) that suggests the nearest tag.
+    fn from_str(tag: &str) -> Result<Self, Self::Err> {
+        Self::from_wire(tag).ok_or_else(|| {
+            crate::UnknownName::new("combine op", tag, &Self::ALL.map(|op| op.as_str()))
+        })
+    }
+}
+
 /// Combine two aligned fields element by element under `op`.
 ///
 /// A cell is present in the output only when it is present in **both** inputs

@@ -18,7 +18,7 @@ fn session() -> Session {
 
 fn by_table(table: Vec<u8>, reversed: bool) -> PaletteOptions {
     let mut options = PaletteOptions::default();
-    options.colormap_table = Some(table);
+    options = options.with_colormap(fieldglass::ColormapChoice::Table(table));
     options.reversed = reversed;
     options
 }
@@ -32,7 +32,9 @@ fn a_registered_colormap_sent_as_its_table_paints_identically() {
     for colormap in colormaps() {
         for reversed in [false, true] {
             let mut named = PaletteOptions::default();
-            named.colormap = Some(colormap.name().to_string());
+            named = named.with_colormap(fieldglass::ColormapChoice::Named(
+                colormap.name().to_string(),
+            ));
             named.reversed = reversed;
             let table = by_table(colormap.lut(false).to_vec(), reversed);
 
@@ -43,8 +45,12 @@ fn a_registered_colormap_sent_as_its_table_paints_identically() {
                 "{label}: palette"
             );
             assert_eq!(
-                session.render(&field, &table, false).expect("table render"),
-                session.render(&field, &named, false).expect("named render"),
+                session
+                    .render(&field, &table, fieldglass::Orientation::NorthUp)
+                    .expect("table render"),
+                session
+                    .render(&field, &named, fieldglass::Orientation::NorthUp)
+                    .expect("named render"),
                 "{label}: raster"
             );
         }
@@ -80,8 +86,18 @@ fn a_table_is_refused_beside_a_name_or_at_the_wrong_length() {
         .decode(0, &DecodeOptions::default())
         .expect("decodes");
 
-    let mut both = by_table(vec![0; 768], false);
-    both.colormap = Some("viridis".to_string());
+    // A Rust caller names one `ColormapChoice`, so only a host's two keys can
+    // send both; the later choice replaces the earlier one.
+    let replaced = by_table(vec![0; 768], false)
+        .with_colormap(fieldglass::ColormapChoice::Named("viridis".into()));
+    session
+        .palette(&field, &replaced)
+        .expect("the name replaced the table");
+    let both: PaletteOptions = serde_json::from_value(serde_json::json!({
+        "colormap": "viridis",
+        "colormapTable": vec![0u8; 768],
+    }))
+    .expect("both keys read");
     let err = session.palette(&field, &both).expect_err("both");
     assert_eq!(err.code(), "invalid_option");
     assert!(err.to_string().contains("send one"), "{err}");

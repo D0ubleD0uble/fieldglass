@@ -51,7 +51,7 @@ suite("NetCDF-4 string attributes (#1570)", function () {
 
     const html = renderHtml(
       fakeWebview(),
-      "netcdf", FIXTURE(), undefined, meta, undefined, false, undefined,
+      "netcdf", FIXTURE(), undefined, meta, undefined, false,
     );
     const shown = Object.fromEntries(tableRows(html, "Global attributes").map((cells) => [cells[0], cells[1]]));
     assert.deepStrictEqual(shown, { source: "string", title: "char", version: "int" },

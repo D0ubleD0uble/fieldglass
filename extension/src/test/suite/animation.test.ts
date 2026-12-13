@@ -188,7 +188,7 @@ suite("Time animation", () => {
     const v = variable("netcdf4_dimscale.nc", "temperature");
     const y = v.detectedYDim ?? 1;
     const x = v.detectedXDim ?? 2;
-    const base = { projection: "source" as const, resampling: "nearest" as const, flipY: false };
+    const base = { projection: "source" as const, resampling: "nearest" as const, orientation: "north_up" as const };
     const frames = [0, 1].map((t) => handle.renderGrid({ variable: v.index, yDim: y, xDim: x, sliceIndices: [t, 0, 0] }, base));
     assert.notDeepStrictEqual(
       [frames[0].usedMin, frames[0].usedMax],

@@ -149,7 +149,7 @@ pub use store::{InnerChunkRange, ShardIndexRange};
 // Re-exported so a consumer needs no direct `fieldglass-core` line in its
 // manifest, and so cannot take one without `default-features = false` — which
 // would re-enable `render` and `fs` across the whole dependency graph (#537).
-pub use fieldglass_core::FieldglassError;
+pub use fieldglass_core::{FieldglassError, FieldglassErrorLocation};
 #[cfg(feature = "codecs")]
 pub use shard::{
     IndexLocation, MAX_SHARD_ENTRIES, Shard, ShardIndex, ShardLayout, Sharding, StoredShape,

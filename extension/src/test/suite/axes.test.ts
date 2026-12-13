@@ -20,16 +20,17 @@ import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
 import {
-  classicNetcdf,
   type AxisLabel,
   type Box,
+  classicNetcdf,
   extensionPath,
   isType,
   type Msg,
   openEditor,
   openReal,
-  provider,
+  openStorePanel,
   type PageState,
+  provider,
   type RailsState,
   type RealPanel,
   waitUntil,
@@ -152,7 +153,10 @@ async function storePanel(build: (root: string) => void): Promise<{ panel: RealP
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1043-"));
   const store = path.join(dir, "axes.zarr");
   build(store);
-  const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+  // The store's own render panel on its first variable, as Open in New Panel
+  // opens it from the store's page: these measure the plot across the
+  // panel's whole width, with no list beside it (#1055).
+  const panel = await openStorePanel(p, vscode.Uri.file(store));
   await panel.waitSent(isType("gridReady"), 0, "the first render");
   return {
     panel,
@@ -379,8 +383,8 @@ suite("Line-plot and cross-section axes (#1043)", function () {
       let state = await rerender(panel, [{ id: "slice-y", value: 0 }, { id: "slice-x", value: 1 }], sized(3, LEVELS.length));
       const asked = panel.received.slice(from).filter(isType("rerenderRequest"));
       assert.ok(asked.length > 0, "the axes are drawn");
-      assert.strictEqual(asked[asked.length - 1].flipY, true, "rows stored surface first are drawn bottom-up");
-      assert.ok(asked.every((m) => m.flipY === true), "never drawn the wrong way up first");
+      assert.strictEqual(asked[asked.length - 1].orientation, "flipped", "rows stored surface first are drawn bottom-up");
+      assert.ok(asked.every((m) => m.orientation === "flipped"), "never drawn the wrong way up first");
       const rails = state.rails;
       assert.ok(rails?.shown, "a cross-section has its rails");
       assert.strictEqual(rails.y[0].text, "10", "10 mb at the top");
@@ -399,7 +403,7 @@ suite("Line-plot and cross-section axes (#1043)", function () {
       // Flip Y axis still turns it over.
       state = await rerender(panel, [{ id: "flip-y", checked: true }]);
       const flipped = panel.received.filter(isType("rerenderRequest")).pop();
-      assert.strictEqual(flipped.flipY, false, "the box inverts the default");
+      assert.strictEqual(flipped.orientation, "north_up", "the box inverts the default");
       assert.strictEqual(state.rails?.y[0].text, "1000", "1000 mb at the top once flipped");
       assert.strictEqual((await read(0.02))?.value, AIR[0], "and the top row is the surface");
     } finally {
@@ -857,12 +861,12 @@ suite("A cross-section restored over a reopened or changed file (#1043)", functi
         await panel.probe();
         await rewritten;
         const ready = await waitUntil(() => panel.received.slice(received).find(isType("ready")), `the new page's ready (${what})`);
-        assert.strictEqual(ready.flipY, false, `${what}: the ready paints in storage order`);
+        assert.strictEqual(ready.orientation, "north_up", `${what}: the ready paints in storage order`);
         const again = await waitUntil(
           () => panel.received.slice(received).find(isType("rerenderRequest")),
           `the render once the axis arrives (${what})`,
         );
-        assert.strictEqual(again.flipY, true, `${what}: drawn again with the rows turned over`);
+        assert.strictEqual(again.orientation, "flipped", `${what}: drawn again with the rows turned over`);
         // The last render on screen is that one.
         await waitUntil(
           () => panel.sent.slice(sent).filter((m: Msg) => m.type === "gridReady").length >= 2 || undefined,
@@ -944,7 +948,7 @@ async function readsAsLabeled(panel: RealPanel, flipY: boolean, what: string): P
       () => panel.received.slice(received).find(isType("probeRequest")),
       `the click at ${fy} (${what})`,
     );
-    assert.strictEqual(asked.options.flipY, flipY, `${what}: the click asks for the rows the image has`);
+    assert.strictEqual(asked.options.orientation, flipY ? "flipped" : "north_up", `${what}: the click asks for the rows the image has`);
     const read = (await panel.waitSent(isType("probeResult"), sent, `the probe at ${fy} (${what})`)).result;
     assert.strictEqual(read?.value, AIR[levelOf(label)], `${what}: the click by "${label.text}" reads that level`);
   }
@@ -967,24 +971,24 @@ suite("The rails and the probe follow the image drawn, not the one on its way (#
     // the image on screen is still the first one.
     const { panel, close } = await levelsSection();
     try {
-      const gate = panel.hold((m) => m.type === "gridReady" && m.options.flipY === true);
+      const gate = panel.hold((m) => m.type === "gridReady" && m.options.orientation === "flipped");
       const received = panel.received.length;
       const sent = panel.sent.length;
       panel.rebuild();
       const ready = await waitUntil(() => panel.received.slice(received).find(isType("ready")), "the restored page");
-      assert.strictEqual(ready.flipY, false, "the ready paints in storage order");
+      assert.strictEqual(ready.orientation, "north_up", "the ready paints in storage order");
       await panel.waitSent(isType("gridReady"), sent, "the restored page's render");
       const again = await waitUntil(
         () => panel.received.slice(received).find(isType("rerenderRequest")),
         "the render once the Y axis answers",
       );
-      assert.strictEqual(again.flipY, true, "the Y axis turns the rows over");
+      assert.strictEqual(again.orientation, "flipped", "the Y axis turns the rows over");
       await waitUntil(() => gate.held.find(isType("gridReady")), "that render, held back");
-      assert.strictEqual(lastDrawn(panel).options.flipY, false, "the image on screen is in storage order");
+      assert.strictEqual(lastDrawn(panel).options.orientation, "north_up", "the image on screen is in storage order");
       await readsAsLabeled(panel, false, "while the turned-over render is on its way");
 
       await gate.release();
-      await waitUntil(() => (lastDrawn(panel).options.flipY === true ? true : undefined), "the turned-over render");
+      await waitUntil(() => (lastDrawn(panel).options.orientation === "flipped" ? true : undefined), "the turned-over render");
       await readsAsLabeled(panel, true, "once it arrives");
     } finally {
       close();
@@ -1003,7 +1007,7 @@ suite("The rails and the probe follow the image drawn, not the one on its way (#
       const sent = panel.sent.length;
       panel.rebuild();
       await waitUntil(() => panel.received.slice(received).find(isType("ready")), "the restored page");
-      await panel.waitSent((m) => m.type === "gridReady" && m.options.flipY === true, sent, "the turned-over render");
+      await panel.waitSent((m) => m.type === "gridReady" && m.options.orientation === "flipped", sent, "the turned-over render");
       await waitUntil(() => (gate.held.length >= 2 ? true : undefined), "the X and stepper axes' answers, held");
       await readsAsLabeled(panel, true, "before the box is ticked");
 
@@ -1014,17 +1018,17 @@ suite("The rails and the probe follow the image drawn, not the one on its way (#
         () => panel.received.slice(asked).find(isType("rerenderRequest")),
         "the render Flip Y axis asks for",
       );
-      assert.strictEqual(flip.flipY, false, "the box asks for storage order");
+      assert.strictEqual(flip.orientation, "north_up", "the box asks for storage order");
       await waitUntil(() => gate.held.find(isType("gridReady")), "that render, held back");
       // An axis answer lands first.
       const axisAt = panel.sent.length;
       await gate.deliver(isType("axisResult"));
       await panel.waitSent(isType("axisResult"), axisAt, "the axis answers");
-      assert.strictEqual(lastDrawn(panel).options.flipY, true, "the image on screen is still turned over");
+      assert.strictEqual(lastDrawn(panel).options.orientation, "flipped", "the image on screen is still turned over");
       await readsAsLabeled(panel, true, "after the axis answer, before the render");
 
       await gate.release();
-      await waitUntil(() => (lastDrawn(panel).options.flipY === false ? true : undefined), "the render Flip Y asked for");
+      await waitUntil(() => (lastDrawn(panel).options.orientation === "north_up" ? true : undefined), "the render Flip Y asked for");
       await readsAsLabeled(panel, false, "once it arrives");
     } finally {
       close();

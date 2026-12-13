@@ -84,7 +84,7 @@ function spellings(o) {
     Object.entries({
       projection: 'source',
       resampling: 'nearest',
-      flipY: false,
+      orientation: 'north_up',
       colormap: 'viridis',
       rangeMin: o.min,
       rangeMax: o.max,
@@ -166,7 +166,7 @@ for (const file of [
   compareHosts(
     label,
     (o) => nodeHandle.renderGrid(0, o),
-    (o) => handle.render(field, o, false),
+    (o) => handle.render(field, o, 'north_up'),
     (o) => handle.palette(field, o),
     lo,
     hi,
@@ -198,7 +198,7 @@ for (const file of [
   compareHosts(
     'rap reduce 1',
     (o) => nodeHandle.renderDisplayGrid(nodeCoarse, stats, o),
-    (o) => handle.renderDisplay(coarse, stats, o, false),
+    (o) => handle.renderDisplay(coarse, stats, o, 'north_up'),
     (o) => handle.paletteDisplay(coarse, stats, o),
     stats.min,
     stats.max,
