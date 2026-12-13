@@ -1123,6 +1123,14 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
   `tools/gen_wmo_bufr_tables.py` writes from the pinned WMO and eccodes
   sources. The manual check arrives with the extension's BUFR page (#1998).
 
+- **`fieldglass-bufr` lists a file's messages and expands their descriptors**
+  (#1994). Nothing outside the crate calls the reader yet, so there is
+  nothing to open. `crates/fieldglass-bufr/tests/reader.rs` holds the header
+  keys and expanded descriptors of DWD SYNOP and TEMP messages, ECMWF cyclone
+  tracks and a hand-built edition 3 message against eccodes 2.34.1, and
+  `tests/hostile.rs` holds the refusals and limits on messages built byte by
+  byte. The manual check arrives with the extension's BUFR page (#1998).
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in

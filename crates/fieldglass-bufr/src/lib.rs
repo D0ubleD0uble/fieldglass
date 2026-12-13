@@ -1,4 +1,36 @@
-//! The WMO BUFR tables, for reading BUFR (WMO FM 94) observations.
+//! A reader for WMO BUFR (FM 94) observations, and the WMO tables it reads
+//! them with.
+//!
+//! # Reading a file
+//!
+//! [`BufrReader`] scans a file for its messages and reads sections 0 to 3 of
+//! each: who made it, what it holds, its table versions and typical time, its
+//! subset count and flags, and its descriptors. Every `BUFR` it finds is
+//! listed, and one it can't read carries a [`Refusal`] saying why, so a file
+//! with one broken message still lists the others.
+//! [`BufrReader::expanded_descriptors`] expands a message's descriptors
+//! through Table D into an [`Expansion`] that keeps the replication
+//! structure, within [`MAX_NESTING`] and [`MAX_EXPANDED_DESCRIPTORS`].
+//!
+//! It reads editions 3 and 4. Decoding section 4's data is still to come
+//! (#1995 and #1996 in the Fieldglass repository).
+//!
+//! ```
+//! use fieldglass_bufr::BufrReader;
+//!
+//! # fn main() -> Result<(), fieldglass_bufr::FieldglassError> {
+//! # let bytes = Vec::new();
+//! let reader = BufrReader::from_bytes(bytes)?;
+//! for message in reader.messages() {
+//!     if let Some(refusal) = message.refusal() {
+//!         println!("message {}: {}", message.index(), refusal.reason());
+//!     }
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Tables
 //!
 //! A BUFR message can't be read without tables. Its section 3 lists
 //! descriptors, and each one means something only through a table: Table B
@@ -11,12 +43,12 @@
 //! machine-readable release, and the lookups over them, in [`tables`]. A
 //! message names the master table version it was encoded with, and a few
 //! entries changed over the years, so every Table B and Table D lookup takes
-//! that version. The reader that uses them is still to come (#1994 in the
-//! Fieldglass repository).
+//! that version.
 //!
 //! # Features
 //!
-//! - `wmo-tables` (default): Tables B, C and D.
+//! - `wmo-tables` (default): Tables B, C and D, and the reader, which needs
+//!   them.
 //! - `code-tables` (default): the code and flag tables, which are larger and
 //!   which a decoder doesn't need to read values.
 //!
@@ -33,4 +65,24 @@
 //! definitions (Apache-2.0), since the WMO repository starts at version 31.
 //! The `NOTICE` file carries both licenses.
 
+mod descriptor;
+#[cfg(feature = "wmo-tables")]
+mod expand;
+#[cfg(feature = "wmo-tables")]
+mod message;
+#[cfg(feature = "wmo-tables")]
+mod reader;
 pub mod tables;
+
+pub use descriptor::Descriptor;
+#[cfg(feature = "wmo-tables")]
+pub use expand::{
+    Expansion, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, Node, Replication, ReplicationCount,
+};
+pub use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+#[cfg(feature = "wmo-tables")]
+pub use message::{
+    DataDescription, Identification, Message, Refusal, RefusalKind, TypicalTime, Year,
+};
+#[cfg(feature = "wmo-tables")]
+pub use reader::BufrReader;

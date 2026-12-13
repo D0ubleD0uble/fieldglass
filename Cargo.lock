@@ -154,6 +154,7 @@ dependencies = [
 name = "fieldglass-bufr"
 version = "0.6.2"
 dependencies = [
+ "fieldglass-core",
  "serde_json",
 ]
 
