@@ -36,13 +36,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, CombineOpInfo, ContourOptions,
     DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error, ErrorLocation,
-    Field, FullDetail, Georef, GridSupport, Identification, Isoline, LeftOutArray, LeftOutCause,
-    Line, LineRequest, ListedGrid, LonLatIsoline, MessageFingerprint, MessageInfo, MessageListing,
-    MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive, Probe, Projected,
-    RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster, RenderOptions,
-    ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
-    SurfaceCodes, TargetKind, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
-    Vertical, WarpOptions, WarpTarget, Warped,
+    Field, FullDetail, Georef, GridSupport, Identification, Isoline, KeyCondition, LeftOutArray,
+    LeftOutCause, Line, LineRequest, ListedGrid, LonLatIsoline, MessageFilter, MessageFingerprint,
+    MessageInfo, MessageListing, MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement,
+    Positive, Probe, Projected, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster,
+    RenderOptions, ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation,
+    StatisticalStep, Stats, SurfaceCodes, TargetKind, Values, VariableInfo, VectorMismatch,
+    VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -197,6 +197,9 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // What a JS host's `decodeSlice` and `decodeLine` take (#1073).
     ("SliceRequest", Class::Wire, ""),
     ("LineRequest", Class::Wire, ""),
+    // --- session/lookup.rs: a where-clause over messages (#1071) -----------
+    ("MessageFilter", Class::Wire, ""),
+    ("KeyCondition", Class::Wire, ""),
     ("WarpOptions", Class::Wire, ""),
     ("PaletteOptions", Class::Wire, ""),
     // The range contours are spaced over (#1155).
@@ -617,6 +620,8 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
     is_wire_shaped::<LineRequest>();
+    is_wire_shaped::<MessageFilter>();
+    is_wire_shaped::<KeyCondition>();
     is_wire_shaped::<WarpOptions>();
     is_wire_shaped::<PaletteOptions>();
     is_wire_shaped::<ContourOptions>();
@@ -828,6 +833,11 @@ fn every_wire_type_round_trips_through_json() {
         "LineRequest",
         r#"{"variable":1,"alongDim":2,"sliceIndices":[4,0,0,0]}"#,
     );
+    round_trip::<MessageFilter>(
+        "MessageFilter",
+        r#"{"shortName":{"oneOf":["2t","10u"]},"levelType":null,"level":{"noneOf":["850"]},"step":{"oneOf":["6"]}}"#,
+    );
+    round_trip::<KeyCondition>("KeyCondition", r#"{"noneOf":["missing"]}"#);
     round_trip::<WarpOptions>(
         "WarpOptions",
         r#"{"bilinear":true,"bounds":null,"width":512,"height":384}"#,
@@ -1067,6 +1077,8 @@ const ROUND_TRIPPED: &[&str] = &[
     "DisplayDecodeOptions",
     "SliceRequest",
     "LineRequest",
+    "MessageFilter",
+    "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
     "ContourOptions",
@@ -1152,6 +1164,8 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
         Error::invalid_option(String::new()),
         Error::closed(String::new()),
         Error::not_fetched(Vec::new()),
+        Error::no_such_variable(String::new()),
+        Error::ambiguous_variable(String::new(), Vec::new()),
     ];
     let mut codes: Vec<String> = every_variant.iter().map(|e| e.code().to_string()).collect();
     codes.sort();
@@ -1186,6 +1200,8 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
                 | Error::InvalidOption { .. }
                 | Error::Closed { .. }
                 | Error::NotFetched { .. }
+                | Error::NoSuchVariable { .. }
+                | Error::AmbiguousVariable { .. }
         );
         assert!(named, "an Error variant this test does not name: {e:?}");
     }
@@ -1225,6 +1241,11 @@ const MODULES: &[(&str, &str)] = &[
     (
         "session/window.rs",
         include_str!("../src/session/window.rs"),
+    ),
+    // Finding messages and variables by name (#1071).
+    (
+        "session/lookup.rs",
+        include_str!("../src/session/lookup.rs"),
     ),
     ("render.rs", include_str!("../src/render.rs")),
     // Declares no type: the color-range rule, over `api.rs`'s DTOs (#1155).
@@ -2190,6 +2211,8 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
     check_schema::<SliceRequest>("SliceRequest");
     check_schema::<LineRequest>("LineRequest");
+    check_schema::<MessageFilter>("MessageFilter");
+    check_schema::<KeyCondition>("KeyCondition");
     check_schema::<WarpOptions>("WarpOptions");
     check_schema::<PaletteOptions>("PaletteOptions");
     check_schema::<ContourOptions>("ContourOptions");
@@ -2271,6 +2294,8 @@ const SCHEMA_CHECKED: &[&str] = &[
     "DisplayDecodeOptions",
     "SliceRequest",
     "LineRequest",
+    "MessageFilter",
+    "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
     "ContourOptions",
@@ -2392,6 +2417,8 @@ const SENT: &[&str] = &[
     "DisplayDecodeOptions",
     "SliceRequest",
     "LineRequest",
+    "MessageFilter",
+    "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
     "ContourOptions",
@@ -2610,7 +2637,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     );
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
     register!(sent ["always"]:
-        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions,
+        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);
     register!(sent ["zarr"]: WindowRequest);
