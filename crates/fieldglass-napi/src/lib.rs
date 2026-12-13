@@ -3345,7 +3345,9 @@ fn rows_run_south_to_north(index: &SpatialIndex) -> Option<bool> {
     Some(row_mean(0)? < row_mean(nj - 1)?)
 }
 
-/// A Zarr store, opened from a directory (#659).
+/// A Zarr store, opened from a directory (#659), or a GeoTIFF file, opened
+/// from its bytes (#1980): any container `Session` addresses by variables
+/// that has no handle of its own here.
 ///
 /// **The first handle in this binding built entirely over
 /// `fieldglass::Session`**, and the shape the rest is moving toward: it holds a
@@ -3489,13 +3491,22 @@ impl ZarrStore {
             &root_name,
         )
         .into_refusal()?;
-        Ok(Self {
+        Ok(Self::from_session(session))
+    }
+
+    /// A handle over a session already open on a container of variables.
+    ///
+    /// What a GeoTIFF opens as (#1980): its images are variables the way a
+    /// store's arrays are, so it takes this handle whole rather than a
+    /// third copy of it.
+    pub(crate) fn from_session(session: fieldglass::Session) -> Self {
+        Self {
             session,
             warps: fieldglass::WarpMemo::new(),
             slices: Mutex::new(SliceMemo::default()),
             #[cfg(test)]
             decodes: std::sync::atomic::AtomicU64::new(0),
-        })
+        }
     }
 
     /// Whether a directory looks like a Zarr store, without opening it.

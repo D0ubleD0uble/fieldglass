@@ -524,7 +524,7 @@ The pieces, in order:
 | Piece | Where | Issue |
 | --- | --- | --- |
 | `GeoTiffArrays`, the two provided methods, and `Session` asking `unpacking` wherever it unpacks | `fieldglass-geotiff`, `fieldglass-core`, `fieldglass` | #1980, shipped |
-| A `geotiff` feature on the umbrella, `Session` opening a GeoTIFF, and the napi and wasm hosts and the conformance suite with it | `fieldglass`, `fieldglass-napi`, `fieldglass-wasm` | #1980, planned |
+| A `geotiff` feature on the umbrella, `Session` opening a GeoTIFF, and the napi and wasm hosts and the conformance suite with it | `fieldglass`, `fieldglass-napi`, `fieldglass-wasm` | #1980, shipped |
 | The extension opening `.tif` and `.tiff` | `extension/` | #1980, planned |
 
 ## BUFR adds a reader and no seam

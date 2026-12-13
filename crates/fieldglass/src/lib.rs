@@ -187,12 +187,13 @@
     feature = "grib1",
     feature = "grib2",
     feature = "netcdf",
-    feature = "zarr"
+    feature = "zarr",
+    feature = "geotiff"
 )))]
 compile_error!(
     "fieldglass needs at least one format feature: enable `grib1`, `grib2`, `netcdf`, \
-     `zarr`, or any combination (all four are on by default; a `default-features = false` \
-     consumer names back the ones it opens)"
+     `zarr`, `geotiff`, or any combination (all five are on by default; a \
+     `default-features = false` consumer names back the ones it opens)"
 );
 
 #[cfg(any(feature = "render", feature = "analysis"))]
@@ -298,20 +299,23 @@ pub use render::{
 pub use session::PlacedSlice;
 /// The axis-pair check `Session::place_slice` runs, for a host that places a
 /// slice of its own array source without reading it (#1804).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub use session::check_slice_axes;
 /// The held-index check `Session::decode_slice` runs, for a host that holds its
 /// own array source (#1301).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub use session::check_slice_indices;
 /// The whole check of a slice request `Session::decode_slice` runs (the
 /// length, the axis pair, then the held indices), for a host that holds its
 /// own array source (#1804).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub use session::check_slice_request;
 /// One line through a combined map, for a host that holds an `ArraySource`
 /// rather than a `Session` (#1208).
-#[cfg(all(feature = "analysis", any(feature = "netcdf", feature = "zarr")))]
+#[cfg(all(
+    feature = "analysis",
+    any(feature = "netcdf", feature = "zarr", feature = "geotiff")
+))]
 pub use session::line_through_combined;
 /// A lat/lon box over a variable, planned into the chunks it touches and
 /// decoded from them alone (#1083).
@@ -326,7 +330,7 @@ pub use session::{
 pub use session::{PaletteOptions, Raster, WarpOptions};
 /// One line through a named array, and one axis of it with its coordinates, for
 /// a host that holds an `ArraySource` rather than a `Session` (#172, #171).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub use session::{
     axis_values, dimensions_of, left_out_of, line_through, undecodable_of, undrawable_of,
     variables_of, vector_mismatch_of, vector_pairing_of,

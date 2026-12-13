@@ -1,5 +1,9 @@
 {
   "fixtures": {
+    "alpha_u8_gray": {
+      "errors": [],
+      "warnings": []
+    },
     "bigtiff_be_strips_i16_lzw_pred2": {
       "errors": [],
       "warnings": []
@@ -25,6 +29,14 @@
       "warnings": []
     },
     "cog_f32_zstd22": {
+      "errors": [],
+      "warnings": []
+    },
+    "mask_internal_f32": {
+      "errors": [],
+      "warnings": []
+    },
+    "mask_sparse_f32": {
       "errors": [],
       "warnings": []
     },

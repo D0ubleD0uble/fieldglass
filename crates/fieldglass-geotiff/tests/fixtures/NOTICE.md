@@ -122,6 +122,9 @@ still reads. The crate refuses both (`tests/decode.rs`).
 | `nodata_frac_f32` | classic, II, strips of 32 | Float32 | LZW | 1 | no-data -9999.9, which GDAL writes as the float it holds, `-9999.900390625` |
 | `nodata_nan_f32` | classic, II, strips of 32 | Float32 | Deflate | 1 | no-data `nan` |
 | `scaled_i16_3band` | planar, 32 x 16 tiles | Int16 x 3 | Deflate | 1 | per-band scale, offset, units and description in `GDAL_METADATA` |
+| `mask_internal_f32` | classic, II, strips of 10 (last 5), 61 x 45 | Float32 | Deflate | 1 | internal one-bit mask hiding the sea, no `GDAL_NODATA` |
+| `mask_sparse_f32` | classic, II, 16 x 16 tiles | Float32 | Deflate | 1 | the same mask, `SPARSE_OK`: the all-sea mask tile unwritten |
+| `alpha_u8_gray` | chunky, strips | Byte x 2 | LZW | 1 | gray and unassociated alpha (`ALPHA=YES`), alpha 0 on the sea and partial on land |
 
 The integer and Byte fixtures are GDAL's casts of the precipitation values
 (clamped to the type's range), so they are real values in a type GDAL wrote,
@@ -161,6 +164,37 @@ Two more oracles, from the Docker image:
   block come after the last IFD; the crate asks it of every IFD and block,
   so the case where they differ in kind is built in code
   (`tests/gdal_oracle.rs`, data first).
+
+### Masks (#1980)
+
+The last three rows are built with `python3 tools/build_geotiff_fixtures.py
+--masks`, from the committed `strips_le_f32.tif`, the crop with no-data
+-9999. It writes them, their usual oracles, `cog_layout.ref.json`, and one
+more oracle from the Docker image:
+
+- `<name>.mask.ref.json`: per band, `GetMaskFlags()` and every value of
+  `GetMaskBand()`, from the image's own `osgeo.gdal`. A cell is masked
+  where it is 0.
+
+What each holds:
+
+- `mask_internal_f32` is a 61 x 45 crop written with `-a_nodata none
+  -mask mask,1`: the source's no-data mask becomes an internal one-bit mask
+  IFD, and the file states no no-data value, so the mask alone hides the
+  sea (850 cells; flags 2, `GMF_PER_DATASET`). 61 columns make each mask
+  row end inside a byte.
+- `mask_sparse_f32` is the same on the whole crop in 16 x 16 tiles with
+  `SPARSE_OK`: the bottom-right mask tile is all sea, GDAL leaves it
+  unwritten, and `GetMaskBand()` reads it as 0.
+- `alpha_u8_gray` goes through a VRT: gray is a quarter of the rain and
+  alpha half of it, both clamped to Byte, so the alpha is 0 on the sea
+  (1068 cells) and between 1 and 254 on 1758 cells of land. Written with
+  `PHOTOMETRIC=MINISBLACK` and `ALPHA=YES` (`ExtraSamples` 2); GDAL reports
+  flags 6, `GMF_ALPHA | GMF_PER_DATASET`, and its mask band is the alpha.
+
+GDAL writes no per-band internal mask (a write to a second band's mask is
+refused), so none is committed; the crate reads one as GDAL reads it, mask
+sample `n` for band `n`.
 
 ## `hand/`: built byte by byte
 

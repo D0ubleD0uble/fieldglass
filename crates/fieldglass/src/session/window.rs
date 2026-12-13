@@ -1142,8 +1142,8 @@ type PlannedShards = (Option<Vec<ShardIndexRef>>, Option<Vec<InnerChunkRef>>);
 ///
 /// A Zarr store answers from the code its own read spells keys with
 /// ([`fieldglass_zarr::ZarrStore::chunk_keys`]), so a plan and the read it plans
-/// for cannot name different objects. A NetCDF file answers `None`: a host reads
-/// it by range, not by key.
+/// for cannot name different objects. A NetCDF or GeoTIFF file answers
+/// `None`: a host reads it by range, not by key.
 pub(super) trait Keyed: ArraySource {
     /// Every object a read of `region` of `array` fetches, with its index on
     /// the chunk grid, or `None` for a container not stored as keyed objects.
@@ -1236,42 +1236,59 @@ impl<O: ObjectSource> Keyed for fieldglass_zarr::ZarrStore<O> {
     }
 }
 
+#[cfg(any(feature = "netcdf", feature = "geotiff"))]
+/// [`Keyed`] for a container a host reads by range, not by key: every
+/// answer is that it holds no keyed objects.
+macro_rules! not_keyed {
+    () => {
+        fn chunk_keys(&self, _array: &str, _region: &[Range<u64>]) -> Option<Keys> {
+            None
+        }
+
+        fn is_keyed(&self) -> bool {
+            false
+        }
+
+        fn unfetched(&self, _keys: &[&str]) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn unwritten(&self, _keys: &[&str]) -> Result<Vec<String>, FieldglassError> {
+            Ok(Vec::new())
+        }
+
+        fn shard_reads(
+            &self,
+            _array: &str,
+            _region: &[Range<u64>],
+        ) -> Result<Option<ShardReads>, FieldglassError> {
+            Ok(None)
+        }
+
+        fn unfetched_keys_for(
+            &self,
+            _array: &str,
+            _region: &[Range<u64>],
+        ) -> Result<Vec<String>, FieldglassError> {
+            Ok(Vec::new())
+        }
+    };
+}
+
 #[cfg(feature = "netcdf")]
 impl<R, V, S> Keyed for fieldglass_netcdf::NetcdfArrays<R, V, S>
 where
     Self: ArraySource,
 {
-    fn chunk_keys(&self, _array: &str, _region: &[Range<u64>]) -> Option<Keys> {
-        None
-    }
+    not_keyed!();
+}
 
-    fn is_keyed(&self) -> bool {
-        false
-    }
-
-    fn unfetched(&self, _keys: &[&str]) -> Vec<String> {
-        Vec::new()
-    }
-
-    fn unwritten(&self, _keys: &[&str]) -> Result<Vec<String>, FieldglassError> {
-        Ok(Vec::new())
-    }
-
-    fn shard_reads(
-        &self,
-        _array: &str,
-        _region: &[Range<u64>],
-    ) -> Result<Option<ShardReads>, FieldglassError> {
-        Ok(None)
-    }
-
-    fn unfetched_keys_for(
-        &self,
-        _array: &str,
-        _region: &[Range<u64>],
-    ) -> Result<Vec<String>, FieldglassError> {
-        Ok(Vec::new())
-    }
+#[cfg(feature = "geotiff")]
+impl<S> Keyed for fieldglass_geotiff::GeoTiffArrays<S>
+where
+    Self: ArraySource,
+{
+    not_keyed!();
 }
 
 #[cfg(test)]

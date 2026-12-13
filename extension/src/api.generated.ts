@@ -3397,7 +3397,12 @@ export type SourceFormat =
    * A Zarr store, v2 or v3, opened from its objects with
    * `Session::open_store` (#704, behind the `zarr` feature).
    */
-  | "zarr";
+  | "zarr"
+  /**
+   * A GeoTIFF or plain TIFF file, each image an array on band, y and x
+   * (#1980, behind the `geotiff` feature).
+   */
+  | "geotiff";
 
 /**
  * One entry of the host's source catalog: how a model names its objects and

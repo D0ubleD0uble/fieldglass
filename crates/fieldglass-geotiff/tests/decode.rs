@@ -62,6 +62,10 @@ const DATA: &[Fixture] = &[
     fixture!("nodata_frac_f32"),
     fixture!("nodata_nan_f32"),
     fixture!("scaled_i16_3band"),
+    // Added for masks (#1980): the samples as stored, alpha among them.
+    fixture!("mask_internal_f32"),
+    fixture!("mask_sparse_f32"),
+    fixture!("alpha_u8_gray"),
 ];
 
 /// The imagery fixtures, refused by decision (#1975).
@@ -203,8 +207,8 @@ fn values_equal_gdals_on_every_data_fixture() {
             compared += 1;
         }
     }
-    // 22 images and 4 overviews; uncompressed only without `codecs`.
-    let expected = if cfg!(feature = "codecs") { 26 } else { 2 };
+    // 25 images and 4 overviews; uncompressed only without `codecs`.
+    let expected = if cfg!(feature = "codecs") { 29 } else { 2 };
     assert_eq!(compared, expected);
 }
 

@@ -47,6 +47,22 @@ and description in `GDAL_METADATA`) and two more oracles from the image:
 
 `--arrays` writes only those.
 
+For masks (#1980) it writes three more, from the committed `strips_le_f32.tif`
+(the crop as published, with no-data -9999), and one more oracle:
+
+* `mask_internal_f32` is a 61 x 45 crop of it with an internal mask that
+  hides the sea and no `GDAL_NODATA`, so only the mask can hide those cells.
+  61 columns make a one-bit mask row end inside a byte.
+* `mask_sparse_f32` is the same mask on the whole crop in 16 x 16 tiles,
+  written with `SPARSE_OK`, so its all-sea mask tile is never written.
+* `alpha_u8_gray` is a Byte gray band with an unassociated alpha band
+  (`ALPHA=YES`), the alpha 0 on the sea and partly transparent on most of
+  the land.
+* `<name>.mask.ref.json` is, per band, `GetMaskFlags()` and every value of
+  `GetMaskBand()`, from the image's own `osgeo.gdal`.
+
+`--masks` writes only those, and `cog_layout.ref.json`, which covers them.
+
 It also writes `tests/fixtures/hand/`: files built byte by byte here, for
 what GDAL never writes but a reader must still read as GDAL does (a predictor
 tag on uncompressed and PackBits blocks, and no-data values that a sample
@@ -477,6 +493,101 @@ def build_arrays_only() -> None:
     cog_layouts()
 
 
+# Mask fixtures (#1980): name -> (gdal_translate arguments, the mask flags
+# GDAL must report for band 1). Built from `strips_le_f32.tif`.
+MASKS: dict[str, tuple[list[str], int]] = {
+    # GMF_PER_DATASET (2): a mask IFD, one bit, deflated with the image.
+    "mask_internal_f32": (
+        ["-srcwin", "0", "0", "61", "45", "-a_nodata", "none", "-mask", "mask,1",
+         "-co", "TILED=NO", "-co", "BLOCKYSIZE=10", "-co", "COMPRESS=DEFLATE"],
+        2,
+    ),
+    # The same mask in 16 x 16 tiles with `SPARSE_OK`: the bottom-right mask
+    # tile is all sea, so GDAL leaves it unwritten, and reads it as 0.
+    "mask_sparse_f32": (
+        ["-a_nodata", "none", "-mask", "mask,1", "-co", "TILED=YES", "-co", "BLOCKXSIZE=16",
+         "-co", "BLOCKYSIZE=16", "-co", "SPARSE_OK=TRUE", "-co", "COMPRESS=DEFLATE"],
+        2,
+    ),
+    # GMF_ALPHA | GMF_PER_DATASET (6): band 2 is the alpha.
+    "alpha_u8_gray": (
+        ["-co", "PHOTOMETRIC=MINISBLACK", "-co", "ALPHA=YES", "-co", "COMPRESS=LZW"],
+        6,
+    ),
+}
+
+
+def alpha_vrt() -> str:
+    """Gray at a quarter of the rain, alpha at half of it: both clamp to 0
+    on the sea (-9999), and the alpha is partly transparent under 510 mm."""
+    def band(n: int, interp: str, ratio: str) -> str:
+        return f"""  <VRTRasterBand dataType="Byte" band="{n}">
+    <ColorInterp>{interp}</ColorInterp>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="0">/out/strips_le_f32.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <ScaleOffset>0</ScaleOffset>
+      <ScaleRatio>{ratio}</ScaleRatio>
+    </ComplexSource>
+  </VRTRasterBand>"""
+    return f"""<VRTDataset rasterXSize="64" rasterYSize="48">
+  <GeoTransform>47.6, 0.05000000074505806, 0.0, -16.0, 0.0, -0.05000000074505806</GeoTransform>
+  <SRS>EPSG:4326</SRS>
+{band(1, "Gray", "0.25")}
+{band(2, "Alpha", "0.5")}
+</VRTDataset>
+"""
+
+
+MASK_VALUES_SCRIPT = """
+import json, sys
+from osgeo import gdal
+gdal.UseExceptions()
+ds = gdal.Open(sys.argv[1])
+bands = []
+for i in range(1, ds.RasterCount + 1):
+    b = ds.GetRasterBand(i)
+    m = b.GetMaskBand().ReadAsArray()
+    bands.append({"flags": b.GetMaskFlags(), "mask": [int(v) for v in m.ravel()]})
+print(json.dumps(bands))
+"""
+
+
+def build_masks() -> list[str]:
+    """The mask fixtures (#1980) and their mask oracle. Returns their names."""
+    names = []
+    for name, (extra, flags) in MASKS.items():
+        source = "strips_le_f32.tif"
+        if name == "alpha_u8_gray":
+            (FIXTURES / "_alpha.vrt").write_text(alpha_vrt(), encoding="utf-8")
+            source = "_alpha.vrt"
+        try:
+            gdal("gdal_translate", "-q", *extra, source, f"{name}.tif")
+        finally:
+            (FIXTURES / "_alpha.vrt").unlink(missing_ok=True)
+        bands = json.loads(gdal("python3", "-c", MASK_VALUES_SCRIPT, f"{name}.tif", config=False))
+        if bands[0]["flags"] != flags:
+            sys.exit(f"{name}: GDAL reports mask flags {bands[0]['flags']}, expected {flags}")
+        # One line, as the values are: indented, each band would be 3,000 lines.
+        oracle = {
+            "oracle": f"{GDAL_IMAGE} osgeo.gdal, GetMaskFlags() and GetMaskBand().ReadAsArray()",
+            "encoding": "per band, row by row: 0 is masked",
+            "bands": bands,
+        }
+        text = json.dumps(oracle, sort_keys=True, separators=(",", ":"))
+        (FIXTURES / f"{name}.mask.ref.json").write_text(text + "\n", encoding="utf-8")
+        names.append(name)
+    return names
+
+
+def build_masks_only() -> None:
+    """`--masks`: the mask fixtures, their oracles, and the COG report."""
+    for name in build_masks():
+        write_oracles(name)
+        print(f"{name}.tif  {(FIXTURES / f'{name}.tif').stat().st_size} bytes")
+    cog_layouts()
+
+
 def write_json(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
@@ -792,6 +903,9 @@ def main() -> None:
     if sys.argv[1:] == ["--arrays"]:
         build_arrays_only()
         return
+    if sys.argv[1:] == ["--masks"]:
+        build_masks_only()
+        return
 
     crop = "_crop.tif"
     gdal("gdal_translate", "-q", "-srcwin", *SRCWIN, f"/src/{SOURCE_NAME}", crop)
@@ -819,6 +933,8 @@ def main() -> None:
         names += build_arrays(crop)
     finally:
         (FIXTURES / crop).unlink()
+    # After the matrix: built from its `strips_le_f32.tif`.
+    names += build_masks()
 
     for name in names:
         write_oracles(name)

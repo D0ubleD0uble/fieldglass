@@ -1390,7 +1390,11 @@ pub trait ArraySource {
     /// applied — see [`CfUnpacking`] for the rule and the order it runs in.
     ///
     /// The default takes the rule for the region from
-    /// [`unpacking`](Self::unpacking).
+    /// [`unpacking`](Self::unpacking). A container with a mask of its own
+    /// that no rule carries, such as a GeoTIFF's internal mask or alpha band
+    /// (#1980), applies it here as well, so a caller after physical values
+    /// reads them through this rather than applying `unpacking` to
+    /// `read_region` itself.
     ///
     /// # Errors
     ///
@@ -1727,9 +1731,14 @@ impl CfUnpacking {
     /// Whether one packed value is a declared sentinel.
     ///
     /// Exact equality, because a sentinel is a stored bit pattern rather than a
-    /// measurement: `-9999` means absent and `-9998.9` is data.
+    /// measurement: `-9999` means absent and `-9998.9` is data. A `NaN`
+    /// sentinel, which a GeoTIFF's `GDAL_NODATA` and a float Zarr
+    /// `fill_value` may state, matches every `NaN` (#1980): no `NaN` equals
+    /// another, so under `==` alone such a fill would mask nothing.
     pub fn is_fill(&self, packed: f64) -> bool {
-        self.fill.contains(&packed)
+        self.fill
+            .iter()
+            .any(|&fill| fill == packed || (fill.is_nan() && packed.is_nan()))
     }
 
     /// Apply the rule to one packed value. `None` when the cell means nothing.
@@ -2225,6 +2234,28 @@ mod tests {
         let identity = CfUnpacking::from_attributes(&[Attribute::text("units", "K")]);
         assert!(identity.is_identity());
         assert_eq!(identity.apply(&packed), packed);
+    }
+
+    /// A `NaN` sentinel masks a `NaN` cell, whatever its bits, and nothing
+    /// else (#1980). No `NaN` equals another, so `==` alone masked nothing.
+    #[test]
+    fn a_nan_sentinel_masks_every_nan() {
+        let cf = CfUnpacking::from_attributes(&[Attribute::number("_FillValue", f64::NAN)]);
+        let other_nan = f64::from_bits(f64::NAN.to_bits() ^ 1);
+        assert!(other_nan.is_nan());
+        for nan in [f64::NAN, -f64::NAN, other_nan] {
+            assert!(cf.is_fill(nan));
+            assert_eq!(cf.value(nan), None);
+        }
+        assert!(!cf.is_fill(0.0));
+        assert_eq!(cf.value(1.5), Some(1.5));
+        // A finite sentinel still does not mask a NaN.
+        let finite = CfUnpacking::from_attributes(&[Attribute::number("_FillValue", -9999.0)]);
+        assert!(!finite.is_fill(f64::NAN));
+        assert_eq!(
+            cf.apply(&[Some(f64::NAN), Some(2.0), None]),
+            [None, Some(2.0), None]
+        );
     }
 
     /// Every value of a multi-valued sentinel is honored, not just the first.

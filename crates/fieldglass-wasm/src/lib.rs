@@ -453,7 +453,8 @@ impl Handle {
         self.session = None;
     }
 
-    /// `"grib1"`, `"grib2"`, `"netcdf"` or, from `openStore`, `"zarr"`.
+    /// `"grib1"`, `"grib2"`, `"netcdf"`, `"geotiff"` or, from `openStore`,
+    /// `"zarr"`.
     #[wasm_bindgen(unchecked_return_type = "SourceFormat")]
     pub fn format(&self) -> Result<JsValue, JsValue> {
         to_js(&self.session()?.format())

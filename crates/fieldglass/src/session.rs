@@ -14,19 +14,24 @@
 use fieldglass_core::bytes::ByteSource;
 #[cfg(feature = "zarr")]
 use fieldglass_core::bytes::ObjectSource;
-#[cfg(any(feature = "grib1", feature = "grib2", feature = "netcdf"))]
+#[cfg(any(
+    feature = "grib1",
+    feature = "grib2",
+    feature = "netcdf",
+    feature = "geotiff"
+))]
 use fieldglass_core::bytes::read_head;
 #[cfg(any(feature = "grib1", feature = "grib2"))]
 use fieldglass_core::units::normalize_table_units;
 use std::sync::Arc;
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 use std::{collections::HashMap, sync::Mutex};
 
 use fieldglass_core::cf::SlicePlacement;
 use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex, detect_from_bytes};
 #[cfg(feature = "render")]
 use fieldglass_core::{LonLatBox, Resampling, SourceGrid, TargetRaster, colormap::Palette, warp};
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 use fieldglass_core::{
     array::{ArraySource, AttributeValue, ElementType, attribute},
     cf::{
@@ -61,7 +66,7 @@ use crate::api::Identification;
 use crate::api::MessageFingerprint;
 // The axis a cross-section labels itself from: only an array container has one
 // (#171), so the import is gated the way its readers are.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 use crate::api::AxisValues;
 #[cfg(feature = "analysis")]
 use crate::combine::CombineOp;
@@ -526,7 +531,7 @@ enum Reader {
     /// the [`ArraySource`] its reader presents (#704). One arm for every such
     /// container: the variable list, the slice and its placement are core's CF
     /// rules over that seam, so a second container needs no second copy of them.
-    #[cfg(any(feature = "netcdf", feature = "zarr"))]
+    #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
     Arrays(Box<Arrays>),
 }
 
@@ -548,14 +553,14 @@ impl std::fmt::Debug for Reader {
                 .debug_struct("Grib2")
                 .field("messages", &r.messages.len())
                 .finish(),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Self::Arrays(a) => f.debug_struct("Arrays").field("format", &a.format).finish(),
         }
     }
 }
 
 /// A container of named arrays, and which one it is.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 struct Arrays {
     /// The container's structure and values. For NetCDF the dataset view is
     /// resolved once, on open: for a NetCDF-4 backing it walks the whole object
@@ -581,7 +586,7 @@ struct Arrays {
 /// Two shapes because the expensive placement is not per-slice. Keeping one
 /// key per *slice* would rebuild a whole-mesh index once per field, which is
 /// the cost this memo exists to remove.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum PlacementKey {
     /// A slice placed by a 2-D coordinate pair, keyed on that pair.
@@ -607,7 +612,7 @@ enum PlacementKey {
     Axes { array: String, y: usize, x: usize },
 }
 
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl std::fmt::Debug for Arrays {
     // The source is a trait object with no `Debug` of its own to lean on, and
     // printing a whole dataset would not help anyone reading a session.
@@ -623,7 +628,7 @@ impl std::fmt::Debug for Arrays {
     }
 }
 
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl Arrays {
     /// A container of arrays with an empty memo, which is how every arm that
     /// opens one starts.
@@ -804,7 +809,12 @@ fn build_field(
 /// file with a userblock has its HDF5 signature further in (#936), so
 /// `Session::open_source` looks for it at the offsets it may sit at when this
 /// prefix finds nothing.
-#[cfg(any(feature = "grib1", feature = "grib2", feature = "netcdf"))]
+#[cfg(any(
+    feature = "grib1",
+    feature = "grib2",
+    feature = "netcdf",
+    feature = "geotiff"
+))]
 const DETECT_PREFIX: usize = 8;
 
 /// One slice's placement: the grid, its storage order, and its raster shape.
@@ -908,8 +918,8 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
              given"
         ),
         CoreFormat::GeoTiff => format!(
-            "`{called}` opens one GRIB message, and these bytes are TIFF, which this build \
-             has no reader for"
+            "`{called}` opens one GRIB message, and these bytes are TIFF, which holds images \
+             rather than messages; call `Session::open_source` with the whole file instead"
         ),
         CoreFormat::Bufr => format!(
             "`{called}` opens one GRIB message, and these bytes are BUFR, which this build \
@@ -950,7 +960,7 @@ fn wrong_addressing(mode: Addressing, called: &str, instead: &str) -> Error {
 /// what a NetCDF variable reported before #704 and so what a host already shows.
 /// A Zarr array of the same type reports the same name; a width NetCDF has no
 /// name for (a Zarr `float16`) is spelled from its kind and width.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn dtype_name(element_type: &ElementType) -> String {
     match element_type {
         ElementType::Int(8) => "byte".to_string(),
@@ -973,7 +983,7 @@ fn dtype_name(element_type: &ElementType) -> String {
 }
 
 /// A reader's left-out or undrawable array, as the wire states it (#1129).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn left_out_wire(l: fieldglass_core::LeftOut) -> LeftOutArray {
     use crate::api::LeftOutCause;
     use fieldglass_core::LeftOutCause as Core;
@@ -1003,7 +1013,7 @@ fn left_out_wire(l: fieldglass_core::LeftOut) -> LeftOutArray {
 /// names, on every host: `fieldglass-napi` reads NetCDF through its own reader
 /// and view, and lists and numbers its variables through this, so the two
 /// hosts mean the same variable by the same number.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn variables_of(source: &dyn ArraySource) -> Vec<VariableInfo> {
     listing(source, &mut |_, _, _| None)
 }
@@ -1012,7 +1022,7 @@ pub fn variables_of(source: &dyn ArraySource) -> Vec<VariableInfo> {
 /// [`VariableInfo::coordinates_not_written`] from `not_written`, given the
 /// variable and the axes it opens on, `y` then `x`. Only a keyed container
 /// can answer that, so [`variables_of`] answers `None`.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn listing(
     source: &dyn ArraySource,
     not_written: &mut dyn FnMut(&RenderableArray, usize, usize) -> Option<String>,
@@ -1071,7 +1081,7 @@ fn listing(
 /// and offset give integers. The model keeps an attribute's numbers as `f64`
 /// and not its type, so this judges them by value: `2.0` counts as whole,
 /// and the unpacked values are whole numbers either way.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn whole_numbers(source: &dyn ArraySource, array: &RenderableArray) -> bool {
     if !matches!(
         array.element_type,
@@ -1098,7 +1108,7 @@ fn whole_numbers(source: &dyn ArraySource, array: &RenderableArray) -> bool {
 /// lone detected axis keeps its place and takes the last remaining dimension
 /// as its partner. `rank` is at least 2: a variable with fewer is never
 /// listed.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn default_image_axes(
     rank: usize,
     y: Option<usize>,
@@ -1125,7 +1135,7 @@ fn default_image_axes(
     }
 }
 
-#[cfg(all(test, any(feature = "netcdf", feature = "zarr")))]
+#[cfg(all(test, any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
 mod default_image_axes_tests {
     use super::default_image_axes;
 
@@ -1168,7 +1178,7 @@ mod default_image_axes_tests {
 ///
 /// `fieldglass-napi` reads NetCDF through its own reader and view, so without
 /// this its slider list would be a second derivation of one answer.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn dimensions_of(source: &dyn ArraySource) -> Vec<DimensionInfo> {
     source
         .group()
@@ -1191,7 +1201,7 @@ pub fn dimensions_of(source: &dyn ArraySource) -> Vec<DimensionInfo> {
 /// # Errors
 ///
 /// [`Error::NoSuchMessage`] when either index is past the end of that list.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn vector_pairing_of(source: &dyn ArraySource, u: u32, v: u32) -> Result<VectorPairing, Error> {
     let vars = renderable_arrays(source.group());
     let standard_name = |index: u32| {
@@ -1221,7 +1231,7 @@ pub fn vector_pairing_of(source: &dyn ArraySource, u: u32, v: u32) -> Result<Vec
 /// # Errors
 ///
 /// [`Error::NoSuchMessage`] when either index is past the end of that list.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn vector_mismatch_of(
     source: &dyn ArraySource,
     u: u32,
@@ -1249,14 +1259,14 @@ pub fn vector_mismatch_of(
 
 /// One coordinate value a variable is held at whatever the slice, and its
 /// units as the file spells them.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 #[derive(PartialEq)]
 struct HeldValue {
     value: f64,
     units: Option<String>,
 }
 
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl HeldValue {
     /// Both labels when both are known and they differ, by value or units.
     fn mismatch(u: Option<Self>, v: Option<Self>) -> Option<[String; 2]> {
@@ -1281,7 +1291,7 @@ impl HeldValue {
 /// The first of each kind, axes before scalar coordinates. An axis of more
 /// than one value is not held by the variable but by the host's slice, so it
 /// is not here.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 #[derive(Default)]
 struct HeldCoordinates {
     level: Option<HeldValue>,
@@ -1290,7 +1300,7 @@ struct HeldCoordinates {
     member: Option<HeldValue>,
 }
 
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl HeldCoordinates {
     fn of(source: &dyn ArraySource, var: &RenderableArray) -> Self {
         let axes = var
@@ -1353,7 +1363,7 @@ impl HeldCoordinates {
 /// The one value of a 0-D array, or of a 1-D array of length 1 spanning the
 /// axis it is named after, in physical units; `None` for any other array, or
 /// a value that is missing or not finite.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn single_value(source: &dyn ArraySource, name: &str) -> Option<f64> {
     let array = source.array(name)?;
     let region: Vec<std::ops::Range<u64>> = match array.dimensions.as_slice() {
@@ -1376,7 +1386,7 @@ fn single_value(source: &dyn ArraySource, name: &str) -> Option<f64> {
 /// `fieldglass-napi` reads NetCDF through its own reader and view, so without
 /// this its list would be a second derivation of one answer, and the two hosts
 /// could disagree about which arrays a file leaves out.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn left_out_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
     source.left_out().into_iter().map(left_out_wire).collect()
 }
@@ -1384,7 +1394,7 @@ pub fn left_out_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
 /// The arrays `source` reads that no map can be drawn from — the
 /// implementation behind [`Session::undrawable`], for the host
 /// [`left_out_of`] serves (#1073).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn undrawable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
     fieldglass_core::cf::undrawable_arrays(source.group())
         .into_iter()
@@ -1395,7 +1405,7 @@ pub fn undrawable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
 /// The arrays `source` lists that a read cannot decode — the implementation
 /// behind [`Session::undecodable`], for the host [`left_out_of`] serves
 /// (#1855).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn undecodable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
     source
         .undecodable()
@@ -1407,7 +1417,7 @@ pub fn undecodable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
 /// The refusal of `given` indices for `array`, of `rank` dimensions, that
 /// takes one per dimension: the slice checks' and a line's (#1804), so the two
 /// are worded alike. `why` goes in the parenthesis.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn wrong_index_count(array: &str, rank: usize, given: usize, why: &str) -> Error {
     Error::invalid_option(format!(
         "{given} {} given for {array:?}, which has {rank} {} ({why})",
@@ -1423,7 +1433,7 @@ fn wrong_index_count(array: &str, rank: usize, given: usize, why: &str) -> Error
 /// is ignored; with `span` false that entry is a position like any other and
 /// is checked against `var`'s own axis. Every refusal is
 /// [`Error::InvalidOption`].
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn line_region(
     var: &RenderableArray,
     along: usize,
@@ -1465,7 +1475,7 @@ fn line_region(
 /// The one refusal for a held index at or past the end of its axis, worded the
 /// same for a line and for a slice (#1301). An axis of length 0 has no index
 /// to hold, so it is refused as [`empty_axis`] rather than as a stale index.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn check_index_in_axis(
     array: &str,
     d: usize,
@@ -1489,7 +1499,7 @@ fn check_index_in_axis(
 /// unlimited `time` with no records, say. There are no cells, so nothing can be
 /// drawn, and no index on the axis would change that. [`Error::Unsupported`],
 /// since the file is valid and the caller asked for nothing wrong.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn empty_axis(array: &str, d: usize, dim_name: &str) -> Error {
     Error::unsupported(format!(
         "nothing to draw: {dim_name:?} (dimension {d} of {array:?}) has length 0"
@@ -1509,7 +1519,7 @@ fn empty_axis(array: &str, d: usize, dim_name: &str) -> Error {
 /// file that did not parse (#1301). [`check_slice_request`] runs it after
 /// the length and axis-pair checks; call that one to check a whole request
 /// before reading the plane.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn check_slice_indices(
     array: &str,
     dims: &[fieldglass_core::array::Dimension],
@@ -1556,7 +1566,7 @@ pub fn check_slice_indices(
 /// # Errors
 ///
 /// As listed above.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn check_slice_request(
     array: &str,
     dims: &[fieldglass_core::array::Dimension],
@@ -1595,7 +1605,7 @@ pub fn check_slice_request(
 ///
 /// [`Error::InvalidOption`] for the same axis twice, or for one at or past
 /// the number of axes.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn check_slice_axes(
     array: &str,
     dims: &[fieldglass_core::array::Dimension],
@@ -1610,7 +1620,10 @@ pub fn check_slice_axes(
 
 /// The one cell of `array` at `indices`, in physical units: a held combined
 /// line's Field B (#1220). Reads that cell alone, not the line through it.
-#[cfg(all(feature = "analysis", any(feature = "netcdf", feature = "zarr")))]
+#[cfg(all(
+    feature = "analysis",
+    any(feature = "netcdf", feature = "zarr", feature = "geotiff")
+))]
 fn cell_through(
     source: &dyn ArraySource,
     array: &str,
@@ -1644,7 +1657,7 @@ fn cell_through(
 /// is [`Error::InvalidOption`] naming it, as an axis it does not have is. It is
 /// not [`Error::NoSuchMessage`], which is about a position, and a name has none
 /// to report (#872).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn line_through(
     source: &dyn ArraySource,
     array: &str,
@@ -1728,7 +1741,10 @@ pub fn line_through(
 /// for a held `b` whose entry for any axis, `along_dim` included, is past the
 /// end of that axis of `b`; and [`Error::Unsupported`] when two lines that are
 /// both read along an axis do not run along the same one.
-#[cfg(all(feature = "analysis", any(feature = "netcdf", feature = "zarr")))]
+#[cfg(all(
+    feature = "analysis",
+    any(feature = "netcdf", feature = "zarr", feature = "geotiff")
+))]
 pub fn line_through_combined(
     source: &dyn ArraySource,
     a: (&str, &[u32]),
@@ -1799,7 +1815,7 @@ pub fn line_through_combined(
 /// axes. A coordinate array that fails to read is not an error — the axis comes
 /// back without coordinates, which is the same answer as having none, because
 /// an axis a host cannot label is still an axis it can draw.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub fn axis_values(source: &dyn ArraySource, array: &str, dim: u32) -> Result<AxisValues, Error> {
     let vars = renderable_arrays(source.group());
     let var = vars
@@ -1843,7 +1859,7 @@ pub fn axis_values(source: &dyn ArraySource, array: &str, dim: u32) -> Result<Ax
 /// The refusal for an array name `line_through` and `axis_values` do not find
 /// among the renderable ones. The name is the caller's own argument, so it is
 /// reported back, beside how many arrays there were to choose from.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn no_such_array(array: &str, renderable: usize) -> Error {
     Error::invalid_option(format!(
         "no renderable array is named {array:?}; the source lists {renderable} renderable arrays"
@@ -1863,7 +1879,7 @@ fn no_such_array(array: &str, renderable: usize) -> Error {
 /// alike: the Node addon's `serde_json` writes it as `null` where the browser
 /// binding passes `NaN`, so a declaration saying `number[]` would be wrong in
 /// one of them. Refused here, no non-finite coordinate crosses either wire.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn axis_coordinates(source: &dyn ArraySource, dimension: &str, length: u64) -> Option<Vec<f64>> {
     let array = source.array(dimension)?;
     if array.dimensions.len() != 1 || array.dimensions[0] != dimension {
@@ -1887,7 +1903,7 @@ fn axis_coordinates(source: &dyn ArraySource, dimension: &str, length: u64) -> O
 /// An array's `units`, as the container spells them, or `None` when it states
 /// none (#775). An empty or all-blank `units` attribute states none either,
 /// which is how [`Line::coordinate_units`] already read it.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn array_units(source: &dyn ArraySource, array: &str) -> Option<String> {
     array_text(source, array, "units")
 }
@@ -1905,7 +1921,7 @@ fn array_units(source: &dyn ArraySource, array: &str) -> Option<String> {
 /// by `", "`, as `ncdump` joins one (#1645). It names no calendar a host
 /// knows, so a host dates it on none. An empty list states none: it is
 /// `None` here, and [`array_not_dated`] notes it as not text.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn array_calendar(source: &dyn ArraySource, array: &str) -> Option<String> {
     let value = attribute(&source.array(array)?.attributes, "calendar");
     if let Some(AttributeValue::Numbers(numbers)) = value {
@@ -1916,7 +1932,7 @@ fn array_calendar(source: &dyn ArraySource, array: &str) -> Option<String> {
 
 /// Numbers each by their `f64` `Display` (`360`, not `360.0`; negative zero
 /// as `0`), joined by `", "`.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn spell_numbers(numbers: &[f64]) -> String {
     numbers
         .iter()
@@ -1958,7 +1974,7 @@ fn spell_numbers(numbers: &[f64]) -> String {
 /// A time with a `month_lengths` attribute is on a calendar the file defines
 /// for itself (CF §4.4.5), which is not counted, so it says that when nothing
 /// else is at fault (#1033).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn array_not_dated(source: &dyn ArraySource, array: &str) -> Option<String> {
     not_dated_note(source, array, false)
 }
@@ -1972,7 +1988,7 @@ fn array_not_dated(source: &dyn ArraySource, array: &str) -> Option<String> {
 /// is not one. The `units` and `calendar` are those [`array_units`] and
 /// [`array_calendar`] hand the host, counted by
 /// [`fieldglass_core::cf::time`].
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn array_dates(source: &dyn ArraySource, array: &str, values: &[f64]) -> Option<Vec<String>> {
     use fieldglass_core::cf::time::{Calendar, CfTime};
     if array_not_dated(source, array).is_some() || array_calendar_not_dated(source, array).is_some()
@@ -1999,7 +2015,7 @@ fn array_dates(source: &dyn ArraySource, array: &str, values: &[f64]) -> Option<
 /// that one does not count, so `None` for any other `calendar`. An empty
 /// list holds no number: [`array_not_dated`] notes it as not text, as it
 /// does a Zarr `[]`, so this is `None` for it, as for that one.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn array_calendar_not_dated(source: &dyn ArraySource, array: &str) -> Option<String> {
     let calendar = attribute(&source.array(array)?.attributes, "calendar");
     if !matches!(calendar, Some(AttributeValue::Numbers(n)) if !n.is_empty()) {
@@ -2011,7 +2027,7 @@ fn array_calendar_not_dated(source: &dyn ArraySource, array: &str) -> Option<Str
 /// The note behind [`array_not_dated`], and with `numbers_not_text` the one
 /// behind [`array_calendar_not_dated`]: a `calendar` that is numbers is then
 /// [`Undatable::NotText`] rather than no note.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn not_dated_note(source: &dyn ArraySource, array: &str, numbers_not_text: bool) -> Option<String> {
     let attributes = &source.array(array)?.attributes;
     let lost = source.unread_attribute_names(array);
@@ -2068,7 +2084,7 @@ fn not_dated_note(source: &dyn ArraySource, array: &str, numbers_not_text: bool)
 }
 
 /// Why an attribute that should be one string cannot be dated on.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Undatable {
     /// A list of two or more values.
@@ -2084,7 +2100,7 @@ enum Undatable {
     MaybeNotRead,
 }
 
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl Undatable {
     /// The verb phrase for a plural subject (`units`, or `units and calendar`)
     /// or a singular one (`calendar`).
@@ -2112,7 +2128,7 @@ impl Undatable {
 /// `null`, `true` or `{..}` for the rest. A string is never Zarr's Opaque, so a
 /// leading quote is NetCDF's list, and a list is several when it has a comma
 /// outside its strings and nested lists.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn not_one_string(value: Option<&AttributeValue>) -> Option<Undatable> {
     match value? {
         AttributeValue::Text(_) => None,
@@ -2131,7 +2147,7 @@ fn not_one_string(value: Option<&AttributeValue>) -> Option<Undatable> {
 
 /// Whether an [`AttributeValue::Opaque`] rendering lists two or more values:
 /// quoted strings (NetCDF), or a JSON array with a comma at its own level.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn lists_several(rendering: &str) -> bool {
     let rendering = rendering.trim_start();
     if rendering.starts_with('"') {
@@ -2159,7 +2175,7 @@ fn lists_several(rendering: &str) -> bool {
 
 /// One text attribute of an array, `None` when it is absent, not text, or
 /// blank.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn array_text(source: &dyn ArraySource, array: &str, name: &str) -> Option<String> {
     source
         .array(array)
@@ -2172,7 +2188,7 @@ fn array_text(source: &dyn ArraySource, array: &str, name: &str) -> Option<Strin
 /// Whether an array is a vertical coordinate, and which way its values
 /// increase, by CF §4.3 (#1043): the reading behind [`AxisValues::vertical`]
 /// and [`Line::coordinate_vertical`].
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn array_vertical(source: &dyn ArraySource, array: &str) -> Option<crate::api::Vertical> {
     source
         .array(array)
@@ -2182,7 +2198,7 @@ fn array_vertical(source: &dyn ArraySource, array: &str) -> Option<crate::api::V
 
 /// The attributes that can say which horizontal axis a coordinate is, ahead
 /// of its name ([`fieldglass_core::cf::detect_axis`]).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 const PLACING_ATTRIBUTES: [&str; 3] = ["axis", "standard_name", "units"];
 
 /// What the variable list says about where each variable's default slice is
@@ -2195,7 +2211,7 @@ const PLACING_ATTRIBUTES: [&str; 3] = ["axis", "standard_name", "units"];
 /// read once per listing, however many variables share it, and a slice a
 /// 2-D pair spans reads neither array of the pair, since the pair, not the
 /// 1-D axes, decides where it sits.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 struct PlacementNotes<'s> {
     source: &'s dyn ArraySource,
     /// Each 1-D coordinate's lowest and highest value when they are no
@@ -2207,7 +2223,7 @@ struct PlacementNotes<'s> {
     undecodable: Vec<String>,
 }
 
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl<'s> PlacementNotes<'s> {
     fn new(source: &'s dyn ArraySource) -> Self {
         Self {
@@ -2330,7 +2346,7 @@ impl<'s> PlacementNotes<'s> {
 /// A 1-D axis whose values no latitude or longitude can hold, read where
 /// placement reads it (#1719): its coordinate, what it is read as, and its
 /// lowest and highest value.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub(crate) struct PastAnyDegree {
     pub(crate) name: String,
     pub(crate) kind: AxisKind,
@@ -2338,7 +2354,7 @@ pub(crate) struct PastAnyDegree {
     high: f64,
 }
 
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl PastAnyDegree {
     /// `latitudes` or `longitudes`.
     pub(crate) fn kind_plural(&self) -> &'static str {
@@ -2381,12 +2397,12 @@ impl PastAnyDegree {
 }
 
 /// A coordinate's lowest and highest value.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 type ValueRange = (f64, f64);
 
 /// How far a 1-D longitude axis may run, first value to last: twice around
 /// the globe, as `fieldglass_core::cf::values_out_of_range` reads it.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 const LONGITUDE_TURNS: f64 = 720.0;
 
 /// The 1-D axes of the slice of `var` on `(y, x)` whose values no latitude or
@@ -2406,7 +2422,7 @@ const LONGITUDE_TURNS: f64 = 720.0;
 /// The WRF domain placement checks before the 1-D axes is not ruled out
 /// here; a caller that says the values are why the slice is not placed
 /// places it to see.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub(crate) fn axes_past_any_degree(
     source: &dyn ArraySource,
     var: &RenderableArray,
@@ -2484,7 +2500,7 @@ pub(crate) fn axes_past_any_degree(
 /// A 1-D axis's clause also says when its values are no degrees and the
 /// slice the variable opens on is not placed because of them (#1719): when
 /// it is one of `refused`.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn placed_by_name<'r>(
     source: &dyn ArraySource,
     var: &RenderableArray,
@@ -2525,7 +2541,7 @@ fn placed_by_name<'r>(
 
 /// Whether any array `var`'s `coordinates` attribute names, as written or
 /// under `var`'s own group, lost attributes.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn coordinates_lost_attributes(source: &dyn ArraySource, var: &str) -> bool {
     let Some(coordinates) = source
         .array(var)
@@ -2550,7 +2566,7 @@ fn coordinates_lost_attributes(source: &dyn ArraySource, var: &str) -> bool {
 ///
 /// With `past`, the coordinate's values are no latitude or longitude and the
 /// slice is not placed because of them, and the clause says so (#1719).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn placed_by_name_note(
     source: &dyn ArraySource,
     name: &str,
@@ -2599,7 +2615,7 @@ fn placed_by_name_note(
 /// `v` in at most `digits` significant digits, in exponent form outside 1e-4
 /// to 1e6, so a coordinate stored as `1e308` reads as `1e308` rather than as
 /// 309 digits (#1719). A zero is `0`, never `-0` (#1727).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn short_number(v: f64, digits: usize) -> String {
     fn trimmed(digits: &str) -> &str {
         if digits.contains('.') {
@@ -2637,7 +2653,7 @@ fn short_number(v: f64, digits: usize) -> String {
 /// The region and the transpose of an array whose `x` axis precedes its `y` are
 /// `fieldglass_core::cf::read_plane`'s, the one implementation the NetCDF
 /// reader's own plane read shares.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn read_plane_physical(
     source: &dyn ArraySource,
     var: &fieldglass_core::cf::RenderableArray,
@@ -2655,25 +2671,22 @@ fn read_plane_physical(
     )?)
 }
 
-/// One region of `array` in physical units: the rule
-/// [`ArraySource::unpacking`] gives for the axes the region holds, applied
-/// once, or, where the values it spans follow different rules (a GeoTIFF's
-/// bands), [`ArraySource::read_region_physical`], which applies each its own
-/// (#1980).
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+/// One region of `array` in physical units, as
+/// [`ArraySource::read_region_physical`] reads it: for NetCDF and Zarr the
+/// rule [`ArraySource::unpacking`] gives, applied once, and for a GeoTIFF
+/// each band's own rule and the image's mask and alpha as well, which no
+/// rule carries (#1980).
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn physical_region(
     source: &dyn ArraySource,
     array: &str,
     region: &[std::ops::Range<u64>],
 ) -> Result<Vec<Option<f64>>, fieldglass_core::FieldglassError> {
-    match source.unpacking(array, region) {
-        Some(rule) => Ok(rule.apply_owned(source.read_region(array, region)?)),
-        None => source.read_region_physical(array, region),
-    }
+    source.read_region_physical(array, region)
 }
 
 /// [`physical_region`], in this crate's error.
-#[cfg(any(feature = "netcdf", feature = "zarr"))]
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn read_physical(
     source: &dyn ArraySource,
     array: &str,
@@ -2700,7 +2713,12 @@ impl Session {
     // A build with no ranged reader (Zarr alone) refuses every format here, so
     // the source goes unread and the arm after the match is never reached.
     #[cfg_attr(
-        not(any(feature = "grib1", feature = "grib2", feature = "netcdf")),
+        not(any(
+            feature = "grib1",
+            feature = "grib2",
+            feature = "netcdf",
+            feature = "geotiff"
+        )),
         allow(unused_variables, unreachable_code)
     )]
     fn from_detected(format: CoreFormat, source: Bytes) -> Result<Self, Error> {
@@ -2743,11 +2761,18 @@ impl Session {
                         .to_string(),
                 });
             }
-            // Detected, and no reader in this release opens it yet (#1975,
-            // #1991). Named, so the refusal says what the file is.
+            // Each image an array on (band, y, x), resolved here as a NetCDF
+            // file's variables are (#1980).
+            #[cfg(feature = "geotiff")]
+            CoreFormat::GeoTiff => Reader::Arrays(Box::new(Arrays::new(
+                Box::new(fieldglass_geotiff::GeoTiffArrays::open(source)?),
+                SourceFormat::GeoTiff,
+            ))),
+            #[cfg(not(feature = "geotiff"))]
             CoreFormat::GeoTiff => {
                 return Err(Error::UnsupportedFormat {
-                    detail: "TIFF; this build has no GeoTIFF reader".to_string(),
+                    detail: "TIFF; this build was compiled without the `geotiff` feature"
+                        .to_string(),
                 });
             }
             CoreFormat::Bufr => {
@@ -2796,7 +2821,10 @@ impl Session {
     /// A NetCDF file is read by range like a GRIB one (#950). Opening reads a
     /// classic file's header, or an HDF5 file's superblock and then its
     /// metadata, because the session resolves the variable list once, at open.
-    /// After that each slice reads only its own runs or chunks.
+    /// After that each slice reads only its own runs or chunks. A GeoTIFF or
+    /// plain TIFF file, behind the `geotiff` feature (#1980), is read the same
+    /// way: opening reads its image directories and GeoKeys, and a slice
+    /// fetches only the strips or tiles it touches.
     ///
     /// Have the source answer [`ByteSource::identity`], with
     /// [`SourceIdentity::named`](fieldglass_core::bytes::SourceIdentity::named)
@@ -2816,7 +2844,12 @@ impl Session {
     /// metadata walk.
     ///
     /// [ADR-0006]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0006-one-umbrella-crate-and-host-bindings-over-it.md
-    #[cfg(any(feature = "grib1", feature = "grib2", feature = "netcdf"))]
+    #[cfg(any(
+        feature = "grib1",
+        feature = "grib2",
+        feature = "netcdf",
+        feature = "geotiff"
+    ))]
     pub fn open_source<S: ByteSource + 'static>(source: S) -> Result<Self, Error> {
         let source: Bytes = Box::new(source);
         // Eight bytes is everything `detect_from_bytes` needs for a GRIB
@@ -2930,7 +2963,7 @@ impl Session {
             Reader::Grib1(_) => SourceFormat::Grib1,
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => SourceFormat::Grib2,
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => a.format.clone(),
         }
     }
@@ -2945,7 +2978,7 @@ impl Session {
             Reader::Grib1(_) => Addressing::Messages,
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Addressing::Messages,
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => Addressing::Variables,
         }
     }
@@ -2973,7 +3006,7 @@ impl Session {
             // Not an error and not a lie: an array dataset holds no messages.
             // `message` and `decode` say so properly; this is the count of the
             // thing being counted.
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => 0,
         };
         // A file with more messages than a `u32` counts does not exist; the
@@ -2997,7 +3030,7 @@ impl Session {
             Reader::Grib1(r) => r.messages[i].gds.as_ref().and_then(|g| g.dimensions()),
             #[cfg(feature = "grib2")]
             Reader::Grib2(r) => r.messages[i].gds.dimensions(),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
         }
         // As `raster_without_geometry` reads them: a side of zero is no raster.
@@ -3016,7 +3049,7 @@ impl Session {
                 .map(<[u32]>::to_vec),
             #[cfg(feature = "grib2")]
             Reader::Grib2(r) => r.messages[i].gds.points_per_row().map(<[u32]>::to_vec),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
         }
     }
@@ -3030,7 +3063,7 @@ impl Session {
             Reader::Grib1(r) => r.synthesis_truncation(i).map(Into::into),
             #[cfg(feature = "grib2")]
             Reader::Grib2(r) => r.synthesis_truncation(i).map(Into::into),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
         }
     }
@@ -3069,12 +3102,12 @@ impl Session {
     /// The variable at `variable`, as a place an error names (#1072): its name,
     /// or nothing for a message stream or an index past the end.
     #[cfg_attr(
-        not(any(feature = "netcdf", feature = "zarr")),
+        not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")),
         allow(unused_variables, clippy::unused_self)
     )]
     fn variable_location(&self, variable: u32) -> ErrorLocation {
         match &self.reader {
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => renderable_arrays(a.source.group())
                 .get(variable as usize)
                 .map_or_else(ErrorLocation::default, |var| {
@@ -3092,12 +3125,12 @@ impl Session {
         // `count()` is zero, so the range check would answer "index 0 is
         // outside the 0 available" — which tells a caller its index was wrong
         // when its whole question was.
-        #[cfg(any(feature = "netcdf", feature = "zarr"))]
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(Addressing::Variables, called, "variables"));
         }
         // A build with no variable reader never refuses by addressing.
-        #[cfg(not(any(feature = "netcdf", feature = "zarr")))]
+        #[cfg(not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
         let _ = called;
         #[cfg(any(feature = "grib1", feature = "grib2"))]
         {
@@ -3107,7 +3140,7 @@ impl Session {
                 Reader::Grib1(r) => grib1_message(r, i),
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => grib2_message(r, i),
-                #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => {
                     return Err(wrong_addressing(Addressing::Variables, called, "variables"));
                 }
@@ -3146,7 +3179,7 @@ impl Session {
     /// [`decode`](Self::decode), before its error says which message.
     fn decode_message(&self, index: u32, options: &DecodeOptions) -> Result<Field, Error> {
         // Before the range check, for the reason `message` explains.
-        #[cfg(any(feature = "netcdf", feature = "zarr"))]
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
                 Addressing::Variables,
@@ -3165,7 +3198,7 @@ impl Session {
                 Reader::Grib1(r) => r.synthesize_message_global(i)?,
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => r.synthesize_message_global(i)?,
-                #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => {
                     return Err(wrong_addressing(
                         Addressing::Variables,
@@ -3186,7 +3219,7 @@ impl Session {
                     let (_, parameter, units) = grib2_parameter(&r.messages[i]);
                     (parameter, units)
                 }
-                #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => {
                     return Err(wrong_addressing(
                         Addressing::Variables,
@@ -3247,7 +3280,7 @@ impl Session {
                             msg.gds.template_name(),
                         )
                     }
-                    #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                    #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                     Reader::Arrays(_) => {
                         return Err(wrong_addressing(
                             Addressing::Variables,
@@ -3404,7 +3437,7 @@ impl Session {
     ) -> Result<DisplayField, Error> {
         // Before anything else, for the reason `decode` gives, and naming this
         // call rather than `decode`.
-        #[cfg(any(feature = "netcdf", feature = "zarr"))]
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
                 Addressing::Variables,
@@ -3451,7 +3484,7 @@ impl Session {
                     options.reduction
                 )))
             }
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => Err(wrong_addressing(
                 Addressing::Variables,
                 "decode_display",
@@ -3537,7 +3570,7 @@ impl Session {
             Reader::Grib1(_) => Vec::new(),
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Vec::new(),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => dimensions_of(a.source.as_ref()),
         }
     }
@@ -3563,7 +3596,7 @@ impl Session {
             Reader::Grib1(_) => Vec::new(),
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Vec::new(),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => left_out_of(a.source.as_ref()),
         }
     }
@@ -3582,7 +3615,7 @@ impl Session {
             Reader::Grib1(_) => None,
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => None,
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => a.source.global_attributes_not_read(),
         }
     }
@@ -3601,7 +3634,7 @@ impl Session {
             Reader::Grib1(_) => Vec::new(),
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Vec::new(),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => undrawable_of(a.source.as_ref()),
         }
     }
@@ -3626,7 +3659,7 @@ impl Session {
             Reader::Grib1(_) => Vec::new(),
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Vec::new(),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => undecodable_of(a.source.as_ref()),
         }
     }
@@ -3653,7 +3686,7 @@ impl Session {
                     a.coordinates_not_written(v, [y, x], &mut asked)
                 })
             }
-            #[cfg(all(feature = "netcdf", not(feature = "zarr")))]
+            #[cfg(all(any(feature = "netcdf", feature = "geotiff"), not(feature = "zarr")))]
             Reader::Arrays(a) => variables_of(a.source.as_ref()),
         }
     }
@@ -3690,7 +3723,7 @@ impl Session {
             Reader::Grib1(_) => self.message_vector_pairing(u, v),
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => self.message_vector_pairing(u, v),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => vector_pairing_of(a.source.as_ref(), u, v),
         }
     }
@@ -3725,7 +3758,7 @@ impl Session {
                     .map(|(_, long, _)| long)
                 })
             }
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
         };
         Ok(name.filter(|n| !n.is_empty()))
@@ -3762,7 +3795,7 @@ impl Session {
             Reader::Grib1(_) => self.message_vector_mismatch(u, v),
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => self.message_vector_mismatch(u, v),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => vector_mismatch_of(a.source.as_ref(), u, v),
         }
     }
@@ -3827,7 +3860,7 @@ impl Session {
     /// [`decode_slice`](Self::decode_slice), before its error says which
     /// variable.
     #[cfg_attr(
-        not(any(feature = "netcdf", feature = "zarr")),
+        not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")),
         allow(unused_variables)
     )]
     fn decode_slice_unlocated(
@@ -3851,7 +3884,7 @@ impl Session {
                 "decode_slice",
                 "decode",
             )),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
                 let source = a.source.as_ref();
                 let vars = renderable_arrays(source.group());
@@ -3936,7 +3969,7 @@ impl Session {
         indices: &[u32],
         options: &DecodeOptions,
     ) -> Result<Line, Error> {
-        #[cfg(not(any(feature = "netcdf", feature = "zarr")))]
+        #[cfg(not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
         let _ = (variable, along_dim, indices, options);
         match &self.reader {
             #[cfg(feature = "grib1")]
@@ -3951,7 +3984,7 @@ impl Session {
                 "decode_line",
                 "decode",
             )),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
                 let source = a.source.as_ref();
                 let vars = renderable_arrays(source.group());
@@ -3989,7 +4022,7 @@ impl Session {
         op: CombineOp,
         options: &DecodeOptions,
     ) -> Result<Line, Error> {
-        #[cfg(not(any(feature = "netcdf", feature = "zarr")))]
+        #[cfg(not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
         let _ = (a, b, hold_b, op, options);
         if a.along_dim != b.along_dim {
             return Err(Error::invalid_option(format!(
@@ -4011,7 +4044,7 @@ impl Session {
                 "decode_line_combined",
                 "decode",
             )),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(arrays) => {
                 let source = arrays.source.as_ref();
                 let vars = renderable_arrays(source.group());
@@ -4047,7 +4080,7 @@ impl Session {
     ///
     /// [`Error::WrongAddressing`] for a message-addressed file, and whatever
     /// [`axis_values`] reports.
-    #[cfg(any(feature = "netcdf", feature = "zarr"))]
+    #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
     pub fn axis_values(&self, variable: u32, dim: u32) -> Result<AxisValues, Error> {
         self.axis_values_unlocated(variable, dim)
             .map_err(|e| e.at(self.variable_location(variable)))
@@ -4055,7 +4088,7 @@ impl Session {
 
     /// [`axis_values`](Self::axis_values), before its error says which
     /// variable.
-    #[cfg(any(feature = "netcdf", feature = "zarr"))]
+    #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
     fn axis_values_unlocated(&self, variable: u32, dim: u32) -> Result<AxisValues, Error> {
         match &self.reader {
             #[cfg(feature = "grib1")]
@@ -4126,7 +4159,7 @@ impl Session {
         // With no array container compiled there is no slice to place, and every
         // arm below refuses — so the arguments are genuinely unused in that build.
         // The same shape `decode` uses for the mirror case.
-        #[cfg(not(any(feature = "netcdf", feature = "zarr")))]
+        #[cfg(not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
         let _ = (variable, y_dim, x_dim);
         match &self.reader {
             #[cfg(feature = "grib1")]
@@ -4141,7 +4174,7 @@ impl Session {
                 "place_slice",
                 "message",
             )),
-            #[cfg(any(feature = "netcdf", feature = "zarr"))]
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
                 let source = a.source.as_ref();
                 let vars = renderable_arrays(source.group());
@@ -4208,7 +4241,7 @@ impl Session {
     /// message.
     fn place_message_unlocated(&self, index: u32) -> Result<Georef, Error> {
         // Before the range check, for the reason `message` explains.
-        #[cfg(any(feature = "netcdf", feature = "zarr"))]
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
                 Addressing::Variables,
@@ -4228,7 +4261,7 @@ impl Session {
                 Reader::Grib1(r) => r.synthesis_grid(i),
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => r.synthesis_grid(i),
-                #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => {
                     return Err(wrong_addressing(
                         Addressing::Variables,
@@ -4273,7 +4306,7 @@ impl Session {
                     )
                     .with_points_per_row(msg.gds.points_per_row()))
                 }
-                #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => Err(wrong_addressing(
                     Addressing::Variables,
                     "place_message",
@@ -4724,7 +4757,7 @@ impl Session {
         lat: f64,
         lon: f64,
     ) -> Result<Option<FullDetail>, Error> {
-        #[cfg(any(feature = "netcdf", feature = "zarr"))]
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
                 Addressing::Variables,
@@ -4740,7 +4773,7 @@ impl Session {
                 Reader::Grib1(r) => r.synthesis_grid(i),
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => r.synthesis_grid(i),
-                #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => None,
             };
             let (Some(grid), Some(truncation)) = (grid, self.message_truncation(i)) else {
@@ -4767,7 +4800,7 @@ impl Session {
                 Reader::Grib1(r) => r.evaluate_spectral_point(i, lats[row], lons[col])?,
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => r.evaluate_spectral_point(i, lats[row], lons[col])?,
-                #[cfg(any(feature = "netcdf", feature = "zarr"))]
+                #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => return Ok(None),
             };
             Ok(Some(FullDetail { value, truncation }))
@@ -6826,10 +6859,10 @@ pub use window::{
 /// a region read fetches (`window::Keyed`); without it, the seam alone.
 #[cfg(feature = "zarr")]
 type Source = dyn window::Keyed;
-#[cfg(all(feature = "netcdf", not(feature = "zarr")))]
+#[cfg(all(any(feature = "netcdf", feature = "geotiff"), not(feature = "zarr")))]
 type Source = dyn ArraySource;
 
-#[cfg(all(test, any(feature = "netcdf", feature = "zarr")))]
+#[cfg(all(test, any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
 mod note_number_tests {
     use super::{AxisKind, PastAnyDegree, short_number};
 
@@ -6875,7 +6908,7 @@ mod note_number_tests {
     }
 }
 
-#[cfg(all(test, any(feature = "netcdf", feature = "zarr")))]
+#[cfg(all(test, any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
 mod line_region_tests {
     use super::*;
     use fieldglass_core::array::Dimension;

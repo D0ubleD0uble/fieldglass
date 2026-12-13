@@ -87,6 +87,10 @@ api_type! {
         /// A Zarr store, v2 or v3, opened from its objects with
         /// `Session::open_store` (#704, behind the `zarr` feature).
         Zarr,
+        /// A GeoTIFF or plain TIFF file, each image an array on band, y and x
+        /// (#1980, behind the `geotiff` feature).
+        #[serde(rename = "geotiff")]
+        GeoTiff,
     }
 
     /// How a container is addressed: what a caller asks for to get a field.
