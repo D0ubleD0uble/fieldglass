@@ -101,6 +101,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -2376,6 +2377,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -4620,6 +4622,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -7486,6 +7489,7 @@
       },
       "expect": {
         "abbreviation": "MSLET",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -9765,6 +9769,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -12040,6 +12045,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -14272,6 +14278,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -16191,6 +16198,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -18465,6 +18473,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -20737,6 +20746,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -22536,6 +22546,7 @@
       },
       "expect": {
         "abbreviation": "2t",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -24791,6 +24802,7 @@
       },
       "expect": {
         "abbreviation": "WIND",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -27052,6 +27064,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -34078,6 +34091,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -34231,6 +34245,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -34384,6 +34399,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -34537,6 +34553,7 @@
       },
       "expect": {
         "abbreviation": "MSLET",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -34690,6 +34707,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -34843,6 +34861,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -34996,6 +35015,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -35133,6 +35153,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -35267,6 +35288,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -35401,6 +35423,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -35544,6 +35567,7 @@
       },
       "expect": {
         "abbreviation": "2t",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -35685,6 +35709,7 @@
       },
       "expect": {
         "abbreviation": "WIND",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -35829,6 +35854,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -35977,6 +36003,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": "§5 declares 4160 values where truncation T383 holds 147840. The coefficients were read by the truncation.",
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -36114,6 +36141,7 @@
       },
       "expect": {
         "abbreviation": "VGRD",
+        "countsDisagree": null,
         "derivedForecast": "Spread of all members",
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -36267,6 +36295,7 @@
       },
       "expect": {
         "abbreviation": "VGRD",
+        "countsDisagree": null,
         "derivedForecast": "Derived forecast, kind missing",
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -38042,6 +38071,7 @@
       },
       "expect": {
         "abbreviation": "10v",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": 7,
         "fieldInMessage": 1,
@@ -38184,6 +38214,7 @@
       },
       "expect": {
         "abbreviation": "VGRD",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": 5,
         "fieldInMessage": 1,
@@ -40915,6 +40946,7 @@
       },
       "expect": {
         "abbreviation": "TMP",
+        "countsDisagree": "§5 declares 4160 values where truncation T383 holds 147840. The coefficients were read by the truncation.",
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -47352,6 +47384,7 @@
       },
       "expect": {
         "abbreviation": "2t",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -47494,6 +47527,7 @@
       },
       "expect": {
         "abbreviation": "2t",
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,
@@ -47636,6 +47670,7 @@
       },
       "expect": {
         "abbreviation": null,
+        "countsDisagree": null,
         "derivedForecast": null,
         "ensembleMember": null,
         "fieldInMessage": 1,

@@ -654,12 +654,37 @@ fn the_cross_check_compares_every_key_it_ships() {
 ///
 /// Kept honest by [`the_value_exemptions_have_not_outlived_their_reason`],
 /// which re-derives each claim rather than trusting the comment.
-const NO_VALUE_CHECK: &[(&str, &str)] = &[(
-    "hand_matrix_of_values.grib1",
-    "eccodes cannot decode the true matrix form at all — it has no snapshot \
-     for the same reason. Values are pinned against the GRIB2 matrix decoder \
-     on the same hand-computed field in `decode_matrix.rs`.",
-)];
+const NO_VALUE_CHECK: &[(&str, &str)] = &[
+    (
+        "hand_matrix_of_values.grib1",
+        "eccodes cannot decode the true matrix form at all — it has no snapshot \
+         for the same reason. Values are pinned against the GRIB2 matrix decoder \
+         on the same hand-computed field in `decode_matrix.rs`.",
+    ),
+    (
+        "spectral_complex_t63_data_short.grib1",
+        "data section cut eight octets short of what its T63 truncation needs \
+         (#2062). eccodes 2.34.1 reads past the section's end and reports the \
+         source fixture's values; fieldglass refuses a section too short for its \
+         truncation rather than read past it. Checked in `spectral_counts.rs`; see \
+         NOTICE.md.",
+    ),
+    (
+        "spectral_simple_t63_data_long.grib1",
+        "data section grown by eight octets past its T63 truncation (#2062). \
+         eccodes 2.34.1 counts values by the section's length, reports 4164, and \
+         errors \"wrong number of components for spherical harmonics\"; fieldglass \
+         reads the truncation's 4160 and says the rest was not read. Checked in \
+         `spectral_counts.rs`; see NOTICE.md.",
+    ),
+    (
+        "spectral_simple_t63_data_short.grib1",
+        "data section cut eight octets short of what its T63 truncation needs \
+         (#2062). eccodes 2.34.1 counts 4156 values by the section's length and \
+         errors \"wrong number of components for spherical harmonics\"; fieldglass \
+         refuses it. Checked in `spectral_counts.rs`.",
+    ),
+];
 
 /// Every committed GRIB1 fixture decodes to the values eccodes decodes.
 ///
