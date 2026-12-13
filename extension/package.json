@@ -141,6 +141,7 @@
     "lint": "eslint .",
     "pretest": "npm run compile",
     "test": "node ./out/test/runTest.js",
+    "test:unit": "tsc -p ./ && mocha --ui tdd \"out/test/unit/**/*.test.js\"",
     "vscode:prepublish": "npm run compile && node scripts/copy-package-files.cjs"
   },
   "devDependencies": {
