@@ -211,6 +211,18 @@ function of the coordinates, it is bounded by the number of grids rather than
 by use (every field on D2 shares one), and every host needs it. Nothing is
 written to disk by the crates.
 
+What it costs is set by the points that have a position, not by the count
+a header declares (from the review of #2049). A coordinate is decoded by
+the reader's own decode, under its field cap, and only its points with a
+value are kept. The index is built over the points that have both
+(`SpatialIndex::from_cells`). Before the index is built, the two
+coordinates must be able to give every point a place of its own: at most
+`2^bits` values for a packing that stores `bits` a value, or a count of the
+values otherwise. So listing a crafted file costs at most about two
+ordinary decodes of one coordinate message. The index is built when the
+grid is first listed, not deferred to the first render, because the listing
+reports the extent, which needs every center the index holds.
+
 The memo is per session, and that has a cost. DWD publishes each step of a
 run as its own file, so a user who opens all 48 steps of a D2 run opens 48
 sessions and builds the 542,040-cell index 48 times, holding each until its

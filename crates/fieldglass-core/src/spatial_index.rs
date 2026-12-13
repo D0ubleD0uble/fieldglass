@@ -57,12 +57,17 @@ use crate::projection::{GridFingerprint, GridIndex, GridResampling, LonLatBox};
 pub struct SpatialIndex {
     ni: u32,
     nj: u32,
-    /// Cell centers as unit vectors, in row-major `j * ni + i` order. A center
-    /// the source left non-finite (a NetCDF fill value in a coordinate
-    /// variable) is stored so indices stay aligned, but never entered into the
-    /// tree, so it can never be returned.
+    /// Cell centers as unit vectors, one a slot. Without [`cells`](Self::cells)
+    /// a slot is a cell, in row-major `j * ni + i` order, and a center the
+    /// source left non-finite (a NetCDF fill value in a coordinate variable)
+    /// is stored so indices stay aligned, but never entered into the tree, so
+    /// it can never be returned.
     xyz: std::sync::Arc<[[f64; 3]]>,
-    /// Cell indices, permuted into k-d tree order. Excludes non-finite centers.
+    /// For an index built with [`SpatialIndex::from_cells`], the cell each
+    /// slot is the center of, strictly ascending: the grid's other cells have
+    /// no center and take no memory. `None` when every cell has a slot.
+    cells: Option<std::sync::Arc<[u32]>>,
+    /// Slots, permuted into k-d tree order. Excludes non-finite centers.
     tree: std::sync::Arc<[u32]>,
     /// Chord beyond which a query is off the grid rather than near its edge.
     max_chord: f64,
@@ -80,6 +85,7 @@ impl PartialEq for SpatialIndex {
         self.ni == other.ni
             && self.nj == other.nj
             && self.xyz == other.xyz
+            && self.cells == other.cells
             && self.tree == other.tree
             && self.max_chord == other.max_chord
     }
@@ -113,18 +119,58 @@ impl SpatialIndex {
         }
         // Collected straight into the shared slice: the iterator knows its
         // length, so this is one allocation, not a `Vec` copied into an `Arc`.
-        let xyz: std::sync::Arc<[[f64; 3]]> = lats
-            .iter()
-            .zip(lons)
-            .map(|(&lat, &lon)| unit_vector(lat, lon))
-            .collect();
-
         // The tree addresses cells with `u32`, so a grid with more cells than
         // that has no index — narrowing the count would build the tree over a
         // silent prefix of the grid and answer every query from it. Unreachable
         // with today's readers (`lats` would have to be 32 GiB), which is why it
         // is a guard rather than an error.
-        let n_u32 = u32::try_from(n).ok()?;
+        u32::try_from(n).ok()?;
+        let xyz: std::sync::Arc<[[f64; 3]]> = lats
+            .iter()
+            .zip(lons)
+            .map(|(&lat, &lon)| unit_vector(lat, lon))
+            .collect();
+        Self::over(ni, nj, xyz, None)
+    }
+
+    /// Build an index over the centers of only some of an `ni × nj` grid's
+    /// cells: cell `cells[k]` (row-major, `j * ni + i`) is at `(lats[k],
+    /// lons[k])` in degrees, and every other cell has no center.
+    ///
+    /// For a grid whose centers are mostly missing, which [`new`](Self::new)
+    /// would hold a slot for each of: this costs memory and time in the
+    /// centers given, not in `ni × nj` (#420). A cell is found only where it
+    /// has a finite center, as with `new`, and the two answer every query
+    /// alike over the same centers.
+    ///
+    /// Returns `None` if the three lengths differ, if `cells` is not strictly
+    /// ascending or names a cell past `ni × nj`, if either dimension is zero,
+    /// or if no center is finite.
+    pub fn from_cells(ni: u32, nj: u32, cells: &[u32], lats: &[f64], lons: &[f64]) -> Option<Self> {
+        let n = u32::try_from((ni as usize).checked_mul(nj as usize)?).ok()?;
+        if n == 0 || lats.len() != cells.len() || lons.len() != cells.len() {
+            return None;
+        }
+        if cells.windows(2).any(|w| w[0] >= w[1]) || cells.last().is_some_and(|&c| c >= n) {
+            return None;
+        }
+        let xyz: std::sync::Arc<[[f64; 3]]> = lats
+            .iter()
+            .zip(lons)
+            .map(|(&lat, &lon)| unit_vector(lat, lon))
+            .collect();
+        Self::over(ni, nj, xyz, Some(cells.into()))
+    }
+
+    /// The index over these slots: the tree, the cutoff and the fingerprint.
+    fn over(
+        ni: u32,
+        nj: u32,
+        xyz: std::sync::Arc<[[f64; 3]]>,
+        cells: Option<std::sync::Arc<[u32]>>,
+    ) -> Option<Self> {
+        // At most `ni × nj`, which both callers hold to a `u32`.
+        let n_u32 = u32::try_from(xyz.len()).ok()?;
         let finite = |k: &u32| xyz[*k as usize][0].is_finite();
         let count = (0..n_u32).filter(finite).count();
         if count == 0 {
@@ -143,6 +189,7 @@ impl SpatialIndex {
             ni,
             nj,
             xyz,
+            cells,
             tree,
             max_chord: f64::INFINITY,
             fingerprint: 0,
@@ -208,6 +255,13 @@ impl SpatialIndex {
             // The cutoff too: two grids with the same centers and a different
             // `with_max_distance` answer queries differently.
             .with_u64(self.max_chord.to_bits());
+        // Which cells the slots are, for an index built over some of them;
+        // nothing for one over all, whose fingerprint is as it always was.
+        let f = self
+            .cells
+            .iter()
+            .flat_map(|c| c.iter())
+            .fold(f, |f, &c| f.with_u64(u64::from(c)));
         self.xyz
             .iter()
             .flatten()
@@ -266,10 +320,14 @@ impl SpatialIndex {
         // grid asked for one of its own centers under a zero cutoff.
         let mut best = ((self.max_chord * self.max_chord).next_up(), u32::MAX);
         search(&self.tree, &self.xyz, target, 0, &mut best);
-        let (_, cell) = best;
-        if cell == u32::MAX {
+        let (_, slot) = best;
+        if slot == u32::MAX {
             return None;
         }
+        let cell = match &self.cells {
+            Some(cells) => cells[slot as usize],
+            None => slot,
+        };
         Some(GridIndex {
             i: (cell % self.ni) as f64,
             j: (cell / self.ni) as f64,
@@ -295,9 +353,13 @@ impl SpatialIndex {
         if i >= self.ni || j >= self.nj {
             return None;
         }
-        let v = *self
-            .xyz
-            .get((j as usize) * (self.ni as usize) + i as usize)?;
+        let cell = (j as usize) * (self.ni as usize) + i as usize;
+        let slot = match &self.cells {
+            // Under `ni × nj`, which is a `u32`.
+            Some(cells) => cells.binary_search(&(cell as u32)).ok()?,
+            None => cell,
+        };
+        let v = *self.xyz.get(slot)?;
         if !v[0].is_finite() || !v[1].is_finite() || !v[2].is_finite() {
             return None;
         }
@@ -469,11 +531,21 @@ fn search_inner(
 /// depend on the build algorithm, and reading them back would let a
 /// hand-written payload claim a tree that does not match its own points. Both
 /// are recomputed on the way in.
+///
+/// An index built with [`SpatialIndex::from_cells`] writes the cells it has
+/// centers for as `cells`, and `lats` and `lons` for those cells only, so the
+/// form costs what the index does. Without `cells`, there is a center for
+/// every cell.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct IndexCoords {
     ni: u32,
     nj: u32,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    cells: Option<Vec<u32>>,
     lats: Vec<f64>,
     lons: Vec<f64>,
 }
@@ -500,6 +572,7 @@ impl From<SpatialIndex> for IndexCoords {
         Self {
             ni: v.ni,
             nj: v.nj,
+            cells: v.cells.map(|c| c.to_vec()),
             lats,
             lons,
         }
@@ -510,8 +583,11 @@ impl TryFrom<IndexCoords> for SpatialIndex {
     type Error = &'static str;
 
     fn try_from(c: IndexCoords) -> Result<Self, Self::Error> {
-        SpatialIndex::new(c.ni, c.nj, &c.lats, &c.lons)
-            .ok_or("cell centers do not describe an ni x nj grid with any finite point")
+        match &c.cells {
+            None => SpatialIndex::new(c.ni, c.nj, &c.lats, &c.lons),
+            Some(cells) => SpatialIndex::from_cells(c.ni, c.nj, cells, &c.lats, &c.lons),
+        }
+        .ok_or("cell centers do not describe an ni x nj grid with any finite point")
     }
 }
 

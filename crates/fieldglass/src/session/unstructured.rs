@@ -76,12 +76,12 @@ impl std::fmt::Debug for UnstructuredGrids {
 /// point the message masks is `NaN`, which the index leaves out.
 #[derive(Default)]
 struct Halves {
-    lat: Option<Arc<[f64]>>,
-    lon: Option<Arc<[f64]>>,
+    lat: Option<Arc<Coordinate>>,
+    lon: Option<Arc<Coordinate>>,
 }
 
 impl Halves {
-    fn get(&self, axis: UnstructuredAxis) -> Option<&Arc<[f64]>> {
+    fn get(&self, axis: UnstructuredAxis) -> Option<&Arc<Coordinate>> {
         match axis {
             UnstructuredAxis::Latitude => self.lat.as_ref(),
             // `UnstructuredAxis` is `#[non_exhaustive]`; only the two above
@@ -90,7 +90,7 @@ impl Halves {
         }
     }
 
-    fn set(&mut self, axis: UnstructuredAxis, values: Arc<[f64]>) {
+    fn set(&mut self, axis: UnstructuredAxis, values: Arc<Coordinate>) {
         match axis {
             UnstructuredAxis::Latitude => self.lat = Some(values),
             _ => self.lon = Some(values),
@@ -157,8 +157,11 @@ fn coordinate_of(
 /// Message `j`'s values as one coordinate of `grid`'s points, in degrees, or
 /// why they are not.
 ///
-/// A point the message masks is `NaN`, so the index leaves it out and the
+/// A point the message masks has no value, so the index leaves it out and the
 /// field's value there is never drawn; the other points keep their places.
+/// The decode is the reader's own, held to the same cap on §3's point count
+/// as any other (`MAX_FIELD_POINTS`); what is kept after it is sized by the
+/// points with a value.
 ///
 /// Before anything is decoded, the message must give a position to at least
 /// one point, and its data section must hold at least one bit for each point
@@ -174,7 +177,7 @@ fn coordinate_values(
     j: usize,
     axis: UnstructuredAxis,
     grid: &UnstructuredGrid,
-) -> Result<Arc<[f64]>, Error> {
+) -> Result<Arc<Coordinate>, Error> {
     let msg = &reader.messages[j];
     let present = present_points(reader, msg, grid.points())?;
     if present == 0 {
@@ -210,35 +213,98 @@ fn coordinate_values(
             grid.points()
         )));
     }
-    let values: Arc<[f64]> = raw.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+    let coordinate = Coordinate::of(raw, packed_bits(&msg.drs.template));
     if axis == UnstructuredAxis::Latitude
-        && let Some((k, lat)) = values
-            .iter()
-            .enumerate()
-            .find(|(_, v)| v.abs() > 90.0 + POLE_SLACK_DEG)
+        && let Some((k, lat)) = coordinate.find(|v| v.abs() > 90.0 + POLE_SLACK_DEG)
     {
         return Err(Error::decode(format!(
             "the CLAT message gives point {k} a latitude of {lat}, which is past a pole"
         )));
     }
     if axis == UnstructuredAxis::Longitude
-        && let Some((k, lon)) = values
-            .iter()
-            .enumerate()
-            .find(|(_, v)| v.abs() > LONGITUDE_LIMIT_DEG)
+        && let Some((k, lon)) = coordinate.find(|v| v.abs() > LONGITUDE_LIMIT_DEG)
     {
         return Err(Error::decode(format!(
             "the CLON message gives point {k} a longitude of {lon}, more than a full turn from \
              the prime meridian"
         )));
     }
-    if let Some(k) = values.iter().position(|v| v.is_infinite()) {
+    if let Some((k, _)) = coordinate.find(|v| !v.is_finite()) {
         return Err(Error::decode(format!(
             "the {} message gives point {k} no finite position",
             axis_name(axis)
         )));
     }
-    Ok(values)
+    Ok(Arc::new(coordinate))
+}
+
+/// One coordinate of a grid's points, held for the points it gives a value
+/// to and no others, so a mostly-masked message costs what it holds.
+pub(super) struct Coordinate {
+    /// The points the values are for, strictly ascending; `None` when the
+    /// message gives every point one.
+    cells: Option<Box<[u32]>>,
+    /// The values, in degrees, one for each of those points.
+    values: Box<[f64]>,
+    /// How many different values there are at most, which bounds how many
+    /// different places this coordinate can tell apart.
+    distinct: usize,
+}
+
+impl Coordinate {
+    /// The decoded values of one message, the masked ones dropped. A `NaN`
+    /// is no value, as a masked point is.
+    ///
+    /// `bits` is the width the packing stores each value in, where it says:
+    /// then there are at most `2^bits` different values, and when that is
+    /// fewer than the values themselves it is the count kept, so a real
+    /// grid's 16-bit coordinates are never sorted to count them. Otherwise
+    /// the values are counted from a sorted copy.
+    fn of(mut raw: Vec<Option<f64>>, bits: Option<u8>) -> Self {
+        for v in &mut raw {
+            if v.is_some_and(f64::is_nan) {
+                *v = None;
+            }
+        }
+        let present = raw.iter().filter(|v| v.is_some()).count();
+        let cells = (present < raw.len()).then(|| {
+            raw.iter()
+                .enumerate()
+                // Under §3's point count, a `u32`.
+                .filter_map(|(k, v)| v.map(|_| k as u32))
+                .collect()
+        });
+        // From a borrow, and `raw` let go before the sorted copy is made, so
+        // at most the decode and half of it again are live at once.
+        let values: Box<[f64]> = raw.iter().flatten().copied().collect();
+        drop(raw);
+        let distinct = match bits.and_then(|b| 1usize.checked_shl(u32::from(b))) {
+            Some(most) if most < values.len() => most,
+            _ => {
+                let mut sorted = values.to_vec();
+                sorted.sort_unstable_by(f64::total_cmp);
+                sorted.dedup_by(|a, b| a.total_cmp(b).is_eq());
+                sorted.len()
+            }
+        };
+        Self {
+            cells,
+            distinct,
+            values,
+        }
+    }
+
+    /// The first point whose value `bad` holds for: the point and the value.
+    fn find(&self, bad: impl Fn(f64) -> bool) -> Option<(usize, f64)> {
+        let k = self.values.iter().position(|&v| bad(v))?;
+        let point = self.cells.as_ref().map_or(k, |c| c[k] as usize);
+        Some((point, self.values[k]))
+    }
+
+    /// How many points have a value.
+    fn len(&self) -> usize {
+        self.values.len()
+    }
 }
 
 /// Longitudes past this many degrees either way are no position on the
@@ -280,33 +346,79 @@ fn present_points(
 }
 
 /// Whether the packing stores no bits a value, which the GRIB2 packings that
-/// scale an integer read as one constant for every point. Complex packing is
-/// left out: its zero-bit reference values still carry per-group widths.
+/// scale an integer read as one constant for every point.
 fn constant_packing(template: &fieldglass_grib2::drs::DataRepresentationTemplate) -> bool {
+    packed_bits(template) == Some(0)
+}
+
+/// The width each value is stored in, for the GRIB2 packings that map one
+/// integer of that width to each value, so hold at most `2^bits` different
+/// ones. `None` for the others. Complex packing is one of those: its
+/// reference values' width says nothing of the per-group widths.
+fn packed_bits(template: &fieldglass_grib2::drs::DataRepresentationTemplate) -> Option<u8> {
     use fieldglass_grib2::drs::DataRepresentationTemplate as T;
     match template {
-        T::Simple(t) => t.bits_per_value == 0,
-        T::Png(t) => t.bits_per_value == 0,
-        T::Ccsds(t) => t.bits_per_value == 0,
-        T::Jpeg2000(t) => t.bits_per_value == 0,
-        T::LogPreprocessing(t) => t.bits_per_value == 0,
-        _ => false,
+        T::Simple(t) => Some(t.bits_per_value),
+        T::Png(t) => Some(t.bits_per_value),
+        T::Ccsds(t) => Some(t.bits_per_value),
+        T::Jpeg2000(t) => Some(t.bits_per_value),
+        T::LogPreprocessing(t) => Some(t.bits_per_value),
+        _ => None,
     }
 }
 
 /// Why `lat` and `lon` place none of `grid`'s points, or the index they
-/// build: at least one point must have both, and the points must not all
-/// share their places.
-fn build_index(grid: &UnstructuredGrid, lat: &[f64], lon: &[f64]) -> Result<SpatialIndex, String> {
-    // One row of N cells, as the values decode: never a 2-D shape factored
-    // from N, which would offer contours over cells in list order (#1986).
-    let index = SpatialIndex::new(grid.points(), 1, lat, lon).ok_or_else(|| {
+/// build over the points that have both.
+///
+/// At least one point must have both. The cells of a grid are each in a
+/// place of their own, so the points must have at least as many different
+/// positions as there are points, which the two coordinates' counts of
+/// different values bound: one constant, or a 1-bit packing that gives a
+/// million points four places, places nothing. That is asked before the
+/// index is built, so it costs no more than the values already held, and
+/// the index costs what the points with both values do, not `grid.points()`.
+fn build_index(
+    grid: &UnstructuredGrid,
+    lat: &Coordinate,
+    lon: &Coordinate,
+) -> Result<SpatialIndex, String> {
+    let nothing = || {
         format!(
             "no point of {} has both a latitude and a longitude, so the CLAT and CLON place \
              nothing",
             describe(grid)
         )
-    })?;
+    };
+    let crowded = |both: usize| {
+        let places = (lat.distinct as u64).saturating_mul(lon.distinct as u64);
+        (both > 1 && places < both as u64).then(|| {
+            format!(
+                "the CLAT and CLON of {} give {both} points at most {} latitudes and {} \
+                 longitudes, fewer than one place a point, so they do not place each cell",
+                describe(grid),
+                lat.distinct,
+                lon.distinct
+            )
+        })
+    };
+    // One row of N cells, as the values decode: never a 2-D shape factored
+    // from N, which would offer contours over cells in list order (#1986).
+    let index = match (&lat.cells, &lon.cells) {
+        (None, None) => {
+            if let Some(refusal) = crowded(lat.len()) {
+                return Err(refusal);
+            }
+            SpatialIndex::new(grid.points(), 1, &lat.values, &lon.values)
+        }
+        _ => {
+            let (cells, lats, lons) = both_values(lat, lon);
+            if let Some(refusal) = crowded(cells.len()) {
+                return Err(refusal);
+            }
+            SpatialIndex::from_cells(grid.points(), 1, &cells, &lats, &lons)
+        }
+    }
+    .ok_or_else(nothing)?;
     if index.max_chord() == 0.0 {
         return Err(format!(
             "most points of {} share their position with another, so the CLAT and CLON measure \
@@ -315,6 +427,40 @@ fn build_index(grid: &UnstructuredGrid, lat: &[f64], lon: &[f64]) -> Result<Spat
         ));
     }
     Ok(index)
+}
+
+/// The points both coordinates give a value to, in order, with their
+/// latitudes and longitudes: a walk of the two in step, so it costs what
+/// they hold.
+fn both_values(lat: &Coordinate, lon: &Coordinate) -> (Vec<u32>, Vec<f64>, Vec<f64>) {
+    // Each coordinate's points, `0..n` for one that gives every point a value.
+    fn points(c: &Coordinate) -> Box<dyn Iterator<Item = (u32, f64)> + '_> {
+        match &c.cells {
+            Some(cells) => Box::new(cells.iter().copied().zip(c.values.iter().copied())),
+            // Under §3's point count, a `u32`.
+            None => Box::new((0u32..).zip(c.values.iter().copied())),
+        }
+    }
+    let (mut a, mut b) = (points(lat).peekable(), points(lon).peekable());
+    let (mut cells, mut lats, mut lons) = (Vec::new(), Vec::new(), Vec::new());
+    while let (Some(&(i, la)), Some(&(j, lo))) = (a.peek(), b.peek()) {
+        match i.cmp(&j) {
+            std::cmp::Ordering::Less => {
+                a.next();
+            }
+            std::cmp::Ordering::Greater => {
+                b.next();
+            }
+            std::cmp::Ordering::Equal => {
+                cells.push(i);
+                lats.push(la);
+                lons.push(lo);
+                a.next();
+                b.next();
+            }
+        }
+    }
+    (cells, lats, lons)
 }
 
 fn axis_name(axis: UnstructuredAxis) -> &'static str {
@@ -445,7 +591,7 @@ impl Session {
             });
         }
         let fields = self.unstructured_fields();
-        let mut staged: Vec<(UnstructuredGrid, UnstructuredAxis, Arc<[f64]>)> = Vec::new();
+        let mut staged: Vec<(UnstructuredGrid, UnstructuredAxis, Arc<Coordinate>)> = Vec::new();
         for (j, axis, grid) in found {
             if !fields.iter().any(|(_, f)| *f == grid) {
                 return Err(no_field_matches(&grid, &fields));
@@ -472,7 +618,7 @@ impl Session {
                 || mine
                     .and_then(|r| in_file_half(r, grid, *axis))
                     .is_some_and(|in_file| {
-                        let others: Vec<Arc<[f64]>> = mine
+                        let others: Vec<Arc<Coordinate>> = mine
                             .and_then(|r| in_file_half(r, grid, other))
                             .into_iter()
                             .chain(attached.and_then(|h| h.get(other)).cloned())
@@ -504,7 +650,7 @@ impl Session {
         // session would have: say why not, rather than keep halves that
         // leave it unresolved with no reason given.
         for (grid, _, _) in &staged {
-            let half = |axis| -> Vec<Arc<[f64]>> {
+            let half = |axis| -> Vec<Arc<Coordinate>> {
                 mine.and_then(|r| in_file_half(r, grid, axis))
                     .into_iter()
                     .chain(
@@ -591,7 +737,7 @@ impl Session {
         reader: &fieldglass_grib2::Grib2Reader<Bytes>,
         grid: &UnstructuredGrid,
     ) -> Option<Georef> {
-        let half = |axis| -> Vec<Arc<[f64]>> {
+        let half = |axis| -> Vec<Arc<Coordinate>> {
             in_file_half(reader, grid, axis)
                 .into_iter()
                 .chain(
@@ -634,7 +780,7 @@ fn in_file_half(
     reader: &fieldglass_grib2::Grib2Reader<Bytes>,
     grid: &UnstructuredGrid,
     axis: UnstructuredAxis,
-) -> Option<Arc<[f64]>> {
+) -> Option<Arc<Coordinate>> {
     let mut matching = reader
         .messages
         .iter()
@@ -655,8 +801,8 @@ fn in_file_half(
 /// nothing, when none does.
 fn first_placing(
     grid: &UnstructuredGrid,
-    lats: &[Arc<[f64]>],
-    lons: &[Arc<[f64]>],
+    lats: &[Arc<Coordinate>],
+    lons: &[Arc<Coordinate>],
 ) -> Option<Result<SpatialIndex, String>> {
     let mut first_reason = None;
     for lat in lats {
@@ -683,9 +829,9 @@ fn other_axis(axis: UnstructuredAxis) -> UnstructuredAxis {
 /// `this` (the `axis` half) and `other`, as `(latitudes, longitudes)`.
 fn in_order<'a>(
     axis: UnstructuredAxis,
-    this: &'a [f64],
-    other: &'a [f64],
-) -> (&'a [f64], &'a [f64]) {
+    this: &'a Coordinate,
+    other: &'a Coordinate,
+) -> (&'a Coordinate, &'a Coordinate) {
     match axis {
         UnstructuredAxis::Latitude => (this, other),
         _ => (other, this),

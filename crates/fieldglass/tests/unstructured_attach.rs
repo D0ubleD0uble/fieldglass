@@ -762,11 +762,49 @@ fn a_longitude_off_the_sphere_and_a_grid_of_one_place_are_refused() {
         .attach_grid(coordinate("icon_d2_clon.grib2", &one_lon))
         .expect_err("refused");
     assert_eq!(e.code(), "decode", "{e}");
-    assert!(e.to_string().contains("share their position"), "{e}");
+    assert!(
+        e.to_string().contains("fewer than one place a point"),
+        "{e}"
+    );
     assert_eq!(
         session.message(0).expect("message").placement,
         Placement::GridUnresolved
     );
+
+    // Two latitudes and two longitudes for 16 points, as a 1-bit packing
+    // gives: four places, refused before an index is built.
+    let two = |a: f64, b: f64| {
+        (0..16)
+            .map(|k| Some(if k % 2 == 0 { a } else { b }))
+            .collect::<Vec<_>>()
+    };
+    let mut session = Session::open(field.clone()).expect("opens");
+    session
+        .attach_grid(coordinate("icon_d2_clat.grib2", &two(50.0, 51.0)))
+        .expect("half alone is kept");
+    let e = session
+        .attach_grid(coordinate("icon_d2_clon.grib2", &two(10.0, 11.0)))
+        .expect_err("refused");
+    assert!(
+        e.to_string().contains("2 latitudes and 2 longitudes"),
+        "{e}"
+    );
+
+    // Eight places, each held by two points: enough different values, but
+    // every point shares its place, so the points measure no spacing.
+    let pairs = |base: f64| {
+        (0..16)
+            .map(|k| Some(base + (k / 2) as f64))
+            .collect::<Vec<_>>()
+    };
+    let mut session = Session::open(field.clone()).expect("opens");
+    session
+        .attach_grid(coordinate("icon_d2_clat.grib2", &pairs(45.0)))
+        .expect("half alone is kept");
+    let e = session
+        .attach_grid(coordinate("icon_d2_clon.grib2", &pairs(5.0)))
+        .expect_err("refused");
+    assert!(e.to_string().contains("share their position"), "{e}");
     // The same in the file places nothing.
     let session = Session::open(concat(&[
         coordinate("icon_d2_clat.grib2", &one_lat),
