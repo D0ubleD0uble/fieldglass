@@ -145,4 +145,38 @@ suite("Zarr store", () => {
       if (opened) await vscode.window.tabGroups.close(opened);
     }
   });
+
+  test("the command given a folder opens that store without the picker", async () => {
+    await provider();
+    const before = vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
+    // A picker would hang here, as `@vscode/test-electron` cannot dismiss it.
+    await vscode.commands.executeCommand(
+      FieldglassEditorProvider.openStoreCommand,
+      vscode.Uri.file(storePath("cf_v3")),
+    );
+    const tabs = async () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+    let after = await tabs();
+    for (let i = 0; i < 40 && after.length === before; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      after = await tabs();
+    }
+    const opened = after.length > before ? after[after.length - 1] : undefined;
+    try {
+      assert.strictEqual(after.length, before + 1, "a panel opened");
+      assert.strictEqual(opened?.label, "cf_v3");
+    } finally {
+      if (opened) await vscode.window.tabGroups.close(opened);
+    }
+  });
+
+  test("the Explorer menu offers the command on .zarr folders only", () => {
+    const ext = vscode.extensions.getExtension(EXT_ID);
+    const entries = ext?.packageJSON.contributes.menus["explorer/context"] as
+      | { command: string; when: string }[]
+      | undefined;
+    const entry = entries?.find((e) => e.command === FieldglassEditorProvider.openStoreCommand);
+    assert.ok(entry, "an explorer/context entry");
+    assert.ok(entry.when.includes("explorerResourceIsFolder"), "folders only");
+    assert.ok(entry.when.includes("resourceExtname == .zarr"), "`.zarr` folders");
+  });
 });

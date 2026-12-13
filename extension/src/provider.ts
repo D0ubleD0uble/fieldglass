@@ -439,8 +439,11 @@ export class FieldglassEditorProvider
         // *directory*, and `registerCustomEditorProvider` binds to file patterns
         // — so there is no editor path a folder can arrive by, and the entry
         // point has to be a command.
-        vscode.commands.registerCommand(FieldglassEditorProvider.openStoreCommand, () =>
-          provider.promptOpenZarrStore(),
+        vscode.commands.registerCommand(FieldglassEditorProvider.openStoreCommand, (folder?: unknown) =>
+          // From the Explorer menu the folder comes as the first argument
+          // (#2063), and the picker is skipped. Anything else, as from the
+          // palette, asks as before.
+          folder instanceof vscode.Uri ? provider.openZarrStore(folder) : provider.promptOpenZarrStore(),
         ),
         // Import a color palette table (#236). A command for the same reason
         // as the one above: it acts on no document.
