@@ -227,9 +227,11 @@ suite("Open problems (#1040)", () => {
       { name: "lon", reason: "r", cause: { code: "coordinate" } },
     ]).summary;
     assert.match(two, /In this store, lat and lon are coordinates, /);
-    // An array listed but unreadable in this build is said, with its codec,
-    // and in Details with the reader's reason (#1136). One a list before it
-    // already names is said once, for that list's reason.
+    // An array listed but unreadable in this build is said first, without
+    // its codec, which Details gives with the reader's reason (#1136). What
+    // a map needs is not why nothing is drawn then, so the toast does not
+    // lead with it. One another list already names is said once, for that
+    // list's reason.
     const bz2: LeftOutCause = { code: "unsupported_codec", codec: "bz2" };
     const unreadable = nothingToDraw(
       "/x",
@@ -240,11 +242,24 @@ suite("Open problems (#1040)", () => {
         { name: "lat", reason: "numcodecs id \"bz2\" is not decoded", cause: bz2 },
       ],
     );
-    assert.match(
+    assert.strictEqual(
       unreadable.summary,
-      /In this store, lat is a coordinate, [^;]+; and t is encoded in a way this build of Fieldglass can't read\.$/,
+      "Fieldglass: Nothing in this store can be drawn. In this store, t is encoded in a way this build of " +
+        "Fieldglass can't read; and lat is a coordinate, the positions along another array's axes.",
     );
     assertPlain(unreadable.summary);
+    // A store whose every array is unreadable says only that.
+    const all = nothingToDraw("/x", [], [], [
+      { name: "t", reason: "numcodecs id \"bz2\" is not decoded", cause: bz2 },
+      { name: "u", reason: "numcodecs id \"bz2\" is not decoded", cause: bz2 },
+    ]);
+    assert.strictEqual(
+      all.summary,
+      "Fieldglass: Nothing in this store can be drawn. In this store, t and u are encoded in a way this " +
+        "build of Fieldglass can't read.",
+    );
+    assertPlain(all.summary);
+    assert.doesNotMatch(all.summary, /two dimensions/);
     assert.match(
       unreadable.details,
       /Arrays listed but not readable in this build:\n- t: numcodecs id "bz2" is not decoded$/,

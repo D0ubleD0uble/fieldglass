@@ -138,11 +138,12 @@ pub struct UnsupportedVariable {
     /// `"unsupported section: HDF5 datatype class 6 (compound)"`, or the
     /// `"HDF5 filter id 6 is not supported …"` a scale-offset dataset gives).
     pub reason: String,
-    /// Why, as a code a host can word for itself (#1129): the datatype, when
-    /// that is what was declined, and [`LeftOutCause::Unsupported`] for
-    /// anything else. In [`AttributesNotRead::undecodable`] it is
+    /// Why, as a code a host can word for itself (#1129). In
+    /// [`Hdf5Metadata::unsupported`] it is the datatype, when that is what
+    /// was declined, and [`LeftOutCause::Unsupported`] for anything else.
+    /// In [`AttributesNotRead::undecodable`] it is always
     /// [`LeftOutCause::UnsupportedCodec`], naming the filter the read
-    /// refuses (#1136).
+    /// refuses (#1136); 0.6.2 gave `Unsupported` there.
     pub cause: LeftOutCause,
 }
 
@@ -291,9 +292,10 @@ impl AttributesNotRead {
 
     /// The variables the listing holds whose filter pipeline a read cannot
     /// undo (#1855), in name order, each by the name the view gives it and
-    /// with the error a read of it returns as `reason`. A filter this build
-    /// does not decode, such as HDF5's n-bit or scale-offset, or an szip
-    /// whose parameters it does not take. Each is still in
+    /// with the error a read of it returns as `reason` and, as `cause`,
+    /// [`LeftOutCause::UnsupportedCodec`] naming the filter (#1136). A
+    /// filter this build does not decode, such as HDF5's n-bit or
+    /// scale-offset, or an szip whose parameters it does not take. Each is still in
     /// [`Hdf5Metadata::variables`] and the view, so every index is as it
     /// was; a host should not offer to draw one, and should show it with
     /// the variables it does not decode.

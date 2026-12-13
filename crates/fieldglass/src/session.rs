@@ -3652,10 +3652,15 @@ impl Session {
     /// The arrays this container lists that a read cannot decode in this
     /// build, each with the error a read of it returns (#1855): an HDF5
     /// dataset stored with a filter Fieldglass does not undo, such as
-    /// scale-offset.
+    /// scale-offset, or a Zarr array whose codec chain this build does not
+    /// decode, such as bz2, or any array of a build without the Zarr
+    /// `codecs` feature (#1136). The cause names the codec or filter when
+    /// the reader can.
     ///
-    /// Each is still in [`Session::variables`] or [`Session::undrawable`],
-    /// whichever it was in; this names them beside those lists, so a host
+    /// Each is still in [`Session::variables`], marked by its
+    /// [`VariableInfo::unreadable`](crate::VariableInfo::unreadable), or in
+    /// [`Session::undrawable`], whichever it was in; this names them beside
+    /// those lists, so a host
     /// offers none of them for drawing and says why. A coordinate named here
     /// is placed as if absent, a 1-D axis, a 2-D pair, WRF's corners or a
     /// geostationary scan angle, so a variable on it is drawn source-only or

@@ -142,6 +142,10 @@ pub struct ZarrStore<O> {
     /// say, which is nearly every one, so an open store's size is measured
     /// to the byte (#743) and pays one word.
     notes: Option<Box<Notes>>,
+    /// [`ArraySource::undecodable`], found on its first call and kept: the
+    /// arrays and their metadata do not change under an open store, and a
+    /// session asks on every listing and placement (#1136).
+    undecodable: std::sync::OnceLock<Vec<LeftOut>>,
 }
 
 /// What the walk found wrong in documents it still opened, rather than an
@@ -254,6 +258,7 @@ impl<O: ObjectSource> ZarrStore<O> {
             arrays,
             problems,
             notes,
+            undecodable: std::sync::OnceLock::new(),
         })
     }
 
@@ -365,20 +370,25 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
     /// [`LeftOutCause::Unsupported`]. Without the `codecs` feature no chunk
     /// is decoded, so every array is named, as `Unsupported`.
     ///
-    /// Built on each call rather than kept from the open, so an open costs
-    /// what it did; a chain is a few small objects.
+    /// Found on the first call, not at the open, so an open costs what it
+    /// did, and kept: a later call builds no decoder, and allocates nothing
+    /// for a store that names no array.
     fn undecodable(&self) -> Vec<LeftOut> {
-        self.arrays
-            .iter()
-            .filter_map(|(name, stored)| {
-                let refusal = decode_refusal(&stored.meta)?;
-                Some(LeftOut {
-                    name: name.clone(),
-                    reason: refusal.to_string(),
-                    cause: refusal_cause(&refusal, &stored.meta),
-                })
+        self.undecodable
+            .get_or_init(|| {
+                self.arrays
+                    .iter()
+                    .filter_map(|(name, stored)| {
+                        let refusal = decode_refusal(&stored.meta)?;
+                        Some(LeftOut {
+                            name: name.clone(),
+                            reason: refusal.to_string(),
+                            cause: refusal_cause(&refusal, &stored.meta),
+                        })
+                    })
+                    .collect()
             })
-            .collect()
+            .clone()
     }
 
     /// Why an array opened without its attributes: its `.zattrs` or its
