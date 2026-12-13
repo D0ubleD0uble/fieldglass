@@ -2555,8 +2555,9 @@ impl Georef {
     /// that row says nothing about the grid. [`crate::Error::Unsupported`],
     /// as for any valid file this build cannot draw (#1061).
     /// `Session::render`, `Session::warp` and `Session::contours`, their
-    /// display and lon/lat forms, ask it before anything else, and so does a
-    /// host that draws through a pipeline of its own.
+    /// display and lon/lat forms, ask it before anything else, and
+    /// `Session::probe` answers `None` for it. A host that draws through a
+    /// pipeline of its own asks it before drawing, as the Node addon does.
     ///
     /// # Errors
     ///

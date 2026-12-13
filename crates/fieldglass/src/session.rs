@@ -4302,7 +4302,7 @@ impl Session {
     /// refused as [`Error::Unsupported`] with the message the render path
     /// gives it, whether or not [`WarpOptions::bounds`] names a window. A
     /// window says where to look, not where the grid is (#843). So is a field
-    /// whose placement is [`Placement::GridUnresolved`], before anything else.
+    /// whose placement is [`GridUnresolved`](crate::Placement::GridUnresolved), before anything else.
     #[cfg(feature = "render")]
     pub fn warp(&self, field: &Field, options: &WarpOptions) -> Result<Warped, Error> {
         field.georef.refuse_grid_unresolved()?;
@@ -4476,7 +4476,7 @@ impl Session {
     /// so a field not holding one value per cell is refused (#913), and so is
     /// one with no cells, as [`Error::Unsupported`]: a raster with no pixels is
     /// one a browser's `ImageData` throws on (#1425). A field whose placement
-    /// is [`Placement::GridUnresolved`] is refused as [`Error::Unsupported`]
+    /// is [`GridUnresolved`](crate::Placement::GridUnresolved) is refused as [`Error::Unsupported`]
     /// before anything else: its one row of cells is not a picture of its grid.
     ///
     /// **`flip_y` composes with the field's own row order, it does not replace
@@ -4532,7 +4532,7 @@ impl Session {
     /// Sample one geographic point out of a field.
     ///
     /// `None` where the point is off the grid, and everywhere for a field
-    /// whose placement is [`Placement::GridUnresolved`].
+    /// whose placement is [`GridUnresolved`](crate::Placement::GridUnresolved).
     pub fn probe(&self, field: &Field, lat: f64, lon: f64) -> Option<Probe> {
         // An empty raster has no cell to report, and `f64::clamp` *panics* when
         // its bounds cross — which `0.0 ..= ni - 1.0` does at `ni == 0`. A
@@ -4837,7 +4837,7 @@ impl Session {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a field whose placement is
-    /// [`Placement::GridUnresolved`], asked before anything else.
+    /// [`GridUnresolved`](crate::Placement::GridUnresolved), asked before anything else.
     /// [`Error::InvalidOption`] for a range the render would refuse, with the
     /// same `RangeRefusal`, whether or not `levels` is empty.
     #[cfg(feature = "analysis")]
