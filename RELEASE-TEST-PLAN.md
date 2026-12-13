@@ -547,20 +547,20 @@ small, and it is *not* a substitute for the per-feature sections below it.
       Viewer*, and render `dset_szip` (40 by 20, szip). Click the corners:
       they read 0 and 799, and the field rises steadily between them, in
       0.6.2 and in this build. Then open `S: samples/szip2_le_data.h5`. The
-      Variables table lists the 10 datasets the reader decodes (`Array_*`,
-      `Deflate_*`, `Fletcher_*`, `Shuffle_*` and `Szip_*`, each `_be` and
-      `_le`), with a Render button each. Variables not decoded lists the
-      other 14 with a reason. The two `Nbit_float_data_*` read `unsupported
-      section: HDF5 floating-point datatype with a non-IEEE layout: a float
-      of 20 bits in a 32-bit element, with a…`, and a click (the cell then
-      offers "Show less") shows the full reason, ending `with an exponent of
-      6 bits, a mantissa of 13 bits and exponent bias 31`. The 12 `Scale_offset_*` read, whole, `unsupported section: HDF5
+      list's Data variables section has the 10 datasets the reader decodes
+      (`Array_*`, `Deflate_*`, `Fletcher_*`, `Shuffle_*` and `Szip_*`, each
+      `_be` and `_le`), each a row you can click to draw. Not read lists the
+      other 14 with a reason. The two `Nbit_float_data_*` read, whole,
+      `Can't be drawn: unsupported section: HDF5 floating-point datatype
+      with a non-IEEE layout: a float of 20 bits in a 32-bit element, with
+      an exponent of 6 bits, a mantissa of 13 bits and exponent bias 31`. The 12 `Scale_offset_*` read, whole, `unsupported section: HDF5
       filter id 6 is not supported (only deflate, shuffle, fletcher32, zstd,
       and szip are decoded)` (#1855; 0.6.1 listed those 12 as variables, and
       their Render failed with that error). `Szip_float_data_le` and
       `Szip_float_data_be` both render, starting 0.333, 0.667, 1.0. Failure
-      looks like a dataset that no longer renders, a `Scale_offset_*` with
-      a Render button, or a reason in the Rust form `FloatLayout { … }`.
+      looks like a dataset that no longer renders, a `Scale_offset_*` row
+      that can be clicked to draw, or a reason in the Rust form
+      `FloatLayout { … }`.
 
 ## 2. A slow render does not freeze VS Code, and Cancel stops it (#1060)
 
@@ -937,9 +937,8 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
 
 - [ ] **The message lists, and the panel says why it isn't drawn.** Open it
       with *Open With…*, *Fieldglass Viewer*. Message `#0` is listed as `TMP`.
-      In place of the Render button the panel
-      reads that the grid's cell positions are in a separate file, which
-      Fieldglass can't open alongside this one yet. Failure looks like
+      Its row reads that the grid's cell positions are in a separate file,
+      which Fieldglass can't open alongside this one yet. Failure looks like
       `this message can't be drawn`, a Render button, or an error.
 
 ---
