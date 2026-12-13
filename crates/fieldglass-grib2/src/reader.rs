@@ -33,7 +33,8 @@ use fieldglass_core::bytes::{
 };
 use fieldglass_core::sht::SpectralTruncation;
 use fieldglass_core::{
-    ErrorLocation, FieldglassError, GlobalGrid, GridGeometry, StoredRuns, SynthesizedField,
+    FieldglassError, FieldglassErrorLocation, GlobalGrid, GridGeometry, StoredRuns,
+    SynthesizedField,
 };
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -173,8 +174,8 @@ impl Grib2Message {
     /// Which entry this is, and for a field of a message that carries several,
     /// which field (#1072, #1840). Its `Display` is how an error names the
     /// entry: `message 3`, or `entry 3 (field 2 of its message)`.
-    fn entry_location(&self) -> ErrorLocation {
-        let at = ErrorLocation::message(self.message_index);
+    fn entry_location(&self) -> FieldglassErrorLocation {
+        let at = FieldglassErrorLocation::message(self.message_index);
         if self.multi_field {
             at.in_field(self.field_in_message)
         } else {
@@ -183,16 +184,16 @@ impl Grib2Message {
     }
 
     /// Where §6 is, for an error about the bitmap (#1072).
-    fn bitmap_location(&self) -> ErrorLocation {
-        let mut at = ErrorLocation::section(BMS_SECTION_NUMBER, self.bms_range.start);
+    fn bitmap_location(&self) -> FieldglassErrorLocation {
+        let mut at = FieldglassErrorLocation::section(BMS_SECTION_NUMBER, self.bms_range.start);
         at.fill_from(&self.entry_location());
         at
     }
 
     /// Where §7 is, and the §5 template its data is packed by, for an error
     /// about the data (#1072).
-    fn data_location(&self) -> ErrorLocation {
-        let mut at = ErrorLocation::section(DS_SECTION_NUMBER, self.ds_range.start)
+    fn data_location(&self) -> FieldglassErrorLocation {
+        let mut at = FieldglassErrorLocation::section(DS_SECTION_NUMBER, self.ds_range.start)
             .with_template(DRS_SECTION_NUMBER, self.drs.template_number);
         at.fill_from(&self.entry_location());
         at
@@ -1692,7 +1693,7 @@ fn read_message_at<S: ByteSource + ?Sized>(
 /// arrived.
 ///
 /// A failure carries the message's index and offset, and for a section the
-/// section's number and offset, as an [`ErrorLocation`] (#1072). A failure in
+/// section's number and offset, as a [`FieldglassErrorLocation`] (#1072). A failure in
 /// a repeated field names that field's entry and its place in the message
 /// (#1840).
 fn read_message<S: ByteSource + ?Sized>(
@@ -1702,7 +1703,7 @@ fn read_message<S: ByteSource + ?Sized>(
     prefix: bool,
 ) -> Result<Vec<Grib2Message>, FieldglassError> {
     read_sections(source, offset, first_index, prefix)
-        .map_err(|e| e.at(ErrorLocation::message(first_index).at_offset(offset)))
+        .map_err(|e| e.at(FieldglassErrorLocation::message(first_index).at_offset(offset)))
 }
 
 /// The sections that stay in effect from one field of a message to the next
@@ -1798,7 +1799,7 @@ fn read_sections<S: ByteSource + ?Sized>(
     }
     let at = cursor.position();
     let ids = parse_identification_with_header(section_bytes(&mut cursor, ids_header)?, ids_header)
-        .map_err(|e| e.at(ErrorLocation::section(IDS_SECTION_NUMBER, at)))?;
+        .map_err(|e| e.at(FieldglassErrorLocation::section(IDS_SECTION_NUMBER, at)))?;
     // Every `parse_*_with_header` below has held its declared length to the
     // bytes left in the message, so each skip stays inside it.
     cursor.skip(ids_header.length as usize)?;
@@ -1828,7 +1829,7 @@ fn read_sections<S: ByteSource + ?Sized>(
         // message, so the error points at the field that failed (#1840). The
         // first field's errors are the message's, as they always were.
         let (pds, drs, bms_range, ds_range) = if field > 1 {
-            read.map_err(|e| e.at(ErrorLocation::message(entry).in_field(field)))?
+            read.map_err(|e| e.at(FieldglassErrorLocation::message(entry).in_field(field)))?
         } else {
             read?
         };
@@ -1936,7 +1937,7 @@ fn read_field<S: ByteSource + ?Sized>(
     if next.number == LUS_SECTION_NUMBER {
         let at = cursor.position();
         let lus = parse_local_use_with_header(section_bytes(cursor, next)?, next)
-            .map_err(|e| e.at(ErrorLocation::section(LUS_SECTION_NUMBER, at)))?;
+            .map_err(|e| e.at(FieldglassErrorLocation::section(LUS_SECTION_NUMBER, at)))?;
         inherited.lus_range = Some(ByteRange::new(
             cursor.position(),
             u64::from(lus.section_length),
@@ -1957,7 +1958,7 @@ fn read_field<S: ByteSource + ?Sized>(
         }
         let at = cursor.position();
         let gds = parse_grid_definition_with_header(section_bytes(cursor, next)?, next)
-            .map_err(|e| e.at(ErrorLocation::section(GDS_SECTION_NUMBER, at)))?;
+            .map_err(|e| e.at(FieldglassErrorLocation::section(GDS_SECTION_NUMBER, at)))?;
         inherited.gds = Some(Arc::new(gds));
         cursor.skip(next.length as usize)?;
         next = repeat_header(cursor, offset, field, PDS_SECTION_NUMBER, end_section)?;
@@ -1973,7 +1974,7 @@ fn read_field<S: ByteSource + ?Sized>(
     }
     let at = cursor.position();
     let pds = parse_product_definition_with_header(section_bytes(cursor, next)?, next)
-        .map_err(|e| e.at(ErrorLocation::section(PDS_SECTION_NUMBER, at)))?;
+        .map_err(|e| e.at(FieldglassErrorLocation::section(PDS_SECTION_NUMBER, at)))?;
     cursor.skip(next.length as usize)?;
 
     // §5 DRS — required by the WMO spec in every message.
@@ -1987,7 +1988,7 @@ fn read_field<S: ByteSource + ?Sized>(
     }
     let at = cursor.position();
     let drs = parse_data_representation_with_header(section_bytes(cursor, drs_header)?, drs_header)
-        .map_err(|e| e.at(ErrorLocation::section(DRS_SECTION_NUMBER, at)))?;
+        .map_err(|e| e.at(FieldglassErrorLocation::section(DRS_SECTION_NUMBER, at)))?;
     cursor.skip(drs_header.length as usize)?;
 
     // §6 BMS — required by spec (its "indicator" byte signals

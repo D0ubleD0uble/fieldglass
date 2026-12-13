@@ -11,8 +11,8 @@ mod common;
 use common::*;
 use fieldglass_core::testing::CutOff;
 use fieldglass_geotiff::{
-    Action, Block, ByteRange, ByteSource, ErrorLocation, FieldglassError, MAX_BLOCKS, MAX_IFDS,
-    MAX_OVERVIEWS, Tiff, ValueLocation,
+    Action, Block, ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, MAX_BLOCKS,
+    MAX_IFDS, MAX_OVERVIEWS, Tiff, ValueLocation,
 };
 
 fn refusal(bytes: &[u8]) -> String {
@@ -331,7 +331,7 @@ fn a_transfer_that_runs_short_is_a_short_read_not_a_parse_error() {
     // Located at the IFD being read when the source ran short.
     assert_eq!(
         err.location(),
-        Some(&ErrorLocation::message(0).at_offset(built.ifds[0]))
+        Some(&FieldglassErrorLocation::message(0).at_offset(built.ifds[0]))
     );
 }
 
@@ -1084,7 +1084,7 @@ fn errors_and_problems_say_which_ifd_they_are_in() {
     let mut built = two(CLASSIC_LE);
     built.set_entry_count(0, 1000);
     let err = error(&built.bytes);
-    let at_first = ErrorLocation::message(0).at_offset(built.ifds[0]);
+    let at_first = FieldglassErrorLocation::message(0).at_offset(built.ifds[0]);
     assert_eq!(err.location(), Some(&at_first));
     assert!(
         err.to_string()
@@ -1114,7 +1114,7 @@ fn errors_and_problems_say_which_ifd_they_are_in() {
     let tiff = read(&built.bytes);
     assert_eq!(
         tiff.problems()[0].location(),
-        ErrorLocation::message(1).at_offset(built.ifds[1])
+        FieldglassErrorLocation::message(1).at_offset(built.ifds[1])
     );
 }
 

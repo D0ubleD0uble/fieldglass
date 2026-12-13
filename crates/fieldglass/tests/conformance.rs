@@ -231,6 +231,12 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/display_prefix_without_a_pyramid",
     "error/display_without_a_pyramid",
     "error/display_without_full_stats",
+    // A filter condition with nothing to compare, a filter asked of a file
+    // addressed by variable, and the variable lookup's three refusals: a name
+    // in two groups, a name no variable has, and a message stream (#1071).
+    "error/find_messages/empty_value",
+    "error/find_messages/no_values",
+    "error/find_messages/wrong_addressing",
     "error/invalid_option",
     // A decode options object no host can read (#1073): refused with the
     // code, on every host.
@@ -250,6 +256,10 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/unsupported",
     "error/unsupported_format",
     "error/unsupported_template",
+    "error/variable/ambiguous",
+    "error/variable/no_such_variable",
+    "error/variable/not_at_the_root",
+    "error/variable/wrong_addressing",
     "error/wrong_addressing",
     // A line's refusals (#172): the three a slice has, plus an axis to read
     // along that the variable does not have.

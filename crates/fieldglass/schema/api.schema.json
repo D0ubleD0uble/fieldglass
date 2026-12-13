@@ -885,11 +885,55 @@
             "location"
           ],
           "type": "object"
+        },
+        {
+          "description": "A variable name that names no variable (#1071): no variable listed by\n[`crate::Session::variables`] is called that, or ends in it.",
+          "properties": {
+            "code": {
+              "const": "no_such_variable",
+              "type": "string"
+            },
+            "variable": {
+              "description": "The name that was asked for, as given. Not `name`, which a\nthrown JavaScript error already has.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "variable"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A variable name that could mean more than one variable (#1071): it is\nthe end of several variables' paths, such as `t2m` for both\n`analysis/t2m` and `forecast/t2m`, and the whole name of none.\n\nRefused rather than picked, since either answer could be the wrong\nfield. A host shows the candidates and asks for one by its whole name,\nwhich always finds it.",
+          "properties": {
+            "candidates": {
+              "description": "The whole name of every variable it could mean, in the order\n[`crate::Session::variables`] lists them.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "code": {
+              "const": "ambiguous_variable",
+              "type": "string"
+            },
+            "variable": {
+              "description": "The name that was asked for, as given.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "variable",
+            "candidates"
+          ],
+          "type": "object"
         }
       ]
     },
     "ErrorLocation": {
-      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::ErrorLocation`].",
+      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::FieldglassErrorLocation`].",
       "properties": {
         "byteOffset": {
           "description": "Where the failing part starts, within the bytes the reader was given:\nthe section's first byte when [`section`](Self::section) is known,\nelse the message's. For a reader opened on one message it counts from\nthat message's start, not the file's.",
@@ -1492,6 +1536,43 @@
       ],
       "type": "object"
     },
+    "KeyCondition": {
+      "description": "One condition of a [`MessageFilter`]: the key's value is one of these, or\nnone of them (#1071).\n\n`grib_ls -w` writes the two as `key=a/b` and `key!=a/b`. A value is\ncompared the way `grib_ls` compares it:\n\n* as text, exactly, case and all;\n* as a number when it reads as one and the key has a number, so `10.0`\n  is the level `10` and `6` the step of a message 6 hours out. An integer,\n  a decimal or an exponent reads as a number; `inf` and `NaN` do not;\n* for `step` alone, as a period when it reads as two numbers joined by\n  `-`, as eccodes' `stepRange` is written: `0-6` is the period from hour 0\n  to hour 6. A field at an instant has no period, and neither has a\n  period that starts where it ends, which eccodes writes as one number;\n* `missing` (or `MISSING`, or `Missing`) is also a message that states no\n  value for the key: [`MessageInfo`]'s field is `null`. For `step` that is\n  [`MessageInfo::forecast_hours`]. It is still text as well, so `Missing`\n  keeps a level type a table names `Missing`, as eccodes'\n  `typeOfFirstFixedSurface=missing` keeps a surface coded 255.\n\nA message that states no value for a key never equals a value, so `oneOf`\ndoes not keep it and `noneOf` does. eccodes 2.34.1 differs there for a key\nit computes as a number: it reads a key it cannot get as 0.\n\n**On the wire** it is an object of one key, `{ \"oneOf\": [...] }` or\n`{ \"noneOf\": [...] }`. Every value is text, numbers included, as on the\n`grib_ls` command line. A condition with no values, or with an empty one,\nis refused as `invalid_option`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The key's value is one of these: `key=a/b`.",
+          "properties": {
+            "oneOf": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "oneOf"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The key's value is none of these: `key!=a/b`.",
+          "properties": {
+            "noneOf": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "noneOf"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "LeftOutArray": {
       "description": "One array a container holds that [`crate::Session::variables`] does not\noffer, and why.\n\nBeside [`crate::Session::variables`] rather than inside it: a host shows\nthese so a user can see *why* a name is absent from the list, instead of\nwondering whether the file has it. Not an error. A container reads every\narray it can and leaves the rest in [`crate::Session::left_out`] (#709);\nthe readable arrays no map is drawn from are in\n[`crate::Session::undrawable`] (#1129).",
       "properties": {
@@ -1967,6 +2048,61 @@
       ],
       "type": "object"
     },
+    "MessageFilter": {
+      "additionalProperties": false,
+      "description": "Which messages [`Session::find_messages`] keeps: a `grib_ls -w`\nwhere-clause, as data (#1071).\n\nEach key set is one condition, and a message is kept when it meets every\none, as `grib_ls -w shortName=t,level=500` keeps a message that is both. A\nkey left `None` keeps every message. A filter with no key set keeps them\nall, as `grib_ls` without `-w` lists them all.\n\nThe keys are read from what [`Session::message`] reports, not from\neccodes' keys of the same name, so a value is written as a message list\nshows it, which is not always eccodes' value:\n\n* a GRIB2 `level` is as the message states it, in the surface's SI unit:\n  `92500` for the 925 hPa isobaric surface, which GRIB2 states in pascals,\n  where eccodes' `level` is `925`. GRIB1 states an isobaric level in\n  hectopascals, so there it is `850`;\n* a GRIB2 `short_name` is [`MessageInfo::abbreviation`], which is wgrib2's\n  name for every center: `TMP`, where eccodes says `t` or `2t`.\n\n| key | compared with |\n|---|---|\n| `short_name` | [`MessageInfo::abbreviation`] |\n| `level_type` | [`MessageInfo::level_type`] |\n| `level` | [`MessageInfo::level`] |\n| `step` | the hours to the end of the message's period for a number, the period for `a-b`, [`MessageInfo::forecast`] for any other text |\n\nText that a table or the display wording supplies can change in any\nrelease: a `level_type` such as `Isobaric surface (Pa)`, a `level` that\nnames a surface such as `Mean sea level`, and a `step` compared with\n[`MessageInfo::forecast`]. A filter meant to work across versions names a\nshort name, a level by its number and a step by its hours.\n\nHow one value is compared is [`KeyCondition`]'s.\n\n**On the wire** it is a camelCase object, each key optional and an unknown\none refused: a misspelt `shortname` dropped silently would keep every\nmessage. `{ \"shortName\": { \"oneOf\": [\"VGRD\"] }, \"level\": { \"noneOf\":\n[\"10\"] } }` is `grib_ls -w shortName=VGRD,level!=10`.",
+      "properties": {
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeyCondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The level, compared with [`MessageInfo::level`]: `92500` (a GRIB2\nisobaric level, in pascals), `850` (a GRIB1 one, in hectopascals), `2`,\nor the name of a surface such as `Mean sea level`, which is table\nwording and can change in any release."
+        },
+        "levelType": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeyCondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The level's surface type, compared with [`MessageInfo::level_type`]:\n`Isobaric surface (Pa)`, `Ground or water surface`. This is table\nwording, which can change in any release."
+        },
+        "shortName": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeyCondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The parameter's short name, compared with\n[`MessageInfo::abbreviation`]: `2t`, `TMP`, `WEASD`. A GRIB2 message's\nis wgrib2's for every center, so ECMWF's 2 m temperature is `TMP`."
+        },
+        "step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeyCondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The step, as `grib_ls -w step=` reads it. A number is the hours to the\nend of what the message describes: the forecast hour of a field at an\ninstant, and the end of a statistic's period, so `6` keeps a `0–6h`\naccumulation and not a `6–12h` one. `a-b` is eccodes' `stepRange`, the\nperiod from hour `a` to hour `b` exactly, so `0-6` keeps the `0–6h`\naccumulation alone. Any other text is compared with\n[`MessageInfo::forecast`], whose wording is for display and can change\nin any release, so a filter kept across versions names the hours.\n\nThe period is the one eccodes' `endStep` reads. For GRIB2 it is the\ntime range of templates 4.8 to 4.12 within one run (Code Table 4.11\ntype 2); a statistic over successive runs at one forecast time, type\n1, has its step at that forecast time. For GRIB1 it is P1 to P2 of\ntime-range indicators 2 to 5. Every other GRIB1 indicator has its step\nwhere [`MessageInfo::forecast_hours`] puts it, so an analysis\n(indicator 1) is at `0` whatever P1 holds, as FM 92 Code Table 5\ndefines it. A period whose end has no length in hours, a month for\ninstance, has no number, where eccodes counts a month as 30 days.\n\n`a-b` is the period this reads, which can differ from eccodes'\n`stepRange` text: for a month of 6-hour accumulations, whose `endStep`\nis 6, eccodes writes `0-262800`, and `0-6` finds it here."
+        }
+      },
+      "type": "object"
+    },
     "MessageFingerprint": {
       "description": "The facts that make a GRIB message the same message in another copy of\nits file (#959): the parameter, the level, the reference time, the\nforecast step or time range, and the grid. This is how wgrib2 and\neccodes tell one field from another.\n\nTwo messages are the same message when their identities are equal. A\nhost holding message `i` of a file that changed on disk looks for its\nidentity among the new file's messages: exactly one match is that\nmessage, wherever it now sits; none means it is gone, and more than one\nthat the new file does not say which. Neither of the last two is\nresolved by position, since a position the new file reuses can hold a\ndifferent field.\n\nThe codes are as the message writes them, not the names a table gives\nthem, so two codes a table names alike stay apart. A file that states the\nsame level or step in other units or another scale factor does not\nmatch; refusing there is safe, and matching a different field is not.",
       "oneOf": [
@@ -2394,7 +2530,7 @@
           "type": "integer"
         },
         "level": {
-          "description": "The level, rendered — `\"500 hPa\"`, `\"2 m above ground\"`. `None`\nwhen the message states no level value: a GRIB1 surface or\nwhole-column type, a GRIB2 surface coded missing, or a GRIB2\nproduct template that carries no surface (#775). A GRIB2 surface\nthat names a place rather than a coordinate is named here instead\n(`\"Ground or water surface\"`), whether or not the message states a\nvalue for it (#1396), and so is any GRIB2 surface with no scaled\nvalue, because Code Table 4.5's entry is the description.",
+          "description": "The level's value as the message states it, without a unit, which\n`level_type` names: `\"85000\"` for a GRIB2 isobaric surface,\nwhich GRIB2 states in pascals, `\"850\"` for a GRIB1 one, which GRIB1\nstates in hectopascals, and `\"10\"` for 10 m above ground. `None`\nwhen the message states no level value: a GRIB1 surface or\nwhole-column type, a GRIB2 surface coded missing, or a GRIB2\nproduct template that carries no surface (#775). A GRIB2 surface\nthat names a place rather than a coordinate is named here instead\n(`\"Ground or water surface\"`), whether or not the message states a\nvalue for it (#1396), and so is any GRIB2 surface with no scaled\nvalue, because Code Table 4.5's entry is the description.",
           "type": [
             "string",
             "null"
@@ -4577,12 +4713,14 @@
       "GridSupport",
       "Identification",
       "Isoline",
+      "KeyCondition",
       "LeftOutArray",
       "LeftOutCause",
       "Line",
       "LineRequest",
       "ListedGrid",
       "LonLatIsoline",
+      "MessageFilter",
       "MessageFingerprint",
       "MessageInfo",
       "MessageListing",

@@ -195,10 +195,10 @@ nothing is worse than no check at all.
 A check prints both sets of numbers below on every pull request, but only the
 bundle size is a gate. CI's `Bundle-size gate` step
 (`tools/check_wasm_bundle_size.py`) fails when a build drifts more than 5% from
-the table in either direction. The decode timings are printed and never
-compared, because a timing gate on a shared CI machine would be noise.
-Both depend on the machine, so read the ratios and the overall shape, not the
-exact numbers.
+the table in either direction. The decode counts below come from the
+performance harness, which gates them in `docs/performance.md`; this table is
+copied from there when a release is prepared. Read the bundle sizes for their
+overall shape, since they depend a little on the machine that built them.
 
 ### Bundle
 
@@ -286,43 +286,42 @@ Two things are worth knowing before you try to make it smaller:
 
 ### Decode
 
-`tests/node/bench.mjs` times each decode, taking the middle of five runs after
-a warm-up, against the native release build of the same code going through
-the same `Session::decode`. On one x86-64 Linux machine, with Node 22:
+Each decode is counted rather than timed. The native column is the
+instructions the native release build runs (Callgrind), and the wasm column is
+the wasm instructions the same decode runs, counted by Wasmtime's fuel meter,
+in a wasm32 build compiled like this one. Both are for a 1° global field, and
+neither depends on how busy the machine is. A wasm instruction and an x86-64
+instruction are different units, so the last column is how much more work the
+wasm build does, not how much slower it runs.
 
-| Field | Points | native ms | wasm ms | wasm / native |
+<!-- perf-fuel:readme:begin — regenerate with FIELDGLASS_PERF_FUEL=readme (see docs/performance.md) -->
+| Decode | Cells | native instructions | wasm fuel | wasm / native |
 |---|---:|---:|---:|---:|
-| ECMWF IFS 0.25°, [CCSDS](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-42.shtml) | 1,038,240 | 33.1 | 69.3 | 2.1× |
-| HRRR 3 km Lambert, [complex packing with spatial differencing](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-3.shtml) | 1,905,141 | 35.9 | 57.4 | 1.6× |
-| RAP 13 km Lambert, [JPEG 2000](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml) | 151,987 | 45.0 | 147.4 | 3.3× |
+| GRIB2, [CCSDS](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-42.shtml) (`grib2-5.42-L/decode`) | 65,160 | 9,742,453 | 26,565,805 | 2.73× |
+| GRIB2, [complex packing with spatial differencing](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-3.shtml) (`grib2-5.3-L/decode`) | 65,160 | 14,738,700 | 36,354,437 | 2.47× |
+| GRIB2, [JPEG 2000](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml) (`grib2-5.40-L/decode`) | 65,160 | 30,606,733 | 87,028,518 | 2.84× |
+| NetCDF-4, zlib and shuffle, one time step (`netcdf4-zlib-L/slice`) | 65,160 | 16,876,883 | 57,825,178 | 3.43× |
+<!-- perf-fuel:readme:end -->
 
-The JPEG 2000 row was measured before 0.6.2's faster JPEG 2000 decoder, and
-will be measured again by a deterministic count
-([#1922](https://github.com/D0ubleD0uble/fieldglass/issues/1922)).
-
-Both columns move by about 10% from run to run on a busy machine, so read the
-ratios as "1.5 to 3.5 times slower" rather than to two figures. That's in line
-with published measurements of number-crunching WebAssembly. JPEG 2000 stands
-out at both ends: it's the slowest per point natively and has the worst
-ratio. So it's the one decode a browser user should expect to notice, and it's
-why the reduced-resolution JPEG 2000 decode matters more in a browser than
-natively. `+simd128` moves every row by less than that run-to-run spread.
+The wasm build runs 2.5 to 3.5 times as many instructions as the native one
+for these decodes. Only a browser can measure speed in a browser, so wall time
+stays in the harness's report (`run.sh --report`), not here. `+simd128` moves
+wall time by less than its run-to-run spread.
 
 To reproduce:
 
 ```sh
-cargo run --release -p fieldglass --example bench_decode > native.json
-crates/fieldglass-wasm/build.sh nodejs
-node crates/fieldglass-wasm/tests/node/bench.mjs --native native.json
+crates/fieldglass-perf/run.sh --only fuel
 ```
 
-The files are the GRIB2 files from real forecast models that are committed
-with the tests, not `samples/`. Git ignores `samples/`, so a CI benchmark over
-it would either skip and measure nothing, or download a live model run and
-measure a different file every day. Every field is checked against its
-eccodes reference before it's timed. A bad `wasm-opt` rewrite fails as a fast
-wrong answer, and a timing harness on its own would report that as an
-improvement.
+To refresh this table from `docs/performance.md`:
+
+```sh
+FIELDGLASS_PERF_FUEL=readme \
+FIELDGLASS_PERF_DOC=docs/performance.md \
+FIELDGLASS_PERF_README=crates/fieldglass-wasm/README.md \
+cargo run --release --manifest-path crates/fieldglass-perf/Cargo.toml --bin fuel
+```
 
 ## What it doesn't do
 

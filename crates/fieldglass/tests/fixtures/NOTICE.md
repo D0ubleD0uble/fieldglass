@@ -595,6 +595,25 @@ with the values written. The builder asserts all of these.
 eccodes, its samples and its test data are released under the Apache 2.0
 license. Modified as described.
 
+## Built NetCDF fixtures
+
+### `netcdf4_same_name_in_groups.nc`
+
+One variable name in two groups, for the variable lookup (#1071). Written by
+`tools/build_same_name_in_groups_fixture.py` with the Unidata `netCDF4` Python
+library (1.7.4, HDF5 1.14.6, netCDF-C 4.9.3, numpy 2.4.6), so it has no
+upstream source and no license constraint. Root dimensions `lat` (3) and `lon`
+(4) with their coordinate variables; a root variable `msl`; group `/analysis`
+with `t2m`; group `/forecast` with `t2m` and `msl`. Every variable is 32-bit
+float on `(lat, lon)` and holds a ramp. So `t2m` is the end of two variables'
+paths and the whole name of none, and `msl` is the whole name of the root
+variable and the end of `forecast/msl`. Read by `tests/find_by_name.rs` and
+the conformance suite's `same_name` and `error/variable/ambiguous` cases.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `netcdf4_same_name_in_groups.nc` | 10616 | `c08dceac9802089f69a1f20e0f1252c8ef6f0983169a9e144b627de1821be2fc` |
+
 ## CDO oracle for the ICON fixture (#420)
 
 ### `icon_d2_t_2m.remapnn.json`

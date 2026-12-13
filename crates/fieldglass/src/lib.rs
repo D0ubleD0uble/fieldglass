@@ -322,6 +322,12 @@ pub use session::{
 pub use session::{
     DecodeOptions, DisplayDecodeOptions, LineRequest, Session, SliceRequest, pack_values,
 };
+/// A where-clause over messages, for [`Session::find_messages`] (#1071).
+pub use session::{KeyCondition, MessageFilter};
+// Not advertised API: the napi host lists a NetCDF file's variables itself
+// and finds one by `Session::variable`'s rule over that list (#1071).
+#[doc(hidden)]
+pub use session::variable_named;
 #[cfg(feature = "render")]
 pub use session::{PaletteOptions, Raster, WarpOptions};
 /// One line through a named array, and one axis of it with its coordinates, for
@@ -342,9 +348,12 @@ pub use session::{
 //
 // `MemoryObjects` (a whole store) and `PrefetchedObjects` (what a host fetched
 // so far, which knows what it was not given) are the maps a host fills, and
-// `FieldglassError` is what every method of both traits returns. Ungated: a
+// `FieldglassError` is what every method of both traits returns, and
+// `FieldglassErrorLocation` is what `FieldglassError::at` takes and
+// `location` gives back (#2034). Ungated: a
 // host implements the seam whether or not it paints.
 pub use fieldglass_core::FieldglassError;
+pub use fieldglass_core::FieldglassErrorLocation;
 pub use fieldglass_core::bytes::ByteRange;
 pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, PrefetchedObjects};
 /// `core`'s color palette table reader (#236). A host parses an imported

@@ -176,6 +176,29 @@ pub enum Error {
         #[serde(default)]
         location: ErrorLocation,
     },
+    /// A variable name that names no variable (#1071): no variable listed by
+    /// [`crate::Session::variables`] is called that, or ends in it.
+    #[non_exhaustive]
+    NoSuchVariable {
+        /// The name that was asked for, as given. Not `name`, which a
+        /// thrown JavaScript error already has.
+        variable: String,
+    },
+    /// A variable name that could mean more than one variable (#1071): it is
+    /// the end of several variables' paths, such as `t2m` for both
+    /// `analysis/t2m` and `forecast/t2m`, and the whole name of none.
+    ///
+    /// Refused rather than picked, since either answer could be the wrong
+    /// field. A host shows the candidates and asks for one by its whole name,
+    /// which always finds it.
+    #[non_exhaustive]
+    AmbiguousVariable {
+        /// The name that was asked for, as given.
+        variable: String,
+        /// The whole name of every variable it could mean, in the order
+        /// [`crate::Session::variables`] lists them.
+        candidates: Vec<String>,
+    },
 }
 
 /// Where an error happened, as the hosts carry it (#1072).
@@ -184,7 +207,7 @@ pub enum Error {
 /// the section and its byte offset, and for a data section the template it
 /// unpacks; a session reading arrays knows the variable. The same fields say
 /// where a validator's finding is (#2003). Built from the reader's
-/// [`fieldglass_core::ErrorLocation`].
+/// [`fieldglass_core::FieldglassErrorLocation`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
@@ -265,8 +288,8 @@ impl ErrorLocation {
     }
 }
 
-impl From<fieldglass_core::ErrorLocation> for ErrorLocation {
-    fn from(l: fieldglass_core::ErrorLocation) -> Self {
+impl From<fieldglass_core::FieldglassErrorLocation> for ErrorLocation {
+    fn from(l: fieldglass_core::FieldglassErrorLocation) -> Self {
         Self {
             // A message index past `u32` is not one a host can ask for; the
             // session counts messages in `u32` too.
@@ -284,7 +307,7 @@ impl std::fmt::Display for ErrorLocation {
     /// `variable "t2m"`, or `message 3, section 7, template 5.0, byte 1234`,
     /// naming only what is known.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut core = fieldglass_core::ErrorLocation::default();
+        let mut core = fieldglass_core::FieldglassErrorLocation::default();
         core.message_index = self.message_index.map(|i| i as usize);
         core.field_in_message = self.field_in_message.map(u32::from);
         core.byte_offset = self.byte_offset;
@@ -382,6 +405,22 @@ impl Error {
         }
     }
 
+    /// [`Self::NoSuchVariable`] for `name`.
+    pub fn no_such_variable(name: impl Into<String>) -> Self {
+        Self::NoSuchVariable {
+            variable: name.into(),
+        }
+    }
+
+    /// [`Self::AmbiguousVariable`] for `name`, which could mean each of
+    /// `candidates`.
+    pub fn ambiguous_variable(name: impl Into<String>, candidates: Vec<String>) -> Self {
+        Self::AmbiguousVariable {
+            variable: name.into(),
+            candidates,
+        }
+    }
+
     /// The refused color range this error carries, if it is one (#1155).
     pub fn range_refusal(&self) -> Option<&crate::api::RangeRefusal> {
         match self {
@@ -450,6 +489,9 @@ impl Error {
                 format!("ask for a message from 0 to {}", count - 1)
             }),
             Self::Closed { .. } => Some("open or decode it again".to_string()),
+            Self::AmbiguousVariable { .. } => {
+                Some("ask for one of the candidates by its whole name".to_string())
+            }
             _ => None,
         }
     }
@@ -467,6 +509,8 @@ impl Error {
             Self::InvalidOption { .. } => "invalid_option",
             Self::Closed { .. } => "closed",
             Self::NotFetched { .. } => "not_fetched",
+            Self::NoSuchVariable { .. } => "no_such_variable",
+            Self::AmbiguousVariable { .. } => "ambiguous_variable",
         }
     }
 
@@ -541,6 +585,25 @@ impl std::fmt::Display for Error {
             Self::NotFetched { keys, location } => with_place(
                 FieldglassError::not_fetched(keys.clone()).to_string(),
                 location,
+            ),
+            Self::NoSuchVariable { variable } => {
+                format!(
+                    "no variable is called {}",
+                    fieldglass_core::quoted(variable)
+                )
+            }
+            Self::AmbiguousVariable {
+                variable,
+                candidates,
+            } => format!(
+                "{} could mean any of {} variables: {}",
+                fieldglass_core::quoted(variable),
+                candidates.len(),
+                candidates
+                    .iter()
+                    .map(|c| fieldglass_core::quoted(c))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         };
         f.write_str(&text)
@@ -673,6 +736,8 @@ mod tests {
             Error::invalid_option("x"),
             Error::closed("handle"),
             Error::not_fetched(vec!["t/0.0".into()]),
+            Error::no_such_variable("t2m"),
+            Error::ambiguous_variable("t2m", vec!["a/t2m".into(), "b/t2m".into()]),
         ];
         for e in &all {
             match e {
@@ -684,7 +749,9 @@ mod tests {
                 | Error::ShortRead { .. }
                 | Error::Closed { .. }
                 | Error::InvalidOption { .. }
-                | Error::NotFetched { .. } => {}
+                | Error::NotFetched { .. }
+                | Error::NoSuchVariable { .. }
+                | Error::AmbiguousVariable { .. } => {}
             }
         }
         all
@@ -761,7 +828,8 @@ mod tests {
         ];
         for (e, code) in cases {
             let text = e.to_string();
-            let located = e.at(fieldglass_core::ErrorLocation::section(7, 99).in_message(2));
+            let located =
+                e.at(fieldglass_core::FieldglassErrorLocation::section(7, 99).in_message(2));
             let api = Error::from(located);
             assert_eq!(api.code(), code, "{text}");
             let location = api.location().expect("a reader error says where");
@@ -777,7 +845,7 @@ mod tests {
     #[test]
     fn an_unread_section_is_unsupported_and_keeps_what_decode_carried() {
         let reader = FieldglassError::UnsupportedSection("DRS template 5.99".into())
-            .at(fieldglass_core::ErrorLocation::section(7, 120).in_message(3));
+            .at(fieldglass_core::FieldglassErrorLocation::section(7, 120).in_message(3));
         let e = Error::from(reader);
         let Error::Unsupported {
             detail, location, ..
@@ -815,7 +883,7 @@ mod tests {
     #[test]
     fn a_reader_error_is_the_source_and_is_said_once() {
         let reader = FieldglassError::Parse("bitmap is 3 bytes short".into())
-            .at(fieldglass_core::ErrorLocation::section(6, 120).in_message(0));
+            .at(fieldglass_core::FieldglassErrorLocation::section(6, 120).in_message(0));
         let e = Error::from(reader).at(ErrorLocation::message(9));
         assert_eq!(
             e.to_string(),

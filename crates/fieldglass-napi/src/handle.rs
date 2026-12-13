@@ -6,8 +6,8 @@
 //! questions. Now it ships one, and a method that both hosts have is spelt the
 //! same and takes the same arguments in both: `count`, `message`, `variables`,
 //! `dimensions`, `vectorPairing`, `vectorMismatch`, `leftOut`, `undrawable`, `decode`,
-//! `decodeSlice`, `decodeLine`, `decodeDisplay`, `format`, `addressing` and
-//! `close`.
+//! `decodeSlice`, `decodeLine`, `decodeDisplay`, `findMessages`, `variable`,
+//! `format`, `addressing` and `close`.
 //!
 //! The rest of this handle is the extension's map pipeline, which the browser
 //! module does not have: a field painted, its overlays projected and its pixels
@@ -35,7 +35,8 @@
 
 use super::*;
 use fieldglass::{
-    Addressing, DecodeOptions, Error, LineRequest, SliceRequest, SourceFormat, VariableInfo,
+    Addressing, DecodeOptions, Error, LineRequest, MessageFilter, SliceRequest, SourceFormat,
+    VariableInfo,
 };
 use napi::JsValue;
 use napi::bindgen_prelude::{
@@ -752,6 +753,12 @@ impl RequestType for LineRequest {
     }
 }
 
+impl RequestType for MessageFilter {
+    fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
+        serde_json::from_value(value)
+    }
+}
+
 /// One field of a target: a message index, or a slice object read strictly.
 fn grid_field(value: serde_json::Value) -> Result<GridField, RenderError> {
     match value {
@@ -1055,6 +1062,48 @@ impl Handle {
         v: u32,
     ) -> napi::Result<serde_json::Value> {
         self.vector_mismatch(u, v).map_err(|e| e.throw(&env))
+    }
+
+    /// The index of every message `filter` keeps, in file order: a `grib_ls
+    /// -w` where-clause as data, the API's `MessageFilter`, as the browser
+    /// module's `findMessages(filter)` takes it (#1071). `filter` is `{
+    /// shortName?, levelType?, level?, step? }`, each `{ oneOf: [...] }` or `{
+    /// noneOf: [...] }`; an unknown key throws `invalid_option`.
+    ///
+    /// Values are compared with what `message(i)` reports, not with eccodes'
+    /// keys: a GRIB2 `level` is as the message states it (`92500` for 925 hPa,
+    /// in pascals, where GRIB1 states `850` in hectopascals), and a GRIB2
+    /// `shortName` is wgrib2's for every center (`TMP`, not `t` or `2t`). A
+    /// numeric `step` is the hour a statistic's period ends, as `grib_ls -w`
+    /// reads it, and `a-b` is the period. A `levelType`, a `level` that names a
+    /// surface, and a `step` compared as text are display wording, which can
+    /// change in any release.
+    ///
+    /// Every message it keeps, never one picked from several: members of an
+    /// ensemble, or a field and its probability, can match alike. Empty when
+    /// nothing matches. A variable container throws `wrong_addressing`.
+    #[napi(js_name = "findMessages")]
+    pub fn find_messages_for_js(
+        &self,
+        env: Env,
+        #[napi(ts_arg_type = "MessageFilter")] filter: serde_json::Value,
+    ) -> napi::Result<Vec<u32>> {
+        self.find_messages(filter).map_err(|e| e.throw(&env))
+    }
+
+    /// The variable called `name`, the API's `VariableInfo` as `variables()`
+    /// lists it, as the browser module's `variable(name)` returns it (#1071).
+    /// `name` is a variable's whole path-qualified name or the end of one.
+    /// A name that starts with `/` is a path from the root, so `/t2m` is only
+    /// a `t2m` at the root.
+    ///
+    /// A name whose end could mean several variables, such as `t2m` for both
+    /// `analysis/t2m` and `forecast/t2m`, throws `ambiguous_variable` with the
+    /// `candidates`; a name no variable has throws `no_such_variable`; a
+    /// message stream throws `wrong_addressing`.
+    #[napi(js_name = "variable", ts_return_type = "VariableInfo")]
+    pub fn variable_for_js(&self, env: Env, name: String) -> napi::Result<serde_json::Value> {
+        self.variable(&name).map_err(|e| e.throw(&env))
     }
 
     /// A NetCDF file's dimensions, global attributes and variables, for the
@@ -1488,6 +1537,34 @@ impl Handle {
             Inner::Zarr(h) => h.session.vector_mismatch(u, v)?,
         };
         to_js(serde_json::to_value(mismatch))
+    }
+
+    /// See `find_messages_for_js`.
+    pub(crate) fn find_messages(&self, filter: serde_json::Value) -> Result<Vec<u32>, RenderError> {
+        let filter: MessageFilter = read_request(filter, "filter")?;
+        match self.inner()? {
+            Inner::Grib1(h) => Ok(h.stream.session.find_messages(&filter)?),
+            Inner::Grib2(h) => Ok(h.stream.session.find_messages(&filter)?),
+            Inner::Zarr(h) => Ok(h.session.find_messages(&filter)?),
+            Inner::Netcdf(_) => Err(wrong_addressing(
+                Addressing::Variables,
+                "`findMessages` addresses messages; call `variable` instead",
+            )),
+        }
+    }
+
+    /// See `variable_for_js`.
+    pub(crate) fn variable(&self, name: &str) -> Result<serde_json::Value, RenderError> {
+        let variable = match self.inner()? {
+            Inner::Grib1(h) => h.stream.session.variable(name)?,
+            Inner::Grib2(h) => h.stream.session.variable(name)?,
+            Inner::Zarr(h) => h.session.variable(name)?,
+            // This host lists a NetCDF file's variables itself, by the rule
+            // `Session::variables` lists them, so it finds one by the same
+            // rule over that list.
+            Inner::Netcdf(open) => fieldglass::variable_named(&open.variables, name)?,
+        };
+        to_js(serde_json::to_value(variable))
     }
 
     /// See `metadata_for_js`.
