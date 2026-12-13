@@ -35,7 +35,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -87,7 +89,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -139,7 +143,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -191,7 +197,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -243,7 +251,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -295,7 +305,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -347,7 +359,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -399,7 +413,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -451,7 +467,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -503,7 +521,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": null,
@@ -549,7 +569,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -588,7 +610,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -632,7 +656,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -676,7 +702,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {

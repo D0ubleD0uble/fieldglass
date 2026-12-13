@@ -69,6 +69,8 @@ SHARED: dict[str, str] = {
     "decodeSlice": "slice: SliceRequest, options?: DecodeOptions | null",
     "decodeLine": "line: LineRequest, options?: DecodeOptions | null",
     "decodeDisplay": "index: number, options?: DisplayDecodeOptions | null",
+    "findMessages": "filter: MessageFilter",
+    "variable": "name: string",
 }
 
 # Exported functions both hosts have, with their parameters.

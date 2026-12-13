@@ -1407,17 +1407,35 @@ fn p1_to_hours(time_unit: u8, p: i32) -> Option<i32> {
 /// no fixed length (month, year, decade, normal, century) or is not a code
 /// Table 4 names. `p` is an `i32`, so the product fits an `i64`.
 fn unit_seconds(time_unit: u8, p: i32) -> Option<i64> {
-    let p = i64::from(p);
+    time_range_unit_seconds(time_unit).map(|per| i64::from(p) * per)
+}
+
+/// The length of one GRIB1 time-range unit (ON388 Table 4, PDS octet 18, the
+/// unit of P1 and P2) in seconds, or `None` for a unit with no fixed length (month, year, decade,
+/// normal, century) or a code the table does not name, 255 included.
+///
+/// The GRIB1 counterpart of `fieldglass_grib2::time_range_unit_seconds`, and
+/// not the same table where the numbers overlap: 13 is 15 minutes here and a
+/// second in GRIB2, and a second is 254.
+///
+/// ```
+/// use fieldglass_grib1::time_range_unit_seconds;
+/// assert_eq!(time_range_unit_seconds(1), Some(3_600));
+/// assert_eq!(time_range_unit_seconds(13), Some(900));
+/// assert_eq!(time_range_unit_seconds(3), None);
+/// ```
+#[must_use]
+pub fn time_range_unit_seconds(time_unit: u8) -> Option<i64> {
     Some(match time_unit {
-        0 => p * 60,
-        1 => p * 3_600,
-        2 => p * 86_400,
-        10 => p * 3 * 3_600,
-        11 => p * 6 * 3_600,
-        12 => p * 12 * 3_600,
-        13 => p * 15 * 60,
-        14 => p * 30 * 60,
-        254 => p,
+        0 => 60,
+        1 => 3_600,
+        2 => 86_400,
+        10 => 3 * 3_600,
+        11 => 6 * 3_600,
+        12 => 12 * 3_600,
+        13 => 15 * 60,
+        14 => 30 * 60,
+        254 => 1,
         _ => return None,
     })
 }

@@ -91,7 +91,8 @@ use std::borrow::Cow;
 use crate::api::{AxisValues, DisplayField, Dtype, Field, Line, Stats};
 use crate::error::Error;
 use crate::session::{
-    ContourOptions, DecodeOptions, DisplayDecodeOptions, PaletteOptions, Session, WarpOptions,
+    ContourOptions, DecodeOptions, DisplayDecodeOptions, KeyCondition, MessageFilter,
+    PaletteOptions, Session, WarpOptions,
 };
 
 /// The recorded suite, as it ships in the crate.
@@ -238,6 +239,14 @@ pub enum Op {
     /// one run and one ensemble member (#1140). Both hosts bind it as
     /// `vectorMismatch(u, v)`.
     VectorMismatch,
+    /// [`Session::find_messages`] with [`Args::filter`]: the indices of every
+    /// message the filter keeps, in file order (#1071). Both hosts bind it as
+    /// `findMessages(filter)`.
+    FindMessages,
+    /// [`Session::variable`] of [`Args::name`]: the variable a name finds,
+    /// or the refusal naming its candidates (#1071). Both hosts bind it as
+    /// `variable(name)`.
+    Variable,
 }
 
 /// Everything a runner needs to reproduce one call.
@@ -360,6 +369,10 @@ pub struct Args {
     /// has no such state, so the reference runner records the refusal itself:
     /// this case pins what a host does, not something `Session` can do.
     pub closed: Option<bool>,
+    /// The filter [`Op::FindMessages`] applies, as a host sends it (#1071).
+    pub filter: Option<MessageFilter>,
+    /// The name [`Op::Variable`] looks up (#1071).
+    pub name: Option<String>,
 }
 
 /// One case: an operation on a fixture, and what it produced.
@@ -1085,6 +1098,17 @@ pub fn cases() -> Vec<Case> {
         &ersst,
         (0, 9),
     ));
+
+    // ---- Messages and variables found by name (#1071) ---------------------
+    //
+    // The filter over the GRIB1 file whose keys agree with eccodes', with the
+    // where-clauses `tests/find_by_name.rs` replays from `grib_ls -w`; GRIB2
+    // levels as numbers, a surface by its name, and `missing`; the members
+    // and derived forecasts a filter cannot tell apart; and the refusals.
+    // Then the variable lookup: a name in two groups, each by its whole name,
+    // a root name that also ends a nested one, the end of a nested name, a
+    // name no variable has, and a message stream.
+    out.extend(find_cases());
 
     // ---- A colormap sent as a table (#236) ---------------------------------
     //
@@ -1906,6 +1930,162 @@ pub fn cases() -> Vec<Case> {
     out
 }
 
+/// The cases of [`Op::FindMessages`] and [`Op::Variable`] (#1071).
+fn find_cases() -> Vec<Case> {
+    let uv1 = "fieldglass/tests/fixtures/uv_mismatch.grib1";
+    let uv2 = "fieldglass/tests/fixtures/uv_mismatch.grib2";
+    let members = "fieldglass/tests/fixtures/uv_members.grib2";
+    let derived = "fieldglass/tests/fixtures/uv_derived.grib2";
+    let apcp = "fieldglass/tests/fixtures/nbm_core_co_apcp.grib2";
+    let tpg100 = "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2";
+    let same_name = "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc";
+    let grouped = format!("{NC}netcdf4_grouped.nc");
+    let ersst = format!("{NC}ersst_v5_187001_cdf1.nc");
+    let one_of = |values: &[&str]| KeyCondition::one_of(values.iter().copied());
+    let none_of = |values: &[&str]| KeyCondition::none_of(values.iter().copied());
+    let find = |id: &str, fixture: &str, filter: MessageFilter| Case {
+        id: id.to_string(),
+        fixture: fixture.to_string(),
+        op: Op::FindMessages,
+        args: Args {
+            filter: Some(filter),
+            ..Args::default()
+        },
+    };
+    let variable = |id: &str, fixture: &str, name: &str| Case {
+        id: id.to_string(),
+        fixture: fixture.to_string(),
+        op: Op::Variable,
+        args: Args {
+            name: Some(name.to_string()),
+            ..Args::default()
+        },
+    };
+    let empty = MessageFilter::new;
+    vec![
+        find("uv_mismatch_grib1/find_messages/every", uv1, empty()),
+        find(
+            "uv_mismatch_grib1/find_messages/short_name",
+            uv1,
+            empty().short_name(one_of(&["10v"])),
+        ),
+        find(
+            "uv_mismatch_grib1/find_messages/two_levels",
+            uv1,
+            empty()
+                .short_name(one_of(&["10v"]))
+                .level(one_of(&["850", "10"])),
+        ),
+        find(
+            "uv_mismatch_grib1/find_messages/none_of_two_levels",
+            uv1,
+            empty().level(none_of(&["850", "10"])),
+        ),
+        find(
+            "uv_mismatch_grib1/find_messages/level_not_step",
+            uv1,
+            empty().level(one_of(&["850"])).step(none_of(&["6"])),
+        ),
+        find(
+            "uv_mismatch_grib1/find_messages/level_missing",
+            uv1,
+            empty().level(one_of(&["missing"])),
+        ),
+        find(
+            "uv_mismatch_grib2/find_messages/level_as_a_number",
+            uv2,
+            empty().level(one_of(&["10.0", "0.30"])),
+        ),
+        find(
+            "uv_mismatch_grib2/find_messages/every_key",
+            uv2,
+            empty()
+                .short_name(one_of(&["VGRD"]))
+                .level_type(one_of(&["Specified height above ground (m)"]))
+                .level(none_of(&["0.3"]))
+                .step(one_of(&["204"])),
+        ),
+        find(
+            "uv_mismatch_grib2/find_messages/named_surface_and_step_text",
+            uv2,
+            empty()
+                .level(one_of(&["Ground or water surface"]))
+                .step(one_of(&["+204h"])),
+        ),
+        find(
+            "uv_mismatch_grib2/find_messages/nothing",
+            uv2,
+            empty().short_name(one_of(&["ugrd"])),
+        ),
+        find(
+            "uv_members_grib2/find_messages/two_members",
+            members,
+            empty().short_name(one_of(&["VGRD"])).level(one_of(&["2"])),
+        ),
+        find(
+            "uv_derived_grib2/find_messages/member_and_derived",
+            derived,
+            empty().short_name(one_of(&["VGRD"])).step(one_of(&["+0h"])),
+        ),
+        // A statistic's step is where its period ends, and `a-b` is the
+        // period, as `grib_ls -w step=` and `stepRange=` read them.
+        find(
+            "nbm_apcp/find_messages/step_at_the_end",
+            apcp,
+            empty().step(one_of(&["1"])),
+        ),
+        find(
+            "nbm_apcp/find_messages/step_not_at_the_start",
+            apcp,
+            empty().step(one_of(&["0"])),
+        ),
+        find(
+            "tpg100/find_messages/step_at_the_end",
+            tpg100,
+            empty().step(one_of(&["36"])),
+        ),
+        find(
+            "tpg100/find_messages/step_range",
+            tpg100,
+            empty().step(one_of(&["12-36"])),
+        ),
+        find(
+            "tpg100/find_messages/step_not_at_the_start",
+            tpg100,
+            empty().step(one_of(&["12", "0-36"])),
+        ),
+        find(
+            "error/find_messages/no_values",
+            uv1,
+            empty().short_name(one_of(&[])),
+        ),
+        find(
+            "error/find_messages/empty_value",
+            uv1,
+            empty().level(none_of(&["10", ""])),
+        ),
+        find("error/find_messages/wrong_addressing", &ersst, empty()),
+        variable("same_name/variable/whole_name", same_name, "forecast/t2m"),
+        variable(
+            "same_name/variable/leading_slash",
+            same_name,
+            "/analysis/t2m",
+        ),
+        variable("same_name/variable/root_and_nested", same_name, "msl"),
+        variable("same_name/variable/from_the_root", same_name, "/msl"),
+        variable("error/variable/ambiguous", same_name, "t2m"),
+        variable("error/variable/not_at_the_root", same_name, "/t2m"),
+        variable(
+            "grouped/variable/end_of_a_path",
+            &grouped,
+            "surface_altitude",
+        ),
+        variable("ersst/variable/root", &ersst, "sst"),
+        variable("error/variable/no_such_variable", &ersst, "SST"),
+        variable("error/variable/wrong_addressing", uv1, "10v"),
+    ]
+}
+
 /// Every [`crate::Error`] code this build can produce, sorted.
 ///
 /// Written out rather than derived, so that adding a variant is a decision
@@ -1914,10 +2094,12 @@ pub fn cases() -> Vec<Case> {
 #[must_use]
 pub fn error_codes() -> Vec<String> {
     [
+        "ambiguous_variable",
         "closed",
         "decode",
         "invalid_option",
         "no_such_message",
+        "no_such_variable",
         "not_fetched",
         "short_read",
         "unsupported",
@@ -2252,9 +2434,15 @@ fn axis_value(axis: &AxisValues) -> Value {
 /// The observation for a failed call.
 ///
 /// The message is deliberately reduced to "is there one": `code` is the stable
-/// half of the contract and `message` is prose a reword should not redden.
+/// half of the contract and `message` is prose a reword should not redden. An
+/// `ambiguous_variable` refusal adds its `candidates`, which are data a host
+/// offers its user rather than prose (#1071).
 fn error_value(e: &Error) -> Value {
-    json!({ "error": { "code": e.code(), "hasMessage": !e.message().is_empty() } })
+    let mut error = json!({ "code": e.code(), "hasMessage": !e.message().is_empty() });
+    if let Error::AmbiguousVariable { candidates, .. } = e {
+        error["candidates"] = json!(candidates);
+    }
+    json!({ "error": error })
 }
 
 /// Decode options from a case's [`Args`]: [`Args::decode_options`] read the
@@ -2568,6 +2756,18 @@ fn run(bytes: &[u8], case: &Case) -> Result<Value, Error> {
         Op::MessageListing => value_of(&session.message_listing(case.args.index)?),
         Op::VectorMismatch => {
             value_of(&session.vector_mismatch(case.args.index, case.args.index_v)?)
+        }
+        Op::FindMessages => {
+            let filter = case.args.filter.as_ref().ok_or_else(|| {
+                Error::invalid_option("a find_messages case states its filter".to_string())
+            })?;
+            value_of(&session.find_messages(filter)?)
+        }
+        Op::Variable => {
+            let name = case.args.name.as_deref().ok_or_else(|| {
+                Error::invalid_option("a variable case states its name".to_string())
+            })?;
+            value_of(&session.variable(name)?)
         }
     };
     Ok(value)
