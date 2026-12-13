@@ -73,6 +73,7 @@
 //! plan or allocate, and [`ArrayError`] says which limit a request broke, with
 //! the numbers.
 
+use crate::error::quoted;
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -424,7 +425,7 @@ pub enum ArrayError {
     },
 
     /// A chunk key separator that is not one of the two the conventions use.
-    #[error("{found:?} is not a chunk key separator; expected \".\" or \"/\"")]
+    #[error("{} is not a chunk key separator; expected \".\" or \"/\"", quoted(.found))]
     BadSeparator {
         /// What the metadata said.
         found: String,
@@ -1408,13 +1409,15 @@ pub trait ArraySource {
         let raw = self.read_region(array, region)?;
         if self.array(array).is_none() {
             return Err(crate::FieldglassError::Parse(format!(
-                "this container holds no array {array:?}"
+                "this container holds no array {array}",
+                array = quoted(array)
             )));
         }
         let rule = self.unpacking(array, region).ok_or_else(|| {
             crate::FieldglassError::UnsupportedSection(format!(
-                "no one scale and offset applies across this region of {array:?}; read it in \
-                 parts"
+                "no one scale and offset applies across this region of {array}; read it in \
+                 parts",
+                array = quoted(array)
             ))
         })?;
         Ok(rule.apply_owned(raw))

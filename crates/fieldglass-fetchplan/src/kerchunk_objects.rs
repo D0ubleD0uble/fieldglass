@@ -27,6 +27,7 @@
 //!
 //! [`ZarrStore`]: https://docs.rs/fieldglass-zarr/latest/fieldglass_zarr/struct.ZarrStore.html
 
+use fieldglass_core::quoted;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -99,14 +100,15 @@ impl<S: ByteSource> KerchunkObjects<S> {
         };
         let Some(source) = self.objects.get(&item.key) else {
             return Err(FieldglassError::Parse(format!(
-                "the reference document puts {key:?} at {} of {:?}, and no source was given for \
+                "the reference document puts {key} at {} of {}, and no source was given for \
                  that object — call `KerchunkObjects::insert` for every URL `urls()` lists",
                 match item.range.http_range_header() {
                     Ok(Some(header)) => header,
                     Ok(None) => "the whole object".to_string(),
                     Err(_) => format!("{:?}", item.range),
                 },
-                item.key
+                quoted(&item.key),
+                key = quoted(key)
             )));
         };
         let range = item
