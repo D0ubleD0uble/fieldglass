@@ -26,6 +26,17 @@
 //!   none of `zarr.json`, `.zmetadata`, `.zgroup` or `.zarray`, every file in it
 //!   sits under one folder, and that folder's root holds one, the folder is the
 //!   store's root. [`ZipObjects::root_folder`] says which.
+//! * **What macOS adds is not the store's.** Finder's Compress writes a
+//!   `__MACOSX/` folder of resource forks beside what it zips, and a folder
+//!   it zips may hold a `.DS_Store`. Neither is a Zarr object, and a
+//!   `__MACOSX/` folder would leave a zipped `.zarr` folder not alone in
+//!   the archive, so both are left out of the listing and the folder rule.
+//! * **A backslash is read as a slash when no name has a slash.** APPNOTE
+//!   4.4.17.1 requires `/`, but older .NET `ZipFile` writes `\`, and
+//!   read as written every chunk key would miss and its chunk read as the fill
+//!   value. So in an archive whose names use only `\`, it is taken as the
+//!   separator. An archive that uses both is refused, since its folders can't
+//!   be told apart.
 //! * **Entries may not share bytes.** An entry's local header and data have to
 //!   end before the next entry's header begins, or before the central
 //!   directory, and two records may not name one header. Overlapping entries
@@ -183,16 +194,23 @@ impl<S: ByteSource> ZipObjects<S> {
             let cd = read_exact(&source, ByteRange::new(directory.offset, directory.size))?;
             (directory.offset, parse_central_directory(&cd)?)
         };
+        // Every record bounds the one before it, macOS's included.
         let mut headers: Vec<u64> = records.iter().map(|r| r.entry.header).collect();
         headers.sort_unstable();
+        let backslashed = backslash_separated(&records)?;
         let mut entries = BTreeMap::new();
         for Record { name, mut entry } in records {
             let after = headers.partition_point(|&h| h <= entry.header);
             entry.end = headers.get(after).copied().unwrap_or(cd_offset);
             entry.shared = after >= 2 && headers[after - 2] == entry.header;
+            let name = if backslashed {
+                name.replace('\\', "/")
+            } else {
+                name
+            };
             // A directory is a name, not an object. Inserted in record order,
             // so the later of two records with one name is the one kept.
-            if !name.ends_with('/') {
+            if !name.ends_with('/') && !added_by_macos(&name) {
                 entries.insert(name, entry);
             }
         }
@@ -679,6 +697,28 @@ const CP437_HIGH: [char; 128] = [
 /// The folder the store sits in (see the module documentation), with its
 /// trailing `/`, or empty when the store is at the archive's root or no one
 /// folder holds it.
+/// Whether `name` is one of the files macOS adds to what it zips: a
+/// resource fork under `__MACOSX/`, or a folder's `.DS_Store`.
+fn added_by_macos(name: &str) -> bool {
+    name.starts_with("__MACOSX/") || name.rsplit('/').next() == Some(".DS_Store")
+}
+
+/// Whether the archive's names separate folders with `\` rather than
+/// `/`: some do and none has a `/`. An archive with both is refused.
+fn backslash_separated(records: &[Record]) -> Result<bool, FieldglassError> {
+    let slash = records.iter().any(|r| r.name.contains('/'));
+    let backslash = records.iter().find(|r| r.name.contains('\\'));
+    match (slash, backslash) {
+        (true, Some(r)) => Err(FieldglassError::Parse(format!(
+            "ZIP entry {} separates its folders with a backslash, and other entries with a \
+             slash, so the archive's folders can't be told apart",
+            quoted(&r.name)
+        ))),
+        (false, Some(_)) => Ok(true),
+        _ => Ok(false),
+    }
+}
+
 fn store_folder(entries: &BTreeMap<String, Entry>) -> String {
     // A marker at the root has no slash, so it is never under one folder,
     // and the archive stays rooted at its root.
@@ -1184,6 +1224,62 @@ mod tests {
             assert_eq!(zip.root_folder(), None);
             assert_eq!(zip.len(), items.len());
         }
+    }
+
+    /// What Finder's Compress writes for a `.zarr` folder: the folder, its
+    /// `.DS_Store`, and a `__MACOSX/` folder of `._` resource forks beside it.
+    #[test]
+    fn what_macos_adds_is_left_out_and_the_store_is_rooted() {
+        let zip = build(&[
+            stored("air.zarr/", b""),
+            stored("air.zarr/.zgroup", b"{}"),
+            stored("air.zarr/.DS_Store", b"Bud1"),
+            stored("air.zarr/t/0.0", b"c"),
+            stored("__MACOSX/", b""),
+            stored("__MACOSX/air.zarr/", b""),
+            stored("__MACOSX/air.zarr/._.zgroup", b"\0\x05\x16\x07"),
+            stored("__MACOSX/air.zarr/t/._0.0", b"\0\x05\x16\x07"),
+        ])
+        .open()
+        .unwrap();
+        assert_eq!(zip.root_folder(), Some("air.zarr"));
+        assert_eq!(zip.list("").unwrap(), [".zgroup", "t/0.0"]);
+        assert_eq!(get(&zip, "t/0.0").unwrap(), b"c");
+
+        // A store at the root keeps its root; a `.DS_Store` there is left
+        // out too.
+        let zip = build(&[stored("zarr.json", b"{}"), stored(".DS_Store", b"Bud1")])
+            .open()
+            .unwrap();
+        assert_eq!(zip.list("").unwrap(), ["zarr.json"]);
+    }
+
+    /// Older .NET `ZipFile` writes `\` between folders. With no `/` anywhere
+    /// it is read as one, so a chunk is found under its key.
+    #[test]
+    fn backslash_names_are_read_with_slashes() {
+        let zip = build(&[
+            stored(".zgroup", b"{}"),
+            stored("t\\.zarray", b"{}"),
+            stored("t\\0.0", b"c"),
+        ])
+        .open()
+        .unwrap();
+        assert_eq!(zip.list("").unwrap(), [".zgroup", "t/.zarray", "t/0.0"]);
+        assert_eq!(get(&zip, "t/0.0").unwrap(), b"c");
+        // And a store zipped inside its folder that way is rooted there.
+        let zip = build(&[stored("air.zarr\\.zgroup", b"{}")]).open().unwrap();
+        assert_eq!(zip.root_folder(), Some("air.zarr"));
+    }
+
+    #[test]
+    fn an_archive_mixing_slashes_and_backslashes_is_refused() {
+        let built = build(&[stored("t/.zarray", b"{}"), stored("t\\0.0", b"c")]);
+        let err = message(built.open());
+        assert!(
+            err.contains("backslash") && err.contains("t\\\\0.0"),
+            "{err}"
+        );
     }
 
     #[test]

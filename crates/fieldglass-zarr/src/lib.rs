@@ -107,11 +107,11 @@ pub mod blosc;
 mod blosclz;
 #[cfg(feature = "codecs")]
 mod codec;
+#[cfg(feature = "zip")]
+mod crc32;
 #[cfg(feature = "codecs")]
 mod crc32c;
 // `zip` inflates a deflated entry with it, and nothing else of the module.
-#[cfg(feature = "zip")]
-mod crc32;
 #[cfg(any(feature = "codecs", feature = "zip"))]
 #[cfg_attr(not(feature = "codecs"), allow(dead_code))]
 mod deflate;
