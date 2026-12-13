@@ -152,6 +152,7 @@ fn resolve_earth_shape(p: &[u8]) -> (f64, f64) {
 }
 
 /// Template 3.0 — regular latitude/longitude (equidistant cylindrical).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct LatLonTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -188,6 +189,7 @@ pub struct LatLonTemplate {
 /// Template 3.1 — rotated latitude/longitude. Shares the 3.0 latitude/
 /// longitude layout, then appends the projection's southern-pole position
 /// and an IEEE angle of rotation (COSMO, DWD/ECMWF limited-area runs).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct RotatedLatLonTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -226,6 +228,7 @@ pub struct RotatedLatLonTemplate {
 /// Template 3.10 — Mercator projection. Grid lengths Di/Dj are in metres at
 /// the intersection latitude `lad` (occasionally seen in oceanographic
 /// products).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct MercatorTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -260,6 +263,7 @@ pub struct MercatorTemplate {
 
 /// Template 3.20 — polar stereographic projection (NCEP NDGD analyses,
 /// sea-ice products).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct PolarStereographicTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -299,6 +303,7 @@ pub struct PolarStereographicTemplate {
 /// Template 3.90 — space view perspective / orthographic (geostationary
 /// satellite imagery). Carries the sub-satellite point and camera geometry
 /// rather than corner lat/lon, so it has no `bounds()`.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct SpaceViewTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -343,6 +348,7 @@ pub struct SpaceViewTemplate {
 }
 
 /// Template 3.30 — Lambert Conformal projection.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct LambertTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -380,6 +386,7 @@ pub struct LambertTemplate {
 }
 
 /// Template 3.40 — Gaussian latitude/longitude (regular or reduced).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct GaussianTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -431,6 +438,7 @@ pub struct GaussianTemplate {
 /// ([`Grib2Reader::synthesize_spectral_global`](crate::Grib2Reader::synthesize_spectral_global));
 /// this template exists so spectral messages parse their truncation metadata
 /// and decode to coefficients rather than surfacing as an unsupported grid.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SphericalHarmonicTemplate {
     /// `J` — pentagonal resolution parameter (octets 15–18).
@@ -460,6 +468,7 @@ pub struct SphericalHarmonicTemplate {
 /// template exists to support today (there is no inverse bi-Fourier transform to
 /// render the field). The three template numbers differ only in that discarded
 /// projection tail, so they share one parsed representation.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BiFourierTemplate {
     /// Spectral data representation type (octet 15) — Code Table 3.6.
@@ -491,6 +500,7 @@ pub struct BiFourierTemplate {
 /// * The scale factor is an IEEE 32-bit float rather than a scaled integer,
 ///   so it is the message, not this parser, that rounds `0.9996012717` to
 ///   `0.99960124`.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct TransverseMercatorTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -547,6 +557,7 @@ pub struct TransverseMercatorTemplate {
 /// point. Shared with §3.12, though, is that every angular field is signed
 /// sign-magnitude — longitude included. The grid lengths here are millimetres,
 /// the same as 3.10/3.20/3.30 and *not* the same as 3.12.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct LambertAzimuthalTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -587,6 +598,7 @@ pub struct LambertAzimuthalTemplate {
 /// single list of `12·Nside²` equal-area pixels with no `(ni, nj)`, so
 /// [`GridDefinitionSection::dimensions`] reports `None` and the layout is the
 /// pixel count alone. Placing a pixel is `fieldglass_core::healpix`'s job.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct HealpixTemplate {
     /// Shape of the Earth (Code Table 3.2), which fixes the radius or the
@@ -697,6 +709,7 @@ pub enum GridTemplate {
 /// Not `Copy`: [`Self::row_widths`] owns the `PL` list of a reduced grid, which
 /// is one entry per row and so cannot be a fixed-size field. The section is
 /// parsed once per message and cloned nowhere on a hot path (#503).
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct GridDefinitionSection {
     /// Length of §3 in bytes, from its own 4-octet length prefix.

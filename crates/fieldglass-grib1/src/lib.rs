@@ -74,7 +74,6 @@ mod tables_cct;
 mod tables_local;
 
 pub use bds::{BdsHeader, ComplexExtendedHeader, SphericalExtendedHeader};
-pub use bms::Bitmap;
 pub use gds::{
     GaussianGrid, GridDescription, LambertGrid, LatLonGrid, PolarStereoGrid, ReducedGaussianGrid,
     ReducedLatLonGrid, ResolutionFlags, RotatedLatLonGrid, ScanningMode, SphericalHarmonicGrid,
@@ -137,8 +136,12 @@ pub use tables_cct::{lookup_centre, lookup_sub_centre};
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
 
-/// The API this crate keeps internal stays internal (#1076): each block
-/// below must fail to compile, for the reason its error code names.
+/// The API this crate keeps internal stays internal (#1076): each
+/// `compile_fail` block below must fail to compile. Stable rustdoc does not
+/// check the error code a block names, so a block passes on any failure at
+/// all. Each is therefore followed by a twin that takes the public route
+/// instead and compiles, which is what makes the failing block evidence
+/// about the internal name rather than about a typo beside it.
 /// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
 ///
 /// The reader's message list is read through `messages()`.
@@ -146,6 +149,14 @@ struct ReadmeSnippet;
 /// ```compile_fail,E0616
 /// fn count(reader: &fieldglass_grib1::Grib1Reader) -> usize {
 ///     reader.messages.len()
+/// }
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// fn count(reader: &fieldglass_grib1::Grib1Reader) -> usize {
+///     reader.messages().len()
 /// }
 /// ```
 ///
@@ -157,16 +168,40 @@ struct ReadmeSnippet;
 /// }
 /// ```
 ///
+/// The public route compiles.
+///
+/// ```
+/// fn offset(message: &fieldglass_grib1::Grib1Message) -> u64 {
+///     message.byte_offset()
+/// }
+/// ```
+///
 /// The packing trait is not public, so no caller implements or names it.
 ///
 /// ```compile_fail,E0432
 /// use fieldglass_grib1::Grib1Packing;
 /// ```
 ///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_grib1::Grib1Reader;
+/// ```
+///
 /// Nor are the section parsers.
 ///
 /// ```compile_fail,E0432
 /// use fieldglass_grib1::parse_bds_header;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_grib1::{BdsHeader, Grib1Reader};
+/// use fieldglass_core::FieldglassError;
+/// fn header(reader: &Grib1Reader) -> Result<BdsHeader, FieldglassError> {
+///     reader.bds_header(0)
+/// }
 /// ```
 #[cfg(doctest)]
 struct InternalApi;

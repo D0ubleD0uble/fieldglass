@@ -20,6 +20,7 @@ pub(crate) const GRIB2_EDITION: u8 = 2;
 /// | 7      | discipline (Code Table 0.0)                        |
 /// | 8      | edition number (always 2)                          |
 /// | 9–16   | total length of message in bytes (64-bit unsigned) |
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct IndicatorSection {
     /// WMO Code Table 0.0 discipline (e.g. 0 = Meteorological products).

@@ -34,6 +34,7 @@ use fieldglass_core::{FieldglassError, bits::BitReader};
 /// traversed by zonal wavenumber `m` (outer) and total wavenumber `n` (inner),
 /// so its length is `(T + 1)·(T + 2)` for a triangular truncation `T` — 4160 at
 /// T63, which is what eccodes reports as `numberOfValues`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpectralCoefficients {
     /// Pentagonal resolution parameters from §3.50. Triangular truncation (the
@@ -376,6 +377,7 @@ const TRUNC_DIAMOND: u8 = 99;
 /// bi-Fourier `(i, j)` wavenumber pair, traversed by `j` (outer, `0..=bif_j`)
 /// then `i` (inner, `0..=itruncation_bif[j]`). Its length is the `size_bif` of
 /// eccodes' `DataG2BifourierPacking`, which equals §5 `numberOfValues`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BiFourierCoefficients {
     /// Bi-Fourier resolution parameters `(N, M)` from §3 (`bif_i`, `bif_j`).

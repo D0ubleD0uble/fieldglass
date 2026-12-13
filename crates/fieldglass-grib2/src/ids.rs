@@ -30,6 +30,7 @@ pub(crate) const IDS_MIN_LEN: usize = 21;
 /// | 19     | second                                                   |
 /// | 20     | production status of processed data (Code Table 1.3)     |
 /// | 21     | type of processed data (Code Table 1.4)                  |
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct IdentificationSection {
     /// Length of the section in bytes, from its own 4-octet length prefix.

@@ -53,6 +53,7 @@ const UNPACKED_BITS: u8 = 32;
 ///
 /// so the length is `(T + 1)·(T + 2)` for a triangular truncation `T` — 4160 at
 /// T63, which is what eccodes reports as `numberOfValues`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpectralCoefficients {
     /// Pentagonal resolution parameters from the GDS. Triangular truncation

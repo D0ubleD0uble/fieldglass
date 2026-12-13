@@ -738,9 +738,10 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
         t.last_point().is_some(),
         "the real Eta grid places its corner"
     );
-    let collapsed = fieldglass_grib2::LambertTemplate {
-        earth_radius_m: TINY,
-        ..t
+    let collapsed = {
+        let mut c = t;
+        c.earth_radius_m = TINY;
+        c
     };
     assert_eq!(
         collapsed.last_point(),
@@ -757,18 +758,20 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
         panic!("expected PolarStereographic");
     };
     assert_eq!((t.dx_metres, t.dy_metres), (0.0, 0.0));
-    let spaced = fieldglass_grib2::PolarStereographicTemplate {
-        dx_metres: 12_700.0,
-        dy_metres: 12_700.0,
-        ..t
+    let spaced = {
+        let mut c = t;
+        c.dx_metres = 12_700.0;
+        c.dy_metres = 12_700.0;
+        c
     };
     assert!(
         spaced.last_point().is_some(),
         "a §3.20 grid on its declared Earth places its corner"
     );
-    let collapsed = fieldglass_grib2::PolarStereographicTemplate {
-        earth_radius_m: TINY,
-        ..spaced
+    let collapsed = {
+        let mut c = spaced;
+        c.earth_radius_m = TINY;
+        c
     };
     assert_eq!(
         collapsed.last_point(),
@@ -779,11 +782,12 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
     // is `2·R·k₀` ≈ 149 km, so the projector alone still answers, but `core`
     // measures the cell against the declared Earth and places nothing, so the
     // section derives no corner either.
-    let banded = fieldglass_grib2::PolarStereographicTemplate {
-        earth_radius_m: 80_000.0,
-        dx_metres: 100_000.0,
-        dy_metres: 100_000.0,
-        ..t
+    let banded = {
+        let mut c = t;
+        c.earth_radius_m = 80_000.0;
+        c.dx_metres = 100_000.0;
+        c.dy_metres = 100_000.0;
+        c
     };
     let banded_projector =
         fieldglass_core::PolarStereoProjector::new(fieldglass_core::PolarStereoParams {
@@ -807,9 +811,10 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
         None,
         "§3.20 derived a corner for a grid core does not place"
     );
-    let control = fieldglass_grib2::PolarStereographicTemplate {
-        earth_radius_m: 120_000.0,
-        ..banded
+    let control = {
+        let mut c = banded;
+        c.earth_radius_m = 120_000.0;
+        c
     };
     assert!(
         control.last_point().is_some(),
@@ -827,10 +832,11 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
         TransverseMercatorProjector::new(t.projection_params()).is_well_defined(),
         "the real UKV grid is usable"
     );
-    let collapsed = fieldglass_grib2::TransverseMercatorTemplate {
-        earth_major_m: TINY,
-        earth_minor_m: TINY,
-        ..t
+    let collapsed = {
+        let mut c = t;
+        c.earth_major_m = TINY;
+        c.earth_minor_m = TINY;
+        c
     };
     let projector = TransverseMercatorProjector::new(collapsed.projection_params());
     assert!(
@@ -851,10 +857,11 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
         t.last_point().is_some(),
         "the real EFAS grid places its corner"
     );
-    let collapsed = fieldglass_grib2::LambertAzimuthalTemplate {
-        earth_major_m: TINY,
-        earth_minor_m: TINY,
-        ..t
+    let collapsed = {
+        let mut c = t;
+        c.earth_major_m = TINY;
+        c.earth_minor_m = TINY;
+        c
     };
     assert_eq!(
         collapsed.last_point(),

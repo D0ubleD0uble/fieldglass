@@ -81,7 +81,7 @@ fn assert_ersst_invariants(reader: &NetcdfReader) {
     assert_eq!(lat_max.value, "89");
 
     // Variable identity: ERSST publishes coordinate vars + the SST product.
-    let by_name: std::collections::HashMap<&str, &fieldglass_netcdf::Variable> =
+    let by_name: std::collections::HashMap<&str, &fieldglass_netcdf::ClassicVariable> =
         h.variables.iter().map(|v| (v.name.as_str(), v)).collect();
     let sst = by_name.get("sst").expect("sst variable present");
     assert_eq!(sst.nc_type, NcType::Float);

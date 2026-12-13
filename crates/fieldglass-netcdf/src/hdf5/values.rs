@@ -1758,7 +1758,7 @@ fn fill_value_default(body: &[u8]) -> Result<Option<Vec<u8>>, FieldglassError> {
 
 /// The numeric sentinel values that mask a point: the `_FillValue` and the CF
 /// `missing_value` *attributes*, widened to `f64`. Mirrors the classic path
-/// ([`crate::classic::Variable::missing_sentinels`]): only explicit attributes
+/// ([`crate::classic::ClassicVariable::missing_sentinels`]): only explicit attributes
 /// mask (the HDF5 storage fill default does not), `libnetcdf` masks a point
 /// equal to either, and a multi-valued `missing_value` contributes only its
 /// first element here; the CF unpack that follows ([`crate::unpack_cf_data`])

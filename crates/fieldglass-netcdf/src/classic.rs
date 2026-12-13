@@ -30,6 +30,7 @@ mod layout;
 
 /// Three on-disk variants of NetCDF classic. They differ in the width of size
 /// and offset fields and (for CDF-5) the set of supported numeric types.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassicVersion {
     /// `CDF\x01` — 32-bit `nelems`, dim length, vsize, and var begin.
@@ -85,6 +86,7 @@ enum FieldWidth {
 
 /// NetCDF external type codes (`nc_type`). See the Unidata classic format
 /// spec; the CDF-5 entries (UBYTE…UINT64) are only legal in CDF-5 files.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NcType {
     /// `NC_BYTE` (1) — signed 8-bit.
@@ -202,8 +204,9 @@ impl NcType {
 
 /// A NetCDF dimension. `is_record == true` for the unlimited / record
 /// dimension, which on disk is encoded with `dim_length == 0`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Dimension {
+pub struct ClassicDimension {
     /// The dimension's name as the header declares it.
     pub name: String,
     /// The dimension's length as the header declares it. For the record
@@ -218,8 +221,9 @@ pub struct Dimension {
 /// A NetCDF attribute. The raw on-disk bytes are parsed into a single
 /// human-readable string — for `Char` attributes this is the UTF-8 text;
 /// for numeric types it's a comma-separated decimal list.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Attribute {
+pub struct ClassicAttribute {
     /// The attribute's name as the header declares it.
     pub name: String,
     /// The attribute's declared external type.
@@ -239,7 +243,7 @@ pub struct Attribute {
     pub values: Vec<f64>,
 }
 
-impl Attribute {
+impl ClassicAttribute {
     /// The first element, widened to `f64`: how a scalar such as `_FillValue`
     /// is read. `None` for text and for an empty value.
     pub fn first_value(&self) -> Option<f64> {
@@ -251,8 +255,9 @@ impl Attribute {
 /// `begin` and `vsize` come straight from the on-disk record; they locate the
 /// variable's data for
 /// [`NetcdfReader::decode_variable_raw`](crate::NetcdfReader::decode_variable_raw).
+#[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Variable {
+pub struct ClassicVariable {
     /// The variable's name as the header declares it.
     pub name: String,
     /// Indices into the parent header's `dimensions` list. May be empty
@@ -261,7 +266,7 @@ pub struct Variable {
     /// The variable's declared external type.
     pub nc_type: NcType,
     /// Every attribute on the variable, in header order.
-    pub attributes: Vec<Attribute>,
+    pub attributes: Vec<ClassicAttribute>,
     /// On-disk size in bytes of the variable's data, padded to a 4-byte
     /// boundary — for a record variable, of one record's slab. As the header
     /// states it: the spec calls the field redundant, a lone record variable's
@@ -273,7 +278,7 @@ pub struct Variable {
     pub begin: u64,
 }
 
-impl Variable {
+impl ClassicVariable {
     /// Typed `_FillValue` (first element, widened to `f64`) when the variable
     /// declares one. Value decode reports points equal to this as `None`,
     /// matching how `libnetcdf` masks fills. Returns `None` when no
@@ -283,7 +288,7 @@ impl Variable {
         self.attributes
             .iter()
             .find(|a| a.name == "_FillValue")
-            .and_then(Attribute::first_value)
+            .and_then(ClassicAttribute::first_value)
     }
 
     /// Typed sentinel values that value-decode masks to `None`: the `_FillValue`
@@ -298,12 +303,13 @@ impl Variable {
         ["_FillValue", "missing_value"]
             .into_iter()
             .filter_map(|name| self.attributes.iter().find(|a| a.name == name))
-            .filter_map(Attribute::first_value)
+            .filter_map(ClassicAttribute::first_value)
             .collect()
     }
 }
 
 /// Top-level on-disk header for a NetCDF classic / 64-bit / CDF-5 file.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct ClassicHeader {
     /// Which of the three classic layouts the magic declared.
@@ -314,11 +320,11 @@ pub struct ClassicHeader {
     /// parsed header always has `Some`. `None` is read as 0 records.
     pub numrecs: Option<u64>,
     /// Every dimension, in header order — the order `dim_ids` indexes into.
-    pub dimensions: Vec<Dimension>,
+    pub dimensions: Vec<ClassicDimension>,
     /// The file-level attributes, in header order.
-    pub global_attributes: Vec<Attribute>,
+    pub global_attributes: Vec<ClassicAttribute>,
     /// Every variable, in header order.
-    pub variables: Vec<Variable>,
+    pub variables: Vec<ClassicVariable>,
 }
 
 /// Tag values for component lists in the header.
@@ -620,7 +626,7 @@ fn variable_layout(
     header: &ClassicHeader,
     var_index: usize,
     file_size: Option<u64>,
-) -> Result<(&Variable, VariableLayout), FieldglassError> {
+) -> Result<(&ClassicVariable, VariableLayout), FieldglassError> {
     let var = numeric_variable(header, var_index)?;
     let is_record_var = is_record_variable(header, var);
 
@@ -700,7 +706,7 @@ fn variable_layout(
 fn numeric_variable(
     header: &ClassicHeader,
     var_index: usize,
-) -> Result<&Variable, FieldglassError> {
+) -> Result<&ClassicVariable, FieldglassError> {
     let var = header
         .variables
         .get(var_index)
@@ -808,7 +814,7 @@ fn region_layout<'h>(
     var_index: usize,
     region: &[Range<u64>],
     file_size: Option<u64>,
-) -> Result<(&'h Variable, RegionLayout), FieldglassError> {
+) -> Result<(&'h ClassicVariable, RegionLayout), FieldglassError> {
     let var = numeric_variable(header, var_index)?;
     let shape = variable_shape(header, var_index)?;
     let total = crate::region::element_count(&shape, region)?;
@@ -904,7 +910,7 @@ struct RegionLayout {
 
 /// Whether `var` is a record variable: its first dimension is the unlimited
 /// one.
-fn is_record_variable(header: &ClassicHeader, var: &Variable) -> bool {
+fn is_record_variable(header: &ClassicHeader, var: &ClassicVariable) -> bool {
     var.dim_ids
         .first()
         .and_then(|&d| header.dimensions.get(d as usize))
@@ -1203,7 +1209,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(Some(n))
     }
 
-    fn read_dim_list(&mut self) -> Result<Vec<Dimension>, FieldglassError> {
+    fn read_dim_list(&mut self) -> Result<Vec<ClassicDimension>, FieldglassError> {
         let count = match self.read_list_header(NC_DIMENSION)? {
             Some(n) => n,
             None => return Ok(Vec::new()),
@@ -1220,7 +1226,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         for _ in 0..count {
             let name = self.read_name()?;
             let length = self.read_nonneg()?;
-            dims.push(Dimension {
+            dims.push(ClassicDimension {
                 name,
                 length,
                 is_record: length == 0,
@@ -1229,7 +1235,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(dims)
     }
 
-    fn read_att_list(&mut self) -> Result<Vec<Attribute>, FieldglassError> {
+    fn read_att_list(&mut self) -> Result<Vec<ClassicAttribute>, FieldglassError> {
         let count = match self.read_list_header(NC_ATTRIBUTE)? {
             Some(n) => n,
             None => return Ok(Vec::new()),
@@ -1247,7 +1253,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(atts)
     }
 
-    fn read_attribute(&mut self) -> Result<Attribute, FieldglassError> {
+    fn read_attribute(&mut self) -> Result<ClassicAttribute, FieldglassError> {
         let name = self.read_name()?;
         let type_code = self.read_u32_be()?;
         let nc_type = NcType::from_code(type_code, self.version)?;
@@ -1288,7 +1294,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
             _ => decode_elements_f64(raw, nc_type),
         };
 
-        Ok(Attribute {
+        Ok(ClassicAttribute {
             name,
             nc_type,
             nelems,
@@ -1297,7 +1303,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         })
     }
 
-    fn read_var_list(&mut self, num_dims: usize) -> Result<Vec<Variable>, FieldglassError> {
+    fn read_var_list(&mut self, num_dims: usize) -> Result<Vec<ClassicVariable>, FieldglassError> {
         let count = match self.read_list_header(NC_VARIABLE)? {
             Some(n) => n,
             None => return Ok(Vec::new()),
@@ -1315,7 +1321,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(vars)
     }
 
-    fn read_variable(&mut self, num_dims: usize) -> Result<Variable, FieldglassError> {
+    fn read_variable(&mut self, num_dims: usize) -> Result<ClassicVariable, FieldglassError> {
         let name = self.read_name()?;
         let dimensionality = self.read_nonneg()?;
         if dimensionality > MAX_VAR_DIMS {
@@ -1344,7 +1350,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         let nc_type = NcType::from_code(type_code, self.version)?;
         let vsize = self.read_nonneg()?;
         let begin = self.read_offset()?;
-        Ok(Variable {
+        Ok(ClassicVariable {
             name,
             dim_ids,
             nc_type,
@@ -1726,7 +1732,7 @@ mod tests {
         let huge = ClassicHeader {
             dimensions: vec![
                 record_dims(1).remove(0),
-                Dimension {
+                ClassicDimension {
                     name: "y".to_string(),
                     length: u64::MAX,
                     is_record: false,
@@ -1745,8 +1751,14 @@ mod tests {
     // public struct fields standing in for the parser. (The fixtures cover
     // fixed-variable decode against a `netCDF4` oracle.)
 
-    fn var(name: &str, dim_ids: Vec<u32>, nc_type: NcType, vsize: u64, begin: u64) -> Variable {
-        Variable {
+    fn var(
+        name: &str,
+        dim_ids: Vec<u32>,
+        nc_type: NcType,
+        vsize: u64,
+        begin: u64,
+    ) -> ClassicVariable {
+        ClassicVariable {
             name: name.to_string(),
             dim_ids,
             nc_type,
@@ -1756,12 +1768,12 @@ mod tests {
         }
     }
 
-    fn fill_attr(value: f64, nc_type: NcType) -> Attribute {
+    fn fill_attr(value: f64, nc_type: NcType) -> ClassicAttribute {
         named_attr("_FillValue", value, nc_type)
     }
 
-    fn named_attr(name: &str, value: f64, nc_type: NcType) -> Attribute {
-        Attribute {
+    fn named_attr(name: &str, value: f64, nc_type: NcType) -> ClassicAttribute {
+        ClassicAttribute {
             name: name.to_string(),
             nc_type,
             nelems: 1,
@@ -1791,7 +1803,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "x".to_string(),
                 length: 2,
                 is_record: false,
@@ -1821,7 +1833,7 @@ mod tests {
         let header = |nc_type: NcType, is_record: bool| ClassicHeader {
             version: ClassicVersion::Cdf5,
             numrecs: Some(if is_record { COUNT } else { 0 }),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "n".to_string(),
                 length: if is_record { 0 } else { COUNT },
                 is_record,
@@ -1862,7 +1874,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "z".to_string(),
                 length: 3,
                 is_record: false,
@@ -1885,7 +1897,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "x".to_string(),
                 length: 2,
                 is_record: false,
@@ -1905,12 +1917,12 @@ mod tests {
         // Two record variables share a 3-record unlimited dim. Per-record
         // layout: [a: 1 double = 8B][b: 2 doubles = 16B], recsize = 24.
         let dimensions = vec![
-            Dimension {
+            ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
             },
-            Dimension {
+            ClassicDimension {
                 name: "z".to_string(),
                 length: 2,
                 is_record: false,
@@ -1966,7 +1978,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(3),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
@@ -1987,7 +1999,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
@@ -2004,7 +2016,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "n".to_string(),
                 length: 4,
                 is_record: false,
@@ -2040,7 +2052,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "z".to_string(),
                 length: 4,
                 is_record: false,
@@ -2055,14 +2067,14 @@ mod tests {
 
     // #204: the record stride comes from shapes and types, never from `vsize`.
 
-    fn record_dims(x: u64) -> Vec<Dimension> {
+    fn record_dims(x: u64) -> Vec<ClassicDimension> {
         vec![
-            Dimension {
+            ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
             },
-            Dimension {
+            ClassicDimension {
                 name: "x".to_string(),
                 length: x,
                 is_record: false,
@@ -2070,7 +2082,7 @@ mod tests {
         ]
     }
 
-    fn record_header(numrecs: u64, x: u64, variables: Vec<Variable>) -> ClassicHeader {
+    fn record_header(numrecs: u64, x: u64, variables: Vec<ClassicVariable>) -> ClassicHeader {
         ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(numrecs),
@@ -2139,7 +2151,7 @@ mod tests {
         // The second record variable is 2^62 bytes a record, so record 4 of
         // the first starts past `u64::MAX`.
         let mut dims = record_dims(1);
-        dims.push(Dimension {
+        dims.push(ClassicDimension {
             name: "huge".to_string(),
             length: 1 << 59,
             is_record: false,
@@ -2163,7 +2175,7 @@ mod tests {
         // Another record variable's shape overflows, so no record stride
         // exists and no record variable can be placed.
         let mut dims = record_dims(1);
-        dims.push(Dimension {
+        dims.push(ClassicDimension {
             name: "huge".to_string(),
             length: u64::MAX / 2,
             is_record: false,

@@ -8,6 +8,7 @@ use fieldglass_core::{
 // ---------------------------------------------------------------------------
 
 /// Resolution and component flags — WMO ON388 Code Table 7 (GDS octet 17).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolutionFlags {
     /// True if Di/Dj increments are given in the GDS.
@@ -64,6 +65,7 @@ impl ResolutionFlags {
 }
 
 /// Scanning mode flags — WMO ON388 Flag Table 8 (GDS octet 28).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScanningMode {
     /// True = points scan in −i direction (east→west); false = west→east.
@@ -95,6 +97,7 @@ impl ScanningMode {
 // ---------------------------------------------------------------------------
 
 /// Grid type 0 — Latitude/Longitude (equidistant cylindrical / Plate Carrée).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LatLonGrid {
     /// Points along a row (`Ni`).
@@ -127,6 +130,7 @@ pub struct LatLonGrid {
 /// scanning-mode octet (after four reserved octets). The corner coordinates
 /// (`lat_first`/`lon_first`/`lat_last`/`lon_last`) are in the rotated frame —
 /// converting them to geographic is the reprojector's job, not the parser's.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RotatedLatLonGrid {
     /// Points along a row (`Ni`).
@@ -163,6 +167,7 @@ pub struct RotatedLatLonGrid {
 /// `0xFFFF`) and instead carries a `PL` list giving the number of points in
 /// each of the `Nj` rows — fewer points toward the poles. The total point
 /// count is `points_per_row.sum()`, not `Ni·Nj`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReducedLatLonGrid {
     /// Rows (`Nj`).
@@ -190,6 +195,7 @@ pub struct ReducedLatLonGrid {
 /// As [`ReducedLatLonGrid`], but the row latitudes are Gauss–Legendre nodes
 /// (`n_gaussians` between pole and equator) rather than equispaced. This is the
 /// common ECMWF "reduced_gg" layout.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReducedGaussianGrid {
     /// Rows (`Nj`).
@@ -213,6 +219,7 @@ pub struct ReducedGaussianGrid {
 }
 
 /// Grid type 4 — Gaussian Latitude/Longitude.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GaussianGrid {
     /// Points along a row (`Ni`).
@@ -238,6 +245,7 @@ pub struct GaussianGrid {
 }
 
 /// Grid type 5 — Polar Stereographic.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PolarStereoGrid {
     /// Points along the projection plane's x axis (`Nx`).
@@ -317,6 +325,7 @@ impl PolarStereoGrid {
 }
 
 /// Grid type 3 — Lambert Conformal (conic or bi-polar).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LambertGrid {
     /// Points along the projection plane's x axis (`Nx`).
@@ -423,6 +432,7 @@ pub enum GridDescription {
 
 /// Pentagonal resolution parameters of a spherical-harmonic "grid" (GDS data
 /// representation type 50). Real data is always triangular (`j == k == m`).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SphericalHarmonicGrid {
     /// Pentagonal resolution parameter J (octets 7-8).

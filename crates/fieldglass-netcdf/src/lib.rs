@@ -32,7 +32,9 @@ mod placement;
 mod reader;
 mod region;
 
-pub use classic::{Attribute, ClassicHeader, ClassicVersion, Dimension, NcType, Variable};
+pub use classic::{
+    ClassicAttribute, ClassicDimension, ClassicHeader, ClassicVariable, ClassicVersion, NcType,
+};
 // The geometry every host and the umbrella consume, so a consumer of this
 // crate's `slice_geometry` needs no `fieldglass-core` line of its own (#537).
 /// The shared allocation cap this crate's own cap is built from (#707), so a
@@ -67,10 +69,10 @@ pub use geometry::{CurvilinearCoords, DatasetView, RenderableVariable, VarView, 
 
 /// `fieldglass-core`'s array model, which a [`DatasetView`] is made of (#684).
 ///
-/// Re-exported as a module rather than name by name at the crate root, because
-/// two of its names are taken there: [`Attribute`] and [`Dimension`] are the
-/// classic header's own records. Under `array::` they read as they do in
-/// `fieldglass-core`, and a consumer of this crate alone can still name every
+/// Re-exported as a module rather than name by name at the crate root, so its
+/// `Attribute` and `Dimension` read as they do in `fieldglass-core`, apart
+/// from the classic header's own [`ClassicAttribute`] and
+/// [`ClassicDimension`]. A consumer of this crate alone can still name every
 /// type a view hands back.
 pub mod array {
     pub use fieldglass_core::array::{
@@ -79,7 +81,7 @@ pub mod array {
 }
 pub use array_source::{NetcdfArrays, presented_name};
 pub use hdf5::Hdf5Probe;
-pub use hdf5::attribute::{Hdf5Attribute, UnreadAttributes};
+pub use hdf5::attribute::Hdf5Attribute;
 pub use hdf5::dimensions::{
     AttributesNotRead, Hdf5Dimension, Hdf5Metadata, Hdf5Variable, UnsupportedVariable,
 };
@@ -95,8 +97,12 @@ pub use reader::{NetcdfBacking, NetcdfReader};
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
 
-/// The API this crate keeps internal stays internal (#1076): each block
-/// below must fail to compile, for the reason its error code names.
+/// The API this crate keeps internal stays internal (#1076): each
+/// `compile_fail` block below must fail to compile. Stable rustdoc does not
+/// check the error code a block names, so a block passes on any failure at
+/// all. Each is therefore followed by a twin that takes the public route
+/// instead and compiles, which is what makes the failing block evidence
+/// about the internal name rather than about a typo beside it.
 /// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
 ///
 /// The backing is read through `backing()`.
@@ -107,16 +113,40 @@ struct ReadmeSnippet;
 /// }
 /// ```
 ///
+/// The public route compiles.
+///
+/// ```
+/// fn backing(reader: &fieldglass_netcdf::NetcdfReader) -> &fieldglass_netcdf::NetcdfBacking {
+///     reader.backing()
+/// }
+/// ```
+///
 /// The HDF5 walk is internal.
 ///
 /// ```compile_fail,E0432
 /// use fieldglass_netcdf::list_root_children;
 /// ```
 ///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_core::FieldglassError;
+/// use fieldglass_netcdf::{Hdf5Metadata, NetcdfReader};
+/// fn walk(reader: &NetcdfReader) -> Result<Hdf5Metadata, FieldglassError> {
+///     reader.hdf5_metadata()
+/// }
+/// ```
+///
 /// So is the classic header parser.
 ///
 /// ```compile_fail,E0603
 /// use fieldglass_netcdf::classic::parse_header;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_netcdf::ClassicHeader;
 /// ```
 #[cfg(doctest)]
 struct InternalApi;

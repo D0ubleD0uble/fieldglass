@@ -161,8 +161,12 @@ pub use tables_local::{LOCAL_TABLE_CENTRES, LocalTableCentre};
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
 
-/// The API this crate keeps internal stays internal (#1076): each block
-/// below must fail to compile, for the reason its error code names.
+/// The API this crate keeps internal stays internal (#1076): each
+/// `compile_fail` block below must fail to compile. Stable rustdoc does not
+/// check the error code a block names, so a block passes on any failure at
+/// all. Each is therefore followed by a twin that takes the public route
+/// instead and compiles, which is what makes the failing block evidence
+/// about the internal name rather than about a typo beside it.
 /// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
 ///
 /// The reader's message list is read through `messages()`.
@@ -170,6 +174,14 @@ struct ReadmeSnippet;
 /// ```compile_fail,E0616
 /// fn count(reader: &fieldglass_grib2::Grib2Reader) -> usize {
 ///     reader.messages.len()
+/// }
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// fn count(reader: &fieldglass_grib2::Grib2Reader) -> usize {
+///     reader.messages().len()
 /// }
 /// ```
 ///
@@ -181,16 +193,36 @@ struct ReadmeSnippet;
 /// }
 /// ```
 ///
+/// The public route compiles.
+///
+/// ```
+/// fn offset(message: &fieldglass_grib2::Grib2Message) -> u64 {
+///     message.byte_offset()
+/// }
+/// ```
+///
 /// The section parsers are internal.
 ///
 /// ```compile_fail,E0432
 /// use fieldglass_grib2::parse_data_representation;
 /// ```
 ///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_grib2::DataRepresentationSection;
+/// ```
+///
 /// So are the modules that used to be public.
 ///
 /// ```compile_fail,E0603
 /// use fieldglass_grib2::gds::GridDefinitionSection;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_grib2::GridDefinitionSection;
 /// ```
 #[cfg(doctest)]
 struct InternalApi;

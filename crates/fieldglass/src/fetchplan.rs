@@ -1059,14 +1059,14 @@ fn structured_window(unit: u8, time: i64, statistics: &[StatisticalStep]) -> Opt
     let specs = statistics
         .iter()
         .map(|step| {
-            Some(fieldglass_grib2::TimeRangeSpec {
-                stat_process: step.process,
-                time_increment_type: step.increment_type?,
-                stat_length_unit: step.length_unit,
-                stat_length: step.length,
-                increment_unit: step.increment_unit?,
-                increment: step.increment?,
-            })
+            Some(fieldglass_grib2::TimeRangeSpec::new(
+                step.process,
+                step.increment_type?,
+                step.length_unit,
+                step.length,
+                step.increment_unit?,
+                step.increment?,
+            ))
         })
         .collect::<Option<Vec<_>>>()?;
     match fieldglass_grib2::statistical_window(unit, time, &specs)? {

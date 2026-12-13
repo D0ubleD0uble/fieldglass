@@ -470,8 +470,12 @@ fn not_shards() -> FieldglassError {
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
 
-/// The API this crate keeps internal stays internal (#1076): each block
-/// below must fail to compile, for the reason its error code names.
+/// The API this crate keeps internal stays internal (#1076): each
+/// `compile_fail` block below must fail to compile. Stable rustdoc does not
+/// check the error code a block names, so a block passes on any failure at
+/// all. Each is therefore followed by a twin that takes the public route
+/// instead and compiles, which is what makes the failing block evidence
+/// about the internal name rather than about a typo beside it.
 /// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
 ///
 /// The codecs other than blosc are internal: a chunk decodes through
@@ -479,6 +483,12 @@ struct ReadmeSnippet;
 ///
 /// ```compile_fail,E0603
 /// use fieldglass_zarr::zstd::decompress;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_zarr::ChunkDecoder;
 /// ```
 #[cfg(doctest)]
 struct InternalApi;

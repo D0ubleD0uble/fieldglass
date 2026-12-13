@@ -6,6 +6,7 @@
 /// same abbreviation and units *are* the same entry. Deriving them is what lets
 /// a caller assert `lookup_parameter(..) == None` rather than reach for a field
 /// (#556's residual shape, for the one type this change needed it on).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParameterEntry {
     /// The parameter's human-readable name, e.g. `"Temperature"`.

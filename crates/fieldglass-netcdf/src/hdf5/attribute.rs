@@ -45,21 +45,29 @@ pub struct Hdf5Attribute {
     /// The attribute's link name.
     pub name: String,
     /// The attribute's decoded element type.
-    pub datatype: Datatype,
+    pub(crate) datatype: Datatype,
     /// The attribute's decoded shape.
-    pub dataspace: Dataspace,
+    pub(crate) dataspace: Dataspace,
     /// Display value: UTF-8 text for strings, comma-separated decimals for
     /// numeric types (matching the classic NetCDF render path). An array of
     /// several strings is its CDL, as `ncdump` prints it: each element quoted,
     /// separated by `", "` (#1549).
     pub value: String,
     /// Every element widened to `f64`, for numeric attributes; empty for
-    /// strings. Mirrors the classic [`crate::classic::Attribute::values`], so
+    /// strings. Mirrors the classic [`crate::classic::ClassicAttribute::values`], so
     /// value decode and the CF unpack read numbers rather than the display text.
     pub values: Vec<f64>,
 }
 
 impl Hdf5Attribute {
+    /// The NetCDF type the attribute's HDF5 datatype maps to. A string reads
+    /// as [`NcType::Char`](classic::NcType::Char); [`type_name`](Self::type_name) says whether
+    /// netCDF-C calls it `char` or `string`.
+    #[must_use]
+    pub fn nc_type(&self) -> classic::NcType {
+        self.datatype.nc_type
+    }
+
     /// The first element, widened to `f64`: how a scalar such as `_FillValue`
     /// is read. `None` for a string and for an empty value.
     pub fn first_value(&self) -> Option<f64> {
@@ -81,6 +89,7 @@ impl Hdf5Attribute {
     /// belongs to the attribute and the datatype says nothing about it.
     ///
     /// [`NcType::name`]: crate::classic::NcType::name
+    #[must_use]
     pub fn type_name(&self) -> &'static str {
         let is_string = self.datatype.class == DatatypeClass::FixedLengthString
             && (self.datatype.variable_length || !self.dataspace.dims.is_empty());
@@ -416,7 +425,7 @@ impl Unread {
 /// is not named, as it is not shown either.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct UnreadAttributes {
+pub(crate) struct UnreadAttributes {
     /// Each refusal, in the order first met, with what it cut.
     cuts: Vec<UnreadCut>,
 }
@@ -435,28 +444,31 @@ struct UnreadCut {
 }
 
 impl UnreadAttributes {
+    #[cfg(test)]
     /// Every attribute named, left out or read in part, sorted by name
     /// within each refusal, in the order the refusals were met. Not capped:
     /// the note names eight per refusal, this all of them.
-    pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.cuts
             .iter()
             .flat_map(|cut| cut.names.iter().map(String::as_str))
     }
 
+    #[cfg(test)]
     /// The attributes kept as their first element only: arrays of
     /// fixed-length strings that could not be read whole. A subset of
     /// [`Self::names`].
-    pub fn read_in_part(&self) -> impl Iterator<Item = &str> + '_ {
+    pub(crate) fn read_in_part(&self) -> impl Iterator<Item = &str> + '_ {
         self.cuts
             .iter()
             .filter(|cut| cut.partial)
             .flat_map(|cut| cut.names.iter().map(String::as_str))
     }
 
+    #[cfg(test)]
     /// How many attributes were left out whose names were not read: dense
     /// attribute messages past the cap on one heap object.
-    pub fn unnamed(&self) -> usize {
+    pub(crate) fn unnamed(&self) -> usize {
         self.cuts.iter().map(|cut| cut.unnamed).sum()
     }
 }

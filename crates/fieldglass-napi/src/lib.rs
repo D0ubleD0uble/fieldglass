@@ -527,7 +527,7 @@ fn dataset_meta_from(reader: &NetcdfReader) -> DatasetMeta {
             }
         }
         // HDF5 is handled above, before this match is reached.
-        NetcdfBacking::Hdf5(_) => unreachable!("HDF5 backing resolved before the match"),
+        _ => unreachable!("HDF5 backing resolved before the match"),
     }
 }
 

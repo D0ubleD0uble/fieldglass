@@ -186,7 +186,7 @@ fn the_attribute_listing_returns_the_text() {
         .find(|a| a.name == "title")
         .expect("title is listed");
     assert_eq!(title.value, "fieldglass NC_STRING attribute fixture");
-    assert_eq!(title.datatype.nc_type, fieldglass_netcdf::NcType::Char);
+    assert_eq!(title.nc_type(), fieldglass_netcdf::NcType::Char);
     assert_eq!(title.type_name(), "string");
     assert!(title.values.is_empty());
 }

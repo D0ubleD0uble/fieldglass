@@ -344,6 +344,7 @@ enum Synthesis {
 /// grid-point major (scan order) with each point's `nr·nc` matrix cells stored
 /// consecutively; `None` marks a bitmap-masked cell or absent grid point.
 /// Mirrors GRIB1's `MatrixField`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatrixField {
     /// Grid width `Ni`.

@@ -1444,7 +1444,12 @@ mod declared_tests {
     /// source, as `list_attributes` returns them and with the note
     /// `list_attributes_with_unread` gives beside them, which must list the
     /// same attributes.
-    fn listed_alone(file: &[u8]) -> [(Vec<String>, Option<crate::UnreadAttributes>); 2] {
+    fn listed_alone(
+        file: &[u8],
+    ) -> [(
+        Vec<String>,
+        Option<crate::hdf5::attribute::UnreadAttributes>,
+    ); 2] {
         let source = Declared::new(file, DECLARED);
         let reader = NetcdfReader::from_source(&source).expect("the file opens");
         let crate::NetcdfBacking::Hdf5(probe) = &reader.backing else {

@@ -17,11 +17,7 @@ use fieldglass_grib2::{Grib2Reader, Originator, lookup_parameter};
 
 /// A center with no local table of its own, for the checks where the
 /// originating center is not what is under test.
-const MASTER_ONLY: Originator = Originator {
-    centre: 0,
-    sub_centre: 0,
-    local_tables_version: 0,
-};
+const MASTER_ONLY: Originator = Originator::new(0, 0, 0);
 
 /// The property the whole design rests on: WMO's master table and local code
 /// space do not overlap, so routing local codes to a center first can never

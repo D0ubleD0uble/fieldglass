@@ -37,7 +37,7 @@ use fieldglass_core::array::LeftOutCause;
 
 /// Byte order of a numeric datatype.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ByteOrder {
+pub(crate) enum ByteOrder {
     /// Least significant byte first.
     LittleEndian,
     /// Most significant byte first.
@@ -47,7 +47,7 @@ pub enum ByteOrder {
 /// The datatype classes this decoder supports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum DatatypeClass {
+pub(crate) enum DatatypeClass {
     /// Class 0 — integer.
     FixedPoint,
     /// Class 1 — IEEE float.
@@ -61,16 +61,16 @@ pub enum DatatypeClass {
 
 /// Decoded element type of a dataset or attribute.
 ///
-/// `#[non_exhaustive]`: the datatype message has more properties than these
-/// (#795 added the bit offset and precision), so a caller outside this crate
-/// gets one from [`decode`] rather than building it field by field.
+/// The datatype message has more properties than these (#795 added the bit
+/// offset and precision), so one comes from [`decode`] rather than being built
+/// field by field.
 ///
 /// Two are equal when they describe the same datatype: the private mark an
 /// attribute read as its first element only carries (#1689) is not part of
 /// it, so such an attribute's datatype equals [`decode`] of the same bytes.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct Datatype {
+pub(crate) struct Datatype {
     /// Which of the three supported classes this is.
     pub class: DatatypeClass,
     /// Element size in bytes.
@@ -605,7 +605,7 @@ impl Datatype {
     /// Reference: HDF5 file format specification version 3, IV.A.2.d,
     /// "Fixed-Point Bit Field Description" (byte order, padding, signed) and
     /// "Fixed-Point Property Description" (bit offset, bit precision).
-    pub fn element_bits(&self, bytes: &[u8]) -> Option<u64> {
+    pub(crate) fn element_bits(&self, bytes: &[u8]) -> Option<u64> {
         let width = self.read_width()?;
         let src = bytes.get(..width)?;
         let mut buf = [0u8; 8];
@@ -641,6 +641,7 @@ impl Datatype {
             && (self.bit_offset != 0 || u64::from(self.bit_precision) != u64::from(self.size) * 8)
     }
 
+    #[cfg(test)]
     /// Decode the first element from `bytes` into `f64`, honoring the byte
     /// order and a fixed-point type's bit offset and precision. Integer types
     /// widen (`i64` / `u64` may lose precision past 2^53, as elsewhere in the
@@ -654,7 +655,7 @@ impl Datatype {
     /// bit (`full_width_fast_path_agrees_with_element_bits` pins that). The
     /// dataset decode in this crate makes that choice once per variable
     /// (crate-private `is_packed`) and calls the matching reader directly.
-    pub fn read_element_f64(&self, bytes: &[u8]) -> Option<f64> {
+    pub(crate) fn read_element_f64(&self, bytes: &[u8]) -> Option<f64> {
         if self.is_packed() {
             self.read_packed_f64(bytes)
         } else {

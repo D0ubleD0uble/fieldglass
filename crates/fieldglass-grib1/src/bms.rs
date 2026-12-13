@@ -5,7 +5,7 @@ use fieldglass_core::bitmap::{bitmap_bit_len, unpack_bitmap};
 /// scan order: `true` means the corresponding value is present in the BDS,
 /// `false` means it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bitmap {
+pub(crate) struct Bitmap {
     /// Length of the section in bytes, from its own 3-octet length prefix.
     pub section_len: u32,
     /// Predefined bitmap indicator (0 = bitmap follows in this section).

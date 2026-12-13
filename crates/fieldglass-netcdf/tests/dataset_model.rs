@@ -3,10 +3,7 @@
 //! against how the view happens to be built.
 
 use fieldglass_netcdf::array::{AttributeValue, ElementType};
-use fieldglass_netcdf::{
-    Attribute, ClassicHeader, ClassicVersion, DatasetView, Dimension, NcType, NetcdfReader,
-    Variable,
-};
+use fieldglass_netcdf::{DatasetView, NcType, NetcdfReader};
 
 const ERSST: &[u8] = include_bytes!("fixtures/ersst_v5_187001_cdf1.nc");
 const GROUPED: &[u8] = include_bytes!("fixtures/netcdf4_grouped.nc");
@@ -134,58 +131,5 @@ fn attributes_keep_the_type_the_file_gave_them() {
     assert_eq!(
         cmi.attribute("valid_range"),
         Some(&AttributeValue::Numbers(vec![0.0, 4095.0]))
-    );
-}
-
-fn attribute(name: &str, nc_type: NcType, values: &[f64]) -> Attribute {
-    Attribute {
-        name: name.to_string(),
-        nc_type,
-        nelems: values.len() as u64,
-        value: String::new(),
-        values: values.to_vec(),
-    }
-}
-
-/// Two things the display-string view got wrong, through the one path a host
-/// takes to physical units.
-///
-/// A `missing_value` declaring two codes masks both: decode masks only the
-/// first. And a `float` bound is the stored value widened, not its printed
-/// form parsed back — `0.1f32` prints as `0.1`, which as an `f64` is *below*
-/// the stored bound, so a value sitting exactly on it was thrown away.
-#[test]
-fn unpacking_through_the_view_masks_every_sentinel_and_keeps_float_bounds_exact() {
-    let bound = f64::from(0.1f32);
-    let header = ClassicHeader {
-        version: ClassicVersion::Cdf1,
-        numrecs: Some(0),
-        dimensions: vec![Dimension {
-            name: "x".to_string(),
-            length: 4,
-            is_record: false,
-        }],
-        global_attributes: Vec::new(),
-        variables: vec![Variable {
-            name: "v".to_string(),
-            dim_ids: vec![0],
-            nc_type: NcType::Float,
-            attributes: vec![
-                attribute("missing_value", NcType::Float, &[-1.0, -2.0]),
-                attribute("valid_range", NcType::Float, &[-5.0, bound]),
-            ],
-            vsize: 16,
-            begin: 0,
-        }],
-    };
-    let view = DatasetView::from_classic(&header);
-    let v = view.var(0).expect("the variable");
-    assert_eq!(
-        v.attribute("valid_range"),
-        Some(&AttributeValue::Numbers(vec![-5.0, bound]))
-    );
-    assert_eq!(
-        v.unpack(&[Some(bound), Some(-1.0), Some(-2.0), Some(-3.0)]),
-        vec![Some(bound), None, None, Some(-3.0)]
     );
 }

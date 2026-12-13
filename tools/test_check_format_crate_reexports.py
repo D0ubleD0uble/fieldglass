@@ -579,7 +579,6 @@ class TheRepoItselfPasses(unittest.TestCase):
                 "GridGeometry",
                 "LambertAzimuthalParams",
                 "SpectralTruncation",
-                "StoredRuns",
                 "SynthesizedField",
                 "TransverseMercatorParams",
             },

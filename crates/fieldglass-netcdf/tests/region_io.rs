@@ -42,6 +42,7 @@ fn width(nc_type: NcType) -> u64 {
         NcType::Short | NcType::UShort => 2,
         NcType::Int | NcType::UInt | NcType::Float => 4,
         NcType::Double | NcType::Int64 | NcType::UInt64 => 8,
+        other => panic!("a type this test does not know: {other:?}"),
     }
 }
 

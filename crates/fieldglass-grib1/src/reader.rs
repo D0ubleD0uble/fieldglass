@@ -59,6 +59,7 @@ pub struct Grib1Message {
 /// marks a bitmap-masked cell or grid point. Such a field is not a single
 /// renderable 2-D panel, which is why it has its own decode entry rather than
 /// flowing through [`Grib1Reader::decode_message_values`].
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatrixField {
     /// Grid columns (points per row).
@@ -164,6 +165,7 @@ pub const MAX_GRID_POINTS: usize = fieldglass_core::MAX_FIELD_POINTS;
 /// `matrixOfValues = 0` is an ordinary scalar field despite its label — so a
 /// consumer that routes on the packing label alone gets it wrong. Ask this
 /// instead.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grib1MessageKind {
     /// One value per grid point: [`Grib1Reader::decode_message_values`].

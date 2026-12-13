@@ -170,6 +170,7 @@ impl<'a> StoredShape<'a> {
 }
 
 /// Which end of the shard the index sits at.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IndexLocation {
     /// The index precedes the chunk data.

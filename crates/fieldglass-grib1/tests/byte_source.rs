@@ -230,6 +230,7 @@ fn a_decode_prefetches_its_sections_once_then_reads_exactly_them() {
                     reader.decode_spectral_message(i).is_ok(),
                 ),
                 Grib1MessageKind::Unsupported => continue,
+                other => panic!("a message kind this test does not know: {other:?}"),
             };
             if !ok {
                 continue;

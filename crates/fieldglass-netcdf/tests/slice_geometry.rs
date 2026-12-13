@@ -13,21 +13,21 @@ const ERSST_CDF1: &[u8] = include_bytes!("fixtures/ersst_v5_187001_cdf1.nc");
 fn classic_header(reader: &NetcdfReader) -> &ClassicHeader {
     match reader.backing() {
         NetcdfBacking::Classic(h) => h,
-        NetcdfBacking::Hdf5(_) => panic!("expected classic backing"),
+        _ => panic!("expected classic backing"),
     }
 }
 
 fn coord_var(name: &str, units: &str) -> VarView {
-    VarView {
-        decode_index: 0,
-        array: ArrayDescription {
+    VarView::new(
+        0,
+        ArrayDescription {
             name: name.to_string(),
             element_type: NcType::Double.element_type(),
             dimensions: vec![name.to_string()],
             attributes: vec![Attribute::text("units", units)],
             chunk_grid: None,
         },
-    }
+    )
 }
 
 /// The same variable with its attributes replaced.

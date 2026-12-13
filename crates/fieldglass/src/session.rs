@@ -6754,11 +6754,7 @@ mod tests {
             (78, 0, 1, 44, "Numeric"),       // DWD: Rime factor
             (98, 0, 22, 0, "dimensionless"), // ECMWF: Standard Precipitation Index
         ] {
-            let originator = Originator {
-                centre,
-                sub_centre: 0,
-                local_tables_version: 0,
-            };
+            let originator = Originator::new(centre, 0, 0);
             let (abbreviation, name, table_units) =
                 fieldglass_grib2::lookup_parameter(originator, d, c, n)
                     .expect("a real GRIB2 entry");

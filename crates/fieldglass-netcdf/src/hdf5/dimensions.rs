@@ -80,6 +80,7 @@ const HIDDEN_ATTRIBUTES: &[&str] = &[
 ];
 
 /// One resolved NetCDF-4 dimension.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hdf5Dimension {
     /// The dimension's name, path-qualified when it lives in a nested group.
@@ -93,6 +94,7 @@ pub struct Hdf5Dimension {
 /// One resolved NetCDF-4 variable: a coordinate variable or a plain data
 /// variable. Pure dimensions (placeholder scales with no values) are *not*
 /// variables and appear only in [`Hdf5Metadata::dimensions`].
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hdf5Variable {
     /// The variable's name, path-qualified when it lives in a nested group.
@@ -128,6 +130,7 @@ pub struct Hdf5Variable {
 ///
 /// [`AttributesNotRead::undecodable`] uses this type too, for a variable
 /// that is listed but whose filter pipeline a read cannot undo (#1855).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsupportedVariable {
     /// The dataset's name, path-qualified when it lives in a nested group —
@@ -157,6 +160,7 @@ pub struct UnsupportedVariable {
 /// across the file, pure dimensions included; each [`Hdf5Variable`] therefore
 /// carries its own [`Hdf5Variable::decode_index`], and the render path must use
 /// that rather than the variable's position in this list.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hdf5Metadata {
     /// Every dimension in the file, pure dimensions included.

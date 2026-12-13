@@ -120,10 +120,10 @@ classDiagram
     NetcdfBacking --> ClassicHeader : Classic
     NetcdfBacking --> Hdf5Probe : Hdf5
 
-    ClassicHeader *-- "many" Dimension
-    ClassicHeader *-- "many" Attribute : global
-    ClassicHeader *-- "many" Variable
-    Variable *-- "many" Attribute
+    ClassicHeader *-- "many" ClassicDimension
+    ClassicHeader *-- "many" ClassicAttribute : global
+    ClassicHeader *-- "many" ClassicVariable
+    ClassicVariable *-- "many" ClassicAttribute
 
     NetcdfReader ..> Hdf5Metadata : hdf5_metadata
     Hdf5Metadata *-- "many" Hdf5Dimension

@@ -13,7 +13,7 @@
 
 use fieldglass_grib1::LatLonGrid;
 use fieldglass_grib1::{
-    BdsHeader, Bitmap, Grib1Message, Grib1Reader, GridDescription, IndicatorSection, MatrixField,
+    BdsHeader, Grib1Message, Grib1Reader, GridDescription, IndicatorSection, MatrixField,
     ProductDefinition,
 };
 
@@ -36,7 +36,6 @@ fn the_sections_that_own_a_buffer_clone_rather_than_copy() {
     // A reduced grid carries its row lengths and a bitmap its bits, so `Copy`
     // is not available to them; `GridDescription` inherits that from the
     // reduced variants it wraps.
-    assert_clone_eq::<Bitmap>();
     assert_clone_eq::<GridDescription>();
     assert_clone_eq::<MatrixField>();
     assert_clone_eq::<Grib1Message>();

@@ -3,6 +3,7 @@ use fieldglass_core::FieldglassError;
 use crate::tables::{CENTRE_ECMWF, CENTRE_NCEP};
 
 /// Section 1, the Product Definition Section — what the field is, and when.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProductDefinition {
     /// Length of the section in bytes, from its own 3-octet length prefix.

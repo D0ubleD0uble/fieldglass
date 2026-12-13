@@ -12,6 +12,7 @@ use fieldglass_core::bytes::ByteSource;
 use fieldglass_core::cf::extract_plane;
 
 /// Which on-disk layout backs a NetCDF file.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub enum NetcdfBacking {
     /// CDF-1 / CDF-2 / CDF-5 — fully parsed at the header level.

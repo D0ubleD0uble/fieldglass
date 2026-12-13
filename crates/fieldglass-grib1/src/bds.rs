@@ -2,6 +2,7 @@ use fieldglass_core::bits::{ibm_float_to_f64, sign_magnitude_i16};
 use fieldglass_core::{FieldglassError, StoredRuns};
 
 /// Header of the Binary Data Section. Does not own the packed data.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BdsHeader {
     /// Length of the section in bytes, from its own 3-octet length prefix.
@@ -41,6 +42,7 @@ pub struct BdsHeader {
 /// The 3-octet header that follows the standard 11-octet BDS header on every
 /// non-spherical complex-packed section. See WMO Manual on Codes Vol I.2,
 /// "GRIB1 BDS extended flag" (mirrored in eccodes' `grib1/section.4.def`).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComplexExtendedHeader {
     /// Octets 12-13. Byte offset (from start of BDS) to the first-order
@@ -282,6 +284,7 @@ pub(crate) fn parse_bds_header_prefix(bytes: &[u8]) -> Result<BdsHeader, Fieldgl
 /// 11). The two spectral packings lay these octets out differently, so the
 /// variant is decided by the complex-packing flag — exactly as eccodes'
 /// `grib1/data.spectral_{simple,complex}.def` do.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SphericalExtendedHeader {
     /// `spectral_simple`: octets 12-15 hold the real part of the `(0, 0)`

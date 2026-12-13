@@ -133,6 +133,7 @@ const TEMPLATE_5_200_FIXED_PAYLOAD_LEN: usize = 6;
 /// case: every present point equals `R · 10^-D`.
 ///
 /// [`bits_per_value`]: SimplePackingTemplate::bits_per_value
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimplePackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15 of the section).
@@ -158,6 +159,7 @@ pub struct SimplePackingTemplate {
 /// `NR`/`NC` and coordinate arrays are descriptive metadata. When it is `1`,
 /// secondary bitmaps delimit a genuine per-point matrix (the eccodes-unsupported
 /// variant); that reshape is not decoded here.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatrixSimplePackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15).
@@ -204,6 +206,7 @@ pub struct MatrixSimplePackingTemplate {
 /// special case (every present point equals `R · 10^-D`, with no PNG present).
 ///
 /// [`bits_per_value`]: PngPackingTemplate::bits_per_value
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PngPackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15 of the section).
@@ -235,6 +238,7 @@ pub struct PngPackingTemplate {
 /// which returns the reference value verbatim — see the §7 decoder).
 ///
 /// [`bits_per_value`]: CcsdsPackingTemplate::bits_per_value
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CcsdsPackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15 of the section).
@@ -276,6 +280,7 @@ pub struct CcsdsPackingTemplate {
 /// `grid_jpeg` unpack — see the §7 decoder).
 ///
 /// [`bits_per_value`]: Jpeg2000PackingTemplate::bits_per_value
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Jpeg2000PackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15 of the section).
@@ -307,6 +312,7 @@ pub struct Jpeg2000PackingTemplate {
 /// there is no reference / binary-scale / decimal-scale transform. The only
 /// payload field is the precision (WMO Code Table 5.7): `1` = 32-bit, `2` =
 /// 64-bit, `3` = 128-bit. Mirrors GRIB1 `grid_ieee`.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IeeePackingTemplate {
     /// Precision code (octet 12) — WMO Code Table 5.7.
@@ -330,6 +336,7 @@ pub struct IeeePackingTemplate {
 /// missing-value management 0, 1, and 2.
 ///
 /// [`bits_per_value`]: ComplexPackingTemplate::bits_per_value
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComplexPackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15).
@@ -391,6 +398,7 @@ pub struct ComplexPackingTemplate {
 ///
 /// [`complex`]: ComplexSpatialDiffTemplate::complex
 /// [`extra_descriptor_octets`]: ComplexSpatialDiffTemplate::extra_descriptor_octets
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComplexSpatialDiffTemplate {
     /// The underlying complex-packing parameters (octets 12–47), shared
@@ -422,6 +430,7 @@ pub struct ComplexSpatialDiffTemplate {
 /// `bits_per_value`.
 ///
 /// [`pre_processing_parameter`]: LogPreprocessingPackingTemplate::pre_processing_parameter
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LogPreprocessingPackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15).
@@ -451,6 +460,7 @@ pub struct LogPreprocessingPackingTemplate {
 /// ([`Grib2Reader::synthesize_spectral_global`](crate::Grib2Reader::synthesize_spectral_global)).
 ///
 /// [`real_part_of_00`]: SpectralSimplePackingTemplate::real_part_of_00
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpectralSimplePackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15).
@@ -481,6 +491,7 @@ pub struct SpectralSimplePackingTemplate {
 /// ([`Grib2Reader::synthesize_spectral_global`](crate::Grib2Reader::synthesize_spectral_global)).
 ///
 /// [`laplacian_scaling_factor`]: SpectralComplexPackingTemplate::laplacian_scaling_factor
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpectralComplexPackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15).
@@ -525,6 +536,7 @@ pub struct SpectralComplexPackingTemplate {
 /// reference value.
 ///
 /// [`bits_per_value`]: RunLengthPackingTemplate::bits_per_value
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunLengthPackingTemplate {
     /// Number of bits used for each §7 code (octet 12) — `V` above.
@@ -558,6 +570,7 @@ pub struct RunLengthPackingTemplate {
 /// there is no inverse transform to render the field yet.
 ///
 /// [`laplacian_scaling_factor`]: BiFourierPackingTemplate::laplacian_scaling_factor
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BiFourierPackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15).
@@ -611,6 +624,7 @@ pub struct BiFourierPackingTemplate {
 /// grid width is known (see the §7 decoder).
 ///
 /// Not `Copy`: the SPD seeds are heap-allocated.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SecondOrderPackingTemplate {
     /// Reference value `R` (IEEE 32-bit float, octets 12–15).
@@ -700,6 +714,7 @@ pub enum DataRepresentationTemplate {
 }
 
 /// Parsed contents of the Data Representation Section.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DataRepresentationSection {
     /// Length of the section in bytes, from its own 4-octet length prefix.
