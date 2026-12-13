@@ -46,10 +46,14 @@ fn assert_decode_matches_oracle(fixture: &str) {
     let (bytes, oracle) = load(fixture);
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
 
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 61, "{fixture}: DRS template 5.61");
+    let msg = &reader.messages()[0];
     assert_eq!(
-        msg.drs.template_name(),
+        msg.drs().template_number,
+        61,
+        "{fixture}: DRS template 5.61"
+    );
+    assert_eq!(
+        msg.drs().template_name(),
         "simple_log_preprocessing",
         "{fixture}: template name"
     );
@@ -57,7 +61,7 @@ fn assert_decode_matches_oracle(fixture: &str) {
     // §5 log-packing parameters must match the eccodes oracle.
     let s5 = &oracle["section5"];
     let t = msg
-        .drs
+        .drs()
         .log_preprocessing()
         .unwrap_or_else(|| panic!("{fixture}: §5 carries the log-preprocessing template"));
     assert_eq!(

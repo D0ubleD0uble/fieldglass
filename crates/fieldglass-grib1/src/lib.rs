@@ -45,7 +45,7 @@
 //! grid type [`GridGeometry`] converts into are re-exported from
 //! `fieldglass-core`, so this crate can be the only Fieldglass dependency in
 //! your manifest. So are the synthesis grid [`GlobalGrid`] and the shared WMO
-//! sub-center lookup (from [`tables_cct`]).
+//! sub-center lookups ([`lookup_centre`], [`lookup_sub_centre`]).
 //!
 //! The decoders are checked against ecCodes: `tests/eccodes_reference.rs`
 //! walks every committed test file and compares its metadata and decoded
@@ -54,30 +54,30 @@
 
 #![forbid(unsafe_code)]
 /// Section 4, the Binary Data Section: its header and the value decode.
-pub mod bds;
+mod bds;
 /// Section 3, the Bit Map Section: which grid points carry a value.
-pub mod bms;
+mod bms;
 /// Section 2, the Grid Description Section: one struct per grid family.
-pub mod gds;
-pub mod geometry;
+mod gds;
+mod geometry;
 /// Section 0, the Indicator Section: message length and edition.
-pub mod is;
-pub mod packing;
+mod is;
+mod packing;
 /// Section 1, the Product Definition Section: what the field is, and when.
-pub mod pds;
-pub mod predefined;
+mod pds;
+mod predefined;
 /// The message scanner and the decode entry points over a whole file.
-pub mod reader;
+mod reader;
 /// WMO ON388 Table 2 parameter lookup, international and center-local.
-pub mod tables;
-pub mod tables_cct;
+mod tables;
+mod tables_cct;
 mod tables_local;
 
-pub use bds::{
-    BDS_DATA_OFFSET, BdsHeader, ComplexExtendedHeader, SphericalExtendedHeader, parse_bds_header,
+pub use bds::{BdsHeader, ComplexExtendedHeader, SphericalExtendedHeader};
+pub use gds::{
+    GaussianGrid, GridDescription, LambertGrid, LatLonGrid, PolarStereoGrid, ReducedGaussianGrid,
+    ReducedLatLonGrid, ResolutionFlags, RotatedLatLonGrid, ScanningMode, SphericalHarmonicGrid,
 };
-pub use bms::Bitmap;
-pub use gds::{GridDescription, ScanningMode, SphericalHarmonicGrid};
 // The `fieldglass_core` types this crate's own signatures name (#537), so a
 // consumer needs no direct dependency on `fieldglass-core` — and cannot
 // accidentally take one without `default-features = false`, which would
@@ -85,18 +85,18 @@ pub use gds::{GridDescription, ScanningMode, SphericalHarmonicGrid};
 // `expand_reduced_to_regular` predates the rest: it lives in core because
 // GRIB2's reduced-grid decode needs it too (#503), and the path stays here
 // because callers of this crate have it.
-// `StoredRuns` joins them for the same reason: `Grib1Packing::decode` takes the
-// grid's stored run layout, so implementing that trait outside this crate means
-// naming the type (#605).
+// `StoredRuns` was public for the packing trait, which is internal since
+// #1076; it stays, as removing it would break a caller for no gain.
 // `CornerPair` likewise: `GridDescription::bounds` and `raster_bounds` hand one
 // back, so reading a grid's declared corners means naming it (#553).
 // `GlobalGrid` is the grid `synthesize_spectral_global` hands back beside the
 // synthesized field, so reading either means naming it (#546);
 // `SynthesizedField` is the pair `synthesize_message_global` hands back, for the
 // same reason (#580). `SpectralTruncation` is what `synthesis_truncation`
-// answers, the label a band-limited map carries (#637). `ByteSource` is what `Grib1Reader` reads through and
-// `ByteRange` is how a message records its sections, so a caller bringing its
-// own source, or reading a message's ranges, names both (#697).
+// answers, the label a band-limited map carries (#637). `ByteSource` is what
+// `Grib1Reader` reads through and `ByteRange` is how a message records its
+// sections, so a caller bringing its own source, or reading a message's ranges,
+// names both (#697).
 /// The shared allocation cap this crate's own cap is built from (#707), so a
 /// consumer of this crate alone can name the bar every reader is held to
 /// without a `fieldglass-core` line of its own.
@@ -116,6 +116,15 @@ pub use reader::{
     forecast_seconds, forecast_seconds_with_number_included, level_type_str, level_unit,
     level_value, level_value_str, reference_time, time_range_unit_seconds,
 };
+pub use tables::{
+    ParameterEntry, lookup_level_type, lookup_parameter, lookup_time_unit, unresolved_parameter,
+};
+/// Originating centers come from the generated CCT table (#440). The
+/// sub-center lookup is WMO Common Code Table C-12, shared with GRIB2 and kept
+/// in `fieldglass-core`; it is re-exported beside the center lookup so a
+/// consumer rendering a message header needs no `fieldglass-core` line of its
+/// own.
+pub use tables_cct::{lookup_centre, lookup_sub_centre};
 
 /// Compiles and runs the README's usage snippet as a doc test, so the crate's
 /// crates.io front page cannot drift from the API it describes (#539).
@@ -126,3 +135,73 @@ pub use reader::{
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
+
+/// The API this crate keeps internal stays internal (#1076): each
+/// `compile_fail` block below must fail to compile. Stable rustdoc does not
+/// check the error code a block names, so a block passes on any failure at
+/// all. Each is therefore followed by a twin that takes the public route
+/// instead and compiles, which is what makes the failing block evidence
+/// about the internal name rather than about a typo beside it.
+/// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
+///
+/// The reader's message list is read through `messages()`.
+///
+/// ```compile_fail,E0616
+/// fn count(reader: &fieldglass_grib1::Grib1Reader) -> usize {
+///     reader.messages.len()
+/// }
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// fn count(reader: &fieldglass_grib1::Grib1Reader) -> usize {
+///     reader.messages().len()
+/// }
+/// ```
+///
+/// A message's sections are read through accessors.
+///
+/// ```compile_fail,E0616
+/// fn offset(message: &fieldglass_grib1::Grib1Message) -> u64 {
+///     message.byte_offset
+/// }
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// fn offset(message: &fieldglass_grib1::Grib1Message) -> u64 {
+///     message.byte_offset()
+/// }
+/// ```
+///
+/// The packing trait is not public, so no caller implements or names it.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_grib1::Grib1Packing;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_grib1::Grib1Reader;
+/// ```
+///
+/// Nor are the section parsers.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_grib1::parse_bds_header;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_grib1::{BdsHeader, Grib1Reader};
+/// use fieldglass_core::FieldglassError;
+/// fn header(reader: &Grib1Reader) -> Result<BdsHeader, FieldglassError> {
+///     reader.bds_header(0)
+/// }
+/// ```
+#[cfg(doctest)]
+struct InternalApi;

@@ -19,17 +19,17 @@
 //! [`ProductTemplate::Unsupported`], with its octets, so callers still see
 //! the section header without erroring out.
 
-use crate::section::{SectionHeader, parse_section_header};
+use crate::section::SectionHeader;
 use fieldglass_core::{FieldglassError, bits::sign_magnitude_to_i64};
 
 /// Section number for the Product Definition Section.
-pub const PDS_SECTION_NUMBER: u8 = 4;
+pub(crate) const PDS_SECTION_NUMBER: u8 = 4;
 
 /// Sentinel marking a 4-byte unsigned PDS field as "missing" (all ones).
-pub const U32_MISSING: u32 = 0xFFFF_FFFF;
+pub(crate) const U32_MISSING: u32 = 0xFFFF_FFFF;
 
 /// Sentinel marking a 1-byte surface-type/code field as "missing".
-pub const U8_MISSING: u8 = 0xFF;
+pub(crate) const U8_MISSING: u8 = 0xFF;
 
 /// `scaled_value × 10^-scale_factor`, the way GRIB2 states a fixed surface,
 /// a scaled limit or a shape-of-the-Earth radius, as the `f64` nearest the
@@ -135,6 +135,7 @@ fn read_fixed_surface(bytes: &[u8]) -> FixedSurface {
 ///
 /// "Missing" surfaces are common in PDS — for a single-level field the
 /// second surface is type 255 (missing) and both scale fields are 0xFF.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FixedSurface {
     /// The surface type (Code Table 4.5); 255 is the "missing" sentinel.
@@ -163,6 +164,7 @@ impl FixedSurface {
 
 /// One row of the time-range-specification table that follows the end
 /// timestamp in templates 4.8 / 4.11.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimeRangeSpec {
     /// WMO Code Table 4.10 — statistical process (average, accumulation, …).
@@ -180,7 +182,34 @@ pub struct TimeRangeSpec {
     pub increment: u32,
 }
 
+impl TimeRangeSpec {
+    /// One time range, in §4's octet order: the statistical process (Code
+    /// Table 4.10), the increment type (4.11), the length's unit (4.4) and
+    /// the length, then the increment's unit (4.4) and the increment. What
+    /// [`statistical_window`](crate::statistical_window) takes, for a caller
+    /// that holds the steps without the message.
+    #[must_use]
+    pub const fn new(
+        stat_process: u8,
+        time_increment_type: u8,
+        stat_length_unit: u8,
+        stat_length: u32,
+        increment_unit: u8,
+        increment: u32,
+    ) -> Self {
+        Self {
+            stat_process,
+            time_increment_type,
+            stat_length_unit,
+            stat_length,
+            increment_unit,
+            increment,
+        }
+    }
+}
+
 /// Time-statistical-processing block shared by templates 4.8 and 4.11.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatisticalProcessing {
     /// End-of-interval year, four digits.
@@ -222,6 +251,7 @@ impl StatisticalProcessing {
 /// Fields shared by every "horizontal level/layer" template (4.0 / 4.8 / 4.11):
 /// the parameter triple, generating-process metadata, forecast time, and the
 /// two fixed surfaces.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HorizontalProductCommon {
     /// WMO Code Table 4.1 (keyed by discipline).
@@ -251,6 +281,7 @@ pub struct HorizontalProductCommon {
 }
 
 /// Template 4.0 — analysis or forecast at a horizontal level or layer.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Template40 {
     /// The parameter, generating process, forecast time and surfaces.
@@ -258,6 +289,7 @@ pub struct Template40 {
 }
 
 /// Template 4.8 — as 4.0, but statistically processed over a time interval.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Template48 {
     /// The parameter, generating process, forecast time and surfaces.
@@ -267,6 +299,7 @@ pub struct Template48 {
 }
 
 /// Template 4.11 — as 4.8, for one member of an ensemble.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Template411 {
     /// The parameter, generating process, forecast time and surfaces.
@@ -308,6 +341,7 @@ pub enum ProductTemplate {
 
 /// One limit of a size or wavelength range: a scale factor and a scaled
 /// value, both sign-magnitude, as a fixed surface's are.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScaledLimit {
     /// Decimal scale factor, or `None` when the octet is the missing sentinel.
@@ -329,6 +363,7 @@ impl ScaledLimit {
 /// A range of aerosol particle sizes or of wavelengths: the type of interval
 /// (Code Table 4.91: below the first limit, between the two, …) and its two
 /// limits. Eleven octets on the wire.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TypedInterval {
     /// Code Table 4.91; 255 is missing, and then neither limit means anything.
@@ -341,6 +376,7 @@ pub struct TypedInterval {
 
 /// The ensemble block of a member forecast: Code Table 4.6 type, which
 /// member, and how many there are.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnsembleBlock {
     /// WMO Code Table 4.6 — type of ensemble forecast.
@@ -387,6 +423,7 @@ pub struct EnsembleBlock {
 ///   template is 45 octets long. eccodes once wrote it in four signed octets
 ///   (its GRIB-29) and reads a 4.44 of any other length that way; so does this
 ///   reader, since the section length tells the two apart.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConstituentTemplate {
     /// The template number, 40 to 48.
@@ -472,6 +509,7 @@ fn constituent_layout(number: u16) -> Option<ConstituentLayout> {
 /// | 4.10 | percentile (1) | statistics |
 /// | 4.12 | derived forecast and members (2) | statistics |
 /// | 4.15 | statistical process, spatial processing, points used (3) | — |
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SharedLayoutTemplate {
     /// The template number.
@@ -503,6 +541,7 @@ fn shared_layout(number: u16) -> Option<(usize, bool)> {
 }
 
 /// Parsed contents of the Product Definition Section.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProductDefinitionSection {
     /// Length of the section in bytes, from its own 4-octet length prefix.
@@ -614,14 +653,17 @@ impl ProductDefinitionSection {
     }
 }
 
+#[cfg(test)]
 /// Parse the Product Definition Section starting at `bytes[0]`.
-pub fn parse_product_definition(bytes: &[u8]) -> Result<ProductDefinitionSection, FieldglassError> {
-    let header = parse_section_header(bytes)?;
+pub(crate) fn parse_product_definition(
+    bytes: &[u8],
+) -> Result<ProductDefinitionSection, FieldglassError> {
+    let header = crate::section::parse_section_header(bytes)?;
     parse_product_definition_with_header(bytes, header)
 }
 
 /// Variant for callers that have already read the section header.
-pub fn parse_product_definition_with_header(
+pub(crate) fn parse_product_definition_with_header(
     bytes: &[u8],
     header: SectionHeader,
 ) -> Result<ProductDefinitionSection, FieldglassError> {

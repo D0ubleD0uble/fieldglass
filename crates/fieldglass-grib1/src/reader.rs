@@ -29,25 +29,23 @@ pub struct Grib1Message {
     /// Position of the message in the reader — the index the decode entry
     /// points take. The position in the file for a scanned reader; `0` for one
     /// built by [`Grib1Reader::from_message_at`], which holds only that message.
-    pub message_index: usize,
+    pub(crate) message_index: usize,
     /// Byte offset of the message's `GRIB` magic within the file.
-    pub byte_offset: u64,
+    pub(crate) byte_offset: u64,
     /// Section 0, parsed.
-    pub is: IndicatorSection,
+    pub(crate) is: IndicatorSection,
     /// Section 1, parsed.
-    pub pds: ProductDefinition,
+    pub(crate) pds: ProductDefinition,
     /// Section 2, parsed, or `None` when the message declares no GDS — the
-    /// grid is then whatever `pds.grid_number` predefines.
-    pub gds: Option<GridDescription>,
+    /// grid is then whatever `pds().grid_number` predefines.
+    pub(crate) gds: Option<GridDescription>,
     /// Byte range of the Bit Map Section within the file, if one is present.
-    pub bms_range: Option<ByteRange>,
+    pub(crate) bms_range: Option<ByteRange>,
     /// Byte range of the Binary Data Section within the file.
-    pub bds_range: ByteRange,
+    pub(crate) bds_range: ByteRange,
     /// N, PDS octets 22-23, which [`ProductDefinition`] does not carry.
     /// Recorded while the scan holds the PDS, so
-    /// [`Grib1Reader::number_included`] costs no second read (#1684), and
-    /// kept on the message so it follows the message wherever a caller moves
-    /// it in [`Grib1Reader::messages`].
+    /// [`Grib1Reader::number_included`] costs no second read (#1684).
     number_included: u16,
     /// The ensemble member the center's PDS extension names, read while the
     /// scan holds the PDS, as `number_included` is (#1793).
@@ -61,6 +59,7 @@ pub struct Grib1Message {
 /// marks a bitmap-masked cell or grid point. Such a field is not a single
 /// renderable 2-D panel, which is why it has its own decode entry rather than
 /// flowing through [`Grib1Reader::decode_message_values`].
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatrixField {
     /// Grid columns (points per row).
@@ -78,7 +77,7 @@ pub struct MatrixField {
 /// Byte index of the PDS `p1` (forecast period) octet within a GRIB1 message,
 /// counted from the start of the IS. The IS is 8 bytes; `p1` sits at PDS
 /// offset 18 (octet 19 in 1-indexed WMO terminology).
-pub const PDS_P1_OFFSET_FROM_MESSAGE_START: usize = 8 + 18;
+pub(crate) const PDS_P1_OFFSET_FROM_MESSAGE_START: usize = 8 + 18;
 
 /// GRIB1's section numbers, as a [`FieldglassErrorLocation`] names them: the PDS is section
 /// 1, the GDS 2, the BMS 3 and the BDS 4.
@@ -95,6 +94,52 @@ impl Grib1Message {
     fn data_location(&self) -> FieldglassErrorLocation {
         FieldglassErrorLocation::section(SECTION_BDS, self.bds_range.start)
             .in_message(self.message_index)
+    }
+
+    /// Position of the message in the reader — the index the decode entry
+    /// points take. The position in the file for a scanned reader; `0` for one
+    /// built by [`Grib1Reader::from_message_at`], which holds only that message.
+    #[must_use]
+    pub fn message_index(&self) -> usize {
+        self.message_index
+    }
+
+    /// Byte offset of the message's `GRIB` magic within the file.
+    #[must_use]
+    pub fn byte_offset(&self) -> u64 {
+        self.byte_offset
+    }
+
+    /// Section 0, the Indicator Section.
+    #[must_use]
+    pub fn is(&self) -> &IndicatorSection {
+        &self.is
+    }
+
+    /// Section 1, the Product Definition Section.
+    #[must_use]
+    pub fn pds(&self) -> &ProductDefinition {
+        &self.pds
+    }
+
+    /// Section 2, the Grid Description Section, or `None` when the message
+    /// declares none. The grid is then whatever `pds().grid_number`
+    /// predefines (see [`predefined_grid`](crate::predefined_grid)).
+    #[must_use]
+    pub fn gds(&self) -> Option<&GridDescription> {
+        self.gds.as_ref()
+    }
+
+    /// Byte range of the Bit Map Section within the file, if one is present.
+    #[must_use]
+    pub fn bms_range(&self) -> Option<ByteRange> {
+        self.bms_range
+    }
+
+    /// Byte range of the Binary Data Section within the file.
+    #[must_use]
+    pub fn bds_range(&self) -> ByteRange {
+        self.bds_range
     }
 
     /// Absolute file-byte offset of the PDS `p1` octet for this message.
@@ -120,6 +165,7 @@ pub const MAX_GRID_POINTS: usize = fieldglass_core::MAX_FIELD_POINTS;
 /// `matrixOfValues = 0` is an ordinary scalar field despite its label — so a
 /// consumer that routes on the packing label alone gets it wrong. Ask this
 /// instead.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grib1MessageKind {
     /// One value per grid point: [`Grib1Reader::decode_message_values`].
@@ -159,7 +205,7 @@ pub enum Grib1MessageKind {
 pub struct Grib1Reader<S = Vec<u8>> {
     source: S,
     /// Every message in the file, in the order they appear in it.
-    pub messages: Vec<Grib1Message>,
+    pub(crate) messages: Vec<Grib1Message>,
 }
 
 impl Grib1Reader<Vec<u8>> {
@@ -230,6 +276,41 @@ impl<S: ByteSource> Grib1Reader<S> {
         self.messages.len()
     }
 
+    /// Every message in the file, in the order they appear in it. Message `i`
+    /// here is what decode index `i` reads.
+    #[must_use]
+    pub fn messages(&self) -> &[Grib1Message] {
+        &self.messages
+    }
+
+    /// The message a decode index names, or `None` past
+    /// [`message_count`](Self::message_count).
+    #[must_use]
+    pub fn message(&self, message_index: usize) -> Option<&Grib1Message> {
+        self.messages.get(message_index)
+    }
+
+    /// The fixed header of a message's Binary Data Section (Section 4): how
+    /// its values are packed, the reference value, the binary scale and the
+    /// bits per value, and the extended header a complex or spectral packing
+    /// carries. It reads the whole section, and refuses one shorter than the
+    /// length its header states, as a decode would, but decodes no values;
+    /// [`packing_label`](Self::packing_label) reads only the header's bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`FieldglassError::OutOfRange`] past the last message, a read error
+    /// from the source, or [`FieldglassError::Parse`] when the section is too
+    /// short for the header it declares.
+    pub fn bds_header(&self, message_index: usize) -> Result<BdsHeader, FieldglassError> {
+        let msg = self
+            .messages
+            .get(message_index)
+            .ok_or_else(|| FieldglassError::out_of_range(message_index, self.messages.len()))?;
+        let bds_bytes = self.prefetch_then_read(&[msg.bds_range])?;
+        parse_bds_header(&bds_bytes).map_err(|e| e.at(msg.data_location()))
+    }
+
     /// Prefetch `ranges` as one batch, then read the first of them back.
     ///
     /// The shape every entry point below takes, so a remote source is asked once
@@ -244,7 +325,7 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// the index is out of range or the BDS header can't be parsed.
     ///
     /// Metadata only, and **bounded**: it reads at most
-    /// [`crate::bds::BDS_HEADER_PREFIX`] bytes of the section
+    /// the first 18 bytes of the section
     /// and never the packed data. It used to prefetch and read the whole BDS to
     /// parse eleven bytes of it, which over a buffer is free and over a transport
     /// downloads the field to answer a metadata question — once per message in a

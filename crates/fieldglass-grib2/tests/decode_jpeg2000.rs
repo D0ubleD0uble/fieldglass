@@ -51,7 +51,10 @@ fn jpeg2000_on_a_lambert_grid_decodes_against_eccodes_oracle() {
     let bytes = std::fs::read(Path::new("tests/fixtures").join(fixture)).expect("fixture");
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
     assert!(
-        matches!(reader.messages[0].gds.template, GridTemplate::Lambert(_)),
+        matches!(
+            reader.messages()[0].gds().template,
+            GridTemplate::Lambert(_)
+        ),
         "{fixture}: GDS template 3.30 (Lambert Conformal)"
     );
 }
@@ -60,19 +63,27 @@ fn check_against_oracle(fixture: &str) {
     let (bytes, oracle) = load(fixture);
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
     assert_eq!(
-        reader.messages.len(),
+        reader.messages().len(),
         1,
         "{fixture}: single-message fixture"
     );
 
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 40, "{fixture}: DRS template 5.40");
-    assert_eq!(msg.drs.template_name(), "jpeg", "{fixture}: template name");
+    let msg = &reader.messages()[0];
+    assert_eq!(
+        msg.drs().template_number,
+        40,
+        "{fixture}: DRS template 5.40"
+    );
+    assert_eq!(
+        msg.drs().template_name(),
+        "jpeg",
+        "{fixture}: template name"
+    );
 
     // §5 packing parameters must match the eccodes oracle exactly.
     let s5 = &oracle["section5"];
     let t = msg
-        .drs
+        .drs()
         .jpeg2000()
         .unwrap_or_else(|| panic!("{fixture}: §5 carries the JPEG 2000 template"));
     assert_eq!(

@@ -43,9 +43,8 @@ fn message_without_gds(grid_number: u8) -> Vec<u8> {
 fn gds_absent_message_resolves_predefined_grid_2() {
     let bytes = message_without_gds(2);
     let reader = Grib1Reader::from_bytes(bytes).expect("message parses");
-    let gds = reader.messages[0]
-        .gds
-        .as_ref()
+    let gds = reader.messages()[0]
+        .gds()
         .expect("predefined grid 2 fills in the absent GDS");
     assert_eq!(gds.grid_type_name(), "latlon");
     assert_eq!(gds.dimensions(), Some((144, 73)));
@@ -57,5 +56,5 @@ fn gds_absent_with_unknown_grid_number_stays_none() {
     // grid_number 255 = "no predefined grid"; the message keeps no geometry.
     let bytes = message_without_gds(255);
     let reader = Grib1Reader::from_bytes(bytes).expect("message parses");
-    assert!(reader.messages[0].gds.is_none());
+    assert!(reader.messages()[0].gds().is_none());
 }

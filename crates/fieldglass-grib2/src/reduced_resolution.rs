@@ -37,7 +37,7 @@ use fieldglass_core::{FieldglassError, GridGeometry};
 /// from [`Default`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct DecodeOptions {
+pub struct RasterOptions {
     /// How many of the finest wavelet levels to discard: `0` decodes the
     /// message's own field, `1` a half-size one, `2` a quarter-size one.
     ///
@@ -49,7 +49,7 @@ pub struct DecodeOptions {
     pub reduction: u8,
 }
 
-impl DecodeOptions {
+impl RasterOptions {
     /// The one field this type has.
     ///
     /// A constructor rather than a struct literal because the type is
@@ -76,11 +76,11 @@ impl DecodeOptions {
 /// raster at all:
 ///
 /// ```compile_fail
-/// # use fieldglass_grib2::{DecodeOptions, Grib2Reader};
+/// # use fieldglass_grib2::{RasterOptions, Grib2Reader};
 /// fn stats(values: &[Option<f64>]) -> usize { values.len() }
 /// # fn demo(reader: &Grib2Reader) {
 /// let coarse = reader
-///     .decode_message_raster_with(0, DecodeOptions::new(1))
+///     .decode_message_raster_with(0, RasterOptions::new(1))
 ///     .expect("a 5.40 message");
 /// // A `ReducedRaster` is not a decoded field, and this does not compile.
 /// stats(&coarse);
@@ -93,11 +93,11 @@ impl DecodeOptions {
 /// `stats(&coarse)` rather than about a typo in the two lines over it:
 ///
 /// ```
-/// # use fieldglass_grib2::{DecodeOptions, Grib2Reader};
+/// # use fieldglass_grib2::{RasterOptions, Grib2Reader};
 /// fn stats(values: &[Option<f64>]) -> usize { values.len() }
 /// # fn demo(reader: &Grib2Reader) {
 /// let coarse = reader
-///     .decode_message_raster_with(0, DecodeOptions::new(1))
+///     .decode_message_raster_with(0, RasterOptions::new(1))
 ///     .expect("a 5.40 message");
 /// stats(coarse.display_values());
 /// # }
@@ -203,7 +203,18 @@ impl ReducedRaster {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gds::{GridTemplate, SCAN_ALTERNATE_ROWS, SCAN_J_CONSECUTIVE};
+    use crate::reader::Grib2Reader;
     use fieldglass_core::LatLonParams;
+
+    /// A committed fixture, read the way `tests/decode_reduced.rs` reads them.
+    /// The four guards below edit a parsed section, which only code inside the
+    /// crate can do since a message's fields are private (#1076).
+    fn fixture_reader(fixture: &str) -> Grib2Reader {
+        let bytes = std::fs::read(std::path::Path::new("tests/fixtures").join(fixture))
+            .unwrap_or_else(|e| panic!("read fixture {fixture}: {e}"));
+        Grib2Reader::from_bytes(bytes).unwrap_or_else(|e| panic!("{fixture} parses: {e:?}"))
+    }
 
     fn geometry(ni: u32, nj: u32) -> GridGeometry {
         GridGeometry::LatLon(LatLonParams {
@@ -262,7 +273,114 @@ mod tests {
     /// reaches every field through the constructor or `Default`.
     #[test]
     fn the_options_default_to_the_message_field() {
-        assert_eq!(DecodeOptions::default().reduction, 0);
-        assert_eq!(DecodeOptions::new(3).reduction, 3);
+        assert_eq!(RasterOptions::default().reduction, 0);
+        assert_eq!(RasterOptions::new(3).reduction, 3);
+    }
+
+    /// The two scanning-mode guards, reached by setting the flag on a parsed
+    /// message — no producer ships JPEG 2000 under either, and the guards must
+    /// hold anyway. Both orders are undone *after* the packing decodes, so a
+    /// wavelet low-pass of the stored raster has no undo.
+    #[test]
+    fn an_exotic_scan_order_is_refused() {
+        for (flag, expected) in [
+            (SCAN_ALTERNATE_ROWS, "alternate-row"),
+            (SCAN_J_CONSECUTIVE, "j-consecutive"),
+        ] {
+            let mut r = fixture_reader("jpeg2000_regular_latlon.grib2");
+            let GridTemplate::LatLon(t) =
+                &mut std::sync::Arc::make_mut(&mut r.messages[0].gds).template
+            else {
+                panic!("the fixture is a regular lat/lon grid")
+            };
+            t.scanning_mode |= flag;
+            let err = r
+                .decode_message_raster_with(0, RasterOptions::new(1))
+                .expect_err("an exotic scan order has no coarse form");
+            assert!(err.to_string().contains(expected), "{}", err);
+        }
+    }
+
+    /// A reduced grid's rows differ in width, so its codestream is not the raster
+    /// the rows expand into. Reached by giving a reduced Gaussian message the RAP
+    /// fixture's §5 — no file pairs the two, and the guard must hold anyway.
+    #[test]
+    fn a_reduced_grid_is_refused() {
+        let jpeg = fixture_reader("rap_jpeg2000_lambert.grib2").messages()[0]
+            .drs()
+            .clone();
+        let mut r = fixture_reader("reduced_gaussian_pressure_level.grib2");
+        assert!(
+            r.messages()[0].gds().points_per_row().is_some(),
+            "the fixture is a reduced grid"
+        );
+        r.messages[0].drs = jpeg;
+        let err = r
+            .decode_message_raster_with(0, RasterOptions::new(1))
+            .expect_err("a ragged grid has no coarse raster");
+        assert!(err.to_string().contains("reduced grid"), "{}", err);
+    }
+
+    /// A family with no derivable coarse geometry is refused by name. A regular
+    /// Gaussian grid is the case: its rows are Gauss–Legendre nodes, and every
+    /// other node is not the half-order quadrature — see
+    /// [`GridGeometry::subsampled`]. Reached the same way, by giving it the RAP
+    /// fixture's §5.
+    #[test]
+    fn a_family_with_no_coarse_geometry_is_refused() {
+        let jpeg = fixture_reader("rap_jpeg2000_lambert.grib2").messages()[0]
+            .drs()
+            .clone();
+        let mut r = fixture_reader("regular_gaussian_f32.grib2");
+        assert!(
+            r.messages()[0].gds().points_per_row().is_none(),
+            "the fixture is a regular Gaussian grid, not a reduced one"
+        );
+        r.messages[0].drs = jpeg;
+        let err = r
+            .decode_message_raster_with(0, RasterOptions::new(1))
+            .expect_err("a Gaussian grid has no derivable coarse geometry");
+        let text = err.to_string();
+        assert!(
+            text.contains("no derivable geometry") && text.contains("gaussian"),
+            "{text}"
+        );
+    }
+
+    /// §3's own point count must agree with the shape its template declares, and
+    /// the shape must stay under the raster cap — the two guards
+    /// `decode_message_values` applies before it sizes anything, restated on the
+    /// coarse path because that path does not go through it.
+    ///
+    /// Both are reached by editing the parsed §3 of a real JPEG 2000 message. The
+    /// cap is the one a decode fuzz target found: a corrupted `ni`/`nj` naming a
+    /// hundred-million-point grid the file carries no data for, whose constant
+    /// field then allocates gigabytes.
+    #[test]
+    fn a_section_that_disagrees_with_itself_is_refused() {
+        let mut r = fixture_reader("jpeg2000_regular_latlon.grib2");
+        std::sync::Arc::make_mut(&mut r.messages[0].gds).num_data_points += 1;
+        let err = r
+            .decode_message_raster_with(0, RasterOptions::new(1))
+            .expect_err("the section disagrees with its own template");
+        let text = err.to_string();
+        assert!(
+            text.contains("disagree with the GDS-declared 497 data points"),
+            "{text}"
+        );
+
+        let mut r = fixture_reader("jpeg2000_regular_latlon.grib2");
+        let GridTemplate::LatLon(t) =
+            &mut std::sync::Arc::make_mut(&mut r.messages[0].gds).template
+        else {
+            panic!("the fixture is a regular lat/lon grid")
+        };
+        (t.ni, t.nj) = (20_000, 20_000);
+        // Agreeing with itself, so the cap is what refuses and not the check above.
+        std::sync::Arc::make_mut(&mut r.messages[0].gds).num_data_points = 400_000_000;
+        let err = r
+            .decode_message_raster_with(0, RasterOptions::new(1))
+            .expect_err("400 million points is past the cap");
+        assert!(err.to_string().contains("exceeds cap of"), "{}", err);
     }
 }

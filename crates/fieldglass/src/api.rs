@@ -2792,8 +2792,8 @@ impl Georef {
     /// two hosts disagree in public (#645).
     ///
     /// So `declared` is the decoder's own string —
-    /// `fieldglass_grib1::gds::GridDescription::grid_type_name`,
-    /// `fieldglass_grib2::gds::GridDefinitionSection::template_name` — read
+    /// `fieldglass_grib1::GridDescription::grid_type_name`,
+    /// `fieldglass_grib2::GridDefinitionSection::template_name` — read
     /// rather than re-derived, the way `raster_bounds` is (#543).
     ///
     /// A geometry with no grid points is reported [`Placement::NoRaster`]; see

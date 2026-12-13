@@ -29,7 +29,7 @@ const IEEE_DATA_OFFSET: usize = 12;
 
 #[derive(Debug)]
 /// The [`Grib1Packing`] decoder for IEEE floating-point packing (`grid_ieee`).
-pub struct IeeePacking;
+pub(crate) struct IeeePacking;
 
 impl Grib1Packing for IeeePacking {
     fn decode(

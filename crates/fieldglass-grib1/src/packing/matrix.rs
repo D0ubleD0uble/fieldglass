@@ -138,7 +138,7 @@ fn parse_matrix_header(bds: &[u8], section_len: usize) -> Result<MatrixHeader, F
 
 #[derive(Debug)]
 /// The [`Grib1Packing`] decoder for the `matrixOfValues` form of simple packing.
-pub struct MatrixPacking;
+pub(crate) struct MatrixPacking;
 
 impl Grib1Packing for MatrixPacking {
     fn decode(
@@ -236,7 +236,7 @@ pub(crate) fn is_matrix_of_values(bds: &[u8], header: &BdsHeader) -> bool {
 /// consecutively in their on-the-wire order; `None` marks a bitmap-masked
 /// cell or grid point.
 #[derive(Debug, Clone)]
-pub struct MatrixValues {
+pub(crate) struct MatrixValues {
     /// Rows of each grid point's matrix (`NR`).
     pub nr: usize,
     /// Columns of each grid point's matrix (`NC`).

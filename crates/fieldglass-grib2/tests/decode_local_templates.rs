@@ -42,15 +42,16 @@ fn assert_decode_matches_oracle(fixture: &str, expected_template: u16, packing_n
     let (bytes, oracle) = load(fixture);
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
 
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
     assert_eq!(
-        msg.drs.template_number, expected_template,
+        msg.drs().template_number,
+        expected_template,
         "{fixture}: DRS template number",
     );
     // The local template decodes *through* a registered codec, so its
     // human-readable packing name is that codec's.
     assert_eq!(
-        msg.drs.template_name(),
+        msg.drs().template_name(),
         packing_name,
         "{fixture}: decodes via the {packing_name} codec",
     );

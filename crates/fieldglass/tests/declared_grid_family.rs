@@ -58,16 +58,16 @@ fn decoder_families(path: &Path, bytes: Vec<u8>) -> Vec<Option<String>> {
     if is_grib1 {
         fieldglass_grib1::Grib1Reader::from_bytes(bytes)
             .expect("the fixture parses")
-            .messages
+            .messages()
             .iter()
-            .map(|m| m.gds.as_ref().map(|g| g.grid_type_name().to_string()))
+            .map(|m| m.gds().map(|g| g.grid_type_name().to_string()))
             .collect()
     } else {
         fieldglass_grib2::Grib2Reader::from_bytes(bytes)
             .expect("the fixture parses")
-            .messages
+            .messages()
             .iter()
-            .map(|m| Some(m.gds.template_name()))
+            .map(|m| Some(m.gds().template_name()))
             .collect()
     }
 }

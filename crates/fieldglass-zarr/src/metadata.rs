@@ -30,6 +30,7 @@ use crate::dtype::DType;
 ///
 /// v2 states this as `order`; v3 has no equivalent and expresses the same thing
 /// as a `transpose` codec, which is why this does not reach the v3 arm.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElementOrder {
     /// Row-major, the default.

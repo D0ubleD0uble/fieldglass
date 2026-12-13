@@ -442,20 +442,20 @@ pub struct UnsupportedVariableMeta {
 }
 
 fn dataset_meta_from(reader: &NetcdfReader) -> DatasetMeta {
-    let label = reader.backing.label().to_string();
+    let label = reader.backing().label().to_string();
     // HDF5 / NetCDF-4: resolve the dimension-scale convention (decision 0003) to
     // the same dimensions / variables / attributes the classic backing exposes.
     // Resolution is fallible (a layout outside the decoded subset); on failure we
     // fall back to the format-only view with the reason in `note`, so the file
     // still opens and the superblock still renders.
-    if let NetcdfBacking::Hdf5(probe) = &reader.backing {
+    if let NetcdfBacking::Hdf5(probe) = reader.backing() {
         let superblock = Some(probe.superblock_version as i32);
         return match reader.hdf5_metadata_with_unread() {
             Ok((meta, unread)) => hdf5_dataset_meta(label, superblock, meta, unread),
             Err(e) => hdf5_unparsed_meta(label, superblock, &e.to_string()),
         };
     }
-    match &reader.backing {
+    match reader.backing() {
         NetcdfBacking::Classic(h) => {
             let dim_names: Vec<String> = h.dimensions.iter().map(|d| d.name.clone()).collect();
             // The view resolves the record dimension to the file's record count
@@ -528,6 +528,29 @@ fn dataset_meta_from(reader: &NetcdfReader) -> DatasetMeta {
         }
         // HDF5 is handled above, before this match is reached.
         NetcdfBacking::Hdf5(_) => unreachable!("HDF5 backing resolved before the match"),
+        // `NetcdfBacking` is `#[non_exhaustive]`. A backing a later
+        // `fieldglass-netcdf` adds opens with its name and no metadata, rather
+        // than panicking in the editor.
+        other => unknown_backing_meta(other.label()),
+    }
+}
+
+/// The view of a file on a backing this build does not describe: its name,
+/// and a note that says nothing past it was read.
+fn unknown_backing_meta(label: &str) -> DatasetMeta {
+    DatasetMeta {
+        backing: "unknown".to_string(),
+        backing_label: label.to_string(),
+        fully_parsed: false,
+        note: Some(format!(
+            "This build does not describe {label} files, so only the format was recognized."
+        )),
+        dimensions: Vec::new(),
+        global_attributes: Vec::new(),
+        global_attributes_not_read: None,
+        variables: Vec::new(),
+        hdf5_superblock_version: None,
+        unsupported_variables: Vec::new(),
     }
 }
 
@@ -649,6 +672,19 @@ mod unresolved_hdf5_note_tests {
         assert_eq!(note("the tail is cut."), expected);
         assert_eq!(note("the tail is cut"), expected);
         assert!(!note("a.").contains(".)"));
+    }
+
+    /// No `NetcdfBacking` value reaches the `other` arm today, since a caller
+    /// cannot build a variant the crate does not have, so the arm's view is
+    /// checked directly: it names the backing and says it is not parsed.
+    #[test]
+    fn an_unknown_backing_opens_with_its_name_and_no_metadata() {
+        let meta = unknown_backing_meta("Some future layout");
+        assert!(!meta.fully_parsed);
+        assert_eq!(meta.backing_label, "Some future layout");
+        assert!(meta.note.expect("a note").contains("Some future layout"));
+        assert!(meta.variables.is_empty() && meta.dimensions.is_empty());
+        assert_eq!(meta.hdf5_superblock_version, None);
     }
 }
 
@@ -9052,9 +9088,9 @@ mod curvilinear_render_tests {
         // replaced would have failed on a classic file. These fixtures are
         // NetCDF-4, so say so rather than letting a swap pass quietly.
         assert!(
-            matches!(reader.backing, NetcdfBacking::Hdf5(_)),
+            matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
             "expected HDF5 backing, got {:?}",
-            reader.backing.label()
+            reader.backing().label()
         );
         let view = reader.view().expect("hdf5 metadata");
         NetcdfFile {
@@ -9531,7 +9567,7 @@ mod curvilinear_render_tests {
     fn nc_classic(bytes: &[u8]) -> NetcdfFile {
         let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("fixture parses");
         assert!(
-            matches!(reader.backing, NetcdfBacking::Classic(_)),
+            matches!(reader.backing(), NetcdfBacking::Classic(_)),
             "expected a classic backing"
         );
         let view = reader.view().expect("classic view");

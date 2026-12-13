@@ -3,15 +3,16 @@
 //! superblock probe. See `classic.rs` and `hdf5.rs` for the per-layout work.
 
 use crate::classic::{self, ClassicHeader};
-#[cfg(doc)]
-use crate::geometry::extract_plane;
 use crate::geometry::{DatasetView, VarView};
 use crate::hdf5::{self, Hdf5Probe};
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::CfUnpacking;
 use fieldglass_core::bytes::ByteSource;
+#[cfg(doc)]
+use fieldglass_core::cf::extract_plane;
 
 /// Which on-disk layout backs a NetCDF file.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub enum NetcdfBacking {
     /// CDF-1 / CDF-2 / CDF-5 — fully parsed at the header level.
@@ -51,7 +52,7 @@ impl NetcdfBacking {
 pub struct NetcdfReader<S = Vec<u8>> {
     /// Which on-disk layout the file turned out to be, with whatever the probe
     /// resolved eagerly for it.
-    pub backing: NetcdfBacking,
+    pub(crate) backing: NetcdfBacking,
     source: S,
 }
 
@@ -122,6 +123,13 @@ impl<S: ByteSource> NetcdfReader<S> {
             }
         };
         Ok(Self { backing, source })
+    }
+
+    /// Which on-disk layout the file turned out to be, with whatever the probe
+    /// resolved eagerly for it.
+    #[must_use]
+    pub fn backing(&self) -> &NetcdfBacking {
+        &self.backing
     }
 
     /// The source the reader reads through.

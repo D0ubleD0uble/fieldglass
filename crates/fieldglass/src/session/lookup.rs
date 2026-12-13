@@ -543,7 +543,7 @@ struct Facts {
 /// [`Facts`] of a GRIB1 message.
 #[cfg(feature = "grib1")]
 fn grib1_facts(reader: &fieldglass_grib1::Grib1Reader<super::Bytes>, index: usize) -> Facts {
-    let pds = &reader.messages[index].pds;
+    let pds = reader.messages()[index].pds();
     let lead_seconds = match reader.number_included(index).ok() {
         Some(n) => fieldglass_grib1::forecast_seconds_with_number_included(pds, n),
         None => fieldglass_grib1::forecast_seconds(pds),
@@ -588,7 +588,7 @@ fn grib1_layer(code: u8, centre: u8) -> bool {
 /// [`Facts`] of a GRIB2 field.
 #[cfg(feature = "grib2")]
 fn grib2_facts(message: &fieldglass_grib2::Grib2Message) -> Facts {
-    let Some(common) = message.pds.common() else {
+    let Some(common) = message.pds().common() else {
         return Facts::default();
     };
     let code = |s: &fieldglass_grib2::FixedSurface| type_of_level::SurfaceCode {
@@ -599,11 +599,11 @@ fn grib2_facts(message: &fieldglass_grib2::Grib2Message) -> Facts {
     let first = code(&common.first_surface);
     let pressure_in_pascals = first.surface_type == 100 && below_one_hectopascal(&first);
     let surface = type_of_level::Grib2Surface {
-        centre: message.ids.centre,
+        centre: message.ids().centre,
         first,
         second: code(&common.second_surface),
         pressure_in_pascals,
-        coordinate_values: message.pds.num_coordinate_values,
+        coordinate_values: message.pds().num_coordinate_values,
     };
     let unit = common.forecast_time_unit;
     let lead_seconds = match common.forecast_time {
@@ -618,7 +618,7 @@ fn grib2_facts(message: &fieldglass_grib2::Grib2Message) -> Facts {
         level: grib2_level(
             &first,
             pressure_in_pascals,
-            matches!(message.ids.production_status, 4 | 5),
+            matches!(message.ids().production_status, 4 | 5),
         ),
         lead_seconds,
     }
@@ -896,7 +896,7 @@ impl Session {
             #[cfg(feature = "grib1")]
             super::Reader::Grib1(r) => grib1_facts(r, i),
             #[cfg(feature = "grib2")]
-            super::Reader::Grib2(r) => grib2_facts(&r.messages[i]),
+            super::Reader::Grib2(r) => grib2_facts(&r.messages()[i]),
             // A variable dataset has no messages to filter.
             #[allow(unreachable_patterns)]
             _ => {

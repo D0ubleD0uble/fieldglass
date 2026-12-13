@@ -34,8 +34,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fieldglass_grib1::tables::{lookup_level_type, lookup_time_unit};
 use fieldglass_grib1::{ProductDefinition, forecast_display, level_value_str};
+use fieldglass_grib1::{lookup_level_type, lookup_time_unit};
 use serde_json::Value;
 
 const ECCODES: &str = include_str!("fixtures/code_tables.eccodes.ref.json");
@@ -249,13 +249,14 @@ enum Reads {
 }
 
 fn reads(code: u8, centre: u8) -> Reads {
-    let pds = ProductDefinition {
-        level_type: code,
-        originating_centre: centre,
+    let pds = {
+        let mut p = pds();
+        p.level_type = code;
+        p.originating_centre = centre;
         // Nonzero, so a type with no value is shown to ignore them.
-        level_value_1: 3,
-        level_value_2: 7,
-        ..pds()
+        p.level_value_1 = 3;
+        p.level_value_2 = 7;
+        p
     };
     match level_value_str(&pds) {
         None => Reads::Nothing,
@@ -446,7 +447,7 @@ fn stamped_in(time_unit: u8, centre: u8, time_range: u8, p1: u8, p2: u8) -> Prod
     bytes[8 + 20 - 1] = p2;
     bytes[8 + 21 - 1] = time_range;
     let reader = fieldglass_grib1::Grib1Reader::from_bytes(bytes).expect("reader");
-    let pds = reader.messages.first().expect("one message").pds;
+    let pds = *reader.messages().first().expect("one message").pds();
     assert_eq!(pds.time_unit, time_unit, "the stamp reached the PDS");
     pds
 }
@@ -1213,23 +1214,24 @@ fn a_surface_field_reads_as_the_surface() {
     // wasmtime, which sees no absolute paths.
     let bytes = include_bytes!("fixtures/j_consecutive_latlon.grib1");
     let reader = fieldglass_grib1::Grib1Reader::from_bytes(bytes.to_vec()).expect("reader");
-    let msg = reader.messages.first().expect("one message");
-    assert_eq!(msg.pds.level_type, 1);
+    let msg = reader.messages().first().expect("one message");
+    assert_eq!(msg.pds().level_type, 1);
     assert_eq!(
-        fieldglass_grib1::level_type_str(&msg.pds),
+        fieldglass_grib1::level_type_str(msg.pds()),
         "Ground or water surface"
     );
-    assert_eq!(level_value_str(&msg.pds), None);
+    assert_eq!(level_value_str(msg.pds()), None);
 }
 
 #[test]
 fn ncep_243_is_the_convective_cloud_top_with_no_level_value() {
-    let at = |centre| ProductDefinition {
-        level_type: 243,
-        originating_centre: centre,
-        level_value_1: 3,
-        level_value_2: 7,
-        ..pds()
+    let at = |centre| {
+        let mut p = pds();
+        p.level_type = 243;
+        p.originating_centre = centre;
+        p.level_value_1 = 3;
+        p.level_value_2 = 7;
+        p
     };
     assert_eq!(
         fieldglass_grib1::level_type_str(&at(CENTRE_NCEP)),
@@ -1244,12 +1246,13 @@ fn ncep_243_is_the_convective_cloud_top_with_no_level_value() {
 fn level_type_210_is_ncep_cloud_top_or_wmo_isobaric_pascals() {
     // The one code where NCEP's local table and eccodes' master table (an
     // ECMWF extension it applies to every center) disagree.
-    let at = |centre| ProductDefinition {
-        level_type: 210,
-        originating_centre: centre,
-        level_value_1: 0x03,
-        level_value_2: 0xe8,
-        ..pds()
+    let at = |centre| {
+        let mut p = pds();
+        p.level_type = 210;
+        p.originating_centre = centre;
+        p.level_value_1 = 0x03;
+        p.level_value_2 = 0xe8;
+        p
     };
     assert_eq!(
         fieldglass_grib1::level_type_str(&at(98)),
@@ -1263,30 +1266,35 @@ fn level_type_210_is_ncep_cloud_top_or_wmo_isobaric_pascals() {
     assert_eq!(level_value_str(&at(CENTRE_NCEP)), None);
 }
 
+/// A PDS with every field set here. It starts from a real message's, because
+/// `ProductDefinition` is `#[non_exhaustive]` and cannot be built by a
+/// literal outside its crate (#1076); every field is then overwritten.
 fn pds() -> ProductDefinition {
-    ProductDefinition {
-        section_len: 28,
-        table_version: 2,
-        originating_centre: 74,
-        generating_process: 0,
-        grid_number: 255,
-        has_gds: true,
-        has_bms: false,
-        parameter_id: 11,
-        level_type: 1,
-        level_value_1: 0,
-        level_value_2: 0,
-        reference_year: 24,
-        reference_month: 1,
-        reference_day: 1,
-        reference_hour: 0,
-        reference_minute: 0,
-        time_unit: 1,
-        p1: 0,
-        p2: 0,
-        time_range: 0,
-        century: 21,
-        sub_centre: 0,
-        decimal_scale_factor: 0,
-    }
+    let bytes = include_bytes!("fixtures/j_consecutive_latlon.grib1");
+    let reader = fieldglass_grib1::Grib1Reader::from_bytes(bytes.to_vec()).expect("reader");
+    let mut p = *reader.messages()[0].pds();
+    p.section_len = 28;
+    p.table_version = 2;
+    p.originating_centre = 74;
+    p.generating_process = 0;
+    p.grid_number = 255;
+    p.has_gds = true;
+    p.has_bms = false;
+    p.parameter_id = 11;
+    p.level_type = 1;
+    p.level_value_1 = 0;
+    p.level_value_2 = 0;
+    p.reference_year = 24;
+    p.reference_month = 1;
+    p.reference_day = 1;
+    p.reference_hour = 0;
+    p.reference_minute = 0;
+    p.time_unit = 1;
+    p.p1 = 0;
+    p.p2 = 0;
+    p.time_range = 0;
+    p.century = 21;
+    p.sub_centre = 0;
+    p.decimal_scale_factor = 0;
+    p
 }

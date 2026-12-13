@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use fieldglass_grib1::tables::{ParameterEntry, lookup_parameter};
+use fieldglass_grib1::{ParameterEntry, lookup_parameter};
 use serde_json::Value;
 
 const ORACLE: &str = include_str!("fixtures/local_tables.eccodes.ref.json");

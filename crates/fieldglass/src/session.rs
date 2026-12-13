@@ -646,12 +646,12 @@ impl std::fmt::Debug for Reader {
             #[cfg(feature = "grib1")]
             Self::Grib1(r) => f
                 .debug_struct("Grib1")
-                .field("messages", &r.messages.len())
+                .field("messages", &r.messages().len())
                 .finish(),
             #[cfg(feature = "grib2")]
             Self::Grib2(r) => f
                 .debug_struct("Grib2")
-                .field("messages", &r.messages.len())
+                .field("messages", &r.messages().len())
                 .finish(),
             #[cfg(any(feature = "netcdf", feature = "zarr"))]
             Self::Arrays(a) => f.debug_struct("Arrays").field("format", &a.format).finish(),
@@ -3127,9 +3127,9 @@ impl Session {
     fn declared_raster(&self, i: usize) -> Option<(u32, u32)> {
         match &self.reader {
             #[cfg(feature = "grib1")]
-            Reader::Grib1(r) => r.messages[i].gds.as_ref().and_then(|g| g.dimensions()),
+            Reader::Grib1(r) => r.messages()[i].gds().and_then(|g| g.dimensions()),
             #[cfg(feature = "grib2")]
-            Reader::Grib2(r) => r.messages[i].gds.dimensions(),
+            Reader::Grib2(r) => r.messages()[i].gds().dimensions(),
             #[cfg(any(feature = "netcdf", feature = "zarr"))]
             Reader::Arrays(_) => None,
         }
@@ -3142,13 +3142,12 @@ impl Session {
     fn message_points_per_row(&self, i: usize) -> Option<Vec<u32>> {
         match &self.reader {
             #[cfg(feature = "grib1")]
-            Reader::Grib1(r) => r.messages[i]
-                .gds
-                .as_ref()
+            Reader::Grib1(r) => r.messages()[i]
+                .gds()
                 .and_then(|g| g.points_per_row())
                 .map(<[u32]>::to_vec),
             #[cfg(feature = "grib2")]
-            Reader::Grib2(r) => r.messages[i].gds.points_per_row().map(<[u32]>::to_vec),
+            Reader::Grib2(r) => r.messages()[i].gds().points_per_row().map(<[u32]>::to_vec),
             #[cfg(any(feature = "netcdf", feature = "zarr"))]
             Reader::Arrays(_) => None,
         }
@@ -3311,12 +3310,12 @@ impl Session {
             let (parameter, units) = match &self.reader {
                 #[cfg(feature = "grib1")]
                 Reader::Grib1(r) => {
-                    let (_, parameter, units) = grib1_parameter(&r.messages[i]);
+                    let (_, parameter, units) = grib1_parameter(&r.messages()[i]);
                     (parameter, units)
                 }
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => {
-                    let (_, parameter, units) = grib2_parameter(&r.messages[i]);
+                    let (_, parameter, units) = grib2_parameter(&r.messages()[i]);
                     (parameter, units)
                 }
                 #[cfg(any(feature = "netcdf", feature = "zarr"))]
@@ -3355,8 +3354,8 @@ impl Session {
                 None => match &self.reader {
                     #[cfg(feature = "grib1")]
                     Reader::Grib1(r) => {
-                        let msg = &r.messages[i];
-                        let gds = msg.gds.as_ref().ok_or_else(|| {
+                        let msg = &r.messages()[i];
+                        let gds = msg.gds().ok_or_else(|| {
                             Error::unsupported(
                                 "the message carries no grid description".to_string(),
                             )
@@ -3371,13 +3370,13 @@ impl Session {
                     }
                     #[cfg(feature = "grib2")]
                     Reader::Grib2(r) => {
-                        let msg = &r.messages[i];
-                        let geometry = GridGeometry::from(&*msg.gds);
+                        let msg = &r.messages()[i];
+                        let geometry = GridGeometry::from(msg.gds());
                         (
                             r.decode_message_raster(i)?,
                             geometry,
                             grib2_scan(msg),
-                            msg.gds.template_name(),
+                            msg.gds().template_name(),
                         )
                     }
                     #[cfg(any(feature = "netcdf", feature = "zarr"))]
@@ -3426,7 +3425,7 @@ impl Session {
             // message reports.
             #[cfg(feature = "grib2")]
             if let Reader::Grib2(r) = &self.reader
-                && grid_unresolved(&r.messages[i].gds)
+                && grid_unresolved(r.messages()[i].gds())
             {
                 field.georef.placement = Placement::GridUnresolved;
             }
@@ -3580,9 +3579,9 @@ impl Session {
                 // `Parse` there, and `decode` here.
                 let raster = r.decode_message_raster_with(
                     i,
-                    fieldglass_grib2::DecodeOptions::new(options.reduction),
+                    fieldglass_grib2::RasterOptions::new(options.reduction),
                 )?;
-                Ok(grib2_display_field(&r.messages[i], &raster, &decode))
+                Ok(grib2_display_field(&r.messages()[i], &raster, &decode))
             }
             #[cfg(feature = "grib1")]
             Reader::Grib1(_) => {
@@ -3662,7 +3661,7 @@ impl Session {
         }
         let prefix = fieldglass_grib2::MessagePrefix::parse(bytes)?;
         let raster =
-            prefix.decode_display(fieldglass_grib2::DecodeOptions::new(options.reduction))?;
+            prefix.decode_display(fieldglass_grib2::RasterOptions::new(options.reduction))?;
         let decode = DecodeOptions::new(options.dtype);
         Ok(grib2_display_field(prefix.message(), &raster, &decode))
     }
@@ -3859,14 +3858,14 @@ impl Session {
         let i = self.check_index(index)?;
         let name = match &self.reader {
             #[cfg(feature = "grib1")]
-            Reader::Grib1(r) => grib1_entry(&r.messages[i]).map(|p| p.name),
+            Reader::Grib1(r) => grib1_entry(&r.messages()[i]).map(|p| p.name),
             #[cfg(feature = "grib2")]
             Reader::Grib2(r) => {
-                let msg = &r.messages[i];
-                msg.pds.common().and_then(|common| {
+                let msg = &r.messages()[i];
+                msg.pds().common().and_then(|common| {
                     fieldglass_grib2::lookup_parameter(
-                        msg.ids.originator(),
-                        msg.is.discipline,
+                        msg.ids().originator(),
+                        msg.is().discipline,
                         common.parameter_category,
                         common.parameter_number,
                     )
@@ -4391,8 +4390,8 @@ impl Session {
             match &self.reader {
                 #[cfg(feature = "grib1")]
                 Reader::Grib1(r) => {
-                    let msg = &r.messages[i];
-                    let gds = msg.gds.as_ref().ok_or_else(|| {
+                    let msg = &r.messages()[i];
+                    let gds = msg.gds().ok_or_else(|| {
                         Error::unsupported("the message carries no grid description")
                     })?;
                     // `raster_bounds`, not `bounds`: this is where the values
@@ -4410,16 +4409,16 @@ impl Session {
                 }
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => {
-                    let msg = &r.messages[i];
+                    let msg = &r.messages()[i];
                     Ok(Georef::from_container(
-                        &GridGeometry::from(&*msg.gds),
+                        &GridGeometry::from(msg.gds()),
                         grib2_scan(msg),
-                        &msg.gds.template_name(),
-                        msg.gds.raster_bounds(),
-                        grib2_without_geometry(&msg.gds),
-                        msg.gds.dimensions(),
+                        &msg.gds().template_name(),
+                        msg.gds().raster_bounds(),
+                        grib2_without_geometry(msg.gds()),
+                        msg.gds().dimensions(),
                     )
-                    .with_points_per_row(msg.gds.points_per_row()))
+                    .with_points_per_row(msg.gds().points_per_row()))
                 }
                 #[cfg(any(feature = "netcdf", feature = "zarr"))]
                 Reader::Arrays(_) => Err(wrong_addressing(
@@ -5458,7 +5457,7 @@ fn count_range(
 
 #[cfg(feature = "grib1")]
 fn grib1_scan(msg: &fieldglass_grib1::Grib1Message) -> Scan {
-    match msg.gds.as_ref().and_then(|gds| gds.scanning_mode()) {
+    match msg.gds().and_then(|gds| gds.scanning_mode()) {
         Some(m) => decoded_scan(m.i_negative, m.j_positive),
         None => Scan::north_down(),
     }
@@ -5487,7 +5486,7 @@ fn grib2_display_field(
         georef: Georef::from_slice(
             raster.geometry(),
             grib2_scan(msg),
-            &msg.gds.template_name(),
+            &msg.gds().template_name(),
             ni,
             nj,
         ),
@@ -5500,7 +5499,7 @@ fn grib2_display_field(
 
 #[cfg(feature = "grib2")]
 fn grib2_scan(msg: &fieldglass_grib2::Grib2Message) -> Scan {
-    match msg.gds.scanning_mode() {
+    match msg.gds().scanning_mode() {
         Some(sm) => decoded_scan(sm & 0x80 != 0, sm & 0x40 != 0),
         None => Scan::north_down(),
     }
@@ -5567,10 +5566,10 @@ fn grib1_parameter(msg: &fieldglass_grib1::Grib1Message) -> ParameterNames {
         // napi one cannot disagree about it (#633).
         None => (
             None,
-            Some(fieldglass_grib1::tables::unresolved_parameter(
-                msg.pds.originating_centre,
-                msg.pds.table_version,
-                msg.pds.parameter_id,
+            Some(fieldglass_grib1::unresolved_parameter(
+                msg.pds().originating_centre,
+                msg.pds().table_version,
+                msg.pds().parameter_id,
             )),
             None,
         ),
@@ -5579,14 +5578,12 @@ fn grib1_parameter(msg: &fieldglass_grib1::Grib1Message) -> ParameterNames {
 
 /// One GRIB1 message's parameter table entry, `None` when no table names it.
 #[cfg(feature = "grib1")]
-fn grib1_entry(
-    msg: &fieldglass_grib1::Grib1Message,
-) -> Option<fieldglass_grib1::tables::ParameterEntry> {
-    fieldglass_grib1::tables::lookup_parameter(
-        msg.pds.parameter_id,
-        msg.pds.table_version,
-        msg.pds.originating_centre,
-        msg.pds.sub_centre,
+fn grib1_entry(msg: &fieldglass_grib1::Grib1Message) -> Option<fieldglass_grib1::ParameterEntry> {
+    fieldglass_grib1::lookup_parameter(
+        msg.pds().parameter_id,
+        msg.pds().table_version,
+        msg.pds().originating_centre,
+        msg.pds().sub_centre,
     )
 }
 
@@ -5638,11 +5635,8 @@ fn landing(
 /// re-derived: `GridDescription::Unsupported` is its "not modeled", and
 /// `dimensions` its "has rows and columns".
 #[cfg(feature = "grib1")]
-fn grib1_without_geometry(gds: &fieldglass_grib1::gds::GridDescription) -> Placement {
-    if matches!(
-        gds,
-        fieldglass_grib1::gds::GridDescription::Unsupported { .. }
-    ) {
+fn grib1_without_geometry(gds: &fieldglass_grib1::GridDescription) -> Placement {
+    if matches!(gds, fieldglass_grib1::GridDescription::Unsupported { .. }) {
         return Placement::Unsupported;
     }
     raster_without_geometry(gds.dimensions())
@@ -5652,10 +5646,10 @@ fn grib1_without_geometry(gds: &fieldglass_grib1::gds::GridDescription) -> Place
 /// that this session does not have: a §3.101 unstructured grid, until
 /// coordinates can be attached (#420).
 #[cfg(feature = "grib2")]
-fn grid_unresolved(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> bool {
+fn grid_unresolved(gds: &fieldglass_grib2::GridDefinitionSection) -> bool {
     matches!(
         gds.template,
-        fieldglass_grib2::gds::GridTemplate::Unstructured(_)
+        fieldglass_grib2::GridTemplate::Unstructured(_)
     )
 }
 
@@ -5665,16 +5659,13 @@ fn grid_unresolved(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> bool {
 /// geometry cannot build — a §3.90 camera that sees no Earth — is
 /// `unplaceable`; spectral, bi-Fourier and HEALPix have no rows and columns.
 #[cfg(feature = "grib2")]
-fn grib2_without_geometry(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> Placement {
+fn grib2_without_geometry(gds: &fieldglass_grib2::GridDefinitionSection) -> Placement {
     // A §3.101 grid has its points in another file, and this session has
     // none for it (ADR-0019).
     if grid_unresolved(gds) {
         return Placement::GridUnresolved;
     }
-    if matches!(
-        gds.template,
-        fieldglass_grib2::gds::GridTemplate::Unsupported(_)
-    ) {
+    if matches!(gds.template, fieldglass_grib2::GridTemplate::Unsupported(_)) {
         return if gds.num_data_points > 0 {
             Placement::Unsupported
         } else {
@@ -5731,12 +5722,12 @@ fn named(name: Option<&'static str>, what: &str, code: u8) -> String {
 
 #[cfg(feature = "grib1")]
 fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) -> MessageInfo {
-    let msg = &reader.messages[index];
+    let msg = &reader.messages()[index];
     // N, which the scan recorded, so this reads nothing. `None` only if it
     // could not be had, when the text and the hours go without it, as 0.6.1
     // showed them.
     let number_included = reader.number_included(index).ok();
-    let grid = msg.gds.as_ref().map(|gds| {
+    let grid = msg.gds().map(|gds| {
         // `bounds`, not `raster_bounds`: this is what the message *declares*,
         // and a reduced grid declares the corner of the grid it really is.
         Georef::from_container(
@@ -5753,7 +5744,7 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
     // No grid description and no catalog entry: the message either names a
     // predefined grid this build does not have (ON388 Table B), or names none —
     // 255 is Table B's "no predefined grid".
-    let without_grid = if msg.pds.grid_number == 255 {
+    let without_grid = if msg.pds().grid_number == 255 {
         Placement::NoRaster
     } else {
         Placement::PredefinedUnresolved
@@ -5764,24 +5755,24 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         // Round-trips the `u32` handle `Session::message` was given and
         // `check_index` widened, so it cannot be a narrowing in practice.
         index: index as u32,
-        offset_bytes: msg.byte_offset,
+        offset_bytes: msg.byte_offset(),
         // A GRIB1 message carries one field.
         field_in_message: Some(1),
         parameter,
         abbreviation,
         units,
-        level: fieldglass_grib1::level_value_str(&msg.pds),
-        level_type: Some(fieldglass_grib1::level_type_str(&msg.pds)),
-        reference_time: fieldglass_grib1::reference_time(&msg.pds),
+        level: fieldglass_grib1::level_value_str(msg.pds()),
+        level_type: Some(fieldglass_grib1::level_type_str(msg.pds())),
+        reference_time: fieldglass_grib1::reference_time(msg.pds()),
         // With N, so a statistic over one product reads as that product
         // (#1623).
         forecast: Some(match number_included {
-            Some(n) => fieldglass_grib1::forecast_display_with_number_included(&msg.pds, n),
-            None => fieldglass_grib1::forecast_display(&msg.pds),
+            Some(n) => fieldglass_grib1::forecast_display_with_number_included(msg.pds(), n),
+            None => fieldglass_grib1::forecast_display(msg.pds()),
         }),
         // `None` when the data section's header could not be read (#775).
         packing: reader.packing_label(index).map(str::to_string),
-        size_label: msg.gds.as_ref().and_then(|g| g.size_label()),
+        size_label: msg.gds().and_then(|g| g.size_label()),
         truncation: reader.synthesis_truncation(index).map(Into::into),
         // From ECMWF's or NCEP's PDS extension, which the scan read (#1793).
         // The identity still compares the extension's octets whole (#994).
@@ -5795,17 +5786,20 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         // Where the product starts, by the rule both editions share, read
         // with N as `forecast` is (#1684).
         forecast_hours: match number_included {
-            Some(n) => fieldglass_grib1::forecast_hours_with_number_included(&msg.pds, n),
-            None => fieldglass_grib1::forecast_hours(&msg.pds),
+            Some(n) => fieldglass_grib1::forecast_hours_with_number_included(msg.pds(), n),
+            None => fieldglass_grib1::forecast_hours(msg.pds()),
         },
-        uv_relative_to_grid: msg.gds.as_ref().and_then(|g| g.uv_relative_to_grid()),
+        uv_relative_to_grid: msg.gds().and_then(|g| g.uv_relative_to_grid()),
         originating_centre: centre_name(
-            fieldglass_grib1::tables_cct::lookup_centre(msg.pds.originating_centre),
-            msg.pds.originating_centre.into(),
+            fieldglass_grib1::lookup_centre(msg.pds().originating_centre),
+            msg.pds().originating_centre.into(),
         ),
-        originating_centre_code: Some(msg.pds.originating_centre.into()),
-        sub_centre: sub_centre_name(msg.pds.originating_centre.into(), msg.pds.sub_centre.into()),
-        sub_centre_code: Some(msg.pds.sub_centre.into()),
+        originating_centre_code: Some(msg.pds().originating_centre.into()),
+        sub_centre: sub_centre_name(
+            msg.pds().originating_centre.into(),
+            msg.pds().sub_centre.into(),
+        ),
+        sub_centre_code: Some(msg.pds().sub_centre.into()),
         // GRIB1 has no discipline, production status or data type: these are
         // §0 and §1 fields that arrived with edition 2, so its variant does not
         // carry them (#773).
@@ -5813,10 +5807,10 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
             // Time range 10 spends `P1` as the high octet of a two-octet value,
             // so reporting it as a lead time there would be reporting half a
             // number.
-            p1_octet: (msg.pds.time_range != 10).then_some(i32::from(msg.pds.p1)),
+            p1_octet: (msg.pds().time_range != 10).then_some(i32::from(msg.pds().p1)),
         },
         fingerprint: grib1_fingerprint(reader, index),
-        total_length_bytes: u64::from(msg.is.total_length),
+        total_length_bytes: u64::from(msg.is().total_length),
     }
 }
 
@@ -5828,8 +5822,8 @@ fn grib1_fingerprint(
     index: usize,
 ) -> MessageFingerprint {
     use std::fmt::Write as _;
-    let msg = &reader.messages[index];
-    let pds = &msg.pds;
+    let msg = &reader.messages()[index];
+    let pds = &msg.pds();
     // The reader holds the whole file in memory and the scan bounded the PDS
     // to the message, so this read cannot fail. Should it, the extension is
     // left out, as the packing label is, rather than failing the listing; that
@@ -5839,7 +5833,7 @@ fn grib1_fingerprint(
     // any version, are the originating center's own, so the same code means
     // another parameter at another center.
     let local = pds.table_version >= 128 || pds.parameter_id >= 128;
-    let dimensions = msg.gds.as_ref().and_then(|gds| match gds {
+    let dimensions = msg.gds().and_then(|gds| match gds {
         fieldglass_grib1::GridDescription::SphericalHarmonic(sh) => {
             Some([u32::from(sh.j), u32::from(sh.k)])
         }
@@ -5865,11 +5859,8 @@ fn grib1_fingerprint(
                     hex
                 })
         }),
-        grid_type: msg
-            .gds
-            .as_ref()
-            .map(fieldglass_grib1::GridDescription::grid_type),
-        grid_number: msg.gds.is_none().then_some(pds.grid_number),
+        grid_type: msg.gds().map(fieldglass_grib1::GridDescription::grid_type),
+        grid_number: msg.gds().is_none().then_some(pds.grid_number),
         dimensions,
     }
 }
@@ -5950,7 +5941,7 @@ fn surface_codes(s: &crate::api::SurfaceCodes) -> Option<Option<Surface>> {
     if s.surface_type == 255 {
         return Some(None);
     }
-    if fieldglass_grib2::tables::is_named_surface(s.surface_type) {
+    if fieldglass_grib2::is_named_surface(s.surface_type) {
         return Some(Some((s.surface_type, None)));
     }
     let (scale, value) = (s.scale_factor?, s.scaled_value?);
@@ -6158,13 +6149,13 @@ fn derived_forecast_wording(code: u8) -> String {
 /// as written.
 #[cfg(feature = "grib2")]
 fn grib2_fingerprint(msg: &fieldglass_grib2::Grib2Message) -> MessageFingerprint {
-    let common = msg.pds.common();
-    let surface = |s: &fieldglass_grib2::pds::FixedSurface| crate::api::SurfaceCodes {
+    let common = msg.pds().common();
+    let surface = |s: &fieldglass_grib2::FixedSurface| crate::api::SurfaceCodes {
         surface_type: s.surface_type,
         scale_factor: s.scale_factor,
         scaled_value: s.scaled_value,
     };
-    let stats = msg.pds.stats();
+    let stats = msg.pds().stats();
     // The ensemble block (4.1) and the derived-forecast block (4.2, 4.12) are
     // read into named fields below, and their counts are not part of the
     // identity, so neither reaches `product_octets` (#959). A template the
@@ -6172,35 +6163,35 @@ fn grib2_fingerprint(msg: &fieldglass_grib2::Grib2Message) -> MessageFingerprint
     // chemistry or aerosol template keeps its constituent type and size and
     // wavelength ranges there as written, which tell two of its fields apart;
     // its ensemble block is the named fields, as 4.1's is (#1130).
-    let unread = match &msg.pds.template {
+    let unread = match &msg.pds().template {
         fieldglass_grib2::ProductTemplate::SharedLayout(t) if matches!(t.number, 1 | 2 | 12) => {
             &[][..]
         }
         fieldglass_grib2::ProductTemplate::Constituent(t) => &t.qualifier[..],
-        _ => msg.pds.unread_octets(),
+        _ => msg.pds().unread_octets(),
     };
-    let ensemble = msg.pds.ensemble_member();
+    let ensemble = msg.pds().ensemble_member();
     // Code Tables 4.1 and 4.2 reserve 192-254 for local use.
     let local = common.is_some_and(|c| {
         (192..=254).contains(&c.parameter_category) || (192..=254).contains(&c.parameter_number)
     });
     MessageFingerprint::Grib2 {
-        discipline: msg.is.discipline,
-        product_template: msg.pds.template_number,
+        discipline: msg.is().discipline,
+        product_template: msg.pds().template_number,
         product_octets: (!unread.is_empty())
             .then(|| unread.iter().map(|b| format!("{b:02x}")).collect()),
         ensemble_type: ensemble.map(|(kind, _)| kind),
         ensemble_member: ensemble.map(|(_, member)| member),
-        derived_forecast: msg.pds.derived_forecast(),
-        local_centre: local.then_some(msg.ids.centre),
+        derived_forecast: msg.pds().derived_forecast(),
+        local_centre: local.then_some(msg.ids().centre),
         parameter_category: common.map(|c| c.parameter_category),
         parameter_number: common.map(|c| c.parameter_number),
         first_surface: common.map(|c| surface(&c.first_surface)),
         second_surface: common.map(|c| surface(&c.second_surface)),
-        reference_time: msg.ids.reference_time_iso8601(),
+        reference_time: msg.ids().reference_time_iso8601(),
         forecast_time_unit: common.map(|c| c.forecast_time_unit),
         forecast_time: common.map(|c| c.forecast_time),
-        range_end: stats.map(fieldglass_grib2::pds::StatisticalProcessing::end_time_iso8601),
+        range_end: stats.map(fieldglass_grib2::StatisticalProcessing::end_time_iso8601),
         statistics: stats
             .map(|st| {
                 st.specs
@@ -6219,9 +6210,9 @@ fn grib2_fingerprint(msg: &fieldglass_grib2::Grib2Message) -> MessageFingerprint
                     .collect()
             })
             .unwrap_or_default(),
-        grid_template: msg.gds.template_number,
-        dimensions: msg.gds.dimensions().map(|(ni, nj)| [ni, nj]),
-        data_points: msg.gds.num_data_points,
+        grid_template: msg.gds().template_number,
+        dimensions: msg.gds().dimensions().map(|(ni, nj)| [ni, nj]),
+        data_points: msg.gds().num_data_points,
     }
 }
 
@@ -6229,16 +6220,16 @@ fn grib2_fingerprint(msg: &fieldglass_grib2::Grib2Message) -> MessageFingerprint
 /// reason [`grib1_parameter`] is.
 #[cfg(feature = "grib2")]
 fn grib2_parameter(msg: &fieldglass_grib2::Grib2Message) -> ParameterNames {
-    let discipline = msg.is.discipline;
+    let discipline = msg.is().discipline;
     // A template with no horizontal product common carries no category and no
     // number, so there is nothing to name and nothing to report as unresolved
     // either — every field is `None` (#775). Only a message that *has* the
     // codes and finds no table for them gets the fallback (#633).
-    let Some(common) = msg.pds.common() else {
+    let Some(common) = msg.pds().common() else {
         return (None, None, None);
     };
     match fieldglass_grib2::lookup_parameter(
-        msg.ids.originator(),
+        msg.ids().originator(),
         discipline,
         common.parameter_category,
         common.parameter_number,
@@ -6260,8 +6251,8 @@ fn grib2_parameter(msg: &fieldglass_grib2::Grib2Message) -> ParameterNames {
 
 #[cfg(feature = "grib2")]
 fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) -> MessageInfo {
-    let msg = &reader.messages[index];
-    let common = msg.pds.common();
+    let msg = &reader.messages()[index];
+    let common = msg.pds().common();
     let (abbreviation, parameter, units) = grib2_parameter(msg);
     // The format crate owns every display rule (#545); a template with no
     // horizontal product common has none of the three fields to render, and
@@ -6275,14 +6266,14 @@ fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) ->
         None => (None, None),
     };
     let grid = Georef::from_container(
-        &GridGeometry::from(&*msg.gds),
+        &GridGeometry::from(msg.gds()),
         grib2_scan(msg),
-        &msg.gds.template_name(),
-        msg.gds.bounds(),
-        grib2_without_geometry(&msg.gds),
-        msg.gds.dimensions(),
+        &msg.gds().template_name(),
+        msg.gds().bounds(),
+        grib2_without_geometry(msg.gds()),
+        msg.gds().dimensions(),
     )
-    .with_points_per_row(msg.gds.points_per_row());
+    .with_points_per_row(msg.gds().points_per_row());
     // Every GRIB2 message carries a §3, so the no-grid answer is unreachable;
     // `NoRaster` is what it would be.
     let (placement, reprojectable, supports) = landing(
@@ -6294,57 +6285,57 @@ fn grib2_message(reader: &fieldglass_grib2::Grib2Reader<Bytes>, index: usize) ->
         // Round-trips the `u32` handle `Session::message` was given and
         // `check_index` widened, so it cannot be a narrowing in practice.
         index: index as u32,
-        offset_bytes: msg.byte_offset,
-        field_in_message: Some(msg.field_in_message),
+        offset_bytes: msg.byte_offset(),
+        field_in_message: Some(msg.field_in_message()),
         parameter,
         abbreviation,
         units,
         level,
         level_type,
-        reference_time: msg.ids.reference_time_iso8601(),
+        reference_time: msg.ids().reference_time_iso8601(),
         // A statistic shows its window, not its start (#1566).
-        forecast: fieldglass_grib2::product_forecast_display(&msg.pds),
-        packing: Some(msg.drs.template_name()),
+        forecast: fieldglass_grib2::product_forecast_display(msg.pds()),
+        packing: Some(msg.drs().template_name()),
         grid: Some(grid),
         placement,
         reprojectable,
         supports,
-        size_label: msg.gds.size_label(),
+        size_label: msg.gds().size_label(),
         truncation: reader.synthesis_truncation(index).map(Into::into),
         // What the identity's `ensemble_member` is read from, so the two agree.
-        ensemble_member: msg.pds.ensemble_member().map(|(_, member)| member),
+        ensemble_member: msg.pds().ensemble_member().map(|(_, member)| member),
         // And the identity's `derived_forecast`, worded (#1850).
-        derived_forecast: msg.pds.derived_forecast().map(derived_forecast_wording),
+        derived_forecast: msg.pds().derived_forecast().map(derived_forecast_wording),
         // Where the product starts, by the rule both editions share (#1684).
         forecast_hours: common.and_then(fieldglass_grib2::forecast_hours),
-        uv_relative_to_grid: msg.gds.uv_relative_to_grid(),
+        uv_relative_to_grid: msg.gds().uv_relative_to_grid(),
         originating_centre: centre_name(
-            fieldglass_grib2::tables_cct::lookup_centre(msg.ids.centre),
-            msg.ids.centre,
+            fieldglass_grib2::lookup_centre(msg.ids().centre),
+            msg.ids().centre,
         ),
-        originating_centre_code: Some(msg.ids.centre),
-        sub_centre: sub_centre_name(msg.ids.centre, msg.ids.sub_centre),
-        sub_centre_code: Some(msg.ids.sub_centre),
+        originating_centre_code: Some(msg.ids().centre),
+        sub_centre: sub_centre_name(msg.ids().centre, msg.ids().sub_centre),
+        sub_centre_code: Some(msg.ids().sub_centre),
         // The reader only yields messages whose §0 octet 8 is 2.
         identification: Identification::Grib2 {
             discipline: named(
-                fieldglass_grib2::lookup_discipline(msg.is.discipline),
+                fieldglass_grib2::lookup_discipline(msg.is().discipline),
                 "Discipline",
-                msg.is.discipline,
+                msg.is().discipline,
             ),
             production_status: named(
-                fieldglass_grib2::lookup_production_status(msg.ids.production_status),
+                fieldglass_grib2::lookup_production_status(msg.ids().production_status),
                 "Production status",
-                msg.ids.production_status,
+                msg.ids().production_status,
             ),
             data_type: named(
-                fieldglass_grib2::lookup_data_type(msg.ids.data_type),
+                fieldglass_grib2::lookup_data_type(msg.ids().data_type),
                 "Data type",
-                msg.ids.data_type,
+                msg.ids().data_type,
             ),
         },
         fingerprint: grib2_fingerprint(msg),
-        total_length_bytes: msg.is.total_length,
+        total_length_bytes: msg.is().total_length,
     }
 }
 
@@ -6800,7 +6791,7 @@ mod tests {
             (2, 7, 21, "-"),                 // Radar spectra (1)
             (140, 98, 233, "dimensionless"), // Coefficient of drag with waves
         ] {
-            let param = fieldglass_grib1::tables::lookup_parameter(id, table_version, centre, 0)
+            let param = fieldglass_grib1::lookup_parameter(id, table_version, centre, 0)
                 .expect("a real GRIB1 entry");
             assert_eq!(param.units, spelling, "GRIB1 {centre}/{table_version}/{id}");
             let (_, _, units) = stated(param.abbreviation, param.name, param.units);
@@ -6821,11 +6812,7 @@ mod tests {
             (78, 0, 1, 44, "Numeric"),       // DWD: Rime factor
             (98, 0, 22, 0, "dimensionless"), // ECMWF: Standard Precipitation Index
         ] {
-            let originator = Originator {
-                centre,
-                sub_centre: 0,
-                local_tables_version: 0,
-            };
+            let originator = Originator::new(centre, 0, 0);
             let (abbreviation, name, table_units) =
                 fieldglass_grib2::lookup_parameter(originator, d, c, n)
                     .expect("a real GRIB2 entry");

@@ -5,7 +5,11 @@
 //! Fixtures from `tools/build_hdf5_shared_block_fixtures.py`; provenance in
 //! `tests/fixtures/NOTICE.md`. Each test reads the committed bytes through the
 //! real listing, counts the reads of the shared block with [`Recording`], and
-//! bounds what the listing holds at once with a tracking allocator.
+//! bounds what the listing holds at once with a tracking allocator. The
+//! listing is reached through the public reader: every metadata, shape or
+//! decode call starts by listing the whole file, so [`list`] asks for the
+//! shape of a dataset past the last and reads the listing's dataset count
+//! out of the refusal.
 //!
 //! Measured before the fix, release build, peak RSS of the whole process
 //! (the PR records the table): the continuation fixture listed in 27 ms at
@@ -22,10 +26,7 @@ use std::cell::Cell;
 
 use fieldglass_core::array::ArrayError;
 use fieldglass_core::testing::Recording;
-use fieldglass_netcdf::{
-    FieldglassError, Hdf5Probe, NetcdfBacking, NetcdfReader, list_all_children,
-    resolve_hdf5_metadata,
-};
+use fieldglass_netcdf::{FieldglassError, NetcdfReader};
 
 /// 256 datasets whose headers all continue into one 256 KiB chunk.
 const CONTINUATION: &[u8] = include_bytes!("fixtures/hdf5_shared_continuation.h5");
@@ -113,10 +114,24 @@ fn peak_while<R>(f: impl FnOnce() -> R) -> (isize, R) {
 
 const MB: isize = 1 << 20;
 
-fn probe(bytes: &[u8]) -> Hdf5Probe {
-    match NetcdfReader::from_bytes(bytes.to_vec()).unwrap().backing {
-        NetcdfBacking::Hdf5(p) => p,
-        other => panic!("expected HDF5, got {}", other.label()),
+/// `bytes` opened through a [`Recording`], with the reads the opening made
+/// forgotten, so what it records next is the listing's.
+fn open(bytes: &'static [u8]) -> NetcdfReader<Recording<&'static [u8]>> {
+    let reader = NetcdfReader::from_source(Recording::new(bytes)).expect("opens");
+    reader.source().clear();
+    reader
+}
+
+/// List every object in the file, as every call on the reader does first,
+/// and return how many datasets it found: the bound of the refusal for a
+/// decode index past them all.
+fn list<S: fieldglass_netcdf::ByteSource>(
+    reader: &NetcdfReader<S>,
+) -> Result<usize, FieldglassError> {
+    match reader.variable_shape(usize::MAX) {
+        Err(FieldglassError::OutOfRange { bound, .. }) => Ok(bound),
+        Err(e) => Err(e),
+        Ok(shape) => panic!("a decode index past every dataset has a shape {shape:?}"),
     }
 }
 
@@ -145,14 +160,14 @@ fn refused_by_policy(result: Result<impl std::fmt::Debug, FieldglassError>, stor
 
 #[test]
 fn headers_continuing_into_one_chunk_are_refused() {
-    let p = probe(CONTINUATION);
-    let source = Recording::new(CONTINUATION);
-    let (peak, listed) = peak_while(|| list_all_children(&source, &p));
+    let reader = open(CONTINUATION);
+    let source = reader.source();
+    let (peak, listed) = peak_while(|| list(&reader));
     refused_as_corrupt(listed, "object-header chunk");
     // The first header reads the chunk; the second reads it before the
     // listing sees that it is the first one's. It was read 256 times.
     assert!(
-        reads_of(&source, 256 << 10) <= 2,
+        reads_of(source, 256 << 10) <= 2,
         "{:?}",
         source.reads().len()
     );
@@ -162,25 +177,25 @@ fn headers_continuing_into_one_chunk_are_refused() {
 
 #[test]
 fn datasets_sharing_one_dense_attribute_store_are_refused() {
-    let p = probe(ATTRIBUTES);
-    let source = Recording::new(ATTRIBUTES);
+    let reader = open(ATTRIBUTES);
+    let source = reader.source();
     // Listing the objects reads no attributes.
-    assert_eq!(list_all_children(&source, &p).unwrap().len(), 257);
+    assert_eq!(list(&reader).unwrap(), 257);
     source.clear();
-    let (peak, resolved) = peak_while(|| resolve_hdf5_metadata(&source, &p));
+    let (peak, resolved) = peak_while(|| reader.hdf5_metadata());
     refused_by_policy(resolved, "dense attribute or link store");
     // `owner`'s 64 attributes, each read once. Every dataset read all 64,
     // twice: 32,896 reads.
-    assert!(reads_of(&source, 3000) <= 64, "{}", reads_of(&source, 3000));
+    assert!(reads_of(source, 3000) <= 64, "{}", reads_of(source, 3000));
     // Before: 103 MB, 49 MB of it the attribute values copied per dataset.
     assert!(peak < 4 * MB, "peak {peak}");
 }
 
 #[test]
 fn groups_sharing_one_dense_link_store_are_refused() {
-    let p = probe(LINKS);
-    let source = Recording::new(LINKS);
-    let (peak, listed) = peak_while(|| list_all_children(&source, &p));
+    let reader = open(LINKS);
+    let source = reader.source();
+    let (peak, listed) = peak_while(|| list(&reader));
     refused_by_policy(listed, "dense attribute or link store");
     // `owner`'s 64 link names, each read once, and its B-tree leaf. Every
     // group read all 64.
@@ -205,31 +220,27 @@ fn groups_sharing_one_dense_link_store_are_refused() {
 /// every B-tree, and the file was reported as two objects sharing a store.
 #[test]
 fn a_btree_named_in_two_roles_is_corrupt_not_shared() {
-    let p = probe(TWO_ROLES);
-    let err = resolve_hdf5_metadata(TWO_ROLES, &p).expect_err("one tree in two roles");
+    let reader = NetcdfReader::from_bytes(TWO_ROLES.to_vec()).unwrap();
+    let err = reader.hdf5_metadata().expect_err("one tree in two roles");
     assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
     assert!(
         err.to_string()
             .contains("unsupported B-tree v2 type 1 for attributes"),
         "{err}"
     );
-    // The reader's own entry point agrees.
-    let reader = NetcdfReader::from_bytes(TWO_ROLES.to_vec()).unwrap();
-    let err = reader.hdf5_metadata().expect_err("one tree in two roles");
-    assert!(matches!(err, FieldglassError::Parse(_)), "{err:?}");
 }
 
 #[test]
 fn groups_sharing_one_local_heap_are_refused() {
-    let p = probe(LOCAL_HEAP);
-    let source = Recording::new(LOCAL_HEAP);
-    let (peak, listed) = peak_while(|| list_all_children(&source, &p));
+    let reader = open(LOCAL_HEAP);
+    let source = reader.source();
+    let (peak, listed) = peak_while(|| list(&reader));
     refused_by_policy(listed, "local heap");
     // The root reads its long name; no group reads it again. Every group did.
     assert!(
-        reads_of(&source, 60_000) <= 1,
+        reads_of(source, 60_000) <= 1,
         "{}",
-        reads_of(&source, 60_000)
+        reads_of(source, 60_000)
     );
     // Before: 129 objects under 7.7 MB of names.
     assert!(peak < 2 * MB, "peak {peak}");
@@ -237,16 +248,15 @@ fn groups_sharing_one_local_heap_are_refused() {
 
 #[test]
 fn a_deep_chain_of_groups_lists_at_the_cost_of_its_path() {
-    let p = probe(CHAIN);
-    let source = Recording::new(CHAIN);
-    let (peak, listed) = peak_while(|| list_all_children(&source, &p));
+    let reader = open(CHAIN);
+    let (peak, listed) = peak_while(|| list(&reader));
     let listed = listed.expect("a valid file lists");
-    // h5py lists the same one dataset, 600 groups down.
+    // h5py lists the same one dataset, 600 groups down; its name is checked
+    // through the metadata below.
     let path: String = (0..600)
         .map(|i| format!("/{i:05}{}", "g".repeat(195)))
         .collect();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].name, format!("{path}/v"));
+    assert_eq!(listed, 1);
     // The path is 120,600 bytes. Every level held its own copy of the path
     // above it, 36 MB in all, and the listing peaked at 62 MB of RSS.
     assert!(peak < 4 * MB, "peak {peak}");
@@ -286,8 +296,8 @@ fn names_past_what_a_listing_holds_are_too_large_not_corrupt() {
     // h5py visits all 101 objects; the file is valid, only larger than one
     // listing keeps, so the refusal says so rather than reporting a parse
     // error.
-    let p = probe(PAST_NAME_CAP);
-    let err = list_all_children(PAST_NAME_CAP, &p).expect_err("past the name cap");
+    let reader = NetcdfReader::from_bytes(PAST_NAME_CAP.to_vec()).unwrap();
+    let err = list(&reader).expect_err("past the name cap");
     assert!(
         matches!(
             err,

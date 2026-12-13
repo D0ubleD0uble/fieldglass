@@ -45,21 +45,29 @@ pub struct Hdf5Attribute {
     /// The attribute's link name.
     pub name: String,
     /// The attribute's decoded element type.
-    pub datatype: Datatype,
+    pub(crate) datatype: Datatype,
     /// The attribute's decoded shape.
-    pub dataspace: Dataspace,
+    pub(crate) dataspace: Dataspace,
     /// Display value: UTF-8 text for strings, comma-separated decimals for
     /// numeric types (matching the classic NetCDF render path). An array of
     /// several strings is its CDL, as `ncdump` prints it: each element quoted,
     /// separated by `", "` (#1549).
     pub value: String,
     /// Every element widened to `f64`, for numeric attributes; empty for
-    /// strings. Mirrors the classic [`crate::classic::Attribute::values`], so
+    /// strings. Mirrors the classic [`crate::classic::ClassicAttribute::values`], so
     /// value decode and the CF unpack read numbers rather than the display text.
     pub values: Vec<f64>,
 }
 
 impl Hdf5Attribute {
+    /// The NetCDF type the attribute's HDF5 datatype maps to. A string reads
+    /// as [`NcType::Char`](classic::NcType::Char); [`type_name`](Self::type_name) says whether
+    /// netCDF-C calls it `char` or `string`.
+    #[must_use]
+    pub fn nc_type(&self) -> classic::NcType {
+        self.datatype.nc_type
+    }
+
     /// The first element, widened to `f64`: how a scalar such as `_FillValue`
     /// is read. `None` for a string and for an empty value.
     pub fn first_value(&self) -> Option<f64> {
@@ -77,10 +85,11 @@ impl Hdf5Attribute {
     /// string. So `string` is reported for a variable-length string and for a
     /// fixed-length one with dimensions, and [`NcType::name`] otherwise.
     ///
-    /// The decision is made here, not on [`Datatype`], because the dataspace
+    /// The decision is made here, not on the datatype, because the dataspace
     /// belongs to the attribute and the datatype says nothing about it.
     ///
     /// [`NcType::name`]: crate::classic::NcType::name
+    #[must_use]
     pub fn type_name(&self) -> &'static str {
         let is_string = self.datatype.class == DatatypeClass::FixedLengthString
             && (self.datatype.variable_length || !self.dataspace.dims.is_empty());
@@ -109,7 +118,7 @@ impl Hdf5Attribute {
 /// `_Netcdf4Dimid` (a scalar int) — that the human [`Hdf5Attribute`] path drops
 /// because their datatype class isn't one [`datatype::decode`] maps to `NcType`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RawAttribute {
+pub(crate) struct RawAttribute {
     /// The attribute's link name.
     pub name: String,
     /// The attribute's datatype message body, undecoded (caller dispatches on
@@ -122,6 +131,7 @@ pub struct RawAttribute {
     pub data: Vec<u8>,
 }
 
+#[cfg(test)]
 /// List the attributes attached to the object header at `object_header_address`,
 /// sorted by name. Works for the root group (global attributes) and datasets.
 ///
@@ -151,7 +161,7 @@ pub struct RawAttribute {
 ///
 /// Fails when the object's header or attribute storage does not parse, or
 /// a read of the source fails.
-pub fn list_attributes<S: ByteSource + ?Sized>(
+pub(crate) fn list_attributes<S: ByteSource + ?Sized>(
     source: &S,
     object_header_address: u64,
     probe: &Hdf5Probe,
@@ -159,6 +169,7 @@ pub fn list_attributes<S: ByteSource + ?Sized>(
     list_attributes_with_unread(source, object_header_address, probe).map(|(attrs, _)| attrs)
 }
 
+#[cfg(test)]
 /// [`list_attributes`], with what it skipped or read in part: the same
 /// listing, and beside it an [`UnreadAttributes`], or `None` when nothing
 /// that this reader shows was left out (#1689).
@@ -174,7 +185,7 @@ pub fn list_attributes<S: ByteSource + ?Sized>(
 /// # Errors
 ///
 /// As [`list_attributes`].
-pub fn list_attributes_with_unread<S: ByteSource + ?Sized>(
+pub(crate) fn list_attributes_with_unread<S: ByteSource + ?Sized>(
     source: &S,
     object_header_address: u64,
     probe: &Hdf5Probe,
@@ -394,8 +405,8 @@ impl Unread {
 }
 
 /// The attributes of one object that a listing read only in part or not at
-/// all, named with why (#1689): what [`list_attributes_with_unread`] returns
-/// beside the attributes it read.
+/// all, named with why (#1689): what a listing returns beside the attributes
+/// it read.
 ///
 /// Its [`Display`](std::fmt::Display) is the note
 /// [`crate::AttributesNotRead`] gives for a variable or the global
@@ -414,7 +425,7 @@ impl Unread {
 /// is not named, as it is not shown either.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct UnreadAttributes {
+pub(crate) struct UnreadAttributes {
     /// Each refusal, in the order first met, with what it cut.
     cuts: Vec<UnreadCut>,
 }
@@ -433,28 +444,31 @@ struct UnreadCut {
 }
 
 impl UnreadAttributes {
+    #[cfg(test)]
     /// Every attribute named, left out or read in part, sorted by name
     /// within each refusal, in the order the refusals were met. Not capped:
     /// the note names eight per refusal, this all of them.
-    pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.cuts
             .iter()
             .flat_map(|cut| cut.names.iter().map(String::as_str))
     }
 
+    #[cfg(test)]
     /// The attributes kept as their first element only: arrays of
     /// fixed-length strings that could not be read whole. A subset of
     /// [`Self::names`].
-    pub fn read_in_part(&self) -> impl Iterator<Item = &str> + '_ {
+    pub(crate) fn read_in_part(&self) -> impl Iterator<Item = &str> + '_ {
         self.cuts
             .iter()
             .filter(|cut| cut.partial)
             .flat_map(|cut| cut.names.iter().map(String::as_str))
     }
 
+    #[cfg(test)]
     /// How many attributes were left out whose names were not read: dense
     /// attribute messages past the cap on one heap object.
-    pub fn unnamed(&self) -> usize {
+    pub(crate) fn unnamed(&self) -> usize {
         self.cuts.iter().map(|cut| cut.unnamed).sum()
     }
 }
@@ -888,23 +902,9 @@ impl<'a, S: ByteSource + ?Sized> HeapText<'a, S> {
     }
 }
 
-/// Return the raw bytes (datatype message + dataspace + value) of the attribute
-/// named `name` on the object header at `object_header_address`, or `None` if no
-/// such attribute exists. Unlike [`list_attributes`], this does not decode the
-/// datatype, so it serves the structural NetCDF-4 attributes.
-pub fn raw_attribute<S: ByteSource + ?Sized>(
-    source: &S,
-    object_header_address: u64,
-    probe: &Hdf5Probe,
-    name: &str,
-) -> Result<Option<RawAttribute>, FieldglassError> {
-    let mut file = ClaimedRanges::default();
-    let bodies = message_bodies_in(source, object_header_address, probe, &mut file)?;
-    raw_in_bodies(&bodies.messages, name, probe.length_size)
-}
-
-/// The attribute named `name` among an object's message bodies, as
-/// [`raw_attribute`] finds it once [`message_bodies_in`] has read them.
+/// The attribute named `name` among an object's message bodies, once
+/// [`message_bodies_in`] has read them, with its datatype left undecoded so it
+/// serves the structural NetCDF-4 attributes.
 pub(crate) fn raw_in_bodies(
     bodies: &[Vec<u8>],
     name: &str,
@@ -1045,7 +1045,7 @@ fn read_dense_attribute_bodies<S: ByteSource + ?Sized>(
 
 /// The name + still-encoded sub-blocks of an Attribute message, borrowed from
 /// the message body. Shared by the human ([`parse_attribute_message`]) and raw
-/// ([`raw_attribute`]) decode paths so the version/padding handling lives once.
+/// (`raw_in_bodies`) decode paths so the version/padding handling lives once.
 struct SplitAttribute<'a> {
     name: String,
     datatype_bytes: &'a [u8],
@@ -2306,7 +2306,7 @@ mod tests {
     }
 
     /// A vlen sequence is not text, and stays outside the human listing
-    /// (`DIMENSION_LIST` is one, read through `raw_attribute`).
+    /// (`DIMENSION_LIST` is one, read through `raw_in_bodies`).
     #[test]
     fn a_vlen_sequence_is_not_read_as_text() {
         let file = collection(&[(1, b"noleap")]);
@@ -2354,5 +2354,96 @@ mod tests {
         assert_eq!(listed(&[], &[none]), [("none".into(), "ab".into())]);
         let empty = attr_v3("empty", &dt_string(0), &ds_1d(2), b"");
         assert_eq!(listed(&[], &[empty]), [("empty".into(), String::new())]);
+    }
+
+    /// A nested group's attributes list in an earliest-format file whose Size
+    /// of Offsets and Size of Lengths differ (#922). Moved here from
+    /// `tests/hdf5_offset_length_sizes.rs` (#1076): no public output carries a
+    /// group's attributes, so the check runs against the lister itself.
+    #[test]
+    fn a_group_attribute_lists_at_mismatched_sizes() {
+        use crate::hdf5::group::{ChildKind, list_root_children};
+        use serde_json::Value;
+        use std::collections::BTreeMap;
+
+        const MACHINERY: [&str; 4] = ["CLASS", "NAME", "DIMENSION_LIST", "REFERENCE_LIST"];
+        let cases: [(&[u8], &str); 2] = [
+            (
+                include_bytes!("../../tests/fixtures/hdf5_sizes_o8_l4.h5"),
+                include_str!("../../tests/fixtures/hdf5_sizes_o8_l4.h5.oracle.json"),
+            ),
+            (
+                include_bytes!("../../tests/fixtures/hdf5_sizes_o4_l8.h5"),
+                include_str!("../../tests/fixtures/hdf5_sizes_o4_l8.h5.oracle.json"),
+            ),
+        ];
+        for (bytes, oracle) in cases {
+            let oracle: Value = serde_json::from_str(oracle).unwrap();
+            let source = oracle["source"].as_str().unwrap();
+            let probe = crate::hdf5::probe(bytes).unwrap();
+            let g = list_root_children(bytes, &probe)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.name == "g")
+                .expect("group g");
+            assert_eq!(g.kind, ChildKind::Group, "{source}");
+            let got: BTreeMap<String, Value> =
+                list_attributes(bytes, g.object_header_address, &probe)
+                    .unwrap()
+                    .iter()
+                    .map(|a| {
+                        let v = match a.first_value() {
+                            Some(v) => Value::from(v),
+                            None => Value::from(a.value.clone()),
+                        };
+                        (a.name.clone(), v)
+                    })
+                    .collect();
+            let want: BTreeMap<String, Value> = oracle["attributes"]
+                .get("/g")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| !MACHINERY.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            assert_eq!(got, want, "{source}");
+        }
+    }
+
+    /// The h5py string-attribute fixture with its global `fixed_list` (two
+    /// 3-byte strings) declared three long lists that attribute as read in
+    /// part, by name (#1689). Moved here from
+    /// `tests/hdf5_string_attributes.rs` (#1076): which global attributes were
+    /// read in part is not public output, only the note is.
+    #[test]
+    fn a_short_fixed_list_at_the_root_is_named_read_in_part() {
+        const DIMS: usize = 1152;
+        let mut file = include_bytes!("../../tests/fixtures/h5py_string_attributes.h5").to_vec();
+        assert_eq!(&file[1120..1131], b"fixed_list\0", "the attribute's name");
+        // The current dimension, then the maximum: 2 declared as 3.
+        for at in [DIMS, DIMS + 8] {
+            assert_eq!(
+                file[at..at + 8],
+                2u64.to_le_bytes(),
+                "the fixture's bytes at {at}"
+            );
+            file[at..at + 8].copy_from_slice(&3u64.to_le_bytes());
+        }
+        let probe = crate::hdf5::probe(file.as_slice()).unwrap();
+        let root = crate::hdf5::root_group_address(file.as_slice(), &probe).unwrap();
+        let listed = list_attributes(file.as_slice(), root, &probe).expect("the root lists");
+        let (with, unread) =
+            list_attributes_with_unread(file.as_slice(), root, &probe).expect("the root lists");
+        assert_eq!(with, listed);
+        let unread = unread.expect("fixed_list is named");
+        assert_eq!(
+            unread.to_string(),
+            "attribute \"fixed_list\" read as the first element only: the file's record \
+             of the text is damaged."
+        );
+        assert_eq!(unread.names().collect::<Vec<_>>(), ["fixed_list"]);
+        assert_eq!(unread.read_in_part().collect::<Vec<_>>(), ["fixed_list"]);
+        assert_eq!(unread.unnamed(), 0);
     }
 }

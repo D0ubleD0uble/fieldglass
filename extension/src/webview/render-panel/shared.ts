@@ -7,6 +7,7 @@
 import type { PickerColormap } from "../../color-tables";
 import type { AxisValues, GridSupport, ProbeResult } from "../../native";
 import type { CompareFieldOption, SlicePanelData } from "../../render-panel";
+import type { ViewSource } from "./view-record";
 
 /** What the provider tells the panel's page about the panel it wrote (#1809),
  *  in the page's data block. */
@@ -54,6 +55,13 @@ export interface PanelPageData {
    *  picked. The editor moves between messages in place (#1055), so the page
    *  keeps it from then on. */
   messageIndex: number | null;
+  /** That message's identity, Rust's fingerprint, `null` when
+   *  `messageIndex` is. The saved view names the message by it (#1065). */
+  messageKey: string | null;
+  /** The file or store the page draws from, which its saved view names so
+   *  that a window reload opens the panel on it again (#1065). `null` for
+   *  a page whose source has no address to open again. */
+  source: ViewSource | null;
   /** Whether a GRIB message in the file can be the drawn one's V component:
    *  another message on its grid (#1856). */
   vOffered: boolean;
@@ -68,6 +76,9 @@ export const GRID_RELATIVE_NOTE = "This file states its components along the gri
  *  with for its first message, which the page then takes in place. */
 export interface PickedMessage {
   index: number;
+  /** Its identity, Rust's fingerprint, which the saved view names it by
+   *  (#1065). */
+  key: string;
   subBase: string;
   uvRelativeToGrid: boolean;
   /** The grid's answers, as a slice panel's render carries them. */

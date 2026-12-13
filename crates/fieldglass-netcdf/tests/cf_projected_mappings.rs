@@ -11,9 +11,9 @@
 //! CF rule rather than an oracle: CF 1.11 Appendix F states the false easting
 //! and northing in the unit of the projection coordinates.
 
+use fieldglass_core::cf::SOURCE_ONLY;
 use fieldglass_core::projection::GridGeometry;
 use fieldglass_netcdf::NetcdfReader;
-use fieldglass_netcdf::placement::SOURCE_ONLY;
 use serde_json::Value;
 
 const FILE: &[u8] = include_bytes!("fixtures/cf_projected_mappings.nc");

@@ -94,7 +94,7 @@ const MAX_LINK_NAME_BYTES: usize = 64 << 10;
 
 /// What an object header turned out to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChildKind {
+pub(crate) enum ChildKind {
     /// A group — descend into it for more children.
     Group,
     /// A dataset — a NetCDF variable, or a pure dimension scale.
@@ -106,7 +106,7 @@ pub enum ChildKind {
 /// A child object of a group: its link name, the address of its object header,
 /// and its classified kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GroupChild {
+pub(crate) struct GroupChild {
     /// The child's link name within its parent group.
     pub name: String,
     /// Byte offset of the child's object header, which is also the identity a
@@ -116,8 +116,9 @@ pub struct GroupChild {
     pub kind: ChildKind,
 }
 
+#[cfg(test)]
 /// Enumerate the root group's immediate children, sorted by name.
-pub fn list_root_children<S: ByteSource + ?Sized>(
+pub(crate) fn list_root_children<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<Vec<GroupChild>, FieldglassError> {
@@ -125,6 +126,7 @@ pub fn list_root_children<S: ByteSource + ?Sized>(
     list_group_children(source, root, probe)
 }
 
+#[cfg(test)]
 /// Enumerate one group's immediate children (by object-header address), sorted
 /// by name. The building block for both the root listing and the recursive
 /// descendant walk ([`list_all_children`]).
@@ -132,7 +134,7 @@ pub fn list_root_children<S: ByteSource + ?Sized>(
 /// A symbol-table group reads its node limits from the superblock
 /// ([`btree_k`](super::btree_k)), so `source` must hold one, even when the
 /// probe was built by hand with [`Hdf5Probe::new`].
-pub fn list_group_children<S: ByteSource + ?Sized>(
+pub(crate) fn list_group_children<S: ByteSource + ?Sized>(
     source: &S,
     group_addr: u64,
     probe: &Hdf5Probe,
@@ -194,6 +196,7 @@ fn group_children<S: ByteSource + ?Sized>(
         .collect()
 }
 
+#[cfg(test)]
 /// Enumerate every dataset and committed datatype reachable from the root group,
 /// descending into child groups, with **path-qualified** names. A root-group
 /// child keeps its bare name (`temp`); a child of group `G` is named `/G/temp`,
@@ -220,7 +223,7 @@ fn group_children<S: ByteSource + ?Sized>(
 /// Every block the walk reads is claimed once across the whole file, so a
 /// block that two groups or objects name is refused (#921), and the names it
 /// gives are held to 64 MiB in all.
-pub fn list_all_children<S: ByteSource + ?Sized>(
+pub(crate) fn list_all_children<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<Vec<GroupChild>, FieldglassError> {
@@ -857,5 +860,26 @@ mod tests {
         assert!(object_header::is_undefined_address(u64::MAX, 8));
         assert!(object_header::is_undefined_address(0xFFFF, 2));
         assert!(!object_header::is_undefined_address(0x1234, 8));
+    }
+
+    // Moved from `tests/hdf5_group_traversal.rs` (#1076): the child listing and
+    // the object-header walk are crate-private.
+    /// Every child address points at a walkable object header.
+    #[test]
+    fn child_addresses_are_real_object_headers() {
+        const V1_SYMBOLTABLE: &[u8] = include_bytes!("../../tests/fixtures/hdf5_v1_symboltable.h5");
+        const V2_LINKINFO: &[u8] = include_bytes!("../../tests/fixtures/hdf5_v2_linkinfo.h5");
+        for bytes in [V1_SYMBOLTABLE, V2_LINKINFO] {
+            let probe = crate::hdf5::probe(bytes).expect("recognized HDF5");
+            let children = list_root_children(bytes, &probe).expect("list root children");
+            assert!(!children.is_empty(), "the fixture has children");
+            for child in children {
+                let (name, addr) = (child.name, child.object_header_address);
+                object_header::walk(bytes, addr, probe.offset_size, probe.length_size)
+                    .unwrap_or_else(|e| {
+                        panic!("child {name} @ {addr:#x} should be a real header: {e}")
+                    });
+            }
+        }
     }
 }

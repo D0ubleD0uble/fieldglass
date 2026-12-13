@@ -10,7 +10,7 @@ const HDF5: &[u8] = include_bytes!("fixtures/netcdf4_hdf5_dummy.nc");
 #[test]
 fn classic_fixture_parses_header() {
     let reader = NetcdfReader::from_bytes(CLASSIC.to_vec()).expect("classic header parses");
-    match reader.backing {
+    match reader.backing() {
         NetcdfBacking::Classic(h) => {
             // The Unidata sample uses the unlimited time dimension plus a
             // fixed maxStrlen64. It has many variables and global attrs.
@@ -48,7 +48,7 @@ fn classic_fixture_parses_header() {
 #[test]
 fn classic_fixture_lists_named_dimensions() {
     let reader = NetcdfReader::from_bytes(CLASSIC.to_vec()).unwrap();
-    if let NetcdfBacking::Classic(h) = reader.backing {
+    if let NetcdfBacking::Classic(h) = reader.backing() {
         let names: Vec<&str> = h.dimensions.iter().map(|d| d.name.as_str()).collect();
         // Both names appear in the raw fixture; assert via the parser.
         assert!(
@@ -67,7 +67,7 @@ fn classic_fixture_lists_named_dimensions() {
 #[test]
 fn classic_fixture_variable_dim_refs_resolve() {
     let reader = NetcdfReader::from_bytes(CLASSIC.to_vec()).unwrap();
-    if let NetcdfBacking::Classic(h) = reader.backing {
+    if let NetcdfBacking::Classic(h) = reader.backing() {
         let num_dims = h.dimensions.len();
         for v in &h.variables {
             for &did in &v.dim_ids {
@@ -86,7 +86,7 @@ fn classic_fixture_variable_dim_refs_resolve() {
 #[test]
 fn hdf5_fixture_probes_to_a_versioned_superblock() {
     let reader = NetcdfReader::from_bytes(HDF5.to_vec()).expect("HDF5 file is recognized");
-    match reader.backing {
+    match reader.backing() {
         NetcdfBacking::Hdf5(probe) => {
             // Versions 0..=3 are the only documented superblock layouts.
             assert!(
@@ -135,7 +135,7 @@ fn hdf5_backing_resolves_dimension_metadata() {
 #[test]
 fn classic_backing_carries_its_header_eagerly() {
     let reader = NetcdfReader::from_bytes(CLASSIC.to_vec()).unwrap();
-    let NetcdfBacking::Classic(header) = &reader.backing else {
+    let NetcdfBacking::Classic(header) = reader.backing() else {
         panic!("expected the classic backing");
     };
     assert!(!header.variables.is_empty());

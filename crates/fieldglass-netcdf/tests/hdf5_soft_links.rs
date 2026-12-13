@@ -9,7 +9,7 @@
 //! entries run `a`, `d`, `m`, `s`, `z`, so a reader that stops at the first
 //! soft link instead of skipping it lists only `a` and fails here (#919).
 
-use fieldglass_netcdf::{NetcdfBacking, NetcdfReader, list_root_children};
+use fieldglass_netcdf::NetcdfReader;
 use serde_json::Value;
 
 const CASES: [(&[u8], &str); 2] = [
@@ -28,13 +28,13 @@ fn both_formats_list_the_hard_links_and_skip_soft_ones() {
     for (bytes, oracle) in CASES {
         let oracle: Value = serde_json::from_str(oracle).unwrap();
         let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("opens");
-        let NetcdfBacking::Hdf5(p) = &reader.backing else {
-            panic!("expected HDF5");
-        };
-        let mut names: Vec<String> = list_root_children(bytes, p)
+        // Every member is a dataset, so the variables are the hard links.
+        let mut names: Vec<String> = reader
+            .hdf5_metadata()
             .unwrap_or_else(|e| panic!("{}: {e}", oracle["source"]))
+            .variables
             .into_iter()
-            .map(|c| c.name)
+            .map(|v| v.name)
             .collect();
         names.sort();
         let hard: Vec<String> = oracle["hard_links"]

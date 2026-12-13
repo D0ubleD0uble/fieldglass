@@ -99,6 +99,6 @@ fn a_message_with_no_resolvable_grid_has_no_entry_point() {
     msg.extend_from_slice(b"7777");
 
     let r = reader(&msg);
-    assert!(r.messages[0].gds.is_none());
+    assert!(r.messages()[0].gds().is_none());
     assert_eq!(r.message_kind(0), Grib1MessageKind::Unsupported);
 }

@@ -17,7 +17,7 @@
 //! same values as the plain one — and this reader used to reverse its odd rows.
 //! Provenance in `tests/fixtures/NOTICE.md`.
 
-use fieldglass_grib1::{Grib1Reader, parse_bds_header};
+use fieldglass_grib1::Grib1Reader;
 use serde_json::Value;
 use std::path::Path;
 
@@ -49,7 +49,7 @@ fn oracle(name: &str) -> Value {
 /// The BDS octets of the fixture's one message.
 fn bds(bytes: &[u8]) -> &[u8] {
     let reader = Grib1Reader::from_bytes(bytes.to_vec()).expect("parses");
-    let range = reader.messages[0].bds_range;
+    let range = reader.messages()[0].bds_range();
     &bytes[range.start as usize..(range.start + range.len) as usize]
 }
 
@@ -132,7 +132,10 @@ fn the_fixtures_differ_only_in_the_zigzag_bit() {
     assert_eq!(differing.len(), 1, "octets that differ: {differing:?}");
 
     for (bytes, want) in [(&plain, false), (&zigzag, true)] {
-        let header = parse_bds_header(bds(bytes)).expect("BDS header parses");
+        let header = Grib1Reader::from_bytes(bytes.to_vec())
+            .expect("parses")
+            .bds_header(0)
+            .expect("BDS header parses");
         let ext = header.complex_extended.expect("extended flags");
         assert_eq!(ext.packing_type_label(), "grid_second_order_row_by_row");
         assert_eq!(ext.boustrophedonic(), want);

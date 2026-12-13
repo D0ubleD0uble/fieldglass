@@ -123,7 +123,7 @@ fn a_grid_many_fields_inherit_is_held_once() {
     let peak = PEAK.load(Ordering::Relaxed) - before;
 
     assert_eq!(reader.message_count(), REPEATS + 1);
-    assert_eq!(reader.messages[0].gds.row_widths.len(), ROWS);
+    assert_eq!(reader.messages()[0].gds().row_widths.len(), ROWS);
     // The file, one parsed `PL` list (four bytes a row) and the entries
     // themselves, with room to spare. A copy of the grid per field is
     // 256 × 1 MiB, past this many times over.
@@ -134,9 +134,9 @@ fn a_grid_many_fields_inherit_is_held_once() {
     );
     assert!(
         reader
-            .messages
+            .messages()
             .iter()
-            .all(|m| std::sync::Arc::ptr_eq(&m.gds, &reader.messages[0].gds)),
+            .all(|m| std::ptr::eq(m.gds(), reader.messages()[0].gds())),
         "every field holds the one parsed §3"
     );
 }

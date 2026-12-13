@@ -16,9 +16,9 @@
 //! Regenerate both with `python3 tools/gen_wmo_cct_tables.py && cargo fmt`.
 
 use fieldglass_core::center_tables::lookup_sub_centre;
-use fieldglass_grib1::tables_cct::lookup_centre as lookup_grib1_centre;
-use fieldglass_grib2::tables_constituent::{constituent_type_code, lookup_constituent_type};
+use fieldglass_grib1::lookup_centre as lookup_grib1_centre;
 use fieldglass_grib2::{Grib2Reader, lookup_centre as lookup_grib2_centre};
+use fieldglass_grib2::{constituent_type_code, lookup_constituent_type};
 use std::collections::BTreeMap;
 
 const ORACLE: &str = include_str!("fixtures/wmo_cct.ref.json");
@@ -415,7 +415,7 @@ fn a_message_carrying_a_sub_centre_resolves_it() {
     bytes[IDS + 7..IDS + 9].copy_from_slice(&4u16.to_be_bytes());
 
     let reader = Grib2Reader::from_bytes(bytes).expect("patched fixture still parses");
-    let ids = reader.messages[0].ids;
+    let ids = reader.messages()[0].ids();
     assert_eq!(ids.centre, 7);
     assert_eq!(ids.sub_centre, 4);
     assert_eq!(
@@ -425,7 +425,7 @@ fn a_message_carrying_a_sub_centre_resolves_it() {
 
     // Unpatched, the fixture is ECMWF with no sub-center, and must stay absent.
     let clean = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
-    let ids = clean.messages[0].ids;
+    let ids = clean.messages()[0].ids();
     assert_eq!(ids.sub_centre, 0);
     assert_eq!(lookup_sub_centre(ids.centre, ids.sub_centre), None);
 }

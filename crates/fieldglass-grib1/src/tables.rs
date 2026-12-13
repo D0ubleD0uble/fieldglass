@@ -6,6 +6,7 @@
 /// same abbreviation and units *are* the same entry. Deriving them is what lets
 /// a caller assert `lookup_parameter(..) == None` rather than reach for a field
 /// (#556's residual shape, for the one type this change needed it on).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParameterEntry {
     /// The parameter's human-readable name, e.g. `"Temperature"`.
@@ -47,7 +48,7 @@ const FIRST_LOCAL_TABLE_VERSION: u8 = 128;
 /// the same message three different ways.
 ///
 /// ```
-/// # use fieldglass_grib1::tables::unresolved_parameter;
+/// # use fieldglass_grib1::unresolved_parameter;
 /// assert_eq!(unresolved_parameter(98, 128, 210), "Parameter 98/128/210");
 /// ```
 #[must_use]

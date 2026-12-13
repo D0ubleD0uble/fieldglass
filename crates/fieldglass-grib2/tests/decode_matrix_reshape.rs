@@ -18,9 +18,9 @@ const FIXTURE: &[u8] = include_bytes!("fixtures/matrix_reshape_16x31.grib2");
 #[test]
 fn matrix_reshape_section5_metadata() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 1, "§5 template 5.1");
-    let t = msg.drs.matrix_simple().expect("5.1 matrix template");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 1, "§5 template 5.1");
+    let t = msg.drs().matrix_simple().expect("5.1 matrix template");
     assert_eq!(t.matrix_bitmaps_present, 1, "true-matrix variant");
     assert_eq!((t.nr, t.nc), (1, 2));
     assert_eq!(t.number_of_coded_values, 992);

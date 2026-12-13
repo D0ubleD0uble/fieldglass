@@ -108,30 +108,28 @@ classDiagram
 ## NetCDF reader
 
 One reader over two on-disk layouts. [Classic CDF](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#classic_format_spec) is parsed fully up front. HDF5
-([NetCDF-4](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#netcdf_4_spec)) is parsed by a deep walk of the object model (`ObjectHeader` →
+([NetCDF-4](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#netcdf_4_spec)) is parsed by a deep walk of the object model (object header →
 messages → dataset shape), resolving groups, datasets, dataspaces, datatypes,
 the [dimension-scale convention](https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html#dims_spec), and attributes — including dense attributes held
 in a [fractal heap](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsec_fmt3_infra_fractalheap) indexed by a [B-tree](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsubsec_fmt3_infra_btrees_v2).
 
 ```mermaid
 classDiagram
-    class NetcdfReader { +NetcdfBacking backing }
+    class NetcdfReader { +backing() NetcdfBacking }
     NetcdfReader *-- NetcdfBacking
     NetcdfBacking --> ClassicHeader : Classic
     NetcdfBacking --> Hdf5Probe : Hdf5
 
-    ClassicHeader *-- "many" Dimension
-    ClassicHeader *-- "many" Attribute : global
-    ClassicHeader *-- "many" Variable
-    Variable *-- "many" Attribute
+    ClassicHeader *-- "many" ClassicDimension
+    ClassicHeader *-- "many" ClassicAttribute : global
+    ClassicHeader *-- "many" ClassicVariable
+    ClassicVariable *-- "many" ClassicAttribute
 
-    Hdf5Probe --> ObjectHeader
-    class ObjectHeader { +u8 version }
-    ObjectHeader *-- "many" HeaderMessage
-    class DatasetShape
-    DatasetShape *-- Dataspace
-    DatasetShape *-- Datatype
-    GroupChild --> ChildKind : kind
+    NetcdfReader ..> Hdf5Metadata : hdf5_metadata
+    Hdf5Metadata *-- "many" Hdf5Dimension
+    Hdf5Metadata *-- "many" Hdf5Variable
+    Hdf5Metadata *-- "many" Hdf5Attribute : global
+    Hdf5Variable *-- "many" Hdf5Attribute
 ```
 
 ## N-API boundary

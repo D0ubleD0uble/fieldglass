@@ -112,8 +112,8 @@ fn a_resolved_parameter_without_units_or_a_short_name_states_none() {
     let bytes = regular_grib2();
     let originator = fieldglass_grib2::Grib2Reader::from_bytes(bytes.clone())
         .expect("parses")
-        .messages[0]
-        .ids
+        .messages()[0]
+        .ids()
         .originator();
     let find = |want: fn(&(&str, &str, &str)) -> bool| {
         (0u8..=191)

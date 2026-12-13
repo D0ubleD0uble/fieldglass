@@ -32,23 +32,23 @@ use fieldglass_core::bytes::ByteSource;
 use fieldglass_core::bytes::read_head;
 use source::read_up_to;
 
-pub use fieldglass_core::HDF5_SIGNATURE;
-pub use source::Addressed;
+pub(crate) use fieldglass_core::HDF5_SIGNATURE;
+pub(crate) use source::Addressed;
 
-pub mod attribute;
+pub(crate) mod attribute;
 pub(crate) mod cache;
-pub mod dataset;
-pub mod dataspace;
-pub mod datatype;
-pub mod dimensions;
-pub mod filter;
-pub mod global_heap;
-pub mod group;
-pub mod heap;
-pub mod layout;
-pub mod object_header;
+pub(crate) mod dataset;
+pub(crate) mod dataspace;
+pub(crate) mod datatype;
+pub(crate) mod dimensions;
+pub(crate) mod filter;
+pub(crate) mod global_heap;
+pub(crate) mod group;
+pub(crate) mod heap;
+pub(crate) mod layout;
+pub(crate) mod object_header;
 pub(crate) mod source;
-pub mod values;
+pub(crate) mod values;
 
 /// Header message type of a B-tree 'K' Values message.
 const MSG_BTREE_K: u16 = 0x0013;
@@ -61,7 +61,7 @@ const MSG_BTREE_K: u16 = 0x0013;
 /// bytes, so two probes with the same three fields are equal and a clone starts
 /// cold.
 ///
-/// A probe is only valid against the source [`probe`] was called on — it
+/// A probe is only valid against the file it was read from — it
 /// carries that file's offset sizes, and the memo is keyed by that file's
 /// offsets. Pairing one with a different file is guarded: the memo binds to its
 /// source's [identity](fieldglass_core::bytes::ByteSource::identity) on first
@@ -70,9 +70,8 @@ const MSG_BTREE_K: u16 = 0x0013;
 /// pass — they aliased, and the second was answered with the first's structure
 /// (#681).
 ///
-/// Every traversal function takes the file as [`addressed`](Self::addressed)
-/// returns it, so that the addresses the file states are offsets into what it
-/// reads. The superblock readers refuse a file whose superblock is not at 0 in
+/// Every traversal function takes the file as the probe addresses it, so
+/// that the addresses the file states are offsets into what it reads. The superblock readers refuse a file whose superblock is not at 0 in
 /// what they are given, so passing the raw bytes of a file with a userblock is
 /// an error rather than a walk of the wrong bytes.
 #[derive(Default)]
@@ -96,7 +95,7 @@ impl Hdf5Probe {
     /// A probe with the given superblock fields and an empty memo. Prefer
     /// [`probe`], which reads them from a real superblock; this exists for
     /// tests and for callers driving the traversal against a hand-built file.
-    pub fn new(superblock_version: u8, offset_size: u8, length_size: u8) -> Self {
+    pub(crate) fn new(superblock_version: u8, offset_size: u8, length_size: u8) -> Self {
         Self {
             superblock_version,
             offset_size,
@@ -111,7 +110,7 @@ impl Hdf5Probe {
     ///
     /// Pass the same file this probe was read from, unwrapped. For a file
     /// without a userblock this reads exactly the bytes `file` does.
-    pub fn addressed<'a, S: ByteSource + ?Sized>(&self, file: &'a S) -> Addressed<&'a S> {
+    pub(crate) fn addressed<'a, S: ByteSource + ?Sized>(&self, file: &'a S) -> Addressed<&'a S> {
         Addressed::new(file, self.base_address)
     }
 
@@ -130,6 +129,7 @@ impl Hdf5Probe {
             .map(|(header, _)| header)
     }
 
+    #[cfg(test)]
     /// How many structure walks this probe has actually performed — object
     /// headers parsed plus chunk indexes collected — as opposed to served from
     /// its memo.
@@ -139,7 +139,7 @@ impl Hdf5Probe {
     /// I/O noise, and which is the whole cost once the bytes arrive over a
     /// byte-range transport. It is not part of the probe's identity, so it
     /// survives neither [`Clone`] nor equality.
-    pub fn traversals(&self) -> u64 {
+    pub(crate) fn traversals(&self) -> u64 {
         self.cache.traversals()
     }
 
@@ -253,7 +253,9 @@ fn not_hdf5<S: ByteSource + ?Sized>(source: &S) -> FieldglassError {
 /// search is `core`'s, so format detection finds exactly the files this does.
 ///
 /// A failure of the source is an error, not "no signature" (#998).
-pub fn find_signature<S: ByteSource + ?Sized>(source: &S) -> Result<Option<u64>, FieldglassError> {
+pub(crate) fn find_signature<S: ByteSource + ?Sized>(
+    source: &S,
+) -> Result<Option<u64>, FieldglassError> {
     fieldglass_core::find_hdf5_signature(source)
 }
 
@@ -273,10 +275,11 @@ fn superblock_at_base<S: ByteSource + ?Sized>(source: &S) -> Result<(), Fieldgla
     }
 }
 
+#[cfg(test)]
 /// Probe the HDF5 superblock. Reads only the fields whose offsets are
 /// version-independent (signature + version byte + sizes), so this is safe
 /// against newer superblock layouts.
-pub fn probe<S: ByteSource + ?Sized>(source: &S) -> Result<Hdf5Probe, FieldglassError> {
+pub(crate) fn probe<S: ByteSource + ?Sized>(source: &S) -> Result<Hdf5Probe, FieldglassError> {
     let off = find_signature(source)?.ok_or_else(|| not_hdf5(source))?;
     probe_at(source, off)
 }
@@ -337,7 +340,7 @@ pub(crate) fn probe_at<S: ByteSource + ?Sized>(
 /// it lives in the root-group symbol-table entry; for versions 2/3 it's a
 /// dedicated superblock field. Reading it is superblock-level work, not deep
 /// parsing, so it lives here alongside [`probe`].
-pub fn root_group_address<S: ByteSource + ?Sized>(
+pub(crate) fn root_group_address<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<u64, FieldglassError> {
@@ -435,7 +438,7 @@ fn read_root_group_address<S: ByteSource + ?Sized>(
 /// any writer keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct BtreeK {
+pub(crate) struct BtreeK {
     /// Group Leaf Node K: bounds a symbol-table node.
     pub group_leaf: u16,
     /// Group Internal Node K: bounds a group B-tree node.
@@ -481,7 +484,7 @@ impl BtreeK {
 /// 'K' Values message in its superblock extension, when it has one; libhdf5
 /// writes that message for any file created with values other than the
 /// defaults (`H5F__super_init`).
-pub fn btree_k<S: ByteSource + ?Sized>(
+pub(crate) fn btree_k<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<BtreeK, FieldglassError> {
@@ -689,6 +692,405 @@ mod tests {
         // Only 9 bytes total — well short of off+16.
         let err = probe(&bytes).unwrap_err();
         assert!(matches!(err, FieldglassError::Parse(_)));
+    }
+
+    // Moved from `tests/hdf5_btree_k.rs` (#1076): `btree_k`, `BtreeK` and the
+    // group listing are crate-private.
+    //
+    // A version-1 B-tree node holds at most 2K entries, with K taken from the
+    // file (#920).
+    //
+    // The superblock states Group Leaf Node K (symbol-table nodes), Group
+    // Internal Node K (group B-tree nodes) and, from version 1, Indexed Storage
+    // Internal Node K (chunk B-tree nodes). A version-2 superblock states them in
+    // a B-tree 'K' Values message in its superblock extension. libhdf5 refuses a
+    // node past 2K; so does the reader, and before #920 it took any count up to
+    // 65,535.
+    //
+    // Fixtures from `tools/build_hdf5_btree_k_fixtures.py`: written with
+    // `H5Pset_sym_k(32, 8)` and `H5Pset_istore_k(64)`, so every kind of node is
+    // fuller than the default K allows. A reader that capped at the defaults, or
+    // read K from the wrong bytes, refuses them. The version-1 file is then
+    // patched to a K just large enough for its fullest node, and one less, to
+    // show each walker's cap sits at exactly 2K.
+    mod btree_k_fixtures {
+        use crate::hdf5::group::{list_group_children, list_root_children};
+        use crate::hdf5::{BtreeK, btree_k};
+        use crate::{NetcdfBacking, NetcdfReader};
+        use serde_json::Value;
+
+        const SB1: &[u8] = include_bytes!("../tests/fixtures/hdf5_btree_k_sb1.h5");
+        const SB1_ORACLE: &str = include_str!("../tests/fixtures/hdf5_btree_k_sb1.h5.oracle.json");
+        const SB2: &[u8] = include_bytes!("../tests/fixtures/hdf5_btree_k_sb2.h5");
+        const SB2_ORACLE: &str = include_str!("../tests/fixtures/hdf5_btree_k_sb2.h5.oracle.json");
+
+        /// The fixtures' stated K (group leaf, group internal, chunk), pinned as
+        /// well as read from the oracle.
+        const STATED: (u16, u16, u16) = (8, 32, 64);
+
+        fn triple(k: BtreeK) -> (u16, u16, u16) {
+            (k.group_leaf, k.group_internal, k.chunk_internal)
+        }
+
+        /// Where a version-1 superblock states each K: Group Leaf Node K, Group
+        /// Internal Node K, Indexed Storage Internal Node K.
+        const LEAF_K_AT: usize = 16;
+        const INTERNAL_K_AT: usize = 18;
+        const CHUNK_K_AT: usize = 24;
+
+        /// Open `bytes`, walk every group and decode `v`, as far as it gets.
+        fn read(bytes: &[u8]) -> Result<(Vec<String>, Vec<Option<f64>>), String> {
+            let reader = NetcdfReader::from_bytes(bytes.to_vec()).map_err(|e| e.to_string())?;
+            let meta = reader.hdf5_metadata().map_err(|e| e.to_string())?;
+            let v = meta
+                .variables
+                .iter()
+                .find(|v| v.name == "v")
+                .ok_or("no variable v")?;
+            let values = reader
+                .decode_variable_raw(v.decode_index)
+                .map_err(|e| e.to_string())?;
+            let NetcdfBacking::Hdf5(probe) = reader.backing() else {
+                return Err("not HDF5".into());
+            };
+            let mut members: Vec<String> = list_root_children(bytes, probe)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            members.sort_unstable();
+            Ok((members, values))
+        }
+
+        fn oracle_values(oracle: &Value) -> Vec<Option<f64>> {
+            oracle["v"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(Value::as_f64)
+                .collect()
+        }
+
+        fn fullest(oracle: &Value, kind: &str) -> u16 {
+            u16::try_from(oracle["fullest_nodes"][kind].as_u64().unwrap()).unwrap()
+        }
+
+        #[test]
+        fn nodes_past_the_default_k_read_under_the_stated_k() {
+            for (bytes, oracle, version) in [(SB1, SB1_ORACLE, 1u8), (SB2, SB2_ORACLE, 2)] {
+                let oracle: Value = serde_json::from_str(oracle).unwrap();
+                let source = oracle["source"].as_str().unwrap();
+                let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("opens");
+                let NetcdfBacking::Hdf5(probe) = reader.backing() else {
+                    panic!("{source}: expected HDF5");
+                };
+                assert_eq!(probe.superblock_version, version, "{source}");
+                assert_eq!(triple(btree_k(bytes, probe).unwrap()), STATED, "{source}");
+
+                // Every chunk sits in one node of 100, past the default 2 x 32.
+                assert_eq!(fullest(&oracle, "chunk_node"), 100, "{source}");
+                let (members, values) = read(bytes).unwrap_or_else(|e| panic!("{source}: {e}"));
+                assert_eq!(values, oracle_values(&oracle), "{source}");
+                let want: Vec<String> = oracle["root_members"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|m| m.as_str().unwrap().to_owned())
+                    .collect();
+                assert_eq!(members, want, "{source}");
+            }
+
+            // The version-1 file's groups are symbol-table groups, fuller than the
+            // default 2 x 4 entries per symbol-table node and 2 x 16 per group
+            // node.
+            let oracle: Value = serde_json::from_str(SB1_ORACLE).unwrap();
+            assert!(fullest(&oracle, "symbol_node") > 8);
+            assert!(fullest(&oracle, "group_node") > 32);
+            let reader = NetcdfReader::from_bytes(SB1.to_vec()).unwrap();
+            let NetcdfBacking::Hdf5(probe) = reader.backing() else {
+                unreachable!()
+            };
+            let wide = list_root_children(SB1, probe)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.name == "wide")
+                .expect("group wide");
+            // Its 296 members are soft links, which a listing skips; walking their
+            // nodes is the point.
+            assert_eq!(oracle["wide_links"], 296);
+            assert!(
+                list_group_children(SB1, wide.object_header_address, probe)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        /// The version-1 fixture with the K at `at` replaced by `k`.
+        fn with_k(at: usize, k: u16) -> Vec<u8> {
+            let mut bytes = SB1.to_vec();
+            bytes[at..at + 2].copy_from_slice(&k.to_le_bytes());
+            bytes
+        }
+
+        #[test]
+        fn each_walker_holds_a_node_at_2k_and_refuses_one_past_it() {
+            let oracle: Value = serde_json::from_str(SB1_ORACLE).unwrap();
+            let cases = [
+                (LEAF_K_AT, "symbol_node", "symbol-table node"),
+                (INTERNAL_K_AT, "group_node", "group B-tree node"),
+                (CHUNK_K_AT, "chunk_node", "chunk B-tree node"),
+            ];
+            for (at, kind, named) in cases {
+                let entries = fullest(&oracle, kind);
+                // The K whose 2K the fullest node fills exactly.
+                assert_eq!(entries % 2, 0, "{kind}: {entries}");
+                let k = entries / 2;
+                read(&with_k(at, k)).unwrap_or_else(|e| panic!("{kind} at K = {k}: {e}"));
+                let err = read(&with_k(at, k - 1)).expect_err(kind);
+                assert!(
+                    err.contains(&format!(
+                        "{named} holds {entries} entries, more than 2K = {}",
+                        2 * (k - 1)
+                    )),
+                    "{kind} at K = {}: {err}",
+                    k - 1
+                );
+            }
+        }
+
+        #[test]
+        fn a_zero_k_refuses_only_the_nodes_it_bounds() {
+            // A zero K allows an empty node and nothing else. It is refused where
+            // a walker uses it, not when the file opens: libhdf5 does not check a
+            // zero chunk K, so a file whose chunk K is zero lists, and fails only
+            // at a chunk B-tree decode.
+            let cases = [
+                (LEAF_K_AT, "symbol-table node"),
+                (INTERNAL_K_AT, "group B-tree node"),
+                (CHUNK_K_AT, "chunk B-tree node"),
+            ];
+            for (at, named) in cases {
+                let err = read(&with_k(at, 0)).expect_err(named);
+                assert!(
+                    err.contains(named) && err.contains("more than 2K = 0"),
+                    "{named}: {err}"
+                );
+            }
+            let bytes = with_k(CHUNK_K_AT, 0);
+            let reader = NetcdfReader::from_bytes(bytes.clone()).unwrap();
+            let meta = reader.hdf5_metadata().expect("lists with a zero chunk K");
+            assert!(meta.variables.iter().any(|v| v.name == "v"));
+        }
+
+        #[test]
+        fn a_version_2_superblock_without_an_extension_takes_the_default_k() {
+            // Clear the superblock extension address (after twelve fixed bytes and
+            // the base address). The superblock's checksum then no longer
+            // matches, which the reader does not check; libhdf5 would refuse the
+            // file outright.
+            let mut bytes = SB2.to_vec();
+            bytes[20..28].fill(0xFF);
+            let reader = NetcdfReader::from_bytes(bytes.clone()).unwrap();
+            let NetcdfBacking::Hdf5(probe) = reader.backing() else {
+                unreachable!()
+            };
+            assert_eq!(btree_k(&bytes[..], probe).unwrap(), BtreeK::default());
+            assert_eq!(triple(BtreeK::default()), (4, 16, 32));
+            // So the 100-entry chunk node the stated K allowed is now refused.
+            let err = read(&bytes).expect_err("default K");
+            assert!(
+                err.contains("chunk B-tree node holds 100 entries, more than 2K = 64"),
+                "{err}"
+            );
+        }
+    }
+
+    // Moved from `tests/hdf5_huge_objects.rs` (#1076): a group's own links and
+    // one object's attribute listing are crate-private. Dense attribute and
+    // link storage holding a huge fractal-heap object (#899): an attribute or
+    // link message larger than its heap's maximum managed size (4 KB) is
+    // stored outside the heap's blocks and found through the heap's
+    // huge-object B-tree. Fixtures from
+    // `tools/build_netcdf4_huge_attribute_fixture.py`; provenance in
+    // `tests/fixtures/NOTICE.md`.
+    mod huge_objects {
+        use crate::hdf5::attribute::list_attributes;
+        use crate::hdf5::group::{list_group_children, list_root_children};
+        use crate::hdf5::{Hdf5Probe, probe};
+        use serde_json::Value;
+
+        const LINKS: &[u8] = include_bytes!("../tests/fixtures/hdf5_huge_link_name.h5");
+        const LINKS_ORACLE: &str =
+            include_str!("../tests/fixtures/hdf5_huge_link_name.h5.oracle.json");
+        /// Dataset `v` with ten dense attributes, two of whose records name one
+        /// huge object.
+        const SHARED_HUGE: &[u8] =
+            include_bytes!("../tests/fixtures/hdf5_shared_huge_attribute.h5");
+        const HUGE_ONLY: &[u8] = include_bytes!("../tests/fixtures/hdf5_huge_only_heaps.h5");
+        const HUGE_ONLY_ORACLE: &str =
+            include_str!("../tests/fixtures/hdf5_huge_only_heaps.h5.oracle.json");
+
+        fn probe_of(bytes: &[u8]) -> Hdf5Probe {
+            probe(bytes).expect("an HDF5 file")
+        }
+
+        #[test]
+        fn a_huge_link_name_is_read() {
+            let oracle: Value = serde_json::from_str(LINKS_ORACLE).unwrap();
+            let want: Vec<String> = oracle["g_links"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect();
+            assert!(want.iter().any(|n| n.len() == 5000));
+            let p = probe_of(LINKS);
+            let g = list_root_children(LINKS, &p)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.name == "g")
+                .expect("group g");
+            let mut got: Vec<String> = list_group_children(LINKS, g.object_header_address, &p)
+                .expect("g's links list")
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            got.sort();
+            assert_eq!(got, want);
+        }
+
+        #[test]
+        fn two_records_naming_one_huge_object_read_it_once() {
+            // Each record's object used to be read in full: 15,000 records
+            // naming one 1 MB attribute made a 1.9 MB file use 34 GB. A listing
+            // now reads each object once and refuses a second name for it.
+            let source = fieldglass_core::testing::Recording::new(SHARED_HUGE);
+            let p = probe_of(SHARED_HUGE);
+            let v = list_root_children(SHARED_HUGE, &p)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.name == "v")
+                .expect("dataset v");
+            let err = list_attributes(&source, v.object_header_address, &p)
+                .expect_err("two names for one huge object");
+            assert!(err.to_string().contains("huge heap object"), "{err}");
+            let big_reads = source.reads().iter().filter(|r| r.len >= 5000).count();
+            assert_eq!(big_reads, 1, "the 5,000-byte object is read once");
+        }
+
+        /// The link half of `tests/hdf5_huge_objects.rs`'s
+        /// `heaps_holding_only_huge_objects_are_read`: libhdf5 gives a heap its
+        /// root block on the first managed insert, so a heap of only huge
+        /// objects has none, and the reader refused it (#907).
+        #[test]
+        fn a_link_heap_holding_only_huge_objects_is_read() {
+            let oracle: Value = serde_json::from_str(HUGE_ONLY_ORACLE).unwrap();
+            let p = probe_of(HUGE_ONLY);
+            let children = list_root_children(HUGE_ONLY, &p).expect("the root lists");
+            let g = children.iter().find(|c| c.name == "g").expect("group g");
+            let mut links: Vec<(char, usize)> =
+                list_group_children(HUGE_ONLY, g.object_header_address, &p)
+                    .expect("g's links list")
+                    .into_iter()
+                    .map(|c| (c.name.chars().next().unwrap(), c.name.len()))
+                    .collect();
+            links.sort();
+            let want: Vec<(char, usize)> = oracle["g_links"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| {
+                    (
+                        v[0].as_str().unwrap().chars().next().unwrap(),
+                        v[1].as_u64().unwrap() as usize,
+                    )
+                })
+                .collect();
+            assert_eq!(links, want);
+        }
+    }
+
+    // Moved from `tests/hdf5_userblock.rs` (#1076): the addressed view, the
+    // root-group address, the root listing and the traversal counter are
+    // crate-private. Fixtures from `tools/build_hdf5_userblock_fixtures.py`:
+    // a root of a contiguous `v` on the dimension scales `y` and `x` and a
+    // chunked `c`, written by h5py with `userblock_size=512`, in the earliest
+    // and the latest format.
+    mod userblock {
+        use crate::hdf5::group::list_root_children;
+        use crate::hdf5::root_group_address;
+        use crate::{NetcdfBacking, NetcdfReader};
+
+        const USERBLOCK: [&[u8]; 2] = [
+            include_bytes!("../tests/fixtures/hdf5_userblock_earliest.h5"),
+            include_bytes!("../tests/fixtures/hdf5_userblock_latest.h5"),
+        ];
+
+        /// Everything a host sees of one file: each variable's name, dimensions,
+        /// attributes and decoded values, sorted by name.
+        type Contents = Vec<(String, Vec<String>, String, Vec<Option<f64>>)>;
+
+        fn contents(reader: &NetcdfReader) -> Contents {
+            let view = reader.view().expect("view");
+            let mut out: Vec<_> = view
+                .vars
+                .iter()
+                .map(|v| {
+                    (
+                        v.name().to_string(),
+                        v.array.dimensions.clone(),
+                        format!("{:?}", v.array.attributes),
+                        reader.decode_variable_raw(v.decode_index).expect("decodes"),
+                    )
+                })
+                .collect();
+            out.sort_by(|a, b| a.0.cmp(&b.0));
+            out
+        }
+
+        #[test]
+        fn the_low_level_walk_takes_the_file_as_the_probe_addresses_it() {
+            for userblock in USERBLOCK {
+                let reader = NetcdfReader::from_bytes(userblock.to_vec()).unwrap();
+                let NetcdfBacking::Hdf5(probe) = reader.backing() else {
+                    panic!("expected HDF5");
+                };
+                // Unwrapped, the superblock is not at 0: an error naming the
+                // fix, not a walk of the userblock's bytes.
+                let err = root_group_address(userblock, probe).unwrap_err();
+                assert!(
+                    err.to_string().contains("Hdf5Probe::addressed"),
+                    "unexpected error: {err}"
+                );
+                let file = probe.addressed(userblock);
+                let mut names: Vec<String> = list_root_children(&file, probe)
+                    .expect("lists")
+                    .into_iter()
+                    .map(|c| c.name)
+                    .collect();
+                names.sort();
+                assert_eq!(names, ["c", "v", "x", "y"]);
+            }
+        }
+
+        #[test]
+        fn the_traversal_memo_holds_across_calls_on_a_file_with_a_userblock() {
+            // The addressed view has an identity of its own, so the memo binds
+            // to it and a second pass walks nothing again. A view that declined
+            // an identity would still read correctly, but re-walk the file on
+            // every call.
+            for userblock in USERBLOCK {
+                let reader = NetcdfReader::from_bytes(userblock.to_vec()).unwrap();
+                let NetcdfBacking::Hdf5(probe) = reader.backing() else {
+                    panic!("expected HDF5");
+                };
+                let first = contents(&reader);
+                let walked = probe.traversals();
+                assert!(walked > 0);
+                assert_eq!(contents(&reader), first);
+                assert_eq!(probe.traversals(), walked, "the second pass re-walked");
+            }
+        }
     }
 }
 
@@ -1042,7 +1444,12 @@ mod declared_tests {
     /// source, as `list_attributes` returns them and with the note
     /// `list_attributes_with_unread` gives beside them, which must list the
     /// same attributes.
-    fn listed_alone(file: &[u8]) -> [(Vec<String>, Option<crate::UnreadAttributes>); 2] {
+    fn listed_alone(
+        file: &[u8],
+    ) -> [(
+        Vec<String>,
+        Option<crate::hdf5::attribute::UnreadAttributes>,
+    ); 2] {
         let source = Declared::new(file, DECLARED);
         let reader = NetcdfReader::from_source(&source).expect("the file opens");
         let crate::NetcdfBacking::Hdf5(probe) = &reader.backing else {

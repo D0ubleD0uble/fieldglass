@@ -417,7 +417,7 @@ fn array_lookup_agrees_with_listing_on_every_fixture() {
 fn the_region_cap_is_the_core_field_cap() {
     const CAP: u64 = fieldglass_core::MAX_FIELD_POINTS as u64;
     assert_eq!(
-        fieldglass_zarr::store::MAX_REGION_ELEMENTS,
+        fieldglass_zarr::MAX_REGION_ELEMENTS,
         CAP,
         "this crate's cap must be core's, not a second copy of the number"
     );

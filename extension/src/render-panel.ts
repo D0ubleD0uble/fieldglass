@@ -13,6 +13,7 @@ import * as vscode from "vscode";
 import { escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags } from "./html";
 import { INVENTORY_CSS } from "./inventory";
 import type { PickerColormap } from "./color-tables";
+import type { ViewSource } from "./webview/render-panel/view-record";
 import type {
   CombineOpInfo,
   Georef,
@@ -106,6 +107,9 @@ export interface PanelExtra {
    *  the editor's page last saved of its controls. Read only by a page
    *  that has saved nothing of its own yet. */
   seed?: object;
+  /** The file or store drawn from, which the page saves in its view so a
+   *  window reload opens the panel on it again (#1065). */
+  source?: ViewSource;
 }
 
 /** Said over a picture left on screen by a render that failed or was refused
@@ -950,6 +954,8 @@ export function renderImagePanelHtml(
     viewer: extra.inventory !== undefined,
     seed: extra.seed ?? null,
     messageIndex: slice || picking ? null : meta.index,
+    messageKey: slice || picking ? null : compareFields?.find((f) => f.index === meta.index)?.key ?? null,
+    source: extra.source ?? null,
     vOffered: !slice && (compareFields ?? []).length >= 2 && !(compareFields ?? []).every((f) => f.notV),
   };
   const script = pageScriptTags(webview, cspNonce, "render-panel", data);
