@@ -33,6 +33,12 @@
 //! That set is pinned below by **packing family** rather than by fixture name,
 //! so it survives the corpus growing. A message outside those families that
 //! places but will not decode is a real disagreement and fails.
+//!
+//! The one other case is a message damaged on purpose after its headers: a
+//! data section cut short of what its packing needs (#2062). Its grid is
+//! whole, so `place_message`, which reads headers only, places it, and
+//! `decode` refuses it for the data section. Those fixtures are pinned by
+//! name, and their refusal must point at the data section.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -112,10 +118,20 @@ fn corpus() -> Vec<(String, std::path::PathBuf)> {
 /// places but does not decode as a single 2-D field. See the module docs.
 const MULTI_VALUE_PACKINGS: [&str; 2] = ["grid_simple_matrix", "bifourier_complex"];
 
+/// Fixtures whose data section is cut short on purpose (#2062), so the
+/// message places but its data does not decode. See the module docs.
+const SHORT_DATA_SECTIONS: [&str; 4] = [
+    "grib1/spectral_complex_t63_data_short.grib1",
+    "grib1/spectral_simple_t63_data_short.grib1",
+    "grib2/spectral_complex_t63_data_short.grib2",
+    "grib2/spectral_simple_t63_data_short.grib2",
+];
+
 #[test]
 fn the_placement_is_the_georef_decode_puts_on_the_field() {
     let mut wrong: Vec<String> = Vec::new();
     let (mut files, mut messages, mut synthesized, mut carved_out) = (0, 0, 0, 0);
+    let mut short = 0;
 
     for (label, path) in corpus() {
         let bytes = std::fs::read(&path).expect("fixture bytes");
@@ -223,8 +239,15 @@ fn the_placement_is_the_georef_decode_puts_on_the_field() {
                         .ok()
                         .and_then(|m| m.packing)
                         .unwrap_or_default();
+                    // The data section (GRIB1 section 4, GRIB2 section 7).
+                    let data_section = d
+                        .location()
+                        .and_then(|l| l.section)
+                        .is_some_and(|s| s == 4 || s == 7);
                     if MULTI_VALUE_PACKINGS.contains(&packing.as_str()) {
                         carved_out += 1;
+                    } else if SHORT_DATA_SECTIONS.contains(&label.as_str()) && data_section {
+                        short += 1;
                     } else {
                         wrong.push(format!(
                             "  {label}#{i} placed {} ({packing}) but decode refused: {d:?}",
@@ -259,6 +282,12 @@ fn the_placement_is_the_georef_decode_puts_on_the_field() {
         carved_out > 0,
         "the corpus must still hold a message whose values are not one per grid \
          point, or MULTI_VALUE_PACKINGS is excusing nothing"
+    );
+    assert_eq!(
+        short,
+        SHORT_DATA_SECTIONS.len(),
+        "each fixture in SHORT_DATA_SECTIONS places and is refused for its data \
+         section, or it is excusing nothing"
     );
     eprintln!(
         "{files} files, {messages} messages agree \
