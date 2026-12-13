@@ -795,11 +795,12 @@ sample, so each starts from the stock `GRIB2` sample with `gridType` switched to
 plausible noise. Two resolutions so a test cannot pass by hard-coding one
 `Nside`, and both orderings.
 
-`longitudeOfFirstGridPoint` is set explicitly to 45°. The GRIB2 sample carries
-0, and the two eccodes versions disagree about that: 2.34.1 accepts it silently,
-while 2.48 rejects the message with `key longitudeOfFirstGridPointInDegrees
-should be 45`. The newer behavior is right — HEALPix fixes that line — so the
-fixtures state it rather than inheriting the sample's.
+`longitudeOfFirstGridPoint` is set explicitly to 45°, the standard grid's
+value. The GRIB2 sample carries 0, and the two eccodes versions disagree about
+that: 2.34.1 accepts it silently and places the grid as if it were 45, while
+2.48 rejects the message with `key longitudeOfFirstGridPointInDegrees should be
+45` (ECC-2162). Neither places a turned grid, so these four fixtures state 45 and
+the turned case has its own fixtures and oracle, below.
 
 ### Two oracles, and why
 
@@ -822,6 +823,42 @@ these, and separately asserts `nest2ring` is a bijection and that `ang2pix`
 inverts `pix2ang` for every pixel at six resolutions — properties that need no
 oracle and would catch a scheme that agreed with eccodes only where it was
 sampled.
+
+## `healpix_n4_ring_lo0.grib2`, `healpix_n2_nested_lo100p5.grib2`
+
+A HEALPix grid whose `Lo` is not 45° (#2061). Written by
+`tools/build_grib2_healpix_rotated_fixtures.py`, which copies
+`healpix_n4_ring.grib2` and `healpix_n2_nested.grib2` and changes octets 36-39
+of section 3 (`Lo`, microdegrees) to 0 and 100 500 000. No other byte differs,
+so the values are still the ramp and a point's value names the pixel it read.
+
+**The spec.** WMO FM 92 GRIB2, template 3.150, octets 36-39: "Lo - Longitude of
+the centre line of the first rhomboid", note 2 (note 167 of
+`notes/Template_notes.csv` in WMO's `wmo-im/GRIB2` repository): "Longitude of
+the first grid point of the first rhomboid. The 12 rhomboids are numbered as in
+figure 5 of the original paper describing the HEALPix and the longitude of the
+first point of the first rhomboid corresponds to the diagonal dividing rhomboid
+0 and 8 vertically (https://iopscience.iop.org/article/10.1086/427976). The
+longitude is given in microdegrees. For instance, 45.0 degrees is encoded as
+45,000,000." The paper is Górski et al. (2005), whose base pixels 0 and 8 are
+both centered on the 45° meridian. The value is stated, with 45 as an
+example, so a message stating another describes the Górski grid, where that
+line is at 45°, turned in longitude by `Lo − 45`. Fieldglass places it so.
+
+**The oracle is healpy, not eccodes.** eccodes is a known divergence here:
+2.48 refuses these messages ("should be 45", ECC-2162) and 2.34.1 decodes them
+and places every pixel as if `Lo` were 45. Their metadata `.eccodes.ref.json`
+snapshots are on the pin as usual, which reads `Lo` back as stated.
+`{fixture}.healpy.json` holds, for every point of the global grid the field is
+resampled onto, the pixel healpy 1.20.1's `ang2pix` gives at
+`(lat, lon − (Lo − 45))`. The builder reads `Nside`, the ordering and `Lo` from
+the patched bytes itself. `tests/healpix_rotation.rs` checks every point of
+both, and the umbrella's `synthesized_grids.rs` probes every point of the Lo 0
+one through `Session`.
+
+Lo 0 is the case #2061 names, 45° west. Lo 100.5 turns the grid 55.5° east, not
+a multiple of any pixel width, so a wrong sign or a whole-pixel slip cannot
+pass for it.
 
 ## `regular_gaussian_f32.grib2`
 
