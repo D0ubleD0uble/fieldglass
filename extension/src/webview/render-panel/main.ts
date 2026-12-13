@@ -89,7 +89,7 @@ import type {
   ZonalResultReply,
 } from "../../panel-protocol";
 import type { GridErrorMessage, GridReadyMessage, SliceAnswer } from "../../provider";
-import type { GridSupport, RangeRefusal } from "../../api.generated";
+import type { GridSupport, LeftOutCause, RangeRefusal } from "../../api.generated";
 import type { CompareFieldOption, SliceSpec } from "../../render-panel";
 
 /** The API VS Code gives a webview's page. */
@@ -188,7 +188,7 @@ interface Animation {
 interface PageOptions {
   projection: string;
   resampling: string;
-  flipY: boolean;
+  orientation: 'north_up' | 'flipped';
   colormap?: string;
   reverseColormap?: boolean;
   scaleMode?: string;
@@ -513,6 +513,14 @@ let compareIndices = SLICE ? SLICE.initial.sliceIndices.slice() : [];
 
 function sliceVariable(idx: number) {
   return SLICE ? SLICE.variables.find((v) => v.index === idx) : undefined;
+}
+
+/** What the picker says beside a variable this build cannot read (#1136):
+ *  the codec or filter by name when the reader names one. */
+function unreadableLabel(cause: LeftOutCause): string {
+  return cause.code === 'unsupported_codec'
+    ? "can't be read in this build: " + cause.codec
+    : "can't be read in this build";
 }
 
 // Extra fields merged into a rerender / overlay request: the slice spec
@@ -978,7 +986,7 @@ function drawnOptions() {
 // the one to come.
 function drawnFlipY() {
   const drawn = drawnOptions();
-  return drawn && typeof drawn.flipY === 'boolean' ? drawn.flipY : rowsFlipped();
+  return drawn && typeof drawn.orientation === 'string' ? drawn.orientation === 'flipped' : rowsFlipped();
 }
 
 // The projection of the image on screen (#1114): the provider's own
@@ -1590,8 +1598,15 @@ function setupSlice() {
   if (!sliceState) return;
   const varSel = document.getElementById('slice-variable');
   if (varSel) {
+    // A variable this build cannot read is shown, grayed out with why, and
+    // cannot be picked (#1136); its full reason is the option's tooltip.
     varSel.innerHTML = SLICE!.variables
-      .map((v) => '<option value="' + escapeAttr(String(v.index)) + '">' + escapeAttr(v.name) + '</option>')
+      .map((v) => {
+        const value = ' value="' + escapeAttr(String(v.index)) + '"';
+        if (v.unreadable == null) return '<option' + value + '>' + escapeAttr(v.name) + '</option>';
+        return '<option' + value + ' disabled title="' + escapeAttr(v.unreadable.reason) + '">' +
+          escapeAttr(v.name + ' (' + unreadableLabel(v.unreadable.cause) + ')') + '</option>';
+      })
       .join('');
     varSel.value = String(sliceState.variableIndex);
     // A page written while a pick is awaited opens on a blank picker,
@@ -1768,9 +1783,9 @@ function currentOptions(render?: boolean): PageOptions {
     ? requestedProjection()
     : (document.getElementById('picker-projection') || {} as { value?: string }).value || 'source';
   const resampling = (document.getElementById('picker-resampling') || {} as { value?: string }).value || 'nearest';
-  const flipY = rowsFlipped();
+  const orientation = rowsFlipped() ? 'flipped' : 'north_up';
   const mode = document.querySelector<HTMLInputElement>('input[name="range-mode"]:checked');
-  const options: PageOptions = { projection, resampling, flipY };
+  const options: PageOptions = { projection, resampling, orientation };
   // Colors. The name is a registry name the Rust side knows; reverse
   // flips the ramp end-for-end.
   const cmapEl = document.getElementById('picker-colormap');
@@ -1847,7 +1862,7 @@ function currentOptions(render?: boolean): PageOptions {
   const drawn = render === true ? null : drawnOptions();
   if (drawn) {
     for (const key of [
-      'projection', 'projectionPreset', 'centerLat', 'centerLon', 'flipY',
+      'projection', 'projectionPreset', 'centerLat', 'centerLon', 'orientation',
       'boundsLatMin', 'boundsLatMax', 'boundsLonMin', 'boundsLonMax',
     ] as const) {
       if (drawn[key] === undefined || drawn[key] === null) delete (options as unknown as Record<string, unknown>)[key];
@@ -3115,7 +3130,7 @@ function overlayState() {
 function overlayKey() {
   const o = currentOptions();
   return JSON.stringify([
-    o.projection, o.projectionPreset, o.centerLat, o.centerLon, !!o.flipY,
+    o.projection, o.projectionPreset, o.centerLat, o.centerLon, o.orientation === 'flipped',
     o.boundsLatMin, o.boundsLatMax, o.boundsLonMin, o.boundsLonMax,
     o.width, o.height,
     drawnSpec() ? [drawnSpec()!.variableIndex, drawnSpec()!.yDim, drawnSpec()!.xDim] : null,
@@ -3137,7 +3152,7 @@ function contourKey() {
   const o = currentOptions();
   const iv = Number((document.getElementById('contour-interval') || {}).value);
   return JSON.stringify([
-    o.projection, o.projectionPreset, o.centerLat, o.centerLon, !!o.flipY,
+    o.projection, o.projectionPreset, o.centerLat, o.centerLon, o.orientation === 'flipped',
     o.boundsLatMin, o.boundsLatMax, o.boundsLonMin, o.boundsLonMax,
     o.width, o.height,
     lastPayload.usedMin, lastPayload.usedMax,
@@ -6270,7 +6285,7 @@ axisPending = {};
 // A kept picture's follow-up render waits for the axis on its own.
 if (!keptAtLoad && isCrossSection() && !yAxisKnown()) {
   awaitingYAxis = () => {
-    if (awaitingPick || rowsFlipped() === readyOptions.flipY) return;
+    if (awaitingPick || rowsFlipped() === (readyOptions.orientation === 'flipped')) return;
     // Not requestRender: the first paint may not have answered yet,
     // and this one has to follow it either way.
     postRerender();

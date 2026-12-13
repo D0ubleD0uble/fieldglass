@@ -147,8 +147,15 @@ fn variable(bytes: &[u8], name: &str) -> Field {
 /// agree.
 fn projected(field: &Field, flip_y: bool, (latlon, rings): &Lines) -> ProjectedPolylines {
     let source = field.source();
-    let mut options = RenderOptions::new("source", "nearest");
-    options.flip_y = flip_y;
+    let mut options = RenderOptions::new(
+        fieldglass::Projection::Source,
+        fieldglass::Resampling::Nearest,
+    );
+    options.orientation = if flip_y {
+        fieldglass::Orientation::Flipped
+    } else {
+        fieldglass::Orientation::NorthUp
+    };
     let free = overlay_polylines(&source, &options, latlon, rings).expect("the layer projects");
     let geometry = Arc::new((*source.geometry.as_ref().expect("placed")).clone());
     let kept = WarpMemo::new()
@@ -334,7 +341,10 @@ fn reprojected_overlays_keep_their_pixels() {
         let values: Vec<Option<f64>> = (0..field.values.len())
             .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
             .collect();
-        let options = RenderOptions::new("equirectangular", "nearest");
+        let options = RenderOptions::new(
+            fieldglass::Projection::Equirectangular,
+            fieldglass::Resampling::Nearest,
+        );
         let picture = fieldglass::render::project(&source, &values, &options).expect("renders");
         let [lat_min, lat_max, lon_min, lon_max] = picture.bounds.expect("a box target");
         let (w, h) = (f64::from(picture.width), f64::from(picture.height));
@@ -388,7 +398,10 @@ fn reprojected_overlays_keep_their_pixels() {
 
     let field = message(LATLON);
     let source = field.source();
-    let options = RenderOptions::new("orthographic", "nearest");
+    let options = RenderOptions::new(
+        fieldglass::Projection::Orthographic,
+        fieldglass::Resampling::Nearest,
+    );
     // From the grid's middle, which the globe faces, out past its rim.
     let geometry = source.geometry.as_ref().expect("placed");
     let (lat, lon) = geometry
@@ -448,7 +461,10 @@ fn a_grid_point_is_drawn_in_the_middle_of_its_cell() {
 
     // Arrows, one per cell at a spacing of one, start in their cells' middles.
     let u: Vec<Option<f64>> = vec![Some(1.0); (ni * nj) as usize];
-    let options = RenderOptions::new("source", "nearest");
+    let options = RenderOptions::new(
+        fieldglass::Projection::Source,
+        fieldglass::Resampling::Nearest,
+    );
     let mut vectors = VectorOptions::new();
     vectors.spacing = Some(1);
     let arrows = vector_polylines(&source, &u, &source, &u, &options, &vectors)

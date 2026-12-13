@@ -220,7 +220,7 @@ function displayObservation(handle, display, op, args) {
   if (op === 'warpDisplay') {
     return warpObservation(
       handle.warpDisplay(display, {
-        bilinear: args.bilinear ?? true,
+        resampling: args.resampling ?? 'bilinear',
         bounds: args.bounds ?? null,
         width: args.width ?? null,
         height: args.height ?? null,
@@ -240,7 +240,7 @@ function displayObservation(handle, display, op, args) {
   if (op === 'paletteDisplay') {
     return paletteObservation(handle.paletteDisplay(display, stats, paletteOptions(args)));
   }
-  return rasterObservation(handle.renderDisplay(display, stats, paletteOptions(args), args.flipY ?? false));
+  return rasterObservation(handle.renderDisplay(display, stats, paletteOptions(args), args.orientation ?? null));
 }
 
 function warpObservation(out) {
@@ -530,7 +530,7 @@ function withHandle(caseSpec, handle) {
         // adapter states the whole option set the façade takes.
         return warpObservation(
           handle.warp(field, {
-            bilinear: args.bilinear ?? true,
+            resampling: args.resampling ?? 'bilinear',
             bounds: args.bounds ?? null,
             width: args.width ?? null,
             height: args.height ?? null,
@@ -540,7 +540,7 @@ function withHandle(caseSpec, handle) {
       case 'palette':
         return paletteObservation(handle.palette(field, paletteOptions(args)));
       case 'render':
-        return rasterObservation(handle.render(field, paletteOptions(args), args.flipY ?? false));
+        return rasterObservation(handle.render(field, paletteOptions(args), args.orientation ?? null));
       case 'probe': {
         const p = handle.probe(field, args.lat ?? 0, args.lon ?? 0);
         // `null` off the grid, like every absent value here: an `undefined`

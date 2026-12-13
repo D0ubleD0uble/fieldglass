@@ -138,9 +138,12 @@ pub struct UnsupportedVariable {
     /// `"unsupported section: HDF5 datatype class 6 (compound)"`, or the
     /// `"HDF5 filter id 6 is not supported …"` a scale-offset dataset gives).
     pub reason: String,
-    /// Why, as a code a host can word for itself (#1129): the datatype, when
-    /// that is what was declined, and [`LeftOutCause::Unsupported`] for
-    /// anything else.
+    /// Why, as a code a host can word for itself (#1129). In
+    /// [`Hdf5Metadata::unsupported`] it is the datatype, when that is what
+    /// was declined, and [`LeftOutCause::Unsupported`] for anything else.
+    /// In [`AttributesNotRead::undecodable`] it is always
+    /// [`LeftOutCause::UnsupportedCodec`], naming the filter the read
+    /// refuses (#1136); 0.6.2 gave `Unsupported` there.
     pub cause: LeftOutCause,
 }
 
@@ -289,9 +292,10 @@ impl AttributesNotRead {
 
     /// The variables the listing holds whose filter pipeline a read cannot
     /// undo (#1855), in name order, each by the name the view gives it and
-    /// with the error a read of it returns as `reason`. A filter this build
-    /// does not decode, such as HDF5's n-bit or scale-offset, or an szip
-    /// whose parameters it does not take. Each is still in
+    /// with the error a read of it returns as `reason` and, as `cause`,
+    /// [`LeftOutCause::UnsupportedCodec`] naming the filter (#1136). A
+    /// filter this build does not decode, such as HDF5's n-bit or
+    /// scale-offset, or an szip whose parameters it does not take. Each is still in
     /// [`Hdf5Metadata::variables`] and the view, so every index is as it
     /// was; a host should not offer to draw one, and should show it with
     /// the variables it does not decode.
@@ -407,7 +411,8 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
     // `AttributesNotRead::undecodable`, the side report a new fact can join
     // without breaking a caller that builds `Hdf5Metadata`. A map of its
     // own, empty for a file that has none, as `declined` is.
-    let mut filter_refused: HashMap<u64, String> = HashMap::new();
+    // With the refusal, the id of the filter it names (#1136).
+    let mut filter_refused: HashMap<u64, (String, u16)> = HashMap::new();
     let mut datasets: Vec<Option<DatasetInfo>> = Vec::new();
     let children = group::all_children(source, probe)?;
     // The global attributes first, so they are charged to the text budget
@@ -447,8 +452,8 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
                     // A pipeline a read cannot undo names the variable
                     // undecodable, with the read's own refusal, and leaves
                     // it listed (#1855).
-                    if let Some(e) = refused {
-                        filter_refused.insert(info.address, e.to_string());
+                    if let Some((e, id)) = refused {
+                        filter_refused.insert(info.address, (e.to_string(), id));
                     }
                     // The note is for the file's reader, so it takes the
                     // brief reason (#1604).
@@ -585,11 +590,13 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
             continue;
         }
         // Named under each name it is listed by, one hard link or several.
-        if let Some(reason) = filter_refused.get(&d.address) {
+        if let Some((reason, id)) = filter_refused.get(&d.address) {
             undecodable.push(UnsupportedVariable {
                 name: d.name.clone(),
                 reason: reason.clone(),
-                cause: LeftOutCause::Unsupported,
+                cause: LeftOutCause::UnsupportedCodec {
+                    codec: super::filter::filter_name(*id),
+                },
             });
         }
         let dims = std::mem::take(&mut dimension_names[decode_index]);
@@ -645,6 +652,15 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
     ))
 }
 
+/// What [`describe`] finds in one header: the dataset's facts, the attributes
+/// a listing cap left out, and the filter refusal a read would meet with the
+/// id of the filter that refuses.
+type Described = (
+    DatasetInfo,
+    Option<attribute::Unread>,
+    Option<(FieldglassError, u16)>,
+);
+
 /// Gather one dataset's name, element type, rank, attributes, and — if it is a
 /// dimension scale — its scale entry, from a single header walk.
 ///
@@ -658,14 +674,7 @@ fn describe<S: ByteSource + ?Sized>(
     probe: &Hdf5Probe,
     child: group::GroupChild,
     (file, text): (&mut ClaimedRanges, &mut HeapText<'_, S>),
-) -> Result<
-    (
-        DatasetInfo,
-        Option<attribute::Unread>,
-        Option<FieldglassError>,
-    ),
-    FieldglassError,
-> {
+) -> Result<Described, FieldglassError> {
     let (shape, header) =
         dataset::describe_with_header(source, child.object_header_address, probe)?;
     let refused = values::filter_refusal(source, &header, probe, &shape.dataspace.dims);

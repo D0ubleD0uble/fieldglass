@@ -283,6 +283,7 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
 | `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 | `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5` | 14 |
 
 ---
 
@@ -941,6 +942,29 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
       which Fieldglass can't open alongside this one yet. Failure looks like
       `this message can't be drawn`, a Render button, or an error.
 
+## 13. Flip Y and the polar hemisphere still reach the renderer (#1075)
+
+The options a render takes are typed now, and the extension sends Flip Y as
+an orientation (`"north_up"` or `"flipped"`) instead of a boolean. A name the
+renderer doesn't know throws with the nearest one suggested; that is held by
+`an_unknown_option_name_throws_with_the_nearest` in `fieldglass-napi`,
+`tests/node/reduced.mjs` for the browser module, and the
+`an_unknown_name_is_refused_with_the_nearest` test in `render.rs`. What no
+test sees is the panel's own toggles.
+
+**`S: samples/gfs.grib2`.** A global lat/lon grid, north at the top.
+
+- [ ] **Flip Y turns the map over and back.** Render the first message in the
+      source view. North America is in the upper half. Tick Flip Y: it is in
+      the lower half, and the color bar and the probe still agree with the
+      cell under the pointer. Untick it: the first picture comes back.
+      Failure looks like a picture that does not move, or one that is upside
+      down with Flip Y off.
+- [ ] **The south pole view is the south pole.** Pick Polar stereographic,
+      then the south hemisphere. Antarctica is at the center. Switch to
+      Orthographic and back to Polar stereographic. Failure looks like an
+      error popup naming a preset, or the north pole drawn with south chosen.
+
 ---
 
 ## 13. A file opens as one tab, with its fields listed beside the map (#1055)
@@ -1006,7 +1030,37 @@ Zarr store **`F: crates/fieldglass-zarr/tests/fixtures/stores/cf_v2`**
 
 ---
 
-## 14. An ICON field with its CLAT and CLON in the file is drawn (#420)
+## 14. A variable this build can't read is shown, not hidden (#1136)
+
+Which variables are marked, and with what, is held by
+`crates/fieldglass/tests/unreadable_variables.rs`, the conformance cases
+`unreadable/variables` and `unreadable/decode_slice`, and
+`extension/src/test/suite/render.test.ts`; the picker's disabled option and
+its text by `extension/src/test/suite/render-panel-script.test.ts`, and the
+list's row without a Draw button by
+`extension/src/test/suite/inventory.test.ts`. What no test sees is how it
+looks.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5`.**
+`packed` is stored through HDF5's scale-offset filter, which Fieldglass
+doesn't decode; `field` reads.
+
+- [ ] **The list shows it, and won't draw it.** Open the file with
+      *Open With…*, *Fieldglass Viewer*. In the list beside the map,
+      `packed` has no Draw button and reads `Can't be drawn: can't be read
+      in this build: scaleoffset`; hover that line and the tooltip names
+      HDF5 filter id 6. Failure looks like `packed` missing, or a row that
+      tries to draw it and fails.
+- [ ] **The picker lists it, and won't pick it.** Click `field` in the
+      list to draw it, then open the Variable picker. `packed` is in it,
+      grayed out, reading `packed (can't be read in this build:
+      scaleoffset)`, and choosing it does nothing. Hover it: the tooltip names HDF5 filter id 6. Failure
+      looks like `packed` missing from the list, or a choice of it that
+      tries to draw and fails.
+
+---
+
+## 15. An ICON field with its CLAT and CLON in the file is drawn (#420)
 
 Pairing, the four-part match, the refusals and the placed probe are held by
 `crates/fieldglass/tests/unstructured_attach.rs`, both hosts by the conformance
@@ -1043,7 +1097,7 @@ suite's `icon_attached` subject, and the render panel by
   ICON work belongs to; neither changes what a user sees beyond section 12.
 - **#1987, cited by the #420 entry.** It is the extension's Choose grid file...
   picker, still to come; the entry names it only to say the extension can't
-  pick CLAT and CLON from their own files yet. Section 13 covers what #420
+  pick CLAT and CLON from their own files yet. Section 15 covers what #420
   changes in the extension.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only

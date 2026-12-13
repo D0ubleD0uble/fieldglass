@@ -144,6 +144,9 @@ export interface PageState {
    *  offered, `null` for a GRIB panel. */
   sliceVariable: string | null;
   sliceVariables: string[] | null;
+  /** The options the variable picker shows but will not let be picked, each
+   *  as `text | tooltip`: a variable this build cannot read (#1136). */
+  sliceVariablesDisabled: string[] | null;
   /** The panel heading. */
   title: string;
   /** The line under the heading. */
@@ -1095,6 +1098,9 @@ const DRIVER = `
         probe: plain(byId('probe').textContent),
         sliceVariable: variable ? (chosen ? chosen.textContent : '') : null,
         sliceVariables: variable ? Array.from(variable.options).map((o) => o.textContent) : null,
+        sliceVariablesDisabled: variable
+          ? Array.from(variable.options).filter((o) => o.disabled).map((o) => o.textContent + ' | ' + o.title)
+          : null,
         title: byId('title-line').textContent,
         subtitle: plain(document.querySelector('.subtitle').textContent),
         caption: byId('projection-summary').textContent,

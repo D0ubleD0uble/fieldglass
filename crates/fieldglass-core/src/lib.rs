@@ -198,6 +198,9 @@ pub mod output_limits;
 pub mod overlay;
 pub mod packing_groups;
 pub mod projection;
+// `ScaleMode`, which contours take as well as the painter (#1075).
+#[cfg(any(feature = "render", feature = "analysis"))]
+mod scale_mode;
 pub mod sht;
 pub mod spatial_differencing;
 pub mod spatial_index;
@@ -210,6 +213,11 @@ pub mod unpacking;
 #[cfg(any(feature = "testing", test))]
 pub mod testing;
 pub mod units;
+// The refusal every string option is parsed with, naming the nearest name
+// (#1075). Gated with the viewer and analysis vocabularies that use it, so it
+// is not part of the parsing surface.
+#[cfg(any(feature = "render", feature = "analysis"))]
+pub mod unknown_name;
 // Whether two fields are the two components of one vector, read from their
 // parameter names (#1049). Ungated and dependency free; the umbrella asks it
 // for every pair a host draws arrows from.
@@ -238,6 +246,10 @@ pub use error::{FieldglassError, FieldglassErrorLocation, printable_bytes, quote
 pub use global_grid::{GlobalGrid, SynthesizedField};
 #[cfg(feature = "render")]
 pub use overlay::{ProjectedPolylines, SourceOverlayTarget, project_polylines};
+#[cfg(any(feature = "render", feature = "analysis"))]
+pub use scale_mode::ScaleMode;
+#[cfg(any(feature = "render", feature = "analysis"))]
+pub use unknown_name::UnknownName;
 // The projector types, plus the free functions a format crate or a host calls.
 // The per-call `<family>_forward` / `_inverse` wrappers that used to sit here
 // were a second public path to arithmetic the projectors already expose, so

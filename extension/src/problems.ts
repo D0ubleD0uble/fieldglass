@@ -137,6 +137,13 @@ function plainReason(cause: LeftOutCause): [string, string] {
         "is a coordinate, the positions along another array's axes",
         "are coordinates, the positions along other arrays' axes",
       ];
+    // The codec's own name, like the other codes' dtype and codec spellings,
+    // is for Details (#1129); the toast says what it means (#1136).
+    case "unsupported_codec":
+      return [
+        "is encoded in a way this build of Fieldglass can't read",
+        "are encoded in a way this build of Fieldglass can't read",
+      ];
     default:
       return ["can't be drawn as a map", "can't be drawn as a map"];
   }
@@ -145,21 +152,33 @@ function plainReason(cause: LeftOutCause): [string, string] {
 /** A store that opened but holds nothing a map can be drawn from.
  *
  *  `leftOut` are the arrays the reader did not read, `undrawable` the ones it
- *  read that are no map. Between them they are every array in the store, so
- *  the toast says why for each, grouped by reason in plain words from each
- *  array's code (#1129). The reader's own reasons, with their dtype and codec
- *  spellings, are in Details. */
+ *  read that are no map, and `undecodable` the ones it lists but whose codec
+ *  this build does not decode (#1136). Between them they are every array in
+ *  the store, so the toast says why for each, grouped by reason in plain words
+ *  from each array's code (#1129). An undecodable array already named by
+ *  another list is said once, for that list's reason. One the other lists
+ *  don't name is an array the store offers as a map, so its reason leads,
+ *  in place of what a map needs. The reader's own
+ *  reasons, with their dtype and codec spellings, are in Details. */
 export function nothingToDraw(
   storePath: string,
   leftOut: readonly LeftOutArray[],
   undrawable: readonly LeftOutArray[] = [],
+  undecodable: readonly LeftOutArray[] = [],
 ): Problem {
+  const named = new Set([...leftOut, ...undrawable].map((a) => a.name));
+  const unreadable = undecodable.filter((a) => !named.has(a.name));
+  // An unreadable array not named by the other two lists is one the store
+  // offers as a map, so what a map needs is not why nothing is drawn: the
+  // codec is, and that leads (#1136).
   const lead =
-    "Fieldglass: Nothing in this store can be drawn as a map. A map needs an array " +
-    "of numbers with at least two dimensions, such as latitude and longitude";
+    unreadable.length > 0
+      ? "Fieldglass: Nothing in this store can be drawn"
+      : "Fieldglass: Nothing in this store can be drawn as a map. A map needs an array " +
+        "of numbers with at least two dimensions, such as latitude and longitude";
   // Grouped by the words, in the order a reason first appears.
   const groups = new Map<string, { words: [string, string]; names: string[] }>();
-  for (const a of [...leftOut, ...undrawable]) {
+  for (const a of [...unreadable, ...leftOut, ...undrawable]) {
     const words = plainReason(a.cause);
     const group = groups.get(words[0]) ?? { words, names: [] };
     group.names.push(toastName(a.name));
@@ -183,7 +202,11 @@ export function nothingToDraw(
     lines.push("Arrays read but not drawable as a map:");
     for (const l of undrawable) lines.push(`- ${l.name}: ${l.reason}`);
   }
-  if (leftOut.length === 0 && undrawable.length === 0) {
+  if (unreadable.length > 0) {
+    lines.push("Arrays listed but not readable in this build:");
+    for (const l of unreadable) lines.push(`- ${l.name}: ${l.reason}`);
+  }
+  if (leftOut.length === 0 && undrawable.length === 0 && unreadable.length === 0) {
     lines.push("The store holds no arrays.");
   }
   return { summary, details: lines.join("\n") };

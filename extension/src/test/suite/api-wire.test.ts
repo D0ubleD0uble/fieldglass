@@ -432,7 +432,7 @@ suite("API wire contract (#574)", () => {
     const options = {
       projection: "source" as const,
       resampling: "nearest" as const,
-      flipY: false,
+      orientation: "north_up" as const,
     };
     const zero = bounds.dims.map(() => 0);
     nullUnderItsKey("RenderedGrid", nc.renderGrid({ variable: bounds.index, yDim: y, xDim: x, sliceIndices: zero }, options), [

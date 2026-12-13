@@ -293,13 +293,23 @@ type Golden = BTreeMap<(String, String), Row>;
 fn options(projection: &str, resampling: &str) -> RenderOptions {
     RenderOptions {
         projection: projection.to_string(),
-        // The azimuthal and world targets read `center_lat`/`center_lon`, which
-        // are pinned below, so the preset is never consulted; stated anyway.
-        projection_preset: Some("atlantic".to_string()),
+        // Orthographic and the world targets read `center_lat`/`center_lon`,
+        // which are pinned below, so their preset is never consulted; stated
+        // anyway. Polar stereographic takes its hemisphere from the preset,
+        // and refuses an orthographic one (#1075): `"north"` is the aspect
+        // it fell back to when this said `"atlantic"`, so the golden holds.
+        projection_preset: Some(
+            if projection == "polar_stereographic" {
+                "north"
+            } else {
+                "atlantic"
+            }
+            .to_string(),
+        ),
         center_lat: Some(0.0),
         center_lon: Some(0.0),
         resampling: resampling.to_string(),
-        flip_y: false,
+        orientation: None,
         range_min: None,
         range_max: None,
         range_center: None,
@@ -1052,7 +1062,7 @@ fn cases(id: &str, subject: &Subject<'_>, into: &mut Golden) {
         render_row(
             subject,
             RenderOptions {
-                flip_y: true,
+                orientation: Some("flipped".into()),
                 ..options("source", "nearest")
             },
         ),

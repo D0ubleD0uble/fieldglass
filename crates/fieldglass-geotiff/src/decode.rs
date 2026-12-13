@@ -301,6 +301,37 @@ fn malformed(message: String) -> FieldglassError {
     FieldglassError::Parse(format!("TIFF: {message}"))
 }
 
+/// The refusal of compression `code`, which this crate doesn't decode.
+fn unsupported_compression(code: u16) -> FieldglassError {
+    unsupported(match codec::unsupported_name(code) {
+        Some(name) => format!("compression {code} ({name}) is not decoded"),
+        None => format!("compression {code} is not one this crate knows"),
+    })
+}
+
+/// The compression `refusal` refuses `ifd` for, by name, when that is what
+/// it refuses (#1136): one this crate doesn't decode, or, in a build without
+/// the `codecs` feature, any compression at all. `None` for any other
+/// refusal, such as a JPEG image, which is refused as imagery. Told by the
+/// refusal's words, which [`Plan::of`] builds by the same functions, so the
+/// two can't disagree about which check refused.
+pub(crate) fn refused_compression(ifd: &Ifd, refusal: &FieldglassError) -> Option<String> {
+    let code = ifd.compression();
+    let (name, error) = match Codec::from_code(code) {
+        None => (
+            codec::unsupported_name(code)
+                .map_or_else(|| format!("compression {code}"), str::to_owned),
+            unsupported_compression(code),
+        ),
+        #[cfg(not(feature = "codecs"))]
+        Some(codec) if codec != Codec::None => {
+            (codec.name().to_owned(), codec::needs_codecs(codec))
+        }
+        Some(_) => return None,
+    };
+    (error.to_string() == refusal.kind().to_string()).then_some(name)
+}
+
 impl Plan {
     fn of(ifd: &Ifd) -> Result<Self, FieldglassError> {
         // `SampleFormat`: TIFF 6.0 defines 1 to 4, and libtiff adds 5 and 6
@@ -353,13 +384,8 @@ impl Plan {
                 ifd.sample_format()
             ))
         })?;
-        let codec = Codec::from_code(ifd.compression()).ok_or_else(|| {
-            let code = ifd.compression();
-            unsupported(match codec::unsupported_name(code) {
-                Some(name) => format!("compression {code} ({name}) is not decoded"),
-                None => format!("compression {code} is not one this crate knows"),
-            })
-        })?;
+        let codec = Codec::from_code(ifd.compression())
+            .ok_or_else(|| unsupported_compression(ifd.compression()))?;
         let predictor = ifd.predictor();
         match predictor {
             1 | 2 => {}

@@ -142,7 +142,8 @@ export interface RenderOptions {
    *  "north_pole", "south_pole"); "polar_stereographic" reads a hemisphere
    *  preset ("north" (default),
    *  "south"). Ignored by the lat/lon-box and world targets. Superseded
-   *  per-component by centerLat/centerLon when those are supplied. */
+   *  per-component by centerLat/centerLon when those are supplied. An unknown
+   *  name, or a preset of the other target's kind, throws (#1075). */
   projectionPreset?: string;
   /** Free-form projection center for the azimuthal and world targets
    *  (degrees). "orthographic" reads both (center lat/lon);
@@ -153,7 +154,9 @@ export interface RenderOptions {
   centerLat?: number;
   centerLon?: number;
   resampling: "nearest" | "bilinear";
-  flipY: boolean;
+  /** "north_up" (also when omitted) or "flipped": the north-up picture turned
+   *  over. Composes with the field's own row order (#1075). */
+  orientation?: "north_up" | "flipped";
   /** A manual color range. Either end may be sent alone; the other comes
    *  from the field. A range that does not hold is refused with an error
    *  carrying `rangeRefusal` (#1155). */
@@ -200,7 +203,7 @@ export interface RenderOptions {
   /** Value→color scaling: "linear" (default) or "log10". Under "log10" the
    *  color position is log10(value), so quantities spanning orders of
    *  magnitude resolve across their whole range; non-positive values render as
-   *  missing. Omitted/unknown is treated as "linear". Log10 needs a positive
+   *  missing. Omitted is "linear"; an unknown name throws. Log10 needs a positive
    *  minimum: an auto range whose minimum is ≤ 0 is an error on the Rust side,
    *  so the panel keeps the toggle disabled until a positive manual minimum is
    *  set. */

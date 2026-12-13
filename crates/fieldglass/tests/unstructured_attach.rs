@@ -246,7 +246,7 @@ fn against_cdo(session: &Session, name: &str) -> (u32, Vec<Pixel>) {
     let field = session
         .decode(0, &DecodeOptions::default())
         .expect("decodes");
-    let mut options = fieldglass::WarpOptions::new(false);
+    let mut options = fieldglass::WarpOptions::new(fieldglass::Resampling::Nearest);
     options.bounds = Some(bounds.try_into().expect("four"));
     options.width = Some(width);
     options.height = Some(height);
@@ -292,7 +292,11 @@ fn a_placed_field_warps_onto_a_lat_lon_window_as_cdo_remapnn_does() {
         .decode(0, &DecodeOptions::default())
         .expect("decodes");
     let raster = session
-        .render(&field, &fieldglass::PaletteOptions::default(), false)
+        .render(
+            &field,
+            &fieldglass::PaletteOptions::default(),
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("renders");
     assert_eq!((raster.width, raster.height), (D2_CELLS, 1));
 }

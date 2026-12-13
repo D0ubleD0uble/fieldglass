@@ -18,7 +18,7 @@ const path = require('path');
 const REPO = path.resolve(__dirname, '..');
 const m = require(path.join(REPO, 'extension/bin/fieldglass.linux-x64-gnu.node'));
 let out = console.log;
-const opts = { projection: 'equirectangular', resampling: 'nearest', flipY: false };
+const opts = { projection: 'equirectangular', resampling: 'nearest', orientation: 'north_up' };
 
 function grib(buf, label) {
   const h = m.open(buf);

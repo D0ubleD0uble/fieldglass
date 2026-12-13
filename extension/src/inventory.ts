@@ -61,6 +61,10 @@ export interface InventoryRow {
   /** Why the row cannot be drawn, as a sentence fragment; `null` for a row
    *  that can be, and for an attribute, which is not a field. */
   reason: string | null;
+  /** The reason in full, as the reader gave it, shown as the reason's
+   *  tooltip where `reason` is short: a variable this build cannot read
+   *  (#1136). Absent for none. */
+  reasonTitle?: string | null;
   /** Everything else known of it, shown when its details are opened: every
    *  column of the old message table, a variable's attributes. */
   details: ReadonlyArray<readonly [string, string]>;
@@ -125,7 +129,7 @@ function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: In
       const label = name + (row.meta ? `<span class="inv-meta">${valueHtml(row.meta)}</span>` : "");
       return section === "attributes"
         ? `<div class="inv-static">${label}</div>`
-        : `<div class="inv-static">${label}</div><div class="inv-reason">Can't be drawn: ${escapeHtml(row.reason ?? "this can't be drawn.")}</div>`;
+        : `<div class="inv-static">${label}</div><div class="inv-reason"${row.reasonTitle ? ` title="${escapeHtml(row.reasonTitle)}"` : ""}>Can't be drawn: ${escapeHtml(row.reason ?? "this can't be drawn.")}</div>`;
     })();
   const rows: ReadonlyArray<readonly [string, string]> = cut ? [["Summary", row.meta], ...row.details] : row.details;
   const details = rows.length > 0 || row.note

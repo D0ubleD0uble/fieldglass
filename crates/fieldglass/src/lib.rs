@@ -139,10 +139,15 @@
 //! already reports. Every API type is `#[non_exhaustive]`, so build an options
 //! struct with its `new` (every options type has one) and set the rest.
 //!
-//! `render(field, options, flip_y)` combines `flip_y` with the field's own row
-//! order rather than replacing it, so `false` means north up, not "rows in the
-//! order the file stored them". `Georef::scan` still carries the order for a
-//! program drawing something other than a picture.
+//! `render(field, options, orientation)` combines the `Orientation` with the
+//! field's own row order rather than replacing it, so `NorthUp` means north
+//! up, not "rows in the order the file stored them". `Georef::scan` still
+//! carries the order for a program drawing something other than a picture.
+//!
+//! Every choice an option struct holds is typed: a `Projection`, a
+//! `Resampling`, a `ScaleMode`, a `ColormapChoice`. A JavaScript host
+//! sends their names as strings, and a name that is none of them is refused
+//! with the nearest one suggested (`UnknownName`), never read as a default.
 //!
 //! # Combining two fields
 //!
@@ -220,6 +225,10 @@ pub mod render;
 pub mod session;
 #[cfg(feature = "render")]
 pub mod shader;
+// How a string option becomes a typed choice, with the nearest name suggested
+// for one that is not (#1075).
+#[cfg(any(feature = "render", feature = "analysis"))]
+mod vocabulary;
 // The unit tests that read a format crate's fixtures, and how they stand aside
 // in the published crate, which cannot carry them (#926).
 #[cfg(all(test, feature = "grib2", feature = "render", feature = "analysis"))]
@@ -240,8 +249,8 @@ pub use api::{
     Field, FullDetail, Georef, GridSupport, Identification, LeftOutArray, LeftOutCause, Line,
     ListedGrid, MessageFingerprint, MessageInfo, MessageListing, MessageProbe, OutOfRange,
     Placement, Positive, Probe, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Scan,
-    SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, UnstructuredGridInfo,
-    Values, VariableInfo, VectorMismatch, VectorPairing, Vertical,
+    SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, Unreadable,
+    UnstructuredGridInfo, Values, VariableInfo, VectorMismatch, VectorPairing, Vertical,
 };
 #[cfg(feature = "analysis")]
 pub use api::{CombineOpInfo, Isoline, LonLatIsoline};
@@ -292,8 +301,8 @@ pub use session::ContourOptions;
 pub use render::Source;
 #[cfg(feature = "render")]
 pub use render::{
-    PixelProbe, Projected, RenderOptions, ResolvedOptions, TargetKind, VectorOptions, WarpMemo,
-    WarpTarget,
+    ColormapChoice, Orientation, PixelProbe, Projected, Projection, ProjectionPreset,
+    RenderOptions, ResolvedOptions, TargetKind, VectorOptions, WarpMemo, WarpTarget,
 };
 pub use session::PlacedSlice;
 /// The axis-pair check `Session::place_slice` runs, for a host that places a
@@ -354,17 +363,30 @@ pub use session::{
 // host implements the seam whether or not it paints.
 pub use fieldglass_core::FieldglassError;
 pub use fieldglass_core::FieldglassErrorLocation;
+/// How a value maps onto a colormap: the scale a render, a palette and
+/// contours take (#1075).
+#[cfg(any(feature = "render", feature = "analysis"))]
+pub use fieldglass_core::ScaleMode;
+/// The refusal of a string option that names nothing, with the nearest name
+/// suggested (#1075). A host reads it as the
+/// [`Error::InvalidOption`] it converts to.
+#[cfg(any(feature = "render", feature = "analysis"))]
+pub use fieldglass_core::UnknownName;
 pub use fieldglass_core::bytes::ByteRange;
 pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, PrefetchedObjects};
 /// `core`'s color palette table reader (#236). A host parses an imported
 /// `.cpt` once, keeps the lookup table [`ColorTable::lut`] compiles, and sends
-/// it as [`RenderOptions::colormap_table`] or [`PaletteOptions::colormap_table`].
+/// it as a [`ColormapChoice::Table`].
 #[cfg(feature = "render")]
 pub use fieldglass_core::color_table::{ColorTable, CptError, parse_cpt};
 /// `core`'s color type, re-exported: a host consumes the painter's own table
 /// rather than implementing a second color path (ADR-0006 decision 3).
 #[cfg(feature = "render")]
-pub use fieldglass_core::colormap::{Colormap, PALETTE_LUT_LEN, Palette, ScaleMode, colormaps};
+pub use fieldglass_core::colormap::{Colormap, PALETTE_LUT_LEN, Palette, colormaps};
+/// How a warp samples the source grid: what [`RenderOptions`] and
+/// [`WarpOptions`] take (#1075).
+#[cfg(feature = "render")]
+pub use fieldglass_core::warp::Resampling;
 // Not advertised API: it exists so the napi and wasm hosts, which depend only
 // on this crate, quote a name the way the engine does (#1659). Its output is
 // wording for a message, not a format.

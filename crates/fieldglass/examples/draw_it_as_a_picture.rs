@@ -10,7 +10,7 @@
 
 use std::{error::Error, fs::File, io::Write};
 
-use fieldglass::Session;
+use fieldglass::{Orientation, Session};
 
 // The file, which field in it, and where to save the picture.
 const FILE: &str = concat!(
@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let field = session.decode(FIELD, &Default::default())?;
 
     // Color every cell, north up, with the default color map.
-    let picture = session.render(&field, &Default::default(), false)?;
+    let picture = session.render(&field, &Default::default(), Orientation::NorthUp)?;
     save_bmp(PICTURE, picture.width, picture.height, &picture.rgba)?;
     println!(
         "Saved a {} × {} picture to {PICTURE}",

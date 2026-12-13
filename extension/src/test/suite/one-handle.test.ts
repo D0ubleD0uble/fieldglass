@@ -122,11 +122,42 @@ suite("One handle for every container (#1073)", () => {
     // A sliceIndices of the wrong length.
     assert.strictEqual(codeOf(() => netcdf.decodeSlice(at(sst.index, [0, 0]))), "invalid_option");
     assert.strictEqual(
-      codeOf(() => netcdf.renderGrid(at(sst.index, [0]), { projection: "source", resampling: "nearest", flipY: false })),
+      codeOf(() => netcdf.renderGrid(at(sst.index, [0]), { projection: "source", resampling: "nearest", orientation: "north_up" })),
       "invalid_option",
     );
     // A color table that does not parse.
     assert.strictEqual(codeOf(() => native.parseColorTable("0 red 1 blue\n2 red 3 blue\n")), "invalid_option");
+  });
+
+  test("an options key the addon does not read is refused, not ignored (#1075)", () => {
+    const native = addon();
+    const grib = native.open(fixture("regular_latlon_surface.grib2"));
+    const base = { projection: "source", resampling: "nearest" } as const;
+    const refusal = (options: Record<string, unknown>) => {
+      try {
+        grib.renderGrid(0, options as unknown as RenderOptions);
+      } catch (e) {
+        return e as { code?: string; message: string };
+      }
+      return assert.fail(`${JSON.stringify(options)} must throw`);
+    };
+    // The flag the orientation replaced used to render north up.
+    const flip = refusal({ ...base, flipY: true });
+    assert.strictEqual(flip.code, "invalid_option");
+    assert.strictEqual(flip.message, 'the option "flipY" was replaced by "orientation" and is no longer read');
+    // The palette's key for the scale used to render linear.
+    const scale = refusal({ ...base, scale: "log10" });
+    assert.strictEqual(scale.code, "invalid_option");
+    assert.match(scale.message, /^unknown option "scale"; did you mean "scaleMode"\?/);
+    // A contour spacing is checked the same way.
+    assert.throws(
+      () => grib.projectContours(0, base, { intervall: 5 } as unknown as { interval?: number }),
+      (e: { code?: string; message: string }) =>
+        e.code === "invalid_option" && /did you mean "interval"\?/.test(e.message),
+    );
+    // The keys it reads still render.
+    assert.ok(grib.renderGrid(0, { ...base, orientation: "flipped", scaleMode: "linear" }).width > 0);
+    grib.close();
   });
 
   test("each mode refuses the other's question as wrong_addressing", () => {
@@ -139,7 +170,7 @@ suite("One handle for every container (#1073)", () => {
     assert.strictEqual(codeOf(() => netcdf.message(0)), "wrong_addressing");
     assert.strictEqual(codeOf(() => grib.decodeSlice(slice)), "wrong_addressing");
     assert.strictEqual(
-      codeOf(() => grib.renderGrid(slice, { projection: "source", resampling: "nearest", flipY: false })),
+      codeOf(() => grib.renderGrid(slice, { projection: "source", resampling: "nearest", orientation: "north_up" })),
       "wrong_addressing",
     );
     // The listings answer empty for a message stream rather than refusing.
@@ -223,7 +254,7 @@ suite("One handle for every container (#1073)", () => {
 
     const csv = grib.exportCsv(0, "matrix");
     assert.ok(csv instanceof Uint8Array && !Buffer.isBuffer(csv), "CSV is a Uint8Array");
-    const raster = grib.renderGrid(0, { projection: "source", resampling: "nearest", flipY: false });
+    const raster = grib.renderGrid(0, { projection: "source", resampling: "nearest", orientation: "north_up" });
     assert.ok(raster.rgba instanceof Uint8Array && !Buffer.isBuffer(raster.rgba), "rgba is a Uint8Array");
 
     const netcdf = native.open(fixture("ersst_v5_187001_cdf1.nc"));
@@ -259,7 +290,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const slice = {
       variable: sst.index,
@@ -389,7 +420,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const slice = {
       variable: sst.index,
@@ -453,7 +484,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const netcdf = native.open(fixture("ersst_v5_187001_cdf1.nc"));
     const sst = netcdf.variables()[0];
@@ -504,7 +535,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const slice = {
       variable: sst.index,

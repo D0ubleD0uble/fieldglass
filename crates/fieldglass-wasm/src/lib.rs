@@ -289,13 +289,7 @@ fn request<T: serde::de::DeserializeOwned + Fields>(
     for key in keys.iter() {
         let key = key.as_string().unwrap_or_default();
         if !T::FIELDS.contains(&key.as_str()) {
-            return Err(unreadable(
-                what,
-                &format!(
-                    "unknown field `{key}`, expected one of {}",
-                    T::FIELDS.join(", ")
-                ),
-            ));
+            return Err(throw(fieldglass::Error::unknown_option(&key, T::FIELDS)));
         }
     }
     let value = index_keyed_indices(object)?.unwrap_or(value);
@@ -349,6 +343,58 @@ impl Fields for LineRequest {
     const FIELDS: &'static [&'static str] = &["variable", "alongDim", "sliceIndices"];
 }
 
+/// Checked, not left to serde, because the key `resampling` replaced (#1075),
+/// `bilinear`, would otherwise be read as nothing and warp bilinear whatever
+/// it said.
+impl Fields for WarpOptions {
+    const FIELDS: &'static [&'static str] = &["resampling", "bounds", "width", "height"];
+}
+
+impl Fields for PaletteOptions {
+    const FIELDS: &'static [&'static str] = &[
+        "colormap",
+        "colormapTable",
+        "reversed",
+        "min",
+        "max",
+        "center",
+        "scale",
+    ];
+}
+
+impl Fields for ContourOptions {
+    const FIELDS: &'static [&'static str] = &["min", "max", "center", "scale"];
+}
+
+/// [`from_js`] for an options type that refuses a key it does not take, by
+/// [`request`]'s check.
+fn strict_options<T: serde::de::DeserializeOwned + Default + Fields>(
+    value: JsValue,
+) -> Result<T, JsValue> {
+    if value.is_undefined() || value.is_null() {
+        return Ok(T::default());
+    }
+    request(value, "options object")
+}
+
+/// The `orientation` argument of `render` and `renderDisplay`: a name, or
+/// nothing for north up. The `flipY` boolean it replaced (#1075) is refused
+/// by name rather than read as a string, so a page not yet moved over hears
+/// why.
+fn read_orientation(value: &JsValue) -> Result<fieldglass::Orientation, JsValue> {
+    if value.is_undefined() || value.is_null() {
+        return Ok(fieldglass::Orientation::default());
+    }
+    let Some(name) = value.as_string() else {
+        return Err(throw(fieldglass::Error::invalid_option(
+            "the orientation is \"north_up\" or \"flipped\"; the flipY boolean it \
+             replaced is not read",
+        )));
+    };
+    name.parse()
+        .map_err(|e: fieldglass::UnknownName| throw(e.into()))
+}
+
 impl Fields for MessageFilter {
     const FIELDS: &'static [&'static str] = &["shortName", "levelType", "level", "step"];
 }
@@ -356,6 +402,10 @@ impl Fields for MessageFilter {
 /// An argument that did not read is the caller's to fix, so it is
 /// `invalid_option`, with serde's own message naming the key.
 fn unreadable(what: &str, e: &dyn std::fmt::Display) -> JsValue {
+    // serde-wasm-bindgen's error prints as the JS `Error` it wraps, with
+    // that `Error: ` in front; the refusal is already an error.
+    let e = e.to_string();
+    let e = e.strip_prefix("Error: ").unwrap_or(&e);
     throw(fieldglass::Error::invalid_option(format!(
         "could not read the {what}: {e}"
     )))
@@ -770,13 +820,15 @@ impl Handle {
 
     /// Resample a field onto a geographic box without painting it.
     ///
-    /// `options` is `{ bilinear?: boolean, bounds?: [latMin, latMax, lonMin,
-    /// lonMax], width?: number, height?: number }` — a window at a pixel size,
+    /// `options` is `{ resampling?: "nearest" | "bilinear", bounds?: [latMin, latMax,
+    /// lonMin, lonMax], width?: number, height?: number }` — a window at a pixel size,
     /// which is what a map view asks for (#465). Send `width` and `height`
     /// together or not at all; one alone throws `invalid_option`, as does a
     /// zero. With neither, the output is the source `ni × nj`, as before. A
     /// grid nothing places throws `unsupported`, with `bounds` or without, as
-    /// the render path refuses it (#843).
+    /// the render path refuses it (#843). A key it does not take, `bilinear`
+    /// among them, throws `invalid_option`, as does an unknown resampling name,
+    /// with the nearest one (#1075).
     #[wasm_bindgen(
         unchecked_return_type = "{ values: Float32Array; mask: Uint8Array; width: number; height: number; bounds: [number, number, number, number] }"
     )]
@@ -785,7 +837,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "WarpOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: WarpOptions = from_js(options)?;
+        let options: WarpOptions = strict_options(options)?;
         let out = self
             .session()?
             .warp(field.field()?, &options)
@@ -805,7 +857,7 @@ impl Handle {
         field: &WasmDisplayField,
         #[wasm_bindgen(unchecked_optional_param_type = "WarpOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: WarpOptions = from_js(options)?;
+        let options: WarpOptions = strict_options(options)?;
         let out = self
             .session()?
             .warp_display(field.field()?, &options)
@@ -841,7 +893,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let (palette, range) = self
             .session()?
             .palette_with_range(field.field()?, &options)
@@ -872,7 +924,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
         let full = full_stats_from_js(full_stats)?;
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let (palette, range) = self
             .session()?
             .palette_display_with_range(field.field()?, full.as_ref(), &options)
@@ -883,11 +935,16 @@ impl Handle {
     /// Paint a field to RGBA on the CPU — the fallback, and the oracle the
     /// shader path is checked against.
     ///
-    /// `flipY` composes with the message's own scan order rather than replacing
-    /// it, so `false` means **north up** and not "rows as stored": a grid
-    /// scanning south-to-north is flipped for you. Pass the user's own request
-    /// straight through; composing `georef().scan.jPositive` yourself would flip
-    /// twice.
+    /// `orientation` is `"north_up"` (also when left out or `null`) or
+    /// `"flipped"`. It composes with the message's own scan order rather than
+    /// replacing it, so `"north_up"` means the rows run the way the scan says
+    /// north is, and not "rows as stored": a grid scanning south-to-north is
+    /// flipped for you. A field whose scan is not known is painted as stored.
+    /// Pass the
+    /// user's own request straight through; composing
+    /// `georef().scan.jPositive` yourself would flip twice. Any other value
+    /// throws `invalid_option`, the `flipY` boolean this replaced (#1075)
+    /// included.
     ///
     /// Returns `{ rgba, width, height, range }`: the RGBA bytes as a
     /// `Uint8Array`, the field's `ni × nj`, and the `ColorRange` the cells
@@ -906,19 +963,20 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_param_type = "PaletteOptions | null | undefined")]
         options: JsValue,
-        #[wasm_bindgen(js_name = "flipY")] flip_y: bool,
+        #[wasm_bindgen(unchecked_param_type = "Orientation | null | undefined")]
+        orientation: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let raster = self
             .session()?
-            .render(field.field()?, &options, flip_y)
+            .render(field.field()?, &options, read_orientation(&orientation)?)
             .map_err(throw)?;
         raster_object(&raster)
     }
 
     /// `Handle.render` for a field from `Handle.decodeDisplay`: its own
     /// `ni × nj` raster, colored over the range `Handle.paletteDisplay`
-    /// takes from `fullStats`, with `flipY` as `render` reads it. The same
+    /// takes from `fullStats`, with `orientation` as `render` reads it. The same
     /// `{ rgba, width, height, range }` back, the range counting the display
     /// field's cells.
     #[wasm_bindgen(js_name = renderDisplay, unchecked_return_type = "RenderedRaster")]
@@ -929,13 +987,19 @@ impl Handle {
         full_stats: JsValue,
         #[wasm_bindgen(unchecked_param_type = "PaletteOptions | null | undefined")]
         options: JsValue,
-        #[wasm_bindgen(js_name = "flipY")] flip_y: bool,
+        #[wasm_bindgen(unchecked_param_type = "Orientation | null | undefined")]
+        orientation: JsValue,
     ) -> Result<JsValue, JsValue> {
         let full = full_stats_from_js(full_stats)?;
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let raster = self
             .session()?
-            .render_display(field.field()?, full.as_ref(), &options, flip_y)
+            .render_display(
+                field.field()?,
+                full.as_ref(),
+                &options,
+                read_orientation(&orientation)?,
+            )
             .map_err(throw)?;
         raster_object(&raster)
     }
@@ -1062,7 +1126,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: ContourOptions = from_js(options)?;
+        let options: ContourOptions = strict_options(options)?;
         let out: Vec<Isoline> = self
             .session()?
             .contours(field.field()?, levels, &options)
@@ -1096,7 +1160,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: ContourOptions = from_js(options)?;
+        let options: ContourOptions = strict_options(options)?;
         let out: Vec<LonLatIsoline> = self
             .session()?
             .contours_lonlat(field.field()?, levels, &options)
@@ -1117,7 +1181,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let palette = self
             .session()?
             .palette(field.field()?, &options)
@@ -1136,7 +1200,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<js_sys::Uint8Array, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let palette = self
             .session()?
             .palette(field.field()?, &options)

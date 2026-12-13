@@ -34,15 +34,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fieldglass::{
-    Addressing, Affine, AxisUnits, AxisValues, ColorRange, CombineOpInfo, ContourOptions,
-    DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error, ErrorLocation,
-    Field, FullDetail, Georef, GridSupport, Identification, Isoline, KeyCondition, LeftOutArray,
-    LeftOutCause, Line, LineRequest, ListedGrid, LonLatIsoline, MessageFilter, MessageFingerprint,
-    MessageInfo, MessageListing, MessageProbe, OutOfRange, PaletteOptions, PixelProbe, Placement,
-    Positive, Probe, Projected, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster,
-    RenderOptions, ResolvedOptions, SliceRequest, SourceFormat, SpectralTruncation,
-    StatisticalStep, Stats, SurfaceCodes, TargetKind, UnstructuredGridInfo, Values, VariableInfo,
-    VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
+    Addressing, Affine, AxisUnits, AxisValues, ColorRange, ColormapChoice, CombineOpInfo,
+    ContourOptions, DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error,
+    ErrorLocation, Field, FullDetail, Georef, GridSupport, Identification, Isoline, KeyCondition,
+    LeftOutArray, LeftOutCause, Line, LineRequest, ListedGrid, LonLatIsoline, MessageFilter,
+    MessageFingerprint, MessageInfo, MessageListing, MessageProbe, Orientation, OutOfRange,
+    PaletteOptions, PixelProbe, Placement, Positive, Probe, Projected, Projection,
+    ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster,
+    RenderOptions, Resampling, ResolvedOptions, ScaleMode, SliceRequest, SourceFormat,
+    SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, TargetKind, Unreadable,
+    UnstructuredGridInfo, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
+    Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -166,6 +168,8 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("LeftOutArray", Class::Wire, ""),
     // Why an array is left out or no map, as a code a host words (#1129).
     ("LeftOutCause", Class::Wire, ""),
+    // Why a listed variable cannot be read in this build (#1136).
+    ("Unreadable", Class::Wire, ""),
     ("CombineOpInfo", Class::Wire, ""),
     ("Warped", Class::Wire, ""),
     ("Probe", Class::Wire, ""),
@@ -238,6 +242,16 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("IndexLocation", Class::Wire, ""),
     // --- render.rs ----------------------------------------------------------
     ("RenderOptions", Class::Wire, ""),
+    // The typed choices a render takes, sent by name (#1075).
+    ("Projection", Class::Wire, ""),
+    ("ProjectionPreset", Class::Wire, ""),
+    ("Orientation", Class::Wire, ""),
+    (
+        "ColormapChoice",
+        Class::Engine,
+        "a colormap by name or table, for a Rust caller's `with_colormap`; a \
+         host sends the two as the `colormap` and `colormapTable` keys",
+    ),
     (
         "Source",
         Class::Borrowed,
@@ -320,6 +334,18 @@ const FOREIGN_REEXPORTS: &[(&str, Class, &str)] = &[
         "ScaleMode",
         Class::Wire,
         "which transform a `Palette`'s domain is expressed in",
+    ),
+    (
+        "Resampling",
+        Class::Wire,
+        "how a warp samples the source, sent by name in `RenderOptions` and \
+         `WarpOptions` (#1075)",
+    ),
+    (
+        "UnknownName",
+        Class::Engine,
+        "a string option that names nothing, with the nearest name; a host \
+         receives it as the `Error::InvalidOption` it converts to (#1075)",
     ),
     (
         "Colormap",
@@ -629,6 +655,9 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<ContourOptions>();
     is_wire_shaped::<Raster>();
     is_wire_shaped::<RenderOptions>();
+    is_wire_shaped::<Projection>();
+    is_wire_shaped::<ProjectionPreset>();
+    is_wire_shaped::<Orientation>();
     is_wire_shaped::<CandidateOptions>();
     is_wire_shaped::<WindowRequest>();
     is_wire_shaped::<WindowPlan>();
@@ -650,6 +679,7 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<Candidate>();
 
     is_engine_shaped::<ResolvedOptions>();
+    is_engine_shaped::<ColormapChoice>();
     is_engine_shaped::<TargetKind>();
     is_engine_shaped::<WarpTarget>();
     is_engine_shaped::<Projected>();
@@ -670,25 +700,37 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
     let decode = DecodeOptions::new(Dtype::F32);
     assert_eq!(decode.dtype, Dtype::F32);
 
-    let mut warp = WarpOptions::new(false);
-    warp.bounds = Some([-10.0, 10.0, -20.0, 20.0]);
-    assert!(!warp.bilinear);
+    // Create, set, call (#1075): every choice is typed, and every field has a
+    // chainable setter, so no option is built from a bool or a string.
+    let warp = WarpOptions::new(Resampling::Nearest).with_bounds([-10.0, 10.0, -20.0, 20.0]);
+    assert_eq!(warp.resampling, Resampling::Nearest);
+    assert_eq!(warp.bounds, Some([-10.0, 10.0, -20.0, 20.0]));
+    assert_eq!(WarpOptions::default().resampling, Resampling::Bilinear);
 
-    let mut palette = PaletteOptions::new(Some("viridis"), Some("log10"));
-    palette.reversed = true;
-    palette.min = Some(1.0);
-    palette.max = Some(1000.0);
-    assert_eq!(palette.colormap.as_deref(), Some("viridis"));
+    let palette = PaletteOptions::default()
+        .with_colormap(ColormapChoice::Named("viridis".into()))
+        .with_scale(ScaleMode::Log10)
+        .with_reversed(true)
+        .with_min(1.0)
+        .with_max(1000.0);
+    assert_eq!(palette.scale, ScaleMode::Log10);
+    assert!(palette.reversed);
+    assert_eq!((palette.min, palette.max), (Some(1.0), Some(1000.0)));
 
-    let mut contours = ContourOptions::default();
-    contours.min = Some(1.0);
-    contours.scale = Some("log10".to_string());
+    let contours = ContourOptions::default()
+        .with_min(1.0)
+        .with_scale(ScaleMode::Log10);
+    assert_eq!(contours.min, Some(1.0));
     assert_eq!(contours.max, None);
 
-    let mut render = RenderOptions::new("equirectangular", "bilinear");
-    render.colormap = Some("plasma".to_string());
-    render.flip_y = true;
-    assert!(render.flip_y);
+    let render = RenderOptions::new(Projection::PolarStereographic, Resampling::Bilinear)
+        .with_colormap(ColormapChoice::Table(vec![0; 768]))
+        .with_projection_preset(ProjectionPreset::South)
+        .with_orientation(Orientation::Flipped)
+        .with_scale_mode(ScaleMode::Log10);
+    assert_eq!(render.projection, Projection::PolarStereographic);
+    assert_eq!(render.projection_preset, Some(ProjectionPreset::South));
+    assert!(render.orientation.is_flipped());
 
     let mut at = CandidateOptions::new(1_788_500_000);
     at.step_hours = 6;
@@ -842,7 +884,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<KeyCondition>("KeyCondition", r#"{"noneOf":["missing"]}"#);
     round_trip::<WarpOptions>(
         "WarpOptions",
-        r#"{"bilinear":true,"bounds":null,"width":512,"height":384}"#,
+        r#"{"resampling":"nearest","bounds":null,"width":512,"height":384}"#,
     );
     round_trip::<ContourOptions>(
         "ContourOptions",
@@ -850,7 +892,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<PaletteOptions>(
         "PaletteOptions",
-        r#"{"colormap":"viridis","colormapTable":null,"reversed":false,"min":null,"max":null,"center":0.0,"scale":null}"#,
+        r#"{"colormap":"viridis","colormapTable":null,"reversed":false,"min":null,"max":null,"center":0.0,"scale":"linear"}"#,
     );
     // The three the extension's declarations are generated from (#574). Their
     // documents are long, which is the point: every field name is pinned here.
@@ -886,7 +928,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DimensionInfo>("DimensionInfo", r#"{"name":"time","length":12}"#);
     round_trip::<VariableInfo>(
         "VariableInfo",
-        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null}"#,
+        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported section: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
     );
     round_trip::<VectorOptions>(
         "VectorOptions",
@@ -921,7 +963,18 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<LeftOutCause>("LeftOutCause", r#"{"code":"unreadable_metadata"}"#);
     round_trip::<LeftOutCause>("LeftOutCause", r#"{"code":"too_few_dimensions","rank":1}"#);
     round_trip::<LeftOutCause>("LeftOutCause", r#"{"code":"coordinate"}"#);
+    round_trip::<LeftOutCause>(
+        "LeftOutCause",
+        r#"{"code":"unsupported_codec","codec":"bz2"}"#,
+    );
+    round_trip::<Unreadable>(
+        "Unreadable",
+        r#"{"reason":"unsupported section: HDF5 filter id 6 is not supported","cause":{"code":"unsupported_codec","codec":"scaleoffset"}}"#,
+    );
     round_trip::<RenderOptions>("RenderOptions", RENDER_OPTIONS_JSON);
+    round_trip::<Projection>("Projection", r#""polar_stereographic""#);
+    round_trip::<ProjectionPreset>("ProjectionPreset", r#""south_pole""#);
+    round_trip::<Orientation>("Orientation", r#""flipped""#);
     round_trip::<CandidateOptions>(
         "CandidateOptions",
         r#"{"nowUnixSecs":1788500000,"stepHours":6}"#,
@@ -1048,7 +1101,7 @@ const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2
 /// A `RenderOptions` with every field stated. `width`/`height` carry real
 /// numbers rather than `null`, so the document pins them as JSON *integers*: a
 /// host reading `512.0` where the schema says `u32` is the drift this catches.
-const RENDER_OPTIONS_JSON: &str = r#"{"projection":"equirectangular","projectionPreset":"atlantic","centerLat":0.0,"centerLon":0.0,"resampling":"bilinear","flipY":false,"rangeMin":null,"rangeMax":null,"rangeCenter":null,"boundsLatMin":null,"boundsLatMax":null,"boundsLonMin":null,"boundsLonMax":null,"colormap":"viridis","colormapTable":null,"reverseColormap":false,"scaleMode":"linear","width":512,"height":384}"#;
+const RENDER_OPTIONS_JSON: &str = r#"{"projection":"equirectangular","projectionPreset":"atlantic","centerLat":0.0,"centerLon":0.0,"resampling":"bilinear","orientation":"north_up","rangeMin":null,"rangeMax":null,"rangeCenter":null,"boundsLatMin":null,"boundsLatMax":null,"boundsLonMin":null,"boundsLonMax":null,"colormap":"viridis","colormapTable":null,"reverseColormap":false,"scaleMode":"linear","width":512,"height":384}"#;
 
 /// The wire types the round-trip test covers, so it can be held to the
 /// classification rather than to whoever last edited the list.
@@ -1090,6 +1143,9 @@ const ROUND_TRIPPED: &[&str] = &[
     "WarpOptions",
     "PaletteOptions",
     "ContourOptions",
+    "Projection",
+    "ProjectionPreset",
+    "Orientation",
     "Georef",
     "Field",
     "DisplayField",
@@ -1111,6 +1167,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "VectorOptions",
     "LeftOutArray",
     "LeftOutCause",
+    "Unreadable",
     "CandidateOptions",
     "WindowRequest",
     "WindowPlan",
@@ -2226,6 +2283,9 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<WarpOptions>("WarpOptions");
     check_schema::<PaletteOptions>("PaletteOptions");
     check_schema::<ContourOptions>("ContourOptions");
+    check_schema::<Projection>("Projection");
+    check_schema::<ProjectionPreset>("ProjectionPreset");
+    check_schema::<Orientation>("Orientation");
     check_schema::<SourceFormat>("SourceFormat");
     check_schema::<Dtype>("Dtype");
     check_schema::<AxisUnits>("AxisUnits");
@@ -2248,6 +2308,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<VectorOptions>("VectorOptions");
     check_schema::<LeftOutArray>("LeftOutArray");
     check_schema::<LeftOutCause>("LeftOutCause");
+    check_schema::<Unreadable>("Unreadable");
     check_schema::<CandidateOptions>("CandidateOptions");
     check_schema::<WindowRequest>("WindowRequest");
     check_schema::<WindowPlan>("WindowPlan");
@@ -2310,6 +2371,9 @@ const SCHEMA_CHECKED: &[&str] = &[
     "WarpOptions",
     "PaletteOptions",
     "ContourOptions",
+    "Projection",
+    "ProjectionPreset",
+    "Orientation",
     "SourceFormat",
     "Dtype",
     "AxisUnits",
@@ -2332,6 +2396,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "VectorOptions",
     "LeftOutArray",
     "LeftOutCause",
+    "Unreadable",
     "CandidateOptions",
     "WindowRequest",
     "WindowPlan",
@@ -2453,7 +2518,14 @@ const NOT_IN_SCHEMA: &[(&str, &str)] = &[
     ),
     (
         "ScaleMode",
-        "core's type; crosses only as the `scale` string of the palette object",
+        "core's type; restated by name, as a definition the option fields' \
+         schemas refer to, in `vocabulary::ScaleModeSchema`, and crosses as the \
+         `scale` string of the palette object",
+    ),
+    (
+        "Resampling",
+        "core's type; restated by name, as a definition the option fields' \
+         schemas refer to, in `vocabulary::ResamplingSchema`",
     ),
 ];
 
@@ -2639,7 +2711,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     }
     register!(returned ["always"]:
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
-        MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause,
+        MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
         Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
     );
@@ -2648,7 +2720,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     );
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
     register!(sent ["always"]:
-        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions,
+        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);
     register!(sent ["zarr"]: WindowRequest);
