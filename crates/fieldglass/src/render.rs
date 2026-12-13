@@ -3637,8 +3637,8 @@ pub struct VectorOptions {
     /// grid-relative pair points wrong by the grid's convergence angle: up to
     /// tens of degrees away from the projection's central meridian. A
     /// grid-relative pair is rotated through the grid's own north, per cell.
-    /// Left out, earth-relative. An unknown name is refused with the nearest
-    /// one suggested.
+    /// Left out or `null`, earth-relative. An unknown name is refused with the
+    /// nearest one suggested.
     ///
     /// **One frame for both components.** GRIB states it per message, so a
     /// caller pairing two messages must check they agree before setting it: a
@@ -3646,8 +3646,8 @@ pub struct VectorOptions {
     /// would be drawn at the wrong bearing everywhere.
     /// [`component_frame`](crate::component_frame) refuses such a pair and
     /// resolves this from the frames the two messages state (#805).
-    #[serde(default, deserialize_with = "crate::vocabulary::named")]
-    #[cfg_attr(feature = "schema", schemars(with = "crate::ComponentFrame"))]
+    #[serde(default, deserialize_with = "crate::vocabulary::named_or_default")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<crate::ComponentFrame>"))]
     pub component_frame: crate::ComponentFrame,
     /// The speed the longest arrow stands for.
     ///
@@ -5698,6 +5698,30 @@ mod resolved_options_tests {
         assert_eq!(o.scale_mode, ScaleMode::Linear);
     }
 
+    /// A `null` dtype or component frame is the default, as a key left out
+    /// is, the same as every other named option (batch review 12).
+    #[test]
+    fn a_null_name_is_the_default() {
+        fn read<T: serde::de::DeserializeOwned>(json: serde_json::Value) -> Result<T, String> {
+            serde_json::from_value(json).map_err(|e| e.to_string())
+        }
+        let decode = read::<crate::DecodeOptions>(serde_json::json!({ "dtype": null }));
+        let display = read::<crate::DisplayDecodeOptions>(serde_json::json!({ "dtype": null }));
+        let vectors = read::<VectorOptions>(serde_json::json!({ "componentFrame": null }));
+        assert_eq!(
+            (
+                decode.map(|d| d.dtype),
+                display.map(|d| d.dtype),
+                vectors.map(|v| v.component_frame),
+            ),
+            (
+                Ok(crate::Dtype::Auto),
+                Ok(crate::Dtype::Auto),
+                Ok(crate::ComponentFrame::default()),
+            )
+        );
+    }
+
     /// The options a host's JSON reads as, or the refusal's text.
     fn read(json: serde_json::Value) -> Result<RenderOptions, String> {
         serde_json::from_value(json).map_err(|e| e.to_string())
@@ -5944,11 +5968,11 @@ mod resolved_options_tests {
             ),
             (
                 said::<crate::ReadB>("hold"),
-                "unknown readB \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
+                "unknown B-operand read \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
             ),
             (
                 said::<crate::ReadB>("across"),
-                "unknown readB \"across\" (expected \"along\" or \"held\")",
+                "unknown B-operand read \"across\" (expected \"along\" or \"held\")",
             ),
         ] {
             assert_eq!(got, want);
@@ -6008,8 +6032,11 @@ mod resolved_options_tests {
         assert!(err.contains("unknown dtype \"f16\""), "{err}");
         let err = decode(serde_json::json!({ "dType": "f32" })).expect_err("a misspelt key");
         assert!(err.contains("unknown field `dType`"), "{err}");
-        let err = decode(serde_json::json!({ "dtype": null })).expect_err("null is no width");
-        assert!(err.contains("invalid type: null"), "{err}");
+        // `null` is the default, as a key left out is (batch review 12).
+        assert_eq!(
+            decode(serde_json::json!({ "dtype": null })),
+            Ok(crate::DecodeOptions::default())
+        );
         assert_eq!(
             decode(serde_json::json!({})),
             Ok(crate::DecodeOptions::default())

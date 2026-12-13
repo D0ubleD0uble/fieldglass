@@ -251,7 +251,12 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // addressed by variable, and the variable lookup's three refusals: a name
     // in two groups, a name no variable has, and a message stream (#1071).
     "error/find_messages/empty_value",
+    // A level that is not a number, a step that is not a step, and a
+    // typeOfLevel eccodes never gives (#2053).
+    "error/find_messages/level_not_a_number",
     "error/find_messages/no_values",
+    "error/find_messages/step_not_a_step",
+    "error/find_messages/unknown_type_of_level",
     "error/find_messages/wrong_addressing",
     "error/invalid_option",
     // A decode options object with a key it does not read (#1075): refused,

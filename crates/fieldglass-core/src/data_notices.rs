@@ -195,6 +195,20 @@ pub(crate) const DATA_NOTICES: &[DataNotice] = &[
         ),
         terms: Some(ECCODES_NOTICE),
     },
+    // eccodes' `typeOfLevel` concept, from ecCodes 2.34.1's definitions
+    // (`tools/gen_type_of_level.py`): the names `find_messages` compares. In
+    // every umbrella build, so in both hosts as well as the crate's source.
+    DataNotice {
+        tables: &["fieldglass/src/session/lookup/type_of_level_table.rs"],
+        packages: &[NPM, EXTENSION, UMBRELLA],
+        credit: Some(
+            "The typeOfLevel names a message filter compares are generated from the \
+             definitions shipped with ecCodes (https://github.com/ecmwf/eccodes), \
+             © ECMWF, licensed under the Apache License, Version 2.0. ecCodes' NOTICE \
+             is below.",
+        ),
+        terms: Some(ECCODES_NOTICE),
+    },
     // The fetch planner's MARS short names, from ecCodes 2.34.1, 2.45.0 and
     // 2.48.0. Behind the umbrella's `fetchplan` feature, which only the npm
     // package's `full/` entry builds. The extension's addon does not. The

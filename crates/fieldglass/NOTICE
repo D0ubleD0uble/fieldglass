@@ -15,9 +15,14 @@ LICENSE-MIT, which ship with this crate.
 Bundled third-party data
 --------------------------------------------------------------------------------
 
-The source of this crate holds third-party data: the MARS short names the fetch
-planner checks. It is redistributed under its own terms:
+The source of this crate holds third-party data: the typeOfLevel names a
+message filter compares, and the MARS short names the fetch planner checks. It
+is redistributed under its own terms:
 
+  * The typeOfLevel names a message filter compares are generated from the
+    definitions shipped with ecCodes (https://github.com/ecmwf/eccodes),
+    © ECMWF, licensed under the Apache License, Version 2.0. ecCodes' NOTICE
+    is below.
   * In the `fetchplan` feature, the MARS short names the fetch planner checks
     are generated from ecCodes' definitions (https://github.com/ecmwf/eccodes),
     © ECMWF, licensed under the Apache License, Version 2.0. ecCodes' NOTICE is
