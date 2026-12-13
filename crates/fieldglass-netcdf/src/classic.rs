@@ -982,14 +982,38 @@ fn record_size(header: &ClassicHeader) -> Result<u64, FieldglassError> {
 /// function's error to report, not this one's. A trailing partial element is
 /// dropped rather than read out of bounds; `variable_layout` only ever asks for
 /// whole elements, so it cannot happen from a plan this module built.
+///
+/// The type is matched once per slab, and each type runs its own loop: a
+/// match per element costs every type about 9%, which the compiler stops
+/// hoisting for itself as `NcType` grows (#2064).
 fn decode_slab(bytes: &[u8], nc_type: NcType, fills: &[f64], out: &mut Vec<Option<f64>>) {
-    for chunk in bytes.chunks_exact(nc_type.element_size()) {
-        // `chunks_exact` yields exactly the element width, so the `None` arm
-        // is unreachable from here; taking it as a skip rather than a panic is
-        // what makes the decode total.
-        let Some(v) = decode_element_f64(chunk, nc_type) else {
-            continue;
-        };
+    match nc_type {
+        NcType::Byte => slab::<1>(bytes, fills, out, |b| f64::from(b[0] as i8)),
+        // `Char` is defensive: value decode rejects it before reaching here.
+        NcType::UByte | NcType::Char => slab::<1>(bytes, fills, out, |b| f64::from(b[0])),
+        NcType::Short => slab(bytes, fills, out, |b| f64::from(i16::from_be_bytes(b))),
+        NcType::UShort => slab(bytes, fills, out, |b| f64::from(u16::from_be_bytes(b))),
+        NcType::Int => slab(bytes, fills, out, |b| f64::from(i32::from_be_bytes(b))),
+        NcType::UInt => slab(bytes, fills, out, |b| f64::from(u32::from_be_bytes(b))),
+        NcType::Float => slab(bytes, fills, out, |b| f64::from(f32::from_be_bytes(b))),
+        NcType::Double => slab(bytes, fills, out, f64::from_be_bytes),
+        NcType::Int64 => slab(bytes, fills, out, |b| i64::from_be_bytes(b) as f64),
+        NcType::UInt64 => slab(bytes, fills, out, |b| u64::from_be_bytes(b) as f64),
+        NcType::Float16 => slab(bytes, fills, out, |b| half_to_f64(u16::from_be_bytes(b))),
+    }
+}
+
+/// [`decode_slab`] for one type, `N` bytes wide, read by `read`.
+#[inline(always)]
+fn slab<const N: usize>(
+    bytes: &[u8],
+    fills: &[f64],
+    out: &mut Vec<Option<f64>>,
+    read: impl Fn([u8; N]) -> f64,
+) {
+    let (elements, _partial) = bytes.as_chunks::<N>();
+    for &element in elements {
+        let v = read(element);
         // Mask on value equality, matching how `libnetcdf` / numpy compare a
         // masked array against `_FillValue` / `missing_value` (so a `NaN`
         // sentinel, like `NaN == NaN`, masks nothing). The compare is in the
