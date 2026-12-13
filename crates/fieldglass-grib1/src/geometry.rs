@@ -93,6 +93,28 @@ fn partial_circle(
     })
 }
 
+/// A Gaussian grid, or its decline when its rows have no Gaussian latitudes to
+/// sit on (a band whose first latitude is no node, or that does not end where
+/// it says), as eccodes refuses it (#1986). The fingerprint folds in the
+/// corners, rows and `N`, so two different declined bands never compare equal.
+fn gaussian_or_declined(gds: &GridDescription, p: GaussianParams) -> GridGeometry {
+    if p.row_placement_refusal().is_none() {
+        return GridGeometry::Gaussian(p);
+    }
+    let family = gds.grid_type_name();
+    let declared = [p.lat_first, p.lon_first, p.lat_last, p.lon_last]
+        .iter()
+        .fold(GridFingerprint::of(family.as_bytes()), |f, c| {
+            f.with_u64(c.to_bits())
+        })
+        .with_u64(u64::from(p.nj))
+        .with_u64(u64::from(p.n_parallels));
+    GridGeometry::Unsupported {
+        label: family.to_string(),
+        declared: Some(declared),
+    }
+}
+
 impl From<&GridDescription> for GridGeometry {
     fn from(gds: &GridDescription) -> Self {
         match gds {
@@ -119,30 +141,36 @@ impl From<&GridDescription> for GridGeometry {
                     lon_last: raster_lon_last(gds, g.lon_last),
                 })
             }
-            GridDescription::Gaussian(g) => Self::Gaussian(GaussianParams {
-                ni: g.ni,
-                nj: g.nj,
-                lat_first: g.lat_first,
-                lon_first: g.lon_first,
-                lat_last: g.lat_last,
-                lon_last: g.lon_last,
-                n_parallels: u32::from(g.n_gaussians),
-            }),
+            GridDescription::Gaussian(g) => gaussian_or_declined(
+                gds,
+                GaussianParams {
+                    ni: g.ni,
+                    nj: g.nj,
+                    lat_first: g.lat_first,
+                    lon_first: g.lon_first,
+                    lat_last: g.lat_last,
+                    lon_last: g.lon_last,
+                    n_parallels: u32::from(g.n_gaussians),
+                },
+            ),
             GridDescription::ReducedGaussian(g) => {
                 let corners = [g.lat_first, g.lon_first, g.lat_last, g.lon_last];
                 if let Some(declined) = partial_circle(gds, corners, g.nj, &g.points_per_row) {
                     return declined;
                 }
                 let ni = reduced_raster_width(&g.points_per_row);
-                Self::Gaussian(GaussianParams {
-                    ni,
-                    nj: g.nj,
-                    lat_first: g.lat_first,
-                    lon_first: g.lon_first,
-                    lat_last: g.lat_last,
-                    lon_last: raster_lon_last(gds, g.lon_last),
-                    n_parallels: u32::from(g.n_gaussians),
-                })
+                gaussian_or_declined(
+                    gds,
+                    GaussianParams {
+                        ni,
+                        nj: g.nj,
+                        lat_first: g.lat_first,
+                        lon_first: g.lon_first,
+                        lat_last: g.lat_last,
+                        lon_last: raster_lon_last(gds, g.lon_last),
+                        n_parallels: u32::from(g.n_gaussians),
+                    },
+                )
             }
             // ON388 states no separate LaD; the first standard parallel is
             // the latitude of true scale, the same parameters the GDS

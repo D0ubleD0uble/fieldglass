@@ -1092,6 +1092,15 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
   stream that decodes past or short of its block. The manual check arrives
   with the extension wiring (#1980).
 
+- **A grid with a single row or column offers no contours or arrows** (#1986).
+  No fixture in the tree is one, so this has no manual check.
+  `tests/lookup_without_topology.rs` holds `GridSupport::of` and the contour and
+  arrow operations to the same answer on one-row and one-column lat/lon and
+  lookup grids and on a 4 x 3 lookup. When a NetCDF slice on a length-1 axis or
+  ICON (#420) opens, check that the Contours and Arrows toggles read "not
+  available" with the reason, and that the MiRS swath and RTOFS files still
+  offer both. A one-row or one-column lat/lon grid also writes a data row per point in the long CSV.
+
 - **`fieldglass-geotiff` reads the GeoKeys and places the image** (#1979).
   Nothing outside the crate calls the placement yet. `tests/crs_placement.rs`
   places thirty GDAL-written files, CHIRPS, a PRISM grid and UTM and Web
@@ -1113,6 +1122,14 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
   code and flag table entry, against the oracle
   `tools/gen_wmo_bufr_tables.py` writes from the pinned WMO and eccodes
   sources. The manual check arrives with the extension's BUFR page (#1998).
+
+- **`fieldglass-bufr` lists a file's messages and expands their descriptors**
+  (#1994). Nothing outside the crate calls the reader yet, so there is
+  nothing to open. `crates/fieldglass-bufr/tests/reader.rs` holds the header
+  keys and expanded descriptors of DWD SYNOP and TEMP messages, ECMWF cyclone
+  tracks and a hand-built edition 3 message against eccodes 2.34.1, and
+  `tests/hostile.rs` holds the refusals and limits on messages built byte by
+  byte. The manual check arrives with the extension's BUFR page (#1998).
 
 ## Recording the outcome
 

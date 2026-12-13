@@ -11,8 +11,8 @@
 
 use std::f64::consts::PI;
 
-use super::latlon::{eastward_lon_span, eastward_rel_lon, eastward_rel_lon_within};
-use super::{DEG2RAD, GridIndex, RAD2DEG, within_margin};
+use super::latlon::{eastward_rel_lon, eastward_rel_lon_within};
+use super::{DEG2RAD, GridIndex, RAD2DEG, lon_step, within_margin};
 
 /// A Mercator grid — GRIB2 template 3.10. Longitude is linear and the rows
 /// are evenly spaced in the Mercator ordinate, so the two stated corners
@@ -157,8 +157,13 @@ fn mercator_latitude(y: f64) -> f64 {
 /// [`mercator_inverse`]. Rows are evenly spaced in the *Mercator ordinate*,
 /// not in latitude, so the latitude is recovered through the inverse ordinate.
 pub fn mercator_point(p: &MercatorParams, i: u32, j: u32) -> Option<(f64, f64)> {
-    if p.ni < 2 || p.nj < 2 {
+    if p.ni < 1 || p.nj < 1 {
         return None;
+    }
+    let ew = lon_step(p.lon_first, p.lon_last, p.ni);
+    if p.nj == 1 {
+        // One row: its latitude is the declared one, with no ordinate to step.
+        return Some((p.lat_first, p.lon_first + i as f64 * ew));
     }
     let y_first = mercator_ordinate(p.lat_first);
     let y_last = mercator_ordinate(p.lat_last);
@@ -179,7 +184,6 @@ pub fn mercator_point(p: &MercatorParams, i: u32, j: u32) -> Option<(f64, f64)> 
         let ns = (y_last - y_first) / (p.nj as f64 - 1.0);
         mercator_latitude(y_first + j as f64 * ns)
     };
-    let ew = eastward_lon_span(p.lon_first, p.lon_last) / (p.ni as f64 - 1.0);
     Some((lat, p.lon_first + i as f64 * ew))
 }
 #[cfg(test)]
