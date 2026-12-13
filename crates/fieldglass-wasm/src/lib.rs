@@ -745,8 +745,9 @@ impl Handle {
     /// `message(i)` reports, wgrib2's for a GRIB2 message from every center
     /// (`TMP`, not `t` or `2t`). A numeric `step` is the hours to where the
     /// message ends, exactly (`0.5` or `30m` for 30 minutes), and `a-b` is a
-    /// statistic's period. Any other `step`, except `missing`, throws
-    /// `invalid_option`.
+    /// statistic's period. Any other `step`, a `level` that is not a number
+    /// and a `typeOfLevel` eccodes never gives throw `invalid_option`;
+    /// `missing` never does.
     ///
     /// Every message it keeps, never one picked from several: members of an
     /// ensemble, or a field and its probability, can match alike. Empty when

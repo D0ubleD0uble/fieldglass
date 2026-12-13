@@ -526,7 +526,7 @@ fn step_value(text: &str) -> Option<f64> {
         .find_map(|(unit, seconds)| Some((text.strip_suffix(unit)?, seconds)))?;
     // `1e3m` would read too, as eccodes' `strtol` would not; the number is
     // the same either way.
-    Some(number(count)? * seconds / 3_600.0)
+    Some(number(count)? * seconds / 3_600.0).filter(|hours| hours.is_finite())
 }
 
 /// `text` as a period `a-b` of two values `read` reads, as eccodes writes
@@ -898,7 +898,9 @@ impl Session {
     ///
     /// [`Error::WrongAddressing`] for an array dataset, which holds variables:
     /// call [`Session::variable`]. [`Error::InvalidOption`] for a condition
-    /// that lists no values, or an empty one.
+    /// that lists no values, or an empty one; a `level` that is not a number;
+    /// a `step` that is not a step or a period; and a `typeOfLevel` eccodes
+    /// never gives. A value `missing` is never refused.
     pub fn find_messages(&self, filter: &MessageFilter) -> Result<Vec<u32>, Error> {
         if self.addressing() == Addressing::Variables {
             return Err(wrong_addressing(
@@ -976,7 +978,7 @@ mod tests {
     #[cfg(feature = "grib1")]
     use super::grib1_layer;
     #[cfg(feature = "grib2")]
-    use super::{grib2_level, type_of_level};
+    use super::{grib2_level, level_surface, type_of_level};
     use super::{number, period, step_value};
 
     /// A period is two numbers joined by the first `-` after the first
@@ -1017,6 +1019,37 @@ mod tests {
         };
         assert_eq!(grib2_level(&unscaled, false, true), Some(2.0));
         assert_eq!(grib2_level(&unscaled, false, false), Some(2.0));
+    }
+
+    /// eccodes' `level` is a layer's second surface only when both surfaces
+    /// are one of the four types that read down from the top (soil, snow,
+    /// sea ice, ocean model levels); a lone surface, or a layer from one
+    /// such type to another, is its first.
+    #[cfg(feature = "grib2")]
+    #[test]
+    fn a_layer_is_read_by_its_bottom_only_within_one_type() {
+        let surface = |surface_type| type_of_level::SurfaceCode {
+            surface_type,
+            scale_factor: Some(0),
+            scaled_value: Some(1),
+        };
+        for (first, second, bottom) in [
+            (151, 151, true),
+            (152, 152, true),
+            (168, 168, true),
+            (114, 114, true),
+            (151, 255, false),
+            (151, 152, false),
+            (152, 151, false),
+            (106, 106, false),
+            (100, 100, false),
+        ] {
+            let (a, b) = (surface(first), surface(second));
+            assert!(
+                std::ptr::eq(level_surface(&a, &b), if bottom { &b } else { &a }),
+                "{first} to {second}"
+            );
+        }
     }
 
     /// NCEP's GRIB1 level type 236 is a layer between two depths below sea
@@ -1070,7 +1103,9 @@ mod tests {
         assert_eq!(step_value("20m"), Some(1_200.0 / 3_600.0));
         assert_eq!(step_value("90s"), Some(0.025));
         assert_eq!(step_value("-15m"), Some(-0.25));
-        for text in ["", "m", "6d", "6 m", "6hm", "NaNm", "infh"] {
+        for text in [
+            "", "m", "6d", "6 m", "6hm", "NaNm", "infh", "1e308h", "-1e308h",
+        ] {
             assert_eq!(step_value(text), None, "{text:?}");
         }
         assert_eq!(period("15m-45m", step_value), Some((0.25, 0.75)));

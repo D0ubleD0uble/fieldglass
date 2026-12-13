@@ -550,7 +550,8 @@ export interface Handle {
    *  message ends, exactly (`0.5` or `30m` for 30 minutes), and `a-b` is a
    *  statistic's period. The keys 0.7.0 renamed, `shortName` and
    *  `levelType`, throw `invalid_option` naming their replacements, and so
-   *  does any other `step`, except `missing`. */
+   *  do any other `step`, a `level` that is not a number and a `typeOfLevel`
+   *  eccodes never gives; `missing` never does. */
   findMessages(filter: MessageFilter): number[];
   /** The variable called `name`, by its whole path-qualified name or the end of
    *  one (#1071). A name that starts with `/` is a path from the root, so `/t2m`

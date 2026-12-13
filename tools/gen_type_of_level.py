@@ -254,7 +254,8 @@ def require_pinned_eccodes() -> None:
     version = subprocess.run(
         ["grib_get", "-V"], capture_output=True, text=True, encoding="utf-8", check=True
     ).stdout.strip()
-    assert "2.34.1" in version, f"needs the pinned eccodes 2.34.1, found {version}"
+    if "2.34.1" not in version:
+        raise SystemExit(f"needs the pinned eccodes 2.34.1, found {version}")
 
 
 if __name__ == "__main__":
