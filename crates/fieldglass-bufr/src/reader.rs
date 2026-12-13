@@ -95,8 +95,8 @@ impl<S: ByteSource> BufrReader<S> {
     /// An error when there is no list to expand, or it can't be expanded: a
     /// message whose section 3 wasn't read (see
     /// [`Message::description`]), a master table other than 0, a sequence
-    /// the tables don't define, a replication the list doesn't complete, or
-    /// a size past [`MAX_NESTING`](crate::MAX_NESTING) or
+    /// the tables don't define or can't expand, a replication the list
+    /// doesn't complete, or a size past [`MAX_NESTING`](crate::MAX_NESTING) or
     /// [`MAX_EXPANDED_DESCRIPTORS`](crate::MAX_EXPANDED_DESCRIPTORS).
     ///
     /// A message whose list expands may still be refused: an element its
@@ -210,12 +210,16 @@ fn read_message<S: ByteSource + ?Sized>(
         end.min(size)
     };
     let problem = read_sections(source, &mut message, edition, sections_end)?;
-    if ends_in_marker {
+    if !ends_in_marker {
+        return Ok((message, next));
+    }
+    if problem.is_some() {
+        // The stated length may end on a later message's `7777`: trust it
+        // only when the sections walk cleanly to it.
         message.refusal = problem;
+        return Ok((message, resync));
     }
-    if message.refusal.is_none() {
-        message.refusal = content_refusal(&message, expanded);
-    }
+    message.refusal = content_refusal(&message, expanded);
     Ok((message, next))
 }
 
@@ -391,19 +395,19 @@ fn content_refusal(message: &Message, expanded: &mut Expanded) -> Option<Refusal
             "the message carries BUFR tables (data category 11), which this reader lists and does not apply",
         ));
     }
-    expanded
-        .entry((version, description.descriptors.clone()))
-        .or_insert_with(|| match expand::expand(&description.descriptors, version) {
-            Ok((_, refusal)) => refusal,
-            Err(refusal) => Some(refusal),
-        })
-        .clone()
+    let lists = expanded.entry(version).or_default();
+    if let Some(refusal) = lists.get(description.descriptors.as_slice()) {
+        return refusal.clone();
+    }
+    let refusal = expand::check(&description.descriptors, version);
+    lists.insert(description.descriptors.clone(), refusal.clone());
+    refusal
 }
 
-/// What expanding a descriptor list with a version's tables found, kept for
-/// the scan: a file's messages mostly share one list, so it is expanded
-/// once.
-type Expanded = HashMap<(u8, Vec<Descriptor>), Option<Refusal>>;
+/// What expanding a descriptor list with a version's tables found, by
+/// version and then list, kept for the scan: a file's messages mostly share
+/// one list, so it is walked once.
+type Expanded = HashMap<u8, HashMap<Vec<Descriptor>, Option<Refusal>>>;
 
 fn master_table_refusal(identification: &Identification) -> Refusal {
     Refusal::unsupported(format!(

@@ -81,3 +81,18 @@ descriptor: `XX` has six bits. Later eccodes keeps the descriptor's own code
 from 64 on (ECC-1958). The reader keeps every replication as the message
 wrote it, with its members, and the test writes the expansion out the way
 2.34.1 does to compare.
+
+### Bundled Table D entries that can't be expanded
+
+Two entries in eccodes' copies of the older master table versions, which
+the crate bundles for versions 2 to 30, can't be expanded as written:
+
+- `3 13 043` in versions 3 to 6 has a `1 12 000` with only 11 descriptors
+  after it, one `0 06 012` short of the WMO entry.
+- `3 08 015` and `3 08 016` in versions 7 to 13 name `0 01 205`, an element
+  in the range Table B reserves for local use, which no version defines.
+
+A message that names one of them is refused as unsupported, with a reason
+that names the Table D entry and the version, not as malformed: the fault
+is in the table, not in the message. `hostile.rs`
+`a_fault_in_a_bundled_table_entry_is_not_the_messages` holds both.

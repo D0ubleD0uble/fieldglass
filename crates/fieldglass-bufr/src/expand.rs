@@ -2,18 +2,24 @@
 //! the replication structure: [`Expansion`].
 
 use crate::Descriptor;
-use crate::message::Refusal;
+use crate::message::{Refusal, RefusalKind};
 use crate::tables;
 
 /// How deep Table D sequences and replications may nest inside each other,
 /// counted together. Real messages nest under ten deep; a deeper list is
 /// refused as unsupported.
+///
+/// The limit may rise in a later release, never fall: a message read today
+/// stays readable.
 pub const MAX_NESTING: usize = 32;
 
 /// How many descriptors an expansion may hold once every fixed replication
 /// is written out and each delayed replication's descriptors are counted
 /// once, as eccodes counts its `expandedDescriptors`. A longer one is refused
 /// as unsupported.
+///
+/// The limit may rise in a later release, never fall: a message read today
+/// stays readable.
 pub const MAX_EXPANDED_DESCRIPTORS: u64 = 1 << 20;
 
 /// A message's descriptors after Table D expansion.
@@ -106,6 +112,60 @@ fn operator_in_scope(x: u8) -> bool {
     matches!(x, 1..=3 | 5..=8)
 }
 
+/// What a walk makes of the descriptors it accepts: the tree, or nothing,
+/// when only the refusal and the count are wanted.
+trait Build {
+    type List: Default;
+    fn element(list: &mut Self::List, descriptor: Descriptor);
+    fn operator(list: &mut Self::List, descriptor: Descriptor);
+    fn replication(
+        list: &mut Self::List,
+        descriptor: Descriptor,
+        factor: Option<Descriptor>,
+        members: Self::List,
+    );
+    fn extend(list: &mut Self::List, members: Self::List);
+}
+
+/// Builds the [`Expansion`] tree.
+struct Tree;
+
+impl Build for Tree {
+    type List = Vec<Node>;
+    fn element(list: &mut Vec<Node>, descriptor: Descriptor) {
+        list.push(Node::Element(descriptor));
+    }
+    fn operator(list: &mut Vec<Node>, descriptor: Descriptor) {
+        list.push(Node::Operator(descriptor));
+    }
+    fn replication(
+        list: &mut Vec<Node>,
+        descriptor: Descriptor,
+        factor: Option<Descriptor>,
+        members: Vec<Node>,
+    ) {
+        list.push(Node::Replication(Replication {
+            descriptor,
+            factor,
+            members,
+        }));
+    }
+    fn extend(list: &mut Vec<Node>, members: Vec<Node>) {
+        list.extend(members);
+    }
+}
+
+/// Builds nothing: the walk only checks and counts.
+struct Check;
+
+impl Build for Check {
+    type List = ();
+    fn element((): &mut (), _: Descriptor) {}
+    fn operator((): &mut (), _: Descriptor) {}
+    fn replication((): &mut (), _: Descriptor, _: Option<Descriptor>, (): ()) {}
+    fn extend((): &mut (), (): ()) {}
+}
+
 /// What a walk carries from one descriptor to the next, in walk order.
 struct Walk {
     version: u8,
@@ -115,6 +175,9 @@ struct Walk {
     pending_local_width: Option<Descriptor>,
     /// The first cause found that stops a decode but not the expansion.
     refusal: Option<Refusal>,
+    /// The innermost Table D sequence whose members are being walked, when
+    /// the walk is inside one: a fault found there is the table's.
+    within: Option<Descriptor>,
 }
 
 impl Walk {
@@ -137,8 +200,10 @@ impl Walk {
 /// (the version used, not the one named).
 ///
 /// `Err` when the list can't be expanded: a sequence the tables don't
-/// define, a replication or a 2 06 that the list doesn't complete, or a
-/// size past [`MAX_NESTING`] or [`MAX_EXPANDED_DESCRIPTORS`]. Otherwise the
+/// define or can't expand, a replication or a 2 06 that the list doesn't
+/// complete, or a size past [`MAX_NESTING`] or [`MAX_EXPANDED_DESCRIPTORS`].
+/// A fault inside a sequence's members is the table's, and refused as
+/// unsupported, naming the sequence and the version. Otherwise the
 /// expansion, and the first cause it found that stops a decode without
 /// stopping the expansion: an element the tables don't define with no 2 06
 /// before it, or an operator this reader doesn't apply.
@@ -146,32 +211,49 @@ pub(crate) fn expand(
     descriptors: &[Descriptor],
     version: u8,
 ) -> Result<(Expansion, Option<Refusal>), Refusal> {
+    walk::<Tree>(descriptors, version).map(|(nodes, refusal)| (Expansion { nodes }, refusal))
+}
+
+/// What [`expand`] would refuse, without building the expansion: the
+/// refusal, fatal or not, if there is one.
+pub(crate) fn check(descriptors: &[Descriptor], version: u8) -> Option<Refusal> {
+    match walk::<Check>(descriptors, version) {
+        Ok(((), refusal)) => refusal,
+        Err(refusal) => Some(refusal),
+    }
+}
+
+fn walk<B: Build>(
+    descriptors: &[Descriptor],
+    version: u8,
+) -> Result<(B::List, Option<Refusal>), Refusal> {
     let mut walk = Walk {
         version,
         count: 0,
         pending_local_width: None,
         refusal: None,
+        within: None,
     };
-    let nodes = expand_list(descriptors, 0, 1, &mut walk)?;
+    let nodes = expand_list::<B>(descriptors, 0, 1, &mut walk)?;
     if let Some(operator) = walk.pending_local_width {
         return Err(Refusal::malformed(format!(
             "operator {operator} ends the descriptors, with no element after it to describe"
         ))
         .naming(operator));
     }
-    Ok((Expansion { nodes }, walk.refusal))
+    Ok((nodes, walk.refusal))
 }
 
 /// One list of descriptors, `depth` sequences or replications deep, each of
 /// whose descriptors stands for `times` once fixed replications are written
 /// out.
-fn expand_list(
+fn expand_list<B: Build>(
     list: &[Descriptor],
     depth: usize,
     times: u64,
     walk: &mut Walk,
-) -> Result<Vec<Node>, Refusal> {
-    let mut nodes = Vec::new();
+) -> Result<B::List, Refusal> {
+    let mut nodes = B::List::default();
     let mut i = 0;
     while let Some(&descriptor) = list.get(i) {
         if let Some(operator) = walk.pending_local_width
@@ -188,9 +270,9 @@ fn expand_list(
                 if walk.pending_local_width.take().is_none()
                     && tables::element(descriptor, walk.version).is_none()
                 {
-                    walk.note(undefined_element(descriptor, walk.version));
+                    walk.note(undefined_element(descriptor, walk.version, walk.within));
                 }
-                nodes.push(Node::Element(descriptor));
+                B::element(&mut nodes, descriptor);
                 i += 1;
             }
             1 => {
@@ -234,7 +316,7 @@ fn expand_list(
                     descriptor.y()
                 }));
                 let members = nested(depth, descriptor, walk, |walk| {
-                    expand_list(&list[start..end], depth + 1, repeat, walk)
+                    expand_list::<B>(&list[start..end], depth + 1, repeat, walk)
                 })?;
                 if let Some(operator) = walk.pending_local_width {
                     return Err(Refusal::malformed(format!(
@@ -242,11 +324,7 @@ fn expand_list(
                     ))
                     .naming(operator));
                 }
-                nodes.push(Node::Replication(Replication {
-                    descriptor,
-                    factor,
-                    members,
-                }));
+                B::replication(&mut nodes, descriptor, factor, members);
                 i = end;
             }
             2 => {
@@ -258,7 +336,7 @@ fn expand_list(
                 if x == 6 {
                     walk.pending_local_width = Some(descriptor);
                 }
-                nodes.push(Node::Operator(descriptor));
+                B::operator(&mut nodes, descriptor);
                 i += 1;
             }
             _ => {
@@ -272,10 +350,13 @@ fn expand_list(
                 };
                 // The sequence descriptor itself isn't kept, so only its
                 // members count.
+                let outer = walk.within.replace(descriptor);
                 let inner = nested(depth, descriptor, walk, |walk| {
-                    expand_list(members, depth + 1, times, walk)
-                })?;
-                nodes.extend(inner);
+                    expand_list::<B>(members, depth + 1, times, walk)
+                })
+                .map_err(|refusal| table_fault(refusal, descriptor, walk.version))?;
+                walk.within = outer;
+                B::extend(&mut nodes, inner);
                 i += 1;
             }
         }
@@ -314,12 +395,32 @@ fn local_note(descriptor: Descriptor) -> &'static str {
     }
 }
 
-fn undefined_element(descriptor: Descriptor, version: u8) -> Refusal {
+fn undefined_element(descriptor: Descriptor, version: u8, within: Option<Descriptor>) -> Refusal {
+    let reason = match within {
+        Some(sequence) => format!(
+            "Table D entry {sequence} of master table version {version}, as bundled here, names element {descriptor}, which is not in Table B of that version{}",
+            local_note(descriptor)
+        ),
+        None => format!(
+            "element {descriptor} is not in Table B of master table version {version}{}",
+            local_note(descriptor)
+        ),
+    };
+    Refusal::unsupported(reason).naming(descriptor)
+}
+
+/// A structural fault found inside the members of Table D entry `sequence`
+/// is the bundled table's, not the message's: the message only named the
+/// sequence. It is refused as unsupported, naming the entry and version.
+fn table_fault(refusal: Refusal, sequence: Descriptor, version: u8) -> Refusal {
+    if refusal.kind != RefusalKind::Malformed {
+        return refusal;
+    }
     Refusal::unsupported(format!(
-        "element {descriptor} is not in Table B of master table version {version}{}",
-        local_note(descriptor)
+        "Table D entry {sequence} of master table version {version}, as bundled here, can't be expanded: {}",
+        refusal.reason
     ))
-    .naming(descriptor)
+    .naming(sequence)
 }
 
 fn operator_out_of_scope(descriptor: Descriptor) -> Refusal {

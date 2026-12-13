@@ -237,6 +237,32 @@ fn a_wrong_length_hides_no_message_after_it() {
     }
 }
 
+/// A length that overlaps the next message and happens to end on its
+/// `7777` doesn't swallow it: the sections don't add up to that length, so
+/// the scan goes on from inside the first message, not from where the
+/// length says it ends.
+#[test]
+fn a_length_ending_on_a_later_7777_hides_no_message() {
+    let a = message(&Spec::default());
+    let b = message(&Spec {
+        version: 38,
+        ..Spec::default()
+    });
+    let mut first = a.clone();
+    let stated = (a.len() + b.len()) as u32;
+    first[4..7].copy_from_slice(&stated.to_be_bytes()[1..]);
+    let reader = open([first, b.clone(), b].concat());
+    assert_eq!(reader.message_count(), 3);
+    let m = &reader.messages()[0];
+    assert_eq!(m.length(), Some(u64::from(stated)));
+    assert_eq!(refusal(m).kind(), RefusalKind::Malformed);
+    assert_eq!(reader.messages()[1].offset(), a.len() as u64);
+    for m in &reader.messages()[1..] {
+        assert_eq!(m.refusal(), None);
+        assert_eq!(m.identification().unwrap().master_table_version(), 38);
+    }
+}
+
 /// A stated length too short to hold sections 0 and 5 is wrong even when
 /// the four bytes it ends on read `7777`: here they are the edition octet
 /// and the three after it.
@@ -416,6 +442,15 @@ fn an_element_or_sequence_the_tables_lack_is_named() {
     let m = with(&[12101, 12250]);
     assert_eq!(refusal(&m).descriptor(), Some(d(12250)));
     assert!(refusal(&m).reason().contains("local use"));
+    // After a sequence ends, an element the message names is the message's.
+    let m = with(&[301001, 12250]);
+    assert!(
+        refusal(&m)
+            .reason()
+            .starts_with("element 0 12 250 is not in Table B"),
+        "{}",
+        refusal(&m).reason()
+    );
     // After 2 06, a local element is no refusal.
     assert_eq!(with(&[206008, 12250, 12101]).refusal(), None);
     // A sequence the tables lack stops the expansion.
@@ -559,6 +594,14 @@ fn a_huge_descriptor_list_opens_in_bounded_time() {
     assert_eq!(reader.message_count(), 20);
     for m in reader.messages() {
         assert_eq!(refusal(m).kind(), RefusalKind::Unsupported);
+        // The limit is reached inside 3 40 019, and is still the message's.
+        assert!(
+            refusal(m)
+                .reason()
+                .starts_with("the descriptors expand to more than"),
+            "{}",
+            refusal(m).reason()
+        );
     }
     assert!(elapsed.as_secs() < 10, "{elapsed:?}");
 }
@@ -594,4 +637,49 @@ fn one_list_under_two_versions_reads_each_with_its_own() {
     assert_eq!(reader.messages()[0].refusal(), None);
     assert_eq!(refusal(&reader.messages()[1]).descriptor(), Some(d(4008)));
     assert_eq!(reader.messages()[2].refusal(), None);
+}
+
+/// A fault inside a bundled Table D entry is the table's, not the message's:
+/// it is refused as unsupported, naming the entry and version. Both cases are
+/// in the tables as eccodes ships them (see `tests/fixtures/NOTICE.md`).
+#[test]
+fn a_fault_in_a_bundled_table_entry_is_not_the_messages() {
+    let bytes = |version, descriptor| {
+        message(&Spec {
+            version,
+            descriptors: vec![descriptor],
+            ..Spec::default()
+        })
+    };
+    // Version 6's 3 13 043 has a 1 12 000 with only 11 descriptors after it.
+    let m = only(bytes(6, 313043));
+    let r = refusal(&m);
+    assert_eq!(r.kind(), RefusalKind::Unsupported);
+    assert_eq!(r.descriptor(), Some(d(313043)));
+    assert!(
+        r.reason()
+            .contains("Table D entry 3 13 043 of master table version 6"),
+        "{}",
+        r.reason()
+    );
+    assert!(r.reason().contains("1 12 000"), "{}", r.reason());
+    let error = open(bytes(6, 313043)).expanded_descriptors(0).unwrap_err();
+    assert!(
+        matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
+        "{error:?}"
+    );
+    // Version 13's 3 08 015 and 3 08 016 name the local element 0 01 205.
+    for sequence in [308015, 308016] {
+        let m = only(bytes(13, sequence));
+        let r = refusal(&m);
+        assert_eq!(r.kind(), RefusalKind::Unsupported);
+        assert_eq!(r.descriptor(), Some(d(1205)));
+        let entry = format!("Table D entry {} of master table version 13", d(sequence));
+        assert!(r.reason().contains(&entry), "{}", r.reason());
+    }
+    // The same fault in the message's own list stays malformed.
+    assert_eq!(
+        refusal(&with(&[112000, 31001, 12101])).kind(),
+        RefusalKind::Malformed
+    );
 }

@@ -188,10 +188,11 @@ UNASSIGNED = re.compile(r"(reserved|not used)\b", re.IGNORECASE)
 # and digits, a minus sign and `<`, `>`, `≤`, `≥`, `=`, `+`, `±` and `%` are
 # tokens, so "base > 25 m" and "base < 25 m", or "00 UTC" and "12 UTC", are
 # different entries. A minus sign (U+2212) or an en dash written before a
-# digit reads as a hyphen-minus, so "−5" is "-5". Everything else, a word added, dropped, moved or
-# pluralized, is a change for a person to read, and each one the sources show
-# is in `REVIEWED_CHANGES`. So a figure whose text changed but which the rule
-# reads as the same was changed only by one of these reviewed rules.
+# digit reads as a hyphen-minus, so "−5" is "-5". Everything else, a word
+# added, dropped, moved or pluralized, is a change for a person to read, and
+# each one the sources show is in `REVIEWED_CHANGES`. So a figure whose text
+# changed but which the rule reads as the same was changed only by one of
+# these reviewed rules.
 SAME_SYMBOLS = {"°": " deg ", "‰": " 0/00 ", "…": " to ", "ü": "ue", "ö": "oe", "µ": "u"}
 # `µm` alone is a micron; `µmol` is micromoles, so this is a word match.
 MICRON = re.compile(r"µm(?![a-z])", re.IGNORECASE)
