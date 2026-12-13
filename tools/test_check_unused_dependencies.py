@@ -409,7 +409,7 @@ class TheRepoItselfPasses(unittest.TestCase):
 
     def test_the_walk_finds_every_package(self):
         # The floor is a smoke alarm, not the count. This is the count: fourteen
-        # crates, seven `fuzz/` packages, one test harness. A new package that
+        # crates, eight `fuzz/` packages, one test harness. A new package that
         # is not being checked shows up here.
         found = {p.relative_to(chk.ROOT).as_posix() for p in chk.package_dirs(chk.ROOT)}
         self.assertEqual(
@@ -419,6 +419,7 @@ class TheRepoItselfPasses(unittest.TestCase):
                 "crates/fieldglass-aec",
                 "crates/fieldglass-aec/fuzz",
                 "crates/fieldglass-bufr",
+                "crates/fieldglass-bufr/fuzz",
                 "crates/fieldglass-core",
                 "crates/fieldglass-fetchplan",
                 "crates/fieldglass-fetchplan/fuzz",

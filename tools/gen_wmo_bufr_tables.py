@@ -185,12 +185,14 @@ UNASSIGNED = re.compile(r"(reserved|not used)\b", re.IGNORECASE)
 # set aside: case, punctuation (a hyphen inside a word included), a
 # `(see Note N)` pointer, the symbols in `SAME_SYMBOLS` spelled out,
 # `-isation` against `-ization`, and the words in `SAME_WORDS`. Order counts,
-# and digits, a minus sign and `<`, `>`, `≤`, `≥`, `=`, `+` and `±` are
+# and digits, a minus sign and `<`, `>`, `≤`, `≥`, `=`, `+`, `±` and `%` are
 # tokens, so "base > 25 m" and "base < 25 m", or "00 UTC" and "12 UTC", are
-# different entries. Everything else, a word added, dropped, moved or
-# pluralized, is a change for a person to read, and each one the sources show
-# is in `REVIEWED_CHANGES`. So a figure whose text changed but which the rule
-# reads as the same was changed only by one of these reviewed rules.
+# different entries. A minus sign (U+2212) or an en dash written before a
+# digit reads as a hyphen-minus, so "−5" is "-5". Everything else, a word
+# added, dropped, moved or pluralized, is a change for a person to read, and
+# each one the sources show is in `REVIEWED_CHANGES`. So a figure whose text
+# changed but which the rule reads as the same was changed only by one of
+# these reviewed rules.
 SAME_SYMBOLS = {"°": " deg ", "‰": " 0/00 ", "…": " to ", "ü": "ue", "ö": "oe", "µ": "u"}
 # `µm` alone is a micron; `µmol` is micromoles, so this is a word match.
 MICRON = re.compile(r"µm(?![a-z])", re.IGNORECASE)
@@ -880,7 +882,11 @@ def changes(versions: dict[int, Version]) -> dict[int, tuple[str, ...]]:
 
 # A token of a name: a number, with its minus sign when nothing joins it to a
 # word before; a word (`m/s` and `0.02` are one); or a comparison or sign.
-NAME_TOKEN = re.compile(r"(?<![0-9a-z])-?[0-9]+(?:[./][0-9]+)*|[0-9a-z]+(?:[./][0-9a-z]+)*|[<>≤≥=+±]")
+NAME_TOKEN = re.compile(r"(?<![0-9a-z])-?[0-9]+(?:[./][0-9]+)*|[0-9a-z]+(?:[./][0-9a-z]+)*|[<>≤≥=+±%]")
+# A minus sign (U+2212) or an en dash before a digit, which `same_text` reads
+# as a hyphen-minus. Between two digits ("10–20") it then joins nothing, since
+# `NAME_TOKEN` takes a minus only where no digit or letter comes before it.
+UNICODE_MINUS = re.compile(r"[\u2212\u2013](?=[0-9])")
 
 
 def same_text(name: str) -> tuple[str, ...]:
@@ -892,6 +898,7 @@ def same_text(name: str) -> tuple[str, ...]:
     text = text.casefold()
     for symbol, spelled in SAME_SYMBOLS.items():
         text = text.replace(symbol, spelled)
+    text = UNICODE_MINUS.sub("-", text)
     text = re.sub(r"(?<=[a-z])-(?=[a-z])", "", text)  # a hyphenated word
     return tuple(SAME_WORDS.get(t, t).replace("isation", "ization") for t in NAME_TOKEN.findall(text))
 
@@ -1035,6 +1042,11 @@ def self_test() -> None:
         ("Below -5 deg C", "Below 5 deg C"),
         ("Rain then snow", "Snow then rain"),
         ("Accuracy ≤ 2 m", "Accuracy ≥ 2 m"),
+        ("Accuracy ≤ 2 m", "Accuracy 2 m"),
+        ("Accuracy ≥ 2 m", "Accuracy 2 m"),
+        ("Below \u22125 °C", "Below 5 °C"),
+        ("Below \u20135 °C", "Below 5 °C"),
+        ("Cloud cover 50 %", "Cloud cover 50"),
     ):
         if same_text(a) == same_text(b):
             raise SystemExit(f"self-test: {a!r} reads as {b!r}")
@@ -1043,6 +1055,11 @@ def self_test() -> None:
         ("Averaged over 3 minutes or less", "AVERAGED OVER 3 MIN OR LESS"),
         ("Sea-ice cover (see Note 4)", "Seaice cover"),
         ("12.0 µm channel", "12.0 micron channel"),
+        ("Below \u22125 °C", "Below -5 deg C"),
+        ("Below \u20135 °C", "Below -5 deg C"),
+        ("Between 10\u201320 m", "Between 10 20 m"),
+        # Only before a digit: an en dash between words stays a separator.
+        ("Sea\u2013ice cover", "Sea ice cover"),
     ):
         if same_text(a) != same_text(b):
             raise SystemExit(f"self-test: {a!r} and {b!r} read as different names")
@@ -1151,7 +1168,9 @@ def element_rs(descriptor: int, e: ElementDef) -> str:
 
 
 def members_rs(items: tuple[int, ...]) -> str:
-    return "&[" + ", ".join(str(m) for m in items) + "]"
+    """A sequence's members as `Descriptor`s, each through `d`, which stops
+    the build on a number that isn't a descriptor."""
+    return "&[" + ", ".join(f"d({m})" for m in items) + "]"
 
 
 def version_list(versions: dict[int, Version]) -> str:
@@ -1178,7 +1197,7 @@ pub(super) static OLDER_ELEMENTS: &[(u8, u8, Element)] = &[
 /// Older Table D sequences that differ from the latest, as (first version,
 /// last version, sequence, members), sorted by sequence and then by version.
 #[rustfmt::skip]
-pub(super) static OLDER_SEQUENCES: &[(u8, u8, u32, &[u32])] = &[
+pub(super) static OLDER_SEQUENCES: &[(u8, u8, u32, &[Descriptor])] = &[
 {older_sequences}
 ];
 """
@@ -1210,7 +1229,7 @@ def render_tables(
 //! Older: {len(older_b)} element definitions and {len(older_d)} sequences.
 
 use super::ValueKind::*;
-use super::{{Element, Operator, e, op}};
+use super::{{Descriptor, Element, Operator, d, e, op}};
 
 /// The newest master table version these tables hold.
 pub(super) const LATEST_MASTER_TABLE_VERSION: u8 = {LATEST};
@@ -1227,7 +1246,7 @@ pub(super) static ELEMENTS: &[Element] = &[
 
 /// Table D at version {LATEST}, as (sequence, members), sorted by sequence.
 #[rustfmt::skip]
-pub(super) static SEQUENCES: &[(u32, &[u32])] = &[
+pub(super) static SEQUENCES: &[(u32, &[Descriptor])] = &[
 {sequences}
 ];
 
@@ -1256,9 +1275,8 @@ def render_eccodes(versions: dict[int, Version], older_b: list, older_d: list) -
 //! starts at version {rest[-1] + 1}. {len(older_b)} element definitions and
 //! {len(older_d)} sequences.
 
-use super::Element;
 use super::ValueKind::*;
-use super::e;
+use super::{{Descriptor, Element, d, e}};
 
 {older_rs(older_b, older_d)}"""
 

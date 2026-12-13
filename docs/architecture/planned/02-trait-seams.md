@@ -541,7 +541,7 @@ names:
 | --- | --- | --- |
 | `BufrReader::from_source(source)` | Scans for `BUFR` messages and reads sections 0 to 3 of each, recording offsets | #1994 |
 | `message_count()`, `message(i)` | One message's identification, table versions, subset count, flags, and refusal if sections 0 to 3 show one | #1994 |
-| `expanded_descriptors(i)` | The descriptor list after Table D expansion, with replication structure, bounded by `output_limits` | #1994 |
+| `expanded_descriptors(i)` | The descriptor list after Table D expansion, with replication structure, bounded by the crate's `MAX_NESTING` and `MAX_EXPANDED_DESCRIPTORS` | #1994 |
 | `subset(i, s)` | One subset's entries, uncompressed or compressed alike | #1995, #1996 |
 | `element_values(i, key)` | One element across a message's subsets, for the point feature | #1995, #1996 |
 
