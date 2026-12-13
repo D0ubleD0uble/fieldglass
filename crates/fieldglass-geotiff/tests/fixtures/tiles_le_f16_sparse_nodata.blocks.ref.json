@@ -1,0 +1,72 @@
+{
+  "levels": [
+    {
+      "bands": [
+        {
+          "block": [
+            16,
+            16
+          ],
+          "blocks": [
+            [
+              468,
+              512
+            ],
+            [
+              980,
+              512
+            ],
+            [
+              1492,
+              512
+            ],
+            [
+              2004,
+              512
+            ],
+            [
+              2516,
+              512
+            ],
+            [
+              3028,
+              512
+            ],
+            [
+              3540,
+              512
+            ],
+            [
+              4052,
+              512
+            ],
+            [
+              4564,
+              512
+            ],
+            [
+              5076,
+              512
+            ],
+            [
+              5588,
+              512
+            ],
+            [
+              null,
+              null
+            ]
+          ]
+        }
+      ],
+      "mask": null,
+      "overview": null,
+      "size": [
+        64,
+        48
+      ]
+    }
+  ],
+  "mask_oracle": "ghcr.io/osgeo/gdal@sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3 osgeo.gdal, GetMaskBand(), TIFF metadata domain",
+  "oracle": "rasterio 1.5.2, GDAL 3.12.2, TIFF metadata domain"
+}

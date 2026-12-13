@@ -503,6 +503,7 @@ fn element_type(ifd: &Ifd) -> ElementType {
         Some(SampleType::I64) => ElementType::Int(64),
         Some(SampleType::F32) => ElementType::Float(32),
         Some(SampleType::F64) => ElementType::Float(64),
+        Some(SampleType::F16) => ElementType::Float(16),
         None => ElementType::Other(dtype(ifd)),
     }
 }
@@ -546,7 +547,7 @@ fn to_values(samples: Samples) -> Vec<Option<f64>> {
         Samples::I16(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
         Samples::I32(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
         Samples::I64(v) => v.into_iter().map(|x| Some(x as f64)).collect(),
-        Samples::F32(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::F32(v) | Samples::F16(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
         Samples::F64(v) => v.into_iter().map(Some).collect(),
     }
 }

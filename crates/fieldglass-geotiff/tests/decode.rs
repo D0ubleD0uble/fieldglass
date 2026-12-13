@@ -66,6 +66,12 @@ const DATA: &[Fixture] = &[
     fixture!("mask_internal_f32"),
     fixture!("mask_sparse_f32"),
     fixture!("alpha_u8_gray"),
+    // Added for half precision (#2064), written by GDAL 3.12.3.
+    fixture!("tiles_be_f16_deflate_pred3"),
+    fixture!("strips_be_f16_lzw_pred2"),
+    fixture!("tiles_le_f16_sparse_nodata"),
+    fixture!("chunky_tiles_f16_3band_zstd_pred3"),
+    fixture!("specials_le_f16_deflate_pred3"),
 ];
 
 /// The imagery fixtures, refused by decision (#1975).
@@ -101,8 +107,45 @@ fn exact(samples: &Samples) -> Vec<i128> {
         Samples::I64(v) => v.iter().map(|&x| i128::from(x)).collect(),
         Samples::F32(v) => v.iter().map(|&x| i128::from(x.to_bits())).collect(),
         Samples::F64(v) => v.iter().map(|&x| i128::from(x.to_bits())).collect(),
+        Samples::F16(v) => v.iter().map(|&x| i128::from(half_bits(x))).collect(),
         other => panic!("unexpected samples {other:?}"),
     }
+}
+
+/// The 16 bits of the half a decoded `f32` sample must equal, worked out
+/// here from the float's own fields rather than by the crate's conversion,
+/// so the oracle's bits check the conversion and not themselves. Panics on a
+/// float no half equals: a half widens exactly, so a sample that is not one
+/// was decoded wrong.
+fn half_bits(x: f32) -> u16 {
+    let bits = x.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exponent = ((bits >> 23) & 0xff) as i32;
+    let fraction = bits & 0x007f_ffff;
+    let magnitude = if exponent == 0xff {
+        // Infinity, or a NaN whose top ten fraction bits are the half's.
+        assert_eq!(fraction & 0x1fff, 0, "{x}: a NaN payload no half holds");
+        0x7c00 | (fraction >> 13) as u16
+    } else if exponent == 0 {
+        assert_eq!(fraction, 0, "{x}: a float subnormal is no half");
+        0
+    } else if exponent - 127 >= -14 {
+        assert!(exponent - 127 <= 15, "{x}: past the largest half");
+        assert_eq!(fraction & 0x1fff, 0, "{x}: more fraction than a half holds");
+        (((exponent - 127 + 15) as u16) << 10) | (fraction >> 13) as u16
+    } else {
+        // A half subnormal: 1.fraction x 2^e, in units of 2^-24.
+        let shift = -14 - (exponent - 127) + 13;
+        assert!(shift < 24, "{x}: under the smallest half");
+        let significand = fraction | 0x0080_0000;
+        assert_eq!(
+            significand & ((1 << shift) - 1),
+            0,
+            "{x}: no half subnormal"
+        );
+        (significand >> shift) as u16
+    };
+    sign | magnitude
 }
 
 fn oracle_number(v: &Value) -> i128 {
@@ -125,6 +168,7 @@ fn numpy_type(t: SampleType) -> &'static str {
         SampleType::I64 => "int64",
         SampleType::F32 => "float32",
         SampleType::F64 => "float64",
+        SampleType::F16 => "float16",
         other => panic!("unexpected type {other:?}"),
     }
 }
@@ -207,8 +251,8 @@ fn values_equal_gdals_on_every_data_fixture() {
             compared += 1;
         }
     }
-    // 25 images and 4 overviews; uncompressed only without `codecs`.
-    let expected = if cfg!(feature = "codecs") { 29 } else { 2 };
+    // 30 images and 4 overviews; uncompressed only without `codecs`.
+    let expected = if cfg!(feature = "codecs") { 34 } else { 3 };
     assert_eq!(compared, expected);
 }
 
@@ -265,7 +309,7 @@ fn the_matrix_holds_every_sample_type_compression_and_predictor() {
     assert_eq!(
         types,
         [
-            "F32", "F64", "I16", "I32", "I64", "I8", "U16", "U32", "U64", "U8"
+            "F16", "F32", "F64", "I16", "I32", "I64", "I8", "U16", "U32", "U64", "U8"
         ]
     );
     assert_eq!(codecs, [1, 5, 8, 32773, 50000]);
@@ -318,6 +362,8 @@ fn an_unwritten_block_reads_as_gdals_no_data() {
     for (name, expected) in [
         ("tiles_le_f32_sparse_nodata", (-9999f32).to_bits()),
         ("tiles_be_u32", 0),
+        // -9999 as a half: the nearest is -10000 (0xf0e2), as GDAL fills it.
+        ("tiles_le_f16_sparse_nodata", 0xf0e2),
     ] {
         let f = fixture(name);
         let tiff = Tiff::read(f.tif).unwrap();
@@ -1011,6 +1057,13 @@ fn an_unwritten_blocks_no_data_is_cast_as_gdal_casts_it() {
         (64, 2, "99999999999999999999", Samples::I64(vec![i64::MAX])),
         (64, 1, "18446744073709551615", Samples::U64(vec![u64::MAX])),
         (64, 3, "-9999", Samples::F64(vec![-9999.0])),
+        // Rounded to the nearest half, ties to even, as IEEE 754 rounds.
+        (16, 3, "-9999", Samples::F16(vec![-10000.0])),
+        (16, 3, "0.1", Samples::F16(vec![0.099_975_586])),
+        (16, 3, "3e-8", Samples::F16(vec![5.960_464_5e-8])),
+        (16, 3, "1e-8", Samples::F16(vec![0.0])),
+        (16, 3, "-99999", Samples::F16(vec![f32::NEG_INFINITY])),
+        (16, 3, "65519", Samples::F16(vec![65504.0])),
     ];
     for (bits, format, text, want) in cases {
         let mut entries = vec![

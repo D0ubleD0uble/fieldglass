@@ -21,6 +21,7 @@ use fieldglass_core::quoted;
 use std::ops::Range;
 
 use fieldglass_core::array::ArrayError;
+use fieldglass_core::bits::{f64_to_half, half_to_f32, half_to_f64};
 use fieldglass_core::bytes::{FileCursor, checked_usize, read_exact, read_head};
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
 
@@ -86,6 +87,7 @@ enum FieldWidth {
 
 /// NetCDF external type codes (`nc_type`). See the Unidata classic format
 /// spec; the CDF-5 entries (UBYTE…UINT64) are only legal in CDF-5 files.
+/// [`Self::Float16`] is the one type with no code: only an HDF5 file holds it.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NcType {
@@ -111,6 +113,12 @@ pub enum NcType {
     Int64,
     /// `NC_UINT64` (11) — unsigned 64-bit. CDF-5 only.
     UInt64,
+    /// IEEE 754 half precision (binary16), as HDF5 stores NumPy's `float16`
+    /// (`f2`). NetCDF defines no `nc_type` code for it, so a classic file never
+    /// holds one; only an HDF5 (NetCDF-4) file does. Each element is read as
+    /// the `f32` it equals, so nothing is rounded (#2064). A classic writer
+    /// has no code for it and must refuse it.
+    Float16,
 }
 
 impl NcType {
@@ -150,11 +158,13 @@ impl NcType {
             Self::UInt => ElementType::Uint(32),
             Self::Int64 => ElementType::Int(64),
             Self::UInt64 => ElementType::Uint(64),
+            Self::Float16 => ElementType::Float(16),
         }
     }
 
     /// The NetCDF type an array-model element type is: the inverse of
-    /// [`Self::element_type`]. `None` for one NetCDF has no name for — a width
+    /// [`Self::element_type`]. `Float(16)` maps to [`Self::Float16`], the half
+    /// HDF5 stores. `None` otherwise for one NetCDF has no name for — a width
     /// it does not define, or a type the model keeps only as a spelling.
     pub fn from_element_type(element_type: &fieldglass_core::array::ElementType) -> Option<Self> {
         use fieldglass_core::array::ElementType;
@@ -170,6 +180,7 @@ impl NcType {
             ElementType::Uint(32) => Self::UInt,
             ElementType::Int(64) => Self::Int64,
             ElementType::Uint(64) => Self::UInt64,
+            ElementType::Float(16) => Self::Float16,
             _ => return None,
         })
     }
@@ -188,6 +199,7 @@ impl NcType {
             Self::UInt => "uint",
             Self::Int64 => "int64",
             Self::UInt64 => "uint64",
+            Self::Float16 => "float16",
         }
     }
 
@@ -195,7 +207,7 @@ impl NcType {
     fn element_size(self) -> usize {
         match self {
             Self::Byte | Self::UByte | Self::Char => 1,
-            Self::Short | Self::UShort => 2,
+            Self::Short | Self::UShort | Self::Float16 => 2,
             Self::Int | Self::UInt | Self::Float => 4,
             Self::Double | Self::Int64 | Self::UInt64 => 8,
         }
@@ -970,14 +982,38 @@ fn record_size(header: &ClassicHeader) -> Result<u64, FieldglassError> {
 /// function's error to report, not this one's. A trailing partial element is
 /// dropped rather than read out of bounds; `variable_layout` only ever asks for
 /// whole elements, so it cannot happen from a plan this module built.
+///
+/// The type is matched once per slab, and each type runs its own loop: a
+/// match per element costs every type about 9%, which the compiler stops
+/// hoisting for itself as `NcType` grows (#2064).
 fn decode_slab(bytes: &[u8], nc_type: NcType, fills: &[f64], out: &mut Vec<Option<f64>>) {
-    for chunk in bytes.chunks_exact(nc_type.element_size()) {
-        // `chunks_exact` yields exactly the element width, so the `None` arm
-        // is unreachable from here; taking it as a skip rather than a panic is
-        // what makes the decode total.
-        let Some(v) = decode_element_f64(chunk, nc_type) else {
-            continue;
-        };
+    match nc_type {
+        NcType::Byte => slab::<1>(bytes, fills, out, |b| f64::from(b[0] as i8)),
+        // `Char` is defensive: value decode rejects it before reaching here.
+        NcType::UByte | NcType::Char => slab::<1>(bytes, fills, out, |b| f64::from(b[0])),
+        NcType::Short => slab(bytes, fills, out, |b| f64::from(i16::from_be_bytes(b))),
+        NcType::UShort => slab(bytes, fills, out, |b| f64::from(u16::from_be_bytes(b))),
+        NcType::Int => slab(bytes, fills, out, |b| f64::from(i32::from_be_bytes(b))),
+        NcType::UInt => slab(bytes, fills, out, |b| f64::from(u32::from_be_bytes(b))),
+        NcType::Float => slab(bytes, fills, out, |b| f64::from(f32::from_be_bytes(b))),
+        NcType::Double => slab(bytes, fills, out, f64::from_be_bytes),
+        NcType::Int64 => slab(bytes, fills, out, |b| i64::from_be_bytes(b) as f64),
+        NcType::UInt64 => slab(bytes, fills, out, |b| u64::from_be_bytes(b) as f64),
+        NcType::Float16 => slab(bytes, fills, out, |b| half_to_f64(u16::from_be_bytes(b))),
+    }
+}
+
+/// [`decode_slab`] for one type, `N` bytes wide, read by `read`.
+#[inline(always)]
+fn slab<const N: usize>(
+    bytes: &[u8],
+    fills: &[f64],
+    out: &mut Vec<Option<f64>>,
+    read: impl Fn([u8; N]) -> f64,
+) {
+    let (elements, _partial) = bytes.as_chunks::<N>();
+    for &element in elements {
+        let v = read(element);
         // Mask on value equality, matching how `libnetcdf` / numpy compare a
         // masked array against `_FillValue` / `missing_value` (so a `NaN`
         // sentinel, like `NaN == NaN`, masks nothing). The compare is in the
@@ -1008,6 +1044,7 @@ fn decode_element_f64(bytes: &[u8], nc_type: NcType) -> Option<f64> {
         NcType::Double => f64::from_be_bytes(*bytes.first_chunk()?),
         NcType::Int64 => i64::from_be_bytes(*bytes.first_chunk()?) as f64,
         NcType::UInt64 => u64::from_be_bytes(*bytes.first_chunk()?) as f64,
+        NcType::Float16 => half_to_f64(u16::from_be_bytes(*bytes.first_chunk()?)),
     })
 }
 
@@ -1412,7 +1449,53 @@ fn render_element(raw: &[u8], nc_type: NcType) -> Option<String> {
         NcType::Double => format_float(f64::from_be_bytes(*raw.first_chunk()?)),
         NcType::Int64 => i64::from_be_bytes(*raw.first_chunk()?).to_string(),
         NcType::UInt64 => u64::from_be_bytes(*raw.first_chunk()?).to_string(),
+        NcType::Float16 => format_half(u16::from_be_bytes(*raw.first_chunk()?)),
     })
+}
+
+/// A half as the shortest decimal that reads back as the same half, as
+/// NumPy prints a `float16` (0.1, not the `f32` 0.099975586), written as
+/// [`format_float`] writes. Every digit before the point is kept, so the
+/// largest half is 65504, where NumPy prints 65500. A half has at most 5
+/// significant digits.
+fn format_half(bits: u16) -> String {
+    let value = f64::from(half_to_f32(bits));
+    if !value.is_finite() {
+        return format_float(half_to_f32(bits));
+    }
+    // The digits after the first in the integer part: 4 for 65504.
+    let whole = if value.abs() >= 1.0 {
+        value.abs().log10().floor() as usize
+    } else {
+        0
+    };
+    for digits in whole..5 {
+        // The nearest decimal of `digits + 1` significant digits, then its
+        // neighbors in the last digit: at a power of two the gap below a half
+        // is half the gap above, so the nearest can miss where the next one
+        // up reads back (0.015625 is 0.01563).
+        let nearest = format!("{:.digits$e}", value.abs());
+        let Some((mantissa, exponent)) = nearest.split_once('e') else {
+            continue;
+        };
+        let (Ok(mantissa), Ok(exponent)) = (
+            mantissa.replace('.', "").parse::<u64>(),
+            exponent.parse::<i32>(),
+        ) else {
+            continue;
+        };
+        let sign = if value.is_sign_negative() { "-" } else { "" };
+        let scale = exponent - digits as i32;
+        for candidate in [Some(mantissa), mantissa.checked_sub(1), Some(mantissa + 1)] {
+            if let Some(m) = candidate
+                && let Ok(shorter) = format!("{sign}{m}e{scale}").parse::<f64>()
+                && f64_to_half(shorter) == bits
+            {
+                return format_float(shorter);
+            }
+        }
+    }
+    format_float(value)
 }
 
 /// Format a float as the shortest decimal string that round-trips at its own
@@ -1545,6 +1628,64 @@ mod tests {
         assert_eq!(out, vec![Some(1.0)]);
     }
 
+    /// `decode_slab` runs its own loop per type (#2064), so it is a second
+    /// copy of `decode_element_f64`. For every type, over pseudo-random
+    /// bytes, at lengths around one element and the whole buffer, and with a
+    /// fill that is in the data, NaN, and one that is not, the two agree bit
+    /// for bit, and a value is masked exactly when it is a fill.
+    #[test]
+    fn decode_slab_agrees_with_decode_element_f64_for_every_type() {
+        // xorshift64: reproducible and needs no crate.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut bytes: Vec<u8> = (0..32 * 1024)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 24) as u8
+            })
+            .collect();
+        // A signaling-NaN half first, big-endian, as a classic slab holds it.
+        bytes[..2].copy_from_slice(&0x7c01u16.to_be_bytes());
+        for nc_type in [
+            NcType::Byte,
+            NcType::Char,
+            NcType::Short,
+            NcType::Int,
+            NcType::Float,
+            NcType::Double,
+            NcType::UByte,
+            NcType::UShort,
+            NcType::UInt,
+            NcType::Int64,
+            NcType::UInt64,
+            NcType::Float16,
+        ] {
+            let w = nc_type.element_size();
+            let present = decode_element_f64(&bytes[w..], nc_type).unwrap();
+            for fills in [vec![present], vec![f64::NAN], vec![0.123_456_789]] {
+                for len in [0, 1, w - 1, w, w + 1, bytes.len()] {
+                    let slab = &bytes[..len];
+                    let mut got = Vec::new();
+                    decode_slab(slab, nc_type, &fills, &mut got);
+                    let want: Vec<f64> = slab
+                        .chunks_exact(w)
+                        .filter_map(|c| decode_element_f64(c, nc_type))
+                        .collect();
+                    assert_eq!(got.len(), want.len(), "{nc_type:?} {len}");
+                    for (i, (got, want)) in got.iter().zip(&want).enumerate() {
+                        if fills.contains(want) {
+                            assert_eq!(*got, None, "{nc_type:?} {len} [{i}]");
+                        } else {
+                            let got = got.unwrap_or_else(|| panic!("{nc_type:?} {len} [{i}]"));
+                            assert_eq!(got.to_bits(), want.to_bits(), "{nc_type:?} {len} [{i}]");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// A numeric attribute declaring zero elements has no first value: the
     /// empty byte slice is simply too short for one element.
     #[test]
@@ -1607,6 +1748,94 @@ mod tests {
         );
     }
 
+    /// A half's text is the shortest decimal that reads back as it, as NumPy
+    /// prints a `float16`, not the `f32` it widens to, keeping its integer
+    /// part whole.
+    #[test]
+    fn a_half_renders_as_its_shortest_decimal() {
+        for (bits, text) in [
+            (0x2e66, "0.1"),
+            (0x3c00, "1"),
+            (0x3e00, "1.5"),
+            (0x0001, "0.00000006"),
+            (0x7bff, "65504"),
+            (0xf0e2, "-10000"),
+            (0x3555, "0.3333"),
+            (0x63d1, "1000.5"),
+            (0x8000, "0"),
+            (0xfc00, "-inf"),
+            (0x7e00, "NaN"),
+        ] {
+            assert_eq!(format_half(bits), text, "{bits:#06x}");
+        }
+        assert_eq!(format_half(0x2400), "0.01563");
+        assert_eq!(format_half(0xa400), "-0.01563");
+        for bits in (0..0x7c00u16).chain(0x8000..0xfc00) {
+            let text = format_half(bits);
+            let back = f64_to_half(text.parse().unwrap());
+            assert!(
+                back == bits || (bits == 0x8000 && back == 0),
+                "{bits:#06x} {text}"
+            );
+            // As few significant digits as any decimal that reads back as the
+            // half (what NumPy prints), found here by search, not by
+            // `format_half`; but never fewer than the integer part has.
+            let value = f64::from(half_to_f32(bits));
+            let whole = if value.abs() >= 1.0 {
+                value.abs().log10().floor() as usize + 1
+            } else {
+                1
+            };
+            assert_eq!(
+                significant_digits(&text),
+                shortest_digits(bits).max(whole),
+                "{bits:#06x} {text}"
+            );
+        }
+    }
+
+    /// The fewest significant digits of a decimal that rounds to the half
+    /// `bits`, by trying every mantissa of each length near the value.
+    fn shortest_digits(bits: u16) -> usize {
+        let value = f64::from(half_to_f32(bits)).abs();
+        if value == 0.0 {
+            return 1;
+        }
+        let sign = if bits & 0x8000 != 0 { "-" } else { "" };
+        let top = value.log10().floor() as i32;
+        (1..=5)
+            .find(|&k| {
+                // Both decades the value might be written in: a mantissa of
+                // `k` digits times a power of ten, two either side of it.
+                [top, top + 1].into_iter().any(|e| {
+                    let scale = e - k as i32 + 1;
+                    let middle = (value / 10f64.powi(scale)).round() as i64;
+                    (middle - 2..=middle + 2).any(|m| {
+                        m > 0
+                            && m < 10i64.pow(k as u32)
+                            && format!("{sign}{m}e{scale}")
+                                .parse::<f64>()
+                                .is_ok_and(|d| f64_to_half(d) == bits)
+                    })
+                })
+            })
+            .expect("five digits name every half")
+    }
+
+    /// The significant digits a plain decimal (no exponent) is written with:
+    /// leading zeros dropped; an integer keeps its trailing zeros.
+    fn significant_digits(text: &str) -> usize {
+        let digits = text.trim_start_matches('-');
+        if digits == "0" {
+            return 1;
+        }
+        match digits.split_once('.') {
+            Some(("0", frac)) => frac.trim_start_matches('0').len(),
+            Some((int, frac)) => int.len() + frac.len(),
+            None => digits.len(),
+        }
+    }
+
     #[test]
     fn every_nc_type_maps_to_an_element_type_and_back() {
         for nc_type in [
@@ -1621,6 +1850,7 @@ mod tests {
             NcType::UInt,
             NcType::Int64,
             NcType::UInt64,
+            NcType::Float16,
         ] {
             assert_eq!(
                 NcType::from_element_type(&nc_type.element_type()),
