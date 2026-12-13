@@ -65,6 +65,7 @@
 //! `Content-Range` header.
 
 use crate::error::FieldglassError;
+use crate::error::quoted;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -443,7 +444,10 @@ pub trait ObjectSource {
     /// `ok_or_else` at each of them, and so every reader words it identically.
     fn require(&self, key: &str) -> Result<Cow<'_, [u8]>, FieldglassError> {
         self.get(key)?.ok_or_else(|| {
-            FieldglassError::Parse(format!("this store holds no object under {key:?}"))
+            FieldglassError::Parse(format!(
+                "this store holds no object under {key}",
+                key = quoted(key)
+            ))
         })
     }
 
@@ -735,13 +739,15 @@ impl PrefetchedObjects {
         let end = offset.checked_add(bytes.len() as u64);
         if end.is_none_or(|end| end > size) {
             return Err(FieldglassError::Parse(format!(
-                "bytes {offset}..+{} of {key:?} run past its stated size of {size}",
-                bytes.len()
+                "bytes {offset}..+{} of {key} run past its stated size of {size}",
+                bytes.len(),
+                key = quoted(&key)
             )));
         }
         let disagrees = |given: u64| {
             FieldglassError::Parse(format!(
-                "{key:?} was given as {given} bytes long, and now as {size}"
+                "{key} was given as {given} bytes long, and now as {size}",
+                key = quoted(&key)
             ))
         };
         match self.objects.get_mut(&key) {
@@ -776,7 +782,8 @@ impl PrefetchedObjects {
             }
             Some(Fetched::Absent) => {
                 return Err(FieldglassError::Parse(format!(
-                    "{key:?} was given as absent (a 404), and now with bytes"
+                    "{key} was given as absent (a 404), and now with bytes",
+                    key = quoted(&key)
                 )));
             }
         }
@@ -837,7 +844,8 @@ impl ObjectSource for PrefetchedObjects {
             Some(Fetched::Whole(bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             // `None` would read the object as one the store never wrote.
             Some(Fetched::Ranges { .. }) => Err(FieldglassError::Parse(format!(
-                "only byte ranges of {key:?} were given, not the whole object"
+                "only byte ranges of {key} were given, not the whole object",
+                key = quoted(key)
             ))),
         }
     }
@@ -878,12 +886,16 @@ impl ObjectSource for PrefetchedObjects {
         match self.ranged(key, range) {
             Ok(part) => Ok(part.map(Cow::Borrowed)),
             Err(true) => Err(FieldglassError::Parse(format!(
-                "bytes {}..+{} of {key:?} were never given",
-                range.start, range.len
+                "bytes {}..+{} of {key} were never given",
+                range.start,
+                range.len,
+                key = quoted(key)
             ))),
             Err(false) => Err(FieldglassError::Parse(format!(
-                "bytes {}..+{} of {key:?} run past the object's end",
-                range.start, range.len
+                "bytes {}..+{} of {key} run past the object's end",
+                range.start,
+                range.len,
+                key = quoted(key)
             ))),
         }
     }
@@ -1278,9 +1290,9 @@ impl<'a, S: ByteSource + ?Sized> FileCursor<'a, S> {
         let got = self.take(4)?;
         if got != signature {
             return Err(FieldglassError::Parse(format!(
-                "expected signature {:?}, got {:?}",
-                std::str::from_utf8(signature).unwrap_or("?"),
-                String::from_utf8_lossy(got)
+                "expected signature \"{}\", got \"{}\"",
+                crate::printable_bytes(signature),
+                crate::printable_bytes(got)
             )));
         }
         Ok(())
@@ -1418,6 +1430,18 @@ impl<S: ByteSource + ?Sized> ByteSource for &S {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key is quoted as it was typed (#1659), not with `{:?}`'s `\u{301}`.
+    #[test]
+    fn a_missing_object_is_named_by_its_key_as_typed() {
+        let store = MemoryObjects::from_iter([("other", vec![1u8])]);
+        let err = store.require("tempe\u{301}rature/.zarray").unwrap_err();
+        assert!(
+            err.to_string()
+                .ends_with("under \"tempe\u{301}rature/.zarray\""),
+            "{err}"
+        );
+    }
 
     #[test]
     fn a_slice_reads_borrowed_not_copied() {

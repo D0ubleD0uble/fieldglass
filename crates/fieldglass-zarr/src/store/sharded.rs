@@ -20,6 +20,7 @@
 //! A region read over a shard given by range then reads exactly those ranges
 //! ([`read_ranged`]), and one over a shard given whole reads it as before.
 
+use fieldglass_core::quoted;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -166,8 +167,10 @@ impl<O: ObjectSource> ZarrStore<O> {
 
     /// What a read of `region` of `array` needs that the source was never
     /// given, worded for a refusal: each object as `"key"`, and each range
-    /// of a shard given by range as `bytes 10..20 of "key"`. Empty when the
-    /// read has everything it needs (#1123, #1124).
+    /// of a shard given by range as `bytes 10..20 of "key"`. A key is written
+    /// as it was typed, apart from the characters that would break or hide in
+    /// the quotes; the wording is for a person to read, not a format to parse.
+    /// Empty when the read has everything it needs (#1123, #1124).
     ///
     /// # Errors
     ///
@@ -388,7 +391,8 @@ impl Sharded {
         }
         let raw = objects.get_range(key, at)?.ok_or_else(|| {
             FieldglassError::Parse(format!(
-                "the source states a size for {key:?} and then holds no object there"
+                "the source states a size for {key} and then holds no object there",
+                key = quoted(key)
             ))
         })?;
         Ok(Held::Read(self.layout.read_index(
@@ -409,9 +413,10 @@ fn shard_key(array: &StoredArray, index: &[u64]) -> Result<String, FieldglassErr
 /// `range` of `key`, as a refusal names it.
 fn describe(key: &str, range: ByteRange) -> String {
     format!(
-        "bytes {}..{} of {key:?}",
+        "bytes {}..{} of {key}",
         range.start,
-        range.start.saturating_add(range.len)
+        range.start.saturating_add(range.len),
+        key = quoted(key)
     )
 }
 
@@ -426,7 +431,7 @@ impl Owed {
     /// Worded for a refusal: `"key"`, or `bytes 10..20 of "key"`.
     fn describe(&self) -> String {
         match self.range {
-            None => format!("{:?}", self.key),
+            None => quoted(&self.key),
             Some(range) => describe(&self.key, range),
         }
     }
@@ -545,7 +550,8 @@ pub(super) fn read_ranged<O: ObjectSource>(
         // changed its answer.
         Held::Owed(_) => {
             return Err(FieldglassError::Parse(format!(
-                "the index of {key:?} is no longer in the store's source"
+                "the index of {key} is no longer in the store's source",
+                key = quoted(key)
             )));
         }
         Held::Read(index) => index,
@@ -556,7 +562,10 @@ pub(super) fn read_ranged<O: ObjectSource>(
             continue;
         };
         let stored = objects.get_range(key, range)?.ok_or_else(|| {
-            FieldglassError::Parse(format!("{key:?} vanished from the store's source"))
+            FieldglassError::Parse(format!(
+                "{key} vanished from the store's source",
+                key = quoted(key)
+            ))
         })?;
         // In the array's axis order, as `inner` and `position` are.
         let raw = decoder.decode_inner(&stored, sharded.order.as_deref())?;

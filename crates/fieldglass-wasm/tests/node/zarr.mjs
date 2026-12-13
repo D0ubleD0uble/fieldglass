@@ -788,6 +788,23 @@ console.log('\nfixedscaleoffset');
   handle.free();
 }
 
+// A refusal quotes a key as it was typed (#1659). Zarr directories made on an
+// HFS+ volume hold decomposed names (an `e` and a combining acute accent),
+// which `{:?}` wrote as `\u{301}` while the listing showed the name as typed.
+// Every key of the other fixtures is ASCII, so the two agreed.
+{
+  const nfd = 'tempe\u0301rature/.zarray';
+  const message = messageOf(() => wasm.openStore(new Map([[nfd, 5]])));
+  check(`an NFD key is quoted as typed: ${message}`, message.includes(JSON.stringify(nfd)), message);
+  check('and its combining mark is not escaped', !message.includes('\\u{301}'), message);
+  const zero = 'a\u200bb/.zarray';
+  const hidden = messageOf(() => wasm.openStore(new Map([[zero, 5]])));
+  check('a zero-width space in a key is shown, not hidden', hidden.includes('a\\u{200b}b/.zarray'), hidden);
+  const quote = 'say "hi"/.zarray';
+  const quoted = messageOf(() => wasm.openStore(new Map([[quote, 5]])));
+  check('a quote in a key is escaped', quoted.includes(JSON.stringify(quote)), quoted);
+}
+
 // A message stream has no windows to plan.
 const grib = wasm.open(
   new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2'))),

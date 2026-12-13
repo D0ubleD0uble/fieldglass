@@ -2,6 +2,7 @@
 //! (#1980): the seam NetCDF and Zarr already present, so a host lists, reads,
 //! places and unpacks a GeoTIFF the way it does those.
 
+use fieldglass_core::quoted;
 use std::ops::Range;
 
 use fieldglass_core::array::{
@@ -228,7 +229,10 @@ impl<S> GeoTiffArrays<S> {
     }
 
     fn no_such_array(array: &str) -> FieldglassError {
-        FieldglassError::Parse(format!("this GeoTIFF holds no array {array:?}"))
+        FieldglassError::Parse(format!(
+            "this GeoTIFF holds no array {array}",
+            array = quoted(array)
+        ))
     }
 }
 

@@ -17,6 +17,7 @@
 //! are named in the error rather than silently mis-decoded.
 
 use fieldglass_core::FieldglassError;
+use fieldglass_core::quoted;
 
 /// The byte order of a multi-byte element as it is stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +89,10 @@ impl DType {
             .next()
             .ok_or_else(|| FieldglassError::Parse("empty Zarr v2 dtype string".to_string()))?;
         let kind_char = chars.next().ok_or_else(|| {
-            FieldglassError::Parse(format!("Zarr v2 dtype {spec:?} states no kind"))
+            FieldglassError::Parse(format!(
+                "Zarr v2 dtype {spec} states no kind",
+                spec = quoted(spec)
+            ))
         })?;
         // A character the v2 spec defines in neither place makes a damaged
         // `.zarray`, whatever else the string says, so that is checked before
@@ -98,8 +102,10 @@ impl DType {
         // NumPy writes `O` for an object array.
         if !matches!(order, '<' | '>' | '|' | '=') {
             return Err(FieldglassError::Parse(format!(
-                "Zarr v2 dtype {spec:?} states byte order {order:?}, which the v2 spec \
-                 does not define (it defines <, > and |)"
+                "Zarr v2 dtype {spec} states byte order {order}, which the v2 spec \
+                 does not define (it defines <, > and |)",
+                spec = quoted(spec),
+                order = quoted(&order.to_string())
             )));
         }
         if !matches!(
@@ -107,8 +113,10 @@ impl DType {
             'b' | 'i' | 'u' | 'f' | 'c' | 'm' | 'M' | 'S' | 'U' | 'V' | 'O'
         ) {
             return Err(FieldglassError::Parse(format!(
-                "Zarr v2 dtype {spec:?} states kind {kind_char:?}, which the v2 spec does \
-                 not define"
+                "Zarr v2 dtype {spec} states kind {kind_char}, which the v2 spec does \
+                 not define",
+                spec = quoted(spec),
+                kind_char = quoted(&kind_char.to_string())
             )));
         }
         // A datetime (`M`) or timedelta (`m`) carries its unit after the
@@ -122,7 +130,10 @@ impl DType {
                 _ => rest,
             };
         let width: usize = rest.parse().map_err(|_| {
-            FieldglassError::Parse(format!("Zarr v2 dtype {spec:?} states no element width"))
+            FieldglassError::Parse(format!(
+                "Zarr v2 dtype {spec} states no element width",
+                spec = quoted(spec)
+            ))
         })?;
 
         let kind = match kind_char {
@@ -132,8 +143,10 @@ impl DType {
             'f' => ScalarKind::Float,
             other => {
                 return Err(FieldglassError::UnsupportedSection(format!(
-                    "Zarr dtype kind {other:?} (in {spec:?}) is not a fixed-width number \
-                     (only b, i, u and f are decoded)"
+                    "Zarr dtype kind {other} (in {spec}) is not a fixed-width number \
+                     (only b, i, u and f are decoded)",
+                    other = quoted(&other.to_string()),
+                    spec = quoted(spec)
                 )));
             }
         };
@@ -149,8 +162,10 @@ impl DType {
             '|' => None,
             other => {
                 return Err(FieldglassError::UnsupportedSection(format!(
-                    "Zarr v2 dtype {spec:?} states byte order {other:?}, which names no \
-                     definite order"
+                    "Zarr v2 dtype {spec} states byte order {other}, which names no \
+                     definite order",
+                    spec = quoted(spec),
+                    other = quoted(&other.to_string())
                 )));
             }
         };
@@ -174,8 +189,9 @@ impl DType {
             "float64" => (ScalarKind::Float, 8),
             other => {
                 return Err(FieldglassError::UnsupportedSection(format!(
-                    "Zarr v3 data_type {other:?} is not a fixed-width number (float16, \
-                     complex, string, and the extension types are not decoded)"
+                    "Zarr v3 data_type {other} is not a fixed-width number (float16, \
+                     complex, string, and the extension types are not decoded)",
+                    other = quoted(other)
                 )));
             }
         };
@@ -205,18 +221,21 @@ impl DType {
     ) -> Result<Self, FieldglassError> {
         if !matches!(width, 1 | 2 | 4 | 8) {
             return Err(FieldglassError::UnsupportedSection(format!(
-                "Zarr dtype {spelling:?} is {width} bytes wide; only 1, 2, 4 and 8 are decoded"
+                "Zarr dtype {spelling} is {width} bytes wide; only 1, 2, 4 and 8 are decoded",
+                spelling = quoted(spelling)
             )));
         }
         if kind == ScalarKind::Float && width < 4 {
             return Err(FieldglassError::UnsupportedSection(format!(
-                "Zarr dtype {spelling:?} is a {}-byte float; float16 is not decoded",
-                width
+                "Zarr dtype {spelling} is a {}-byte float; float16 is not decoded",
+                width,
+                spelling = quoted(spelling)
             )));
         }
         if kind == ScalarKind::Bool && width != 1 {
             return Err(FieldglassError::Parse(format!(
-                "Zarr dtype {spelling:?} is a {width}-byte boolean, which NumPy does not define"
+                "Zarr dtype {spelling} is a {width}-byte boolean, which NumPy does not define",
+                spelling = quoted(spelling)
             )));
         }
         Ok(Self {
@@ -382,12 +401,12 @@ mod tests {
             );
         }
         for (spec, needle) in [
-            ("<x4", "kind 'x'"),
-            ("!f4", "byte order '!'"),
-            ("ff4", "byte order 'f'"),
+            ("<x4", "kind \"x\""),
+            ("!f4", "byte order \"!\""),
+            ("ff4", "byte order \"f\""),
             // Damage wins over a kind or order that is only not read.
-            ("!c8", "byte order '!'"),
-            ("=x4", "kind 'x'"),
+            ("!c8", "byte order \"!\""),
+            ("=x4", "kind \"x\""),
         ] {
             let err = DType::parse_v2(spec).unwrap_err();
             assert!(

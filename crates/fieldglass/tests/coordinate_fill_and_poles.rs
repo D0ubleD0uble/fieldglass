@@ -646,8 +646,8 @@ fn a_wrf_corner_past_the_poles_of_a_stated_latitude_is_refused() {
     // (#1305).
     let north = "{\"units\":\"degree_north\"}";
     for (origin, far, says) in [
-        (200.0, 35.2, "the latitude 200 at flat index 0"),
-        (35.0, -200.0, "the latitude -200 at flat index 11"),
+        (200.0, 35.2, "the latitude 200 at its first point"),
+        (35.0, -200.0, "the latitude -200 at its last point"),
     ] {
         let err = decode(&wrf_with(3, origin, far, north)).expect_err("refused");
         assert_eq!(err.code(), "decode", "{err}");
