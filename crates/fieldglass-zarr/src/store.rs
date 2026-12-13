@@ -62,6 +62,7 @@
 //! [`ArraySource::global_attributes_not_read`] say so (#1970). A consolidated
 //! v2 key that begins with `/` is read without it.
 
+use fieldglass_core::quoted;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -317,7 +318,10 @@ impl<O: ObjectSource> ZarrStore<O> {
                 .iter()
                 .find(|l| l.name == array)
                 .map_or_else(String::new, |l| format!(": {}", l.reason));
-            FieldglassError::Parse(format!("this store holds no readable array {array:?}{why}"))
+            FieldglassError::Parse(format!(
+                "this store holds no readable array {array}{why}",
+                array = quoted(array)
+            ))
         })
     }
 }
@@ -394,8 +398,9 @@ fn document<O: ObjectSource>(objects: &O, key: &str) -> Result<Option<Value>, Fi
     objects
         .get(key)?
         .map(|bytes| {
-            serde_json::from_slice(&bytes)
-                .map_err(|e| FieldglassError::Parse(format!("{key:?} is not JSON: {e}")))
+            serde_json::from_slice(&bytes).map_err(|e| {
+                FieldglassError::Parse(format!("{key} is not JSON: {e}", key = quoted(key)))
+            })
         })
         .transpose()
 }
@@ -535,21 +540,26 @@ fn unslashed(
     let bare = key.trim_start_matches('/');
     if bare.is_empty() {
         repairs.push(format!(
-            "ignored the {from} key {key:?}: it names no node of its own"
+            "ignored the {from} key {key}: it names no node of its own",
+            key = quoted(&key)
         ));
         return None;
     }
     let bare = bare.to_string();
     if taken(&bare) {
         repairs.push(format!(
-            "ignored the {from} key {key:?}: with its leading `/` removed it names {bare:?}, \
-             which another key already gave"
+            "ignored the {from} key {key}: with its leading `/` removed it names {bare}, \
+             which another key already gave",
+            key = quoted(&key),
+            bare = quoted(&bare)
         ));
         return None;
     }
     if note {
         repairs.push(format!(
-            "read the {from} key {key:?} as {bare:?}: a store path does not begin with `/`"
+            "read the {from} key {key} as {bare}: a store path does not begin with `/`",
+            key = quoted(&key),
+            bare = quoted(&bare)
         ));
     }
     Some(bare)
@@ -920,9 +930,10 @@ fn build(
                     .map(|d| LeftOut {
                         name: path.clone(),
                         reason: format!(
-                            "dimension {name:?} has length {length} here and {} in \
+                            "dimension {name} has length {length} here and {} in \
                              another array of this group",
-                            d.length
+                            d.length,
+                            name = quoted(name)
                         ),
                         cause: LeftOutCause::DimensionClash {
                             dimension: name.clone(),
@@ -1310,8 +1321,8 @@ fn read<O: ObjectSource>(
     } else {
         let sharded = sharded::Sharded::of(array)?.ok_or_else(|| {
             FieldglassError::Parse(format!(
-                "{:?} was given only by range, and is not a shard",
-                ranged[0]
+                "{} was given only by range, and is not a shard",
+                quoted(&ranged[0])
             ))
         })?;
         let touched = sharded.touched(array, region)?;
@@ -1341,8 +1352,9 @@ fn read<O: ObjectSource>(
         };
         if block.len() != chunk_len {
             return Err(FieldglassError::Parse(format!(
-                "chunk {key:?} decoded to {} elements, not the {chunk_len} its shape holds",
-                block.len()
+                "chunk {key} decoded to {} elements, not the {chunk_len} its shape holds",
+                block.len(),
+                key = quoted(key)
             )));
         }
         let origin: Vec<u64> = index.iter().zip(chunk_shape).map(|(i, c)| i * c).collect();
@@ -1573,6 +1585,26 @@ mod tests {
             err.to_string().contains("\"zarr.json\" is not JSON"),
             "{err}"
         );
+    }
+
+    /// A name is quoted as it was typed (#1659): a decomposed name, from a
+    /// directory made on an HFS+ volume, is not written with `\u{301}`, and
+    /// a name with a zero-width space shows it.
+    #[test]
+    fn an_array_asked_for_by_a_decomposed_name_is_quoted_as_typed() {
+        let objects = fieldglass_core::bytes::MemoryObjects::from_iter([(
+            "zarr.json",
+            br#"{"zarr_format":3,"node_type":"group"}"#.to_vec(),
+        )]);
+        let store = ZarrStore::open(&objects).unwrap();
+        let err = store.chunk_keys("tempe\u{301}rature", &[]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("no readable array \"tempe\u{301}rature\""),
+            "{err}"
+        );
+        let err = store.chunk_keys("a\u{200b}b", &[]).unwrap_err();
+        assert!(err.to_string().contains("array \"a\\u{200b}b\""), "{err}");
     }
 
     /// The cap applies to the product, checked, not to any one extent.

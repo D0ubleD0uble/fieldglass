@@ -85,8 +85,9 @@ pub fn combine_ops() -> Vec<CombineOpInfo> {
 pub fn op_from_wire(tag: &str) -> Result<CombineOp, Error> {
     CombineOp::from_wire(tag).ok_or_else(|| {
         Error::invalid_option(format!(
-            "unknown combine op {tag:?} (expected {})",
-            known_tags()
+            "unknown combine op {tag} (expected {})",
+            known_tags(),
+            tag = fieldglass_core::quoted(tag)
         ))
     })
 }
@@ -110,7 +111,7 @@ fn known_tags() -> String {
             } else {
                 ", "
             };
-            format!("{separator}{:?}", op.as_str())
+            format!("{separator}{}", fieldglass_core::quoted(op.as_str()))
         })
         .collect()
 }

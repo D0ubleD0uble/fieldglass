@@ -24,7 +24,8 @@
 //!
 //! - [`error`], error types and helpers. Currently only has
 //!   [`FieldglassError`], plus [`printable_bytes`], which turns raw bytes into
-//!   readable text for an error message.
+//!   readable text for an error message, and [`quoted`], which does the same
+//!   for a name.
 //! - [`bytes`], traits a host implements to hand over a file or a store, and
 //!   the types and helpers readers use to read and search through them.
 //! - [`bits`], a bit reader that reads values of any bit width from packed
@@ -233,7 +234,7 @@ pub use detect::Format;
 pub use detect::detect_format;
 pub use detect::detect_from_bytes;
 pub use detect::{DETECT_WINDOW, HDF5_SIGNATURE, HDF5_SIGNATURE_OFFSETS, find_hdf5_signature};
-pub use error::{ErrorLocation, FieldglassError, printable_bytes};
+pub use error::{ErrorLocation, FieldglassError, printable_bytes, quoted};
 pub use global_grid::{GlobalGrid, SynthesizedField};
 #[cfg(feature = "render")]
 pub use overlay::{ProjectedPolylines, SourceOverlayTarget, project_polylines};

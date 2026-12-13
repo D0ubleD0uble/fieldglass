@@ -21,6 +21,7 @@
 
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::{ChunkGrid, ChunkKeyEncoding};
+use fieldglass_core::quoted;
 use serde_json::Value;
 
 use crate::dtype::DType;
@@ -159,7 +160,11 @@ impl ArrayMetadata {
             Some(Value::String(order)) if order == "F" => ElementOrder::Fortran,
             Some(other) => {
                 return Err(FieldglassError::Parse(format!(
-                    "Zarr v2 .zarray states order {other}, which is neither \"C\" nor \"F\""
+                    "Zarr v2 .zarray states order {}, which is neither \"C\" nor \"F\"",
+                    match other {
+                        Value::String(s) => quoted(s),
+                        v => v.to_string(),
+                    }
                 )));
             }
         };
@@ -200,7 +205,8 @@ impl ArrayMetadata {
             Some("regular") => {}
             Some(other) => {
                 return Err(FieldglassError::UnsupportedSection(format!(
-                    "Zarr v3 chunk grid {other:?} is not read (only `regular` is)"
+                    "Zarr v3 chunk grid {other} is not read (only `regular` is)",
+                    other = quoted(other)
                 )));
             }
             None => {
@@ -228,8 +234,9 @@ impl ArrayMetadata {
                     Some("v2") => ChunkKeyEncoding::V2,
                     Some(other) => {
                         return Err(FieldglassError::UnsupportedSection(format!(
-                            "Zarr v3 chunk key encoding {other:?} is not read \
-                             (only `default` and `v2` are)"
+                            "Zarr v3 chunk key encoding {other} is not read \
+                             (only `default` and `v2` are)",
+                            other = quoted(other)
                         )));
                     }
                     None => {
@@ -446,6 +453,29 @@ mod tests {
         assert_eq!(meta.key_encoding(), ChunkKeyEncoding::V2);
         assert_eq!(meta.separator(), '.');
         assert_eq!(meta.chunk_key(&[1, 0]).unwrap(), "1.0");
+    }
+
+    /// A name the document gives is quoted as it was typed, with an invisible
+    /// character shown (#1659).
+    #[test]
+    fn a_refused_name_is_quoted_with_its_invisible_characters_shown() {
+        let doc = |grid: &str, encoding: &str| {
+            format!(
+                r#"{{"zarr_format": 3, "node_type": "array", "shape": [4],
+                    "data_type": "uint8", "codecs": [],
+                    "chunk_grid": {grid},
+                    "chunk_key_encoding": {encoding}}}"#
+            )
+        };
+        let regular = r#"{"name": "regular", "configuration": {"chunk_shape": [2]}}"#;
+        let err = ArrayMetadata::parse(&doc(r#"{"name": "a\u200bb"}"#, r#"{"name": "default"}"#))
+            .unwrap_err();
+        assert!(err.to_string().contains("grid \"a\\u{200b}b\""), "{err}");
+        let err = ArrayMetadata::parse(&doc(regular, r#"{"name": "n\u200bx"}"#)).unwrap_err();
+        assert!(
+            err.to_string().contains("encoding \"n\\u{200b}x\""),
+            "{err}"
+        );
     }
 
     /// Each unsupported feature is refused in one place, so the two readers

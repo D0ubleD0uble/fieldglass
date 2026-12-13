@@ -16,6 +16,7 @@
 //! containers presenting one shape of file should present one spelling, so this
 //! is where they are made to agree. A root-level variable has no `/` in either.
 
+use fieldglass_core::quoted;
 use std::borrow::Borrow;
 use std::marker::PhantomData;
 use std::ops::Range;
@@ -233,7 +234,10 @@ impl<S: ByteSource, R: Borrow<NetcdfReader<S>>, V: Borrow<DatasetView>> ArraySou
             .iter()
             .find(|v| presented_name(v.name()) == array)
             .ok_or_else(|| {
-                FieldglassError::Parse(format!("this file holds no variable {array:?}"))
+                FieldglassError::Parse(format!(
+                    "this file holds no variable {array}",
+                    array = quoted(array)
+                ))
             })?;
         self.reader().decode_region_raw(var.decode_index, region)
     }
