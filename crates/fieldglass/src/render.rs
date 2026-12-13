@@ -88,7 +88,10 @@ use crate::error::Error;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Projection {
-    /// The grid as stored, one pixel per point, nothing resampled.
+    /// The grid as stored, one pixel per point, nothing resampled. Refused
+    /// for a grid whose cells as stored are not a picture of it, a lookup
+    /// grid with a single row or column (#2083): see
+    /// [`GridSupport::source_view`](crate::GridSupport::source_view).
     #[default]
     Source,
     /// Rows linear in latitude, over a latitude and longitude window.
@@ -1149,7 +1152,9 @@ type BuiltWarpTarget = (BuiltTarget, Option<LonLatBox>);
 /// (#514). This is the only place that floor is applied, which is why the
 /// `"source"` target — which never reaches here — keeps its native size. A
 /// derived size past [`MAX_DERIVED_RASTER_PIXELS`] is then scaled into it,
-/// keeping its aspect ([`fit_derived_raster`], #918).
+/// keeping its aspect ([`fit_derived_raster`], #918). A grid that is a list
+/// of cells sizes from the shape [`sizing_shape`] gives it in place of its
+/// `ni × nj`, which is a cell count by one (#2083).
 ///
 /// [`ResolvedOptions::size`] is the caller's own raster when they named one
 /// (#465), and it replaces both of those rules for the two box targets: the
@@ -1185,6 +1190,8 @@ fn build_warp_target(
     // overlay projection and the pixel probe must build *byte-identical*
     // geometry or a coastline lands off the map it is drawn over.
     let window_of_source = || geometry_render_window(geometry);
+    // A list of cells has no shape of its own to size from (#2083).
+    let (ni, nj) = sizing_shape(geometry, ni, nj);
     let bounds_override = resolved.bounds;
     let lon_periodic = geometry.is_periodic_x();
     // Whether the source's array axes carry no geographic shape, so the box
@@ -1304,6 +1311,72 @@ fn build_warp_target(
     }
 }
 
+/// Whether a grid is a list of cells rather than a raster: a lookup grid with
+/// a single row or column (#2083).
+///
+/// A lookup grid finds a cell by searching for the nearest center, so its
+/// indices place nothing; only its second axis, where it has one, makes its
+/// array a raster at all. An ICON field placed by its CLAT and CLON (#420) is
+/// 542,040 cells by one row in the order the grid lists them. Its `ni × nj` is
+/// a cell count, not a shape: painted as stored it is a strip, and a warp at
+/// that shape is one or two output rows, which sit on the edges of the grid's
+/// extent and sample nothing inside it.
+pub(crate) fn lists_cells(geometry: &GridGeometry, ni: u32, nj: u32) -> bool {
+    matches!(geometry, GridGeometry::Lookup(_)) && (ni < 2 || nj < 2)
+}
+
+/// The shape a raster derived from a source grid is sized from: `ni × nj`,
+/// except for a grid that is a list of cells ([`lists_cells`], #2083).
+///
+/// That one has no shape to take, so it is given one: as many pixels as it
+/// has cells, in the proportions of its own extent in degrees, which is the
+/// shape a one-to-one copy of a lat/lon grid of the same cells would have.
+/// ICON-D2's 542,040 cells over 24.7° of longitude by 15.1° of latitude are
+/// 941 × 576. Every rule that sizes from the source then reads this in its
+/// place: the window's aspect for the lat/lon boxes, the long edge for the
+/// world and azimuthal targets, the default of `Session::warp`.
+///
+/// An extent that is missing or encloses no area has no proportions, so the
+/// shape is square. Each edge keeps at least one pixel and at most one per
+/// cell.
+#[cfg(feature = "render")]
+pub(crate) fn sizing_shape(geometry: &GridGeometry, ni: u32, nj: u32) -> (u32, u32) {
+    if !lists_cells(geometry, ni, nj) {
+        return (ni, nj);
+    }
+    let cells = u64::from(ni) * u64::from(nj);
+    let aspect = geometry
+        .render_window()
+        .map(|w| (w.lon_max - w.lon_min) / (w.lat_max - w.lat_min))
+        .filter(|a| a.is_finite() && *a > 0.0)
+        .unwrap_or(1.0);
+    let cells_f = cells as f64;
+    // `as u32` saturates; the clamp keeps each edge within one pixel a cell,
+    // which `u32` holds because `cells` is a `u32` times one.
+    let edge = |e: f64| (e.round().max(1.0).min(cells_f.max(1.0))) as u32;
+    (
+        edge((cells_f * aspect).sqrt()),
+        edge((cells_f / aspect).sqrt()),
+    )
+}
+
+/// Refuse to paint a grid that is a list of cells ([`lists_cells`]) as it is
+/// stored: `Session::render`, the `"source"` target, and the overlays and
+/// probe drawn over it (#2083). Its cells in storage order are not a picture
+/// of the grid, as for a grid nothing places yet (ADR-0019 D7); a warp onto a
+/// map is.
+#[cfg(feature = "render")]
+pub(crate) fn require_source_view(geometry: &GridGeometry, ni: u32, nj: u32) -> Result<(), Error> {
+    if !lists_cells(geometry, ni, nj) {
+        return Ok(());
+    }
+    Err(Error::unsupported(format!(
+        "this {ni} × {nj} grid is a list of cells placed by their positions, with a single \
+         row or column, so painting it as stored is not a picture of the grid; warp it onto \
+         a map instead"
+    )))
+}
+
 /// Raster dims for a lat/lon-box target whose source array carries no
 /// geographic shape (#515).
 ///
@@ -1326,7 +1399,7 @@ fn build_warp_target(
 /// A degenerate window (no extent on one axis, or non-finite corners) has no
 /// aspect to honor, so the source shape stands.
 #[cfg(feature = "render")]
-fn box_raster_dims(ni: u32, nj: u32, extent: LonLatBox) -> (u32, u32) {
+pub(crate) fn box_raster_dims(ni: u32, nj: u32, extent: LonLatBox) -> (u32, u32) {
     let geo_w = extent.lon_max - extent.lon_min;
     let geo_h = extent.lat_max - extent.lat_min;
     if !geo_w.is_finite() || !geo_h.is_finite() || geo_w <= 0.0 || geo_h <= 0.0 {
@@ -1726,6 +1799,11 @@ fn source_projection_summary(source: &Source<'_>) -> String {
 /// warp raster the caller did not size is derived from it, so either refuses
 /// `values` that do not hold one entry per cell (#913). Only a box target
 /// with a named width and height samples a slice of another length.
+///
+/// The `"source"` target refuses a lookup grid with a single row or column as
+/// [`Error::Unsupported`], since its cells as stored are a list and not a
+/// picture (#2083); the other targets draw it, at a size derived from its
+/// cell count and extent rather than its `ni × nj`.
 #[cfg(feature = "render")]
 pub fn project(
     source: &Source<'_>,
@@ -1747,7 +1825,10 @@ pub fn project(
         require_values_for_shape(source, values)?;
     }
     match resolved.target {
-        TargetKind::Source => Ok(paint_source(source, values)),
+        TargetKind::Source => {
+            refuse_source_view(source)?;
+            Ok(paint_source(source, values))
+        }
         TargetKind::Warp(target) => warp_field(source, values, target, &resolved),
     }
 }
@@ -1767,6 +1848,16 @@ fn require_values_for_shape(source: &Source<'_>, values: &[Option<f64>]) -> Resu
             cells.map_or_else(|| "too many".to_string(), |n| n.to_string()),
             values.len()
         ))),
+    }
+}
+
+/// [`require_source_view`] for a `source` whose geometry this build places.
+/// A grid it does not place is no list of cells, and still paints as stored.
+#[cfg(feature = "render")]
+fn refuse_source_view(source: &Source<'_>) -> Result<(), Error> {
+    match &source.geometry {
+        Ok(geometry) => require_source_view(geometry, source.ni, source.nj),
+        Err(_) => Ok(()),
     }
 }
 
@@ -2632,6 +2723,8 @@ fn with_overlay_map<R>(
         // inverse is the one over the drawn cells, so lines reach the
         // picture's edge (#1464).
         TargetKind::Source => {
+            // No picture is painted as stored for a list of cells (#2083).
+            require_source_view(geometry, ni, nj)?;
             let inverse = source_cell_inverse(geometry);
             let raster = source_raster(source, &resolved);
             Ok(f(
@@ -2854,11 +2947,29 @@ fn require_cell_neighbors(source: &Source<'_>, what: &str) -> Result<(), Error> 
     if has_cell_neighbors(geometry) {
         return Ok(());
     }
-    Err(Error::unsupported(format!(
-        "{what} need a grid with at least two rows and two columns, and this {} × {} grid \
-         has a single row or column, so there is nothing to join",
-        source.ni, source.nj
-    )))
+    Err(no_cells_to_join(what, source.ni, source.nj))
+}
+
+/// The refusal for `what` over an `ni × nj` grid with a single row or column,
+/// whose cells have no neighbors to join.
+#[cfg(any(feature = "render", feature = "analysis"))]
+fn no_cells_to_join(what: &str, ni: u32, nj: u32) -> Error {
+    Error::unsupported(format!(
+        "{what} need a grid with at least two rows and two columns, and this {ni} × {nj} grid \
+         has a single row or column, so there is nothing to join"
+    ))
+}
+
+/// [`require_cell_neighbors`] for a field in grid space, which needs no
+/// position: `Session::contours` over an `ni × nj` field (#2083). The tracer
+/// walks the gaps between rows and columns, and a single row or column has
+/// none, so the lines it would return are always empty.
+#[cfg(feature = "analysis")]
+pub(crate) fn require_cells_to_join(what: &str, ni: u32, nj: u32) -> Result<(), Error> {
+    if ni >= 2 && nj >= 2 {
+        return Ok(());
+    }
+    Err(no_cells_to_join(what, ni, nj))
 }
 
 /// The latitude row `j` of a grid reports for a zonal mean: every point on a
@@ -2899,6 +3010,21 @@ fn zonal_mean_takes(geometry: &GridGeometry) -> bool {
         GridGeometry::Gaussian(p) => nj >= 1 && p.row_placement_refusal().is_none(),
         // `rows_are_latitude_circles` is true for no other family.
         _ => false,
+    }
+}
+
+/// Nothing taken: the answer for a message with no grid to ask about, whose
+/// cells as stored are no picture either.
+impl Default for crate::api::GridSupport {
+    fn default() -> Self {
+        Self {
+            contours: false,
+            vectors: false,
+            long_csv: false,
+            zonal_mean: false,
+            bilinear: false,
+            source_view: Some(false),
+        }
     }
 }
 
@@ -2945,12 +3071,20 @@ impl crate::api::GridSupport {
                 GridGeometry::Unsupported { .. } | GridGeometry::Unstructured(_)
             )
             && (positions || reprojects());
+        // `render` and the `"source"` target paint the cells as stored, which
+        // pictures the grid unless it is a list of cells (#2083) or a grid
+        // nothing has placed yet, whose one row is the same list (ADR-0019 D7).
+        let source_view = !matches!(geometry, GridGeometry::Unstructured(_))
+            && geometry
+                .dims()
+                .is_none_or(|(ni, nj)| !lists_cells(geometry, ni, nj));
         Self {
             contours: joins,
             vectors: joins,
             long_csv: positions,
             zonal_mean: zonal_mean_takes(geometry),
             bilinear,
+            source_view: Some(source_view),
         }
     }
 }
@@ -4458,6 +4592,8 @@ pub fn probe_pixel(
 
     match resolved.target {
         TargetKind::Source => {
+            // No picture is painted as stored for a list of cells (#2083).
+            refuse_source_view(source)?;
             if px >= ni || py >= nj {
                 return Ok(None);
             }

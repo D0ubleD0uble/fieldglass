@@ -312,11 +312,17 @@ pub struct WarpOptions {
     /// source grid's own extent.
     #[serde(default)]
     pub bounds: Option<[f64; 4]>,
-    /// Output raster columns. `None` keeps the source grid's `ni` (#465).
+    /// Output raster columns. `None` keeps the source grid's `ni` (#465),
+    /// except on a lookup grid with a single row or column, such as an ICON
+    /// field placed by its CLAT and CLON: there `None` takes the width of a
+    /// raster with as many pixels as the grid has cells, in the proportions
+    /// of its own extent and shaped to the window (#2083). See
+    /// [`Session::warp`].
     #[serde(default)]
     pub width: Option<u32>,
     /// Output raster rows — the other half of [`width`](Self::width). `None`
-    /// keeps the source grid's `nj`.
+    /// keeps the source grid's `nj`, except on a lookup grid with a single row
+    /// or column, where it takes the height of the raster `width` describes.
     ///
     /// Together with [`bounds`](Self::bounds) this is the whole of what a map
     /// view asks for: *this window at W × H pixels*. Send both or neither; one
@@ -4529,6 +4535,16 @@ impl Session {
     /// field holding one value per cell of its stated shape; one that does not
     /// is refused as [`Error::InvalidOption`] (#913).
     ///
+    /// A lookup grid with a single row or column is a list of cells, not a
+    /// raster: an ICON field placed by its CLAT and CLON is 542,040 cells by
+    /// one row. Its `ni × nj` would be a raster one row tall, on the edge of
+    /// the window, with no pixel inside the grid. Its default is instead as
+    /// many pixels as it has cells, in the proportions of the grid's own
+    /// extent in degrees, then shaped to the window as
+    /// [`crate::RenderOptions`]' map targets shape a lookup grid's raster:
+    /// the long edge kept, the other from the window's aspect. ICON-D2 warps
+    /// to 941 × 576 over its own extent (#2083).
+    ///
     /// A grid nothing places — one whose numbers built no geometry, a slice no
     /// coordinates place, a planar grid with degenerate parameters — is
     /// refused as [`Error::Unsupported`] with the message the render path
@@ -4710,6 +4726,11 @@ impl Session {
     /// one a browser's `ImageData` throws on (#1425). A field whose placement
     /// is [`GridUnresolved`](crate::Placement::GridUnresolved) is refused as [`Error::Unsupported`]
     /// before anything else: its one row of cells is not a picture of its grid.
+    /// Nor is a lookup grid with a single row or column once it is placed, such
+    /// as an ICON field with its CLAT and CLON: it is refused as
+    /// [`Error::Unsupported`] too, and [`warp`](Self::warp) draws it (#2083).
+    /// Its [`GridSupport::source_view`](crate::GridSupport::source_view) says
+    /// so beforehand.
     ///
     /// **`orientation` composes with the field's own row order, it does not
     /// replace it.** Grid point `(i, j)` paints at pixel `(i, j)`, so a field
@@ -5072,7 +5093,9 @@ impl Session {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a field whose placement is
-    /// [`GridUnresolved`](crate::Placement::GridUnresolved), asked before anything else.
+    /// [`GridUnresolved`](crate::Placement::GridUnresolved), asked before anything else,
+    /// then for a field with a single row or column, which has no cells to join
+    /// (#2083), in the words [`contours_lonlat`](Self::contours_lonlat) uses.
     /// [`Error::InvalidOption`] for a range the render would refuse, with the
     /// same `RangeRefusal`, whether or not `levels` is empty.
     #[cfg(feature = "analysis")]
@@ -5083,6 +5106,8 @@ impl Session {
         options: &ContourOptions,
     ) -> Result<Vec<Isoline>, Error> {
         field.georef.check_drawable()?;
+        // As `contours_lonlat` refuses it, before any level is chosen (#2083).
+        crate::render::require_cells_to_join("contours", field.ni, field.nj)?;
         let Some((raw, _)) = trace_contours(field, levels, options)? else {
             return Ok(Vec::new());
         };
@@ -5385,17 +5410,36 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
     // needs no such check. The default also gets the allocation check a named
     // raster gets: a field of 32-bit values can hold more cells than a raster
     // of `f64` fits in on wasm32.
-    if size.is_none() {
-        require_field_shape(field)?;
-        if !crate::render::raster_is_allocatable(field.ni, field.nj, isize::MAX as u64) {
-            return Err(Error::invalid_option(format!(
-                "a {}×{} field warps to a raster larger than this target can allocate; \
-                     name a smaller width and height",
-                field.ni, field.nj
-            )));
+    //
+    // A grid that is a list of cells (a lookup grid with a single row or
+    // column, #2083) has no shape to take: a raster of its `ni × nj` is one
+    // or two rows on the edges of the window, and samples nothing inside the
+    // grid. Its default is as many pixels as it has cells, in the
+    // proportions of its own extent, shaped to the window as the Node
+    // addon's map targets shape a lookup grid's raster.
+    let default = || {
+        let (ni, nj) = crate::render::sizing_shape(geometry, field.ni, field.nj);
+        if crate::render::lists_cells(geometry, field.ni, field.nj) {
+            crate::render::box_raster_dims(ni, nj, window)
+        } else {
+            (ni, nj)
         }
-    }
-    let (width, height) = size.unwrap_or((field.ni, field.nj));
+    };
+    let (width, height) = match size {
+        Some(named) => named,
+        None => {
+            require_field_shape(field)?;
+            let (width, height) = default();
+            if !crate::render::raster_is_allocatable(width, height, isize::MAX as u64) {
+                return Err(Error::invalid_option(format!(
+                    "a {}×{} field warps to a raster larger than this target can allocate; \
+                         name a smaller width and height",
+                    field.ni, field.nj
+                )));
+            }
+            (width, height)
+        }
+    };
     let target = TargetRaster {
         width,
         height,
@@ -5465,6 +5509,8 @@ fn paint_cells(
     options: &PaletteOptions,
     orientation: crate::Orientation,
 ) -> Result<Raster, Error> {
+    // A list of cells painted as stored is not a picture of its grid (#2083).
+    crate::render::require_source_view(&field.georef.geometry, field.ni, field.nj)?;
     // The raster is the field's stated shape, so that has to be the shape
     // of the values it holds (#913).
     require_field_shape(field)?;

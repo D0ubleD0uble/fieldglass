@@ -519,9 +519,12 @@ const SUBJECTS: &[(&str, &str)] = &[
 const SUBJECTS_ATTACHED: &[(&str, &str, &[&str])] = &[
     // The same ICON-D2 field as `icon`, with its grid's CLAT and CLON attached
     // from their own files, as DWD publishes them (ADR-0019 D2 step 2). Its
-    // placement is `placed` on a lookup grid of 542,040 cells, so it warps,
-    // probes and combines like any curvilinear grid, and contours are still
-    // refused on its one row of cells. A host that did not forward the
+    // placement is `placed` on a lookup grid of 542,040 cells by one row,
+    // which is a list of cells rather than a raster (#2083). It probes and
+    // combines like any curvilinear grid, and warps, with no size named, to
+    // 941 × 576: as many pixels as it has cells, in its extent's
+    // proportions. Its render (the cells as stored) and its contours (one row
+    // has no cells to join) are refused as `unsupported`. A host that did not forward the
     // attachment, or attached it and listed the message from before, is red
     // on this subject alone.
     (
@@ -2072,7 +2075,97 @@ pub fn cases() -> Vec<Case> {
         });
     }
 
+    out.extend(attach_refusal_cases());
     out
+}
+
+/// Every refusal of `Session::attach_grid` (#2083), one case each, so a host
+/// that checks the bytes or the session itself before calling the session
+/// (the Node addon refuses a container of variables in its own words) is
+/// held to the same code. Each opens its fixture, attaches the files in
+/// order, and records the refusal the last one meets.
+///
+/// The `fieldglass/tests/fixtures/icon_d2_*` files are the real CLAT and CLON
+/// cut to their headers, each with zero-bit values, so every refusal is
+/// decided before a value is decoded (`tools/build_icon_attach_refusal_fixtures.py`).
+fn attach_refusal_cases() -> Vec<Case> {
+    const F: &str = "fieldglass/tests/fixtures/";
+    let t_2m = format!("{G2}icon_d2_t_2m.grib2");
+    let clat = format!("{G2}icon_d2_clat.grib2");
+    [
+        // GRIB2, holding neither a CLAT nor a CLON: invalid_option.
+        ("no_coordinates", t_2m.clone(), vec![t_2m.clone()]),
+        // A CLAT whose `uuidOfHGrid` matches no field here: invalid_option.
+        (
+            "no_matching_field",
+            t_2m.clone(),
+            vec![format!("{F}icon_d2_clat_other_grid.grib2")],
+        ),
+        // One file holding the CLAT twice: invalid_option.
+        (
+            "one_half_twice_in_a_file",
+            t_2m.clone(),
+            vec![format!("{F}icon_d2_clat_twice.grib2")],
+        ),
+        // The CLAT, then the CLAT again: invalid_option.
+        (
+            "one_half_attached_twice",
+            t_2m.clone(),
+            vec![clat.clone(), clat.clone()],
+        ),
+        // Bytes that are no format this build reads: unsupported_format.
+        (
+            "junk_bytes",
+            t_2m.clone(),
+            vec![format!("{G2}htj2k_4x8_cleanup.j2k")],
+        ),
+        // A GRIB1 file: unsupported_format.
+        (
+            "grib1",
+            t_2m.clone(),
+            vec![format!("{G1}j_consecutive_latlon.grib1")],
+        ),
+        // A NetCDF file: unsupported_format.
+        (
+            "netcdf",
+            t_2m.clone(),
+            vec![format!("{NC}ersst_v5_187001_cdf1.nc")],
+        ),
+        // CLAT and CLON from a center other than DWD's: unsupported.
+        (
+            "another_center",
+            t_2m.clone(),
+            vec![format!("{F}icon_d2_clat_ecmwf.grib2")],
+        ),
+        // CLAT and CLON that give every point one place: decode.
+        (
+            "places_nothing",
+            t_2m,
+            vec![format!("{F}icon_d2_coordinates_constant.grib2")],
+        ),
+        // A session over a container of variables: wrong_addressing.
+        (
+            "netcdf_session",
+            format!("{NC}ersst_v5_187001_cdf1.nc"),
+            vec![clat.clone()],
+        ),
+        (
+            "geotiff_session",
+            format!("{TIF}nodata_nan_f32.tif"),
+            vec![clat],
+        ),
+    ]
+    .into_iter()
+    .map(|(id, fixture, attach)| Case {
+        id: format!("attach_grid/{id}"),
+        fixture,
+        op: Op::Open,
+        args: Args {
+            attach: Some(attach),
+            ..Args::default()
+        },
+    })
+    .collect()
 }
 
 /// The cases of [`Op::FindMessages`] and [`Op::Variable`] (#1071).

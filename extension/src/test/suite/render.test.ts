@@ -2008,7 +2008,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       label: "latlon",
       placement: "placed",
       reprojectable: true,
-      supports: { contours: true, vectors: true, longCsv: true, zonalMean: true, bilinear: true },
+      supports: { contours: true, vectors: true, longCsv: true, zonalMean: true, bilinear: true, sourceView: true },
     });
     assert.ok(placed.offered.includes("equirectangular"), `got ${placed.offered.join(", ")}`);
     assert.ok(placed.html.includes("NetCDF slice — latlon"), "the caption names the slice's family");
@@ -2019,7 +2019,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       label: "source",
       placement: "unplaceable",
       reprojectable: false,
-      supports: { contours: false, vectors: false, longCsv: false, zonalMean: false, bilinear: false },
+      supports: { contours: false, vectors: false, longCsv: false, zonalMean: false, bilinear: false, sourceView: true },
     });
     assert.deepStrictEqual(unplaced.offered, ["source"], `got ${unplaced.offered.join(", ")}`);
     assert.match(unplaced.html, /<summary>Not available for this grid: Projection\b/, "the picker is hidden (#1036)");
