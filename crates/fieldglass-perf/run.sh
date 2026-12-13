@@ -5,6 +5,7 @@
 #     crates/fieldglass-perf/run.sh --write         # gate, then re-record docs/performance.md
 #     crates/fieldglass-perf/run.sh --report        # gate, then the timed and real-data report
 #     crates/fieldglass-perf/run.sh --only io,heap  # a subset of the gated tiers
+#                                                   # (io, heap, instructions, wasm, fuel)
 #     crates/fieldglass-perf/run.sh --clean         # empty the real-data cache and the outputs
 #
 #     --prebuilt-wasm   measure the wasm bundles already in crates/fieldglass-wasm/pkg
@@ -23,7 +24,8 @@ CRATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$CRATE_DIR/../.." && pwd)"
 OUT="$CRATE_DIR/target/perf"
 
-ONLY="io,heap,instructions,wasm"
+ALL="io,heap,instructions,wasm,fuel"
+ONLY="$ALL"
 WRITE=0
 REPORT=0
 BUILD_WASM=1
@@ -59,6 +61,19 @@ has_tier() { case ",$ONLY," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
 fail() { echo "error: $*" >&2; exit 1; }
 
+# `tools/check_perf_gate.py` gates every tier but fuel, which the `fuel` binary
+# gates. The io and heap tiers are measured on every run, so they stand in when
+# `--only fuel` leaves the checker nothing else to read.
+GATE_ONLY=""
+for tier in ${ONLY//,/ }; do
+  case "$tier" in
+    io|heap|instructions|wasm) GATE_ONLY="${GATE_ONLY:+$GATE_ONLY,}$tier" ;;
+    fuel) ;;
+    *) fail "--only names an unknown tier '$tier'; the tiers are $ALL" ;;
+  esac
+done
+GATE_ONLY="${GATE_ONLY:-io,heap}"
+
 # ── Prerequisites ─────────────────────────────────────────────────────────────
 command -v python3 >/dev/null || fail "python3 is required (the corpus generator)"
 rustc --version 2>/dev/null | grep -q "^rustc $TOOLCHAIN " \
@@ -81,6 +96,20 @@ if has_tier wasm; then
     [ -f "$REPO_ROOT/crates/fieldglass-wasm/pkg/$pkg/fieldglass_wasm_bg.wasm" ] \
       || fail "no wasm bundle at crates/fieldglass-wasm/pkg/$pkg; build it (or drop --prebuilt-wasm)"
   done
+fi
+if has_tier fuel; then
+  # Wasmtime is the `wasmtime` crate, pinned in Cargo.toml and built with the
+  # harness, so it cannot be missing. The guest's target can.
+  [ -d "$(rustc --print sysroot)/lib/rustlib/wasm32-unknown-unknown/lib" ] \
+    || fail "the fuel tier needs the wasm32-unknown-unknown target for Rust $TOOLCHAIN: rustup target add wasm32-unknown-unknown --toolchain $TOOLCHAIN"
+  # The guest goes through `wasm-opt -Oz` as the shipped module does, and a
+  # different binaryen rewrites it differently, so the version is the one CI
+  # pins for every wasm build.
+  want="$(sed -n 's/^ *BINARYEN_VERSION: *version_\([0-9]*\) *$/\1/p' "$REPO_ROOT/.github/workflows/perf.yml")"
+  [ -n "$want" ] || fail "no BINARYEN_VERSION in .github/workflows/perf.yml"
+  have="$(wasm-opt --version 2>/dev/null | awk '{print $3}' || true)"
+  [ "$want" = "$have" ] \
+    || fail "the fuel tier needs wasm-opt from binaryen $want (have: ${have:-none}): https://github.com/WebAssembly/binaryen/releases/tag/version_$want"
 fi
 
 CORPUS="$(mktemp -d "${TMPDIR:-/tmp}/fieldglass-perf.XXXXXX")"
@@ -114,22 +143,63 @@ if has_tier wasm; then
   gate+=(--wasm "baseline=$OUT/wasm.json" --wasm "+simd128=$OUT/wasm-simd.json")
 fi
 
+fuel=(cargo run --manifest-path "$CRATE_DIR/Cargo.toml" --locked --release -q --bin fuel)
+if has_tier fuel; then
+  echo "── fuel (Wasmtime)"
+  # The guest is this crate built for wasm32 under the `fuel` profile, then
+  # `wasm-opt -Oz` with the features the target enables, as
+  # crates/fieldglass-wasm/build.sh does for the shipped module. Source paths
+  # are remapped so the checkout's path is not compiled into panic locations.
+  # That does not make the module the same bytes everywhere: built elsewhere,
+  # it has come out a few hundred bytes different and moved some rows by a few
+  # tenths of a percent, which the 2% tolerance covers (docs/performance.md).
+  RUSTFLAGS="--remap-path-prefix=$REPO_ROOT=/fieldglass" \
+    cargo build --manifest-path "$CRATE_DIR/Cargo.toml" --locked -q \
+    --profile fuel --target wasm32-unknown-unknown --bin fuel_guest
+  features=()
+  while read -r feature; do
+    case "$feature" in
+      nontrapping-fptoint) feature=nontrapping-float-to-int ;;
+      simd128)             feature=simd ;;
+      atomics)             feature=threads ;;
+    esac
+    features+=("--enable-$feature")
+  done < <(rustc --target wasm32-unknown-unknown --print cfg | sed -n 's/^target_feature="\(.*\)"$/\1/p')
+  [ "${#features[@]}" -gt 0 ] || fail "rustc named no target features for wasm32; refusing to guess"
+  wasm-opt -Oz "${features[@]}" "$CRATE_DIR/target/wasm32-unknown-unknown/fuel/fuel_guest.wasm" \
+    -o "$OUT/fuel_guest.wasm"
+  FIELDGLASS_PERF_FUEL=measure FIELDGLASS_PERF_FUEL_GUEST="$OUT/fuel_guest.wasm" \
+    "${fuel[@]}" >"$OUT/fuel.json" 2>"$OUT/fuel.log" \
+    || { cat "$OUT/fuel.log" >&2; fail "the fuel tier failed"; }
+fi
+
 echo "── gate"
 if [ "$WRITE" -eq 1 ]; then
-  [ "$ONLY" = "io,heap,instructions,wasm" ] || fail "--write re-records every tier; drop --only"
+  [ "$ONLY" = "$ALL" ] || fail "--write re-records every tier; drop --only"
   "${gate[@]}" --write
-elif [ "$ONLY" = "io,heap,instructions,wasm" ]; then
+  # After the instruction table: the fuel table shows its counts beside fuel.
+  FIELDGLASS_PERF_FUEL=write FIELDGLASS_PERF_FUEL_MEASURED="$OUT/fuel.json" \
+    FIELDGLASS_PERF_DOC="$REPO_ROOT/docs/performance.md" "${fuel[@]}"
+elif [ "$ONLY" = "$ALL" ]; then
   # What --write would record from this run, as a patch against the doc. The
   # table is re-recorded from CI, and the gate below prints only the numbers
   # outside their tolerance, so this is where CI's log shows every measured
   # value. Written to a copy; the doc itself is untouched.
   cp "$REPO_ROOT/docs/performance.md" "$OUT/performance.md"
   env -u GITHUB_STEP_SUMMARY "${gate[@]}" --doc "$OUT/performance.md" --write >/dev/null
+  FIELDGLASS_PERF_FUEL=write FIELDGLASS_PERF_FUEL_MEASURED="$OUT/fuel.json" \
+    FIELDGLASS_PERF_DOC="$OUT/performance.md" "${fuel[@]}" >/dev/null
   echo "── what --write would record (apply with: patch -p1)"
   diff -u --label a/docs/performance.md --label b/docs/performance.md \
     "$REPO_ROOT/docs/performance.md" "$OUT/performance.md" || true
 fi
-"${gate[@]}" --only "$ONLY"
+status=0
+"${gate[@]}" --only "$GATE_ONLY" || status=1
+if has_tier fuel; then
+  FIELDGLASS_PERF_FUEL=gate FIELDGLASS_PERF_FUEL_MEASURED="$OUT/fuel.json" \
+    FIELDGLASS_PERF_DOC="$REPO_ROOT/docs/performance.md" "${fuel[@]}" || status=1
+fi
+[ "$status" -eq 0 ] || exit 1
 
 if [ "$REPORT" -eq 1 ]; then
   has_tier wasm || fail "--report prints wasm beside native, so it needs the wasm tier"
