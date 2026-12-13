@@ -1023,6 +1023,33 @@ pub fn cases() -> Vec<Case> {
         members,
         (0, 2),
     ));
+    // GRIB1 members, from ECMWF's local definition 1 and NCEP's ensemble
+    // extension (#1793).
+    let members1 = "fieldglass/tests/fixtures/uv_members.grib1";
+    for (name, pair) in [
+        ("same_member", (0, 1)),
+        ("two_members", (0, 2)),
+        ("two_ncep_members", (3, 4)),
+    ] {
+        out.push(mismatch(
+            format!("uv_members_grib1/vector_mismatch/{name}"),
+            members1,
+            pair,
+        ));
+    }
+    // And the member on the wire: `ensembleMember` 7 from ECMWF's octet 50,
+    // and 5 from NCEP's identification number.
+    for (name, index) in [("ecmwf", 2), ("ncep", 4)] {
+        out.push(Case {
+            id: format!("uv_members_grib1/message/{name}"),
+            fixture: members1.to_string(),
+            op: Op::Message,
+            args: Args {
+                index,
+                ..Args::default()
+            },
+        });
+    }
     // A derived forecast against a member and against another derived
     // forecast (#1794).
     let derived = "fieldglass/tests/fixtures/uv_derived.grib2";
@@ -2841,18 +2868,18 @@ mod tests {
     }
 
     /// The vector mismatch recordings say a level, a time, a run, a member and
-    /// a derived forecast apart where the fixtures hold them, and refuse the
-    /// indices past the end (#1140, #1794).
+    /// a derived forecast apart where the fixtures hold them, in GRIB1 too
+    /// (#1793), and refuse the indices past the end (#1140, #1794).
     #[test]
     fn the_vector_mismatch_recordings_say_what_differs() {
         let suite = suite().expect("the shipped suite parses");
         let mismatches = recorded_of(&suite, Op::VectorMismatch);
         assert_eq!(
             mismatches.len(),
-            38,
+            41,
             "every v of the two built files, one pair the other way round, the pairs with their \
-             own u, two members, seven derived-forecast pairs, the NetCDF variables, and four \
-             refusals"
+             own u, two GRIB2 and three GRIB1 member pairs, seven derived-forecast pairs, the \
+             NetCDF variables, and four refusals"
         );
         let (mut levels, mut times, mut runs, mut members, mut derived, mut refusals) =
             (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
@@ -2866,7 +2893,7 @@ mod tests {
         }
         assert_eq!(
             (levels, times, runs, members, derived, refusals),
-            (12, 7, 1, 2, 3, 4),
+            (12, 7, 1, 4, 3, 4),
             "levels apart, times apart, runs apart, members apart, derived forecasts apart, \
              refusals"
         );

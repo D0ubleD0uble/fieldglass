@@ -5602,8 +5602,9 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         packing: reader.packing_label(index).map(str::to_string),
         size_label: msg.gds.as_ref().and_then(|g| g.size_label()),
         truncation: reader.synthesis_truncation(index).map(Into::into),
-        // A center's PDS extension is kept as octets, not read (#994).
-        ensemble_member: None,
+        // From ECMWF's or NCEP's PDS extension, which the scan read (#1793).
+        // The identity still compares the extension's octets whole (#994).
+        ensemble_member: reader.ensemble_member(index).ok().flatten(),
         // GRIB1 has no derived-forecast code that FM 92 defines (#1850).
         derived_forecast: None,
         grid,

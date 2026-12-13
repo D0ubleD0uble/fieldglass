@@ -1992,7 +1992,7 @@
               "type": "string"
             },
             "extensionOctets": {
-              "description": "The PDS octets from 29 to the section's end, as lowercase hex,\nor `None` for a 28-octet PDS (#994). That is where a center\nextends the PDS with its own definitions: the ensemble member,\nor a mean, spread or probability of the ensemble (ECMWF's local\ndefinitions and NCEP's ensemble extension, both from octet 41).\nThe reader does not parse them, so they are compared whole and\nas written, as GRIB2's `product_octets` are for a template it\ndoes not parse. That includes what GRIB2's identity leaves out,\nsuch as the ensemble size, and reserved or padding octets: a\nrewrite that changes only those no longer matches, which is the\nsafe direction.",
+              "description": "The PDS octets from 29 to the section's end, as lowercase hex,\nor `None` for a 28-octet PDS (#994). That is where a center\nextends the PDS with its own definitions: the ensemble member,\nor a mean, spread or probability of the ensemble (ECMWF's local\ndefinitions and NCEP's ensemble extension, both from octet 41).\nThe reader reads only the ensemble member from them (as\n[`MessageInfo::ensemble_member`]), so they are compared whole\nand as written, as GRIB2's `product_octets` are for a template\nit does not parse. That includes what GRIB2's identity leaves out,\nsuch as the ensemble size, and reserved or padding octets: a\nrewrite that changes only those no longer matches, which is the\nsafe direction.",
               "type": [
                 "string",
                 "null"
@@ -2333,7 +2333,7 @@
           "x-fieldglass-added-in": "0.6.2"
         },
         "ensembleMember": {
-          "description": "Which member of an ensemble the message is: the perturbation number\nof GRIB2 templates 4.1 and 4.11 (§4 octet 36) and of the chemistry\nand aerosol members 4.41, 4.43, 4.45 and 4.47 (#1395). Two members\nof one field can differ in nothing else, so a message list shows it.\nThe same number as [`MessageFingerprint`]'s `ensemble_member`.\n\n`None` for any other GRIB2 template, and for GRIB1, which writes a\nmember in a center's own PDS extension rather than in octets FM 92\ndefines.",
+          "description": "Which member of an ensemble the message is: the perturbation number\nof GRIB2 templates 4.1 and 4.11 (§4 octet 36) and of the chemistry\nand aerosol members 4.41, 4.43, 4.45 and 4.47 (#1395). Two members\nof one field can differ in nothing else, so a message list shows it.\nFor GRIB2, the same number as [`MessageFingerprint`]'s\n`ensemble_member`, and `None` for any other template.\n\nGRIB1 has no octet for the member in FM 92, so it is read from the\ntwo center extensions that carry one (#1793), as\n`fieldglass_grib1::Grib1Reader::ensemble_member` reads it.\n\nECMWF's local definitions (center 98, or sub-center 98): the\nperturbation number (eccodes `number`), where the local definition\ncarries a perturbation number and an ensemble size above 0, as\neccodes maps it to GRIB2 template 4.1 or 4.11. The control is 0.\nThe exceptions: definitions 15, 18, 26, 30 and 218 are a member at\nany ensemble size; 13 (wave spectra), 19 (the extreme forecast index\nand shift of tails, whose number is a quantile) and 192 are `None`;\nthe ensemble mean or standard deviation (MARS type `em` or `es`) is\n`None` in every definition; and a perturbation number above 255 is\n`None`, as it does not fit this field.\n\nNCEP's ensemble extension (octets 41 to 43): a control is 0, a\nperturbed forecast its identification number.\n\n`None` for a GRIB1 message with no such extension, an extension from\nanother center, or one that names no member, such as an analysis.\nBefore 0.7.0 it was `None` for every GRIB1 message.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -4110,7 +4110,7 @@
           ]
         },
         "ensemble": {
-          "description": "u's ensemble member and v's, as numbers, when both are members of\nan ensemble and the members differ. For GRIB2, the perturbation\nnumber [`MessageInfo::ensemble_member`] reads; GRIB1 states no\nmember that this reads, so it is `None` there today. For NetCDF and\nZarr, a CF `realization` coordinate each variable is held at\nwhatever the slice, as for `level`.",
+          "description": "u's ensemble member and v's, as numbers, when both are members of\nan ensemble and the members differ: the number\n[`MessageInfo::ensemble_member`] reads, GRIB2's perturbation number\nor the member GRIB1 writes in ECMWF's or NCEP's PDS extension. For\nNetCDF and Zarr, a CF `realization` coordinate each variable is\nheld at whatever the slice, as for `level`.",
           "items": {
             "type": "string"
           },
