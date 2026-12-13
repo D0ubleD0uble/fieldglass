@@ -134,8 +134,8 @@ fn rowbyrow_decodes_identically_to_general_splitting() {
 /// Template 5.3 with the spatial-differencing seeds' own points missing (#2067).
 ///
 /// The spec puts the seeds on the first `order` points that carry a value, so
-/// a missing leading point must not take a seed. eccodes fixed bugs here after
-/// the 2.34.1 pin (ECC-1926, ECC-2191), so each `<fixture>_expected.json`
+/// a missing leading point must not take a seed. The 2.34.1 pin predates later
+/// decode fixes in eccodes' complex packing, so each `<fixture>_expected.json`
 /// holds every value as decoded by the eccodes 2.48 wheel (`null` = missing),
 /// and every point is compared, not a sample.
 fn assert_every_value_matches(fixture: &str, order: u8, bitmap: bool) {
@@ -148,15 +148,25 @@ fn assert_every_value_matches(fixture: &str, order: u8, bitmap: bool) {
     )
     .unwrap_or_else(|e| panic!("{fixture}: parse oracle: {e}"));
 
-    let reader =
-        Grib2Reader::from_bytes(bytes).unwrap_or_else(|e| panic!("{fixture}: parse: {e:?}"));
+    let reader = Grib2Reader::from_bytes(bytes.clone())
+        .unwrap_or_else(|e| panic!("{fixture}: parse: {e:?}"));
     let msg = &reader.messages()[0];
     let spd = msg
         .drs()
         .complex_spatial_diff()
         .unwrap_or_else(|| panic!("{fixture}: §5 is template 5.3"));
     assert_eq!(spd.spatial_diff_order, order, "{fixture}: order");
-    if !bitmap {
+    // The premise of each case: where the missing points come from. Code
+    // Table 6.0 indicator 0 is a bitmap in the message, 255 is none.
+    let indicator = bytes[msg.bms_range().start as usize + 5];
+    if bitmap {
+        assert_eq!(indicator, 0, "{fixture}: the message carries a bitmap");
+        assert_eq!(
+            spd.complex.missing_value_management, 0,
+            "{fixture}: no in-stream missing values"
+        );
+    } else {
+        assert_eq!(indicator, 255, "{fixture}: the message carries no bitmap");
         assert_eq!(
             spd.complex.missing_value_management, 1,
             "{fixture}: in-stream missing values"

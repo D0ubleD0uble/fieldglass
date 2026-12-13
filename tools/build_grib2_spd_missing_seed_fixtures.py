@@ -4,10 +4,9 @@ missing (#2067).
 
 Template 5.3 stores the first `order` scaled values (the seeds) verbatim and
 every later value as a difference. When the point that would hold a seed is
-missing, the seeds go on the first `order` points that carry a value. eccodes
-fixed bugs in this area after the 2.34.1 pin (ECC-1926 in 2.39, ECC-2191 in
-2.48), so the value oracle here is the eccodes 2.48 PyPI wheel, not the CLI
-pin. The builder also decodes every fixture with the pinned CLI and records
+missing, the seeds go on the first `order` points that carry a value. The
+2.34.1 pin predates later decode fixes in eccodes' complex packing, so the value
+oracle here is the eccodes 2.48 PyPI wheel, not the CLI pin. The builder also decodes every fixture with the pinned CLI and records
 whether it agrees.
 
 Three fixtures, each 20 x 10 = 200 points on a regular lat/lon grid:
@@ -32,13 +31,12 @@ from __future__ import annotations
 
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 
 import eccodes as ec
 import numpy as np
-
-from eccodes_oracle import decoded_values
 
 FIXTURES = (
     Path(__file__).resolve().parent.parent
@@ -57,6 +55,22 @@ CASES = [
     ("spd2_mvm1_seeds_missing", 2, False, [0, 1, 133]),
     ("spd2_bitmap_leading_masked", 2, True, [0, 1, 2, 90]),
 ]
+
+
+def pinned_values(path: Path) -> list[float | None]:
+    """The pinned CLI's decode, printed at full double precision."""
+    out = subprocess.run(
+        ["grib_get_data", "-F", "%.15g", "-m", "9999", str(path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    vals: list[float | None] = []
+    for line in out.strip().splitlines()[1:]:
+        v = line.split()[2]
+        vals.append(None if v == "9999" else float(v))
+    return vals
 
 
 def field() -> list[float]:
@@ -131,7 +145,7 @@ def build(name: str, order: int, bitmap: bool, missing: list[int]) -> None:
     assert len(oracle_values) == NI * NJ
 
     # The pin, as a second opinion. A disagreement is a finding, not noise.
-    pinned = decoded_values(out)
+    pinned = pinned_values(out)
     diffs = [
         i
         for i, (a, b) in enumerate(zip(oracle_values, pinned))

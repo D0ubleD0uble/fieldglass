@@ -1328,7 +1328,8 @@ Template 5.3 (complex packing with spatial differencing) where the points that
 would hold the differencing seeds are missing. The seeds go on the first
 `order` points that carry a value, so a missing leading point must not take one.
 Each is 20 × 10 = 200 points on a regular lat/lon grid, a synthetic smooth
-field, 12 bits per value:
+field. eccodes recomputes the bits per value when it packs: 1, 10 and 9 in
+the three files, in the order below.
 
 | Fixture | Order | Missing |
 |---|---|---|
@@ -1341,8 +1342,8 @@ PyPI wheel (**2.48.0**), whose encoder writes management 1 itself when the
 values hold the `missingValue`. The value oracle is `<name>_expected.json`:
 every decoded value from the wheel (`null` for a missing point), compared point
 by point in `tests/decode_complex_missing.rs`. The wheel, not the pinned 2.34.1,
-because eccodes fixed bugs in this area after the pin (ECC-1926 in 2.39 and
-ECC-2191 in 2.48). The pinned 2.34.1 CLI decodes all three to the same values
+because the pin predates later decode fixes in eccodes' complex packing, so a
+clean decode from it is not proof. The pinned 2.34.1 CLI decodes all three to the same values
 at every point (the builder checks and records it in each file's `source`), so
 there is no known divergence. The `.eccodes.ref.json` metadata snapshots stay on
 the pin. eccodes and its samples are released under the Apache 2.0 license.
