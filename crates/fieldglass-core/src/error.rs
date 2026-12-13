@@ -24,7 +24,7 @@
 //!   given objects the read needs. The keys are data, so a host fetches them
 //!   and calls again.
 //! - [`Located`](FieldglassError::Located): any of the above, with where in
-//!   the file it happened. A reader adds an [`ErrorLocation`] at its section and
+//!   the file it happened. A reader adds an [`FieldglassErrorLocation`] at its section and
 //!   message boundaries, and [`FieldglassError::kind`] looks past it.
 //!
 //! The enum is `#[non_exhaustive]`, so a new variant isn't a breaking change.
@@ -153,7 +153,7 @@ pub enum FieldglassError {
     #[non_exhaustive]
     Located {
         /// Where the failure happened, as far as the reader knows.
-        location: ErrorLocation,
+        location: FieldglassErrorLocation,
         /// The failure.
         error: Box<FieldglassError>,
     },
@@ -192,7 +192,7 @@ fn name_keys(keys: &[String]) -> String {
 /// and a new field is not a breaking change.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct ErrorLocation {
+pub struct FieldglassErrorLocation {
     /// The message's index, counting from 0, within the bytes the reader was
     /// given. For a reader opened on one message, such as a GRIB reader's
     /// `from_message_at` or a GRIB2 `MessagePrefix`, that is that message,
@@ -221,7 +221,7 @@ pub struct ErrorLocation {
     pub variable: Option<String>,
 }
 
-impl ErrorLocation {
+impl FieldglassErrorLocation {
     /// A location in message `index`.
     #[must_use]
     pub fn message(index: usize) -> Self {
@@ -288,8 +288,8 @@ impl ErrorLocation {
     ///
     /// The inner location is the more specific one: a section's offset wins
     /// over its message's.
-    pub fn fill_from(&mut self, outer: &ErrorLocation) {
-        let ErrorLocation {
+    pub fn fill_from(&mut self, outer: &FieldglassErrorLocation) {
+        let FieldglassErrorLocation {
             message_index,
             field_in_message,
             byte_offset,
@@ -310,7 +310,7 @@ impl ErrorLocation {
     }
 }
 
-impl std::fmt::Display for ErrorLocation {
+impl std::fmt::Display for FieldglassErrorLocation {
     /// `message 3, section 7, template 5.0, byte 1234`, naming only what is
     /// known, or `an unknown place` when nothing is.
     ///
@@ -384,7 +384,7 @@ impl FieldglassError {
     /// section and its caller the message without nesting. An empty location
     /// changes nothing.
     #[must_use]
-    pub fn at(self, location: ErrorLocation) -> Self {
+    pub fn at(self, location: FieldglassErrorLocation) -> Self {
         match self {
             Self::Located {
                 location: mut inner,
@@ -406,7 +406,7 @@ impl FieldglassError {
 
     /// Where this error happened, if a reader said.
     #[must_use]
-    pub fn location(&self) -> Option<&ErrorLocation> {
+    pub fn location(&self) -> Option<&FieldglassErrorLocation> {
         match self {
             Self::Located { location, .. } => Some(location),
             _ => None,
@@ -425,14 +425,14 @@ impl FieldglassError {
 
     /// The location (empty if none) and the error itself, taken apart.
     #[must_use]
-    pub fn into_parts(self) -> (ErrorLocation, Self) {
+    pub fn into_parts(self) -> (FieldglassErrorLocation, Self) {
         match self {
             Self::Located { location, error } => {
                 let (mut inner, kind) = error.into_parts();
                 inner.fill_from(&location);
                 (inner, kind)
             }
-            other => (ErrorLocation::default(), other),
+            other => (FieldglassErrorLocation::default(), other),
         }
     }
 }
@@ -645,8 +645,8 @@ mod tests {
     #[test]
     fn a_location_merges_rather_than_nesting() {
         let err = FieldglassError::Parse("bad bitmap".into())
-            .at(ErrorLocation::section(6, 120))
-            .at(ErrorLocation::message(3).at_offset(100));
+            .at(FieldglassErrorLocation::section(6, 120))
+            .at(FieldglassErrorLocation::message(3).at_offset(100));
         let FieldglassError::Located { location, error } = &err else {
             panic!("expected Located, got {err:?}");
         };
@@ -672,7 +672,7 @@ mod tests {
 
     #[test]
     fn an_empty_location_changes_nothing() {
-        let err = FieldglassError::Parse("x".into()).at(ErrorLocation::default());
+        let err = FieldglassError::Parse("x".into()).at(FieldglassErrorLocation::default());
         assert!(matches!(err, FieldglassError::Parse(_)));
         assert!(err.location().is_none());
     }

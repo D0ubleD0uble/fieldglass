@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use fieldglass_core::ErrorLocation;
+use fieldglass_core::FieldglassErrorLocation;
 
 /// Something wrong in a file that did not stop it being read, and what the
 /// reader did about it.
@@ -35,7 +35,7 @@ impl Problem {
     /// [`FieldglassError::location`](fieldglass_core::FieldglassError::location)
     /// and the [crate docs](crate#where-an-error-is).
     #[must_use]
-    pub fn location(&self) -> ErrorLocation {
+    pub fn location(&self) -> FieldglassErrorLocation {
         crate::parse::ifd_location(self.ifd, self.offset)
     }
 
