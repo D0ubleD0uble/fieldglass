@@ -176,11 +176,11 @@ Report:
   Location: (10P,5L)
   Band 1:
     Value: 576.933349609375
-$ gdallocationinfo -wgs84 strips_le_f32.tif 48.0 -16.5
+$ gdallocationinfo -wgs84 strips_le_f32.tif 49.123 -17.777
 Report:
-  Location: (7P,9L)
+  Location: (30P,35L)
   Band 1:
-    Value: 568.333801269531
+    Value: 253.450622558594
 $ gdallocationinfo strips_le_f32.tif 63 47
 Report:
   Location: (63P,47L)

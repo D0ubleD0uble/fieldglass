@@ -526,6 +526,7 @@ The pieces, in order:
 | `GeoTiffArrays`, the two provided methods, and `Session` asking `unpacking` wherever it unpacks | `fieldglass-geotiff`, `fieldglass-core`, `fieldglass` | #1980, shipped |
 | A `geotiff` feature on the umbrella, `Session` opening a GeoTIFF, and the napi and wasm hosts and the conformance suite with it | `fieldglass`, `fieldglass-napi`, `fieldglass-wasm` | #1980, shipped |
 | The extension opening `.tif` and `.tiff` | `extension/` | #1980, shipped |
+| The inspect view: a GeoTIFF's structure (IFDs, tiling, compression, predictor, overviews, COG layout), its metadata (CRS, transform, band types, no-data, scale, offset) and its footprint, with corners matching `gdalinfo -json`, as an API DTO both hosts return, conformance cases, and a view in the extension | `fieldglass`, `fieldglass-napi`, `fieldglass-wasm`, `extension/` | #1980, planned |
 
 ## BUFR adds a reader and no seam
 

@@ -10,8 +10,8 @@
 // image the fixtures' NOTICE.md names, on the committed CHIRPS crop:
 //
 //   gdallocationinfo strips_le_f32.tif 10 5          -> 576.933349609375
-//   gdallocationinfo -wgs84 strips_le_f32.tif 48.0 -16.5
-//                                                    -> (7P,9L) 568.333801269531
+//   gdallocationinfo -wgs84 strips_le_f32.tif 49.123 -17.777
+//                                                    -> (30P,35L) 253.450622558594
 //   gdallocationinfo strips_le_f32.tif 63 47         -> -9999 (the no-data value)
 //   gdallocationinfo scaled_i16_3band.tif 10 5       -> 5769, 627, 1054
 //                                    descaled 576.9, 577, 577
@@ -96,10 +96,16 @@ async function filePage(name: string, as: string): Promise<string> {
 /** Click the middle of pixel `i`, line `j` of a `ni` x `nj` map, and return
  *  the probe's answer. */
 async function probeCell(panel: RealPanel, i: number, j: number, ni: number, nj: number): Promise<Msg> {
+  return probeAt(panel, (i + 0.5) / ni, (j + 0.5) / nj);
+}
+
+/** Click `fx` of the way across the map and `fy` down, and return the
+ *  probe's answer. */
+async function probeAt(panel: RealPanel, fx: number, fy: number): Promise<Msg> {
   const from = panel.sent.length;
-  await panel.probe((j + 0.5) / nj, (i + 0.5) / ni);
-  const reply = await panel.waitSent(isType("probeResult"), from, `the probe at (${i}, ${j})`);
-  assert.ok(reply.result, `the click at (${i}, ${j}) lands on the map`);
+  await panel.probe(fy, fx);
+  const reply = await panel.waitSent(isType("probeResult"), from, `the probe at ${fx}, ${fy}`);
+  assert.ok(reply.result, `the click at ${fx}, ${fy} lands on the map`);
   return reply.result;
 }
 
@@ -159,17 +165,30 @@ suite("GeoTIFF in the editor (#1980)", function () {
     const opened = await openTiff(CHIRPS.file, "chirps.tif");
     try {
       await opened.panel.waitSent(isType("gridReady"), 0, "the first render");
-      // gdallocationinfo strips_le_f32.tif 10 5, and -wgs84 48.0 -16.5, which
-      // GDAL finds in pixel 7, line 9.
-      for (const [i, j, value] of [[10, 5, 576.933349609375], [7, 9, 568.333801269531]] as const) {
-        const result = await probeCell(opened.panel, i, j, CHIRPS.ni, CHIRPS.nj);
+      // By pixel: gdallocationinfo strips_le_f32.tif 10 5. By position:
+      // gdallocationinfo -wgs84 strips_le_f32.tif 49.123 -17.777, which GDAL
+      // finds in pixel 30, line 35. That point is well inside its cell (0.46
+      // and 0.54 of the way across and down), so a half-cell slip lands in
+      // another cell, and the click goes where the point is, not to the
+      // center of the cell GDAL named.
+      const point = { lon: 49.123, lat: -17.777 };
+      const at = {
+        x: (point.lon - CHIRPS.lon0) / CHIRPS.step,
+        y: (CHIRPS.lat0 - point.lat) / CHIRPS.step,
+      };
+      for (const [where, i, j, value] of [
+        [{ x: 10.5, y: 5.5 }, 10, 5, 576.933349609375],
+        [at, 30, 35, 253.450622558594],
+      ] as const) {
+        const result = await probeAt(opened.panel, where.x / CHIRPS.ni, where.y / CHIRPS.nj);
         assert.ok(result.value != null, `a value at (${i}, ${j})`);
         assert.ok(Math.abs(result.value - value) < 1e-9, `(${i}, ${j}) reads ${result.value}; GDAL says ${value}`);
-        // Somewhere in the cell GDAL reads: within half a cell of its center.
+        // The probe answers with the center of the cell it read, which is
+        // GDAL's cell.
         const c = center(i, j);
         assert.ok(
           result.lat != null && result.lon != null
-            && Math.abs(result.lat - c.lat) <= CHIRPS.step / 2 && Math.abs(result.lon - c.lon) <= CHIRPS.step / 2,
+            && Math.abs(result.lat - c.lat) < 1e-6 && Math.abs(result.lon - c.lon) < 1e-6,
           `(${i}, ${j}) is at ${result.lat}, ${result.lon}; GDAL's cell is centered on ${c.lat}, ${c.lon}`,
         );
       }
@@ -266,6 +285,9 @@ suite("GeoTIFF in the editor (#1980)", function () {
     assert.ok(html.includes("<td>(band, y, x) ubyte</td>"), "with its axes and type");
     assert.ok(html.includes("band: 3 · y: 48 · x: 64"), "and the length of each axis");
     assert.match(html, /its pixels aren(&#39;|')t decoded/, "the reader's reason is on the page, not only in a tooltip");
+    // Nothing on the page shows the structure or footprint yet (the inspect
+    // view, #1980), so the reason doesn't claim it.
+    assert.ok(!html.includes("footprint"), "no claim of a footprint the page doesn't show");
     assert.ok(!html.includes("Nothing to list in this file."), "not called empty");
   });
 
