@@ -246,7 +246,7 @@ pub fn typeset_units(units: String) -> String {
 }
 
 /// Detect the format of a file from its raw bytes.
-/// Returns "grib1" | "grib2" | "netcdf" | "geotiff" | "unknown".
+/// Returns "grib1" | "grib2" | "netcdf" | "geotiff" | "zarr" | "unknown".
 #[napi]
 pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
     format_token(detect_from_bytes(&bytes)).to_string()
@@ -259,13 +259,15 @@ pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
 /// (#1974) and read by nothing here yet, so it answers "unknown" until its
 /// reader reaches the addon (#1991). A TIFF is "geotiff", the token
 /// `SourceFormat` serializes it as, so one host gives one token for the
-/// same bytes.
+/// same bytes. A ZIP archive is "zarr" for the same reason: it opens as a
+/// zipped Zarr store (#2066), whose session says `zarr`.
 fn format_token(format: Format) -> &'static str {
     match format {
         Format::Grib1 => "grib1",
         Format::Grib2 => "grib2",
         Format::NetCdf => "netcdf",
         Format::GeoTiff => "geotiff",
+        Format::Zip => "zarr",
         // `Format` is `#[non_exhaustive]`; Bufr and any later format.
         _ => "unknown",
     }
@@ -290,6 +292,7 @@ mod format_token_tests {
             format_token(detect_from_bytes(b"MM\0*\0\0\0\x08")),
             "geotiff"
         );
+        assert_eq!(format_token(detect_from_bytes(b"PK\x03\x04")), "zarr");
         assert_eq!(format_token(Format::Unknown), "unknown");
         assert_eq!(format_token(Format::Bufr), "unknown");
     }
@@ -5839,6 +5842,26 @@ mod zarr_handle_tests {
             handle.left_out().expect("serializes"),
             serde_json::json!([])
         );
+    }
+
+    /// A store zipped into one file (#2066) opens from its bytes, as the
+    /// editor opens a file, into the store's handle, and lists what the same
+    /// store opened from its directory lists.
+    #[test]
+    fn a_zipped_store_opens_from_its_bytes_as_its_directory_does() {
+        let fixtures = "../fieldglass-zarr/tests/fixtures";
+        for (zipped, store) in [("v3_nested", "v3_nested"), ("v2_nested", "v2_nested")] {
+            let bytes = std::fs::read(format!("{fixtures}/zips/{zipped}.zarr.zip")).expect("read");
+            assert_eq!(format_token(detect_from_bytes(&bytes)), "zarr");
+            let handle = crate::handle::Handle::from_vec(bytes).expect("the archive opens");
+            let directory =
+                ZarrStore::from_directory(format!("{fixtures}/stores/{store}")).expect("opens");
+            assert_eq!(
+                format!("{:?}", handle.zarr_store().variables()),
+                format!("{:?}", directory.variables()),
+                "{zipped}"
+            );
+        }
     }
 
     /// An array opened from its own folder has no name inside the store, so the

@@ -648,10 +648,11 @@ export interface DisplayGrid {
 // ---------------------------------------------------------------------------
 
 export interface FieldglassNative {
-  /** `"grib1"`, `"grib2"`, `"netcdf"`, `"geotiff"` or `"unknown"`, from the
-   *  bytes alone. */
+  /** `"grib1"`, `"grib2"`, `"netcdf"`, `"geotiff"`, `"zarr"` (a ZIP
+   *  archive, read as a zipped store) or `"unknown"`, from the bytes alone. */
   detectBytes(bytes: Uint8Array): string;
-  /** Open a GRIB1, GRIB2, NetCDF or GeoTIFF file from its bytes; the format is detected.
+  /** Open a GRIB1, GRIB2, NetCDF or GeoTIFF file, or a zipped Zarr store
+   *  (`.zarr.zip`, #2066), from its bytes; the format is detected.
    *  Throws with `code: "unsupported_format"` for anything else. */
   open(bytes: Uint8Array): Handle;
   /** Open the Zarr store rooted at the directory `path` (#659). Throws when the

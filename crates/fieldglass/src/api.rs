@@ -85,7 +85,8 @@ api_type! {
         #[serde(rename = "netcdf")]
         NetCdf,
         /// A Zarr store, v2 or v3, opened from its objects with
-        /// `Session::open_store` (#704, behind the `zarr` feature).
+        /// `Session::open_store` (#704, behind the `zarr` feature), or
+        /// zipped into one file and opened from its bytes (#2066).
         Zarr,
         /// A GeoTIFF or plain TIFF file, each image an array on band, y and x
         /// (#1980, behind the `geotiff` feature).

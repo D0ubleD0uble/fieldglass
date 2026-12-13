@@ -3380,7 +3380,8 @@ export type SourceFormat =
   | "netcdf"
   /**
    * A Zarr store, v2 or v3, opened from its objects with
-   * `Session::open_store` (#704, behind the `zarr` feature).
+   * `Session::open_store` (#704, behind the `zarr` feature), or
+   * zipped into one file and opened from its bytes (#2066).
    */
   | "zarr"
   /**
