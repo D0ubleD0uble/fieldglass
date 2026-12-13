@@ -88,13 +88,14 @@ use fieldglass_core::ScaleMode;
 #[non_exhaustive]
 pub struct DecodeOptions {
     /// Element type to decode into. [`Dtype::Auto`] keeps the source's own
-    /// width and is the only setting that never loses precision.
+    /// width and is the only setting that never loses precision. Left out or
+    /// `null`, `auto`.
     #[serde(default)]
     #[cfg_attr(
         any(feature = "render", feature = "analysis"),
-        serde(deserialize_with = "crate::vocabulary::named")
+        serde(deserialize_with = "crate::vocabulary::named_or_default")
     )]
-    #[cfg_attr(feature = "schema", schemars(with = "Dtype"))]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Dtype>"))]
     pub dtype: Dtype,
 }
 
@@ -145,13 +146,14 @@ pub struct DisplayDecodeOptions {
     /// full and pretending.
     #[serde(default)]
     pub reduction: u8,
-    /// Element type to decode into, as [`DecodeOptions::dtype`].
+    /// Element type to decode into, as [`DecodeOptions::dtype`]. Left out or
+    /// `null`, `auto`.
     #[serde(default)]
     #[cfg_attr(
         any(feature = "render", feature = "analysis"),
-        serde(deserialize_with = "crate::vocabulary::named")
+        serde(deserialize_with = "crate::vocabulary::named_or_default")
     )]
-    #[cfg_attr(feature = "schema", schemars(with = "Dtype"))]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Dtype>"))]
     pub dtype: Dtype,
 }
 
@@ -280,7 +282,7 @@ pub enum ReadB {
 }
 
 #[cfg(feature = "analysis")]
-crate::vocabulary::option_vocabulary!(ReadB, "readB", [
+crate::vocabulary::option_vocabulary!(ReadB, "B-operand read", [
     Along => "along",
     Held => "held",
 ]);

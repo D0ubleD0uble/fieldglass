@@ -105,6 +105,12 @@ flag_management:
 #    lookups that read them are in `tables/mod.rs`, and
 #    `tests/wmo_tables.rs` and `tests/code_flag_tables.rs` check every entry
 #    at every master table version against the generated oracle.
+#  - `crates/fieldglass/src/session/lookup/type_of_level_table.rs`: eccodes'
+#    `typeOfLevel` concept entries (from `tools/gen_type_of_level.py`).
+#    Constant slices only; the evaluation that reads them is in
+#    `type_of_level.rs`, and `tests/type_of_level.rs` checks its answer
+#    against eccodes' for every surface type at every center with a local
+#    file.
 ignore:
   - "crates/fieldglass-napi/src/**"
   - "crates/fieldglass-wasm/src/**"
@@ -116,6 +122,7 @@ ignore:
   - "crates/fieldglass-grib2/src/tables_ncep.rs"
   - "crates/fieldglass-grib2/src/tables_wmo_short.rs"
   - "crates/fieldglass/src/fetchplan/mars_short_names.rs"
+  - "crates/fieldglass/src/session/lookup/type_of_level_table.rs"
   - "crates/fieldglass-grib1/src/tables_cct.rs"
   - "crates/fieldglass-grib2/src/tables_cct.rs"
   - "crates/fieldglass-grib2/src/tables_constituent.rs"

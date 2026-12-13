@@ -2083,6 +2083,8 @@ fn find_cases() -> Vec<Case> {
     let derived = "fieldglass/tests/fixtures/uv_derived.grib2";
     let apcp = "fieldglass/tests/fixtures/nbm_core_co_apcp.grib2";
     let tpg100 = "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2";
+    let filter1 = "fieldglass/tests/fixtures/message_filter.grib1";
+    let filter2 = "fieldglass/tests/fixtures/message_filter.grib2";
     let same_name = "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc";
     let grouped = format!("{NC}netcdf4_grouped.nc");
     let ersst = format!("{NC}ersst_v5_187001_cdf1.nc");
@@ -2110,15 +2112,15 @@ fn find_cases() -> Vec<Case> {
     vec![
         find("uv_mismatch_grib1/find_messages/every", uv1, empty()),
         find(
-            "uv_mismatch_grib1/find_messages/short_name",
+            "uv_mismatch_grib1/find_messages/abbreviation",
             uv1,
-            empty().short_name(one_of(&["10v"])),
+            empty().abbreviation(one_of(&["10v"])),
         ),
         find(
             "uv_mismatch_grib1/find_messages/two_levels",
             uv1,
             empty()
-                .short_name(one_of(&["10v"]))
+                .abbreviation(one_of(&["10v"]))
                 .level(one_of(&["850", "10"])),
         ),
         find(
@@ -2139,38 +2141,42 @@ fn find_cases() -> Vec<Case> {
         find(
             "uv_mismatch_grib2/find_messages/level_as_a_number",
             uv2,
-            empty().level(one_of(&["10.0", "0.30"])),
+            empty().level(one_of(&["10.0", "0.30", "850"])),
         ),
         find(
             "uv_mismatch_grib2/find_messages/every_key",
             uv2,
             empty()
-                .short_name(one_of(&["VGRD"]))
-                .level_type(one_of(&["Specified height above ground (m)"]))
+                .abbreviation(one_of(&["VGRD"]))
+                .type_of_level(one_of(&["heightAboveGround"]))
                 .level(none_of(&["0.3"]))
                 .step(one_of(&["204"])),
         ),
         find(
-            "uv_mismatch_grib2/find_messages/named_surface_and_step_text",
+            "uv_mismatch_grib2/find_messages/type_of_level_and_step_in_hours",
             uv2,
             empty()
-                .level(one_of(&["Ground or water surface"]))
+                .type_of_level(one_of(&["surface"]))
                 .step(one_of(&["+204h"])),
         ),
         find(
             "uv_mismatch_grib2/find_messages/nothing",
             uv2,
-            empty().short_name(one_of(&["ugrd"])),
+            empty().abbreviation(one_of(&["ugrd"])),
         ),
         find(
             "uv_members_grib2/find_messages/two_members",
             members,
-            empty().short_name(one_of(&["VGRD"])).level(one_of(&["2"])),
+            empty()
+                .abbreviation(one_of(&["VGRD"]))
+                .level(one_of(&["2"])),
         ),
         find(
             "uv_derived_grib2/find_messages/member_and_derived",
             derived,
-            empty().short_name(one_of(&["VGRD"])).step(one_of(&["+0h"])),
+            empty()
+                .abbreviation(one_of(&["VGRD"]))
+                .step(one_of(&["+0h"])),
         ),
         // A statistic's step is where its period ends, and `a-b` is the
         // period, as `grib_ls -w step=` and `stepRange=` read them.
@@ -2202,12 +2208,64 @@ fn find_cases() -> Vec<Case> {
         find(
             "error/find_messages/no_values",
             uv1,
-            empty().short_name(one_of(&[])),
+            empty().abbreviation(one_of(&[])),
         ),
         find(
             "error/find_messages/empty_value",
             uv1,
             empty().level(none_of(&["10", ""])),
+        ),
+        // eccodes' `typeOfLevel` and `level`, and a sub-hour step, on the
+        // fixtures whose `grib_ls -w` answers `message_filter.eccodes.ref.json`
+        // records (#2053).
+        find(
+            "message_filter_grib2/find_messages/sub_hour_step",
+            filter2,
+            empty().step(one_of(&["0.5", "45m"])),
+        ),
+        find(
+            "message_filter_grib2/find_messages/isobaric_in_hpa",
+            filter2,
+            empty()
+                .type_of_level(one_of(&["isobaricInhPa"]))
+                .level(one_of(&["925"])),
+        ),
+        find(
+            "message_filter_grib2/find_messages/isobaric_in_pa",
+            filter2,
+            empty().type_of_level(one_of(&["isobaricInPa"])),
+        ),
+        find(
+            "message_filter_grib2/find_messages/center_local_name",
+            filter2,
+            empty().type_of_level(one_of(&["atmosphereSingleLayer", "unknown"])),
+        ),
+        find(
+            "message_filter_grib1/find_messages/layer_by_its_top",
+            filter1,
+            empty()
+                .type_of_level(one_of(&["depthBelowLandLayer"]))
+                .level(one_of(&["10"])),
+        ),
+        find(
+            "message_filter_grib1/find_messages/sub_hour_step",
+            filter1,
+            empty().step(one_of(&["30m"])),
+        ),
+        find(
+            "error/find_messages/level_not_a_number",
+            filter2,
+            empty().level(one_of(&["Mean sea level"])),
+        ),
+        find(
+            "error/find_messages/step_not_a_step",
+            filter2,
+            empty().step(one_of(&["6hr"])),
+        ),
+        find(
+            "error/find_messages/unknown_type_of_level",
+            filter2,
+            empty().type_of_level(one_of(&["isobaricInHpa"])),
         ),
         find("error/find_messages/wrong_addressing", &ersst, empty()),
         variable("same_name/variable/whole_name", same_name, "forecast/t2m"),

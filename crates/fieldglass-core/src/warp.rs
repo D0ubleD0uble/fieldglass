@@ -105,7 +105,7 @@ const POLAR_STEREO_EQUATOR_RHO: f64 = 2.0;
 /// an [`UnknownName`](crate::UnknownName) that suggests the nearest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Resampling {
     /// Take the nearest source cell's value unchanged.
