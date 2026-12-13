@@ -120,8 +120,10 @@
 //! # What it doesn't do
 //!
 //! It doesn't shift a CRS's datum or prime meridian, and it doesn't decode
-//! one-bit transparency masks, 16- or 24-bit floating point, or the
-//! compressions above that it doesn't list.
+//! 16- or 24-bit floating point, or the compressions above that it doesn't
+//! list. A one-bit transparency mask is not decoded as samples of its own
+//! ([`Ifd::read_region`] refuses one), though [`GeoTiffArrays`] masks the
+//! cells an image's mask hides.
 //!
 //! It doesn't fetch anything. It reads through [`ByteSource`], announcing each
 //! batch of ranges with [`ByteSource::prefetch`] before reading them, so the
@@ -196,6 +198,7 @@ mod geokeys;
 mod georef;
 mod ifd;
 mod image;
+mod mask;
 mod parse;
 mod problem;
 pub mod tag;

@@ -34,7 +34,14 @@ crate-type = ["cdylib", "rlib"]
 # file rendered in the VS Code editor and was refused in a browser, and a host
 # that cannot open one of the three shipped formats is the divergence, not the
 # saving. The measured figures are re-recorded in README.md, which is the gate.
-fieldglass = { path = "../fieldglass", version = "=0.6.2", default-features = false, features = ["grib1", "grib2", "netcdf", "render", "analysis"] }
+#
+# `geotiff` is the sixth (#1980), for the same reason: a GeoTIFF the editor
+# opens should open in a browser too. It costs less than NetCDF did, because
+# the DEFLATE and Zstandard decoders it reads strips and tiles through are
+# NetCDF's own; LZW (`weezl`), the TIFF reader and its EPSG table are what it
+# adds, about 11% on the module raw and gzipped in a local build. CI's figures
+# are the ones re-recorded in README.md.
+fieldglass = { path = "../fieldglass", version = "=0.6.2", default-features = false, features = ["grib1", "grib2", "netcdf", "geotiff", "render", "analysis"] }
 js-sys = "0.3"
 serde = { workspace = true }
 serde-wasm-bindgen = "0.6"

@@ -43,8 +43,9 @@ use napi::bindgen_prelude::{
     Float64ArraySlice, FromNapiValue, Function, Object, Uint8Array, Uint32ArraySlice, Unknown,
 };
 
-/// Open a GRIB1, GRIB2 or NetCDF file from its bytes. The format is detected
-/// from the bytes; `detectBytes` answers the same question without opening.
+/// Open a GRIB1, GRIB2, NetCDF or GeoTIFF file from its bytes. The format is
+/// detected from the bytes; `detectBytes` answers the same question without
+/// opening.
 ///
 /// The bytes are copied; the caller may reuse its buffer at once.
 #[napi]
@@ -348,6 +349,11 @@ impl Handle {
             fieldglass::Format::NetCdf => {
                 Inner::Netcdf(Box::new(NetcdfOpen::new(NetcdfFile::from_vec(bytes)?)))
             }
+            // Variables, as a store's are, so it takes the store's handle
+            // over the session (#1980).
+            fieldglass::Format::GeoTiff => Inner::Zarr(ZarrStore::from_session(
+                fieldglass::Session::open(bytes).into_refusal()?,
+            )),
             // Asked of the session so the refusal is the one every host gives
             // for the same bytes, with its `unsupported_format` code.
             _ => {
@@ -996,7 +1002,7 @@ impl Handle {
         self.inner = None;
     }
 
-    /// `"grib1"`, `"grib2"`, `"netcdf"` or `"zarr"`.
+    /// `"grib1"`, `"grib2"`, `"netcdf"`, `"zarr"` or `"geotiff"`.
     #[napi(js_name = "format", ts_return_type = "SourceFormat")]
     pub fn format_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
         self.format().map_err(|e| e.throw(&env))
@@ -2134,6 +2140,8 @@ mod tests {
         include_bytes!("../../fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2");
     const ERSST: &[u8] =
         include_bytes!("../../fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc");
+    const GEOTIFF: &[u8] =
+        include_bytes!("../../fieldglass-geotiff/tests/fixtures/scaled_i16_3band.tif");
 
     fn code(e: &RenderError) -> Option<&'static str> {
         e.api().map(Error::code)
@@ -2164,11 +2172,41 @@ mod tests {
             (GRIB1, "grib1", "messages", 1),
             (GRIB2, "grib2", "messages", 1),
             (ERSST, "netcdf", "variables", 0),
+            (GEOTIFF, "geotiff", "variables", 0),
         ] {
             let handle = Handle::from_vec(bytes.to_vec()).expect("opens");
             assert_eq!(handle.format().unwrap(), json!(format));
             assert_eq!(handle.addressing().unwrap(), json!(addressing));
             assert_eq!(handle.count().unwrap(), count, "{format}");
+        }
+    }
+
+    /// A GeoTIFF is opened by the addon (#1980): its first image is one
+    /// variable on band, y and x, and a band decodes as the session decodes
+    /// it, each band unpacked by its own scale and offset.
+    #[test]
+    fn a_geotiff_opens_and_each_band_decodes_as_the_session_decodes_it() {
+        let handle = Handle::from_vec(GEOTIFF.to_vec()).expect("a GeoTIFF opens");
+        let variables = handle.variables().expect("lists");
+        assert_eq!(variables.len(), 1);
+        assert_eq!(variables[0].name, "band_data");
+        let session = fieldglass::Session::open(GEOTIFF.to_vec()).unwrap();
+        for band in 0..3u32 {
+            let ours = handle
+                .decode_slice(
+                    json!({ "variable": 0, "yDim": 1, "xDim": 2, "sliceIndices": [band, 0, 0] }),
+                    None,
+                )
+                .expect("a band decodes");
+            let theirs = session
+                .decode_slice(0, 1, 2, &[band, 0, 0], &DecodeOptions::default())
+                .unwrap();
+            assert_eq!((ours.ni, ours.nj), (64, 48));
+            assert_eq!(
+                ours.stats,
+                serde_json::to_value(&theirs.stats).unwrap(),
+                "band {band}"
+            );
         }
     }
 

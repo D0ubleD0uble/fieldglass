@@ -465,6 +465,7 @@ const READ_TAGS: &[u16] = &[
     tag::BITS_PER_SAMPLE,
     tag::COMPRESSION,
     tag::PHOTOMETRIC_INTERPRETATION,
+    tag::FILL_ORDER,
     tag::STRIP_OFFSETS,
     tag::SAMPLES_PER_PIXEL,
     tag::ROWS_PER_STRIP,
@@ -997,6 +998,22 @@ fn build_ifd<S: ByteSource + ?Sized>(
     let jpeg_tables = usable(v, tag::JPEG_TABLES, jpeg_tables_fault, &mut found);
     let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
     let predictor = predictor(v.short(tag::PREDICTOR, 1)?, compression, &mut found);
+    // libtiff sets no value but 1 or 2 and reads on with 1, as here.
+    let fill_order = match v.optional(tag::FILL_ORDER, v.one(tag::FILL_ORDER), &mut found)? {
+        None | Some(1) => 1,
+        Some(2) => 2,
+        Some(other) => {
+            found.push((
+                Some(tag::FILL_ORDER),
+                Action::TagIgnored,
+                format!(
+                    "fill order {other} is none TIFF defines (1 or 2); bits are read most \
+                     significant first, as libtiff reads them"
+                ),
+            ));
+            1
+        }
+    };
     let band_metadata = match gdal_metadata.as_deref() {
         Some(text) => match gdal_metadata::read(text, samples_per_pixel, compression) {
             Ok(read) => {
@@ -1044,6 +1061,7 @@ fn build_ifd<S: ByteSource + ?Sized>(
         photometric,
         planar_configuration,
         predictor,
+        fill_order,
         extra_samples: v.shorts(tag::EXTRA_SAMPLES)?.unwrap_or_default(),
         color_map,
         jpeg_tables,

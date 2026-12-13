@@ -10,11 +10,9 @@ description = "Reads the structure of TIFF, BigTIFF and GeoTIFF files in pure Ru
 keywords = ["geotiff", "tiff", "cog", "raster", "science"]
 categories = ["science", "parser-implementations"]
 readme = "README.md"
-# Not published yet: it publishes at the 0.7.0 tag (owner, on #1976).
-# Opening a file in a host (#1980) comes next in the GeoTIFF epic (#1975).
-# Publishing it means adding it to the publish loop in `release.yml` and to
-# RELEASING.md, which `tools/check_publish_list.py` holds in step.
-publish = false
+# Publishes to crates.io from 0.7.0 (owner, on #1976 and #1980). The publish
+# loop in `release.yml` and RELEASING.md list it after `fieldglass-core`,
+# which `tools/check_publish_list.py` holds in step.
 
 [dependencies]
 # The error type and the byte-access seam, re-exported so a consumer needs no

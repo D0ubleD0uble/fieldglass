@@ -137,6 +137,7 @@ const FORMAT_LABELS: Record<string, string> = {
   grib1: "GRIB Edition 1",
   grib2: "GRIB Edition 2",
   netcdf: "NetCDF",
+  geotiff: "GeoTIFF",
   unknown: "Unknown",
 };
 
@@ -4449,7 +4450,12 @@ function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid">): s
 /** The viewer's line when a file lists nothing: in GRIB's words for a GRIB
  *  file, and in no format's for any other (#1053). */
 export function nothingListed(format: string): string {
-  return format === "grib1" || format === "grib2" ? "No messages found." : "Nothing to list in this file.";
+  if (format === "grib1" || format === "grib2") return "No messages found.";
+  // The addon reads GeoTIFF, but this editor does not show it yet (#1980).
+  if (format === "geotiff") {
+    return "GeoTIFF files open in the library and the browser build; this editor can't show them yet.";
+  }
+  return "Nothing to list in this file.";
 }
 
 /** A GRIB render panel's tab (#1038): the message's number and short name,
