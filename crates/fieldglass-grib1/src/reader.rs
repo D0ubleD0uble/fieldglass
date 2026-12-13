@@ -6,7 +6,7 @@ use crate::gds::{GridDescription, parse_grid_description};
 use crate::is::{IndicatorSection, parse_indicator};
 use crate::packing::matrix::{decode_matrix_of_values, is_matrix_of_values};
 use crate::packing::simple::simple_values_held;
-use crate::packing::spherical::{SpectralCoefficients, decode_spectral};
+use crate::packing::spherical::{SpectralCoefficients, decode_spectral, spectral_counts_disagree};
 use crate::pds::{ProductDefinition, parse_product_definition};
 use crate::tables::LevelValue;
 use fieldglass_core::bytes::{
@@ -937,6 +937,35 @@ impl<S: ByteSource> Grib1Reader<S> {
             }
             _ => None,
         }
+    }
+
+    /// What spherical-harmonic message `message_index`'s data section holds
+    /// that its truncation does not read, worded for showing, or `None` when
+    /// the two agree (#2062).
+    ///
+    /// GRIB1 states no value count, so the data section's length is the one
+    /// the truncation is held to. A section longer than the truncation reads,
+    /// past the one octet that pads a section to an even length, is named
+    /// here. The truncation lays the coefficients out, so
+    /// [`decode_spectral_message`](Self::decode_spectral_message) reads by it,
+    /// and its result carries this same text in
+    /// [`SpectralCoefficients::counts_disagree`]. A section too short for the
+    /// truncation is not named here (`None`): the decode refuses it.
+    ///
+    /// Metadata only, like [`packing_label`](Self::packing_label): it reads the
+    /// first 18 bytes of the data section and never the packed data. `None`
+    /// also for a message that is not spherical-harmonic, an index out of
+    /// range, a data section whose header cannot be read, and a truncation or
+    /// packing the decode refuses. The reader's prose; it may be reworded.
+    #[must_use]
+    pub fn spectral_counts_disagree(&self, message_index: usize) -> Option<String> {
+        let Some(GridDescription::SphericalHarmonic(sh)) =
+            self.messages.get(message_index)?.gds.as_ref()
+        else {
+            return None;
+        };
+        let (_, header) = self.bds_header_prefix(message_index).ok()?;
+        spectral_counts_disagree(&header, sh.j, sh.k, sh.m)
     }
 
     /// The field's exact value at one point: the full spherical-harmonic sum

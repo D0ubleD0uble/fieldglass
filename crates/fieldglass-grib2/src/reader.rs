@@ -26,7 +26,7 @@ use crate::reduced_resolution::{RasterOptions, ReducedRaster};
 use crate::section::{SECTION_HEADER_LEN, SectionHeader, parse_section_header};
 use crate::spectral::{
     BiFourierCoefficients, SpectralCoefficients, decode_bifourier, decode_spectral_complex,
-    decode_spectral_simple,
+    decode_spectral_simple, spectral_counts_disagree,
 };
 use fieldglass_core::bytes::{
     ByteRange, ByteSource, FileCursor, find_forward, read_at, read_exact, read_head,
@@ -1189,7 +1189,7 @@ impl<S: ByteSource> Grib2Reader<S> {
         let ds_payload =
             parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
 
-        if let Some(t) = msg.drs.spectral_simple() {
+        let mut coefficients = if let Some(t) = msg.drs.spectral_simple() {
             decode_spectral_simple(ds_payload, t, sh.j, sh.k, sh.m)
         } else if let Some(t) = msg.drs.spectral_complex() {
             decode_spectral_complex(ds_payload, t, sh.j, sh.k, sh.m)
@@ -1200,7 +1200,40 @@ impl<S: ByteSource> Grib2Reader<S> {
                 msg.drs.template_name()
             )))
         }
-        .map_err(|e| e.at(msg.data_location()))
+        .map_err(|e| e.at(msg.data_location()))?;
+        coefficients.counts_disagree =
+            spectral_counts_disagree(sh, msg.gds.num_data_points, &msg.drs, ds_payload.len());
+        Ok(coefficients)
+    }
+
+    /// What spherical-harmonic message `message_index`'s own counts say that
+    /// its truncation does not, worded for showing, or `None` when they agree
+    /// (#2062).
+    ///
+    /// A triangular truncation `T` holds `(T+1)(T+2)` coefficient parts, and
+    /// the message states that count again as §3's number of data points and
+    /// §5's number of values; template 5.51 also states its unpacked subset's
+    /// count, `TS`, which its sub-truncation `KS` fixes at `(KS+1)(KS+2)`. Any
+    /// of them that differs is named here, and so are §7 octets past the last
+    /// value the truncation reads. The truncation lays the coefficients out,
+    /// so [`decode_spectral_message`](Self::decode_spectral_message) reads by
+    /// it whatever the counts say, and its result carries this same text in
+    /// [`SpectralCoefficients::counts_disagree`].
+    ///
+    /// Header-only: it reads nothing past the sections the scan parsed. `None`
+    /// wherever the decode refuses the message, whatever its counts say: a §7
+    /// too short for the truncation, and a truncation or packing the decode
+    /// does not read. `None` also for a message that is not
+    /// spherical-harmonic and an index out of range. The reader's prose; it
+    /// may be reworded.
+    #[must_use]
+    pub fn spectral_counts_disagree(&self, message_index: usize) -> Option<String> {
+        let msg = self.messages.get(message_index)?;
+        let sh = msg.gds.spherical_harmonic()?;
+        let payload = usize::try_from(msg.ds_range.len)
+            .ok()?
+            .checked_sub(SECTION_HEADER_LEN)?;
+        spectral_counts_disagree(sh, msg.gds.num_data_points, &msg.drs, payload)
     }
 
     /// Synthesize a spherical-harmonic message onto a grid of your own, via
