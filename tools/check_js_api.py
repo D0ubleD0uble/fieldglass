@@ -58,6 +58,7 @@ SHARED: dict[str, str] = {
     "count": "",
     "message": "index: number",
     "messageListing": "index: number",
+    "attachGrid": "bytes: Uint8Array",
     "variables": "",
     "dimensions": "",
     "vectorPairing": "u: number, v: number",
