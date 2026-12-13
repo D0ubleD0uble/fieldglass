@@ -87,38 +87,98 @@ fn a_grid_turned_from_45_degrees_lands_where_healpy_puts_it() {
     }
 }
 
+/// The 45° Nside 4 ring fixture with `patch` written into its section 3 at
+/// octet `at`, counted from one at the section's start.
+fn edited(at: usize, patch: &[u8]) -> Grib2Reader<Vec<u8>> {
+    let mut bytes = include_bytes!("fixtures/healpix_n4_ring.grib2").to_vec();
+    // §3 follows §0 (16 octets) and §1.
+    let s1 = u32::from_be_bytes(bytes[16..20].try_into().expect("4 octets")) as usize;
+    let s3 = 16 + s1;
+    assert_eq!(bytes[s3 + 4], 3, "section 3 starts here");
+    bytes[s3 + at - 1..s3 + at - 1 + patch.len()].copy_from_slice(patch);
+    Grib2Reader::from_bytes(bytes).expect("parses")
+}
+
+/// The fixture with `Lo`, octets 36-39, set to `lo_micro`.
+fn with_lo(lo_micro: u32) -> Grib2Reader<Vec<u8>> {
+    edited(36, &lo_micro.to_be_bytes())
+}
+
 /// The turn is relative to 45°, so the unpatched fixture and the same bytes
 /// with `Lo` moved by a whole turn place every point alike, and a turn of a
 /// quarter (one base pixel) moves the field rather than leaving it.
 #[test]
 fn only_the_difference_from_45_degrees_turns_the_grid() {
-    let original = include_bytes!("fixtures/healpix_n4_ring.grib2");
-    let patched = |lo_micro: u32| {
-        let mut bytes = original.to_vec();
-        // §3 follows §0 (16 octets) and §1; `Lo` is its octets 36-39.
-        let s1 = u32::from_be_bytes(bytes[16..20].try_into().expect("4 octets")) as usize;
-        let at = 16 + s1 + 35;
-        assert_eq!(
-            u32::from_be_bytes(bytes[at..at + 4].try_into().expect("4 octets")),
-            45_000_000,
-            "the source fixture states 45 here"
-        );
-        bytes[at..at + 4].copy_from_slice(&lo_micro.to_be_bytes());
-        let reader = Grib2Reader::from_bytes(bytes).expect("parses");
-        reader
+    let place = |lo_micro: u32| {
+        with_lo(lo_micro)
             .synthesize_message_global(0)
             .expect("synthesizes")
             .expect("HEALPix")
     };
-    let standard = patched(45_000_000);
-    assert_eq!(patched(405_000_000), standard, "a whole turn is no turn");
+    let standard = place(45_000_000);
+    assert_eq!(place(405_000_000), standard, "a whole turn is no turn");
     assert_ne!(
-        patched(135_000_000),
+        place(135_000_000),
         standard,
         "a quarter turn moves the field"
     );
-    // The largest value four octets hold, 4294.967295 degrees: many turns,
-    // still a placement, and every point still lands in a pixel.
-    let (_, far) = patched(u32::MAX);
+    // The largest value four octets hold short of the missing code,
+    // 4294.967294 degrees: many turns, still a placement, and every point
+    // still lands in a pixel.
+    let (_, far) = place(u32::MAX - 1);
     assert!(far.iter().all(Option::is_some), "every point reads a pixel");
+}
+
+/// Statements that move the pixels some way this build does not place are
+/// refused, naming the value, rather than drawn as the standard grid. The
+/// values still decode, and no synthesis grid is declared for them.
+#[test]
+fn a_healpix_grid_that_cannot_be_placed_is_refused() {
+    // (what, reader, whether it is damage, what the error must name)
+    let cases: Vec<(&str, Grib2Reader<Vec<u8>>, bool, &str)> = vec![
+        // All ones codes `Lo` missing (WMO Manual on Codes 92.1.4).
+        ("Lo missing", with_lo(u32::MAX), true, "missing"),
+        // Octet 40, code table 3.8: 0 and 5 are defined, 200 is for local
+        // use, 6 is reserved and 255 is missing.
+        ("position 0", edited(40, &[0]), false, "position 0"),
+        ("position 5", edited(40, &[5]), false, "position 5"),
+        ("position 200", edited(40, &[200]), false, "position 200"),
+        ("position 6", edited(40, &[6]), true, "position 6"),
+        ("position 255", edited(40, &[255]), true, "position 255"),
+        // Octet 42, flag table 3.13: bits 1-3 are defined, bit 8 is reserved.
+        ("scan -i", edited(42, &[0x80]), false, "0b10000000"),
+        ("scan +j", edited(42, &[0x40]), false, "0b01000000"),
+        (
+            "scan j consecutive",
+            edited(42, &[0x20]),
+            false,
+            "0b00100000",
+        ),
+        ("scan reserved", edited(42, &[0x01]), true, "0b00000001"),
+    ];
+    for (what, reader, damage, names) in cases {
+        let err = reader
+            .synthesize_message_global(0)
+            .expect_err(what)
+            .to_string();
+        let kind = if damage {
+            "parse error"
+        } else {
+            "unsupported section"
+        };
+        assert!(err.starts_with(kind), "{what}: {err}");
+        assert!(err.contains(names), "{what} must be named: {err}");
+        assert_eq!(reader.synthesis_grid(0), None, "{what}: no grid declared");
+        assert_eq!(
+            reader
+                .decode_message_values(0)
+                .expect("still decodes")
+                .len(),
+            192,
+            "{what}"
+        );
+    }
+    // The values those octets hold in the fixture place as before.
+    assert!(edited(40, &[4]).synthesize_message_global(0).is_ok());
+    assert!(edited(42, &[0]).synthesize_message_global(0).is_ok());
 }

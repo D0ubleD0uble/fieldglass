@@ -622,7 +622,8 @@ pub struct HealpixTemplate {
     pub grid_point_position: u8,
     /// `true` for NESTED, `false` for RING (code table 3.12).
     pub nested: bool,
-    /// Scanning-mode flags (Flag Table 3.4), which fix the order of the points.
+    /// Scanning-mode flags (Flag Table 3.13, HEALPix scanning mode), which fix
+    /// the order of the points.
     pub scanning_mode: u8,
 }
 
@@ -630,6 +631,59 @@ impl HealpixTemplate {
     /// Number of pixels the field carries: `12·Nside²`.
     pub fn npix(&self) -> u64 {
         fieldglass_core::healpix::npix(self.nside)
+    }
+
+    /// Why the field cannot be placed, or `None` when it can (#2061).
+    ///
+    /// The values still decode either way; only where they land is refused.
+    /// Three statements of the template change where the pixels are, and each
+    /// is refused rather than drawn as the standard grid would be:
+    ///
+    /// - `Lo` coded missing (all ones, WMO Manual on Codes 92.1.4). Read as a
+    ///   number it would turn the grid by about 4250°, which is a guess.
+    /// - A grid point position other than 4, the pixel centers (code table
+    ///   3.8). Nothing here places a value at a vertex or a side's midpoint.
+    /// - A scanning mode other than 0 (flag table 3.13). Its three defined bits
+    ///   reverse or transpose the pixel order, which no oracle here checks;
+    ///   bits 4-8 are reserved and must be 0.
+    ///
+    /// A value a code table reserves or codes missing is damage
+    /// ([`FieldglassError::Parse`]); a defined value this build does not place
+    /// is [`FieldglassError::UnsupportedSection`].
+    pub(crate) fn placement_refusal(&self) -> Option<FieldglassError> {
+        if self.lon_first == U32_MISSING as f64 / 1.0e6 {
+            return Some(FieldglassError::Parse(
+                "GDS template 3.150 codes Lo, the longitude of the first rhomboid, as \
+                 missing, so the HEALPix grid cannot be placed"
+                    .to_string(),
+            ));
+        }
+        match self.grid_point_position {
+            4 => {}
+            p @ (0..=5 | 192..=254) => {
+                return Some(FieldglassError::UnsupportedSection(format!(
+                    "GDS template 3.150 states grid point position {p} (code table 3.8); \
+                     only 4, values at the pixel centers, can be placed"
+                )));
+            }
+            p => {
+                return Some(FieldglassError::Parse(format!(
+                    "GDS template 3.150 states grid point position {p}, which code table 3.8 \
+                     reserves or codes missing, so the HEALPix grid cannot be placed"
+                )));
+            }
+        }
+        match self.scanning_mode {
+            0 => None,
+            m if m & 0x1F != 0 => Some(FieldglassError::Parse(format!(
+                "GDS template 3.150 states scanning mode {m:#010b}, which sets bits flag \
+                 table 3.13 reserves, so the HEALPix grid cannot be placed"
+            ))),
+            m => Some(FieldglassError::UnsupportedSection(format!(
+                "GDS template 3.150 states scanning mode {m:#010b} (flag table 3.13); only \
+                 0, the standard pixel order, can be placed"
+            ))),
+        }
     }
 }
 
@@ -1344,7 +1398,7 @@ impl GridDefinitionSection {
             | GridTemplate::SphericalHarmonic(_)
             | GridTemplate::BiFourier(_)
             // A HEALPix message states no corner: pixel 0 is wherever the
-            // ordering puts it, which `healpix::pix2ang` answers.
+            // ordering and `Lo` put it, `healpix::pix2ang` turned by `Lo − 45`.
             | GridTemplate::Healpix(_)
             // §3.101 states no position for any point.
             | GridTemplate::Unstructured(_)

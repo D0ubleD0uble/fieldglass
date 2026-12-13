@@ -404,7 +404,10 @@ pub fn resample_to_global_rotated(
     if !lon_first_deg.is_finite() {
         return None;
     }
-    let shift = lon_first_deg - STANDARD_LON_FIRST_DEG;
+    // Reduced to one turn first: `Lo` reaches this from four octets, up to
+    // 4294.97°, and subtracting thousands of degrees from each longitude would
+    // spend the low bits of every one. Zero stays zero, so 45 is unchanged.
+    let shift = (lon_first_deg - STANDARD_LON_FIRST_DEG).rem_euclid(360.0);
     let grid = healpix_render_grid(nside);
     let (lats, lons) = grid.axes();
     // Where each output longitude sits on the standard grid. A zero shift
