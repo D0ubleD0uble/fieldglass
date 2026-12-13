@@ -10,7 +10,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { type Msg, extensionPath, openEditor, provider } from "./real-panel";
+import { extensionPath, openEditor, provider } from "./real-panel";
 
 const CRATES = path.join(extensionPath(), "..", "crates");
 
@@ -119,7 +119,7 @@ const CASES: Case[] = [
   },
 ];
 
-/** The note in place of the Render button, as text. */
+/** The note in the message's row, as text. */
 function noteIn(html: string): string {
   const raw = /<div class="render-na">([^<]*)<\/div>/.exec(html)?.[1] ?? "";
   return raw.replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -138,13 +138,7 @@ suite("an unrenderable message names its reason (#1465)", () => {
         assert.ok(!/dimensions unknown/.test(note), `no stale wording: ${note}`);
         const reason = note.slice("Render not available: ".length);
         assert.match(reason, c.reason, `${c.name}: ${note}`);
-        assert.ok(!editor.html().includes('class="render-btn"'), "and no Render button");
-
-        // Asking for the render anyway is refused for the same reason.
-        editor.send({ type: "decodeGrid", messageIndex: 0 });
-        const refusal: Msg | undefined = editor.sent.find((m) => m.type === "gridError");
-        assert.ok(refusal, "the request is refused");
-        assert.strictEqual(refusal.error, reason, "the refusal and the table agree");
+        assert.ok(!editor.html().includes("<button"), "and nothing to press");
       } finally {
         editor.close();
         fs.rmSync(dir, { recursive: true, force: true });

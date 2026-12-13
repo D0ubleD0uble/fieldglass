@@ -70,11 +70,11 @@ suite("GRIB1 spectral editor opens", () => {
         // GRIB1 spectral messages also render via the inverse transform (#303),
         // so they offer a Render button, not the unrenderable fallback.
         assert.ok(
-          html.includes('class="render-btn"'),
-          "spectral message offers a Render button",
+          html.includes('class="inv-draw"'),
+          "the spectral message can be drawn from the list (#1055)",
         );
         assert.ok(
-          !html.includes("Render not available"),
+          !html.includes("Render not available") && !html.includes("Can't be drawn"),
           "spectral message is not marked unrenderable",
         );
       } finally {
@@ -127,11 +127,11 @@ suite("GRIB2 spectral editor opens", () => {
         // (#303) makes it renderable — the table must offer Render, not the
         // "grid dimensions unknown" fallback.
         assert.ok(
-          html.includes('class="render-btn"'),
-          "spectral message offers a Render button",
+          html.includes('class="inv-draw"'),
+          "the spectral message can be drawn from the list (#1055)",
         );
         assert.ok(
-          !html.includes("Render not available"),
+          !html.includes("Render not available") && !html.includes("Can't be drawn"),
           "spectral message is not marked unrenderable",
         );
       } finally {
@@ -180,11 +180,11 @@ suite("GRIB2 HEALPix editor opens", () => {
       assert.ok(html.length > 0, "webview html should be populated");
       assert.ok(html.includes("healpix"), "message table should name the grid type");
       assert.ok(
-        html.includes('class="render-btn"'),
-        "a HEALPix message offers a Render button (#443 resamples it)",
+        html.includes('class="inv-draw"'),
+        "a HEALPix message can be drawn from the list (#443 resamples it, #1055)",
       );
       assert.ok(
-        !html.includes("Render not available"),
+        !html.includes("Render not available") && !html.includes("Can't be drawn"),
         "a HEALPix message is not marked unrenderable",
       );
       // #416: a grid-less message has no Ni×Nj, but it does state its size.

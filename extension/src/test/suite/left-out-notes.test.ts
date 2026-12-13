@@ -22,7 +22,7 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import { ATTR_FULL_LIMIT, axisNotDated, lineNotDated, renderHtml } from "../../provider";
 import { cfTimeOrigin, coordinateTicks, datedAxis, heldSliceParts, noteLine, railTicks } from "../../render-panel";
-import { extensionPath, isType, type Msg, openEditor, openReal, provider } from "./real-panel";
+import { extensionPath, inventoryRowText, isType, type Msg, openEditor, openReal, openStore, provider } from "./real-panel";
 import { fakeWebview } from "./fake-webview";
 
 const DAMAGED = () => path.join(
@@ -112,7 +112,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const meta = native.open(fs.readFileSync(DAMAGED())).metadata();
     const html = renderHtml(
       fakeWebview(),
-      "netcdf", DAMAGED(), undefined, meta, undefined, false, undefined,
+      "netcdf", DAMAGED(), undefined, meta, undefined, false,
     );
     assert.ok(rowText(html, "Variables", "temperature").includes(LONG_NAME_NOTE),
       rowText(html, "Variables", "temperature"));
@@ -125,7 +125,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const whole = native.open(fs.readFileSync(WHOLE())).metadata();
     const plain = renderHtml(
       fakeWebview(),
-      "netcdf", WHOLE(), undefined, whole, undefined, false, undefined,
+      "netcdf", WHOLE(), undefined, whole, undefined, false,
     );
     assert.ok(!plain.includes("attrs-not-read"), "no note on an undamaged file");
   });
@@ -136,7 +136,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const meta = native.open(fs.readFileSync(DAMAGED())).metadata();
     const html = renderHtml(
       fakeWebview(),
-      "netcdf", DAMAGED(), undefined, meta, undefined, false, undefined,
+      "netcdf", DAMAGED(), undefined, meta, undefined, false,
     );
     // Escaped text and no markup: no <details>, no "Show more", no cut. The
     // reader is told the text is damaged, not where in the bytes.
@@ -154,7 +154,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const variables = meta.variables.map((v, i) => (i === temperature ? { ...v, attributesNotRead: long } : v));
     const html = renderHtml(
       fakeWebview(),
-      "netcdf", DAMAGED(), undefined, { ...meta, globalAttributesNotRead: long, variables }, undefined, false, undefined,
+      "netcdf", DAMAGED(), undefined, { ...meta, globalAttributesNotRead: long, variables }, undefined, false,
     );
     const lines = noteLines(html);
     assert.strictEqual(lines.length, 2, "the global note and temperature's");
@@ -204,8 +204,10 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     assert.ok(temperature, "temperature is kept");
     const p = await provider();
     const editor = await openEditor(p, DAMAGED());
-    const row = rowText(editor.html(), "Variables", "temperature");
-    assert.ok(row.includes(LONG_NAME_NOTE), `the editor's own page has it: ${row}`);
+    // The file can be drawn, so the editor lists it beside the map, the note
+    // in the variable's details (#1055).
+    const row = inventoryRowText(editor.html(), "temperature");
+    assert.ok(row?.includes(LONG_NAME_NOTE), `the editor's own page has it: ${row}`);
     const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: temperature.index }));
     try {
       await panel.waitSent(isType("gridReady"), 0, "temperature drawn");
@@ -417,7 +419,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const note = "the store holds no \"latitude/c/2\", so those values of \"latitude\" are its fill value, 0";
     assert.strictEqual(variable.coordinatesNotWritten, note, "the binding hands it on");
     const p = await provider();
-    const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(WINDOW_S2N())));
+    const panel = await openStore(p, vscode.Uri.file(WINDOW_S2N()), "t2m");
     try {
       await panel.waitSent(isType("gridReady"), 0, "t2m drawn");
       const state = await panel.drive([]);

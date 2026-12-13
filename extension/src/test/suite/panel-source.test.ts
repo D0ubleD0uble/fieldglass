@@ -30,6 +30,7 @@ import {
   type Msg,
   openEditor,
   openReal,
+  openStorePanel,
   type PageState,
   provider,
   type RealPanel,
@@ -113,7 +114,7 @@ suite("A render panel names its file or store (#1038)", function () {
     const a = variables.find((v) => v.name === "a");
     const t = variables.find((v) => v.name === "t");
     assert.ok(a && t, `the twin has a and t, got ${variables.map((v) => v.name).join(", ")}`);
-    // The stores open on their first variable; the twin is opened on the same.
+    // The stores' panels open on their first variable; the twin is opened on the same.
     // Each numbers its variables its own way, so t is found in each.
     const tIn = new Map<string, number>([["cf_twin.nc", t.index]]);
     for (const store of stores) {
@@ -132,7 +133,12 @@ suite("A render panel names its file or store (#1038)", function () {
         panel: await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: a.index })),
       });
       for (const store of stores) {
-        panels.push({ source: path.basename(store), panel: await openReal(p, () => p.openZarrStore(vscode.Uri.file(store))) });
+        // A store's own render panel, as Open in New Panel opens it from the
+        // store's page (#1055), on a.
+        panels.push({
+          source: path.basename(store),
+          panel: await openStorePanel(p, vscode.Uri.file(store), "a"),
+        });
       }
 
       const titles: string[] = [];

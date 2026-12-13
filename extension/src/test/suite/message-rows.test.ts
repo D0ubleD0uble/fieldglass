@@ -1,19 +1,15 @@
-// A GRIB message's row has its own Render button and does nothing else
-// (#1628, #1702).
+// A GRIB message's row does nothing, and one that can't be drawn says why in
+// the row (#1628, #1702).
 //
-// A first-time user could not tell that a message can be drawn: Render was
-// only inside an expanded row. #1628 put a Render button in every drawable
-// row, and said why in the row of one that can't be drawn. It also made rows
-// open to an Export CSV button. The owner judged that the render tab already
-// has Export CSV, so #1702 took the opening away: no chevron, toggle or
-// detail row, and nothing about a row looks or acts clickable. One line above
-// the table, which stays on screen as the table scrolls, says what Render
-// does.
-//
-// The table is the page the real editor writes, in a real webview, wired to
-// the provider through its own message handler, so a click on Render opens a
-// real render panel. A small reader added to the page reports what it shows
-// and does what a user would.
+// #1628 put a Render button in every drawable row, and said why in the row
+// of one that can't be drawn. #1702 took away the rows' opening: no chevron,
+// toggle or detail row, and nothing about a row looks or acts clickable.
+// Since #1055 a GRIB file with a message to draw opens on its map, with its
+// messages listed beside it (one-editor.test.ts), and the editor writes this
+// table only for a file with nothing to draw, so it has no Render buttons.
+// The table is checked here as `renderHtml` writes it, in a real webview,
+// with no provider behind it. A small reader added to the page reports what
+// it shows and does what a user would.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -23,7 +19,7 @@ import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
 import { listMessages, renderHtml, type FieldglassDocument } from "../../provider";
-import { classicNetcdf, extensionPath, interceptHtml, isType, openReal, provider, waitUntil } from "./real-panel";
+import { classicNetcdf, extensionPath, interceptHtml, provider, waitUntil } from "./real-panel";
 import { pageHasFocus } from "./themed-panel";
 
 const CRATES = path.join(extensionPath(), "..", "crates");
@@ -351,6 +347,15 @@ async function openTable(file: string): Promise<Table> {
   return table;
 }
 
+/** The message table `renderHtml` writes for `file`, a GRIB2 file, in a
+ *  real webview with the reader on it. */
+function openGribTable(file: string): Table {
+  const native = loadNative();
+  assert.ok(native, "native binding required");
+  const messages = listMessages(native.open(fs.readFileSync(file)));
+  return openPage((w) => renderHtml(w, "grib2", file, messages, undefined, undefined, false));
+}
+
 /** A page `renderHtml` writes, in a real webview with the reader on it but
  *  no provider behind it: for a page the editor never writes today. */
 function openPage(html: (w: vscode.Webview) => string): Table {
@@ -397,7 +402,6 @@ function assertOver(got: number[][], want: number[][], what: string): void {
 }
 
 const row = (i: number) => `tr.msg-row[data-message-index="${i}"]`;
-const renderIn = (i: number) => `${row(i)} button.render-btn`;
 /** How far the focus ring reaches past its control: a 2px outline offset 1px
  *  (#1717). */
 const RING_REACH = 3;
@@ -410,9 +414,7 @@ function assertRing(ring: TableState["ring"], what: string): void {
   assert.strictEqual(ring.offset, "1px", `${what}'s ring is 1px clear of it`);
 }
 
-const HINT = "Render draws the message in a new tab, on a map projection where the grid allows one.";
-
-suite("A GRIB message's row has its own Render and does nothing else (#1628, #1702)", function () {
+suite("A GRIB message's row does nothing, and says why it can't be drawn (#1628, #1702, #1055)", function () {
   this.timeout(90_000);
   let dir: string;
   let file: string;
@@ -428,59 +430,23 @@ suite("A GRIB message's row has its own Render and does nothing else (#1628, #17
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  test("Render in a row draws the message in a panel", async () => {
-    const p = await provider();
-    table = await openTable(file);
-    const before = await table.act([]);
-    const first = before.rows[0];
-    assert.ok(first.render, "message 0 has a Render button in its own row");
-    assert.ok(first.render.shown, "and it is on screen");
-
-    let clicked: TableState | undefined;
-    const t = table;
-    const panel = await openReal(p, async () => {
-      clicked = await t.act([{ click: renderIn(0) }]);
-    });
-    try {
-      assert.ok(clicked?.hit, "the click landed on the button");
-      const drawn = await panel.waitSent(isType("gridReady"), 0, "the render of message 0");
-      assert.strictEqual(drawn.messageIndex, 0, "the panel draws message 0");
-      // The page paints after it reads the answer.
-      let painted = false;
-      for (let i = 0; i < 100 && !painted; i++) {
-        painted = (await panel.drive([])).canvasPainted;
-        if (!painted) await new Promise((r) => setTimeout(r, 100));
-      }
-      assert.ok(painted, "the field is drawn");
-      const after = await t.act([]);
-      assert.strictEqual(after.status, "Opened render of message 0 in a new tab.");
-    } finally {
-      panel.dispose();
-    }
-  });
-
-  test("one line says what Render does, and no row opens or looks as if it does", async () => {
-    table = await openTable(file);
+  test("no row opens, looks as if it does, or has a Render button", async () => {
+    table = openGribTable(file);
     const state = await table.act([]);
-    assert.strictEqual(state.hint, HINT);
-    assert.ok(state.hintShown, "the hint is on screen");
-    assert.ok(state.head, "the hint and the status line share a block");
-    assert.strictEqual(state.head.position, "sticky", "which stays on screen as the table scrolls");
-    assert.strictEqual(state.head.top, "0px");
-    assert.notStrictEqual(state.head.background, "rgba(0, 0, 0, 0)", "over a background, so rows don't show through");
+    assert.strictEqual(state.hint, null, "no line about Render");
+    assert.strictEqual(state.head, null, "and no block for it");
+    assert.strictEqual(state.status, null, "nor a status line");
     assert.deepStrictEqual(state.opening, [], "no chevron, toggle, detail row, Export CSV, or row style");
     for (const r of state.rows) assert.strictEqual(r.cursor, "auto", `row ${r.index} has no pointer cursor`);
     for (const i of [0, 2]) {
-      assert.deepStrictEqual(
-        state.rows[i].render,
-        { shown: true, type: "button", disabled: false, text: "Render", label: `Render message ${i}` },
-        `row ${i} has an enabled Render button`,
-      );
+      assert.strictEqual(state.rows[i].render, null, `row ${i} has no Render button`);
+      assert.strictEqual(state.rows[i].reason, null, `and row ${i} gives no reason, as it can be drawn`);
     }
+    assert.deepStrictEqual(state.tabOrder, [], "Tab stops nowhere in the table");
   });
 
   test("a click on a row, drawable or not, changes nothing", async () => {
-    table = await openTable(file);
+    table = openGribTable(file);
     const before = await table.act([]);
     // The last cell of each row, which is data and not a control.
     for (const i of [0, 1, 2]) {
@@ -493,7 +459,7 @@ suite("A GRIB message's row has its own Render and does nothing else (#1628, #17
   });
 
   test("a message that can't be drawn says why in its row, with no button", async () => {
-    table = await openTable(file);
+    table = openGribTable(file);
     const state = await table.act([]);
     const r = state.rows[1];
     assert.strictEqual(r.reason, BIFOURIER, "the row says why, in full");
@@ -512,98 +478,22 @@ suite("A GRIB message's row has its own Render and does nothing else (#1628, #17
     assert.ok(!state.tabOrder.some((s) => s.endsWith(" 1")), `and Tab passes it: ${state.tabOrder.join(", ")}`);
   });
 
-  test("Tab reaches each drawable row's Render and nothing else, and the keyboard draws", async () => {
-    const p = await provider();
-    table = await openTable(file);
-    const t = table;
-    const state = await t.act([]);
-    assert.deepStrictEqual(state.tabOrder, ["render 0", "render 2"], "Tab order through the table");
-
-    // A focus ring shows only on a page that has focus.
-    let focused = await t.act([{ focus: renderIn(0) }]);
-    await pageHasFocus(
-      async () => (focused = await t.act([{ focus: renderIn(0) }])).docHasFocus,
-      () => t.reveal(),
-      "the table",
-    );
-    assert.strictEqual(focused.focused, "render 0");
-    assertRing(focused.ring, "the focused Render");
-
-    // Enter or Space on a focused button presses it: the browser's own
-    // activation, which a test cannot send as a real key. Pressing the focused
-    // element is what that activation does.
-    const panel = await openReal(p, async () => {
-      await t.act([{ focus: renderIn(2) }, { pressFocused: true }]);
-    });
-    try {
-      const drawn = await panel.waitSent(isType("gridReady"), 0, "the render of message 2");
-      assert.strictEqual(drawn.messageIndex, 2, "the panel draws message 2");
-      const after = await t.act([]);
-      assert.deepStrictEqual(after.opening, [], "pressing Render opens no row");
-    } finally {
-      panel.dispose();
-    }
-  });
-
-  test("Tab never stops on a control hidden under the hint that stays at the top", async () => {
-    table = await openTable(mixedFile(dir, 60));
-    const t = table;
-    const start = await t.act([]);
-    assert.ok(start.headHeight && start.headHeight > 0, "the hint block has a height");
-    // Row 20's Render just below the top of the view, where the hint and
-    // status, which stay there, are drawn over it.
-    const under = await t.act([{ scrollTo: renderIn(20), top: 4 }]);
-    assert.ok(under.scrolled, "the page scrolled");
-    assert.ok(
-      Math.abs(under.scrolled.top - 4) < 1 && under.scrolled.inView && under.scrolled.covered,
-      `the button sits under the hint before it takes focus: ${JSON.stringify(under.scrolled)}`,
-    );
-    await t.act([{ focus: renderIn(20) }]);
-    // Read once the page has placed what stays at the top for the new scroll.
-    const focused = await t.act([]);
-    assert.strictEqual(focused.focused, "render 20");
-    assert.ok(focused.stuck, "the column headers stay at the top too (#1716)");
-    assert.strictEqual(
-      focused.atFocusedCenter,
-      true,
-      `the focused button is not covered: its top is at ${focused.focusedTop}px, the head and headers end at ${focused.stuckBottom}px`,
-    );
-    // Tab scrolls a control just into view, so it lands exactly at the scroll
-    // padding. The focus ring is a 2px outline offset 1px, reaching 3px above
-    // the button's box: that line must clear the head and the column headers
-    // under it.
-    await t.act([{ scrollTo: renderIn(30), top: 4 }]);
-    await t.act([{ focusNearest: renderIn(30) }]);
-    const tabbed = await t.act([]);
-    assert.strictEqual(tabbed.focused, "render 30");
-    assert.ok(tabbed.stuck, "with the column headers at the top");
-    assert.ok(
-      tabbed.focusedTop !== null && tabbed.focusedTop - RING_REACH >= tabbed.stuckBottom,
-      `the focus ring's top line is not under the head or the headers: the button's top is ${tabbed.focusedTop}px, they end at ${tabbed.stuckBottom}px`,
-    );
-    assert.strictEqual(tabbed.atFocusedCenter, true, "and nothing is drawn over the button");
-  });
-
-  test("the column headers stay in view under the hint as the table scrolls (#1716)", async () => {
-    table = await openTable(mixedFile(dir, 60));
+  test("the column headers stay in view as the table scrolls (#1716)", async () => {
+    table = openGribTable(mixedFile(dir, 60));
     const t = table;
     const start = await t.act([]);
     assert.ok(start.cols, "the table has a header row");
     assert.strictEqual(start.stuck, null, "at the top of the page the table's own headers show, and no copy");
-    assert.ok(start.headHeight !== null);
 
-    // Row 30 a little below the head: the table's own header row has gone
-    // up under the head, far above.
-    await t.act([{ scrollTo: renderIn(30), top: 200 }]);
+    // Row 30 a little below the top: the table's own header row has gone
+    // up, far above.
+    await t.act([{ scrollTo: row(30), top: 200 }]);
     const mid = await t.act([]);
     assert.ok(mid.cols && mid.cols.top < 0, `the table's own header row has scrolled away: ${mid.cols?.top}`);
     const s = mid.stuck;
     assert.ok(s, "a header row stays in view");
     assert.deepStrictEqual(s.texts, mid.cols.texts, "it is the table's header row");
-    assert.ok(
-      Math.abs(s.top - (mid.headHeight ?? 0)) < 1,
-      `right under the hint and status: it starts at ${s.top}px, the head is ${mid.headHeight}px tall`,
-    );
+    assert.ok(Math.abs(s.top) < 1, `at the top of the window: it starts at ${s.top}px`);
     assert.strictEqual(s.ariaHidden, "true", "screen readers read the table's own headers, not the copy");
     assert.notStrictEqual(s.background, "rgba(0, 0, 0, 0)", "over a background, so rows don't show through");
     assertOver(s.cells, mid.cols.cells, "each header sits over its own column");
@@ -645,9 +535,8 @@ suite("A GRIB message's row has its own Render and does nothing else (#1628, #17
       ...m,
       identification: { edition: "grib1" as const, p1Octet: 4 },
     }));
-    table = openPage((w) => renderHtml(w, "grib1", grib1, messages, undefined, undefined, true, undefined));
+    table = openPage((w) => renderHtml(w, "grib1", grib1, messages, undefined, undefined, true));
     const before = await table.act([]);
-    assert.ok(before.rows[0].render, "the GRIB1 row has its Render button");
     const input = `${row(0)} input.p1-input`;
     const clicked = await table.act([{ click: input }]);
     assert.ok(clicked.hit, "the click landed in the P1 box");
