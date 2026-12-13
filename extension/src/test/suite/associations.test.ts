@@ -80,7 +80,26 @@ suite("File associations", () => {
     );
   });
 
-  test("the viewer registers both contributed view types", async () => {
+  // Owner decision 2 on #1975: GeoTIFF is offered for `.tif` and `.tiff`, but
+  // never takes them by default. Most TIFFs are pictures, and VS Code picks
+  // an editor by the file name alone, so `default` would open every scan and
+  // screenshot in Fieldglass.
+  test("TIFF files are offered at option priority, never claimed (#1980)", () => {
+    const tiff = customEditors().find((e) => e.viewType === "fieldglass.viewer.tiff");
+    assert.ok(tiff, "the TIFF viewer contribution must exist");
+    assert.strictEqual(tiff.priority, "option", "a TIFF opens in Fieldglass only when asked");
+    assert.deepStrictEqual(tiff.selector.map((s) => s.filenamePattern), ["*.tif", "*.tiff"]);
+    for (const editor of customEditors()) {
+      if (editor.priority === "option") continue;
+      const patterns = editor.selector.map((s) => s.filenamePattern ?? "");
+      assert.ok(
+        !patterns.some((p) => /tiff?$/i.test(p)),
+        `${editor.viewType} claims TIFF at ${editor.priority ?? "default"} priority`,
+      );
+    }
+  });
+
+  test("the viewer registers every contributed view type", async () => {
     const ext = vscode.extensions.getExtension(EXT_ID);
     assert.ok(ext, "extension is installed in the test host");
     await ext.activate();

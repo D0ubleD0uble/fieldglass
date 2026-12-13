@@ -182,6 +182,30 @@ export function unreadableReason(cause: LeftOutCause): string {
     : "can't be read in this build";
 }
 
+/** A file the editor draws by variables (a NetCDF or HDF5 file, or a
+ *  GeoTIFF, #1980), by the format token `detectBytes` gave it: its
+ *  container's name, which the caption and the list open with, and what to
+ *  call it when it does not open. `undefined` for a GRIB file, which is drawn
+ *  by messages, and for anything Fieldglass does not read. */
+export function sliceFile(format: string): { container: string; opening: string } | undefined {
+  if (format === "netcdf") return { container: "NetCDF", opening: "NetCDF or HDF5 file" };
+  if (format === "geotiff") return { container: "GeoTIFF", opening: "GeoTIFF file" };
+  return undefined;
+}
+
+/** {@link sliceFile} for a file already open, from the handle's own answer.
+ *  A handle that cannot say (closed meanwhile) is taken for NetCDF, the
+ *  editor's first such container. */
+function sliceFileOf(handle: Handle): { container: string; opening: string } {
+  let format = "netcdf";
+  try {
+    format = handle.format();
+  } catch {
+    // Kept as NetCDF: the name only captions the panel.
+  }
+  return sliceFile(format) ?? sliceFile("netcdf")!;
+}
+
 /** {@link listVariables} with the addon this extension loaded. */
 function listVariablesOf(handle: Handle): VariableInfo[] {
   const native = loadNative();
@@ -341,7 +365,8 @@ interface SlicePanelSubject {
    *  gate's handle (#1338); an export is given that one. */
   handle(): Handle | undefined;
   exportDir: vscode.Uri;
-  /** The container's name, which the caption opens with: `"NetCDF"`, `"Zarr"`. */
+  /** The container's name, which the caption opens with: `"NetCDF"`,
+   *  `"GeoTIFF"`, `"Zarr"`. */
   container: string;
   /** What the container is, for a message about it: `"file"`, `"store"`. */
   noun: string;
@@ -375,6 +400,12 @@ export class FieldglassEditorProvider
 {
   public static readonly viewType = "fieldglass.viewer";
   public static readonly viewTypeAny = "fieldglass.viewer.any";
+  /** `.tif` and `.tiff`, offered under Open With and never the default
+   *  (owner decision 2 on #1975): most TIFFs are pictures, not geodata, and
+   *  VS Code picks an editor by the file's name alone. A user who wants
+   *  Fieldglass for a folder of GeoTIFFs names this view type in
+   *  `workbench.editorAssociations`. */
+  public static readonly viewTypeTiff = "fieldglass.viewer.tiff";
 
   public static register(context: vscode.ExtensionContext): {
     provider: FieldglassEditorProvider;
@@ -388,6 +419,7 @@ export class FieldglassEditorProvider
       disposables: [
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewType, provider, opts),
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeAny, provider, opts),
+        vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeTiff, provider, opts),
         // Render panels come back after a window reload with the view they
         // saved (#1065). The editor needs none: VS Code opens a custom
         // editor again itself, with its page's saved state.
@@ -597,7 +629,8 @@ export class FieldglassEditorProvider
   // type (#1073), kept apart because a NetCDF document is opened through the
   // metadata view and its slice panels rather than the message list. Built
   // lazily when a NetCDF file is opened and dropped with the last panel (see
-  // `trackPanel`).
+  // `trackPanel`). A GeoTIFF's handle is kept here too (#1980): it is drawn
+  // by variables, through the same slice panels.
   private readonly _netcdfHandlesByDoc = new HeldHandles<Handle>(this.leases);
   /** Zarr store handles, keyed by the store directory's URI (#659).
    *
@@ -686,7 +719,7 @@ export class FieldglassEditorProvider
         shown: drawable.length === 1 ? drawable[0] : null,
         viewer: true,
       });
-    } else if (format === "netcdf") {
+    } else if (sliceFile(format)) {
       let variables: VariableInfo[] = [];
       try {
         variables = ncHandle ? listVariables(native, ncHandle) : [];
@@ -729,13 +762,27 @@ export class FieldglassEditorProvider
     // One reader for the whole open. The handle is retained for rendering
     // anyway, and it answers for the metadata too, so the file is parsed and
     // copied once (#411).
-    const ncHandle = native && format === "netcdf" ? this.openOrReuseNetcdfHandle(document) : undefined;
+    // A NetCDF or HDF5 file's, or a GeoTIFF's (#1980): the files drawn by
+    // variables share the slice panel and this handle map.
+    const ncHandle = native && sliceFile(format) ? this.openOrReuseNetcdfHandle(document) : undefined;
     if (viewing) return;
     // The metadata page is the editor's only while its file has nothing to
     // draw: a revert into a file that has becomes the map too (#1055).
     if (this.openViewer(document, panel, format, handle, ncHandle)) return;
     const messages = handle ? listMessages(handle) : undefined;
     let dataset: DatasetMeta | undefined;
+    // A GeoTIFF with nothing to draw (imagery, or an image this build can't
+    // read) has no description of its own, so its page is its list, each
+    // image saying why it can't be drawn (#1980).
+    let contents: Inventory | undefined;
+    if (native && ncHandle && format === "geotiff") {
+      try {
+        contents = sliceInventory(ncHandle, listVariablesOf(ncHandle), undefined, "GeoTIFF");
+      } catch (err) {
+        console.error("[Fieldglass] listing the GeoTIFF failed:", err);
+        // Left undefined: the page says there is nothing to list.
+      }
+    }
     if (native && format === "netcdf") {
       try {
         dataset = ncHandle?.metadata();
@@ -763,6 +810,7 @@ export class FieldglassEditorProvider
       headerBytes,
       editable,
       page,
+      contents,
     );
   }
 
@@ -1291,7 +1339,8 @@ export class FieldglassEditorProvider
       this.serveGribPanel(document, panel, handle, { shown, gone: again === undefined });
       return;
     }
-    if (format === "netcdf") {
+    const sliced = sliceFile(format);
+    if (sliced) {
       const handle = opened(this._netcdfHandlesByDoc);
       if (typeof handle === "string") return refuse(handle);
       const variables = listVariablesOf(handle);
@@ -1300,7 +1349,7 @@ export class FieldglassEditorProvider
         {
           handle: () => this._netcdfHandlesByDoc.get(key),
           exportDir: vscode.Uri.joinPath(document.uri, ".."),
-          container: "NetCDF",
+          container: sliced.container,
           noun: "file",
           source: name,
           document: document.uri,
@@ -2111,7 +2160,8 @@ export class FieldglassEditorProvider
     }
   }
 
-  /** Get-or-build the cached NetCDF reader handle for a document. */
+  /** Get-or-build the cached reader handle of a document drawn by variables:
+   *  a NetCDF or HDF5 file, or a GeoTIFF (#1980). */
   private openOrReuseNetcdfHandle(
     document: FieldglassDocument,
   ): Handle | undefined {
@@ -2127,10 +2177,8 @@ export class FieldglassEditorProvider
       return handle;
     } catch (err) {
       // The NetCDF reader opens HDF5 files too, and either may be the one.
-      void reportProblem(
-        "error",
-        couldNotOpen("NetCDF or HDF5 file", sourceName(document.uri), document.uri.fsPath, err),
-      );
+      const what = sliceFile(native.detectBytes(document.bytes))?.opening ?? "file";
+      void reportProblem("error", couldNotOpen(what, sourceName(document.uri), document.uri.fsPath, err));
       return undefined;
     }
   }
@@ -2141,7 +2189,8 @@ export class FieldglassEditorProvider
    * plane via `handle.renderGrid(slice, …)`, and the picker (variable / axis / index
    * controls) flows its {@link SliceSpec} back on each `rerenderRequest`.
    */
-  /** Open the slice panel for a NetCDF document: a render panel of its own,
+  /** Open the slice panel for a NetCDF document, or a GeoTIFF (#1980), whose
+   *  images are variables on `band`, `y` and `x`: a render panel of its own,
    *  or, with `into`, the editor's own page (#1055), which lists the file's
    *  contents beside the map and opens on `variableIndex`, or on the list
    *  with nothing decoded when that is `null`. */
@@ -2161,7 +2210,7 @@ export class FieldglassEditorProvider
         // document's editor closes (#1338).
         handle: () => this._netcdfHandlesByDoc.get(document.uri.toString()),
         exportDir: vscode.Uri.joinPath(document.uri, ".."),
-        container: "NetCDF",
+        container: sliceFileOf(handle).container,
         noun: "file",
         source: sourceName(document.uri),
         document: document.uri,
@@ -2321,10 +2370,12 @@ export class FieldglassEditorProvider
       };
     };
     // A file's own description of itself, for the editor's list: a NetCDF or
-    // HDF5 file has one, a Zarr store (no document) does not (#1055).
+    // HDF5 file has one, a Zarr store (no document) does not (#1055), and
+    // neither does a GeoTIFF, whose `metadata` refuses (#1980).
     const datasetOf = (h: Handle): DatasetMeta | undefined => {
       if (!subject.document) return undefined;
       try {
+        if (h.format() !== "netcdf") return undefined;
         return h.metadata();
       } catch (err) {
         console.error("[Fieldglass] Handle.metadata failed:", err);
@@ -4200,6 +4251,47 @@ export function describeProjection(meta: Pick<MessageListing, "sizeLabel" | "gri
   return `${type} ${dims} (grid coordinates)`;
 }
 
+/** The file page of a GeoTIFF with nothing to draw (#1980): the list the
+ *  editor's sidebar shows beside a map, as tables. Each image says why it
+ *  can't be drawn twice: in the words the sidebar uses, and in full as the
+ *  reader gave it, which says what the short form leaves out (that an RGB
+ *  image is a picture, not a data field). */
+function renderContentsBody(inv: Inventory): string {
+  const parts = [`<div class="dump-label">${escapeHtml(inv.label)}</div>`];
+  if (inv.note) parts.push(`<div class="status">${escapeHtml(inv.note)}</div>`);
+  parts.push(`<div class="status">Nothing in this file can be drawn.</div>`);
+  for (const section of inv.sections) {
+    if (section.chips) {
+      if (section.chips.length === 0) continue;
+      parts.push(`<h2>${escapeHtml(section.title)}</h2>`);
+      parts.push(`<div class="status">${section.chips.map((c) => escapeHtml(c)).join(" · ")}</div>`);
+      continue;
+    }
+    if (section.rows.length === 0) continue;
+    const rows = section.rows.map((r) => {
+      const why = r.reason == null ? "" : escapeHtml(`Can't be drawn: ${r.reason}`);
+      const full = r.reasonTitle && r.reasonTitle !== r.reason
+        ? `<div class="contents-reason">${escapeHtml(r.reasonTitle)}</div>`
+        : "";
+      return `
+      <tr class="contents-row">
+        <td>${escapeHtml(r.name)}</td>
+        <td>${escapeHtml(r.meta)}</td>
+        <td>${why}${full}</td>
+      </tr>`;
+    }).join("");
+    parts.push(`
+      <h2>${escapeHtml(section.title)}</h2>
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Name</th><th>Shape and type</th><th>Why it can't be drawn</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      </div>`);
+  }
+  return parts.join("\n");
+}
+
 function renderDatasetBody(d: DatasetMeta): string {
   // Long attribute strings are common in CF-Convention NetCDF files, and a
   // `history` can run to thousands of characters. A row shows the first
@@ -4451,10 +4543,6 @@ function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid">): s
  *  file, and in no format's for any other (#1053). */
 export function nothingListed(format: string): string {
   if (format === "grib1" || format === "grib2") return "No messages found.";
-  // The addon reads GeoTIFF, but this editor does not show it yet (#1980).
-  if (format === "geotiff") {
-    return "GeoTIFF files open in the library and the browser build; this editor can't show them yet.";
-  }
   return "Nothing to list in this file.";
 }
 
@@ -4677,6 +4765,9 @@ export function renderHtml(
   // The number the provider wrote this page under, which the page sends back
   // on every message (#1217).
   page = 0,
+  // The list of a file that has no description of its own, a GeoTIFF with
+  // nothing to draw (#1980), as the editor's sidebar would show it.
+  contents?: Inventory,
 ): string {
   // FORMAT_LABELS is a closed Record<string, string>; `format` originates
   // from native detect_bytes which returns one of a fixed set of tokens.
@@ -4774,6 +4865,8 @@ export function renderHtml(
     </div>`;
   } else if (dataset) {
     bodyContent = renderDatasetBody(dataset);
+  } else if (contents) {
+    bodyContent = renderContentsBody(contents);
   } else if (!isKnown && headerBytes && headerBytes.length > 0) {
     const hex = Array.from(headerBytes)
       .map((b) => b.toString(16).padStart(2, "0"))

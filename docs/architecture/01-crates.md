@@ -256,7 +256,8 @@ need, so it adds nothing to `core`. It presents its images as `core`'s
 `ArraySource` (#1980), and the umbrella's `geotiff` feature opens it in
 `Session` through the `Arrays` arm, detected from the bytes like a NetCDF
 file. Both hosts name the feature: the addon opens a GeoTIFF with `open` and
-holds it in the handle a Zarr store uses, and the browser module's default
+holds it in the handle a Zarr store uses (the extension draws it through the
+slice panel a NetCDF variable uses), and the browser module's default
 entry carries it, since its DEFLATE and Zstandard decoders are NetCDF's
 already.
 
