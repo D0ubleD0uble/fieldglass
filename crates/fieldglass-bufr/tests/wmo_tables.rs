@@ -21,8 +21,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fieldglass_bufr::tables::{
-    self, LATEST_MASTER_TABLE_VERSION, ValueKind, element, master_table_version_used, operator,
-    operators, sequence,
+    self, Descriptor, Element, LATEST_MASTER_TABLE_VERSION, Operator, ValueKind,
+    master_table_version_used, operators,
 };
 use serde_json::Value;
 
@@ -35,6 +35,24 @@ fn oracle() -> Value {
 /// Every descriptor with this `F`: `X` 0 to 63, `Y` 0 to 255.
 fn descriptors(f: u32) -> impl Iterator<Item = u32> {
     (0..64).flat_map(move |x| (0..256).map(move |y| f * 100_000 + x * 1000 + y))
+}
+
+/// The lookups, keyed by the `FXXYYY` number the oracle writes.
+fn d(number: u32) -> Descriptor {
+    Descriptor::from_fxxyyy(number).unwrap_or_else(|| panic!("{number} is no descriptor"))
+}
+
+fn element(descriptor: u32, version: u8) -> Option<&'static Element> {
+    tables::element(d(descriptor), version)
+}
+
+fn sequence(descriptor: u32, version: u8) -> Option<Vec<u32>> {
+    tables::sequence(d(descriptor), version)
+        .map(|members| members.iter().map(|m| m.fxxyyy()).collect())
+}
+
+fn operator(descriptor: u32) -> Option<&'static Operator> {
+    tables::operator(d(descriptor))
 }
 
 fn key(descriptor: u32) -> String {
@@ -171,7 +189,7 @@ fn every_latest_element_matches_the_csvs() {
         let row = row.as_array().unwrap();
         let shipped =
             shipped.unwrap_or_else(|| panic!("{descriptor:06} is in the CSVs, not shipped"));
-        assert_eq!(shipped.descriptor(), descriptor);
+        assert_eq!(shipped.descriptor().fxxyyy(), descriptor);
         assert_eq!(
             shipped.name(),
             row[0].as_str().unwrap(),
@@ -210,8 +228,8 @@ fn every_version_resolves_each_entry_as_its_sources_define_it() {
         }
         for descriptor in descriptors(3) {
             assert_eq!(
-                sequence(descriptor, version),
-                d.get(&descriptor).map(Vec::as_slice),
+                sequence(descriptor, version).as_ref(),
+                d.get(&descriptor),
                 "Table D {descriptor:06} at v{version}"
             );
         }
@@ -288,8 +306,8 @@ fn the_operators_match_the_csv() {
         assert_eq!(op.y().map(u64::from), row[1].as_u64());
         assert_eq!(op.name(), row[2].as_str().unwrap());
     }
-    for x in 0..100u32 {
-        for y in 0..1000u32 {
+    for x in 0..64u32 {
+        for y in 0..256u32 {
             let descriptor = 200_000 + x * 1000 + y;
             let fixed = rows.iter().find(|r| {
                 r[0].as_u64() == Some(u64::from(x)) && r[1].as_u64() == Some(u64::from(y))

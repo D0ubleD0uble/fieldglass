@@ -4,7 +4,12 @@
 //! `python3 tools/gen_wmo_bufr_tables.py`.
 #![cfg(feature = "code-tables")]
 
-use fieldglass_bufr::tables::{self, CodeEntry, Figure};
+use fieldglass_bufr::tables::{self, CodeEntry, CodeTable, Descriptor, Figure};
+
+/// The lookup, keyed by the `FXXYYY` number the oracle writes.
+fn code_table(number: u32) -> Option<CodeTable> {
+    tables::code_table(Descriptor::from_fxxyyy(number).unwrap())
+}
 use serde_json::Value;
 
 const ORACLE: &str = include_str!("fixtures/wmo_bufr.ref.json");
@@ -62,7 +67,7 @@ fn every_code_and_flag_table_matches_the_csvs() {
     assert!(!elsewhere.is_empty());
     let mut entries = 0;
     for descriptor in descriptors() {
-        let shipped = tables::code_table(descriptor);
+        let shipped = code_table(descriptor);
         let Some(rows) = tables.get(&format!("{descriptor:06}")) else {
             assert!(
                 shipped.is_none(),
@@ -71,7 +76,7 @@ fn every_code_and_flag_table_matches_the_csvs() {
             continue;
         };
         let shipped = shipped.unwrap_or_else(|| panic!("{descriptor:06} has no table"));
-        assert_eq!(shipped.descriptor(), descriptor);
+        assert_eq!(shipped.descriptor().fxxyyy(), descriptor);
         let rows = rows.as_array().unwrap();
         assert_eq!(shipped.entries().len(), rows.len(), "{descriptor:06}");
         for (entry, row) in shipped.entries().iter().zip(rows) {
@@ -81,7 +86,7 @@ fn every_code_and_flag_table_matches_the_csvs() {
     }
     assert!(entries > 6000, "only {entries} entries checked");
     for descriptor in elsewhere {
-        assert!(tables::code_table(descriptor.parse().unwrap()).is_none());
+        assert!(code_table(descriptor.parse().unwrap()).is_none());
     }
 }
 
@@ -89,20 +94,20 @@ fn every_code_and_flag_table_matches_the_csvs() {
 /// table order. 0 20 105 has two meanings per code, one under each heading.
 #[test]
 fn a_code_finds_every_entry_that_holds_it() {
-    let station = tables::code_table(2001).expect("0 02 001, type of station");
+    let station = code_table(2001).expect("0 02 001, type of station");
     let names: Vec<&str> = station.for_code(1).map(CodeEntry::name).collect();
     assert_eq!(names, ["Manned"]);
     assert_eq!(station.for_code(1000).count(), 0);
 
-    let reserved = tables::code_table(2024).expect("0 02 024");
+    let reserved = code_table(2024).expect("0 02 024");
     let names: Vec<&str> = reserved.for_code(9).map(CodeEntry::name).collect();
     assert_eq!(names, ["Reserved"]);
 
-    let locusts = tables::code_table(20105).expect("0 20 105");
+    let locusts = code_table(20105).expect("0 20 105");
     assert_eq!(locusts.for_code(3).count(), 2);
 
     // A flag table has no code figures to match.
-    let flags = tables::code_table(2002).expect("0 02 002, a flag table");
+    let flags = code_table(2002).expect("0 02 002, a flag table");
     assert_eq!(flags.for_code(1).count(), 0);
     assert!(
         flags

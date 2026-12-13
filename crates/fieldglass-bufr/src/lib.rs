@@ -33,4 +33,7 @@
 //! definitions (Apache-2.0), since the WMO repository starts at version 31.
 //! The `NOTICE` file carries both licenses.
 
+mod descriptor;
 pub mod tables;
+
+pub use descriptor::Descriptor;
