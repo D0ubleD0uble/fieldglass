@@ -35,6 +35,7 @@ import {
   gribFieldLabel,
   lineIndices,
   listVariables,
+  readable,
   refreshedP1Value,
   resolveGribCompare,
   resolveInterval,
@@ -2271,12 +2272,17 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     }
     assert.ok(html.includes("<td>packed</td>"), "packed is in the not-decoded table");
 
-    // The handle names the same two, and no picker of the render panel (the
-    // variable, Field B, the V component) offers packed.
+    // The handle names the same two. The render panel's picker lists packed,
+    // marked with the filter by name, so it can show it grayed out with why
+    // rather than hide it (#1136), and no render starts on it.
     assert.deepStrictEqual(handle.undecodable().map((u) => u.name), ["packed", "x"]);
     const listed = listVariables(native, handle);
-    assert.ok(!listed.some((v) => v.name === "packed"), "no picker offers packed");
-    assert.ok(handle.variables().some((v) => v.name === "packed"), "it is still listed");
+    const packed = listed.find((v) => v.name === "packed");
+    assert.ok(packed, "the picker lists packed");
+    assert.deepStrictEqual(packed.unreadable?.cause, { code: "unsupported_codec", codec: "scaleoffset" });
+    assert.match(packed.unreadable?.reason ?? "", /HDF5 filter id 6/, "with the read's refusal");
+    assert.ok(!readable(packed), "and no render starts on it");
+    assert.ok(listed.filter((v) => v.name !== "packed").every(readable), "the others are readable");
 
     // `field` lies on `x`, which cannot be decoded: it renders source-only,
     // where every render of it failed with the filter's refusal, and says why.

@@ -816,6 +816,11 @@ console.log('\nfixedscaleoffset');
   });
   const values = new Uint8Array(new Float32Array([1, 2, 3, 4]).buffer);
   const store = wasm.openStore(new Map([
+    // A key the store does not hold is null.
+    ['.zmetadata', null],
+    ['.zattrs', null],
+    ['bz/.zattrs', null],
+    ['ok/.zattrs', null],
     ['.zgroup', encode({ zarr_format: 2 })],
     ['bz/.zarray', encode(zarray({ id: 'bz2', level: 5 }))],
     ['bz/0.0', values],

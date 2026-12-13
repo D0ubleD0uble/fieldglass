@@ -211,6 +211,7 @@ suite("Open problems (#1040)", () => {
       [{ code: "too_few_dimensions", rank: 0 }, "is a single value"],
       [{ code: "too_few_dimensions", rank: 1 }, "has only one dimension"],
       [{ code: "coordinate" }, "is a coordinate, the positions along another array's axes"],
+      [{ code: "unsupported_codec", codec: "bz2" }, "is encoded in a way this build of Fieldglass can't read"],
       // A code a later build adds still reads as a sentence.
       [{ code: "from_the_future" } as unknown as LeftOutCause, "can't be drawn as a map"],
     ];
@@ -226,6 +227,28 @@ suite("Open problems (#1040)", () => {
       { name: "lon", reason: "r", cause: { code: "coordinate" } },
     ]).summary;
     assert.match(two, /In this store, lat and lon are coordinates, /);
+    // An array listed but unreadable in this build is said, with its codec,
+    // and in Details with the reader's reason (#1136). One a list before it
+    // already names is said once, for that list's reason.
+    const bz2: LeftOutCause = { code: "unsupported_codec", codec: "bz2" };
+    const unreadable = nothingToDraw(
+      "/x",
+      [],
+      [{ name: "lat", reason: "r", cause: { code: "coordinate" } }],
+      [
+        { name: "t", reason: "numcodecs id \"bz2\" is not decoded", cause: bz2 },
+        { name: "lat", reason: "numcodecs id \"bz2\" is not decoded", cause: bz2 },
+      ],
+    );
+    assert.match(
+      unreadable.summary,
+      /In this store, lat is a coordinate, [^;]+; and t is encoded in a way this build of Fieldglass can't read\.$/,
+    );
+    assertPlain(unreadable.summary);
+    assert.match(
+      unreadable.details,
+      /Arrays listed but not readable in this build:\n- t: numcodecs id "bz2" is not decoded$/,
+    );
     // Past four reasons the toast stops and points at Details, which names
     // every array.
     const many: LeftOutCause[] = [

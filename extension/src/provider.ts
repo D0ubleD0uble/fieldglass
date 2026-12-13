@@ -131,26 +131,27 @@ export function listMessages(handle: Handle): MessageListing[] {
 
 /** A handle's variables, as the panel shows them: the browser package's
  *  listing (#1073) with each `units` typeset for display (ADR-0007), the way a
- *  GRIB message's units arrive. A variable a read cannot decode
- *  (`undecodable()`, #1855) is left off, so no picker offers it: the variable
- *  picker, Field B and the V component alike. Each keeps its `index`. */
+ *  GRIB message's units arrive. A variable this build cannot read stays in
+ *  the list with its `unreadable` set (#1136), so the picker shows it, grayed
+ *  out with the reason, rather than hiding it; {@link readable} is the test
+ *  for one a render may start on. Each keeps its `index`. */
 export function listVariables(native: FieldglassNative, handle: Handle): VariableInfo[] {
-  return drawableVariables(handle).map((v) => ({
+  return handle.variables().map((v) => ({
     ...v,
     units: v.units == null ? null : native.typesetUnits(v.units) || null,
   }));
 }
 
-/** A handle's variables without those a read cannot decode (#1855). */
-function drawableVariables(handle: Handle): VariableInfo[] {
-  const notDecoded = new Set(handle.undecodable().map((u) => u.name));
-  return handle.variables().filter((v) => !notDecoded.has(v.name));
+/** Whether a render may start on `v`: false for a variable whose codec or
+ *  filter this build does not decode, every read of which fails (#1136). */
+export function readable(v: VariableInfo): boolean {
+  return v.unreadable == null;
 }
 
 /** {@link listVariables} with the addon this extension loaded. */
 function listVariablesOf(handle: Handle): VariableInfo[] {
   const native = loadNative();
-  return native ? listVariables(native, handle) : drawableVariables(handle);
+  return native ? listVariables(native, handle) : handle.variables();
 }
 
 /** A panel's slice as the handle's `SliceRequest` (#1073): the panel names the
@@ -393,19 +394,19 @@ export class FieldglassEditorProvider
     }
     let problem: ReturnType<typeof nothingToDraw> | undefined;
     try {
-      const variables = listVariables(native, handle);
-      if (variables.length > 0) {
+      const first = listVariables(native, handle).find(readable);
+      if (first) {
         // Registered only once it is kept, so a store with nothing to draw,
         // closed below, leaves nothing behind (#1060).
         this.offThread.register(handle, { store: storeUri.fsPath });
         this._zarrHandlesByStore.set(storeUri.toString(), handle);
-        this.openZarrRenderPanel(storeUri, variables[0].index);
+        this.openZarrRenderPanel(storeUri, first.index);
         return;
       }
       // A store that opened but holds nothing drawable. `leftOut` and
       // `undrawable` say why for each of its arrays (#1129), and
       // saying so beats a panel with an empty picker.
-      problem = nothingToDraw(storeUri.fsPath, handle.leftOut(), handle.undrawable());
+      problem = nothingToDraw(storeUri.fsPath, handle.leftOut(), handle.undrawable(), handle.undecodable());
     } finally {
       // Kept only by the map, which a store with nothing to draw is not put
       // in (#1204).
@@ -1765,9 +1766,12 @@ export class FieldglassEditorProvider
     variableIndex: number,
   ): vscode.WebviewPanel | undefined {
     let variables = listVariablesOf(handle);
-    let initialVar =
-      variables.find((v) => v.index === variableIndex) ?? variables[0];
-    if (!initialVar) return undefined;
+    // An unreadable variable is in the list, for the picker to show, but a
+    // render never starts on one (#1136).
+    const startOn =
+      variables.find((v) => v.index === variableIndex && readable(v)) ?? variables.find(readable);
+    if (!startOn) return undefined;
+    let initialVar: VariableInfo = startOn;
 
     let initial = defaultSliceSpec(initialVar);
     // The slice's own answers — its family, and whether it can be reprojected —
@@ -1875,8 +1879,8 @@ export class FieldglassEditorProvider
         : (variables.find((v) => v.index === asked?.variableIndex) ?? initialVar).name;
       lost = null;
       const next = listVariablesOf(current);
-      const same = next.find((v) => v.name === name);
-      const opened = same ?? next[0];
+      const same = next.find((v) => v.name === name && readable(v));
+      const opened = same ?? next.find(readable);
       if (!opened) {
         // Nothing is left under the old heading or tab either: the page clears
         // its picture on this error, and a page written again names no
@@ -3580,7 +3584,7 @@ function renderDatasetBody(
   // filter pipeline a read cannot undo is still in the handle's list, which
   // answers as the browser package does, but every render of it fails (#1855).
   const notDecoded = new Set((d.unsupportedVariables ?? []).map((u) => u.name));
-  const drawable = (netcdfVariables ?? []).filter((v) => !notDecoded.has(v.name));
+  const drawable = (netcdfVariables ?? []).filter((v) => !notDecoded.has(v.name) && readable(v));
   if (drawable.length > 0) {
     const buttons = drawable
       .map(

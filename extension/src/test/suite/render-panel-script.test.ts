@@ -355,6 +355,43 @@ suite("The render panel's own script", function () {
     }
   });
 
+  // A variable stored through a filter this build does not decode is shown in
+  // the picker, grayed out with the filter by name and the read's refusal as
+  // its tooltip, rather than hidden; and it cannot be picked (#1136).
+  test("a variable this build cannot read is shown in the picker, and not picked", async () => {
+    const bytes = fs.readFileSync(netcdfFixture("hdf5_scale_offset_listing.h5"));
+    const { panel, done } = await changingFile(bytes, "field");
+    try {
+      const opened = await panel.waitSent(drawnOrRefused, 0, "the first render");
+      assert.strictEqual(opened.type, "gridReady", `${opened.error ?? ""}`);
+      const state = await panel.drive([]);
+      assert.strictEqual(state.sliceVariable, "field");
+      const marked = "packed (can't be read in this build: scaleoffset)";
+      assert.ok(state.sliceVariables?.includes(marked), `listed: ${JSON.stringify(state.sliceVariables)}`);
+      assert.strictEqual(state.sliceVariablesDisabled?.length, 1, JSON.stringify(state.sliceVariablesDisabled));
+      const [text, tooltip] = (state.sliceVariablesDisabled?.[0] ?? "").split(" | ");
+      assert.strictEqual(text, marked, "only packed is grayed out");
+      assert.match(tooltip ?? "", /HDF5 filter id 6/, "its tooltip is the read's refusal");
+    } finally {
+      done();
+    }
+  });
+
+  // Asked to open on that variable, as a stale Render button or a restored
+  // panel could ask, the panel opens on one it can read instead.
+  test("a panel asked to open on an unreadable variable opens on a readable one", async () => {
+    const bytes = fs.readFileSync(netcdfFixture("hdf5_scale_offset_listing.h5"));
+    const { panel, done } = await changingFile(bytes, "packed");
+    try {
+      const opened = await panel.waitSent(drawnOrRefused, 0, "the first render");
+      assert.strictEqual(opened.type, "gridReady", `${opened.error ?? ""}`);
+      assert.notStrictEqual(opened.messageIndex, indexOf(bytes, "packed"));
+      assert.doesNotMatch(opened.titleLine, /^packed\b/);
+    } finally {
+      done();
+    }
+  });
+
   // The same, on a four-dimensional variable. Restored, the page asks for its
   // axis labels before its `ready`, so the first request the provider reads
   // after the change is an axis request, and it writes the page again while

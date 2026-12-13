@@ -238,10 +238,8 @@ fn the_mark_and_the_undecodable_list_agree() {
 /// the reason the read gives, which names its id.
 #[test]
 fn an_hdf5_filter_is_named_too() {
-    let fixtures = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../fieldglass-netcdf/tests/fixtures/"
-    );
+    // Relative, so the suite also runs under `wasmtime --dir=..`.
+    let fixtures = "../fieldglass-netcdf/tests/fixtures/";
     for (file, name, codec, id) in [
         ("netcdf4_bzip2_chunks.nc", "bz", "BZIP2", "307"),
         ("hdf5_scale_offset_listing.h5", "packed", "scaleoffset", "6"),

@@ -949,8 +949,9 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
 Which variables are marked, and with what, is held by
 `crates/fieldglass/tests/unreadable_variables.rs`, the conformance cases
 `unreadable/variables` and `unreadable/decode_slice`, and
-`extension/src/test/suite/render.test.ts`. What no test sees is how the
-picker shows it.
+`extension/src/test/suite/render.test.ts`; the picker's disabled option and
+its text by `extension/src/test/suite/render-panel-script.test.ts`. What no
+test sees is how it looks.
 
 **`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5`.**
 `packed` is stored through HDF5's scale-offset filter, which Fieldglass
@@ -958,11 +959,11 @@ doesn't decode; `field` reads.
 
 - [ ] **The picker lists it, and won't pick it.** Open the file with
       *Open With…*, *Fieldglass Viewer*, and render `field`. Open the
-      variable picker. `packed` is in the list, greyed out, reading
-      `can't be read in this build: scaleoffset`, and choosing it does
-      nothing. The same holds in the Field B picker. Failure looks like
-      `packed` missing from the list, or a choice of it that tries to draw
-      and fails.
+      variable picker. `packed` is in the list, grayed out, reading
+      `packed (can't be read in this build: scaleoffset)`, and choosing it
+      does nothing. Hover it: the tooltip names HDF5 filter id 6. Failure
+      looks like `packed` missing from the list, or a choice of it that
+      tries to draw and fails.
 
 ---
 
