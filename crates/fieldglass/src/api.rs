@@ -2547,30 +2547,34 @@ impl From<MessageInfo> for MessageListing {
 }
 
 impl Georef {
-    /// The refusal every drawing call gives a field whose placement is
-    /// [`Placement::GridUnresolved`] (ADR-0019 D7), and `Ok` for any other.
+    /// `Ok` when this build can draw a field placed here, and the refusal
+    /// every drawing call gives it otherwise.
     ///
-    /// Such a field's values are real, but they are one row in the order its
-    /// grid lists its cells, so a picture, a warp, a probe or an isoline of
-    /// that row says nothing about the grid. [`crate::Error::Unsupported`],
-    /// as for any valid file this build cannot draw (#1061).
+    /// Today the one placement it refuses is [`Placement::GridUnresolved`]
+    /// (ADR-0019 D7): such a field's values are real, but they are one row in
+    /// the order its grid lists its cells, so a picture, a warp, a probe or an
+    /// isoline of that row says nothing about the grid. A later state this
+    /// build cannot draw is refused here too, so a caller needs no second
+    /// check. The refusal is [`crate::Error::Unsupported`], as for any valid
+    /// file this build cannot draw (#1061).
+    ///
     /// `Session::render`, `Session::warp` and `Session::contours`, their
     /// display and lon/lat forms, ask it before anything else, and
-    /// `Session::probe` answers `None` for it. A host that draws through a
-    /// pipeline of its own asks it before drawing, as the Node addon does.
+    /// `Session::probe` answers `None` where it refuses. A host that draws
+    /// through a pipeline of its own asks it before drawing or probing, as
+    /// the Node addon does.
     ///
     /// # Errors
     ///
-    /// [`crate::Error::Unsupported`] when the placement is `GridUnresolved`.
-    pub fn refuse_grid_unresolved(&self) -> Result<(), crate::Error> {
+    /// [`crate::Error::Unsupported`] for a placement this build cannot draw.
+    pub fn check_drawable(&self) -> Result<(), crate::Error> {
         if self.placement != Placement::GridUnresolved {
             return Ok(());
         }
-        Err(crate::Error::unsupported(format!(
-            "the {} grid's cell positions are in another file, which this build \
+        Err(crate::Error::unsupported(
+            "this field's cell positions are in a separate grid file, which this build \
              cannot attach yet, so nothing is drawn, warped, probed or contoured on it",
-            self.label
-        )))
+        ))
     }
 
     /// Flatten a [`GridGeometry`] and the scan order of its decoded values

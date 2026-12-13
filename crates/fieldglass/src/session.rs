@@ -4305,7 +4305,7 @@ impl Session {
     /// whose placement is [`GridUnresolved`](crate::Placement::GridUnresolved), before anything else.
     #[cfg(feature = "render")]
     pub fn warp(&self, field: &Field, options: &WarpOptions) -> Result<Warped, Error> {
-        field.georef.refuse_grid_unresolved()?;
+        field.georef.check_drawable()?;
         warp_field(field, options)
     }
 
@@ -4325,7 +4325,7 @@ impl Session {
         field: &DisplayField,
         options: &WarpOptions,
     ) -> Result<Warped, Error> {
-        field.georef.refuse_grid_unresolved()?;
+        field.georef.check_drawable()?;
         warp_cells(&Cells::from(field), options)
     }
 
@@ -4496,7 +4496,7 @@ impl Session {
         options: &PaletteOptions,
         flip_y: bool,
     ) -> Result<Raster, Error> {
-        field.georef.refuse_grid_unresolved()?;
+        field.georef.check_drawable()?;
         paint_cells(
             &Cells::from(field),
             field.stats.min.zip(field.stats.max),
@@ -4523,7 +4523,7 @@ impl Session {
         options: &PaletteOptions,
         flip_y: bool,
     ) -> Result<Raster, Error> {
-        field.georef.refuse_grid_unresolved()?;
+        field.georef.check_drawable()?;
         let extremes =
             crate::full_field_extremes(full, field.mask.contains(&1), options.min, options.max)?;
         paint_cells(&Cells::from(field), extremes, options, flip_y)
@@ -4541,7 +4541,7 @@ impl Session {
             return None;
         }
         // No cell of a `grid_unresolved` field has a position to find.
-        if field.georef.refuse_grid_unresolved().is_err() {
+        if field.georef.check_drawable().is_err() {
             return None;
         }
         let geometry = &field.georef.geometry;
@@ -4847,7 +4847,7 @@ impl Session {
         levels: &[f64],
         options: &ContourOptions,
     ) -> Result<Vec<Isoline>, Error> {
-        field.georef.refuse_grid_unresolved()?;
+        field.georef.check_drawable()?;
         let Some((raw, _)) = trace_contours(field, levels, options)? else {
             return Ok(Vec::new());
         };
@@ -4890,7 +4890,7 @@ impl Session {
         levels: &[f64],
         options: &ContourOptions,
     ) -> Result<Vec<LonLatIsoline>, Error> {
-        field.georef.refuse_grid_unresolved()?;
+        field.georef.check_drawable()?;
         let source = field.source();
         let forward = crate::render::contour_forward_map(&source)?;
         let Some((raw, periodic_i)) = trace_contours(field, levels, options)? else {

@@ -332,7 +332,8 @@ fn a_grid_unresolved_field_is_not_drawn_warped_probed_or_contoured() {
     let refused = |what: &str, e: fieldglass::Error| {
         assert_eq!(e.code(), "unsupported", "{what}: {e}");
         assert!(
-            e.to_string().contains("cell positions are in another file"),
+            e.to_string()
+                .contains("cell positions are in a separate grid file"),
             "{what}: {e}"
         );
     };
