@@ -295,11 +295,12 @@ impl Placement {
     }
 }
 
-/// The owner's wording for imagery (decision 1 on #1975), with why.
+/// The owner's wording for imagery (decision 1 on #1975), with why. It says
+/// nothing of the structure or footprint: no host shows them until the
+/// inspect view lands (#1980).
 fn imagery(why: &str) -> FieldglassError {
     FieldglassError::UnsupportedSection(format!(
-        "TIFF: this is an image, not a data field ({why}): its structure and footprint \
-         are shown, its pixels aren't decoded"
+        "TIFF: this is an image, not a data field ({why}); its pixels aren't decoded"
     ))
 }
 
