@@ -3,9 +3,9 @@
 **Status:** Accepted (2026-12-10, the owner's four decisions on #419). Written
 2026-12-11. Governs the ICON epic #1984: #1985, #1986, #420, #1987 and #1988,
 with #1989 and #1990 after them. D3, D8 and D9 below, and the rules marked
-"(this record's call)" inside other decisions, are this record's own calls,
-pending the owner's acknowledgement, and the API note under Consequences
-corrects the wording of owner decision 3.
+"(this record's call)" inside other decisions, are this record's own calls.
+The owner accepted D3, D8 and D9 on 2026-12-13. The API note under
+Consequences corrects the wording of owner decision 3.
 
 ## Context
 
@@ -92,9 +92,9 @@ owner decisions 1 to 4 here. The same day the owner accepted the scoping
 comment's answers on resolution order, cache, layer split and hosts "as
 proposed". This record's decisions are numbered D1 to D10, and each says
 which of those it comes from. D3, D8 and D9 come from neither: they are this
-record's calls, pending the owner's acknowledgement. So are the rules marked
-"(this record's call)" inside a decision that otherwise comes from the owner
-or the scoping proposal.
+record's calls, which the owner accepted on 2026-12-13. So are the rules
+marked "(this record's call)" inside a decision that otherwise comes from the
+owner or the scoping proposal.
 
 Names below are provisional, in the sense of
 [`docs/architecture/planned/README.md`](../architecture/planned/README.md):
@@ -137,6 +137,15 @@ A CLAT without its CLON, or the reverse, is held by the session until its
 partner arrives, from the same file or a later attach. Until then the grid
 stays unresolved (this record's call).
 
+Coordinates count for a step only when they give positions: the two halves
+must place at least one point that has both a latitude and a longitude, and
+the points must not all share one place. Halves from step 1 that don't, such
+as an all-masked CLAT or a CLAT and CLON whose masks don't overlap, are passed
+over, and halves attached in step 2 are taken in their place. Two messages
+for one half in one source are a guess, so neither is used: the session's
+own file then falls through to step 2, and an attached file is refused (this
+record's call, from the review of #2049).
+
 A small table from grid number to model name, keyed by center as well (for
 center 78: 47 is ICON-D2, 62 the EU nest, 26 global; keying it by center is
 this record's call), may name a grid in a message. It is never used to match coordinates to a field. DWD regridded
@@ -145,8 +154,8 @@ ICON-EU in 2026, so a table can be out of date, and content can't.
 ### D3. A field and its coordinates match on four things (this record's call)
 
 Owner decision 1 says coordinates are matched "by `uuidOfHGrid` and the grid
-number". This record widens that key, pending the owner's acknowledgement,
-because the D2 `ELAT` file above shares both with `CLAT` and is a different
+number". This record widens that key, and the owner accepted that on
+2026-12-13, because the D2 `ELAT` file above shares both with `CLAT` and is a different
 set of points. Coordinates answer for a field when all four agree:
 
 - `uuidOfHGrid` (for the NetCDF, its `uuidOfHGrid` attribute),
@@ -201,6 +210,20 @@ The index lives in memory, memoized per grid key (the four fields of D3) in
 function of the coordinates, it is bounded by the number of grids rather than
 by use (every field on D2 shares one), and every host needs it. Nothing is
 written to disk by the crates.
+
+What it costs is set by the points that have a position, not by the count
+a header declares (from the review of #2049). A coordinate is decoded by
+the reader's own decode, under its field cap, and only its points with a
+value are kept. The index is built over the points that have both
+(`SpatialIndex::from_cells`). Before the index is built, the two
+coordinates must be able to give every point a place of its own: at most
+`2^bits` values for a packing that stores `bits` a value, or a count of the
+values otherwise. When both packings state their width and the pair is
+the only one its grid would have, that is asked of §5 and §6 before either
+half is decoded. So listing a crafted file costs at most about one
+ordinary decode of one coordinate message. The index is built when the
+grid is first listed, not deferred to the first render, because the listing
+reports the extent, which needs every center the index holds.
 
 The memo is per session, and that has a cost. DWD publishes each step of a
 run as its own file, so a user who opens all 48 steps of a D2 run opens 48
@@ -289,7 +312,7 @@ the corners stay a plain value, and `placement` beside them says which absence
 a `null` is. By that analogy `grid_unresolved` is a unit variant, and the
 grid's identity is its own sibling field. Owner decision 3 says the state
 "carries" the identity and doesn't say how; this is the reading this record
-takes, pending the owner's acknowledgement.
+takes, which the owner accepted on 2026-12-13.
 
 ### D9. An unresolved grid still has an identity (this record's call)
 
@@ -310,6 +333,15 @@ grid's unstructured identity: `uuidOfHGrid`, `numberOfGridUsed`,
   compares by its identity. Combining or comparing two `grid_unresolved`
   fields value by value is allowed only when their identities are equal, and
   refused otherwise.
+
+The message list keeps this arm after the grid is placed (from the review of
+#2049). A placed grid's `geometry` is a lookup over every cell center, 2 ×
+542,040 numbers on D2, which napi's JSON conversion refuses past a million
+values and the browser host spent about 650 ms and 20 MB a call building.
+So `MessageInfo::grid` for a placed 3.101 grid reads `placed`, kind
+`lookup`, with its shape and extent, and its `geometry` is the identity arm;
+`MessageListing` carries no geometry at all. The cell centers stay behind
+`decode`, `probe` and the render calls, whose `Field::georef` carries them.
 
 ### D10. The test fixture is real DWD data (owner decision 4)
 

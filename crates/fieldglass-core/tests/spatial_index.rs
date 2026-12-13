@@ -509,3 +509,113 @@ fn the_lookup_geometry_forwards_and_bounds_like_its_index() {
     assert!(geometry.lonlat_bbox().is_some(), "a placeable grid");
     assert_eq!(geometry.resampling(), GridResampling::NearestOnly);
 }
+
+/// A lattice with every third center missing, as `new` takes it (`NaN` in
+/// the gaps) and as `from_cells` takes it (the present cells only).
+fn holed(ni: u32, nj: u32) -> (Vec<f64>, Vec<f64>, Vec<u32>) {
+    let (mut lats, mut lons) = lattice(ni, nj, (40.0, 55.0), (0.0, 20.0));
+    let mut cells = Vec::new();
+    for k in 0..lats.len() {
+        if k % 3 == 1 {
+            lats[k] = f64::NAN;
+            lons[k] = f64::NAN;
+        } else {
+            cells.push(k as u32);
+        }
+    }
+    (lats, lons, cells)
+}
+
+/// `from_cells` answers as `new` does over the same centers, holding a slot
+/// only for the cells that have one (#420).
+#[test]
+fn an_index_over_some_cells_answers_as_one_over_all() {
+    let (ni, nj) = (30, 20);
+    let (lats, lons, cells) = holed(ni, nj);
+    let dense = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+    let present = |v: &[f64]| cells.iter().map(|&c| v[c as usize]).collect::<Vec<_>>();
+    let sparse = SpatialIndex::from_cells(ni, nj, &cells, &present(&lats), &present(&lons))
+        .expect("index builds");
+    assert_eq!(sparse.len(), dense.len());
+    assert_eq!(sparse.dims(), dense.dims());
+    assert_eq!(sparse.lonlat_bbox(), dense.lonlat_bbox());
+    assert_eq!(sparse.max_chord(), dense.max_chord());
+    for j in 0..nj {
+        for i in 0..ni {
+            assert_eq!(sparse.center(i, j), dense.center(i, j), "center ({i}, {j})");
+        }
+    }
+    for q in 0..2000 {
+        let lat = 38.0 + (q % 47) as f64 * 0.4;
+        let lon = -2.0 + (q / 47) as f64 * 0.55;
+        assert_eq!(
+            sparse.nearest(lat, lon),
+            dense.nearest(lat, lon),
+            "({lat}, {lon})"
+        );
+    }
+    assert_ne!(sparse.fingerprint(), dense.fingerprint());
+    assert_eq!(sparse, sparse.clone());
+
+    // Refused: unsorted, repeated or out-of-range cells, and lengths that differ.
+    let (la, lo) = (present(&lats), present(&lons));
+    let mut unsorted = cells.clone();
+    unsorted.swap(0, 1);
+    assert!(SpatialIndex::from_cells(ni, nj, &unsorted, &la, &lo).is_none());
+    let mut past = cells.clone();
+    *past.last_mut().expect("cells") = ni * nj;
+    assert!(SpatialIndex::from_cells(ni, nj, &past, &la, &lo).is_none());
+    assert!(SpatialIndex::from_cells(ni, nj, &cells, &la[1..], &lo).is_none());
+    assert!(SpatialIndex::from_cells(ni, nj, &[], &[], &[]).is_none());
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn an_index_over_some_cells_round_trips_with_its_cells() {
+    let (ni, nj) = (30, 20);
+    let (lats, lons, cells) = holed(ni, nj);
+    let present = |v: &[f64]| cells.iter().map(|&c| v[c as usize]).collect::<Vec<_>>();
+    let ix = SpatialIndex::from_cells(ni, nj, &cells, &present(&lats), &present(&lons))
+        .expect("index builds");
+    let json = serde_json::to_value(&ix).expect("serializes");
+    assert_eq!(json["cells"].as_array().map(Vec::len), Some(cells.len()));
+    assert_eq!(json["lats"].as_array().map(Vec::len), Some(cells.len()));
+    let back: SpatialIndex = serde_json::from_value(json).expect("deserializes");
+    // The centers come back through degrees, to about 1e-13, so the cells
+    // and the answers match rather than every bit.
+    assert_eq!(back.len(), ix.len());
+    for (lat, lon) in [(47.0, 10.0), (41.3, 2.2), (54.9, 19.1)] {
+        assert_eq!(
+            back.nearest(lat, lon),
+            ix.nearest(lat, lon),
+            "({lat}, {lon})"
+        );
+    }
+    assert_eq!(
+        back.center(1, 0),
+        None,
+        "a cell with no center has none back"
+    );
+    // An index over every cell writes no `cells`.
+    let dense = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+    let json = serde_json::to_value(&dense).expect("serializes");
+    assert!(json.get("cells").is_none(), "{json}");
+}
+
+/// `max_chord` reports the cutoff `nearest` applies: twice the spacing for a
+/// lattice, infinite for one cell, the override when one is set, and zero
+/// when every center shares its place, which a caller refuses (#420).
+#[test]
+fn max_chord_reports_the_cutoff() {
+    let (lats, lons) = lattice(8, 6, (-20.0, 20.0), (30.0, 70.0));
+    let ix = SpatialIndex::new(8, 6, &lats, &lons).expect("index builds");
+    let chord = ix.max_chord();
+    assert!(chord.is_finite() && chord > 0.0, "{chord}");
+    let one = SpatialIndex::new(1, 1, &[10.0], &[20.0]).expect("index builds");
+    assert_eq!(one.max_chord(), f64::INFINITY);
+    let set = ix.with_max_distance(1000.0, 6_371_000.0);
+    let want = 2.0 * (1000.0 / 6_371_000.0_f64 / 2.0).sin();
+    assert!((set.max_chord() - want).abs() < 1e-15);
+    let same = SpatialIndex::new(4, 1, &[50.0; 4], &[10.0; 4]).expect("index builds");
+    assert_eq!(same.max_chord(), 0.0);
+}

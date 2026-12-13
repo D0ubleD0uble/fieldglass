@@ -43,7 +43,7 @@ compile_error!(
 );
 
 use fieldglass::conformance::{
-    self, Case, RecordedCase, Suite, Tolerance, cases, compare, error_codes, observe,
+    self, Case, RecordedCase, Suite, Tolerance, cases, compare, error_codes, observe_attached,
 };
 
 /// Set to re-record rather than compare.
@@ -99,7 +99,14 @@ fn every_conformance_case_matches_its_recording() {
     let mut failures = Vec::new();
     for RecordedCase { case, expect, .. } in &suite.cases {
         let bytes = read(&case.fixture).expect("fixture");
-        let observed = observe(&bytes, case);
+        let attached: Vec<Vec<u8>> = case
+            .args
+            .attach
+            .iter()
+            .flatten()
+            .map(|f| read(f).expect("attached fixture"))
+            .collect();
+        let observed = observe_attached(&bytes, &attached, case);
         for line in compare(expect, &observed, suite.tolerance) {
             failures.push(format!("{}: {line}", case.id));
         }
@@ -308,7 +315,7 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
 /// A case that stopped exercising its operation records a failure instead, and
 /// passes for ever after.
 ///
-/// This is the hole in a recorded suite: [`observe`] turns *any* failure into an
+/// This is the hole in a recorded suite: [`conformance::observe`] turns *any* failure into an
 /// observation, so an argument dropped in a refactor, a fixture that no longer
 /// decodes, or an option an operation newly rejects re-records as
 /// `{"error": …}` and nothing says so. The recording still matches, the case

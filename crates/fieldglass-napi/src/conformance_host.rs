@@ -331,6 +331,13 @@ fn observe(case: &Case) -> Option<Value> {
         Err(e) => return Some(refusal(&e)),
     };
     let mut handle = handle;
+    // The files the case attaches, in order, as a host hands over a grid's
+    // CLAT and CLON (#420).
+    for more in case.args.attach.iter().flatten() {
+        if let Err(e) = handle.attach_grid(read(more)) {
+            return Some(refusal(&e));
+        }
+    }
     // A call on a handle the caller closed (#1203).
     if case.args.closed == Some(true) {
         handle.close();
@@ -614,7 +621,7 @@ fn this_host_agrees_with_the_conformance_suite() {
     // op as well as in the total below.
     for (op, want) in [
         ("AxisValues", 20),
-        ("MessageListing", 17),
+        ("MessageListing", 18),
         ("VectorMismatch", 41),
         ("FindMessages", 20),
         ("Variable", 10),
