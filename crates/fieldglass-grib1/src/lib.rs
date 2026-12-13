@@ -103,8 +103,8 @@ pub use gds::{GridDescription, ScanningMode, SphericalHarmonicGrid};
 pub use fieldglass_core::MAX_FIELD_POINTS;
 pub use fieldglass_core::sht::SpectralTruncation;
 pub use fieldglass_core::{
-    ByteRange, ByteSource, CornerPair, FieldglassError, GlobalGrid, GridGeometry, StoredRuns,
-    SynthesizedField, expand_reduced_to_regular,
+    ByteRange, ByteSource, CornerPair, FieldglassError, FieldglassErrorLocation, GlobalGrid,
+    GridGeometry, StoredRuns, SynthesizedField, expand_reduced_to_regular,
 };
 pub use is::IndicatorSection;
 pub use packing::spherical::SpectralCoefficients;

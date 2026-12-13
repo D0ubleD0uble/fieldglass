@@ -348,9 +348,12 @@ pub use session::{
 //
 // `MemoryObjects` (a whole store) and `PrefetchedObjects` (what a host fetched
 // so far, which knows what it was not given) are the maps a host fills, and
-// `FieldglassError` is what every method of both traits returns. Ungated: a
+// `FieldglassError` is what every method of both traits returns, and
+// `FieldglassErrorLocation` is what `FieldglassError::at` takes and
+// `location` gives back (#2034). Ungated: a
 // host implements the seam whether or not it paints.
 pub use fieldglass_core::FieldglassError;
+pub use fieldglass_core::FieldglassErrorLocation;
 pub use fieldglass_core::bytes::ByteRange;
 pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, PrefetchedObjects};
 /// `core`'s color palette table reader (#236). A host parses an imported
