@@ -3056,7 +3056,7 @@ mod tests {
             ),
             (
                 json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readB": "hold" }),
-                "unknown readB \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
+                "unknown B-operand read \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
             ),
             (
                 json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readb": "held" }),

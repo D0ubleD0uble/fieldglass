@@ -474,9 +474,16 @@
       "description": "How a decode should be shaped.\n\nA key this does not take is refused, not ignored (#1075): a misspelt\n`dType` read as nothing would decode at the source's own width and say\nnothing.",
       "properties": {
         "dtype": {
-          "$ref": "#/$defs/Dtype",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dtype"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": "auto",
-          "description": "Element type to decode into. [`Dtype::Auto`] keeps the source's own\nwidth and is the only setting that never loses precision."
+          "description": "Element type to decode into. [`Dtype::Auto`] keeps the source's own\nwidth and is the only setting that never loses precision. Left out or\n`null`, `auto`."
         }
       },
       "type": "object"
@@ -531,9 +538,16 @@
       "description": "How a decode to **draw** should be shaped: [`Session::decode_display`]'s\noptions (#1082).\n\nA type of its own rather than a field on [`DecodeOptions`], because the two\ndecodes return different types: `decode` a [`Field`], whose values are the\nfile's, and `decode_display` a [`DisplayField`], whose values may not be.\n\nA key this does not take is refused, not ignored, as on\n[`DecodeOptions`].",
       "properties": {
         "dtype": {
-          "$ref": "#/$defs/Dtype",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dtype"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": "auto",
-          "description": "Element type to decode into, as [`DecodeOptions::dtype`]."
+          "description": "Element type to decode into, as [`DecodeOptions::dtype`]. Left out or\n`null`, `auto`."
         },
         "reduction": {
           "default": 0,
@@ -4541,9 +4555,16 @@
       "description": "How to draw a vector field: which cells get an arrow, how long the arrows\nare, and which way the components point (#241).\n\nA key this does not take is refused, not ignored (#1075): the\n`gridRelative` boolean that `componentFrame` replaced, read as nothing,\nwould draw a grid-relative pair as east and north.",
       "properties": {
         "componentFrame": {
-          "$ref": "#/$defs/ComponentFrame",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComponentFrame"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": "earth_relative",
-          "description": "**Do the components run along the grid's axes, or east and north?**\n\nGRIB says so in its resolution flags, and the common projected files —\nHRRR, NAM — say the grid's axes. Drawn as if they were east and north, a\ngrid-relative pair points wrong by the grid's convergence angle: up to\ntens of degrees away from the projection's central meridian. A\ngrid-relative pair is rotated through the grid's own north, per cell.\nLeft out, earth-relative. An unknown name is refused with the nearest\none suggested.\n\n**One frame for both components.** GRIB states it per message, so a\ncaller pairing two messages must check they agree before setting it: a\ngrid-relative u with an earth-relative v lines up cell for cell and\nwould be drawn at the wrong bearing everywhere.\n[`component_frame`](crate::component_frame) refuses such a pair and\nresolves this from the frames the two messages state (#805)."
+          "description": "**Do the components run along the grid's axes, or east and north?**\n\nGRIB says so in its resolution flags, and the common projected files —\nHRRR, NAM — say the grid's axes. Drawn as if they were east and north, a\ngrid-relative pair points wrong by the grid's convergence angle: up to\ntens of degrees away from the projection's central meridian. A\ngrid-relative pair is rotated through the grid's own north, per cell.\nLeft out or `null`, earth-relative. An unknown name is refused with the\nnearest one suggested.\n\n**One frame for both components.** GRIB states it per message, so a\ncaller pairing two messages must check they agree before setting it: a\ngrid-relative u with an earth-relative v lines up cell for cell and\nwould be drawn at the wrong bearing everywhere.\n[`component_frame`](crate::component_frame) refuses such a pair and\nresolves this from the frames the two messages state (#805)."
         },
         "referenceSpeed": {
           "default": null,

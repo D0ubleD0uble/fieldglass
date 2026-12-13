@@ -581,9 +581,10 @@ export interface ContourOptions {
 export interface DecodeOptions {
   /**
    * Element type to decode into. `Dtype::Auto` keeps the source's own
-   * width and is the only setting that never loses precision.
+   * width and is the only setting that never loses precision. Left out or
+   * `null`, `auto`.
    */
-  dtype?: Dtype;
+  dtype?: Dtype | null;
 }
 
 /**
@@ -647,9 +648,10 @@ export interface DimensionInfo {
  */
 export interface DisplayDecodeOptions {
   /**
-   * Element type to decode into, as `DecodeOptions::dtype`.
+   * Element type to decode into, as `DecodeOptions::dtype`. Left out or
+   * `null`, `auto`.
    */
-  dtype?: Dtype;
+  dtype?: Dtype | null;
   /**
    * How many of the finest JPEG 2000 wavelet levels to discard: `0` (the
    * default) is the message's own field, `1` half the size on each axis, `2`
@@ -4442,8 +4444,8 @@ export interface VectorOptions {
    * grid-relative pair points wrong by the grid's convergence angle: up to
    * tens of degrees away from the projection's central meridian. A
    * grid-relative pair is rotated through the grid's own north, per cell.
-   * Left out, earth-relative. An unknown name is refused with the nearest
-   * one suggested.
+   * Left out or `null`, earth-relative. An unknown name is refused with the
+   * nearest one suggested.
    *
    * **One frame for both components.** GRIB states it per message, so a
    * caller pairing two messages must check they agree before setting it: a
@@ -4452,7 +4454,7 @@ export interface VectorOptions {
    * `component_frame` refuses such a pair and
    * resolves this from the frames the two messages state (#805).
    */
-  componentFrame?: ComponentFrame;
+  componentFrame?: ComponentFrame | null;
   /**
    * The speed the longest arrow stands for.
    *
