@@ -61,7 +61,7 @@ const MSG_BTREE_K: u16 = 0x0013;
 /// bytes, so two probes with the same three fields are equal and a clone starts
 /// cold.
 ///
-/// A probe is only valid against the source [`probe`] was called on — it
+/// A probe is only valid against the file it was read from — it
 /// carries that file's offset sizes, and the memo is keyed by that file's
 /// offsets. Pairing one with a different file is guarded: the memo binds to its
 /// source's [identity](fieldglass_core::bytes::ByteSource::identity) on first
@@ -70,9 +70,8 @@ const MSG_BTREE_K: u16 = 0x0013;
 /// pass — they aliased, and the second was answered with the first's structure
 /// (#681).
 ///
-/// Every traversal function takes the file as [`addressed`](Self::addressed)
-/// returns it, so that the addresses the file states are offsets into what it
-/// reads. The superblock readers refuse a file whose superblock is not at 0 in
+/// Every traversal function takes the file as the probe addresses it, so
+/// that the addresses the file states are offsets into what it reads. The superblock readers refuse a file whose superblock is not at 0 in
 /// what they are given, so passing the raw bytes of a file with a userblock is
 /// an error rather than a walk of the wrong bytes.
 #[derive(Default)]

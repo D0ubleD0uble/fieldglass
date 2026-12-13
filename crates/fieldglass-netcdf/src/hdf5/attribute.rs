@@ -77,7 +77,7 @@ impl Hdf5Attribute {
     /// string. So `string` is reported for a variable-length string and for a
     /// fixed-length one with dimensions, and [`NcType::name`] otherwise.
     ///
-    /// The decision is made here, not on [`Datatype`], because the dataspace
+    /// The decision is made here, not on the datatype, because the dataspace
     /// belongs to the attribute and the datatype says nothing about it.
     ///
     /// [`NcType::name`]: crate::classic::NcType::name
@@ -396,8 +396,8 @@ impl Unread {
 }
 
 /// The attributes of one object that a listing read only in part or not at
-/// all, named with why (#1689): what [`list_attributes_with_unread`] returns
-/// beside the attributes it read.
+/// all, named with why (#1689): what a listing returns beside the attributes
+/// it read.
 ///
 /// Its [`Display`](std::fmt::Display) is the note
 /// [`crate::AttributesNotRead`] gives for a variable or the global

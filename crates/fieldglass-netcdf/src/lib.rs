@@ -59,7 +59,9 @@ pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErro
 // file it reads (#936).
 pub use fieldglass_core::SourceIdentity;
 // The axis and placement types the dataset view and the reader hand back.
-pub use fieldglass_core::cf::placement::SlicePlacement;
+// `SOURCE_ONLY` is the label `slice_placement` returns for a grid it
+// cannot place, so a caller can tell that answer from the others.
+pub use fieldglass_core::cf::placement::{SOURCE_ONLY, SlicePlacement};
 pub use fieldglass_core::cf::{AxisKind, SliceGeometry};
 pub use geometry::{CurvilinearCoords, DatasetView, RenderableVariable, VarView, detect_axis};
 

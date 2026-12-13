@@ -26,7 +26,7 @@ impl<S: ByteSource> NetcdfReader<S> {
     /// rebuilt because resolving it walks the whole file, and a caller placing
     /// many slices holds one already.
     ///
-    /// Returns [`GridGeometry::Unsupported`] with the label [`SOURCE_ONLY`]
+    /// Returns [`GridGeometry::Unsupported`] with the label [`SOURCE_ONLY`](crate::SOURCE_ONLY)
     /// whenever no family could place the grid. That is a real answer, not an
     /// error: the raster is still renderable in its own source projection, and
     /// it is the *safe* answer for a projected CRS this build cannot resolve.
@@ -38,7 +38,7 @@ impl<S: ByteSource> NetcdfReader<S> {
     /// A coordinate that states it is a latitude, by `units` such as
     /// `degrees_north` or by `standard_name = "latitude"`, and holds a value
     /// more than 0.001° past a pole is wrong per CF and is an error naming the
-    /// values (#1305), where it was placed as [`SOURCE_ONLY`]. So is a
+    /// values (#1305), where it was placed as [`SOURCE_ONLY`](crate::SOURCE_ONLY). So is a
     /// coordinate that cannot be read.
     pub fn slice_geometry(
         &self,

@@ -117,7 +117,7 @@ pub struct Hdf5Variable {
 /// A dataset the reader could not describe, and why. It would have been a
 /// variable: a station-record file or an OMI / TROPOMI granule stores one in an
 /// HDF5 compound or variable-length datatype, which is outside the subset
-/// [`super::datatype::decode`] maps to an [`NcType`].
+/// this reader maps to an [`NcType`].
 ///
 /// Reported rather than fatal (#550). One such dataset used to fail metadata
 /// resolution for the whole file, so a host showed nothing instead of

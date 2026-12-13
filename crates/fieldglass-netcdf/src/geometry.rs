@@ -93,7 +93,7 @@ impl VarView {
     }
 
     /// Apply the CF mask-and-scale this variable's own attributes call for to
-    /// values already decoded for it — [`crate::unpack_cf_data`] with this
+    /// values already decoded for it — `fieldglass_core::cf::resolvers::unpack_cf_data` with this
     /// variable's attributes, which are the only correct set for them.
     ///
     /// The decode ([`crate::NetcdfReader::decode_variable_raw`]) returns raw

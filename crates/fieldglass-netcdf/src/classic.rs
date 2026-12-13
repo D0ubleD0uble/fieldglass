@@ -208,7 +208,8 @@ pub struct Dimension {
     pub name: String,
     /// The dimension's length as the header declares it. For the record
     /// dimension this is the on-disk zero; its length at run time is
-    /// [`ClassicHeader::numrecs`], which [`variable_shape`] reads.
+    /// [`ClassicHeader::numrecs`], which
+    /// [`NetcdfReader::variable_shape`](crate::NetcdfReader::variable_shape) reads.
     pub length: u64,
     /// Whether this is the unlimited (record) dimension.
     pub is_record: bool,
@@ -248,7 +249,8 @@ impl Attribute {
 
 /// A NetCDF variable. Attribute decoding is shared with global attributes.
 /// `begin` and `vsize` come straight from the on-disk record; they locate the
-/// variable's data for [`decode_variable_raw`].
+/// variable's data for
+/// [`NetcdfReader::decode_variable_raw`](crate::NetcdfReader::decode_variable_raw).
 #[derive(Debug, Clone)]
 pub struct Variable {
     /// The variable's name as the header declares it.
@@ -290,7 +292,7 @@ impl Variable {
     /// multi-valued `missing_value` masks only its first entry — the same
     /// first-element limit [`fill_value`](Self::fill_value) already carries (a
     /// scalar `missing_value` is the common form); the CF unpack that follows
-    /// ([`crate::unpack_cf_data`]) masks the rest. Empty when the variable
+    /// (`fieldglass_core::cf::resolvers::unpack_cf_data`) masks the rest. Empty when the variable
     /// declares neither, the unmasked fast path.
     pub fn missing_sentinels(&self) -> Vec<f64> {
         ["_FillValue", "missing_value"]
