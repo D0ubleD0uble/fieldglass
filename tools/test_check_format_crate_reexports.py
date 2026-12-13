@@ -579,14 +579,13 @@ class TheRepoItselfPasses(unittest.TestCase):
                 "GridGeometry",
                 "LambertAzimuthalParams",
                 "SpectralTruncation",
-                "StoredRuns",
                 "SynthesizedField",
                 "TransverseMercatorParams",
             },
             "fieldglass-netcdf": {
                 # The array model a `DatasetView` is made of (#684), re-exported
-                # as `fieldglass_netcdf::array` because the classic header's
-                # own `Attribute` and `Dimension` hold those names at the root.
+                # as `fieldglass_netcdf::array` so its names read as they do in core,
+                # apart from the classic header's `ClassicAttribute` and `ClassicDimension`.
                 "ArrayDescription",
                 # The file as an array source, and the CF placement rules it is
                 # read by, which moved to core (#704). `Scan` left this set

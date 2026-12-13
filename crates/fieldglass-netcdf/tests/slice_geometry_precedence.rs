@@ -7,10 +7,10 @@
 //! Every case here is a `slice_geometry` call on a committed fixture, because
 //! the defect being guarded against is a file resolving to a family it is not.
 
+use fieldglass_core::cf::{CfMapping, SOURCE_ONLY, classify_grid_mapping};
 use fieldglass_core::projection::GridGeometry;
 use fieldglass_netcdf::NetcdfReader;
 use fieldglass_netcdf::array::Attribute;
-use fieldglass_netcdf::placement::{CfMapping, SOURCE_ONLY, classify_grid_mapping};
 
 const WRF_LAMBERT: &[u8] = include_bytes!("fixtures/wrf_lambert.nc");
 const WRF_MERCATOR: &[u8] = include_bytes!("fixtures/wrf_mercator.nc");
@@ -203,8 +203,8 @@ fn the_source_only_label_is_the_named_constant() {
 /// later simplification cannot quietly make the flag corner-derived.
 #[test]
 fn the_scan_is_read_from_the_axis_not_inferred_from_the_corners() {
+    use fieldglass_core::cf::synthesize_geometry;
     use fieldglass_netcdf::SliceGeometry;
-    use fieldglass_netcdf::synthesize_geometry;
 
     // Strictly descending: the flag is set, and the corners agree with it.
     let down: SliceGeometry = synthesize_geometry(&[0.0, 1.0], &[10.0, 5.0]).expect("resolves");

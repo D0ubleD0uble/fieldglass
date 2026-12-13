@@ -7,11 +7,11 @@
 //! checked against §3's own `numberOfDataPoints`, which is an independent
 //! statement of the same fact.
 
-use fieldglass_grib2::{Grib2Reader, GridTemplate, gds::GridDefinitionSection};
+use fieldglass_grib2::{Grib2Reader, GridDefinitionSection, GridTemplate};
 
 fn gds_of(bytes: &[u8]) -> GridDefinitionSection {
     let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("fixture parses");
-    (*reader.messages[0].gds).clone()
+    reader.messages()[0].gds().clone()
 }
 
 macro_rules! fixture {
@@ -117,7 +117,7 @@ fn a_malformed_healpix_section_is_refused() {
     // 17 octets into the template payload. Rather than compute that, find the
     // known-good Nside bytes and edit them in place.
     let reader = Grib2Reader::from_bytes(good.clone()).expect("baseline parses");
-    let GridTemplate::Healpix(t) = reader.messages[0].gds.template else {
+    let GridTemplate::Healpix(t) = reader.messages()[0].gds().template else {
         panic!("baseline is HEALPix");
     };
     assert_eq!(t.nside, 2);
@@ -137,7 +137,7 @@ fn a_malformed_healpix_section_is_refused() {
                 return false;
             };
             matches!(
-                reader.messages.first().map(|m| m.gds.template),
+                reader.messages().first().map(|m| m.gds().template),
                 Some(GridTemplate::Healpix(t)) if t.nside == 4
             )
         })

@@ -28,7 +28,7 @@ fn open(path: &str) -> Grib2Reader<Vec<u8>> {
 }
 
 fn template(reader: &Grib2Reader<Vec<u8>>) -> UnstructuredTemplate {
-    match reader.messages[0].gds.template {
+    match reader.messages()[0].gds().template {
         GridTemplate::Unstructured(t) => t,
         ref other => panic!("expected §3.101, got {other:?}"),
     }
@@ -38,7 +38,7 @@ fn template(reader: &Grib2Reader<Vec<u8>>) -> UnstructuredTemplate {
 fn template_3_101_carries_the_grid_it_names() {
     for path in [T_2M, CLAT, CLON] {
         let reader = open(path);
-        let gds = &reader.messages[0].gds;
+        let gds = &reader.messages()[0].gds();
         assert_eq!(gds.template_number, 101, "{path}");
         let t = template(&reader);
         assert_eq!(t.shape_of_earth, 6, "{path}");
@@ -83,7 +83,7 @@ fn values_decode_as_one_row_of_cells() {
 /// points. A field on the same grid is not.
 #[test]
 fn clat_and_clon_are_recognized_as_the_coordinates_of_their_grid() {
-    let lat = open(CLAT).messages[0]
+    let lat = open(CLAT).messages()[0]
         .unstructured_coordinate()
         .expect("CLAT is a coordinate");
     assert_eq!(lat.axis, CoordinateAxis::Latitude);
@@ -92,14 +92,14 @@ fn clat_and_clon_are_recognized_as_the_coordinates_of_their_grid() {
     assert_eq!(lat.grid.number_of_grid_in_reference, 1);
     assert_eq!(lat.grid.number_of_points, D2_CELLS);
 
-    let lon = open(CLON).messages[0]
+    let lon = open(CLON).messages()[0]
         .unstructured_coordinate()
         .expect("CLON is a coordinate");
     assert_eq!(lon.axis, CoordinateAxis::Longitude);
     assert_eq!(lon.grid, lat.grid);
 
     let field = open(T_2M);
-    assert_eq!(field.messages[0].unstructured_coordinate(), None);
+    assert_eq!(field.messages()[0].unstructured_coordinate(), None);
     // The field and its coordinates name one grid.
     assert_eq!(template(&field), lat.grid);
 
@@ -110,7 +110,7 @@ fn clat_and_clon_are_recognized_as_the_coordinates_of_their_grid() {
     assert_eq!(bytes[6], 0, "CLAT is discipline 0");
     bytes[6] = 10;
     let other = Grib2Reader::from_bytes(bytes).expect("still parses");
-    assert_eq!(other.messages[0].unstructured_coordinate(), None);
+    assert_eq!(other.messages()[0].unstructured_coordinate(), None);
 }
 
 /// The coordinates themselves: ICON-D2 covers central Europe, about 43.0°N to
@@ -131,23 +131,4 @@ fn clat_and_clon_values_are_degrees_over_the_d2_domain() {
     assert!(42.0 < lat_lo && lat_hi < 59.0, "lat {lat_lo}..{lat_hi}");
     let (lon_lo, lon_hi) = range(CLON);
     assert!(-5.0 < lon_lo && lon_hi < 21.0, "lon {lon_lo}..{lon_hi}");
-}
-
-/// A §3.101 shorter than its 35 octets is malformed, not a grid with fewer
-/// fields: truncating the UUID must refuse rather than read past the section.
-#[test]
-fn a_truncated_template_3_101_is_refused() {
-    let bytes = std::fs::read(T_2M).expect("fixture");
-    // Walk from past §0 to §3 (DWD writes a §2 between).
-    let mut at = 16;
-    while bytes[at + 4] != 3 {
-        at += u32::from_be_bytes(bytes[at..at + 4].try_into().expect("4")) as usize;
-    }
-    let section = &bytes[at..at + 35];
-    assert_eq!(section[..4], 35u32.to_be_bytes(), "§3.101 is 35 octets");
-    let mut short = section.to_vec();
-    short.truncate(34);
-    short[..4].copy_from_slice(&34u32.to_be_bytes());
-    assert!(fieldglass_grib2::gds::parse_grid_definition(&short).is_err());
-    assert!(fieldglass_grib2::gds::parse_grid_definition(section).is_ok());
 }

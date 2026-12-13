@@ -5,7 +5,7 @@ use fieldglass_core::bitmap::{bitmap_bit_len, unpack_bitmap};
 /// scan order: `true` means the corresponding value is present in the BDS,
 /// `false` means it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bitmap {
+pub(crate) struct Bitmap {
     /// Length of the section in bytes, from its own 3-octet length prefix.
     pub section_len: u32,
     /// Predefined bitmap indicator (0 = bitmap follows in this section).
@@ -20,7 +20,7 @@ pub struct Bitmap {
 /// returned `bits` has exactly that length. A bitmap holding fewer bits than
 /// that, after the unused trailing bits octet 4 declares, is an error; bits
 /// past the last point are ignored.
-pub fn parse_bitmap(bytes: &[u8], expected_count: usize) -> Result<Bitmap, FieldglassError> {
+pub(crate) fn parse_bitmap(bytes: &[u8], expected_count: usize) -> Result<Bitmap, FieldglassError> {
     if bytes.len() < 6 {
         return Err(FieldglassError::Parse(format!(
             "BMS too short for header: {} bytes",
@@ -219,5 +219,28 @@ mod tests {
             parse_bitmap(&bms, 16).unwrap_err(),
             FieldglassError::Parse(_)
         ));
+    }
+
+    /// BMS regression: an empty bitmap body with `unused_trailing > 0` previously
+    /// underflowed `len*8 - unused_trailing`. Must now surface as a parse error.
+    #[test]
+    fn bms_empty_body_with_unused_trailing_returns_parse_error() {
+        // section_len = 6 → bitmap body is empty; unused_trailing = 5 underflows
+        // the naive total_bits computation.
+        let bms = vec![0u8, 0, 6, 5, 0, 0];
+        let err = parse_bitmap(&bms, 0).expect_err("empty body + nonzero trailing must error");
+        assert!(
+            matches!(err.kind(), FieldglassError::Parse(_)),
+            "expected Parse error, got {err:?}"
+        );
+    }
+
+    /// BMS regression: `unused_trailing` larger than 8 × body bytes also underflows.
+    #[test]
+    fn bms_unused_trailing_exceeds_body_returns_parse_error() {
+        // Body = 1 byte = 8 bits; trailing = 200 makes the subtraction underflow.
+        let bms = vec![0u8, 0, 7, 200, 0, 0, 0xFF];
+        let err = parse_bitmap(&bms, 8).expect_err("oversize trailing must error");
+        assert!(matches!(err.kind(), FieldglassError::Parse(_)));
     }
 }

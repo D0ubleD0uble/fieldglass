@@ -23,7 +23,7 @@ const PL: [u32; 64] = [
 #[test]
 fn reduced_gaussian_gds_reports_geometry() {
     let reader = Grib1Reader::from_bytes(FIXTURE.to_vec()).expect("fixture parses");
-    let gds = reader.messages[0].gds.as_ref().expect("message has a GDS");
+    let gds = reader.messages()[0].gds().expect("message has a GDS");
     assert_eq!(gds.grid_type_name(), "reduced_gaussian");
     // Ni is the widest row (128); Nj is the 64-row count.
     assert_eq!(gds.dimensions(), Some((128, 64)));
@@ -74,7 +74,7 @@ fn decode_yields_native_point_count_matching_eccodes() {
 #[test]
 fn decode_message_raster_fills_the_shape_dimensions_promises() {
     let reader = Grib1Reader::from_bytes(FIXTURE.to_vec()).expect("fixture parses");
-    let gds = reader.messages[0].gds.as_ref().expect("message has a GDS");
+    let gds = reader.messages()[0].gds().expect("message has a GDS");
     let (ni, nj) = gds.dimensions().expect("a row-expanded raster shape");
     assert_eq!((ni, nj), (128, 64));
 
@@ -110,7 +110,7 @@ fn every_raster_row_comes_from_its_own_stored_row() {
     const SMOOTH: &[u8] = include_bytes!("fixtures/reduced_gg_n32_smooth.grib1");
 
     let reader = Grib1Reader::from_bytes(SMOOTH.to_vec()).expect("fixture parses");
-    let gds = reader.messages[0].gds.as_ref().expect("message has a GDS");
+    let gds = reader.messages()[0].gds().expect("message has a GDS");
     let (ni, _) = gds.dimensions().expect("a raster shape");
     let stored = reader
         .decode_message_values(0)
@@ -154,7 +154,7 @@ fn every_raster_row_comes_from_its_own_stored_row() {
 #[test]
 fn raster_bounds_places_the_expanded_raster() {
     let reader = Grib1Reader::from_bytes(FIXTURE.to_vec()).expect("fixture parses");
-    let gds = reader.messages[0].gds.as_ref().expect("message has a GDS");
+    let gds = reader.messages()[0].gds().expect("message has a GDS");
     let (width, _) = gds.dimensions().expect("a raster shape");
     assert_eq!(width, 128, "N32: the widest row is the 4N reference width");
 
@@ -189,7 +189,7 @@ fn raster_bounds_places_the_expanded_raster() {
 #[test]
 fn a_reduced_gaussian_grid_is_named_as_well_as_shaped() {
     let reader = Grib1Reader::from_bytes(FIXTURE.to_vec()).expect("parse");
-    let gds = reader.messages[0].gds.as_ref().expect("GDS");
+    let gds = reader.messages()[0].gds().expect("GDS");
 
     // eccodes 2.34.1: gridName = N32, isOctahedral = 0.
     assert_eq!(gds.size_label().as_deref(), Some("N32"));
@@ -226,7 +226,7 @@ fn a_reduced_gaussian_field_contours_once_expanded() {
     const SMOOTH: &[u8] = include_bytes!("fixtures/reduced_gg_n32_smooth.grib1");
 
     let reader = Grib1Reader::from_bytes(SMOOTH.to_vec()).expect("fixture parses");
-    let gds = reader.messages[0].gds.as_ref().expect("message has a GDS");
+    let gds = reader.messages()[0].gds().expect("message has a GDS");
     assert_eq!(
         gds.points_per_row(),
         Some(PL.as_slice()),

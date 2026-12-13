@@ -20,7 +20,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use fieldglass_grib2::{DecodeOptions, Grib2Reader};
+use fieldglass_grib2::{Grib2Reader, RasterOptions};
 
 /// Median of this many timed decodes, after one untimed warm-up.
 const ITERATIONS: usize = 7;
@@ -46,7 +46,7 @@ fn main() {
 
     let mut full_ms = f64::NAN;
     for reduction in 0u8..=5 {
-        let options = DecodeOptions::new(reduction);
+        let options = RasterOptions::new(reduction);
         let Ok(warm) = reader.decode_message_raster_with(0, options) else {
             println!("{reduction:>7}  {:>11}", "refused");
             continue;

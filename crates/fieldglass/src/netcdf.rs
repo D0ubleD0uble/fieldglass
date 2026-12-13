@@ -32,6 +32,9 @@
 //! [`Session::decode_slice`]: crate::Session::decode_slice
 //! [ADR-0006]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0006-one-umbrella-crate-and-host-bindings-over-it.md
 
+/// One 2-D plane cut out of a decoded variable. `fieldglass-netcdf` no longer
+/// re-exports this core helper (#1076), so it comes from `fieldglass-core`.
+pub use fieldglass_core::cf::extract_plane;
 /// What the view could not read of the attributes of what it still lists,
 /// named with why (#1604): [`NetcdfReader::view_with_unread`] and
 /// [`NetcdfArrays::with_unread`] take a host's own reader and view to the
@@ -54,7 +57,6 @@ pub use fieldglass_netcdf::presented_name;
 /// and this is that surface.
 pub use fieldglass_netcdf::{
     DatasetView, Hdf5Attribute, Hdf5Metadata, NetcdfBacking, NetcdfReader, RenderableVariable,
-    extract_plane,
 };
 
 /// Which axis a file's own conventions say is latitude or longitude.
@@ -69,10 +71,18 @@ pub use fieldglass_netcdf::{AxisKind, detect_axis};
 /// A host builds these in its own tests to check that a projected slice is
 /// placed where the file says, which is why they are part of the surface rather
 /// than an internal of the resolver.
-pub use fieldglass_netcdf::{GeostationaryGrid, WrfLambertGrid, WrfPolarStereoGrid};
+pub use fieldglass_core::cf::resolvers::{GeostationaryGrid, WrfLambertGrid, WrfPolarStereoGrid};
 
 /// Where one slice sits on the Earth.
 ///
 /// The geometry types a host's own lookup cache is keyed on, until that cache
 /// moves behind `Session` (#662).
-pub use fieldglass_netcdf::{SliceGeometry, placement};
+pub use fieldglass_netcdf::SliceGeometry;
+
+/// How a slice's placement was decided, and the `grid_mapping` families that
+/// decide it: the core types `NetcdfReader::slice_placement` reports through.
+pub mod placement {
+    pub use fieldglass_core::cf::placement::{
+        CfMapping, SOURCE_ONLY, SlicePlacement, classify_grid_mapping,
+    };
+}

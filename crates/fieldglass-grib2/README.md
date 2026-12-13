@@ -59,22 +59,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reader = Grib2Reader::from_bytes(bytes)?;
 
     for index in 0..reader.message_count() {
-        let msg = &reader.messages[index];
+        let msg = &reader.messages()[index];
         // `None` for the three families that are not a rectangle of values at
         // all — spherical-harmonic and bi-Fourier coefficients, and HEALPix
         // pixels, which have their own entry points and would refuse the call
         // below — and for a §3 template this build does not model.
-        let Some((ni, nj)) = msg.gds.dimensions() else {
+        let Some((ni, nj)) = msg.gds().dimensions() else {
             continue;
         };
 
         // Every scalar §5 packing reaches this one call — a caller never
-        // branches on `msg.drs.template_number`. `decode_message_raster` hands
+        // branches on `msg.drs().template_number`. `decode_message_raster` hands
         // back `ni · nj` values in row-major order whatever the message stored
         // (reduced rows widened, a `j`-consecutive grid transposed);
         // `decode_message_values` is the field exactly as stored.
         let values: Vec<Option<f64>> = reader.decode_message_raster(index)?;
-        println!("§5.{} {ni}x{nj}: {} values", msg.drs.template_number, values.len());
+        println!("§5.{} {ni}x{nj}: {} values", msg.drs().template_number, values.len());
     }
 
     Ok(())
@@ -99,7 +99,7 @@ returns `None` for any other message.
 Some fields are compressed with [JPEG 2000](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml), and that compression stores the
 picture as a stack of levels, each half the size of the one below. A zoomed-out
 map only needs a coarse level, and reading one costs much less.
-`decode_message_raster_with(index, DecodeOptions::new(1))` returns a raster at
+`decode_message_raster_with(index, RasterOptions::new(1))` returns a raster at
 half the width and height, 226×169 from the 451×337 RAP test file, with the
 grid that places it on the map. We measure the cost in processor instructions,
 counted with Valgrind's Callgrind, because that count is the same on any
@@ -111,10 +111,7 @@ your hardware.
 
 Those coarse values are averages the message doesn't contain, so the result
 is a different type, a `ReducedRaster`, which nothing that takes a decoded
-field (probing, contouring, statistics) will accept. This crate's
-`DecodeOptions` is unrelated to the type of the same name in the `fieldglass`
-crate, so a program that uses both should import one of them by its full
-path.
+field (probing, contouring, statistics) will accept.
 
 ## What it is not
 

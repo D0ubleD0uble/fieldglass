@@ -23,10 +23,10 @@ fn regular_latlon_2m_temperature_decodes_via_simple_packing() {
     // R ≈ 270 K. The compact size (1.2 KiB) makes it the canonical
     // end-to-end fixture for the §5–§7 path.
     let reader = Grib2Reader::from_bytes(REGULAR_LATLON.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 0, "simple packing");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 0, "simple packing");
 
-    let (ni, nj) = msg.gds.dimensions().expect("lat/lon has dims");
+    let (ni, nj) = msg.gds().dimensions().expect("lat/lon has dims");
     let expected = (ni as usize) * (nj as usize);
     let decoded = reader.decode_message_values(0).expect("decode");
     assert_eq!(decoded.len(), expected);
@@ -56,10 +56,10 @@ fn eta_lambert_decodes_msl_pressure_via_simple_packing() {
     // First message of the Eta archive: 93×65 Lambert grid, MSL pressure
     // forecast at T+24h, simple packing R=97392 Pa, E=0, D=0, 13 bits/value.
     let reader = Grib2Reader::from_bytes(ETA_LAMBERT.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 0, "Eta uses simple packing");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 0, "Eta uses simple packing");
 
-    let (ni, nj) = msg.gds.dimensions().expect("Lambert has dims");
+    let (ni, nj) = msg.gds().dimensions().expect("Lambert has dims");
     let expected = (ni as usize) * (nj as usize);
 
     let decoded = reader.decode_message_values(0).expect("decode");
@@ -93,14 +93,14 @@ fn ecmwf_reduced_gaussian_decodes_on_its_own_row_layout() {
     // Decode is sized to the storage layout (#503); the geometry and the
     // eccodes value cross-check live in `decode_reduced_gaussian.rs`.
     let reader = Grib2Reader::from_bytes(ECMWF_GAUSSIAN.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 0, "ECMWF uses simple packing");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 0, "ECMWF uses simple packing");
     let pl = msg
-        .gds
+        .gds()
         .points_per_row()
         .expect("a reduced grid lists its row widths");
     let stored: usize = pl.iter().map(|&n| n as usize).sum();
-    let (ni, nj) = msg.gds.dimensions().expect("a row-expanded raster shape");
+    let (ni, nj) = msg.gds().dimensions().expect("a row-expanded raster shape");
     assert!(
         stored < ni as usize * nj as usize,
         "the raster is larger than the field: {stored} points in a {ni}x{nj} shape",

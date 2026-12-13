@@ -18,74 +18,6 @@
 //!   chunks that exist would read the index short.
 //! * **An absent chunk is both fields set to `2^64 − 1`**, not a zero length.
 //!   A zero-length chunk at offset zero is a legal thing to write.
-//!
-//! # Axis order
-//!
-//! A `transpose` before `sharding_indexed` hands the sharding codec each shard
-//! in the transposed ("stored") axis order (#1343). [`ShardLayout`],
-//! [`Sharding`], [`ShardIndex`] and the inner chunks [`Sharding::decode_inner`]
-//! returns all work in that stored order: the inner shape, the shard's extent,
-//! the inner grid and the C order of an inner chunk's bytes.
-//! [`CodecChain::shard_order`] gives the permutation (`order[k]` is the array
-//! axis that became stored axis `k`; `None` means the orders agree).
-//!
-//! The shard's extent is passed as a [`StoredShape`], not a bare shape (#1368).
-//! [`StoredShape::new`] takes the array's own chunk shape and its codec chain
-//! and does the permutation, so a caller cannot hand the layout the array's
-//! order by mistake: a `&[usize]` does not compile there.
-//!
-//! ```
-//! use fieldglass_zarr::{ChunkDecoder, StoredShape};
-//! # fn main() -> Result<(), fieldglass_zarr::FieldglassError> {
-//! # let meta = r#"{"zarr_format": 3, "node_type": "array", "shape": [6, 8],
-//! #   "data_type": "float32", "fill_value": 0,
-//! #   "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [4, 8]}},
-//! #   "chunk_key_encoding": {"name": "default"},
-//! #   "codecs": [
-//! #     {"name": "transpose", "configuration": {"order": [1, 0]}},
-//! #     {"name": "sharding_indexed", "configuration": {"chunk_shape": [4, 2],
-//! #       "codecs": [{"name": "bytes", "configuration": {"endian": "little"}}],
-//! #       "index_codecs": [{"name": "bytes", "configuration": {"endian": "little"}},
-//! #                        {"name": "crc32c"}]}}]}"#;
-//! // An array of 4x8 chunks, transposed before it is sharded into 4x2 inner
-//! // chunks: the sharding codec sees each shard as 8x4, a 2x2 inner grid.
-//! let decoder = ChunkDecoder::from_v3_metadata(meta)?;
-//! let layout = decoder.chain().sharding().expect("sharded").layout();
-//! let shape = StoredShape::new(decoder.chunk_shape(), decoder.chain())?;
-//! assert_eq!(shape.as_slice(), [8, 4]);
-//! // Four inner chunks of sixteen bytes each, and a four-byte checksum.
-//! assert_eq!(layout.index_len(&shape)?, 4 * 16 + 4);
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! The array's own chunk shape, which before #1368 named a 1x4 grid for this
-//! 2x2 one without complaint, is no longer accepted:
-//!
-//! ```compile_fail,E0308
-//! # use fieldglass_zarr::ChunkDecoder;
-//! # fn main() -> Result<(), fieldglass_zarr::FieldglassError> {
-//! # let meta = r#"{"zarr_format": 3, "node_type": "array", "shape": [6, 8],
-//! #   "data_type": "float32", "fill_value": 0,
-//! #   "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [4, 8]}},
-//! #   "chunk_key_encoding": {"name": "default"},
-//! #   "codecs": [
-//! #     {"name": "transpose", "configuration": {"order": [1, 0]}},
-//! #     {"name": "sharding_indexed", "configuration": {"chunk_shape": [4, 2],
-//! #       "codecs": [{"name": "bytes", "configuration": {"endian": "little"}}],
-//! #       "index_codecs": [{"name": "bytes", "configuration": {"endian": "little"}},
-//! #                        {"name": "crc32c"}]}}]}"#;
-//! let decoder = ChunkDecoder::from_v3_metadata(meta)?;
-//! let layout = decoder.chain().sharding().expect("sharded").layout();
-//! layout.index_len(decoder.chunk_shape())?;
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! [`ChunkDecoder::decode_shard`](crate::ChunkDecoder::decode_shard) and
-//! [`ZarrStore`](crate::ZarrStore)'s reads undo the permutation, so they
-//! return the array's order. The [`ShardIndex`] a layout reads, and an inner
-//! chunk from [`Sharding::decode_inner`], stay in the stored order.
 
 use std::borrow::Cow;
 
@@ -116,7 +48,75 @@ pub const MAX_SHARD_ENTRIES: u64 = 1 << 20;
 ///
 /// Built only from the array's own chunk shape and its codec chain, which
 /// says what `transpose` precedes the sharding codec, so it is in the stored
-/// order whatever that order is. See the [module notes](self#axis-order).
+/// order whatever that order is.
+///
+/// # Axis order
+///
+/// A `transpose` before `sharding_indexed` hands the sharding codec each shard
+/// in the transposed ("stored") axis order (#1343). [`ShardLayout`],
+/// [`Sharding`], [`ShardIndex`] and the inner chunks [`Sharding::decode_inner`]
+/// returns all work in that stored order: the inner shape, the shard's extent,
+/// the inner grid and the C order of an inner chunk's bytes.
+/// [`CodecChain::shard_order`] gives the permutation (`order[k]` is the array
+/// axis that became stored axis `k`; `None` means the orders agree).
+///
+/// The shard's extent is passed as a [`StoredShape`], not a bare shape (#1368).
+/// [`StoredShape::new`] takes the array's own chunk shape and its codec chain
+/// and does the permutation, so a caller cannot hand the layout the array's
+/// order by mistake: a `&[usize]` does not compile there.
+///
+/// ```
+/// use fieldglass_zarr::{ChunkDecoder, StoredShape};
+/// # fn main() -> Result<(), fieldglass_zarr::FieldglassError> {
+/// # let meta = r#"{"zarr_format": 3, "node_type": "array", "shape": [6, 8],
+/// #   "data_type": "float32", "fill_value": 0,
+/// #   "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [4, 8]}},
+/// #   "chunk_key_encoding": {"name": "default"},
+/// #   "codecs": [
+/// #     {"name": "transpose", "configuration": {"order": [1, 0]}},
+/// #     {"name": "sharding_indexed", "configuration": {"chunk_shape": [4, 2],
+/// #       "codecs": [{"name": "bytes", "configuration": {"endian": "little"}}],
+/// #       "index_codecs": [{"name": "bytes", "configuration": {"endian": "little"}},
+/// #                        {"name": "crc32c"}]}}]}"#;
+/// // An array of 4x8 chunks, transposed before it is sharded into 4x2 inner
+/// // chunks: the sharding codec sees each shard as 8x4, a 2x2 inner grid.
+/// let decoder = ChunkDecoder::from_v3_metadata(meta)?;
+/// let layout = decoder.chain().sharding().expect("sharded").layout();
+/// let shape = StoredShape::new(decoder.chunk_shape(), decoder.chain())?;
+/// assert_eq!(shape.as_slice(), [8, 4]);
+/// // Four inner chunks of sixteen bytes each, and a four-byte checksum.
+/// assert_eq!(layout.index_len(&shape)?, 4 * 16 + 4);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The array's own chunk shape, which before #1368 named a 1x4 grid for this
+/// 2x2 one without complaint, is no longer accepted:
+///
+/// ```compile_fail,E0308
+/// # use fieldglass_zarr::ChunkDecoder;
+/// # fn main() -> Result<(), fieldglass_zarr::FieldglassError> {
+/// # let meta = r#"{"zarr_format": 3, "node_type": "array", "shape": [6, 8],
+/// #   "data_type": "float32", "fill_value": 0,
+/// #   "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [4, 8]}},
+/// #   "chunk_key_encoding": {"name": "default"},
+/// #   "codecs": [
+/// #     {"name": "transpose", "configuration": {"order": [1, 0]}},
+/// #     {"name": "sharding_indexed", "configuration": {"chunk_shape": [4, 2],
+/// #       "codecs": [{"name": "bytes", "configuration": {"endian": "little"}}],
+/// #       "index_codecs": [{"name": "bytes", "configuration": {"endian": "little"}},
+/// #                        {"name": "crc32c"}]}}]}"#;
+/// let decoder = ChunkDecoder::from_v3_metadata(meta)?;
+/// let layout = decoder.chain().sharding().expect("sharded").layout();
+/// layout.index_len(decoder.chunk_shape())?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// [`ChunkDecoder::decode_shard`](crate::ChunkDecoder::decode_shard) and
+/// [`ZarrStore`](crate::ZarrStore)'s reads undo the permutation, so they
+/// return the array's order. The [`ShardIndex`] a layout reads, and an inner
+/// chunk from [`Sharding::decode_inner`], stay in the stored order.
 ///
 /// Borrows the chunk shape when no `transpose` precedes the codec, so
 /// building one for an untransposed array allocates nothing.
@@ -170,6 +170,7 @@ impl<'a> StoredShape<'a> {
 }
 
 /// Which end of the shard the index sits at.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IndexLocation {
     /// The index precedes the chunk data.
@@ -196,7 +197,7 @@ pub struct Sharding {
 ///
 /// Every shape here is in the sharding codec's stored axis order, which
 /// differs from the array's when a `transpose` precedes the codec (#1343): see
-/// the [module notes](self#axis-order). The shard's extent comes in as a
+/// the [axis-order notes](StoredShape#axis-order). The shard's extent comes in as a
 /// [`StoredShape`], built from the array's chunk shape and codec chain, so
 /// the array's own order cannot be passed by mistake (#1368).
 ///

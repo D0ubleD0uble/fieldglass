@@ -17,9 +17,9 @@ const CLASSIC: &[u8] = include_bytes!("fixtures/netcdf_classic_dummy.nc");
 fn header() -> ClassicHeader {
     match NetcdfReader::from_bytes(CLASSIC.to_vec())
         .expect("classic fixture parses")
-        .backing
+        .backing()
     {
-        NetcdfBacking::Classic(h) => h,
+        NetcdfBacking::Classic(h) => h.clone(),
         other => panic!("expected Classic backing, got {:?}", other.label()),
     }
 }

@@ -41,15 +41,15 @@ fn assert_decode_matches_oracle(fixture: &str, expected_order: u64) {
     let (bytes, oracle) = load(fixture);
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
 
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 3, "{fixture}: DRS template 5.3");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 3, "{fixture}: DRS template 5.3");
     assert_eq!(
-        msg.drs.template_name(),
+        msg.drs().template_name(),
         "complex_spatial_diff",
         "{fixture}: template name",
     );
     let spd = msg
-        .drs
+        .drs()
         .complex_spatial_diff()
         .unwrap_or_else(|| panic!("{fixture}: §5 carries the spatial-diff template"));
     assert_eq!(

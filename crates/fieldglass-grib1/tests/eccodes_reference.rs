@@ -28,9 +28,7 @@
 //! them against; their effect is pinned by the value oracles in
 //! `decode_second_order_classic.rs` and `decode_ecmwf_complex.rs`.
 
-use fieldglass_grib1::{
-    Grib1Message, Grib1Reader, GridDescription, parse_bds_header, reader::level_value,
-};
+use fieldglass_grib1::{Grib1Message, Grib1Reader, GridDescription, level_value};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -100,13 +98,12 @@ fn assert_message_matches(
     reader: &Grib1Reader,
     snap: &serde_json::Map<String, Value>,
 ) {
-    let pds = &msg.pds;
+    let pds = msg.pds();
     // The BDS header is 11 octets plus the complex-packing extension; parsing
     // it here (rather than decoding values) is what the §4 keys compare
     // against.
-    let range = msg.bds_range;
-    let (bds_start, bds_end) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&reader.bytes()[bds_start..bds_end])
+    let bds = reader
+        .bds_header(msg.message_index())
         .unwrap_or_else(|e| panic!("{fixture}: BDS header parse failed: {e}"));
     let ext = bds.complex_extended;
 
@@ -121,7 +118,7 @@ fn assert_message_matches(
         // comparison says so. `check_*` records the key; a bare `true` does not.
         let pinned = match key.as_str() {
             // --- Product Definition Section ------------------------------
-            "editionNumber" => check_u64(key, expected, msg.is.edition as u64),
+            "editionNumber" => check_u64(key, expected, msg.is().edition as u64),
             "table2Version" => check_u64(key, expected, pds.table_version as u64),
             "centre" => check_u64(key, expected, pds.originating_centre as u64),
             "subCentre" => check_u64(key, expected, pds.sub_centre as u64),
@@ -152,21 +149,21 @@ fn assert_message_matches(
             "bitmapPresent" => check_bool(key, expected, pds.has_bms),
 
             // --- Grid Description Section --------------------------------
-            "gridType" => match &msg.gds {
+            "gridType" => match &msg.gds() {
                 Some(gds) => check_str(key, expected, eccodes_grid_type(gds)),
                 // No GDS: the grid comes from the predefined-grid catalog,
                 // which is cross-checked in `predefined_grid.rs`.
                 None => true,
             },
-            "Ni" | "Nx" => match msg.gds.as_ref().and_then(|g| g.dimensions()) {
+            "Ni" | "Nx" => match msg.gds().and_then(|g| g.dimensions()) {
                 Some((ni, _)) => check_u64(key, expected, ni as u64),
                 None => true,
             },
-            "Nj" | "Ny" => match msg.gds.as_ref().and_then(|g| g.dimensions()) {
+            "Nj" | "Ny" => match msg.gds().and_then(|g| g.dimensions()) {
                 Some((_, nj)) => check_u64(key, expected, nj as u64),
                 None => true,
             },
-            "numberOfDataPoints" => match msg.gds.as_ref().and_then(|g| g.num_data_points()) {
+            "numberOfDataPoints" => match msg.gds().and_then(|g| g.num_data_points()) {
                 Some(n) => check_u64(key, expected, n as u64),
                 None => true,
             },
@@ -186,18 +183,18 @@ fn assert_message_matches(
                 Some((_, _, _, Some(lo2))) => check_f64(key, expected, lo2),
                 _ => true,
             },
-            "iDirectionIncrementInDegrees" => match &msg.gds {
+            "iDirectionIncrementInDegrees" => match &msg.gds() {
                 Some(GridDescription::LatLon(g)) => check_f64(key, expected, g.di),
                 Some(GridDescription::RotatedLatLon(g)) => check_f64(key, expected, g.di),
                 Some(GridDescription::Gaussian(g)) => check_f64(key, expected, g.di),
                 _ => true,
             },
-            "jDirectionIncrementInDegrees" => match &msg.gds {
+            "jDirectionIncrementInDegrees" => match &msg.gds() {
                 Some(GridDescription::LatLon(g)) => check_f64(key, expected, g.dj),
                 Some(GridDescription::RotatedLatLon(g)) => check_f64(key, expected, g.dj),
                 _ => true,
             },
-            "DxInMetres" => match &msg.gds {
+            "DxInMetres" => match &msg.gds() {
                 Some(GridDescription::PolarStereographic(g)) => {
                     check_u64(key, expected, g.dx_m as u64)
                 }
@@ -206,7 +203,7 @@ fn assert_message_matches(
                 }
                 _ => true,
             },
-            "DyInMetres" => match &msg.gds {
+            "DyInMetres" => match &msg.gds() {
                 Some(GridDescription::PolarStereographic(g)) => {
                     check_u64(key, expected, g.dy_m as u64)
                 }
@@ -215,12 +212,12 @@ fn assert_message_matches(
                 }
                 _ => true,
             },
-            "orientationOfTheGridInDegrees" => match &msg.gds {
+            "orientationOfTheGridInDegrees" => match &msg.gds() {
                 Some(GridDescription::PolarStereographic(g)) => check_f64(key, expected, g.lov),
                 Some(GridDescription::LambertConformal(g)) => check_f64(key, expected, g.lov),
                 _ => true,
             },
-            "southPoleOnProjectionPlane" => match &msg.gds {
+            "southPoleOnProjectionPlane" => match &msg.gds() {
                 Some(GridDescription::PolarStereographic(g)) => {
                     check_bool(key, expected, g.south_pole)
                 }
@@ -252,7 +249,7 @@ fn assert_message_matches(
             // On a Gaussian grid `N` is the number of parallels between pole
             // and equator. On a spherical-harmonic message eccodes reuses the
             // name for the coefficient count, which is not a field we parse.
-            "N" => match &msg.gds {
+            "N" => match &msg.gds() {
                 Some(GridDescription::Gaussian(g)) => {
                     check_u64(key, expected, g.n_gaussians as u64)
                 }
@@ -264,7 +261,7 @@ fn assert_message_matches(
             // The row-length list of a reduced grid, compared element for
             // element. `numberOfDataPoints` only pins its sum, which any
             // redistribution of points between rows would survive.
-            "pl" => match &msg.gds {
+            "pl" => match &msg.gds() {
                 Some(GridDescription::ReducedLatLon(g)) => {
                     check_u32_array(key, expected, &g.points_per_row)
                 }
@@ -273,15 +270,15 @@ fn assert_message_matches(
                 }
                 _ => true,
             },
-            "J" => match &msg.gds {
+            "J" => match &msg.gds() {
                 Some(GridDescription::SphericalHarmonic(g)) => check_u64(key, expected, g.j as u64),
                 _ => true,
             },
-            "K" => match &msg.gds {
+            "K" => match &msg.gds() {
                 Some(GridDescription::SphericalHarmonic(g)) => check_u64(key, expected, g.k as u64),
                 _ => true,
             },
-            "M" => match &msg.gds {
+            "M" => match &msg.gds() {
                 Some(GridDescription::SphericalHarmonic(g)) => check_u64(key, expected, g.m as u64),
                 _ => true,
             },
@@ -289,7 +286,7 @@ fn assert_message_matches(
             // --- Binary Data Section -------------------------------------
             // The label our decoders route on, against the one eccodes' own
             // concept dispatch produces from the same flag bits.
-            "packingType" => match reader.packing_label(msg.message_index) {
+            "packingType" => match reader.packing_label(msg.message_index()) {
                 Some(label) => check_str(key, expected, label),
                 None => true,
             },
@@ -359,7 +356,7 @@ fn assert_message_matches(
 type GridCorner = (f64, f64, Option<f64>, Option<f64>);
 
 fn grid_corner(msg: &Grib1Message) -> Option<GridCorner> {
-    match msg.gds.as_ref()? {
+    match msg.gds()? {
         GridDescription::LatLon(g) => {
             Some((g.lat_first, g.lon_first, Some(g.lat_last), Some(g.lon_last)))
         }
@@ -382,8 +379,8 @@ fn grid_corner(msg: &Grib1Message) -> Option<GridCorner> {
     }
 }
 
-fn resolution_flags(msg: &Grib1Message) -> Option<&fieldglass_grib1::gds::ResolutionFlags> {
-    match msg.gds.as_ref()? {
+fn resolution_flags(msg: &Grib1Message) -> Option<&fieldglass_grib1::ResolutionFlags> {
+    match msg.gds()? {
         GridDescription::LatLon(g) => Some(&g.resolution_flags),
         GridDescription::RotatedLatLon(g) => Some(&g.resolution_flags),
         GridDescription::ReducedLatLon(g) => Some(&g.resolution_flags),
@@ -396,8 +393,8 @@ fn resolution_flags(msg: &Grib1Message) -> Option<&fieldglass_grib1::gds::Resolu
     }
 }
 
-fn scanning_mode(msg: &Grib1Message) -> Option<&fieldglass_grib1::gds::ScanningMode> {
-    match msg.gds.as_ref()? {
+fn scanning_mode(msg: &Grib1Message) -> Option<&fieldglass_grib1::ScanningMode> {
+    match msg.gds()? {
         GridDescription::LatLon(g) => Some(&g.scanning_mode),
         GridDescription::RotatedLatLon(g) => Some(&g.scanning_mode),
         GridDescription::ReducedLatLon(g) => Some(&g.scanning_mode),
@@ -506,16 +503,16 @@ fn assert_fixture_matches_snapshot(fixture: &str, bytes: &[u8]) {
         .unwrap_or_else(|| panic!("{fixture}: snapshot has no `messages` array"));
     assert_eq!(
         msgs.len(),
-        reader.messages.len(),
+        reader.messages().len(),
         "{fixture}: message count mismatch (snapshot={}, parser={})",
         msgs.len(),
-        reader.messages.len(),
+        reader.messages().len(),
     );
     for (i, msg_snap) in msgs.iter().enumerate() {
         let snap_obj = msg_snap
             .as_object()
             .unwrap_or_else(|| panic!("{fixture}: snapshot message {i} is not an object"));
-        assert_message_matches(fixture, &reader.messages[i], &reader, snap_obj);
+        assert_message_matches(fixture, &reader.messages()[i], &reader, snap_obj);
     }
 }
 
@@ -775,7 +772,7 @@ fn decode_for_comparison(
     index: usize,
 ) -> Result<(Vec<Option<f64>>, Decoded), fieldglass_core::FieldglassError> {
     let spectral = matches!(
-        reader.messages[index].gds,
+        reader.messages()[index].gds(),
         Some(GridDescription::SphericalHarmonic(_))
     );
     if spectral {

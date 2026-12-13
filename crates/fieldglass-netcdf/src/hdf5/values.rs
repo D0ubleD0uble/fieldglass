@@ -53,7 +53,7 @@ const MAX_BTREE_NODES: usize = 1 << 20;
 ///
 /// The whole dataset, held to the whole-variable budget. A caller that wants
 /// part of it wants [`read_dataset_region`], which reads only that part.
-pub fn read_dataset_values<S: ByteSource + ?Sized>(
+pub(crate) fn read_dataset_values<S: ByteSource + ?Sized>(
     source: &S,
     object_header_address: u64,
     probe: &Hdf5Probe,
@@ -77,7 +77,7 @@ pub fn read_dataset_values<S: ByteSource + ?Sized>(
 /// position. The chunk index is checked over the records the region reads: a
 /// record conflict elsewhere in the index fails a whole read and not this one,
 /// the way a record outside the shape fails neither.
-pub fn read_dataset_region<S: ByteSource + ?Sized>(
+pub(crate) fn read_dataset_region<S: ByteSource + ?Sized>(
     source: &S,
     object_header_address: u64,
     probe: &Hdf5Probe,
@@ -1758,7 +1758,7 @@ fn fill_value_default(body: &[u8]) -> Result<Option<Vec<u8>>, FieldglassError> {
 
 /// The numeric sentinel values that mask a point: the `_FillValue` and the CF
 /// `missing_value` *attributes*, widened to `f64`. Mirrors the classic path
-/// ([`crate::classic::Variable::missing_sentinels`]): only explicit attributes
+/// ([`crate::classic::ClassicVariable::missing_sentinels`]): only explicit attributes
 /// mask (the HDF5 storage fill default does not), `libnetcdf` masks a point
 /// equal to either, and a multi-valued `missing_value` contributes only its
 /// first element here; the CF unpack that follows ([`crate::unpack_cf_data`])

@@ -25,10 +25,10 @@ fn parse_ref(text: &str) -> Vec<f64> {
 /// is baked into the fixture at encode time).
 fn check(bytes: &[u8], expected: &str, bif: (u32, u32), trunc: u8) {
     let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 53, "§5 template 5.53");
-    assert_eq!(msg.drs.template_name(), "bifourier_complex");
-    assert_eq!(msg.gds.template_name(), "bifourier");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 53, "§5 template 5.53");
+    assert_eq!(msg.drs().template_name(), "bifourier_complex");
+    assert_eq!(msg.gds().template_name(), "bifourier");
     // Coefficients, not a grid: the scalar path must refuse it and point at the
     // bi-Fourier entry point.
     let scalar = reader.decode_message_values(0);
@@ -37,7 +37,7 @@ fn check(bytes: &[u8], expected: &str, bif: (u32, u32), trunc: u8) {
         "scalar decode refers callers to the bi-Fourier entry point"
     );
 
-    let bf = msg.gds.bifourier().expect("§3 bi-Fourier template");
+    let bf = msg.gds().bifourier().expect("§3 bi-Fourier template");
     assert_eq!((bf.bif_i, bf.bif_j), bif);
     assert_eq!(bf.truncation_type, trunc);
 
@@ -105,8 +105,8 @@ fn bifourier_ieee32_unpacked_subset_matches_eccodes() {
         Grib2Reader::from_bytes(include_bytes!("fixtures/bifourier_ellipse_ieee32.grib2").to_vec())
             .expect("parse");
     assert_eq!(
-        reader.messages[0]
-            .drs
+        reader.messages()[0]
+            .drs()
             .bifourier()
             .expect("bi-Fourier §5")
             .unpacked_subset_precision,

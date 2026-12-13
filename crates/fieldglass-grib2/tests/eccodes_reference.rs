@@ -26,9 +26,10 @@
 //! every arm, is coverage in name only, which is how §5 came to be listed here
 //! for years while being compared nowhere (#475).
 
+use fieldglass_core::StoredRuns;
 use fieldglass_grib2::{
     ConstituentTemplate, Grib2Reader, GridTemplate, SCAN_ALTERNATE_ROWS, SCAN_J_CONSECUTIVE,
-    ScaledLimit, UnstructuredTemplate, parse_bit_map,
+    ScaledLimit, UnstructuredTemplate,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -87,8 +88,8 @@ fn assert_message_matches(
         };
         let pinned = match key.as_str() {
             // §0 Indicator
-            "discipline" => check_u64(key, expected, msg.is.discipline as u64),
-            "editionNumber" => check_u64(key, expected, msg.is.edition as u64),
+            "discipline" => check_u64(key, expected, msg.is().discipline as u64),
+            "editionNumber" => check_u64(key, expected, msg.is().edition as u64),
             // eccodes hands out each field of a multi-field message as a
             // message of its own, rebuilt from the sections that apply to it,
             // and its `totalLength` is that message's (#1840). The spec's is §0
@@ -97,46 +98,48 @@ fn assert_message_matches(
             // length here: §0, §1, the §2 to §7 that apply, and §8, which still
             // checks every section length the reader recorded.
             "totalLength" if fields > 1 => {
-                let lus = msg.lus_range.map_or(0, |r| r.len);
+                let lus = msg.lus_range().map_or(0, |r| r.len);
                 let rebuilt = 16
-                    + u64::from(msg.ids.section_length)
+                    + u64::from(msg.ids().section_length)
                     + lus
-                    + u64::from(msg.gds.section_length)
-                    + u64::from(msg.pds.section_length)
-                    + u64::from(msg.drs.section_length)
-                    + msg.bms_range.len
-                    + msg.ds_range.len
+                    + u64::from(msg.gds().section_length)
+                    + u64::from(msg.pds().section_length)
+                    + u64::from(msg.drs().section_length)
+                    + msg.bms_range().len
+                    + msg.ds_range().len
                     + 4;
                 check_u64(key, expected, rebuilt)
             }
-            "totalLength" => check_u64(key, expected, msg.is.total_length),
+            "totalLength" => check_u64(key, expected, msg.is().total_length),
 
             // §1 Identification
-            "centre" => check_u64(key, expected, msg.ids.centre as u64),
-            "subCentre" => check_u64(key, expected, msg.ids.sub_centre as u64),
+            "centre" => check_u64(key, expected, msg.ids().centre as u64),
+            "subCentre" => check_u64(key, expected, msg.ids().sub_centre as u64),
             "significanceOfReferenceTime" => {
-                check_u64(key, expected, msg.ids.reference_time_significance as u64)
+                check_u64(key, expected, msg.ids().reference_time_significance as u64)
             }
             "dataDate" => check_u64(
                 key,
                 expected,
-                msg.ids.year as u64 * 10_000 + msg.ids.month as u64 * 100 + msg.ids.day as u64,
+                msg.ids().year as u64 * 10_000
+                    + msg.ids().month as u64 * 100
+                    + msg.ids().day as u64,
             ),
             "dataTime" => check_u64(
                 key,
                 expected,
-                msg.ids.hour as u64 * 100 + msg.ids.minute as u64,
+                msg.ids().hour as u64 * 100 + msg.ids().minute as u64,
             ),
             "productionStatusOfProcessedData" => {
-                check_u64(key, expected, msg.ids.production_status as u64)
+                check_u64(key, expected, msg.ids().production_status as u64)
             }
-            "typeOfProcessedData" => check_u64(key, expected, msg.ids.data_type as u64),
+            "typeOfProcessedData" => check_u64(key, expected, msg.ids().data_type as u64),
 
             // §3 Grid Definition
             "gridDefinitionTemplateNumber" => {
-                check_u64(key, expected, msg.gds.template_number as u64)
+                check_u64(key, expected, msg.gds().template_number as u64)
             }
-            "shapeOfTheEarth" => match &msg.gds.template {
+            "shapeOfTheEarth" => match &msg.gds().template {
                 GridTemplate::LatLon(t) => check_u64(key, expected, t.shape_of_earth as u64),
                 GridTemplate::RotatedLatLon(t) => check_u64(key, expected, t.shape_of_earth as u64),
                 GridTemplate::Mercator(t) => check_u64(key, expected, t.shape_of_earth as u64),
@@ -162,44 +165,44 @@ fn assert_message_matches(
                 // A template added later needs its own arm here.
                 other => panic!("shapeOfTheEarth: no arm for {other:?}"),
             },
-            "numberOfDataPoints" => check_u64(key, expected, msg.gds.num_data_points as u64),
+            "numberOfDataPoints" => check_u64(key, expected, msg.gds().num_data_points as u64),
             // A reduced grid's `dimensions()` reports the raster its rows
             // expand into (#503), which is not the message's `Ni` — but eccodes
             // emits `Ni: null` for one, and a null snapshot value is skipped
             // before this dispatch, so the two never meet. Anything that does
             // reach here declares a real `Ni`.
-            "Ni" => match msg.gds.dimensions() {
+            "Ni" => match msg.gds().dimensions() {
                 Some((ni, _)) => check_u64(key, expected, ni as u64),
                 None => true, // no raster at all: spectral, bi-Fourier, HEALPix
             },
-            "Nj" => match msg.gds.dimensions() {
+            "Nj" => match msg.gds().dimensions() {
                 Some((_, nj)) => check_u64(key, expected, nj as u64),
-                None => match &msg.gds.template {
+                None => match &msg.gds().template {
                     GridTemplate::Gaussian(t) => check_u64(key, expected, t.nj as u64),
                     _ => true,
                 },
             },
-            "latitudeOfFirstGridPointInDegrees" => match msg.gds.bounds() {
+            "latitudeOfFirstGridPointInDegrees" => match msg.gds().bounds() {
                 Some(c) => check_f64(key, expected, c.lat_first),
                 None => true,
             },
-            "longitudeOfFirstGridPointInDegrees" => match msg.gds.bounds() {
+            "longitudeOfFirstGridPointInDegrees" => match msg.gds().bounds() {
                 Some(c) => check_f64(key, expected, c.lon_first),
                 None => true,
             },
-            "latitudeOfLastGridPointInDegrees" => match &msg.gds.template {
+            "latitudeOfLastGridPointInDegrees" => match &msg.gds().template {
                 GridTemplate::LatLon(t) => check_f64(key, expected, t.la2),
                 GridTemplate::RotatedLatLon(t) => check_f64(key, expected, t.la2),
                 GridTemplate::Gaussian(t) => check_f64(key, expected, t.la2),
                 _ => true,
             },
-            "longitudeOfLastGridPointInDegrees" => match &msg.gds.template {
+            "longitudeOfLastGridPointInDegrees" => match &msg.gds().template {
                 GridTemplate::LatLon(t) => check_f64(key, expected, t.lo2),
                 GridTemplate::RotatedLatLon(t) => check_f64(key, expected, t.lo2),
                 GridTemplate::Gaussian(t) => check_f64(key, expected, t.lo2),
                 _ => true,
             },
-            "iDirectionIncrementInDegrees" => match &msg.gds.template {
+            "iDirectionIncrementInDegrees" => match &msg.gds().template {
                 GridTemplate::LatLon(t) => match t.di {
                     Some(di) => check_f64(key, expected, di),
                     None => true,
@@ -214,7 +217,7 @@ fn assert_message_matches(
                 },
                 _ => true,
             },
-            "jDirectionIncrementInDegrees" => match &msg.gds.template {
+            "jDirectionIncrementInDegrees" => match &msg.gds().template {
                 GridTemplate::LatLon(t) => match t.dj {
                     Some(dj) => check_f64(key, expected, dj),
                     None => true,
@@ -232,11 +235,11 @@ fn assert_message_matches(
             // templates state no scanning mode and have nothing to compare;
             // eccodes ships neither key for them, or for HEALPix, so those
             // snapshots skip these arms on the `is_null` check above.
-            "jPointsAreConsecutive" => match msg.gds.scanning_mode() {
+            "jPointsAreConsecutive" => match msg.gds().scanning_mode() {
                 Some(sm) => check_bool(key, expected, sm & SCAN_J_CONSECUTIVE != 0),
                 None => true,
             },
-            "alternativeRowScanning" => match msg.gds.scanning_mode() {
+            "alternativeRowScanning" => match msg.gds().scanning_mode() {
                 Some(sm) => check_bool(key, expected, sm & SCAN_ALTERNATE_ROWS != 0),
                 None => true,
             },
@@ -271,33 +274,33 @@ fn assert_message_matches(
 
             // §4 Product Definition
             "productDefinitionTemplateNumber" => {
-                check_u64(key, expected, msg.pds.template_number as u64)
+                check_u64(key, expected, msg.pds().template_number as u64)
             }
-            "parameterCategory" => match msg.pds.common() {
+            "parameterCategory" => match msg.pds().common() {
                 Some(c) => check_u64(key, expected, c.parameter_category as u64),
                 None => true,
             },
-            "parameterNumber" => match msg.pds.common() {
+            "parameterNumber" => match msg.pds().common() {
                 Some(c) => check_u64(key, expected, c.parameter_number as u64),
                 None => true,
             },
-            "typeOfGeneratingProcess" => match msg.pds.common() {
+            "typeOfGeneratingProcess" => match msg.pds().common() {
                 Some(c) => check_u64(key, expected, c.generating_process_type as u64),
                 None => true,
             },
-            "indicatorOfUnitOfTimeRange" => match msg.pds.common() {
+            "indicatorOfUnitOfTimeRange" => match msg.pds().common() {
                 Some(c) => check_u64(key, expected, c.forecast_time_unit as u64),
                 None => true,
             },
-            "forecastTime" => match msg.pds.common() {
+            "forecastTime" => match msg.pds().common() {
                 Some(c) => check_i64(key, expected, c.forecast_time),
                 None => true,
             },
-            "typeOfFirstFixedSurface" => match msg.pds.common() {
+            "typeOfFirstFixedSurface" => match msg.pds().common() {
                 Some(c) => check_u64(key, expected, c.first_surface.surface_type as u64),
                 None => true,
             },
-            "scaleFactorOfFirstFixedSurface" => match msg.pds.common() {
+            "scaleFactorOfFirstFixedSurface" => match msg.pds().common() {
                 Some(c) => check_i64(
                     key,
                     expected,
@@ -305,18 +308,18 @@ fn assert_message_matches(
                 ),
                 None => true,
             },
-            "scaledValueOfFirstFixedSurface" => match msg.pds.common() {
+            "scaledValueOfFirstFixedSurface" => match msg.pds().common() {
                 Some(c) => check_i64(key, expected, c.first_surface.scaled_value.unwrap_or(0)),
                 None => true,
             },
             // The layer's bottom. eccodes writes `null` for a factor or value
             // coded missing, which the loop skips, so these compare only what
             // it states.
-            "typeOfSecondFixedSurface" => match msg.pds.common() {
+            "typeOfSecondFixedSurface" => match msg.pds().common() {
                 Some(c) => check_u64(key, expected, c.second_surface.surface_type as u64),
                 None => true,
             },
-            "scaleFactorOfSecondFixedSurface" => match msg.pds.common() {
+            "scaleFactorOfSecondFixedSurface" => match msg.pds().common() {
                 Some(c) => check_i64(
                     key,
                     expected,
@@ -324,7 +327,7 @@ fn assert_message_matches(
                 ),
                 None => true,
             },
-            "scaledValueOfSecondFixedSurface" => match msg.pds.common() {
+            "scaledValueOfSecondFixedSurface" => match msg.pds().common() {
                 Some(c) => check_i64(key, expected, c.second_surface.scaled_value.unwrap_or(0)),
                 None => true,
             },
@@ -345,19 +348,19 @@ fn assert_message_matches(
                 Some(s) => check_u64(key, expected, s.stat_length as u64),
                 None => missing_interval(fixture, key),
             },
-            "yearOfEndOfOverallTimeInterval" => match msg.pds.stats() {
+            "yearOfEndOfOverallTimeInterval" => match msg.pds().stats() {
                 Some(s) => check_u64(key, expected, s.end_year as u64),
                 None => missing_interval(fixture, key),
             },
-            "monthOfEndOfOverallTimeInterval" => match msg.pds.stats() {
+            "monthOfEndOfOverallTimeInterval" => match msg.pds().stats() {
                 Some(s) => check_u64(key, expected, s.end_month as u64),
                 None => missing_interval(fixture, key),
             },
-            "dayOfEndOfOverallTimeInterval" => match msg.pds.stats() {
+            "dayOfEndOfOverallTimeInterval" => match msg.pds().stats() {
                 Some(s) => check_u64(key, expected, s.end_day as u64),
                 None => missing_interval(fixture, key),
             },
-            "hourOfEndOfOverallTimeInterval" => match msg.pds.stats() {
+            "hourOfEndOfOverallTimeInterval" => match msg.pds().stats() {
                 Some(s) => check_u64(key, expected, s.end_hour as u64),
                 None => missing_interval(fixture, key),
             },
@@ -423,17 +426,17 @@ fn assert_message_matches(
             // JPEG 2000, spectral and second-order messages unchecked — most of
             // the corpus.
             "dataRepresentationTemplateNumber" => {
-                check_u64(key, expected, msg.drs.template_number as u64)
+                check_u64(key, expected, msg.drs().template_number as u64)
             }
-            "referenceValue" => match packing_params(&msg.drs) {
+            "referenceValue" => match packing_params(msg.drs()) {
                 Some(p) => check_f64(key, expected, p.reference_value as f64),
                 None => true,
             },
-            "binaryScaleFactor" => match packing_params(&msg.drs) {
+            "binaryScaleFactor" => match packing_params(msg.drs()) {
                 Some(p) => check_i64(key, expected, p.binary_scale_factor as i64),
                 None => true,
             },
-            "decimalScaleFactor" => match &msg.drs.template {
+            "decimalScaleFactor" => match &msg.drs().template {
                 // Template 5.200 spends one octet on `D` and declares it
                 // `unsigned[1]`, so eccodes' *key* reports the raw byte (129)
                 // while eccodes' own run-length decoder folds the same byte
@@ -444,28 +447,23 @@ fn assert_message_matches(
                 fieldglass_grib2::DataRepresentationTemplate::RunLength(t) => {
                     check_u64(key, expected, sign_magnitude_octet(t.decimal_scale_factor))
                 }
-                _ => match packing_params(&msg.drs) {
+                _ => match packing_params(msg.drs()) {
                     Some(p) => check_i64(key, expected, p.decimal_scale_factor as i64),
                     None => true,
                 },
             },
-            "bitsPerValue" => match packing_params(&msg.drs) {
+            "bitsPerValue" => match packing_params(msg.drs()) {
                 Some(p) => check_u64(key, expected, p.bits_per_value as u64),
                 None => true,
             },
 
             // §6 Bit-Map
             "bitMapIndicator" => {
-                let range = msg.bms_range;
-                let (start, end) = (range.start as usize, (range.start + range.len) as usize);
-                // grid_points argument is only used by the inline-bitmap
-                // branch, and that path needs an accurate count; use the
-                // GDS-declared num_data_points so this works for every
-                // template.
-                let grid_points = msg.gds.num_data_points as usize;
-                let bms =
-                    parse_bit_map(&raw_file_bytes[start..end], grid_points).expect("BMS parse");
-                check_u64(key, expected, bms.indicator as u64)
+                // Octet 6 of the §6 the message resolved for this field: the
+                // indicator itself, read from the file rather than through the
+                // section parser, which is internal to the crate (#1076).
+                let at = msg.bms_range().start as usize + 5;
+                check_u64(key, expected, u64::from(raw_file_bytes[at]))
             }
 
             unknown => panic!(
@@ -482,12 +480,12 @@ fn assert_message_matches(
 fn first_time_range(
     msg: &fieldglass_grib2::Grib2Message,
 ) -> Option<&fieldglass_grib2::TimeRangeSpec> {
-    msg.pds.stats().and_then(|s| s.specs.first())
+    msg.pds().stats().and_then(|s| s.specs.first())
 }
 
 /// The §3.101 template, for a message on an unstructured grid.
 fn unstructured(msg: &fieldglass_grib2::Grib2Message) -> Option<UnstructuredTemplate> {
-    match msg.gds.template {
+    match msg.gds().template {
         GridTemplate::Unstructured(t) => Some(t),
         _ => None,
     }
@@ -503,7 +501,7 @@ fn not_read(fixture: &str, key: &str) -> bool {
 /// `[type, member, count]` of the ensemble block, for a template that has one.
 fn ensemble(msg: &fieldglass_grib2::Grib2Message) -> Option<[u8; 3]> {
     use fieldglass_grib2::ProductTemplate as T;
-    match &msg.pds.template {
+    match &msg.pds().template {
         T::EnsembleTimeInterval(t) => Some([
             t.ensemble_type,
             t.perturbation_number,
@@ -524,7 +522,7 @@ fn ensemble(msg: &fieldglass_grib2::Grib2Message) -> Option<[u8; 3]> {
 /// How many members the ensemble has: the ensemble block's count, or the
 /// count 4.2 and 4.12 write after their derived forecast.
 fn forecasts_in_ensemble(msg: &fieldglass_grib2::Grib2Message) -> Option<u8> {
-    match &msg.pds.template {
+    match &msg.pds().template {
         fieldglass_grib2::ProductTemplate::SharedLayout(t) if matches!(t.number, 2 | 12) => {
             t.qualifier.get(1).copied()
         }
@@ -534,7 +532,7 @@ fn forecasts_in_ensemble(msg: &fieldglass_grib2::Grib2Message) -> Option<u8> {
 
 /// The chemistry or aerosol template, when the message is in one.
 fn constituent(msg: &fieldglass_grib2::Grib2Message) -> Option<&ConstituentTemplate> {
-    match &msg.pds.template {
+    match &msg.pds().template {
         fieldglass_grib2::ProductTemplate::Constituent(t) => Some(t),
         _ => None,
     }
@@ -794,20 +792,20 @@ fn assert_fixture_matches_snapshot(fixture: &str, bytes: &[u8]) {
         .unwrap_or_else(|| panic!("{fixture}: snapshot has no `messages` array"));
     assert_eq!(
         msgs.len(),
-        reader.messages.len(),
+        reader.messages().len(),
         "{fixture}: message count mismatch (snapshot={}, parser={})",
         msgs.len(),
-        reader.messages.len(),
+        reader.messages().len(),
     );
     for (i, msg_snap) in msgs.iter().enumerate() {
         let snap_obj = msg_snap
             .as_object()
             .unwrap_or_else(|| panic!("{fixture}: snapshot message {i} is not an object"));
-        let msg = &reader.messages[i];
+        let msg = &reader.messages()[i];
         let fields = reader
-            .messages
+            .messages()
             .iter()
-            .filter(|m| m.byte_offset == msg.byte_offset)
+            .filter(|m| m.byte_offset() == msg.byte_offset())
             .count();
         assert_message_matches(fixture, msg, fields, snap_obj, bytes);
     }
@@ -1147,7 +1145,7 @@ fn decode_for_comparison(
             Decoded::Coefficients,
         ))
     };
-    match &reader.messages[index].gds.template {
+    match &reader.messages()[index].gds().template {
         // eccodes reports a spectral message's `values` as the coefficient
         // list, real and imaginary interleaved — the same order and length
         // `decode_spectral_message` produces.
@@ -1159,7 +1157,7 @@ fn decode_for_comparison(
         }
         _ => {
             let mut values = reader.decode_message_values(index)?;
-            put_back_in_storage_order(&reader.messages[index].gds, &mut values);
+            put_back_in_storage_order(reader.messages()[index].gds(), &mut values);
             Ok((values, Decoded::Field))
         }
     }
@@ -1194,10 +1192,10 @@ fn put_back_in_storage_order(
         return;
     }
     match gds.points_per_row() {
-        Some(pl) => fieldglass_grib2::undo_alternate_reduced_rows(values, pl),
+        Some(pl) => fieldglass_core::reverse_alternate_runs(values, StoredRuns::Ragged(pl)),
         None => {
             if let Some((ni, _)) = gds.dimensions() {
-                fieldglass_grib2::undo_alternate_rows(values, ni as usize);
+                fieldglass_core::reverse_alternate_runs(values, StoredRuns::Uniform(ni as usize));
             }
         }
     }

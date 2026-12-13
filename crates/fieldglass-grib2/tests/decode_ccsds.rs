@@ -44,14 +44,22 @@ fn assert_decode_matches_oracle(fixture: &str) {
     let (bytes, oracle) = load(fixture);
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
 
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 42, "{fixture}: DRS template 5.42");
-    assert_eq!(msg.drs.template_name(), "ccsds", "{fixture}: template name");
+    let msg = &reader.messages()[0];
+    assert_eq!(
+        msg.drs().template_number,
+        42,
+        "{fixture}: DRS template 5.42"
+    );
+    assert_eq!(
+        msg.drs().template_name(),
+        "ccsds",
+        "{fixture}: template name"
+    );
 
     // §5 packing parameters must match the eccodes oracle exactly.
     let s5 = &oracle["section5"];
     let t = msg
-        .drs
+        .drs()
         .ccsds()
         .unwrap_or_else(|| panic!("{fixture}: §5 carries the CCSDS template"));
     assert_eq!(
@@ -207,11 +215,11 @@ fn assert_flags_decode_to_source(fixture: &str, source: &str, flags: u8) {
             .unwrap_or_else(|e| panic!("{name}: parse: {e:?}"))
     };
     let (new, old) = (read(fixture), read(source));
-    let t = new.messages[0].drs.ccsds().expect("5.42");
+    let t = new.messages()[0].drs().ccsds().expect("5.42");
     assert_eq!(t.ccsds_flags, flags, "{fixture}: ccsdsFlags");
     assert_ne!(
         t.ccsds_flags,
-        old.messages[0].drs.ccsds().unwrap().ccsds_flags,
+        old.messages()[0].drs().ccsds().unwrap().ccsds_flags,
         "{fixture}: must differ from its source's flags"
     );
     let got = new.decode_message_values(0).expect("flagged decode");
@@ -257,13 +265,13 @@ fn ccsds_flags46_decodes_only_because_pad_rsi_is_cleared() {
 
     let bytes = std::fs::read("tests/fixtures/ccsds_flags46_12bit.grib2").expect("read fixture");
     let reader = Grib2Reader::from_bytes(bytes.clone()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let t = msg.drs.ccsds().expect("5.42");
+    let msg = &reader.messages()[0];
+    let t = msg.drs().ccsds().expect("5.42");
     // §7 less its five-byte header.
-    let start = usize::try_from(msg.ds_range.start).unwrap() + 5;
-    let end = usize::try_from(msg.ds_range.start + msg.ds_range.len).unwrap();
+    let start = usize::try_from(msg.ds_range().start).unwrap() + 5;
+    let end = usize::try_from(msg.ds_range().start + msg.ds_range().len).unwrap();
     let payload = &bytes[start..end];
-    let count = msg.drs.num_data_points as usize;
+    let count = msg.drs().num_data_points as usize;
 
     let params = |flags: Flags| {
         Params::new(

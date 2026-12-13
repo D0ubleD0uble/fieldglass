@@ -54,7 +54,7 @@ pub(crate) fn max_output(input_len: usize) -> usize {
 /// As with LZ4, the length is a parameter: the stream states no output size,
 /// and the blosc container's `neblock` is the only statement of it. A stream
 /// that decodes to a different length is a corrupt block.
-pub fn decompress(input: &[u8], expected: usize) -> Result<Vec<u8>, FieldglassError> {
+pub(crate) fn decompress(input: &[u8], expected: usize) -> Result<Vec<u8>, FieldglassError> {
     if input.is_empty() {
         return if expected == 0 {
             Ok(Vec::new())

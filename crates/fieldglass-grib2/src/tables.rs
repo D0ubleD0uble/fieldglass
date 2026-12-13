@@ -415,6 +415,7 @@ pub fn lookup_statistical_process(value: u8) -> Option<&'static str> {
 /// all resolve on the same keys — DWD needs §4 context on top of the triple —
 /// so this is the one place that grows a field, rather than every signature
 /// that threads it.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Originator {
     /// §1 octets 6-7, WMO Common Code Table C-11.
@@ -427,7 +428,8 @@ pub struct Originator {
 
 impl Originator {
     /// The three §1 codes that together select a center's local tables.
-    pub fn new(centre: u16, sub_centre: u16, local_tables_version: u8) -> Self {
+    #[must_use]
+    pub const fn new(centre: u16, sub_centre: u16, local_tables_version: u8) -> Self {
         Self {
             centre,
             sub_centre,

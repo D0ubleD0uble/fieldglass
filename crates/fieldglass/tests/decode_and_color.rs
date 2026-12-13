@@ -437,7 +437,7 @@ fn an_alternate_row_grid_is_not_flipped_twice() {
     let reader =
         fieldglass_grib2::Grib2Reader::from_bytes(bytes.clone()).expect("the fixture parses");
     assert_eq!(
-        reader.messages[0].gds.scanning_mode(),
+        reader.messages()[0].gds().scanning_mode(),
         Some(80),
         "the fixture must still carry alternate-row scanning for this to test anything"
     );

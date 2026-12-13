@@ -15,11 +15,11 @@ use fieldglass_core::FieldglassError;
 const POLY: u32 = 0x82F6_3B78;
 
 /// The checksum's width in bytes, as stored.
-pub const CHECKSUM_LEN: usize = 4;
+pub(crate) const CHECKSUM_LEN: usize = 4;
 
 /// The CRC-32C of a buffer.
 #[must_use]
-pub fn checksum(data: &[u8]) -> u32 {
+pub(crate) fn checksum(data: &[u8]) -> u32 {
     // Computed bitwise rather than from a table: these payloads are a shard
     // index — sixteen bytes per inner chunk — so the table would cost more
     // cache than the loop costs cycles, and a table is a second place for the
@@ -36,7 +36,7 @@ pub fn checksum(data: &[u8]) -> u32 {
 }
 
 /// Verify and strip a trailing CRC-32C, which is what decoding the codec means.
-pub fn verify_and_strip(data: &[u8]) -> Result<Vec<u8>, FieldglassError> {
+pub(crate) fn verify_and_strip(data: &[u8]) -> Result<Vec<u8>, FieldglassError> {
     let split = data.len().checked_sub(CHECKSUM_LEN).ok_or_else(|| {
         FieldglassError::Parse(format!(
             "a {}-byte buffer is too short to carry a crc32c checksum",

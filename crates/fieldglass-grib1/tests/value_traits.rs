@@ -11,9 +11,9 @@
 //! one message, so the cases that need two comparable values make the second
 //! by mutating a clone rather than by reading another message.
 
-use fieldglass_grib1::gds::LatLonGrid;
+use fieldglass_grib1::LatLonGrid;
 use fieldglass_grib1::{
-    BdsHeader, Bitmap, Grib1Message, Grib1Reader, GridDescription, IndicatorSection, MatrixField,
+    BdsHeader, Grib1Message, Grib1Reader, GridDescription, IndicatorSection, MatrixField,
     ProductDefinition,
 };
 
@@ -36,7 +36,6 @@ fn the_sections_that_own_a_buffer_clone_rather_than_copy() {
     // A reduced grid carries its row lengths and a bitmap its bits, so `Copy`
     // is not available to them; `GridDescription` inherits that from the
     // reduced variants it wraps.
-    assert_clone_eq::<Bitmap>();
     assert_clone_eq::<GridDescription>();
     assert_clone_eq::<MatrixField>();
     assert_clone_eq::<Grib1Message>();
@@ -45,7 +44,7 @@ fn the_sections_that_own_a_buffer_clone_rather_than_copy() {
 #[test]
 fn a_cloned_message_equals_the_one_it_came_from() {
     let reader = Grib1Reader::from_bytes(FIXTURE.to_vec()).expect("the fixture opens");
-    let first = reader.messages.first().expect("at least one message");
+    let first = reader.messages().first().expect("at least one message");
 
     // What the derive is for: comparing a message read now against one read
     // earlier, without hand-writing a field-by-field check that goes stale
@@ -60,18 +59,21 @@ fn a_cloned_message_equals_the_one_it_came_from() {
     // comparing equal — the failure a reflexive check alone cannot see. One
     // changed field is enough, and it has to be a derived comparison for this
     // to hold: every GRIB1 fixture here is a single message, so the second
-    // value is made rather than read.
-    let mut other = first.clone();
-    other.message_index += 1;
-    assert_ne!(&other, first, "a changed field is a different message");
+    // value is read from the same bytes four octets further into a file,
+    // which moves its byte offset and its section ranges and nothing else.
+    let mut shifted = vec![0u8; 4];
+    shifted.extend_from_slice(FIXTURE);
+    let moved = Grib1Reader::from_bytes(shifted).expect("the shifted fixture opens");
+    let other = moved.messages().first().expect("the same message");
+    assert_eq!(other.pds(), first.pds(), "the same message, moved");
+    assert_ne!(other, first, "a changed field is a different message");
 }
 
 #[test]
 fn a_grid_compares_by_its_geometry() {
     let reader = Grib1Reader::from_bytes(FIXTURE.to_vec()).expect("the fixture opens");
-    let gds = reader.messages[0]
-        .gds
-        .as_ref()
+    let gds = reader.messages()[0]
+        .gds()
         .expect("the fixture declares a §2");
 
     let same = gds.clone();

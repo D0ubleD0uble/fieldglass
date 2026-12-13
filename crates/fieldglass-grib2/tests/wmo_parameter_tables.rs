@@ -20,11 +20,7 @@ mod wording;
 /// The sweeps below check the WMO master set, so they resolve as a center with
 /// no local table of its own. Center 0 is the WMO Secretariat, which will never
 /// have one — the point is that nothing here routes through `tables_local`.
-const MASTER_ONLY: Originator = Originator {
-    centre: 0,
-    sub_centre: 0,
-    local_tables_version: 0,
-};
+const MASTER_ONLY: Originator = Originator::new(0, 0, 0);
 
 const SNAPSHOT: &str = include_str!("fixtures/eccodes_parameters.ref.json");
 

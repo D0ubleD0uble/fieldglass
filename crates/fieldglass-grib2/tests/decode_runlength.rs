@@ -47,13 +47,14 @@ fn assert_decode_matches_oracle(fixture: &str) {
     let (bytes, oracle) = load(fixture);
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
 
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
     assert_eq!(
-        msg.drs.template_number, 200,
+        msg.drs().template_number,
+        200,
         "{fixture}: DRS template 5.200"
     );
     assert_eq!(
-        msg.drs.template_name(),
+        msg.drs().template_name(),
         "run_length",
         "{fixture}: template name"
     );
@@ -61,7 +62,7 @@ fn assert_decode_matches_oracle(fixture: &str) {
     // §5 run-length parameters must match the eccodes oracle exactly.
     let s5 = &oracle["section5"];
     let t = msg
-        .drs
+        .drs()
         .run_length()
         .unwrap_or_else(|| panic!("{fixture}: §5 carries the run-length template"));
     assert_eq!(

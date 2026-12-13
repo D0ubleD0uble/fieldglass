@@ -65,13 +65,14 @@ fn assert_decode_matches_oracle(fixture: &str, template_number: u16) {
     let (bytes, oracle) = load(fixture);
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
 
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
     assert_eq!(
-        msg.drs.template_number, template_number,
+        msg.drs().template_number,
+        template_number,
         "{fixture}: DRS template number"
     );
     assert_eq!(
-        msg.drs.template_name(),
+        msg.drs().template_name(),
         "second_order",
         "{fixture}: template name"
     );
@@ -79,7 +80,7 @@ fn assert_decode_matches_oracle(fixture: &str, template_number: u16) {
     // §5 second-order parameters must match the eccodes oracle exactly.
     let s5 = &oracle["section5"];
     let t = msg
-        .drs
+        .drs()
         .second_order()
         .unwrap_or_else(|| panic!("{fixture}: §5 carries the second-order template"));
     for (field, got) in [

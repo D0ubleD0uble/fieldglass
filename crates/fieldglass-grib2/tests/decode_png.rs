@@ -31,12 +31,12 @@ const SAMPLES: &[(usize, f64)] = &[
 #[test]
 fn png_section_reports_template_5_41() {
     let reader = Grib2Reader::from_bytes(PNG_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 41, "DRS template 5.41");
-    assert_eq!(msg.drs.template_name(), "png");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 41, "DRS template 5.41");
+    assert_eq!(msg.drs().template_name(), "png");
 
     // §5 packing parameters from the eccodes oracle.
-    let t = msg.drs.png().expect("5.41 carries a PNG template");
+    let t = msg.drs().png().expect("5.41 carries a PNG template");
     assert!((t.reference_value - 97_392.0).abs() < 1.0, "referenceValue");
     assert_eq!(t.binary_scale_factor, 0, "binaryScaleFactor");
     assert_eq!(t.decimal_scale_factor, 0, "decimalScaleFactor");

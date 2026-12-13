@@ -17,7 +17,7 @@ use super::{
 
 #[derive(Debug)]
 /// The [`Grib1Packing`] decoder for simple packing (`grid_simple`).
-pub struct SimplePacking;
+pub(crate) struct SimplePacking;
 
 impl Grib1Packing for SimplePacking {
     fn decode(

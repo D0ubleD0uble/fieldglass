@@ -350,16 +350,26 @@ impl Window<'_> {
             else {
                 return Ok((None, None));
             };
-            indexes.extend(run_indexes.into_iter().map(|i| ShardIndexRef {
-                array: self.var.name.clone(),
-                key: i.key,
-                index: i.index,
-                location: match i.location {
+            for i in run_indexes {
+                let location = match i.location {
                     fieldglass_zarr::IndexLocation::Start => IndexLocation::Start,
                     fieldglass_zarr::IndexLocation::End => IndexLocation::End,
-                },
-                length: i.len,
-            }));
+                    // The store's metadata parser refuses any other location
+                    // first; a newer reader's would be refused here.
+                    other => {
+                        return Err(FieldglassError::UnsupportedSection(format!(
+                            "a shard index at {other:?}, which this build does not read"
+                        )));
+                    }
+                };
+                indexes.push(ShardIndexRef {
+                    array: self.var.name.clone(),
+                    key: i.key,
+                    index: i.index,
+                    location,
+                    length: i.len,
+                });
+            }
             inner = inner.zip(run_inner).map(|(mut held, more)| {
                 held.extend(more.into_iter().map(|c| InnerChunkRef {
                     array: self.var.name.clone(),

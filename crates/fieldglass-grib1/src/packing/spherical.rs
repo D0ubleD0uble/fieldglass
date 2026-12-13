@@ -53,6 +53,7 @@ const UNPACKED_BITS: u8 = 32;
 ///
 /// so the length is `(T + 1)·(T + 2)` for a triangular truncation `T` — 4160 at
 /// T63, which is what eccodes reports as `numberOfValues`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpectralCoefficients {
     /// Pentagonal resolution parameters from the GDS. Triangular truncation
@@ -120,7 +121,7 @@ fn check_declared_size(
 /// refuses — and names the call that *does* decode it, rather than leaving the
 /// caller to guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SphericalPacking;
+pub(crate) struct SphericalPacking;
 
 impl Grib1Packing for SphericalPacking {
     fn decode(
@@ -144,7 +145,7 @@ impl Grib1Packing for SphericalPacking {
 
 /// Decode the coefficients of a spherical-harmonic BDS. `j`/`k`/`m` come from
 /// the GDS; `decimal_scale` is the PDS's `D`.
-pub fn decode_spectral(
+pub(crate) fn decode_spectral(
     bds: &[u8],
     header: &BdsHeader,
     decimal_scale: i16,

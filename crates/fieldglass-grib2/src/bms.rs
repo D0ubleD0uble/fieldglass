@@ -18,24 +18,24 @@
 //! Spec reference: WMO Manual on Codes Vol I.2 (FM 92 GRIB Edition 2),
 //! Section 6 + Code Table 6.0.
 
-use crate::section::{SECTION_HEADER_LEN, SectionHeader, parse_section_header};
+use crate::section::{SECTION_HEADER_LEN, SectionHeader};
 use fieldglass_core::FieldglassError;
 use fieldglass_core::bitmap::unpack_bitmap;
 
 /// Section number for the Bit-Map Section.
-pub const BMS_SECTION_NUMBER: u8 = 6;
+pub(crate) const BMS_SECTION_NUMBER: u8 = 6;
 
 /// "A bit-map is present and applies to this product" — bitmap follows
 /// inline at octet 7.
-pub const BMS_INDICATOR_PRESENT: u8 = 0;
+pub(crate) const BMS_INDICATOR_PRESENT: u8 = 0;
 
 /// "A bit-map previously defined in the same GRIB2 message is used."
 /// [`crate::Grib2Reader`] resolves it to the section that defined the bitmap;
 /// the parser refuses one that reaches it unresolved.
-pub const BMS_INDICATOR_PREVIOUS: u8 = 254;
+pub(crate) const BMS_INDICATOR_PREVIOUS: u8 = 254;
 
 /// "A bit-map is not present" — every grid point in §7 is real.
-pub const BMS_INDICATOR_NONE: u8 = 255;
+pub(crate) const BMS_INDICATOR_NONE: u8 = 255;
 
 /// Byte offset of the indicator within §6 — straight after the 5-byte header.
 ///
@@ -43,16 +43,14 @@ pub const BMS_INDICATOR_NONE: u8 = 255;
 /// bitmap should not pay for one: [`parse_bit_map_with_header`] materializes a
 /// `bool` per grid point, which is the right cost when the flags are about to
 /// be used and an eight-fold amplification when they are not (#463).
-pub const BMS_INDICATOR_OFFSET: usize = SECTION_HEADER_LEN;
+pub(crate) const BMS_INDICATOR_OFFSET: usize = SECTION_HEADER_LEN;
 
 /// Minimum byte length of a BMS — header (5) + indicator (1).
 const BMS_MIN_LEN: usize = SECTION_HEADER_LEN + 1;
 
 /// Parsed contents of the Bit-Map Section.
 #[derive(Debug, Clone)]
-pub struct BitMapSection {
-    /// Length of the section in bytes, from its own 4-octet length prefix.
-    pub section_length: u32,
+pub(crate) struct BitMapSection {
     /// Bit-map indicator (WMO Code Table 6.0). `Some(bitmap)` only when
     /// `indicator == 0`; for indicator 1..=254 the `bitmap` field is empty
     /// (predefined / reuse-previous handling lives outside this section).
@@ -67,21 +65,25 @@ pub struct BitMapSection {
 impl BitMapSection {
     /// `true` when the section carries an inline bitmap that callers
     /// should consult per grid point.
-    pub fn has_inline_bitmap(&self) -> bool {
+    pub(crate) fn has_inline_bitmap(&self) -> bool {
         self.indicator == BMS_INDICATOR_PRESENT
     }
 }
 
+#[cfg(test)]
 /// Parse the Bit-Map Section starting at `bytes[0]`. `grid_points` is the
 /// number of points the bitmap is expected to cover (taken from §3 GDS) —
 /// trailing pad bits in the last byte are discarded.
-pub fn parse_bit_map(bytes: &[u8], grid_points: usize) -> Result<BitMapSection, FieldglassError> {
-    let header = parse_section_header(bytes)?;
+pub(crate) fn parse_bit_map(
+    bytes: &[u8],
+    grid_points: usize,
+) -> Result<BitMapSection, FieldglassError> {
+    let header = crate::section::parse_section_header(bytes)?;
     parse_bit_map_with_header(bytes, header, grid_points)
 }
 
 /// Variant for callers that have already read the section header.
-pub fn parse_bit_map_with_header(
+pub(crate) fn parse_bit_map_with_header(
     bytes: &[u8],
     header: SectionHeader,
     grid_points: usize,
@@ -128,11 +130,7 @@ pub fn parse_bit_map_with_header(
         }
     };
 
-    Ok(BitMapSection {
-        section_length: header.length,
-        indicator,
-        bitmap,
-    })
+    Ok(BitMapSection { indicator, bitmap })
 }
 
 /// Unpack the MSB-first inline bitmap bytes into one `bool` per grid point,

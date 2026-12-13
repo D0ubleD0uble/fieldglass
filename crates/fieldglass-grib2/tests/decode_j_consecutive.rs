@@ -148,8 +148,8 @@ fn a_reduced_grid_is_expanded_and_not_transposed() {
 
     let reader = Grib2Reader::from_bytes(patched).expect("still parses");
     assert!(
-        reader.messages[0]
-            .gds
+        reader.messages()[0]
+            .gds()
             .scanning_mode()
             .is_some_and(|sm| sm & fieldglass_grib2::SCAN_J_CONSECUTIVE != 0),
         "the patch did not land on the scanning-mode octet"

@@ -39,7 +39,7 @@ fn lead(unit: u8, forecast_time: u32) -> (Option<i32>, String) {
     bytes[s4 + 17] = unit;
     bytes[s4 + 18..s4 + 22].copy_from_slice(&forecast_time.to_be_bytes());
     let reader = Grib2Reader::from_bytes(bytes).expect("fixture parses");
-    let common = reader.messages[0].pds.common().expect("template 4.0");
+    let common = reader.messages()[0].pds().common().expect("template 4.0");
     assert_eq!(common.forecast_time_unit, unit, "the stamp reached §4");
     (forecast_hours(common), forecast_display(common))
 }

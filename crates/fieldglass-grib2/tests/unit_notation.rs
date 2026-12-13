@@ -42,20 +42,12 @@ use std::collections::BTreeSet;
 /// unpinned — 59 of its 69 distinct strings — which is the silent gap this
 /// snapshot exists to close, one size larger.
 fn swept() -> Vec<Originator> {
-    let mut out = vec![Originator {
-        centre: 0,
-        sub_centre: 0,
-        local_tables_version: 0,
-    }];
+    let mut out = vec![Originator::new(0, 0, 0)];
     for table in LOCAL_TABLE_CENTRES {
         // Version 0 reaches everything the center does not gate; each gated
         // version reaches the entries pinned to it.
         for version in std::iter::once(0).chain(table.gated_versions.iter().copied()) {
-            out.push(Originator {
-                centre: table.centre,
-                sub_centre: 0,
-                local_tables_version: version,
-            });
+            out.push(Originator::new(table.centre, 0, version));
         }
     }
     out

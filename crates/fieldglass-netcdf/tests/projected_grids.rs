@@ -7,14 +7,15 @@
 //! rebuild the `fieldglass_core` projector, and assert it reproduces the oracle
 //! geolocation — a genuine cross-language check, not a tautology.
 
+use fieldglass_core::cf::{
+    WRF_EARTH_RADIUS_M, apply_scale_offset, resolve_cf_geostationary, resolve_wrf_lambert,
+    resolve_wrf_latlon, resolve_wrf_mercator, resolve_wrf_polar_stereo,
+};
 use fieldglass_core::{
     GeostationaryParams, GeostationaryProjector, LambertParams, LambertProjector, LatLonParams,
     MercatorParams, PolarStereoParams, PolarStereoProjector, latlon_inverse, mercator_inverse,
 };
-use fieldglass_netcdf::{
-    DatasetView, NetcdfReader, WRF_EARTH_RADIUS_M, apply_scale_offset, resolve_cf_geostationary,
-    resolve_wrf_lambert, resolve_wrf_latlon, resolve_wrf_mercator, resolve_wrf_polar_stereo,
-};
+use fieldglass_netcdf::{DatasetView, NetcdfReader};
 use serde_json::Value;
 
 const WRF: &[u8] = include_bytes!("fixtures/wrf_lambert.nc");

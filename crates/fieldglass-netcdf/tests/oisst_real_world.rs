@@ -21,7 +21,8 @@
 //! values back from a real file. The oracle is the canonical `netCDF4`/libnetcdf
 //! decode; the Rust reader must reproduce its masking, scaling, and statistics.
 
-use fieldglass_netcdf::{DatasetView, NetcdfBacking, NetcdfReader, unpack_cf_data};
+use fieldglass_core::cf::unpack_cf_data;
+use fieldglass_netcdf::{DatasetView, NetcdfBacking, NetcdfReader};
 use serde_json::Value;
 
 const OISST: &[u8] = include_bytes!("fixtures/oisst_avhrr_v2.nc");
@@ -30,9 +31,9 @@ const ORACLE: &str = include_str!("fixtures/oisst_avhrr_v2.nc.oracle.json");
 fn view(bytes: &[u8]) -> (NetcdfReader, DatasetView) {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("parse OISST NetCDF-4");
     assert!(
-        matches!(reader.backing, NetcdfBacking::Hdf5(_)),
+        matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
         "expected HDF5 backing, got {:?}",
-        reader.backing.label()
+        reader.backing().label()
     );
     let view = reader.view().expect("hdf5 metadata");
     (reader, view)
@@ -61,7 +62,7 @@ fn oracle() -> Value {
 #[test]
 fn oisst_real_file_is_hdf5_backed_with_dense_global_attrs() {
     let (reader, view) = view(OISST);
-    assert!(matches!(reader.backing, NetcdfBacking::Hdf5(_)));
+    assert!(matches!(reader.backing(), NetcdfBacking::Hdf5(_)));
 
     let want = oracle();
     let want = want["global_attrs"].as_object().unwrap();

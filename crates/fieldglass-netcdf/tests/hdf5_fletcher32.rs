@@ -11,7 +11,10 @@
 //! one does, and a chunk whose bytes have been altered must be reported rather
 //! than returned.
 
-use fieldglass_netcdf::{ChildKind, NetcdfBacking, NetcdfReader, list_root_children};
+mod hdf5_support;
+
+use fieldglass_netcdf::NetcdfReader;
+use hdf5_support::dataset_names;
 use std::collections::BTreeMap;
 
 const FLETCHER32: &[u8] = include_bytes!("fixtures/hdf5_fletcher32.h5");
@@ -19,16 +22,7 @@ const FLETCHER32: &[u8] = include_bytes!("fixtures/hdf5_fletcher32.h5");
 /// Decode every root dataset, keyed by name.
 fn decode_all(bytes: &[u8]) -> BTreeMap<String, Result<Vec<Option<f64>>, String>> {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("recognized NetCDF");
-    let probe = match &reader.backing {
-        NetcdfBacking::Hdf5(p) => p.clone(),
-        other => panic!("expected HDF5 backing, got {}", other.label()),
-    };
-    let names: Vec<String> = list_root_children(bytes, &probe)
-        .expect("list children")
-        .into_iter()
-        .filter(|c| c.kind == ChildKind::Dataset)
-        .map(|c| c.name)
-        .collect();
+    let names = dataset_names(&reader);
     names
         .iter()
         .enumerate()

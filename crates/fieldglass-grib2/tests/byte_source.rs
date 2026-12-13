@@ -56,7 +56,7 @@ fn multi_message_file() -> Vec<u8> {
 /// Where a message sits and what it records, for comparing two readers'
 /// answers without depending on the parsed sections being comparable.
 fn layout(m: &Grib2Message) -> (u64, Option<ByteRange>, ByteRange, ByteRange) {
-    (m.byte_offset, m.lus_range, m.bms_range, m.ds_range)
+    (m.byte_offset(), m.lus_range(), m.bms_range(), m.ds_range())
 }
 
 /// Decoded values as bit patterns, so a `NaN` compares equal to itself.
@@ -75,8 +75,8 @@ fn the_scan_over_a_source_finds_what_the_buffer_scan_finds() {
         5,
         "four GRIB2 messages and HEALPix"
     );
-    let a: Vec<_> = from_buffer.messages.iter().map(layout).collect();
-    let b: Vec<_> = from_source.messages.iter().map(layout).collect();
+    let a: Vec<_> = from_buffer.messages().iter().map(layout).collect();
+    let b: Vec<_> = from_source.messages().iter().map(layout).collect();
     assert_eq!(a, b);
 }
 
@@ -111,13 +111,13 @@ fn the_scan_reads_a_few_windows_per_message_and_never_the_data() {
     // No read starts inside a data section: the scan reads §7's header from
     // where it begins and then jumps to the trailing `7777`. The payload is a
     // decode's to fetch, not the scan's.
-    for m in &reader.messages {
-        let (start, end) = (m.ds_range.start, m.ds_range.start + m.ds_range.len);
+    for m in reader.messages() {
+        let (start, end) = (m.ds_range().start, m.ds_range().start + m.ds_range().len);
         for r in reads.iter() {
             assert!(
                 !(r.start > start && r.start < end),
                 "{r:?} starts inside the data section {:?}",
-                m.ds_range
+                m.ds_range()
             );
         }
     }
@@ -136,7 +136,7 @@ fn leading_garbage_costs_windows_not_bytes() {
     let recording = Recording::new(&file);
     let reader = Grib2Reader::from_source(&recording).expect("scan");
     assert_eq!(reader.message_count(), 1);
-    assert_eq!(reader.messages[0].byte_offset, 1 << 20);
+    assert_eq!(reader.messages()[0].byte_offset(), 1 << 20);
     let reads = recording.reads().len();
     assert!(reads <= 40, "{reads} reads to step over 1 MiB of garbage");
 }
@@ -150,17 +150,23 @@ fn a_decode_prefetches_its_sections_once_then_reads_exactly_them() {
     for (name, bytes) in corpus() {
         let recording = Recording::new(&bytes);
         let reader = Grib2Reader::from_source(&recording).expect("fixture scans");
-        for (i, m) in reader.messages.iter().enumerate() {
-            let (plan, ok) = if m.gds.spherical_harmonic().is_some() {
+        for (i, m) in reader.messages().iter().enumerate() {
+            let (plan, ok) = if m.gds().spherical_harmonic().is_some() {
                 recording.clear();
-                (vec![m.ds_range], reader.decode_spectral_message(i).is_ok())
-            } else if m.gds.bifourier().is_some() {
+                (
+                    vec![m.ds_range()],
+                    reader.decode_spectral_message(i).is_ok(),
+                )
+            } else if m.gds().bifourier().is_some() {
                 recording.clear();
-                (vec![m.ds_range], reader.decode_bifourier_message(i).is_ok())
+                (
+                    vec![m.ds_range()],
+                    reader.decode_bifourier_message(i).is_ok(),
+                )
             } else {
                 recording.clear();
                 let ok = reader.decode_message_values(i).is_ok();
-                (vec![m.bms_range, m.ds_range], ok)
+                (vec![m.bms_range(), m.ds_range()], ok)
             };
             if !ok {
                 continue;
@@ -190,19 +196,19 @@ fn a_decode_prefetches_its_sections_once_then_reads_exactly_them() {
 fn one_message_decodes_from_a_source_holding_only_its_range() {
     let file = multi_message_file();
     let whole = Grib2Reader::from_bytes(file.clone()).expect("scan");
-    for (i, m) in whole.messages.iter().enumerate() {
-        let held = ByteRange::new(m.byte_offset, m.is.total_length);
+    for (i, m) in whole.messages().iter().enumerate() {
+        let held = ByteRange::new(m.byte_offset(), m.is().total_length);
         let source = OneRange::new(&file, held);
-        let one = Grib2Reader::from_message_at(&source, m.byte_offset)
+        let one = Grib2Reader::from_message_at(&source, m.byte_offset())
             .unwrap_or_else(|e| panic!("message {i} alone: {e}"));
         assert_eq!(one.message_count(), 1);
-        assert_eq!(one.messages[0].message_index, 0);
+        assert_eq!(one.messages()[0].message_index(), 0);
         assert_eq!(
-            layout(&one.messages[0]),
+            layout(&one.messages()[0]),
             layout(m),
             "message {i}: the offsets are still the file's"
         );
-        if m.gds.dimensions().is_none() {
+        if m.gds().dimensions().is_none() {
             // HEALPix: no raster, but its stored field still decodes.
             assert_eq!(
                 bits(&one.decode_message_values(0).expect("healpix")),
@@ -218,8 +224,8 @@ fn one_message_decodes_from_a_source_holding_only_its_range() {
     }
     // And that source really holds only the one range: the scan, which reads
     // from the start of the file, cannot run over it.
-    let m = &whole.messages[1];
-    let source = OneRange::new(&file, ByteRange::new(m.byte_offset, m.is.total_length));
+    let m = &whole.messages()[1];
+    let source = OneRange::new(&file, ByteRange::new(m.byte_offset(), m.is().total_length));
     assert!(Grib2Reader::from_source(&source).is_err());
 }
 
@@ -229,7 +235,7 @@ fn one_message_decodes_from_a_source_holding_only_its_range() {
 fn an_offset_that_is_not_a_grib2_message_is_refused_not_searched_from() {
     let file = multi_message_file();
     let whole = Grib2Reader::from_bytes(file.clone()).expect("scan");
-    let first = whole.messages[0].byte_offset;
+    let first = whole.messages()[0].byte_offset();
     assert!(Grib2Reader::from_message_at(file.as_slice(), first + 1).is_err());
     assert!(
         Grib2Reader::from_message_at(file.as_slice(), 0).is_err(),
@@ -237,7 +243,7 @@ fn an_offset_that_is_not_a_grib2_message_is_refused_not_searched_from() {
     );
     // The GRIB1 message sits just before the last GRIB2 one.
     let grib1_len = fixture("tests/other_edition/ieee32_cmc_wind.grib1").len();
-    let grib1_at = whole.messages[4].byte_offset - grib1_len as u64;
+    let grib1_at = whole.messages()[4].byte_offset() - grib1_len as u64;
     let err = Grib2Reader::from_message_at(file.as_slice(), grib1_at).expect_err("edition 1");
     assert!(err.to_string().contains("edition"), "{err}");
     assert!(Grib2Reader::from_message_at(file.as_slice(), file.len() as u64 + 1).is_err());
@@ -292,7 +298,7 @@ fn a_short_indicator_read_at_an_offset_is_a_short_read() {
 
     let file = multi_message_file();
     let whole = Grib2Reader::from_bytes(file.clone()).expect("scan");
-    let at = whole.messages[0].byte_offset;
+    let at = whole.messages()[0].byte_offset();
     let err = Grib2Reader::from_message_at(Short::new(file, at, 1), at)
         .map(|_| ())
         .expect_err("a truncated indicator read is no verdict");
