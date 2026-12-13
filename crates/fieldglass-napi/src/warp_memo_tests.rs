@@ -1159,7 +1159,7 @@ fn overlays<H: std::ops::Deref<Target = Handle>>(
             u: 0,
             v: 0,
             spacing: None,
-            grid_relative: None,
+            component_frame: None,
         };
         let a = handle().project_vectors(pair, o()).expect("arrows project");
         out.push(runs(&a.xy, &a.seg_lengths));
@@ -1496,7 +1496,7 @@ fn the_pin_follows_the_map_on_screen(bytes: &[u8]) {
                 u: 0,
                 v: 1,
                 spacing: None,
-                grid_relative: None,
+                component_frame: None,
             },
             opts("source"),
         )

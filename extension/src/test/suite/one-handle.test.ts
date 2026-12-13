@@ -10,7 +10,15 @@ import * as path from "path";
 import * as vm from "vm";
 import * as vscode from "vscode";
 
-import { loadNative, type FieldglassNative, type Handle, type RenderOptions } from "../../native";
+import {
+  loadNative,
+  type CombinedLines,
+  type FieldglassNative,
+  type Handle,
+  type RenderOptions,
+  type VectorPair,
+} from "../../native";
+import type { DecodeOptions } from "../../api.generated";
 import { listVariables } from "../../provider";
 
 const EXT_ID = "fieldglass.fieldglass";
@@ -160,6 +168,68 @@ suite("One handle for every container (#1073)", () => {
     grib.close();
   });
 
+  test("the analysis options refuse a replaced key, an unknown key and a slip in a name (#1075)", () => {
+    const native = addon();
+    const grib = native.open(fixture("regular_latlon_surface.grib2"));
+    const netcdf = native.open(fixture("ersst_v5_187001_cdf1.nc"));
+    const base = { projection: "source", resampling: "nearest" } as const;
+    const refusal = (call: () => unknown) => {
+      try {
+        call();
+      } catch (e) {
+        const err = e as { code?: string; message: string };
+        assert.strictEqual(err.code, "invalid_option", err.message);
+        return err.message;
+      }
+      return assert.fail("must throw");
+    };
+    // The vector pair's boolean frame used to be read; now it is refused
+    // naming its replacement, and a slip in the new name is answered.
+    const pair = (extra: Record<string, unknown>) =>
+      ({ u: 0, v: 0, spacing: 8, ...extra }) as unknown as VectorPair;
+    assert.strictEqual(
+      refusal(() => grib.projectVectors(pair({ gridRelative: true }), base)),
+      'the option "gridRelative" was replaced by "componentFrame" and is no longer read',
+    );
+    assert.match(
+      refusal(() => grib.projectVectors(pair({ componentFrame: "grid" }), base)),
+      /^unknown component frame "grid"; did you mean "grid_relative"\?/,
+    );
+    assert.ok(grib.projectVectors(pair({ componentFrame: "grid_relative" }), base).xy instanceof Float64Array);
+    // A CSV format slip.
+    assert.match(
+      refusal(() => grib.exportCsv(0, "matirx" as "matrix")),
+      /^unknown CSV format "matirx"; did you mean "matrix"\?/,
+    );
+    // Decode options: a misspelt key used to decode at `auto`.
+    assert.match(
+      refusal(() => grib.decode(0, { dType: "f32" } as unknown as DecodeOptions)),
+      /^unknown option "dType"; did you mean "dtype"\?/,
+    );
+    assert.match(
+      refusal(() => grib.decode(0, { dtype: "F32" } as unknown as DecodeOptions)),
+      /did you mean "f32"\?/,
+    );
+    // A combined line's boolean `holdB` is refused naming `readB`.
+    const sst = netcdf.variables()[0];
+    const line = { variable: sst.index, alongDim: 3, sliceIndices: [0, 0, 0, 0] };
+    assert.strictEqual(
+      refusal(() =>
+        netcdf.decodeLineCombined({ a: line, b: line, op: "a_minus_b", holdB: false } as unknown as CombinedLines),
+      ),
+      'the option "holdB" was replaced by "readB" and is no longer read',
+    );
+    assert.match(
+      refusal(() =>
+        netcdf.decodeLineCombined({ a: line, b: line, op: "a_minus_b", readB: "hold" } as unknown as CombinedLines),
+      ),
+      /^unknown readB "hold"; did you mean "held"\?/,
+    );
+    assert.ok(netcdf.decodeLineCombined({ a: line, b: line, op: "a_minus_b", readB: "along" }).mask.length > 0);
+    grib.close();
+    netcdf.close();
+  });
+
   test("each mode refuses the other's question as wrong_addressing", () => {
     const native = addon();
     const grib = native.open(fixture("regular_latlon_surface.grib2"));
@@ -307,7 +377,7 @@ suite("One handle for every container (#1073)", () => {
       a: line,
       b: line,
       op: native.combineOps()[0].value,
-      holdB: false,
+      readB: "along" as const,
     };
     const lines = {
       latlon: new Float64Array(0),
@@ -552,7 +622,7 @@ suite("One handle for every container (#1073)", () => {
       a: line,
       b: line,
       op: native.combineOps()[0].value,
-      holdB: false,
+      readB: "along" as const,
     };
     const lines = {
       latlon: new Float64Array(0),

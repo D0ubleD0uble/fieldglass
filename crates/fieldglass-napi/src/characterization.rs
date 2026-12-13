@@ -414,8 +414,7 @@ impl Subject<'_> {
         drawn.map_err(Into::into)
     }
 
-    fn csv(&self, format: &str) -> napi::Result<Vec<u8>> {
-        let format = format.to_string();
+    fn csv(&self, format: fieldglass::CsvFormat) -> napi::Result<Vec<u8>> {
         match self {
             Self::Grib1(h, i) => h.export_csv(*i, format).map_err(Into::into),
             Self::Grib2(h, i) => h.export_csv(*i, format).map_err(Into::into),
@@ -994,7 +993,7 @@ fn contoured_row(result: napi::Result<ProjectedOverlay>) -> Row {
 
 /// CSV: the line count in the open (header included, so it is one more than
 /// the number of data rows), every byte in the fold.
-fn csv_row(subject: &Subject<'_>, format: &str) -> Row {
+fn csv_row(subject: &Subject<'_>, format: fieldglass::CsvFormat) -> Row {
     let csv = match subject.csv(format) {
         Ok(c) => c,
         Err(e) => return error_row(&e),
@@ -1081,8 +1080,8 @@ fn cases(id: &str, subject: &Subject<'_>, into: &mut Golden) {
             contour_row(subject, options(projection, "nearest")),
         );
     }
-    for format in ["matrix", "long"] {
-        record(format!("csv/{format}"), csv_row(subject, format));
+    for format in [fieldglass::CsvFormat::Matrix, fieldglass::CsvFormat::Long] {
+        record(format!("csv/{}", format.as_str()), csv_row(subject, format));
     }
     // Every op, and both of the seams #329 added: a difference map's probe and
     // its contours read the *combined* field, not field A, and each of those is

@@ -641,7 +641,7 @@ fn every_session_render_method_forwards_to_its_free_function() {
         "Session::overlay_polylines and render::overlay_polylines disagree"
     );
 
-    for format in ["matrix", "long"] {
+    for format in [fieldglass::CsvFormat::Matrix, fieldglass::CsvFormat::Long] {
         let free = fieldglass::render::field_csv(&source, &cells, format).expect("csv");
         let method = session.field_csv(&source, &cells, format).expect("csv");
         assert_eq!(

@@ -132,7 +132,7 @@ fn long_csv(path: &str) -> (Vec<(f64, f64, Option<f64>)>, fieldglass::Field) {
         "{path}: a reduced grid states its points per row"
     );
     let values: Vec<Option<f64>> = field_values(&field);
-    let csv = fieldglass::render::field_csv(&field.source(), &values, "long")
+    let csv = fieldglass::render::field_csv(&field.source(), &values, fieldglass::CsvFormat::Long)
         .expect("a reduced grid exports as a long CSV");
     let mut lines = csv.lines();
     assert_eq!(lines.next(), Some("lat,lon,value"));
@@ -251,7 +251,9 @@ fn every_point_of_the_octahedral_polar_row_is_its_own_value() {
 fn the_matrix_layout_is_still_the_widened_raster() {
     let (_, field) = long_csv("../fieldglass-grib1/tests/fixtures/reduced_gg_n32_smooth.grib1");
     let values = field_values(&field);
-    let csv = fieldglass::render::field_csv(&field.source(), &values, "matrix").expect("matrix");
+    let csv =
+        fieldglass::render::field_csv(&field.source(), &values, fieldglass::CsvFormat::Matrix)
+            .expect("matrix");
     assert_eq!(csv.lines().count(), field.nj as usize);
     assert_eq!(
         csv.lines().next().map(|l| l.split(',').count()),
