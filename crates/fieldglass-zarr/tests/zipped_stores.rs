@@ -7,6 +7,10 @@
 //! `tools/build_zarr_fixtures.py --zips-only` through zarr-python's `ZipStore`
 //! (see `tests/fixtures/NOTICE.md`). Paths are relative for the reason
 //! `real_stores.rs` gives: the suite also runs under `wasmtime --dir=. --dir=..`.
+//!
+//! It needs `codecs` as well as `zip`, because the stores it opens are
+//! compressed.
+#![cfg(all(feature = "zip", feature = "codecs"))]
 
 use std::collections::BTreeSet;
 use std::ops::Range;
