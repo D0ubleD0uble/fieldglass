@@ -5642,9 +5642,14 @@ mod resolved_options_tests {
             let err = serde_json::from_value::<crate::PaletteOptions>(json.clone())
                 .expect_err("not a palette option");
             assert!(err.to_string().contains("unknown field"), "{json}: {err}");
-            let err = serde_json::from_value::<crate::ContourOptions>(json.clone())
-                .expect_err("not a contour option");
-            assert!(err.to_string().contains("unknown field"), "{json}: {err}");
+            // Contour options are `analysis`'s, which a render-only build
+            // leaves out.
+            #[cfg(feature = "analysis")]
+            {
+                let err = serde_json::from_value::<crate::ContourOptions>(json.clone())
+                    .expect_err("not a contour option");
+                assert!(err.to_string().contains("unknown field"), "{json}: {err}");
+            }
         }
     }
 
