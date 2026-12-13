@@ -4609,6 +4609,10 @@ export function gribInventory(messages: MessageListing[]): Inventory {
     ];
     if (m.ensembleMember != null) details.push(["Member", String(m.ensembleMember)]);
     if (m.derivedForecast != null) details.push(["Derived", m.derivedForecast]);
+    // A spectral message whose counts disagree with its truncation, drawn by
+    // the truncation anyway (#2062): the row says so, and its Details say
+    // what disagreed, in Rust's words.
+    if (m.countsDisagree != null) details.push(["Counts", m.countsDisagree]);
     details.push(
       ["Grid", m.grid?.label ?? "—"],
       ["Size", messageSize(m, "—")],
@@ -4627,6 +4631,7 @@ export function gribInventory(messages: MessageListing[]): Inventory {
         m.forecast,
         memberLabel(m),
         derivedLabel(m),
+        m.countsDisagree != null ? "counts disagree" : null,
       ].filter((s) => !!s).join(" · "),
       reason: messageIsRenderable(m) ? null : unrenderableReason(m),
       details,
