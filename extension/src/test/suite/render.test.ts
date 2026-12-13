@@ -59,6 +59,7 @@ import {
   type PanelField,
   type SlicePanelData,
 } from "../../render-panel";
+import { fakeWebview, pageBundle, pageData, withPageScript } from "./fake-webview";
 
 /** The CSV the addon hands back, as text: its UTF-8 bytes (#341, #1073). */
 const utf8 = (bytes: Uint8Array): string => new TextDecoder("utf-8").decode(bytes);
@@ -369,7 +370,7 @@ suite("Render pipeline", () => {
 
     // The subtitle carries the note, and the PNG export draws the subtitle.
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       meta,
       "summary",
       [],
@@ -1043,7 +1044,7 @@ suite("render-panel HTML", () => {
     // back to "source" — which is exactly what shipped for Mollweide, since the
     // hand-kept list can't notice an option it was never told about.
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       fakeMeta(),
       "summary",
       registry(),
@@ -1069,10 +1070,10 @@ suite("render-panel HTML", () => {
   });
 
   test("the render panel's script parses, for a message and for a slice panel", () => {
-    // The panel's behavior lives in a template string, which neither tsc nor
-    // eslint reads — a syntax error there shows up only as a panel that paints
-    // nothing, at runtime. `new Function` parses the body without running it,
-    // so this is the gate the rest of the toolchain does not provide.
+    // The panel's behavior is its bundled script (#1809), which tsc and
+    // eslint read as TypeScript. `new Function` parses the bundle the page
+    // loads without running it, so a bundling step that broke it shows up
+    // here rather than as a panel that paints nothing.
     const native = loadNative();
     assert.ok(native, "native module must load");
     const handle = native.open(fs.readFileSync(fixturePath("netcdf4_dimscale.nc")));
@@ -1081,24 +1082,24 @@ suite("render-panel HTML", () => {
       initial: { variableIndex: handle.variables()[0].index, yDim: 1, xDim: 2, sliceIndices: [0, 0, 0] },
     };
     for (const [label, html] of [
-      ["message", renderImagePanelHtml({ cspSource: "" } as unknown as vscode.Webview, fakeMeta(), "summary", registry(), combineOps())],
-      ["slice", renderImagePanelHtml({ cspSource: "" } as unknown as vscode.Webview, fakeMeta(), "summary", registry(), combineOps(), slice)],
+      ["message", renderImagePanelHtml(fakeWebview(), fakeMeta(), "summary", registry(), combineOps())],
+      ["slice", renderImagePanelHtml(fakeWebview(), fakeMeta(), "summary", registry(), combineOps(), slice)],
     ] as const) {
-      const scripts = [...html.matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-      assert.ok(scripts.length > 0, `${label}: the panel has an inline script`);
+      const scripts = [pageBundle(html)];
+      assert.ok(scripts.length > 0, `${label}: the panel has a script`);
       for (const body of scripts) {
         assert.doesNotThrow(() => new Function(body), `${label} panel script must parse`);
       }
     }
-    const sliceHtml = renderImagePanelHtml({ cspSource: "" } as unknown as vscode.Webview, fakeMeta(), "summary", registry(), combineOps(), slice);
+    const sliceHtml = renderImagePanelHtml(fakeWebview(), fakeMeta(), "summary", registry(), combineOps(), slice);
     assert.ok(/id="line-panel"/.test(sliceHtml), "the slice panel carries the line plot (#172)");
     assert.ok(/id="line-axis"/.test(sliceHtml), "and its axis picker");
     assert.ok(/id="line-toggle"/.test(sliceHtml), "and the box that turns it on (#1037)");
     assert.ok(
-      !/id="line-toggle"/.test(renderImagePanelHtml({ cspSource: "" } as unknown as vscode.Webview, fakeMeta(), "summary", registry(), combineOps())),
+      !/id="line-toggle"/.test(renderImagePanelHtml(fakeWebview(), fakeMeta(), "summary", registry(), combineOps())),
       "a GRIB panel has no axis to plot along, so no box",
     );
-    for (const [label, html] of [["message", renderImagePanelHtml({ cspSource: "" } as unknown as vscode.Webview, fakeMeta(), "summary", registry(), combineOps())], ["slice", sliceHtml]] as const) {
+    for (const [label, html] of [["message", renderImagePanelHtml(fakeWebview(), fakeMeta(), "summary", registry(), combineOps())], ["slice", sliceHtml]] as const) {
       assert.ok(/id="zonal-toggle"/.test(html), `the ${label} panel offers the zonal average (#240)`);
     }
   });
@@ -1152,7 +1153,7 @@ suite("render-panel HTML", () => {
 
   function offeredProjections(meta: PanelField): { offered: string[]; html: string } {
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       meta,
       "summary",
       registry(),
@@ -1213,7 +1214,7 @@ suite("render-panel HTML", () => {
       const name = path.basename(file);
       assert.strictEqual(meta.placement, placement, name);
       const html = renderHtml(
-        { cspSource: "" } as unknown as vscode.Webview,
+        fakeWebview(),
         "grib2",
         file,
         [meta],
@@ -1248,7 +1249,7 @@ suite("render-panel HTML", () => {
     assert.strictEqual(a.replace("#0", "#1").replace("member 7", "member 8"), b, "nothing else differs");
 
     const subtitle = (m: MessageListing) => {
-      const html = renderImagePanelHtml({ cspSource: "" } as unknown as vscode.Webview, m, "summary", [], []);
+      const html = renderImagePanelHtml(fakeWebview(), m, "summary", [], []);
       // Read as a user reads it: the page keeps each dot with the text
       // before it by a no-break space (#1429).
       return (/<div class="subtitle">([^<]*)<\/div>/.exec(html)?.[1] ?? "").replace(/&nbsp;/g, " ");
@@ -1257,7 +1258,7 @@ suite("render-panel HTML", () => {
     assert.ok(subtitle(messages[1]).endsWith(" · member 8"), subtitle(messages[1]));
 
     const table = (ms: MessageListing[]) =>
-      renderHtml({ cspSource: "" } as unknown as vscode.Webview, "grib2", "/tmp/members.grib2", ms, undefined, undefined, false);
+      renderHtml(fakeWebview(), "grib2", "/tmp/members.grib2", ms, undefined, undefined, false);
     const cells = (html: string) =>
       [...html.matchAll(/<tr class="msg-row"[^>]*>([\s\S]*?)<\/tr>/g)].map((row) =>
         [...row[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map((c) => c[1].trim()));
@@ -1290,7 +1291,7 @@ suite("render-panel HTML", () => {
     const meta = native.open(bytes).messageListing(0);
     assert.strictEqual(meta.placement, "unsupported");
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "grib2",
       "/tmp/unsupported.grib2",
       [meta],
@@ -1342,7 +1343,7 @@ suite("render-panel HTML", () => {
       return native.open(bytes).messageListing(0);
     };
     const table = (meta: MessageListing) =>
-      renderHtml({ cspSource: "" } as unknown as vscode.Webview, "grib2", "x.grib2", [meta], undefined, undefined, false);
+      renderHtml(fakeWebview(), "grib2", "x.grib2", [meta], undefined, undefined, false);
 
     for (const [name, meta] of [["GRIB1, Dx = 7000 km", grib1(7_000_000)], ["GRIB2, R = 80 km", grib2(80_000)]] as const) {
       assert.strictEqual(meta.placement, "unplaceable", name);
@@ -1363,7 +1364,7 @@ suite("render-panel HTML", () => {
     assert.ok(cmaps.length >= 8, `expected the full registry, got ${cmaps.length}`);
 
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       fakeMeta(),
       "summary",
       cmaps,
@@ -1396,7 +1397,7 @@ suite("render-panel HTML", () => {
     assert.ok(/id="scale-log"/.test(html), "the log10 scale toggle must exist");
     // The legend gradient is data, not CSS: the stops ride along in the script
     // payload and syncColorbar paints from them.
-    assert.ok(/const COLORMAPS = \[/.test(html), "the registry must be embedded");
+    assert.ok(Array.isArray(pageData(html).colormaps), "the registry must be embedded");
     assert.ok(
       !/rgb\(68, 1, 84\)/.test(html),
       "the hardcoded viridis CSS gradient must be gone",
@@ -1420,7 +1421,7 @@ suite("render-panel HTML", () => {
 
   test("the Compare picker appears only with two or more fields (#239)", () => {
     const html2 = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       fakeMeta(),
       "summary",
       registry(),
@@ -1454,7 +1455,7 @@ suite("render-panel HTML", () => {
 
     // A single-field file (or none) shows no Compare row at all.
     const html1 = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       fakeMeta(),
       "summary",
       registry(),
@@ -1464,7 +1465,7 @@ suite("render-panel HTML", () => {
     );
     assert.ok(!/id="compare-op"/.test(html1), "no Compare row for a lone field");
     const htmlNone = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       fakeMeta(),
       "summary",
       registry(),
@@ -1475,7 +1476,7 @@ suite("render-panel HTML", () => {
 
   test("azimuthal center inputs expose the free-form fields currentOptions reads", () => {
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       fakeMeta(),
       "summary",
       registry(),
@@ -1946,16 +1947,16 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     );
     assert.ok(rendered.width > 0 && rendered.height > 0, "the default plane draws");
 
-    // The webview's variable switch reads the same two fields. It is plain
-    // script, not type-checked, so pin the field names it reads.
-    const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+    // The webview's variable switch reads the same two fields. Pin the field
+    // names it reads, in the script the page loads (#1809).
+    const html = withPageScript(renderImagePanelHtml(
+      fakeWebview(),
       fakeNetcdfMeta(),
       "summary",
       registry(),
       combineOps(),
       { variables, initial: spec },
-    );
+    ));
     assert.ok(html.includes("yDim: v.defaultYDim,"), "a switch takes the variable's default Y");
     assert.ok(html.includes("xDim: v.defaultXDim,"), "a switch takes the variable's default X");
     assert.ok(!/detectedYDim : 0/.test(html), "no first-two fallback is left");
@@ -1988,7 +1989,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
         { variable: v.index, yDim: v.detectedYDim ?? rank - 2, xDim: v.detectedXDim ?? rank - 1 },
       );
       const html = renderImagePanelHtml(
-        { cspSource: "" } as unknown as vscode.Webview,
+        fakeWebview(),
         sliceField(v, grid),
         sliceCaption("NetCDF", grid),
         registry(),
@@ -2043,7 +2044,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     );
 
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       meta,
       "summary",
       registry(),
@@ -2054,10 +2055,10 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       "the panel title must show the units",
     );
     assert.ok(
-      // Keyword-agnostic: the declaration is `let` so gridReady can re-point
-      // it at the variable actually drawn. What matters is that the units
-      // reach the webview script, not how they are bound.
-      /\b(?:const|let) UNITS = "degree_C"/.test(html),
+      // gridReady can re-point them at the variable actually drawn. What
+      // matters is that the units reach the webview script, in the page's
+      // data (#1809).
+      pageData(html).units === "degree_C",
       "the probe readout must be given the units too",
     );
   });
@@ -2130,7 +2131,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     const bytes = fs.readFileSync(fixturePath("cmc_wind_300_2010052400_p012.grib"));
     const messages = listMessages(native.open(bytes));
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "grib1",
       "/tmp/example.grib1",
       messages,
@@ -2172,7 +2173,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     const bytes = fs.readFileSync(fixturePath("ersst_v5_187001_cdf1.nc"));
     const handle = native.open(bytes);
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf",
       "/tmp/example.nc",
       undefined,
@@ -2209,7 +2210,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     );
 
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf",
       "/tmp/example.nc",
       undefined,
@@ -2255,7 +2256,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       `each with the read's refusal: ${JSON.stringify(meta.unsupportedVariables)}`,
     );
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf",
       "/tmp/example.h5",
       undefined,
@@ -2315,7 +2316,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     );
 
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf",
       "/tmp/example.nc",
       undefined,
@@ -2369,7 +2370,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     );
 
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "grib1",
       "/tmp/example.grib1",
       messages,
@@ -2388,7 +2389,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       forecastHours: 12,
     }));
     const editable = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "grib1",
       "/tmp/example.grib1",
       patched,
@@ -2415,10 +2416,10 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       "and GRIB2, which has no P1 octet (#773)",
     );
     assert.ok(
-      editable.includes("function refreshedP1Value") && /const p1 = refreshedP1Value\(m\)/.test(editable),
+      withPageScript(editable).includes("function refreshedP1Value") && /const p1 = refreshedP1Value\(m\)/.test(withPageScript(editable)),
       "the table's update handler refreshes the box through it",
     );
-    assert.ok(!/String\(m\.forecastHours\)/.test(editable), "never from the normalized hours");
+    assert.ok(!/String\(m\.forecastHours\)/.test(withPageScript(editable)), "never from the normalized hours");
   });
 
   // A field the message does not state is `null` (#775), and the table writes
@@ -2442,7 +2443,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       grid: message.grid ? { ...message.grid, ni: null, nj: null } : null,
     };
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "grib2",
       "/tmp/example.grib2",
       [blank],
@@ -2482,7 +2483,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     });
     const cell = (m: MessageListing): string => {
       const html = renderHtml(
-        { cspSource: "" } as unknown as vscode.Webview,
+        fakeWebview(),
         "grib2",
         "/tmp/example.grib2",
         [m],
@@ -2516,7 +2517,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       "fixture precondition: the decoder reports the surface name in both fields",
     );
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       meta,
       "summary",
       registry(),
@@ -2529,19 +2530,19 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     assert.strictEqual(repeats, 1, `the subtitle repeats the level: ${subtitle[1]}`);
   });
 
-  // The webview is handed the sizing function itself, not a copy of the rule.
-  // If that injection is ever dropped the export silently goes back to sizing
+  // The webview runs the sizing function itself, not a copy of the rule. If
+  // the script ever stops calling it the export silently goes back to sizing
   // on the map block, which is the clipping bug all over again.
   test("the panel script sizes its PNG export with exportCanvasWidth", () => {
-    const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+    const html = withPageScript(renderImagePanelHtml(
+      fakeWebview(),
       fakeNetcdfMeta(),
       "summary",
       registry(),
       combineOps(),
-    );
+    ));
     assert.ok(/function exportCanvasWidth\s*\(/.test(html), "the helper is injected");
-    // Anchor on the assignment, not on a bare call: the serialized function's
+    // Anchor on the assignment, not on a bare call: the bundled function's
     // own parameter list reads `exportCanvasWidth(mapBlockW, headerW, margin)`
     // too, so matching that alone passes even when nothing calls it.
     assert.ok(
@@ -2565,7 +2566,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       },
     };
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       // The panel only reads a handful of header fields; reuse the GRIB fake.
       fakeNetcdfMeta(),
       "summary",
@@ -2579,7 +2580,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
         `slice control ${id} must be present`,
       );
     }
-    assert.ok(/const SLICE = \{/.test(html), "the SLICE payload must be embedded");
+    assert.ok(pageData(html).slice !== null && typeof pageData(html).slice === "object", "the SLICE payload must be embedded");
     // The NetCDF Compare row (#239) is an operation selector plus a Field B
     // stepper container — no message dropdown (that's the GRIB variant).
     // The contour overlay controls (#238) are present in the panel HTML.
@@ -2605,13 +2606,13 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     }
     // A GRIB panel (no slice data) must not grow the slice row.
     const gribHtml = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       fakeNetcdfMeta(),
       "summary",
       registry(),
       combineOps(),
     );
-    assert.ok(/const SLICE = null/.test(gribHtml), "SLICE must be null without slice data");
+    assert.strictEqual(pageData(gribHtml).slice, null, "SLICE must be null without slice data");
     assert.ok(!/id="slice-variable"/.test(gribHtml), "no slice row without slice data");
   });
 

@@ -282,6 +282,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
 | `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
+| `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
 
 ---
 
@@ -922,10 +923,33 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
 
 ---
 
+## 12. An ICON field says where its positions are (#1985)
+
+The template, the values and the `grid_unresolved` placement are held by
+`crates/fieldglass-grib2/tests/unstructured_grid.rs`, the eccodes snapshots of
+the three ICON fixtures and `crates/fieldglass/tests/placement.rs`; the
+reason's wording by `extension/src/test/suite/unrenderable.test.ts`. What no
+test sees is the panel around it.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2`.** DWD's
+ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
+
+- [ ] **The message lists, and the panel says why it isn't drawn.** Open it
+      with *Open With…*, *Fieldglass Viewer*. Message `#0` is listed as `TMP`.
+      In place of the Render button the panel
+      reads that the grid's cell positions are in a separate file, which
+      Fieldglass can't open alongside this one yet. Failure looks like
+      `this message can't be drawn`, a Render button, or an error.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
+  host handles a placement value it doesn't know, and #1984 is the epic the
+  ICON work belongs to; neither changes what a user sees beyond section 12.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this
@@ -950,6 +974,24 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
   (`location`, `help`, `cause`) are covered by
   `extension/src/test/suite/structured-errors.test.ts` and the browser
   conformance run.
+- **#1809, the page scripts as bundled modules.** Nothing a user sees is
+  meant to change, and every other section of this plan opens the render
+  panel or the file page, so it runs the bundled scripts from the installed
+  `.vsix`. A missing or broken bundle shows there as a panel that never
+  draws. The whole Electron suite runs both pages' scripts, and
+  `extension/src/test/suite/page-scripts.test.ts` holds the CSP, the one
+  nonce'd script per page, the JSON data block and the `localResourceRoots`.
+  The packaged smoke test opens a render panel from the built `.vsix`.
+- **#1810, an answer meant for the render panel before a tab switch.** It
+  shows only when an answer is still on its way across the switch and lands
+  after the panel's next request of its kind, which a person cannot time on a
+  fixture that answers in milliseconds. `request-channels.test.ts` holds a
+  probe answer and a playback frame's answers back across `hideShow` and
+  delivers them to the page loaded again; both failed before the fix.
+  `test/unit/channels.test.ts` holds the tracker itself, and the existing
+  panel tests (`probe-seq`, `animation`, `export-png-state`, `kept-picture`
+  and the rest of the Electron suite) hold the rest of the panel's behavior
+  unchanged.
 - **#1974, `Format` detects TIFF and BUFR.** Nothing reads either yet, and
   the addon's `detectBytes` still answers `unknown` for both, so the extension
   shows a TIFF or BUFR file's first bytes as it did before. The detection rules
@@ -1060,6 +1102,15 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
   stream that decodes past or short of its block. The manual check arrives
   with the extension wiring (#1980).
 
+- **A grid with a single row or column offers no contours or arrows** (#1986).
+  No fixture in the tree is one, so this has no manual check.
+  `tests/lookup_without_topology.rs` holds `GridSupport::of` and the contour and
+  arrow operations to the same answer on one-row and one-column lat/lon and
+  lookup grids and on a 4 x 3 lookup. When a NetCDF slice on a length-1 axis or
+  ICON (#420) opens, check that the Contours and Arrows toggles read "not
+  available" with the reason, and that the MiRS swath and RTOFS files still
+  offer both. A one-row or one-column lat/lon grid also writes a data row per point in the long CSV.
+
 - **`fieldglass-geotiff` reads the GeoKeys and places the image** (#1979).
   Nothing outside the crate calls the placement yet. `tests/crs_placement.rs`
   places thirty GDAL-written files, CHIRPS, a PRISM grid and UTM and Web
@@ -1081,6 +1132,14 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
   code and flag table entry, against the oracle
   `tools/gen_wmo_bufr_tables.py` writes from the pinned WMO and eccodes
   sources. The manual check arrives with the extension's BUFR page (#1998).
+
+- **`fieldglass-bufr` lists a file's messages and expands their descriptors**
+  (#1994). Nothing outside the crate calls the reader yet, so there is
+  nothing to open. `crates/fieldglass-bufr/tests/reader.rs` holds the header
+  keys and expanded descriptors of DWD SYNOP and TEMP messages, ECMWF cyclone
+  tracks and a hand-built edition 3 message against eccodes 2.34.1, and
+  `tests/hostile.rs` holds the refusals and limits on messages built byte by
+  byte. The manual check arrives with the extension's BUFR page (#1998).
 
 ## Recording the outcome
 

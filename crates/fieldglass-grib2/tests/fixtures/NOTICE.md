@@ -1263,3 +1263,61 @@ point from `grib_get_data -L '%.9f %.9f'` on the same eccodes, whose
 `lambert_conformal` iterator agrees with PROJ 9.5.1 to 5e-10 degrees on this
 grid. It is the oracle for the negative-cone-constant inverse fixed in #1978.
 Its `.eccodes.ref.json` is from `tools/regenerate-eccodes-snapshots.py`.
+
+## `band_cut_gaussian_n8.grib2`, `single_row_gaussian_n8.grib2` (#1986)
+
+Hand-built with eccodes 2.34.1 by `tools/build_band_cut_gaussian_fixtures.py`
+from eccodes' own `gg_sfc_grib2.tmpl` sample: template 3.40 regular Gaussian
+grids with N = 8 and 16 columns, cut to rows 3 to 7 of the 16 Gauss-Legendre
+nodes (49.060719 N to 5.45204 N) and to the single row at node 5 (27.259208 N).
+The first latitudes are the roots to the microdegree, because eccodes refuses
+a first latitude that is no node. Every value is 0; the messages are for
+placement. No data from anywhere else is in them, so there is no upstream
+provenance or licensing constraint.
+
+`off_node_band_gaussian_n8.grib2` is the same sample cut to three rows from
+30 N to 10 N, which are no Gaussian latitudes of an N = 8 grid. eccodes
+refuses to iterate it, so it has no `.latlon.json`; it is what the reader's
+decline is tested on. Its `.eccodes.ref.json` is from
+`tools/regenerate-eccodes-snapshots.py`.
+
+Each `.latlon.json` is the latitude and longitude of every point from
+`grib_get_data -L '%.9f %.9f'` on the same eccodes: its `gaussian` iterator
+places rows from the node `latitudeOfFirstGridPoint` names, which is the oracle
+for the band-cut placement fixed in #1986. Each `.eccodes.ref.json` is from
+`tools/regenerate-eccodes-snapshots.py`.
+
+## `icon_d2_t_2m.grib2`, `icon_d2_clat.grib2`, `icon_d2_clon.grib2` (#1985)
+
+Three unmodified messages from DWD's ICON-D2 model, the 00 UTC run of
+2026-12-12 at step 0, fetched from DWD's open-data server on 2026-12-12 by
+`tools/build_grib2_icon_d2_fixtures.py`:
+
+| File | URL | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `icon_d2_t_2m.grib2` | <https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/T_2M/r/2026-12-12T00%3A00/s/PT000H00M.grib2> | 741,724 | `ac07838cd389d19e0cbc518ea614cffa8444c719491ff818ed8fcbcb886362bf` |
+| `icon_d2_clat.grib2` | <https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLAT/r/2026-12-12T00%3A00/s/PT000H00M.grib2> | 585,941 | `a7e17bc1f8ca17b4900711ee1113e6a18acc36cf6e4e912d305731c3c7b5207c` |
+| `icon_d2_clon.grib2` | <https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLON/r/2026-12-12T00%3A00/s/PT000H00M.grib2> | 586,465 | `2768ea5003690f5105497a392ee4366b808ed8c5d7a0cb74c980cc995c79a86c` |
+
+License: CC BY 4.0, "Source: Deutscher Wetterdienst". DWD's terms of use
+(<https://www.dwd.de/EN/service/legal_notice/legal_notice_node.html>, linked
+from <https://opendata.dwd.de/README.txt>) permit re-use under that license.
+DWD keeps about a day of runs on the server, so the URLs stop answering soon
+after the fetch date; the SHA-256 is the durable record, and the builder
+checks it.
+
+All three are on GRIB2 grid template **3.101** (general unstructured grid):
+grid 47, reference number 1 (the cell centers), 542,040 points, shape of the
+Earth 6, and `uuidOfHGrid` `c6b12daa91ad64045b26c1b6452a2a20`. The template
+carries no coordinates; CLAT (parameter 0/191/1, geographical latitude) and
+CLON (0/191/2, geographical longitude) are the cell centers in degrees. All
+three are CCSDS-packed (template 5.42) at 16 bits. The 2 m temperature
+(0/0/0) carries a §6 bitmap masking 16,968 cells; CLAT and CLON carry none.
+Owner decision 4 on #419 chose these real files over a synthetic grid
+(ADR-0019 D10).
+
+Each `.eccodes.ref.json` is from `tools/regenerate-eccodes-snapshots.py` on
+eccodes 2.34.1, which decodes a 3.101 message's values and reports no
+latitude or longitude for it. `grib_dump -j` writes the temperature's masked
+cells as eccodes' `missingValue` (9999) rather than `null`, so the script
+reads 9999 as masked when its count is exactly `numberOfMissing`.

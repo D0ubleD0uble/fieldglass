@@ -17,6 +17,7 @@ import type { FieldglassApi } from "../../extension";
 import type { FieldglassDocument, FieldglassEditorProvider } from "../../provider";
 import { loadNative, type MessageListing } from "../../native";
 import { exportCanvasWidth, sanitizePngName } from "../../render-panel";
+import { asWebviewUri } from "./fake-webview";
 
 // A minimal valid 1×1 PNG.
 const PNG_B64 =
@@ -215,6 +216,7 @@ suite("Export PNG", () => {
       webview: {
         html: "",
         cspSource: "vscode-webview:",
+        asWebviewUri,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         onDidReceiveMessage: (cb: (m: any) => void) => {
           onMessage = cb;
