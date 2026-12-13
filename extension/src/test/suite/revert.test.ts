@@ -17,6 +17,7 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import { type FieldglassEditorProvider } from "../../provider";
 import { extensionPath, isType, type Msg, openEditor, openReal, pageNumberOf, provider } from "./real-panel";
+import { PAGE_DATA_SELECTOR } from "../../webview/page-data";
 import { pageBundle, pageData } from "./fake-webview";
 
 function gribFixture(name: string): Buffer {
@@ -433,9 +434,8 @@ suite("File: Revert File", function () {
 function runEditorScript(html: string) {
   const script = pageBundle(html);
   assert.ok(script, "the page has its script");
-  const elements = new Map<string, { textContent: string }>([
-    ["fieldglass-page-data", { textContent: JSON.stringify(pageData(html)) }],
-  ]);
+  const dataBlock = { textContent: JSON.stringify(pageData(html)) };
+  const elements = new Map<string, { textContent: string }>();
   const posted: Msg[] = [];
   const listeners: Array<(e: { data: Msg }) => void> = [];
   const el = (id: string) => {
@@ -447,7 +447,8 @@ function runEditorScript(html: string) {
     acquireVsCodeApi: () => ({ postMessage: (m: Msg) => posted.push(m) }),
     document: {
       getElementById: el,
-      querySelector: () => null,
+      // The page finds its data block by type and id, never by id alone.
+      querySelector: (selector: string) => (selector === PAGE_DATA_SELECTOR ? dataBlock : null),
       querySelectorAll: () => [],
       activeElement: null,
       addEventListener: () => {},
