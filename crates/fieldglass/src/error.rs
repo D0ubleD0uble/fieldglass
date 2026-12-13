@@ -207,7 +207,7 @@ pub enum Error {
 /// the section and its byte offset, and for a data section the template it
 /// unpacks; a session reading arrays knows the variable. The same fields say
 /// where a validator's finding is (#2003). Built from the reader's
-/// [`fieldglass_core::ErrorLocation`].
+/// [`fieldglass_core::FieldglassErrorLocation`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
@@ -288,8 +288,8 @@ impl ErrorLocation {
     }
 }
 
-impl From<fieldglass_core::ErrorLocation> for ErrorLocation {
-    fn from(l: fieldglass_core::ErrorLocation) -> Self {
+impl From<fieldglass_core::FieldglassErrorLocation> for ErrorLocation {
+    fn from(l: fieldglass_core::FieldglassErrorLocation) -> Self {
         Self {
             // A message index past `u32` is not one a host can ask for; the
             // session counts messages in `u32` too.
@@ -307,7 +307,7 @@ impl std::fmt::Display for ErrorLocation {
     /// `variable "t2m"`, or `message 3, section 7, template 5.0, byte 1234`,
     /// naming only what is known.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut core = fieldglass_core::ErrorLocation::default();
+        let mut core = fieldglass_core::FieldglassErrorLocation::default();
         core.message_index = self.message_index.map(|i| i as usize);
         core.field_in_message = self.field_in_message.map(u32::from);
         core.byte_offset = self.byte_offset;
@@ -861,7 +861,8 @@ mod tests {
         ];
         for (e, code) in cases {
             let text = e.to_string();
-            let located = e.at(fieldglass_core::ErrorLocation::section(7, 99).in_message(2));
+            let located =
+                e.at(fieldglass_core::FieldglassErrorLocation::section(7, 99).in_message(2));
             let api = Error::from(located);
             assert_eq!(api.code(), code, "{text}");
             let location = api.location().expect("a reader error says where");
@@ -877,7 +878,7 @@ mod tests {
     #[test]
     fn an_unread_section_is_unsupported_and_keeps_what_decode_carried() {
         let reader = FieldglassError::UnsupportedSection("DRS template 5.99".into())
-            .at(fieldglass_core::ErrorLocation::section(7, 120).in_message(3));
+            .at(fieldglass_core::FieldglassErrorLocation::section(7, 120).in_message(3));
         let e = Error::from(reader);
         let Error::Unsupported {
             detail, location, ..
@@ -915,7 +916,7 @@ mod tests {
     #[test]
     fn a_reader_error_is_the_source_and_is_said_once() {
         let reader = FieldglassError::Parse("bitmap is 3 bytes short".into())
-            .at(fieldglass_core::ErrorLocation::section(6, 120).in_message(0));
+            .at(fieldglass_core::FieldglassErrorLocation::section(6, 120).in_message(0));
         let e = Error::from(reader).at(ErrorLocation::message(9));
         assert_eq!(
             e.to_string(),

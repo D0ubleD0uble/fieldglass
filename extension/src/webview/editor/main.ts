@@ -1,5 +1,6 @@
-// The file page's script (#1809): the Render buttons, the headers that stay
-// at the top as the page scrolls, and the dormant P1 edit boxes. It is
+// The file page's script (#1809): the headers that stay at the top as the
+// page scrolls, and the dormant P1 edit boxes. The page is the editor's only
+// for a file with nothing to draw (#1055), so it has no Render buttons. It is
 // bundled into `out/webview/editor.js` (`npm run compile`), which the page
 // written by `renderHtml` in provider.ts loads under its CSP nonce, and reads
 // that page's own data from the page.
@@ -26,15 +27,8 @@ const PAGE = DATA.page;
 function post(m: { type: string } & Record<string, unknown>) { vscode.postMessage(Object.assign({}, m, { page: PAGE })); }
 const editable = DATA.editable;
 
-// One status line for every message's Render (#1628).
-function setStatus(text: string) {
-  const el = document.getElementById('grib-render-status');
-  if (el) el.textContent = text;
-}
-
-// What stays at the top as the page scrolls: the GRIB hint and status
-// (#1628), and each table's column headers while that table passes
-// under them (#1716).
+// What stays at the top as the page scrolls: each table's column headers
+// while that table passes under them (#1716).
 //
 // A table sits in a box that scrolls sideways, and position: sticky
 // sticks to the nearest box that scrolls, so a header row inside it
@@ -44,7 +38,6 @@ function setStatus(text: string) {
 // slides up and away with the table's last row. Screen readers read
 // the table's own headers, so the copy is hidden from them.
 (function stickToTop() {
-  const head = document.querySelector<HTMLElement>('.table-head');
   const tables: { wrap: HTMLElement; table: HTMLTableElement & { tHead: HTMLTableSectionElement }; box: HTMLDivElement; copy: HTMLTableElement & { tHead: HTMLTableSectionElement } }[] = [];
   document.querySelectorAll<HTMLElement>('.table-scroll').forEach((wrap) => {
     const table = wrap.querySelector<HTMLTableElement>(':scope > table');
@@ -59,12 +52,11 @@ function setStatus(text: string) {
     document.body.appendChild(box);
     tables.push({ wrap, table: table as HTMLTableElement & { tHead: HTMLTableSectionElement }, box, copy });
   });
-  if (!head && tables.length === 0) return;
+  if (tables.length === 0) return;
 
   function place() {
-    // Where what stays at the top ends: under the head, or the
-    // window's top on a page without one.
-    const line = head ? head.getBoundingClientRect().bottom : 0;
+    // Where what stays at the top ends: the window's top.
+    const line = 0;
     // Every measurement first, then every move, so a page of several
     // tables lays out once per scroll rather than once per table.
     const at = tables.map((t) => ({
@@ -99,12 +91,11 @@ function setStatus(text: string) {
     }
     // A control Tab moves to must not land under what stays at the
     // top (WCAG 2.4.11), so the page's scroll padding is its height:
-    // the head, which wraps on a narrow editor, and the tallest
-    // header row. 4px more: the focus ring is a 2px outline offset
-    // 1px (FOCUS_RING_CSS), so it reaches 3px above the control, and
-    // without the extra its top line would be drawn under the
-    // headers.
-    const pad = (head ? head.offsetHeight : 0) + tallest + 4;
+    // the tallest header row. 4px more: the focus ring is a 2px
+    // outline offset 1px (FOCUS_RING_CSS), so it reaches 3px above
+    // the control, and without the extra its top line would be drawn
+    // under the headers.
+    const pad = tallest + 4;
     document.documentElement.style.scrollPaddingTop = pad + 'px';
     place();
   }
@@ -114,7 +105,6 @@ function setStatus(text: string) {
   for (const t of tables) t.wrap.addEventListener('scroll', place, { passive: true });
   if (typeof ResizeObserver === 'function') {
     const watch = new ResizeObserver(size);
-    if (head) watch.observe(head);
     for (const t of tables) {
       watch.observe(t.wrap);
       watch.observe(t.table);
@@ -124,26 +114,6 @@ function setStatus(text: string) {
 })();
 
 function attach() {
-  document.querySelectorAll('button.render-btn').forEach((el) => {
-    el.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const idx = Number(el.getAttribute('data-message-index'));
-      if (!Number.isFinite(idx)) return;
-      setStatus('Decoding message ' + idx + '…');
-      post({ type: 'decodeGrid', messageIndex: idx });
-    });
-  });
-  // NetCDF: open the slice-picker render panel for a variable.
-  document.querySelectorAll('button.netcdf-render-btn').forEach((el) => {
-    el.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const idx = Number(el.getAttribute('data-variable-index'));
-      if (!Number.isFinite(idx)) return;
-      const s = document.getElementById('netcdf-render-status');
-      if (s) s.textContent = 'Opening render…';
-      post({ type: 'renderVariable', variableIndex: idx });
-    });
-  });
   if (editable) {
     // Forecast-period inputs send an edit on commit (Enter / blur).
     document.querySelectorAll<HTMLInputElement>('input.p1-input').forEach((el) => {
@@ -166,22 +136,9 @@ window.addEventListener('message', (event) => {
   if (event.origin !== window.origin) return;
   const msg = event.data;
   if (!msg || typeof msg.type !== 'string') return;
-  // An answer to a request an earlier page sent (#1219): its row and
-  // variable numbers are the old file's.
+  // An answer to a request an earlier page sent (#1219): its row
+  // numbers are the old file's.
   if (msg.page !== PAGE) return;
-  if (msg.type === 'renderOpened') {
-    if (typeof msg.variableIndex === 'number') {
-      const s = document.getElementById('netcdf-render-status');
-      if (s) s.textContent = 'Opened render in a new tab.';
-    } else {
-      setStatus('Opened render of message ' + msg.messageIndex + ' in a new tab.');
-    }
-    return;
-  }
-  if (msg.type === 'gridError') {
-    setStatus('Render of message ' + msg.messageIndex + ' failed: ' + msg.error);
-    return;
-  }
   if (editable && msg.type === 'update' && Array.isArray(msg.messages)) {
     for (const m of msg.messages) {
       const el = document.querySelector<HTMLInputElement>('input.p1-input[data-message-index="' + m.index + '"]');

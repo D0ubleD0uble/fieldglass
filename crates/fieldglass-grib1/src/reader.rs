@@ -13,7 +13,9 @@ use fieldglass_core::bytes::{
     ByteRange, ByteSource, FileCursor, find_forward, read_at, read_exact, read_head,
 };
 use fieldglass_core::sht::SpectralTruncation;
-use fieldglass_core::{ErrorLocation, FieldglassError, GlobalGrid, StoredRuns, SynthesizedField};
+use fieldglass_core::{
+    FieldglassError, FieldglassErrorLocation, GlobalGrid, StoredRuns, SynthesizedField,
+};
 use std::borrow::Cow;
 
 /// One message located in the file, with its sections parsed and its data
@@ -78,7 +80,7 @@ pub struct MatrixField {
 /// offset 18 (octet 19 in 1-indexed WMO terminology).
 pub const PDS_P1_OFFSET_FROM_MESSAGE_START: usize = 8 + 18;
 
-/// GRIB1's section numbers, as an [`ErrorLocation`] names them: the PDS is section
+/// GRIB1's section numbers, as a [`FieldglassErrorLocation`] names them: the PDS is section
 /// 1, the GDS 2, the BMS 3 and the BDS 4.
 const SECTION_PDS: u8 = 1;
 /// See [`SECTION_PDS`].
@@ -90,8 +92,9 @@ const SECTION_BDS: u8 = 4;
 
 impl Grib1Message {
     /// Where the BDS is, for an error about the data (#1072).
-    fn data_location(&self) -> ErrorLocation {
-        ErrorLocation::section(SECTION_BDS, self.bds_range.start).in_message(self.message_index)
+    fn data_location(&self) -> FieldglassErrorLocation {
+        FieldglassErrorLocation::section(SECTION_BDS, self.bds_range.start)
+            .in_message(self.message_index)
     }
 
     /// Absolute file-byte offset of the PDS `p1` octet for this message.
@@ -490,13 +493,12 @@ impl<S: ByteSource> Grib1Reader<S> {
         let (bitmap, bds_bytes) = match msg.bms_range {
             Some(bms) => {
                 let bms_bytes = self.prefetch_then_read(&[bms, msg.bds_range])?;
-                let bitmap =
-                    parse_bitmap(&bms_bytes, expected_count).map_err(|e| {
-                        let held = bits_held(&bms_bytes);
-                        reworded_for_area_cut(e, gds, expected_count, held)
-                            .at(ErrorLocation::section(SECTION_BMS, bms.start)
-                                .in_message(message_index))
-                    })?;
+                let bitmap = parse_bitmap(&bms_bytes, expected_count).map_err(|e| {
+                    let held = bits_held(&bms_bytes);
+                    reworded_for_area_cut(e, gds, expected_count, held)
+                        .at(FieldglassErrorLocation::section(SECTION_BMS, bms.start)
+                            .in_message(message_index))
+                })?;
                 (Some(bitmap), read_exact(&self.source, msg.bds_range)?)
             }
             None => (None, self.prefetch_then_read(&[msg.bds_range])?),
@@ -963,7 +965,7 @@ impl<S: ByteSource> Grib1Reader<S> {
 /// a buffer, owned from anything else; owns the parsed bitmap and BDS header.
 struct DecodeInputs<'a> {
     /// Where the BDS is, for an error about the data (#1072).
-    data_at: ErrorLocation,
+    data_at: FieldglassErrorLocation,
     ni: usize,
     nj: usize,
     /// The runs the message stored, handed to the packing decoders for the
@@ -1109,14 +1111,14 @@ fn section_length<S: ByteSource + ?Sized>(
 /// data.
 ///
 /// A failure carries the message's index and offset, and for the PDS or GDS
-/// the section's number and offset, as an [`ErrorLocation`] (#1072).
+/// the section's number and offset, as a [`FieldglassErrorLocation`] (#1072).
 fn read_message_at<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
     message_index: usize,
 ) -> Result<Grib1Message, FieldglassError> {
     read_sections(source, offset, message_index)
-        .map_err(|e| e.at(ErrorLocation::message(message_index).at_offset(offset)))
+        .map_err(|e| e.at(FieldglassErrorLocation::message(message_index).at_offset(offset)))
 }
 
 /// [`read_message_at`]'s walk, before its failures are given the message's
@@ -1174,7 +1176,7 @@ fn read_sections<S: ByteSource + ?Sized>(
     let at = cursor.position();
     let pds_bytes = section_prefix(&mut cursor, PDS_CORE_LEN as usize)?;
     let pds = parse_product_definition(pds_bytes)
-        .map_err(|e| e.at(ErrorLocation::section(SECTION_PDS, at)))?;
+        .map_err(|e| e.at(FieldglassErrorLocation::section(SECTION_PDS, at)))?;
     // N, PDS octets 22-23: the parse held the PDS to at least 28 octets.
     let number_included = match pds_bytes.get(21..23) {
         Some(&[hi, lo]) => u16::from_be_bytes([hi, lo]),
@@ -1199,7 +1201,7 @@ fn read_sections<S: ByteSource + ?Sized>(
         };
         let at = cursor.position();
         let gds = parse_grid_description(section_prefix(&mut cursor, 6)?)
-            .map_err(|e| e.at(ErrorLocation::section(SECTION_GDS, at)))?;
+            .map_err(|e| e.at(FieldglassErrorLocation::section(SECTION_GDS, at)))?;
         // The parse has held the declared length to the bytes remaining, so
         // this stays inside the message.
         cursor.skip(gds_len as usize)?;

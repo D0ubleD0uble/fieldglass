@@ -18,7 +18,7 @@ import * as os from "os";
 import * as path from "path";
 
 import { loadNative, type MessageListing } from "../../native";
-import { extensionPath, isType, openEditor, openReal, provider, type RealPanel } from "./real-panel";
+import { extensionPath, inventoryOf, isType, openEditor, openReal, provider, type RealPanel } from "./real-panel";
 
 const DERIVED = path.join(extensionPath(), "..", "crates", "fieldglass", "tests", "fixtures", "uv_derived.grib2");
 const GFS = path.join(extensionPath(), "..", "crates", "fieldglass-grib2", "tests", "fixtures", "gfs_c255_latlon.grib2");
@@ -93,9 +93,11 @@ suite("The pickers name a derived forecast (#1850)", function () {
       // The panel's heading names it too, as it names a member.
       const state = await panel.drive([]);
       assert.ok(state.subtitle.includes("Unweighted mean of all members"), `the heading: ${state.subtitle}`);
-      // And the message list has a Derived column for this file.
-      assert.ok(editorHtml.includes("<th>Derived</th>"), "the message list has a Derived column");
-      assert.ok(editorHtml.includes("<td>Spread of all members</td>"), "the spread's row names it");
+      // And the list of messages beside the map names it, in the row and its
+      // details (#1055).
+      assert.ok(editorHtml.includes("<dt>Derived</dt>"), "a message's details have a Derived line");
+      assert.ok(editorHtml.includes("<dt>Derived</dt><dd>Spread of all members</dd>"), "the spread's row names it");
+      assert.ok(inventoryOf(editorHtml)?.rows[3].meta.includes("Spread of all members"), "on the line under its name");
     } finally {
       close();
     }
@@ -117,7 +119,7 @@ suite("The pickers name a derived forecast (#1850)", function () {
           const opts = options(html, id);
           assert.deepStrictEqual([...opts.values()], listed.map(before), `${id}: unchanged`);
         }
-        assert.ok(!editorHtml.includes("<th>Derived</th>"), "no Derived column");
+        assert.ok(!editorHtml.includes("<dt>Derived</dt>"), "no Derived line");
       } finally {
         close();
       }

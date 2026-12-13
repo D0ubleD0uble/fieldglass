@@ -47,7 +47,7 @@ suite("Opening a long attribute value moves no column (#1390)", function () {
           done();
         }
       });
-      const page = renderHtml(panel.webview, "netcdf", HUGE, undefined, meta, undefined, false, undefined);
+      const page = renderHtml(panel.webview, "netcdf", HUGE, undefined, meta, undefined, false);
       const nonce = /<script nonce="([^"]+)"/.exec(page)?.[1];
       assert.ok(nonce, "the page has a nonce'd script");
       const memo = `<script nonce="${nonce}">(function(){const a=window.acquireVsCodeApi;let api;window.acquireVsCodeApi=()=>api||(api=a());})();</script>`;
@@ -180,7 +180,7 @@ suite("Opening any expanding cell moves no column (#1428)", function () {
     assert.ok(native, "native binding required");
     const meta = native.open(fs.readFileSync(HUGE)).metadata();
     const p = await probe(
-      (w) => renderHtml(w, "netcdf", HUGE, undefined, meta, undefined, false, undefined),
+      (w) => renderHtml(w, "netcdf", HUGE, undefined, meta, undefined, false),
       `(edges) => {
         const row = Array.from(document.querySelectorAll('tr')).find(
           (r) => r.cells[0] && r.cells[0].textContent === 't' && r.querySelector('details.more-attrs'));

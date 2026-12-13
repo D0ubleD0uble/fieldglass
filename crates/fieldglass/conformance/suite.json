@@ -26757,6 +26757,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "degree_C",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -26791,6 +26792,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "degree_C",
+          "unreadable": null,
           "wholeNumbers": false
         }
       ]
@@ -27960,6 +27962,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "%",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -27994,6 +27997,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "Celsius",
+          "unreadable": null,
           "wholeNumbers": false
         }
       ]
@@ -35453,6 +35457,7 @@
         "notPlaced": null,
         "placedByName": null,
         "units": "K",
+        "unreadable": null,
         "wholeNumbers": false
       }
     },
@@ -35517,6 +35522,7 @@
         "notPlaced": null,
         "placedByName": null,
         "units": "K",
+        "unreadable": null,
         "wholeNumbers": false
       }
     },
@@ -35581,6 +35587,7 @@
         "notPlaced": null,
         "placedByName": null,
         "units": "Pa",
+        "unreadable": null,
         "wholeNumbers": false
       }
     },
@@ -35645,6 +35652,7 @@
         "notPlaced": null,
         "placedByName": null,
         "units": "Pa",
+        "unreadable": null,
         "wholeNumbers": false
       }
     },
@@ -35801,6 +35809,7 @@
         "notPlaced": null,
         "placedByName": null,
         "units": "m",
+        "unreadable": null,
         "wholeNumbers": false
       }
     },
@@ -35873,6 +35882,7 @@
         "notPlaced": null,
         "placedByName": null,
         "units": "degree_C",
+        "unreadable": null,
         "wholeNumbers": false
       }
     },
@@ -42893,6 +42903,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -42919,6 +42930,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -42945,6 +42957,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -42971,6 +42984,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -42997,6 +43011,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         }
       ]
@@ -43381,6 +43396,7 @@
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
           "units": "mm",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -43411,6 +43427,7 @@
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         }
       ]
@@ -43621,6 +43638,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -43651,6 +43669,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         },
         {
@@ -43681,6 +43700,7 @@
           "notPlaced": null,
           "placedByName": null,
           "units": "K",
+          "unreadable": null,
           "wholeNumbers": false
         }
       ]
@@ -43957,9 +43977,130 @@
           "notPlaced": null,
           "placedByName": null,
           "units": null,
+          "unreadable": null,
           "wholeNumbers": true
         }
       ]
+    },
+    {
+      "id": "unreadable/variables",
+      "fixture": "fieldglass-netcdf/tests/fixtures/netcdf4_bzip2_chunks.nc",
+      "op": "variables",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "attributesNotRead": null,
+          "coordinatesNotWritten": null,
+          "defaultXDim": 1,
+          "defaultYDim": 0,
+          "detectedTimeDim": null,
+          "detectedXDim": null,
+          "detectedYDim": null,
+          "dims": [
+            {
+              "length": 4,
+              "name": "y"
+            },
+            {
+              "length": 6,
+              "name": "x"
+            }
+          ],
+          "dtype": "float",
+          "index": 0,
+          "name": "bz",
+          "notPlaced": null,
+          "placedByName": null,
+          "units": null,
+          "unreadable": {
+            "cause": {
+              "code": "unsupported_codec",
+              "codec": "BZIP2"
+            },
+            "reason": "unsupported section: HDF5 filter id 307 is not supported (only deflate, shuffle, fletcher32, zstd, and szip are decoded)"
+          },
+          "wholeNumbers": false
+        }
+      ]
+    },
+    {
+      "id": "unreadable/decode_slice",
+      "fixture": "fieldglass-netcdf/tests/fixtures/netcdf4_bzip2_chunks.nc",
+      "op": "decodeSlice",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": 0,
+        "yDim": 0,
+        "xDim": 1,
+        "sliceIndices": [
+          0,
+          0
+        ],
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
     },
     {
       "id": "curvilinear/decode_slice",

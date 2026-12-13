@@ -55,7 +55,7 @@ pub fn bits_to_bytes(bits: usize) -> (out: usize)
 // here exactly as `fieldglass-core` does, `crate::bits::BitReader`, and
 // `crate::bits_model`, the specifications and the trusted statements they rest
 // on.
-pub use fieldglass_core::FieldglassError;
+pub use fieldglass_core::{FieldglassError, FieldglassErrorLocation};
 
 // The bit reader every packed-integer kernel reads through (#771). Core ships
 // this file as its private `bits::reader` and re-exports `BitReader` from

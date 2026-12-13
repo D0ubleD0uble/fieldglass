@@ -1,6 +1,6 @@
 //! What sections 0 to 3 of a message say: [`Message`] and the parts of it.
 
-use fieldglass_core::{ByteRange, ErrorLocation, FieldglassError};
+use fieldglass_core::{ByteRange, FieldglassError, FieldglassErrorLocation};
 
 use crate::Descriptor;
 use crate::tables;
@@ -91,7 +91,7 @@ impl Message {
     pub fn refusal_error(&self) -> Option<FieldglassError> {
         self.refusal.as_ref().map(|r| {
             r.to_error()
-                .at(ErrorLocation::message(self.index).at_offset(self.offset))
+                .at(FieldglassErrorLocation::message(self.index).at_offset(self.offset))
         })
     }
 }

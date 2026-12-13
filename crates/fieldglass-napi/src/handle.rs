@@ -2118,6 +2118,53 @@ mod tests {
         }
     }
 
+    /// A variable stored through a filter this build does not decode crosses
+    /// with `unreadable` naming it (#1136), as JSON the API's `VariableInfo`
+    /// parses back from, and a slice of it is refused with the reason it
+    /// gives. A variable that reads crosses with `unreadable: null`.
+    #[test]
+    fn an_unreadable_variable_crosses_marked() {
+        let bzip2 =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_bzip2_chunks.nc");
+        let handle = Handle::from_vec(bzip2.to_vec()).expect("opens");
+        let listed = serde_json::to_value(handle.variables().expect("lists")).expect("serializes");
+        let bz = listed
+            .as_array()
+            .and_then(|l| l.iter().find(|v| v["name"] == "bz"))
+            .expect("bz is listed");
+        assert_eq!(
+            bz["unreadable"]["cause"],
+            json!({ "code": "unsupported_codec", "codec": "BZIP2" })
+        );
+        let reason = bz["unreadable"]["reason"].as_str().expect("a reason");
+        assert!(reason.contains("HDF5 filter id 307"), "{reason}");
+        let e = handle
+            .decode_slice(
+                json!({ "variable": bz["index"], "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
+                None,
+            )
+            .expect_err("refused");
+        let said = e.api().map(Error::message).unwrap_or_default();
+        assert!(said.contains(reason), "{said}");
+        assert!(said.contains("(at variable \"bz\")"), "{said}");
+        let back: Vec<VariableInfo> = serde_json::from_value(listed).expect("the API's type");
+        assert!(
+            back.iter()
+                .all(|v| v.name == "bz" || v.unreadable.is_none())
+        );
+
+        let (ersst, _, _) = ersst();
+        let listed = serde_json::to_value(ersst.variables().expect("lists")).expect("serializes");
+        assert!(
+            listed
+                .as_array()
+                .expect("a list")
+                .iter()
+                .all(|v| v["unreadable"].is_null()),
+            "{listed}"
+        );
+    }
+
     #[test]
     fn bytes_that_are_no_container_are_unsupported_format() {
         let e = Handle::from_vec(b"not a weather file".to_vec()).expect_err("refused");

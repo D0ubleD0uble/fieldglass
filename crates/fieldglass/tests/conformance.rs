@@ -288,6 +288,9 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "non_finite_coordinates/decode_slice/hole",
     "non_finite_coordinates/decode_slice/infinite_end",
     "non_finite_coordinates/decode_slice/masked",
+    // A slice of a variable stored through a filter this build does not
+    // decode, which its `unreadable` names (#1136).
+    "unreadable/decode_slice",
     "uv_grib1/vector_pairing/past_the_end",
     "uv_grib1/vector_pairing/u_past_the_end",
     "uv_grib2/vector_pairing/past_the_end",

@@ -1797,6 +1797,33 @@ pub fn cases() -> Vec<Case> {
         args: Args::default(),
     });
 
+    // A variable this build cannot read (#1136): `bz` is stored through
+    // netCDF-C's bzip2 filter, which is not decoded. It is listed, with
+    // `unreadable` naming the filter as `unsupported_codec`, and a slice of
+    // it is refused with the error `unreadable.reason` gives. Every other
+    // recorded listing has `unreadable: null`, so a host that drops the
+    // field, or hard-codes it, is seen.
+    let bzip2 = format!("{NC}netcdf4_bzip2_chunks.nc");
+    out.push(Case {
+        id: "unreadable/variables".to_string(),
+        fixture: bzip2.clone(),
+        op: Op::Variables,
+        args: Args::default(),
+    });
+    out.push(Case {
+        id: "unreadable/decode_slice".to_string(),
+        fixture: bzip2,
+        op: Op::DecodeSlice,
+        args: Args {
+            dtype: Some(Dtype::Auto),
+            variable: Some(0),
+            y_dim: Some(0),
+            x_dim: Some(1),
+            slice_indices: Some(vec![0, 0]),
+            ..Args::default()
+        },
+    });
+
     // A curvilinear slice: NOAA-21 MiRS total precipitable water, 100 scanlines
     // by 96 fields of view, placed by its 2-D latitude and longitude arrays.
     // Its georef's `label` is the caption every host shows and every refusal

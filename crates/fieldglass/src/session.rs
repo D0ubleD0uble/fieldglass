@@ -63,6 +63,8 @@ use crate::api::MessageFingerprint;
 // (#171), so the import is gated the way its readers are.
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 use crate::api::AxisValues;
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+use crate::api::Unreadable;
 #[cfg(feature = "analysis")]
 use crate::combine::CombineOp;
 use crate::error::{Error, ErrorLocation};
@@ -1027,6 +1029,7 @@ fn left_out_wire(l: fieldglass_core::LeftOut) -> LeftOutArray {
         Core::UnreadableMetadata => LeftOutCause::UnreadableMetadata,
         Core::TooFewDimensions { rank } => LeftOutCause::TooFewDimensions { rank },
         Core::Coordinate => LeftOutCause::Coordinate,
+        Core::UnsupportedCodec { codec } => LeftOutCause::UnsupportedCodec { codec },
         // No wildcard: core's enum is exhaustive so that a new code fails to
         // build here, where its wire spelling has to be decided.
     };
@@ -1059,7 +1062,10 @@ fn listing(
     source: &dyn ArraySource,
     not_written: &mut dyn FnMut(&RenderableArray, usize, usize) -> Option<String>,
 ) -> Vec<VariableInfo> {
-    let notes = PlacementNotes::new(source);
+    // Asked once for the whole listing: a Zarr store answers it by building
+    // each array's codec chain (#1136).
+    let undecodable = source.undecodable();
+    let notes = PlacementNotes::new(source, &undecodable);
     renderable_arrays(source.group())
         .into_iter()
         .enumerate()
@@ -1072,6 +1078,15 @@ fn listing(
             );
             let (placed_by_name, not_placed) = notes.of(&v, default_y, default_x);
             let coordinates_not_written = not_written(&v, default_y, default_x);
+            // A read of it fails in this build, and says why (#1136). Listed
+            // all the same, so no index moves with the build's codecs.
+            let unreadable = undecodable
+                .iter()
+                .find(|u| u.name == v.name)
+                .map(|u| Unreadable {
+                    reason: u.reason.clone(),
+                    cause: left_out_wire(u.clone()).cause,
+                });
             VariableInfo {
                 // Position in *this* list, not anything the reader numbers by: a
                 // host should never have to know that a reader counts every array
@@ -1097,6 +1112,7 @@ fn listing(
                 placed_by_name,
                 not_placed,
                 coordinates_not_written,
+                unreadable,
                 name: v.name,
             }
         })
@@ -2257,11 +2273,13 @@ struct PlacementNotes<'s> {
 
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 impl<'s> PlacementNotes<'s> {
-    fn new(source: &'s dyn ArraySource) -> Self {
+    /// `undecodable` is what `source` names undecodable, asked once by the
+    /// listing.
+    fn new(source: &'s dyn ArraySource, undecodable: &[fieldglass_core::LeftOut]) -> Self {
         Self {
             source,
             ranges: std::cell::RefCell::new(HashMap::new()),
-            undecodable: source.undecodable().into_iter().map(|l| l.name).collect(),
+            undecodable: undecodable.iter().map(|l| l.name.clone()).collect(),
         }
     }
 
@@ -3676,10 +3694,15 @@ impl Session {
     /// The arrays this container lists that a read cannot decode in this
     /// build, each with the error a read of it returns (#1855): an HDF5
     /// dataset stored with a filter Fieldglass does not undo, such as
-    /// scale-offset.
+    /// scale-offset, or a Zarr array whose codec chain this build does not
+    /// decode, such as bz2, or any array of a build without the Zarr
+    /// `codecs` feature (#1136). The cause names the codec or filter when
+    /// the reader can.
     ///
-    /// Each is still in [`Session::variables`] or [`Session::undrawable`],
-    /// whichever it was in; this names them beside those lists, so a host
+    /// Each is still in [`Session::variables`], marked by its
+    /// [`VariableInfo::unreadable`](crate::VariableInfo::unreadable), or in
+    /// [`Session::undrawable`], whichever it was in; this names them beside
+    /// those lists, so a host
     /// offers none of them for drawing and says why. A coordinate named here
     /// is placed as if absent, a 1-D axis, a 2-D pair, WRF's corners or a
     /// geostationary scan angle, so a variable on it is drawn source-only or

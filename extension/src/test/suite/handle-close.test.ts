@@ -23,6 +23,7 @@ import {
   type Msg,
   openEditor,
   openReal,
+  openStore,
   pageNumberOf,
   provider,
   type RealPanel,
@@ -202,7 +203,7 @@ suite("Native handles close with their last panel (#1204)", function () {
     const p = await provider();
     const key = vscode.Uri.file(STORE()).toString();
     const store = vscode.Uri.file(STORE());
-    const one = await openReal(p, () => void p.openZarrStore(store));
+    const one = await openStore(p, store);
     await one.waitSent(isType("gridReady"), 0, "the store's first render");
     const handle = maps(p)._zarrHandlesByStore.get(key);
     assert.ok(handle, "the store's handle is kept for its panel");
@@ -221,11 +222,11 @@ suite("Native handles close with their last panel (#1204)", function () {
     const p = await provider();
     const key = vscode.Uri.file(STORE()).toString();
     const store = vscode.Uri.file(STORE());
-    const one = await openReal(p, () => void p.openZarrStore(store));
+    const one = await openStore(p, store);
     await one.waitSent(isType("gridReady"), 0, "the store's first render");
     const first = maps(p)._zarrHandlesByStore.get(key);
     assert.ok(first, "the store's handle is kept for its panel");
-    const two = await openReal(p, () => void p.openZarrStore(store));
+    const two = await openStore(p, store);
     let second: Handle | undefined;
     try {
       await two.waitSent(isType("gridReady"), 0, "the second open's render");
@@ -234,6 +235,9 @@ suite("Native handles close with their last panel (#1204)", function () {
       assert.ok(!isClosed(first), "the first panel still holds the first handle");
       // The first panel's next request moves it to the new handle.
       const from = one.sent.length;
+      // The store's page opens in the active group (#1055), so the second
+      // hides the first, whose page runs only once its tab is shown again.
+      one.takeFocus();
       one.rebuild();
       await one.waitSent(isReply, from, "the first panel's render on the new handle");
       assert.ok(isClosed(first), "the first handle closes once no panel holds it");
@@ -266,9 +270,11 @@ suite("Native handles close with their last panel (#1204)", function () {
       const renewed = maps(p)._handlesByDoc.get(copy.key);
       assert.ok(renewed && renewed !== old, "the revert opens a new handle");
       assert.ok(!isClosed(old), "the old handle stays open while the panel is on it");
+      // The editor draws the file too (#1055); its page asks again once written.
+      editor.asksAgain();
       const reply = await panel.waitSent(isReply, from, "the render after the revert");
       assert.strictEqual(reply.type, "gridReady", `${reply.error ?? ""}`);
-      assert.ok(isClosed(old), "the old handle closes once the panel has moved off it");
+      await closes(old, "the old handle to close once the panel and the editor have moved off it");
       assert.ok(!isClosed(renewed), "the new one stays open");
     } finally {
       panel.dispose();
@@ -311,6 +317,8 @@ suite("Native handles close with their last panel (#1204)", function () {
         let from = panel.sent.length;
         await p.revertCustomDocument(editor.document, new vscode.CancellationTokenSource().token);
         assert.ok(!maps(p)[map].has(copy.key), "the new bytes open no handle");
+        // The editor draws the file too (#1055); its page asks again once written.
+        editor.asksAgain();
         const reply = await panel.waitSent(isReply, from, "the answer after the revert");
         assert.strictEqual(reply.type, "gridError", `drew "${reply.titleLine}" from the file before the revert`);
         assert.strictEqual(reply.error, FILE_UNREADABLE);

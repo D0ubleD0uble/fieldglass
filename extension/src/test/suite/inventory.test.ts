@@ -1,0 +1,89 @@
+// The editor's list of a file's contents, as HTML (#1055), and the view a page
+// hands to "Open in New Panel".
+
+import * as assert from "assert";
+
+import { inventoryHtml, type Inventory } from "../../inventory";
+import { MAX_SEED_LENGTH, seedOf } from "../../provider";
+
+const HOSTILE = `<img src=x onerror="alert(1)">&"'`;
+
+function inventory(): Inventory {
+  return {
+    label: `GRIB Edition 2 · 2 messages ${HOSTILE}`,
+    note: null,
+    sections: [
+      {
+        id: "messages",
+        title: "Messages",
+        rows: [
+          { target: { kind: "message", index: 0 }, name: `t ${HOSTILE}`, meta: "2 m above ground", reason: null, details: [["Units", HOSTILE]] },
+          { target: null, name: "spectral", meta: "", reason: `no raster ${HOSTILE}`, details: [] },
+          { target: { kind: "message", index: 2 }, name: "u", meta: "x".repeat(500), reason: null, details: [] },
+        ],
+      },
+      { id: "dimensions", title: "Dimensions", rows: [], chips: ["lat: 3", HOSTILE] },
+    ],
+  };
+}
+
+suite("The editor's list as HTML (#1055)", () => {
+  test("every name, value, reason and chip is escaped", () => {
+    const html = inventoryHtml(inventory(), null);
+    assert.ok(!html.includes("<img"), "no markup from the file gets through");
+    assert.ok(!html.includes(`onerror="`), "no attribute from the file gets through");
+    assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;&quot;&#39;"), html);
+  });
+
+  test("a drawable row is a button naming its message; one that can't be drawn says why", () => {
+    const html = inventoryHtml(inventory(), { kind: "message", index: 2 });
+    assert.match(html, /<button type="button" class="inv-draw" data-message-index="0">/);
+    assert.match(html, /<button type="button" class="inv-draw" data-message-index="2" aria-current="true">/);
+    assert.strictEqual((html.match(/aria-current/g) ?? []).length, 1, "one row is current");
+    assert.match(html, /<div class="inv-reason">Can't be drawn: no raster &lt;img/);
+    assert.ok(!/data-message-index="1"/.test(html), "the undrawable row has no button");
+  });
+
+  test("a drawable row's long line is cut plain inside its button, and its Details hold the whole", () => {
+    const html = inventoryHtml(inventory(), null);
+    const button = /<button type="button" class="inv-draw" data-message-index="2">([\s\S]*?)<\/button>/.exec(html);
+    assert.ok(button, html);
+    // Nothing in the button opens or takes the focus: a disclosure there
+    // drew the row on a click meant to open it, and the keyboard could not
+    // reach it.
+    assert.ok(!/<details|<summary|<a |tabindex/.test(button[1]), button[1]);
+    assert.match(button[1], /<span class="inv-meta">x{120}…<\/span>/);
+    // The whole line is in the row's Details, behind its own preview.
+    const row = /data-message-index="2">[\s\S]*?<\/li>/.exec(html)![0];
+    assert.match(row, /<details class="inv-details"><summary aria-label="Details of u">Details<\/summary><dl><dt>Summary<\/dt><dd><details class="long-value"><summary><span class="long-value-preview">x{120}…<\/span><\/summary><div class="long-value-full">x{500}<\/div>/);
+  });
+
+  test("a list of nothing current marks no row", () => {
+    assert.ok(!inventoryHtml(inventory(), null).includes("aria-current"));
+  });
+});
+
+suite("The view handed to a new panel (#1055)", () => {
+  test("a plain object passes as a copy", () => {
+    const seed = { options: { projection: "mollweide" }, drawerOpen: true };
+    const out = seedOf(seed);
+    assert.deepStrictEqual(out, seed);
+    assert.notStrictEqual(out, seed, "a copy, not the page's object");
+  });
+
+  test("anything else is dropped", () => {
+    for (const bad of [null, undefined, 3, "state", [1, 2], true]) {
+      assert.strictEqual(seedOf(bad), undefined, `${JSON.stringify(bad)}`);
+    }
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    assert.strictEqual(seedOf(loop), undefined, "a cycle");
+    assert.strictEqual(seedOf({ big: "x".repeat(MAX_SEED_LENGTH) }), undefined, "past the size cap");
+  });
+
+  test("functions and prototypes don't survive", () => {
+    const out = seedOf({ f: () => 1, __proto__: { polluted: true }, n: 1 }) as Record<string, unknown>;
+    assert.deepStrictEqual(Object.keys(out), ["n"]);
+    assert.strictEqual(({} as Record<string, unknown>).polluted, undefined);
+  });
+});

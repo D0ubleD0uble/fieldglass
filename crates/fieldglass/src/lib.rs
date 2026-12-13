@@ -249,8 +249,8 @@ pub use api::{
     Field, FullDetail, Georef, GridSupport, Identification, LeftOutArray, LeftOutCause, Line,
     ListedGrid, MessageFingerprint, MessageInfo, MessageListing, MessageProbe, OutOfRange,
     Placement, Positive, Probe, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Scan,
-    SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, Values, VariableInfo,
-    VectorMismatch, VectorPairing, Vertical,
+    SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, Unreadable, Values,
+    VariableInfo, VectorMismatch, VectorPairing, Vertical,
 };
 #[cfg(feature = "analysis")]
 pub use api::{CombineOpInfo, Isoline, LonLatIsoline};
@@ -357,9 +357,12 @@ pub use session::{
 //
 // `MemoryObjects` (a whole store) and `PrefetchedObjects` (what a host fetched
 // so far, which knows what it was not given) are the maps a host fills, and
-// `FieldglassError` is what every method of both traits returns. Ungated: a
+// `FieldglassError` is what every method of both traits returns, and
+// `FieldglassErrorLocation` is what `FieldglassError::at` takes and
+// `location` gives back (#2034). Ungated: a
 // host implements the seam whether or not it paints.
 pub use fieldglass_core::FieldglassError;
+pub use fieldglass_core::FieldglassErrorLocation;
 /// How a value maps onto a colormap: the scale a render, a palette and
 /// contours take (#1075).
 #[cfg(any(feature = "render", feature = "analysis"))]

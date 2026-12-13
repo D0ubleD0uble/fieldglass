@@ -183,13 +183,13 @@ fn both_option_types_word_a_misspelling_the_same_way() {
     // A scale is typed (#1075), so an unknown one is refused as either
     // option type is read, in the same words.
     let palette = serde_json::from_value::<PaletteOptions>(serde_json::json!({
-        "scale": "log2"
+        "scale": "lg10"
     }))
     .unwrap_err();
     let render = serde_json::from_value::<fieldglass::RenderOptions>(serde_json::json!({
         "projection": "source",
         "resampling": "nearest",
-        "scaleMode": "log2"
+        "scaleMode": "lg10"
     }))
     .unwrap_err();
     assert_eq!(palette.to_string(), render.to_string());
