@@ -606,7 +606,7 @@ impl Session {
     pub fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
         // Asked first, as `message` asks it: a container of variables has no
         // message for coordinates to place, whatever the bytes hold.
-        #[cfg(any(feature = "netcdf", feature = "zarr"))]
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(Error::WrongAddressing {
                 expected: "variables".to_string(),

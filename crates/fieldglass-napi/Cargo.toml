@@ -24,9 +24,10 @@ crate-type = ["cdylib"]
 # are handed the same one. `schema` is
 # off: the JSON Schema is what a declaration generator reads (#574), not what
 # the addon needs at runtime, and `schemars` has no business in a `.node`.
-# The six it does name were unconditional in the umbrella until #552 made them
-# features; the addon opens every container this workspace reads and owns the VS
-# Code panel, so it takes every one of them. `zarr` is the addon's alone for now:
+# Six of them were unconditional in the umbrella until #552 made them
+# features, and `geotiff` (#1980) was a feature from the start; the addon
+# opens every container this workspace reads and owns the VS Code panel, so
+# it takes every one of them. `zarr` is the addon's alone for now:
 # the browser bundle has no directory picker, so it does not ask for it (#659).
 #
 # `netcdf` is named **here** and not left to the `conformance` dev-dependency
@@ -35,7 +36,7 @@ crate-type = ["cdylib"]
 # compiled under every Rust gate and failed only in the release `.node` build,
 # which has no dev-dependencies. A feature the shipped addon needs is a feature
 # the shipped addon asks for.
-fieldglass         = { path = "../fieldglass",        version = "=0.6.2", default-features = false, features = ["grib1", "grib2", "netcdf", "zarr", "render", "analysis"] }
+fieldglass         = { path = "../fieldglass",        version = "=0.6.2", default-features = false, features = ["grib1", "grib2", "netcdf", "zarr", "geotiff", "render", "analysis"] }
 # `serde-json` is how an API DTO crosses: a `serde_json::Value` becomes the plain
 # object it describes, with `null` for a Rust `None` and every key kept
 # (ADR-0006 decision 2, #574).

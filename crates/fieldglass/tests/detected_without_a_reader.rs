@@ -1,7 +1,9 @@
-//! A container core detects and no reader here opens yet: TIFF and BUFR
-//! (#1974). Before their readers land (#1975, #1991), every way into a
-//! `Session` refuses them as `unsupported_format` and names what the bytes
-//! are, rather than calling them unknown.
+//! A container core detects and no reader here opens: BUFR (#1974), and
+//! TIFF in a build without the `geotiff` feature (#1980). Until BUFR's reader
+//! lands (#1991), every way into a `Session` refuses them as
+//! `unsupported_format` and names what the bytes are, rather than calling
+//! them unknown. With `geotiff`, a TIFF is opened, and eight bytes of one are
+//! a damaged file.
 
 use fieldglass::{Error, Format, Session, detect_from_bytes};
 
@@ -25,18 +27,54 @@ fn the_umbrella_detects_tiff_and_bufr() {
     assert_eq!(detect_from_bytes(BUFR), Format::Bufr);
 }
 
-#[test]
-fn opening_tiff_or_bufr_bytes_names_the_format() {
-    let detail = refusal(Session::open(TIFF.to_vec()));
-    assert!(detail.contains("TIFF"), "{detail}");
-    let detail = refusal(Session::open(BUFR.to_vec()));
-    assert!(detail.contains("BUFR"), "{detail}");
+/// What a build refuses: BUFR always, TIFF without `geotiff`.
+fn refused() -> Vec<&'static [u8]> {
+    let mut refused = vec![BUFR];
+    if cfg!(not(feature = "geotiff")) {
+        refused.push(TIFF);
+    }
+    refused
 }
 
-#[cfg(any(feature = "grib1", feature = "grib2", feature = "netcdf"))]
+#[test]
+fn opening_bytes_with_no_reader_names_the_format() {
+    let detail = refusal(Session::open(BUFR.to_vec()));
+    assert!(detail.contains("BUFR"), "{detail}");
+    #[cfg(not(feature = "geotiff"))]
+    {
+        let detail = refusal(Session::open(TIFF.to_vec()));
+        assert!(detail.contains("TIFF"), "{detail}");
+    }
+}
+
+/// With a reader, a TIFF is read, and a header with no IFD is damage the
+/// reader names, not a format this build does not know.
+#[cfg(feature = "geotiff")]
+#[test]
+fn a_tiff_header_alone_is_damage_the_reader_names() {
+    for result in [
+        Session::open(TIFF.to_vec()),
+        Session::open_source(TIFF.to_vec()),
+    ] {
+        match result {
+            Err(err) => {
+                assert_eq!(err.code(), "decode", "{err}");
+                assert!(err.message().contains("TIFF"), "{err}");
+            }
+            Ok(_) => panic!("a header alone is not a file"),
+        }
+    }
+}
+
+#[cfg(any(
+    feature = "grib1",
+    feature = "grib2",
+    feature = "netcdf",
+    feature = "geotiff"
+))]
 #[test]
 fn opening_from_a_source_refuses_them_in_the_same_words() {
-    for bytes in [TIFF, BUFR] {
+    for bytes in refused() {
         assert_eq!(
             refusal(Session::open_source(bytes.to_vec())),
             refusal(Session::open(bytes.to_vec())),

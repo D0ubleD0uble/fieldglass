@@ -1498,7 +1498,8 @@ export type LeftOutCause =
      * spells it (`"bz2"`); an HDF5 filter's name in the library for
      * a predefined one (`"scaleoffset"`), its short name in The HDF
      * Group's registry for a registered one (`"BZIP2"`, `"LZ4"`), or
-     * `"filter <id>"`. For showing; not a key into any table.
+     * `"filter <id>"`; a TIFF compression's name (`"LZMA"`), or
+     * `"compression <code>"`. For showing; not a key into any table.
      */
     codec: string;
   };
@@ -3327,7 +3328,12 @@ export type SourceFormat =
    * A Zarr store, v2 or v3, opened from its objects with
    * `Session::open_store` (#704, behind the `zarr` feature).
    */
-  | "zarr";
+  | "zarr"
+  /**
+   * A GeoTIFF or plain TIFF file, each image an array on band, y and x
+   * (#1980, behind the `geotiff` feature).
+   */
+  | "geotiff";
 
 /**
  * That a spectral field's map shows fewer wavenumbers than the file holds

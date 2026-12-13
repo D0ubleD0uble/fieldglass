@@ -243,6 +243,10 @@ struct Plan {
     big_endian: bool,
     predictor: u16,
     codec: Codec,
+    /// `FillOrder` 2: each stored byte is bit-reversed before it is
+    /// decompressed, as libtiff reverses it for every codec this crate
+    /// decodes.
+    reverse_bits: bool,
     /// Samples in one pixel of a block: every band for chunky, one for
     /// planar.
     per_pixel: u64,
@@ -259,6 +263,12 @@ struct Plan {
     row_bytes: usize,
     /// Bytes in a whole block: what a decompressor may write at most.
     full: usize,
+}
+
+/// The bytes with the bits of each reversed: what libtiff makes of a block
+/// stored with `FillOrder` 2 before it decodes it (`TIFFReverseBits`).
+pub(crate) fn reverse_bits(stored: &[u8]) -> Vec<u8> {
+    stored.iter().map(|b| b.reverse_bits()).collect()
 }
 
 /// Where one block is in the image, and what it must decode to.
@@ -302,7 +312,7 @@ fn malformed(message: String) -> FieldglassError {
 }
 
 /// The refusal of compression `code`, which this crate doesn't decode.
-fn unsupported_compression(code: u16) -> FieldglassError {
+pub(crate) fn unsupported_compression(code: u16) -> FieldglassError {
     unsupported(match codec::unsupported_name(code) {
         Some(name) => format!("compression {code} ({name}) is not decoded"),
         None => format!("compression {code} is not one this crate knows"),
@@ -443,6 +453,7 @@ impl Plan {
             big_endian: ifd.byte_order == ByteOrder::BigEndian,
             predictor,
             codec,
+            reverse_bits: ifd.fill_order == 2,
             per_pixel,
             bands,
             image_rows: ifd.height(),
@@ -531,6 +542,13 @@ impl Plan {
         at: &Placement,
         index: usize,
     ) -> Result<Vec<T>, FieldglassError> {
+        let reversed;
+        let stored = if self.reverse_bits {
+            reversed = reverse_bits(stored);
+            &reversed[..]
+        } else {
+            stored
+        };
         let mut raw = if self.codec == Codec::None {
             // `stored_range` read exactly `needed`; a caller of
             // `decode_block` may hand more.

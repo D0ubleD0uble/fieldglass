@@ -62,6 +62,10 @@ const DATA: &[Fixture] = &[
     fixture!("nodata_frac_f32"),
     fixture!("nodata_nan_f32"),
     fixture!("scaled_i16_3band"),
+    // Added for masks (#1980): the samples as stored, alpha among them.
+    fixture!("mask_internal_f32"),
+    fixture!("mask_sparse_f32"),
+    fixture!("alpha_u8_gray"),
 ];
 
 /// The imagery fixtures, refused by decision (#1975).
@@ -203,8 +207,8 @@ fn values_equal_gdals_on_every_data_fixture() {
             compared += 1;
         }
     }
-    // 22 images and 4 overviews; uncompressed only without `codecs`.
-    let expected = if cfg!(feature = "codecs") { 26 } else { 2 };
+    // 25 images and 4 overviews; uncompressed only without `codecs`.
+    let expected = if cfg!(feature = "codecs") { 29 } else { 2 };
     assert_eq!(compared, expected);
 }
 
@@ -899,6 +903,26 @@ fn a_predictor_on_blocks_libtiff_runs_none_over_is_ignored_as_gdal_ignores_it() 
             tiff.problems()
         );
     }
+}
+
+/// `FillOrder` 2: libtiff reverses the bits of each stored byte before it
+/// decompresses, whatever the sample size, so GDAL reads each IFD as it was
+/// written before the reversal: Byte uncompressed, UInt16 deflated, Byte
+/// under PackBits. A `FillOrder` TIFF does not define (7) is ignored, as
+/// libtiff ignores it, and said so.
+#[test]
+fn bytes_stored_least_significant_bit_first_read_as_gdal_reads_them() {
+    let tiff = equals_gdal_per_ifd(&hand!("fill_order"));
+    let ignored: Vec<usize> = tiff
+        .problems()
+        .iter()
+        .filter(|p| p.tag() == Some(266))
+        .map(|p| {
+            assert_eq!(p.action(), fieldglass_geotiff::Action::TagIgnored);
+            p.ifd()
+        })
+        .collect();
+    assert_eq!(ignored, [3]);
 }
 
 /// An unwritten block reads as GDAL fills it: its no-data text cast to the

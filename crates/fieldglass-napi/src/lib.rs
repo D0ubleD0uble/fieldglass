@@ -246,7 +246,7 @@ pub fn typeset_units(units: String) -> String {
 }
 
 /// Detect the format of a file from its raw bytes.
-/// Returns "grib1" | "grib2" | "netcdf" | "unknown".
+/// Returns "grib1" | "grib2" | "netcdf" | "geotiff" | "unknown".
 #[napi]
 pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
     format_token(detect_from_bytes(&bytes)).to_string()
@@ -255,16 +255,18 @@ pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
 /// The token `detectBytes` answers for a detected format.
 ///
 /// A format this addon has no reader for is "unknown", which is what the
-/// extension shows the file's first bytes for. TIFF and BUFR are detected by
-/// core (#1974) and read by nothing here yet, so they answer "unknown" until
-/// their readers reach the addon and the extension learns their tokens
-/// together (#1975, #1991).
+/// extension shows the file's first bytes for. BUFR is detected by core
+/// (#1974) and read by nothing here yet, so it answers "unknown" until its
+/// reader reaches the addon (#1991). A TIFF is "geotiff", the token
+/// `SourceFormat` serializes it as, so one host gives one token for the
+/// same bytes.
 fn format_token(format: Format) -> &'static str {
     match format {
         Format::Grib1 => "grib1",
         Format::Grib2 => "grib2",
         Format::NetCdf => "netcdf",
-        // `Format` is `#[non_exhaustive]`; GeoTiff, Bufr and any later format.
+        Format::GeoTiff => "geotiff",
+        // `Format` is `#[non_exhaustive]`; Bufr and any later format.
         _ => "unknown",
     }
 }
@@ -280,8 +282,15 @@ mod format_token_tests {
         assert_eq!(format_token(detect_from_bytes(b"GRIB\0\0\0\x01")), "grib1");
         assert_eq!(format_token(detect_from_bytes(b"GRIB\0\0\0\x02")), "grib2");
         assert_eq!(format_token(detect_from_bytes(b"CDF\x01")), "netcdf");
+        assert_eq!(
+            format_token(detect_from_bytes(b"II*\0\x08\0\0\0")),
+            "geotiff"
+        );
+        assert_eq!(
+            format_token(detect_from_bytes(b"MM\0*\0\0\0\x08")),
+            "geotiff"
+        );
         assert_eq!(format_token(Format::Unknown), "unknown");
-        assert_eq!(format_token(Format::GeoTiff), "unknown");
         assert_eq!(format_token(Format::Bufr), "unknown");
     }
 }
@@ -3434,7 +3443,9 @@ fn rows_run_south_to_north(index: &SpatialIndex) -> Option<bool> {
     Some(row_mean(0)? < row_mean(nj - 1)?)
 }
 
-/// A Zarr store, opened from a directory (#659).
+/// A Zarr store, opened from a directory (#659), or a GeoTIFF file, opened
+/// from its bytes (#1980): any container `Session` addresses by variables
+/// that has no handle of its own here.
 ///
 /// **The first handle in this binding built entirely over
 /// `fieldglass::Session`**, and the shape the rest is moving toward: it holds a
@@ -3582,13 +3593,22 @@ impl ZarrStore {
             &root_name,
         )
         .into_refusal()?;
-        Ok(Self {
+        Ok(Self::from_session(session))
+    }
+
+    /// A handle over a session already open on a container of variables.
+    ///
+    /// What a GeoTIFF opens as (#1980): its images are variables the way a
+    /// store's arrays are, so it takes this handle whole rather than a
+    /// third copy of it.
+    pub(crate) fn from_session(session: fieldglass::Session) -> Self {
+        Self {
             session,
             warps: fieldglass::WarpMemo::new(),
             slices: Mutex::new(SliceMemo::default()),
             #[cfg(test)]
             decodes: std::sync::atomic::AtomicU64::new(0),
-        })
+        }
     }
 
     /// Whether a directory looks like a Zarr store, without opening it.

@@ -190,6 +190,12 @@ jobs:
       # follow. `--workspace` still adds crates the PR itself publishes. On a
       # push to master the base is the pushed commit.
       #
+      # A crate the baseline tag does not have is passed as `--exclude`
+      # (`semver_ci.py new`, #1980): it has no released API to break, and the
+      # tool fails on it ("package not found") rather than skipping it.
+      # `--exclude` wins over `--package`, so the crate is checked from the
+      # first tag that ships it. A crate the tag has is never excluded.
+      #
       # Both runs happen even if the first fails, so one push reports every
       # break. There is no exception clause.
       - name: Check the public API against the last tag
@@ -204,9 +210,15 @@ jobs:
           if ! crates=$(python3 -I tools/semver_ci.py packages "$BASE_SHA"); then
             exit 1
           fi
+          if ! new_crates=$(python3 -I tools/semver_ci.py new "$baseline"); then
+            exit 1
+          fi
           package_args=()
           for crate in $crates; do
             package_args+=(--package "$crate")
+          done
+          for crate in $new_crates; do
+            package_args+=(--exclude "$crate")
           done
           setting=$(grep -v '^#' tools/semver-release-type | tr -d '[:space:]' || true)
           workspace_major=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "fieldglass-core") | .version | split(".")[0]')

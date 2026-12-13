@@ -6,8 +6,8 @@ use fieldglass_core::quoted;
 use std::ops::Range;
 
 use fieldglass_core::array::{
-    ArrayDescription, ArraySource, Attribute, CfUnpacking, ChunkGrid, Dimension, ElementType,
-    Group, LeftOut, LeftOutCause,
+    ArrayDescription, ArrayError, ArraySource, Attribute, CfUnpacking, ChunkGrid, Dimension,
+    ElementType, Group, LeftOut, LeftOutCause,
 };
 use fieldglass_core::cf::{SOURCE_ONLY, SlicePlacement};
 use fieldglass_core::projection::{GridFingerprint, GridGeometry};
@@ -32,7 +32,9 @@ pub const BAND_DATA: &str = "band_data";
 ///   where `n` is its index in [`Tiff::images`]: `image_1`, `image_2`.
 ///
 /// Each array's axes are `(band, y, x)`: the image's bands, then its rows
-/// from the first stored, then its columns. A later image names an axis the
+/// from the first stored, then its columns. A band is a sample of the
+/// pixel, except an alpha sample (see [Masks](#masks)), which is not on the
+/// `band` axis. A later image names an axis the
 /// same as the first image does when it has as many points along it, and
 /// `band_<n>`, `y_<n>` or `x_<n>` when it does not, so axes of one length
 /// are shared and axes of two are never confused. The chunks are the
@@ -51,6 +53,32 @@ pub const BAND_DATA: &str = "band_data";
 /// decode refuses as damaged) is still an array, so its structure shows,
 /// and is listed by [`ArraySource::undecodable`] with the refusal a read
 /// gives.
+///
+/// # Masks
+///
+/// [`ArraySource::read_region_physical`] masks a cell that any of three
+/// things marks as having no data, as GDAL's mask band does for each:
+///
+/// - the no-data value (`_FillValue` and `missing_value`, above);
+/// - an internal mask ([`Image::mask`](crate::Image::mask)), where its
+///   sample is 0. A mask of one sample serves every band, and one of a
+///   sample per band gives each band its own;
+/// - an alpha sample, one whose `ExtraSamples` (338) entry is 1 or 2
+///   (associated or unassociated alpha), where it is 0. A partly
+///   transparent cell, alpha above 0, keeps its value, as GDAL keeps it.
+///   An image with more than one alpha sample is masked by the first.
+///   Every alpha sample is left off the `band` axis, so on such a file
+///   band `n` here need not be GDAL's band `n + 1`.
+///
+/// GDAL's mask band follows only one of them, in the order the internal
+/// mask, no-data, alpha. Here a cell any of them hides is masked; a file
+/// GDAL wrote states one, or two that agree.
+///
+/// An image whose internal mask this crate can't read (a compression it
+/// does not decode, say) is listed by [`ArraySource::undecodable`] with the
+/// mask's refusal, which every physical read of it gives.
+///
+/// [`read_region`](ArraySource::read_region) applies none of them.
 ///
 /// # Placement
 ///
@@ -82,6 +110,12 @@ struct ImageArray {
     name: String,
     /// Its IFD, by index in [`Tiff::ifds`].
     ifd: usize,
+    /// The samples on the `band` axis, in order: every sample but alpha.
+    bands: Vec<u16>,
+    /// The alpha sample that masks the image, if it has one.
+    alpha: Option<u16>,
+    /// Its internal mask's IFD, by index in [`Tiff::ifds`].
+    mask: Option<usize>,
     /// Each band's mask-and-scale.
     rules: Vec<CfUnpacking>,
     /// Each band's scale and offset, as bits. The no-data value is the
@@ -139,11 +173,11 @@ impl<S> GeoTiffArrays<S> {
             } else {
                 format!("image_{n}")
             };
-            let shape = [
-                u64::from(ifd.samples_per_pixel()),
-                ifd.height(),
-                ifd.width(),
-            ];
+            let alphas = alpha_samples(ifd);
+            let bands: Vec<u16> = (0..ifd.samples_per_pixel())
+                .filter(|sample| !alphas.contains(sample))
+                .collect();
+            let shape = [bands.len() as u64, ifd.height(), ifd.width()];
             let first = *first_shape.get_or_insert(shape);
             let dims: Vec<String> = ["band", "y", "x"]
                 .iter()
@@ -164,11 +198,13 @@ impl<S> GeoTiffArrays<S> {
                     });
                 }
             }
-            let rules: Vec<CfUnpacking> = (0..ifd.samples_per_pixel())
-                .map(|band| CfUnpacking::from_attributes(&band_attributes(ifd, band)))
+            let rules: Vec<CfUnpacking> = bands
+                .iter()
+                .map(|&band| CfUnpacking::from_attributes(&band_attributes(ifd, band)))
                 .collect();
-            let pairs = (0..ifd.samples_per_pixel())
-                .map(|band| {
+            let pairs = bands
+                .iter()
+                .map(|&band| {
                     let meta = ifd.band_metadata(band);
                     (
                         meta.scale().unwrap_or(1.0).to_bits(),
@@ -180,12 +216,15 @@ impl<S> GeoTiffArrays<S> {
                 name: name.clone(),
                 element_type: element_type(ifd),
                 dimensions: dims,
-                attributes: array_attributes(ifd),
+                attributes: array_attributes(ifd, &bands),
                 chunk_grid: chunk_grid(ifd, shape),
             });
             images.push(ImageArray {
                 name,
                 ifd: image.ifd(),
+                bands,
+                alpha: alphas.first().copied(),
+                mask: image.mask(),
                 rules,
                 pairs,
             });
@@ -226,6 +265,80 @@ impl<S> GeoTiffArrays<S> {
 
     fn image(&self, array: &str) -> Option<&ImageArray> {
         self.images.iter().find(|i| i.name == array)
+    }
+
+    /// Mask the cells of `values`, a region read band by band, that the
+    /// image's internal mask or alpha sample hides (see
+    /// [Masks](GeoTiffArrays#masks)).
+    fn mask_cells(
+        &self,
+        image: &ImageArray,
+        values: &mut [Option<f64>],
+        bands: &Range<u64>,
+        rows: &Range<u64>,
+        columns: &Range<u64>,
+        per_band: usize,
+    ) -> Result<(), FieldglassError>
+    where
+        S: ByteSource,
+    {
+        if let Some(alpha) = image.alpha {
+            let ifd = self
+                .tiff
+                .ifds()
+                .get(image.ifd)
+                .ok_or_else(|| Self::no_such_array(&image.name))?;
+            let region = [
+                u64::from(alpha)..u64::from(alpha) + 1,
+                rows.clone(),
+                columns.clone(),
+            ];
+            let opaque: Vec<bool> = to_values(ifd.read_region(&self.source, &region)?)
+                .into_iter()
+                .map(|v| v != Some(0.0))
+                .collect();
+            for chunk in values.chunks_mut(per_band) {
+                for (cell, &opaque) in chunk.iter_mut().zip(&opaque) {
+                    if !opaque {
+                        *cell = None;
+                    }
+                }
+            }
+        }
+        let Some(mask) = image.mask.and_then(|i| self.tiff.ifds().get(i)) else {
+            return Ok(());
+        };
+        let per_sample = mask.samples_per_pixel() > 1;
+        let mut shared: Option<Vec<bool>> = None;
+        for (band, chunk) in (bands.start..bands.end).zip(values.chunks_mut(per_band)) {
+            let sample = image
+                .bands
+                .get(usize::try_from(band).unwrap_or(usize::MAX))
+                .copied()
+                .map_or(band, u64::from);
+            let own;
+            let valid = if per_sample {
+                own = crate::mask::valid_cells(mask, &self.source, sample, rows, columns)?;
+                &own
+            } else {
+                if shared.is_none() {
+                    shared = Some(crate::mask::valid_cells(
+                        mask,
+                        &self.source,
+                        0,
+                        rows,
+                        columns,
+                    )?);
+                }
+                shared.as_ref().map_or(&[][..], Vec::as_slice)
+            };
+            for (cell, &valid) in chunk.iter_mut().zip(valid) {
+                if !valid {
+                    *cell = None;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn no_such_array(array: &str) -> FieldglassError {
@@ -270,13 +383,32 @@ fn band_attributes(ifd: &Ifd, band: u16) -> Vec<Attribute> {
     attributes
 }
 
+/// The samples that are alpha: those whose `ExtraSamples` (338) entry is 1
+/// (associated alpha) or 2 (unassociated), the entries naming the last
+/// samples of the pixel. None when every sample would be, so an image always
+/// has a band.
+fn alpha_samples(ifd: &Ifd) -> Vec<u16> {
+    let samples = ifd.samples_per_pixel();
+    let extra = ifd.extra_samples();
+    let first = samples.saturating_sub(u16::try_from(extra.len()).unwrap_or(u16::MAX));
+    let alphas: Vec<u16> = extra
+        .iter()
+        .zip(first..samples)
+        .filter(|&(&kind, _)| matches!(kind, 1 | 2))
+        .map(|(_, sample)| sample)
+        .collect();
+    if alphas.len() < usize::from(samples) {
+        alphas
+    } else {
+        Vec::new()
+    }
+}
+
 /// The array's own attributes: what every band shares.
-fn array_attributes(ifd: &Ifd) -> Vec<Attribute> {
+fn array_attributes(ifd: &Ifd, bands: &[u16]) -> Vec<Attribute> {
     let mut attributes = Vec::new();
     attributes.extend(fill_attributes(ifd));
-    let bands: Vec<&BandMetadata> = (0..ifd.samples_per_pixel())
-        .map(|b| ifd.band_metadata(b))
-        .collect();
+    let bands: Vec<&BandMetadata> = bands.iter().map(|&b| ifd.band_metadata(b)).collect();
     // A number every band has alike, compared by its bits, when some band
     // states it at all.
     let number = |of: fn(&BandMetadata) -> Option<f64>, absent: f64| {
@@ -425,14 +557,59 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
     }
 
     /// The image's samples over `region`, `(band, y, x)`, as stored: no
-    /// no-data, scale or offset applied. Every value is `Some`.
+    /// no-data, mask, scale or offset applied. Every value is `Some`.
     fn read_region(
         &self,
         array: &str,
         region: &[Range<u64>],
     ) -> Result<Vec<Option<f64>>, FieldglassError> {
-        let ifd = self.ifd(array).ok_or_else(|| Self::no_such_array(array))?;
-        Ok(to_values(ifd.read_region(&self.source, region)?))
+        let image = self
+            .image(array)
+            .ok_or_else(|| Self::no_such_array(array))?;
+        let ifd = self
+            .tiff
+            .ifds()
+            .get(image.ifd)
+            .ok_or_else(|| Self::no_such_array(array))?;
+        if image.alpha.is_none() {
+            return Ok(to_values(ifd.read_region(&self.source, region)?));
+        }
+        // Alpha samples are off the `band` axis: read the samples the
+        // bands asked for span, then keep only those bands.
+        let [bands, rows, columns] = region else {
+            // `Ifd::read_region` gives the error for a region of another rank.
+            return Ok(to_values(ifd.read_region(&self.source, region)?));
+        };
+        let count = image.bands.len() as u64;
+        if bands.end > count {
+            return Err(ArrayError::PointOutOfRange {
+                axis: 0,
+                index: bands.end,
+                extent: count,
+            }
+            .into());
+        }
+        // A reversed range holds no band, as it does on an image without
+        // alpha.
+        let wanted = usize::try_from(bands.start)
+            .ok()
+            .zip(usize::try_from(bands.end).ok())
+            .and_then(|(start, end)| image.bands.get(start..end))
+            .unwrap_or_default();
+        let (Some(&first), Some(&last)) = (wanted.first(), wanted.last()) else {
+            return Ok(Vec::new());
+        };
+        let span = u64::from(first)..u64::from(last) + 1;
+        let values = to_values(
+            ifd.read_region(&self.source, &[span.clone(), rows.clone(), columns.clone()])?,
+        );
+        let per_band = values.len() / (span.end - span.start) as usize;
+        Ok(values
+            .chunks(per_band.max(1))
+            .zip(span)
+            .filter(|&(_, sample)| u16::try_from(sample).is_ok_and(|s| wanted.contains(&s)))
+            .flat_map(|(chunk, _)| chunk.iter().copied())
+            .collect())
     }
 
     /// Each band's values with that band's own rule.
@@ -462,21 +639,35 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
                 *cell = cell.and_then(|v| rule.value(v));
             }
         }
+        self.mask_cells(image, &mut values, bands, rows, columns, per_band)?;
         Ok(values)
     }
 
     /// The arrays whose pixels a read refuses, each with that refusal: see
     /// [`Ifd::decode_refusal`]. A compression this build doesn't decode is
-    /// [`LeftOutCause::UnsupportedCodec`], naming it (#1136).
+    /// [`LeftOutCause::UnsupportedCodec`], naming it (#1136). An image whose
+    /// internal mask this crate can't read (a compression it does not decode,
+    /// or a predictor or sample size it does not read) is listed with the
+    /// mask's refusal, which every physical read of it gives, and a mask's
+    /// compression is named the same way.
     fn undecodable(&self) -> Vec<LeftOut> {
         self.images
             .iter()
             .filter_map(|image| {
                 let ifd = self.tiff.ifds().get(image.ifd)?;
-                let refusal = ifd.decode_refusal()?;
+                // The IFD that refused, the image's or its mask's, so a codec
+                // is named from the one stored in it.
+                let mask = || {
+                    let mask = self.tiff.ifds().get(image.mask?)?;
+                    crate::mask::refusal(mask).map(|refusal| (mask, refusal))
+                };
+                let (refused, refusal) = ifd
+                    .decode_refusal()
+                    .map(|refusal| (ifd, refusal))
+                    .or_else(mask)?;
                 let cause = if ifd.sample_type().is_none() {
                     LeftOutCause::UnsupportedDtype { dtype: dtype(ifd) }
-                } else if let Some(codec) = crate::decode::refused_compression(ifd, &refusal) {
+                } else if let Some(codec) = crate::decode::refused_compression(refused, &refusal) {
                     LeftOutCause::UnsupportedCodec { codec }
                 } else if matches!(refusal.kind(), FieldglassError::Parse(_)) {
                     LeftOutCause::UnreadableMetadata

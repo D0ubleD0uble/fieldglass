@@ -64,6 +64,10 @@ const FIXTURES: &[Fixture] = &[
     fixture!("nodata_frac_f32"),
     fixture!("nodata_nan_f32"),
     fixture!("scaled_i16_3band"),
+    // Added for masks (#1980).
+    fixture!("mask_internal_f32"),
+    fixture!("mask_sparse_f32"),
+    fixture!("alpha_u8_gray"),
 ];
 
 fn read(fixture: &Fixture) -> Tiff {

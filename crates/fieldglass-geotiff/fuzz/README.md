@@ -11,8 +11,10 @@ them), and the whole image when it has at most 4 Mi samples, and asserts each
 decoded block holds exactly the cells it says it covers (#1977). Last it
 presents what was read as arrays (#1980): `GeoTiffArrays::new`, each image's
 no-data value, band metadata and placement, the unpacking rule for a whole
-image and for one cell, and the whole image in physical units when it is as
-small as above.
+image and for one cell, a reversed and an empty band range, and the whole
+image in physical units when it is as small as above. The region spans the
+`band` axis, which leaves out alpha samples, so an alpha image reaches the
+alpha path.
 
 This crate is intentionally **not** a member of the workspace, so the standard
 stable-toolchain gates (`cargo fmt/clippy/test --workspace`) never try to build
@@ -30,4 +32,6 @@ The seed corpus under `corpus/parse/` is nineteen of the crate's GDAL fixtures
 sample type among them: classic and BigTIFF, both byte orders, strips and
 tiles, a COG, a file with a mask and overviews, planar and chunky multi-band
 files, a sparse file, and the JPEG and palette imagery. One more seed,
-`empty_bits_per_sample.tif`, is the input that found a panic in #1976.
+`empty_bits_per_sample.tif`, is the input that found a panic in #1976. Three
+are mask cases from `../tests/fixtures/masks/`: alpha on three bands, a
+3-bit mask, and a mask stored with `FillOrder` 2.

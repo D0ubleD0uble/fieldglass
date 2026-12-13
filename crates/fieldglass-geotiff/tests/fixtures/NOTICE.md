@@ -1,6 +1,6 @@
 # Test fixture provenance
 
-Every `.tif` directly in this directory (not in `hand/` or `crs/`, which
+Every `.tif` directly in this directory (not in `hand/`, `masks/` or `crs/`, which
 have their own sections below) is the same real 64 x 48 crop of a CHIRPS precipitation
 file, rewritten by GDAL in a different layout, by
 `tools/build_geotiff_fixtures.py` in the repository root. None of the bytes
@@ -122,6 +122,9 @@ still reads. The crate refuses both (`tests/decode.rs`).
 | `nodata_frac_f32` | classic, II, strips of 32 | Float32 | LZW | 1 | no-data -9999.9, which GDAL writes as the float it holds, `-9999.900390625` |
 | `nodata_nan_f32` | classic, II, strips of 32 | Float32 | Deflate | 1 | no-data `nan` |
 | `scaled_i16_3band` | planar, 32 x 16 tiles | Int16 x 3 | Deflate | 1 | per-band scale, offset, units and description in `GDAL_METADATA` |
+| `mask_internal_f32` | classic, II, strips of 10 (last 5), 61 x 45 | Float32 | Deflate | 1 | internal one-bit mask hiding the sea, no `GDAL_NODATA` |
+| `mask_sparse_f32` | classic, II, 16 x 16 tiles | Float32 | Deflate | 1 | the same mask, `SPARSE_OK`: the all-sea mask tile unwritten |
+| `alpha_u8_gray` | chunky, strips | Byte x 2 | LZW | 1 | gray and unassociated alpha (`ALPHA=YES`), alpha 0 on the sea and partial on land |
 
 The integer and Byte fixtures are GDAL's casts of the precipitation values
 (clamped to the type's range), so they are real values in a type GDAL wrote,
@@ -162,9 +165,40 @@ Two more oracles, from the Docker image:
   so the case where they differ in kind is built in code
   (`tests/gdal_oracle.rs`, data first).
 
+### Masks (#1980)
+
+The last three rows are built with `python3 tools/build_geotiff_fixtures.py
+--masks`, from the committed `strips_le_f32.tif`, the crop with no-data
+-9999. It writes them, their usual oracles, `cog_layout.ref.json`, and one
+more oracle from the Docker image:
+
+- `<name>.mask.ref.json`: per band, `GetMaskFlags()` and every value of
+  `GetMaskBand()`, from the image's own `osgeo.gdal`. A cell is masked
+  where it is 0.
+
+What each holds:
+
+- `mask_internal_f32` is a 61 x 45 crop written with `-a_nodata none
+  -mask mask,1`: the source's no-data mask becomes an internal one-bit mask
+  IFD, and the file states no no-data value, so the mask alone hides the
+  sea (850 cells; flags 2, `GMF_PER_DATASET`). 61 columns make each mask
+  row end inside a byte.
+- `mask_sparse_f32` is the same on the whole crop in 16 x 16 tiles with
+  `SPARSE_OK`: the bottom-right mask tile is all sea, GDAL leaves it
+  unwritten, and `GetMaskBand()` reads it as 0.
+- `alpha_u8_gray` goes through a VRT: gray is a quarter of the rain and
+  alpha half of it, both clamped to Byte, so the alpha is 0 on the sea
+  (1068 cells) and between 1 and 254 on 1758 cells of land. Written with
+  `PHOTOMETRIC=MINISBLACK` and `ALPHA=YES` (`ExtraSamples` 2); GDAL reports
+  flags 6, `GMF_ALPHA | GMF_PER_DATASET`, and its mask band is the alpha.
+
+GDAL writes no per-band internal mask (a write to a second band's mask is
+refused), so none is committed; the crate reads one as GDAL reads it, mask
+sample `n` for band `n`.
+
 ## `hand/`: built byte by byte
 
-Three files are not GDAL's: `tools/build_geotiff_fixtures.py` writes them
+Four files are not GDAL's: `tools/build_geotiff_fixtures.py` writes them
 byte by byte, for cases GDAL never writes but reads all the same, and its
 pinned rasterio wheel (GDAL 3.12.2) gives each `<name>.values.ref.json`,
 every sample of every IFD, opened as `GTIFF_DIR:n:`. They are in their own
@@ -195,6 +229,52 @@ image per file, don't take them.
   `-9999.900390625`. Each row holds the cast value (-10000 and
   -9999.900390625), the value the text truncates to (-9999), and data. GDAL
   reads both rows as stored.
+- `fill_order.tif`: four one-row images with `FillOrder` 2, each stored
+  byte's bits reversed: Byte uncompressed, UInt16 deflated (the zlib
+  stream's bytes reversed), Byte under PackBits; and Byte with a
+  `FillOrder` of 7, stored as is. libtiff reverses each block's bytes
+  before it decompresses, whatever the sample size (`TIFFFillStrip`,
+  `TIFFReverseBits`, for every codec that does not set `TIFF_NOBITREV`),
+  and ignores a value TIFF does not define (1 or 2), so GDAL reads each
+  image as it was before the reversal, and the last as stored.
+
+## `masks/`: mask cases (#1980)
+
+Five small files, each with a `<name>.mask.ref.json` from the pinned
+Docker image's own `osgeo.gdal` (GDAL 3.12.2): per band, its color
+interpretation, `GetMaskFlags()`, every value of `GetMaskBand()` and of
+the band, `GetNoDataValue()` and `ComputeStatistics(False)` (min, max,
+mean, standard deviation). `python3 tools/build_geotiff_fixtures.py
+--mask-cases` writes them; the build is reproducible byte for byte. They
+hold no data from anywhere: the values are small counts written by the
+script.
+
+Three are built byte by byte: a Byte image (values 10, 11, ...) in one
+strip, and after it an internal mask IFD (`NewSubfileType` 4,
+`PhotometricInterpretation` 4).
+
+- `mask_bits3.tif`: 8 x 2 with a mask of 3-bit samples, three bytes a row.
+  The third and sixth samples of each row run from one byte into the next;
+  in the second row both are 0 in their first byte (001 and 011), so only
+  the next byte makes them valid. GDAL reads the mask as Byte, 0 to 7
+  (flags 2), and a cell is valid where its sample is not 0.
+- `mask_fill_order.tif`: 8 x 1 with a one-bit mask, deflated, stored with
+  `FillOrder` 2: the zlib stream's bytes are bit-reversed. GDAL reads
+  255, 255, 0, 255, 0, 0, 255, 0.
+- `mask_g4.tif`: 4 x 1 with a one-bit mask in CCITT Group 4 (T.6), one
+  vertical-mode code that codes the row all white. GDAL reads it, every
+  cell masked. The crate does not decode Group 4, so it lists the image as
+  undecodable with the mask's refusal (`tests/mask_cases.rs`).
+
+Two are written by GDAL (`gdal.GetDriverByName("GTiff").Create`, in the
+same script), for the two departures below:
+
+- `union_f32.tif`: Float32 -9999, 1, 2, 3 with no-data -9999 and an
+  internal mask 255, 255, 0, 255 (`GDAL_TIFF_INTERNAL_MASK=YES`, deflated
+  as GDAL writes it).
+- `alpha_three_band.tif`: three Byte bands, `PHOTOMETRIC=MINISBLACK` and
+  `ALPHA=YES`, so `ExtraSamples` is 2, 0: band 2 is unassociated alpha
+  (0, 255, 128, 0), between gray 10 to 13 and a third band 30 to 33.
 
 Malformed files are not committed here. They are built in code from valid
 ones, one broken field each (`tests/common/mod.rs`, `tests/malformed.rs`).
@@ -283,6 +363,27 @@ raster coordinates are its pixel centers (Annex B.2.2), which is how GDAL has
 read them since its RFC 33.
 
 ### Known divergences from GDAL and PROJ
+
+- **No-data and an internal mask together** (`masks/union_f32.tif`,
+  `no_data_and_an_internal_mask_both_mask_where_gdals_mask_band_follows_one`
+  in `tests/mask_cases.rs`). GDAL's mask band follows one source, in the
+  order internal mask, no-data, alpha, so with both it ignores no-data:
+  `GetMaskBand()` calls the -9999 cell valid (flags 2). GDAL's own
+  `ComputeStatistics` leaves out that cell and the one the mask hides (min
+  1, max 3, mean 2, standard deviation 1: cells 1 and 3). The crate masks a
+  cell that no-data, the mask or alpha hides, the cells the statistics
+  keep, since a file that states a no-data value says those cells hold
+  none. A file GDAL writes states one source, or two that agree. ADR-0021.
+- **Alpha named by `ExtraSamples` on any number of bands**
+  (`masks/alpha_three_band.tif`,
+  `alpha_named_by_extra_samples_masks_whatever_the_band_count`). TIFF 6.0
+  defines `ExtraSamples` 1 and 2 as associated and unassociated alpha. GDAL
+  calls band 2 of this file Alpha, but its mask band takes an alpha band
+  only as the last of 2 or 4 bands (`GetMaskFlags`), so it masks nothing
+  here (flags 1). The crate takes alpha wherever `ExtraSamples` names it
+  and masks where it is 0. It also leaves every alpha sample off the
+  `band` axis, so on such a file a band index here is not GDAL's band
+  number less one: band 1 here is GDAL's band 3. ADR-0021.
 
 - An integer band whose `GDAL_NODATA` has a fraction
   (`hand/nodata_fractional.tif`, Int16 with -9999.5): GDAL 3.12.2 fills an

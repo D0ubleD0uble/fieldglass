@@ -567,6 +567,22 @@ const SUBJECTS_NC: &[(&str, &str, u32, [u32; 2])] = &[
     ("oisst", "oisst_avhrr_v2.nc", 2, [21, 5]),
 ];
 
+/// GeoTIFF fixtures, relative to `crates/`.
+const TIF: &str = "fieldglass-geotiff/tests/fixtures/";
+
+/// The GeoTIFF subjects (#1980), with how many bands the first image holds.
+/// Each is one variable, `band_data` on `(band, y, x)`, placed by the file's
+/// own tags.
+const SUBJECTS_TIF: &[(&str, &str, u32)] = &[
+    // Three Int16 bands, each with its own scale, offset and units in
+    // `GDAL_METADATA`, and no-data -9999: a band crosses in physical units
+    // only if its own rule ran, and a host that ignored the band would answer
+    // band 0's values three times.
+    ("geotiff_scaled", "scaled_i16_3band.tif", 3),
+    // One Float32 band whose no-data is NaN, masked by the NaN fill rule.
+    ("geotiff_nan", "nodata_nan_f32.tif", 1),
+];
+
 /// The arguments of one slice: `variable` on its `lat × lon` plane, which is
 /// positions 2 and 3 of both NetCDF subjects' axes, standing at `indices`.
 ///
@@ -869,6 +885,58 @@ pub fn cases() -> Vec<Case> {
             Op::DecodeLine,
             line(0, 1, vec![0, 0, *y, *x]),
         );
+    }
+
+    // ---- The GeoTIFF subjects (#1980) --------------------------------------
+    //
+    // The listing a host builds its picker from, each band of the first image
+    // as a slice on `(y, x)`, a line across it, and every axis's coordinates.
+    for (tag, file, bands) in SUBJECTS_TIF {
+        let fixture = format!("{TIF}{file}");
+        let mut push = |suffix: &str, op: Op, args: Args| {
+            out.push(Case {
+                id: format!("{tag}/{suffix}"),
+                fixture: fixture.clone(),
+                op,
+                args,
+            });
+        };
+        push("open", Op::Open, Args::default());
+        push("variables", Op::Variables, Args::default());
+        push("dimensions", Op::Dimensions, Args::default());
+        push("left_out", Op::LeftOut, Args::default());
+        push("undrawable", Op::Undrawable, Args::default());
+        for band in 0..*bands {
+            push(
+                &format!("decode_slice/{band}"),
+                Op::DecodeSlice,
+                Args {
+                    dtype: Some(Dtype::Auto),
+                    variable: Some(0),
+                    y_dim: Some(1),
+                    x_dim: Some(2),
+                    slice_indices: Some(vec![band, 0, 0]),
+                    ..Args::default()
+                },
+            );
+        }
+        // Along `x`, in the last band, on the tenth row.
+        push(
+            "decode_line/x",
+            Op::DecodeLine,
+            line(0, 2, vec![bands - 1, 9, 0]),
+        );
+        for dim in 0..3 {
+            push(
+                &format!("axis_values/{dim}"),
+                Op::AxisValues,
+                Args {
+                    variable: Some(0),
+                    along_dim: Some(dim),
+                    ..Args::default()
+                },
+            );
+        }
     }
 
     // ---- The coordinates of each axis (#1575) ------------------------------
