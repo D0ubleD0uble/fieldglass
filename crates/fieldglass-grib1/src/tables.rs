@@ -18,7 +18,7 @@ pub struct ParameterEntry {
 }
 
 /// WMO originating-center code for ECMWF (Common Code Table C-1).
-const CENTRE_ECMWF: u8 = 98;
+pub(crate) const CENTRE_ECMWF: u8 = 98;
 
 /// The first `table_version` that names a center-*local* Table 2.
 ///
@@ -424,7 +424,7 @@ pub fn lookup_parameter(
 }
 
 /// WMO originating-center code for NCEP (Common Code Table C-1).
-const CENTRE_NCEP: u8 = 7;
+pub(crate) const CENTRE_NCEP: u8 = 7;
 
 /// WMO originating-center code for JMA (Common Code Table C-1).
 const CENTRE_JMA: u8 = 34;
