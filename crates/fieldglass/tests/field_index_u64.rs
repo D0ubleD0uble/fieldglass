@@ -84,8 +84,11 @@ fn an_output_of_a_huge_fields_own_shape_is_refused() {
     let field = huge_field(&session);
     let values = vec![Some(1.0); 4];
 
-    for format in ["matrix", "long"] {
-        refused(session.field_csv(&field.source(), &values, format), format);
+    for format in [fieldglass::CsvFormat::Matrix, fieldglass::CsvFormat::Long] {
+        refused(
+            session.field_csv(&field.source(), &values, format),
+            format.as_str(),
+        );
     }
     refused(
         session.project(&field.source(), &values, &RenderOptions::default()),
@@ -132,8 +135,8 @@ fn a_grid_whose_cell_count_overflows_is_refused() {
     let mut source = field.source();
     source.ni = u32::MAX;
     source.nj = u32::MAX;
-    for format in ["matrix", "long"] {
-        refused_overflow(session.field_csv(&source, &values, format), format);
+    for format in [fieldglass::CsvFormat::Matrix, fieldglass::CsvFormat::Long] {
+        refused_overflow(session.field_csv(&source, &values, format), format.as_str());
     }
     refused_overflow(
         session.project(&source, &values, &RenderOptions::default()),
@@ -233,7 +236,7 @@ fn a_field_holding_its_shape_still_exports_and_paints() {
         .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
         .collect();
     let csv = session
-        .field_csv(&field.source(), &values, "matrix")
+        .field_csv(&field.source(), &values, fieldglass::CsvFormat::Matrix)
         .expect("exports");
     assert_eq!(csv.lines().count(), field.nj as usize);
     let projected = session

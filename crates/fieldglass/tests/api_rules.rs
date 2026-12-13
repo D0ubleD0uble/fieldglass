@@ -35,16 +35,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, ColormapChoice, CombineOpInfo,
-    ContourOptions, DecodeOptions, DimensionInfo, DisplayDecodeOptions, DisplayField, Dtype, Error,
-    ErrorLocation, Field, FullDetail, Georef, GridSupport, Identification, Isoline, KeyCondition,
-    LeftOutArray, LeftOutCause, Line, LineRequest, ListedGrid, LonLatIsoline, MessageFilter,
-    MessageFingerprint, MessageInfo, MessageListing, MessageProbe, Orientation, OutOfRange,
-    PaletteOptions, PixelProbe, Placement, Positive, Probe, Projected, Projection,
-    ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster,
-    RenderOptions, Resampling, ResolvedOptions, ScaleMode, SliceRequest, SourceFormat,
-    SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, TargetKind, Unreadable, Values,
-    VariableInfo, VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget,
-    Warped,
+    ComponentFrame, ContourOptions, CsvFormat, DecodeOptions, DimensionInfo, DisplayDecodeOptions,
+    DisplayField, Dtype, Error, ErrorLocation, Field, FullDetail, Georef, GridSupport,
+    Identification, Isoline, KeyCondition, LeftOutArray, LeftOutCause, Line, LineRequest,
+    ListedGrid, LonLatIsoline, MessageFilter, MessageFingerprint, MessageInfo, MessageListing,
+    MessageProbe, Orientation, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive, Probe,
+    Projected, Projection, ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason,
+    RangeSource, Raster, ReadB, RenderOptions, Resampling, ResolvedOptions, ScaleMode,
+    SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes,
+    TargetKind, Unreadable, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
+    Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -201,6 +201,13 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // What a JS host's `decodeSlice` and `decodeLine` take (#1073).
     ("SliceRequest", Class::Wire, ""),
     ("LineRequest", Class::Wire, ""),
+    (
+        "ReadB",
+        Class::Engine,
+        "how line b of a combined line is read, for a Rust caller of \
+         `decode_line_combined`; a host sends it by name as the `readB` key, \
+         which the Node addon reads itself (#1075)",
+    ),
     // --- session/lookup.rs: a where-clause over messages (#1071) -----------
     ("MessageFilter", Class::Wire, ""),
     ("KeyCondition", Class::Wire, ""),
@@ -244,6 +251,14 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("Projection", Class::Wire, ""),
     ("ProjectionPreset", Class::Wire, ""),
     ("Orientation", Class::Wire, ""),
+    (
+        "CsvFormat",
+        Class::Engine,
+        "the layout `field_csv` writes, for a Rust caller; a host sends it by \
+         name as the `exportCsv` argument (#1075)",
+    ),
+    // --- align.rs: which way a vector's components run, sent by name (#1075).
+    ("ComponentFrame", Class::Wire, ""),
     (
         "ColormapChoice",
         Class::Engine,
@@ -656,6 +671,7 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<Projection>();
     is_wire_shaped::<ProjectionPreset>();
     is_wire_shaped::<Orientation>();
+    is_wire_shaped::<ComponentFrame>();
     is_wire_shaped::<CandidateOptions>();
     is_wire_shaped::<WindowRequest>();
     is_wire_shaped::<WindowPlan>();
@@ -678,6 +694,8 @@ fn every_wire_type_is_owned_and_round_trips() {
 
     is_engine_shaped::<ResolvedOptions>();
     is_engine_shaped::<ColormapChoice>();
+    is_engine_shaped::<CsvFormat>();
+    is_engine_shaped::<ReadB>();
     is_engine_shaped::<TargetKind>();
     is_engine_shaped::<WarpTarget>();
     is_engine_shaped::<Projected>();
@@ -697,6 +715,28 @@ fn every_wire_type_is_owned_and_round_trips() {
 fn every_option_type_is_constructible_from_outside_the_crate() {
     let decode = DecodeOptions::new(Dtype::F32);
     assert_eq!(decode.dtype, Dtype::F32);
+    assert_eq!(
+        DecodeOptions::default().with_dtype(Dtype::F64).dtype,
+        Dtype::F64
+    );
+    let display = DisplayDecodeOptions::new(1).with_dtype(Dtype::F32);
+    assert_eq!((display.reduction, display.dtype), (1, Dtype::F32));
+    assert_eq!(
+        DisplayDecodeOptions::default().with_reduction(2).reduction,
+        2
+    );
+
+    let vectors = VectorOptions::new()
+        .with_spacing(4)
+        .with_component_frame(ComponentFrame::GridRelative)
+        .with_reference_speed(30.0);
+    assert_eq!(vectors.spacing, Some(4));
+    assert!(vectors.component_frame.is_grid_relative());
+    assert_eq!(vectors.reference_speed, Some(30.0));
+    assert_eq!(
+        VectorOptions::new().component_frame,
+        ComponentFrame::EarthRelative
+    );
 
     // Create, set, call (#1075): every choice is typed, and every field has a
     // chainable setter, so no option is built from a bool or a string.
@@ -730,9 +770,9 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
     assert_eq!(render.projection_preset, Some(ProjectionPreset::South));
     assert!(render.orientation.is_flipped());
 
-    let mut at = CandidateOptions::new(1_788_500_000);
-    at.step_hours = 6;
+    let at = CandidateOptions::new(1_788_500_000).with_step_hours(6);
     assert_eq!(at.now_unix_secs, 1_788_500_000);
+    assert_eq!(at.step_hours, 6);
 
     let mut window = WindowRequest::new(0, 1, 2, [0.0, 10.0, 350.0, 370.0], vec![0, 0, 0]);
     window.slice_indices[0] = 4;
@@ -927,7 +967,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<VectorOptions>(
         "VectorOptions",
-        r#"{"spacing":6,"gridRelative":true,"referenceSpeed":25.0}"#,
+        r#"{"spacing":6,"componentFrame":"grid_relative","referenceSpeed":25.0}"#,
     );
     round_trip::<AxisValues>(
         "AxisValues",
@@ -970,6 +1010,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<Projection>("Projection", r#""polar_stereographic""#);
     round_trip::<ProjectionPreset>("ProjectionPreset", r#""south_pole""#);
     round_trip::<Orientation>("Orientation", r#""flipped""#);
+    round_trip::<ComponentFrame>("ComponentFrame", r#""grid_relative""#);
     round_trip::<CandidateOptions>(
         "CandidateOptions",
         r#"{"nowUnixSecs":1788500000,"stepHours":6}"#,
@@ -1138,6 +1179,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "Projection",
     "ProjectionPreset",
     "Orientation",
+    "ComponentFrame",
     "Georef",
     "Field",
     "DisplayField",
@@ -1305,6 +1347,9 @@ const MODULES: &[(&str, &str)] = &[
         include_str!("../src/session/lookup.rs"),
     ),
     ("render.rs", include_str!("../src/render.rs")),
+    // Whether two fields line up, and the component frame a u/v pair is
+    // drawn in, which declares `ComponentFrame` (#1075).
+    ("align.rs", include_str!("../src/align.rs")),
     // Declares no type: the color-range rule, over `api.rs`'s DTOs (#1155).
     ("color_range.rs", include_str!("../src/color_range.rs")),
     // A `pub mod` under a published feature, so its types are public surface
@@ -2276,6 +2321,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Projection>("Projection");
     check_schema::<ProjectionPreset>("ProjectionPreset");
     check_schema::<Orientation>("Orientation");
+    check_schema::<ComponentFrame>("ComponentFrame");
     check_schema::<SourceFormat>("SourceFormat");
     check_schema::<Dtype>("Dtype");
     check_schema::<AxisUnits>("AxisUnits");
@@ -2363,6 +2409,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Projection",
     "ProjectionPreset",
     "Orientation",
+    "ComponentFrame",
     "SourceFormat",
     "Dtype",
     "AxisUnits",
@@ -2709,7 +2756,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     );
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
     register!(sent ["always"]:
-        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation,
+        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);
     register!(sent ["zarr"]: WindowRequest);

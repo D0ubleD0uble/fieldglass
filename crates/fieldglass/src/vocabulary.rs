@@ -16,7 +16,9 @@
 /// those names to the ones given here. A field of an option struct is read
 /// through [`named`] and its siblings rather than the derive, so a host's typo
 /// is answered with the nearest name.
-#[cfg(feature = "render")]
+///
+/// `ALL` and `as_str` are on every build; `FromStr` needs `render` or
+/// `analysis`, the features that carry `UnknownName`.
 macro_rules! option_vocabulary {
     ($ty:ident, $what:literal, [$($variant:ident => $name:literal),+ $(,)?]) => {
         impl $ty {
@@ -32,6 +34,7 @@ macro_rules! option_vocabulary {
             }
         }
 
+        #[cfg(any(feature = "render", feature = "analysis"))]
         impl std::str::FromStr for $ty {
             type Err = fieldglass_core::UnknownName;
 
@@ -53,7 +56,6 @@ macro_rules! option_vocabulary {
     };
 }
 
-#[cfg(feature = "render")]
 pub(crate) use option_vocabulary;
 
 /// Chainable `with_*` setters for an option struct's public fields
@@ -87,6 +89,7 @@ pub(crate) use with_setters;
 /// Read a `core` vocabulary (`ScaleMode`, `Resampling`) from its name, so a
 /// misspelt one is refused with the nearest suggested rather than with serde's
 /// bare "unknown variant". A `null` or absent key is the type's default.
+#[cfg(any(feature = "render", feature = "analysis"))]
 pub(crate) fn named_or_default<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -127,7 +130,7 @@ where
 }
 
 /// As [`named_or_default`], for a key that has to be given.
-#[cfg(feature = "render")]
+#[cfg(any(feature = "render", feature = "analysis"))]
 pub(crate) fn named<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -140,7 +143,7 @@ where
 
 /// The schema of `core`'s `ScaleMode`, as a named definition, for a field
 /// that may also be `null`.
-#[cfg(feature = "schema")]
+#[cfg(all(feature = "schema", any(feature = "render", feature = "analysis")))]
 pub(crate) fn scale_mode_or_null(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     or_null(generator.subschema_for::<ScaleModeSchema>())
 }
@@ -157,7 +160,7 @@ pub(crate) fn resampling_or_null(generator: &mut schemars::SchemaGenerator) -> s
     or_null(generator.subschema_for::<ResamplingSchema>())
 }
 
-#[cfg(feature = "schema")]
+#[cfg(all(feature = "schema", any(feature = "render", feature = "analysis")))]
 fn or_null(schema: schemars::Schema) -> schemars::Schema {
     schemars::json_schema!({ "anyOf": [schema, { "type": "null" }] })
 }
@@ -165,7 +168,7 @@ fn or_null(schema: schemars::Schema) -> schemars::Schema {
 /// `core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive
 /// `JsonSchema`, so the names are restated here, and
 /// `the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.
-#[cfg(feature = "schema")]
+#[cfg(all(feature = "schema", any(feature = "render", feature = "analysis")))]
 #[derive(schemars::JsonSchema)]
 #[schemars(rename = "ScaleMode")]
 #[serde(rename_all = "lowercase")]
@@ -193,7 +196,11 @@ enum ResamplingSchema {
     Bilinear,
 }
 
-#[cfg(all(test, feature = "schema"))]
+#[cfg(all(
+    test,
+    feature = "schema",
+    any(feature = "render", feature = "analysis")
+))]
 mod tests {
     use super::*;
 

@@ -1496,7 +1496,12 @@ export class FieldglassEditorProvider
         const arrows = await this.offThread.run(
           reader,
           "projectVectors",
-          [{ u: messageIndex, v, spacing, gridRelative: req.gridRelative === true }, options],
+          [{
+            u: messageIndex,
+            v,
+            spacing,
+            componentFrame: req.gridRelative === true ? "grid_relative" : "earth_relative",
+          }, options],
           signal,
         );
         // Whether the two are a u/v pair is Rust's answer (#1049); the names
@@ -2340,7 +2345,7 @@ export class FieldglassEditorProvider
             a,
             b: { variable: compare.variableIndexB, alongDim: req.alongDim, sliceIndices: indicesB },
             op: compare.op,
-            holdB: req.alongDim !== spec.yDim && req.alongDim !== spec.xDim,
+            readB: req.alongDim !== spec.yDim && req.alongDim !== spec.xDim ? "held" : "along",
           }], signal)
           : await this.offThread.run(reader, "decodeLine", [a], signal);
         return { ...none, result: lineNotDated(result) };

@@ -371,8 +371,9 @@ impl Error {
     /// whose accepted keys are `accepted` (#1075).
     ///
     /// A key an earlier release took and this one replaced is refused naming
-    /// its replacement: `flipY` (now `orientation`) and `bilinear` (now
-    /// `resampling`). Any other key is refused as an unknown name, with the
+    /// its replacement: `flipY` (now `orientation`), `bilinear` (now
+    /// `resampling`), `gridRelative` (now `componentFrame`) and `holdB` (now
+    /// `readB`). Any other key is refused as an unknown name, with the
     /// nearest accepted key when one is near. Both hosts word an unknown key
     /// with this, so a key one refuses the other refuses alike.
     #[cfg(any(feature = "render", feature = "analysis"))]
@@ -381,6 +382,8 @@ impl Error {
         let replaced_by = match key {
             "flipY" => Some("orientation"),
             "bilinear" => Some("resampling"),
+            "gridRelative" => Some("componentFrame"),
+            "holdB" => Some("readB"),
             _ => None,
         };
         match replaced_by {

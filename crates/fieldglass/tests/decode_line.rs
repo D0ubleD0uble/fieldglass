@@ -14,7 +14,7 @@
 //! map on screen already takes, for axes and fixtures no hand-picked sample
 //! would reach.
 
-use fieldglass::{DecodeOptions, Dtype, Error, Line, Session, Values};
+use fieldglass::{DecodeOptions, Dtype, Error, Line, ReadB, Session, Values};
 
 const DIMSCALE: &str = "../fieldglass-netcdf/tests/fixtures/netcdf4_dimscale.nc";
 
@@ -120,7 +120,7 @@ fn a_combined_line_is_the_combined_map_along_the_axis() {
         .decode_line_combined(
             &LineRequest::new(t, 2, vec![1, 2, 0]),
             &LineRequest::new(t, 2, vec![0, 2, 0]),
-            false,
+            ReadB::Along,
             CombineOp::Difference,
             &opts(),
         )
@@ -141,7 +141,7 @@ fn a_combined_line_is_the_combined_map_along_the_axis() {
         .decode_line_combined(
             &LineRequest::new(t, 0, vec![1, 1, 2]),
             &LineRequest::new(t, 0, vec![0, 1, 2]),
-            true,
+            ReadB::Held,
             CombineOp::Difference,
             &opts(),
         )
@@ -153,7 +153,7 @@ fn a_combined_line_is_the_combined_map_along_the_axis() {
         .decode_line_combined(
             &LineRequest::new(t, 0, vec![0, 1, 2]),
             &LineRequest::new(t, 0, vec![1, 1, 3]),
-            true,
+            ReadB::Held,
             CombineOp::Sum,
             &opts(),
         )
@@ -175,7 +175,7 @@ fn a_combined_line_is_the_combine_of_the_slices_it_crosses() {
         let k = (p[1] as usize) * (field.ni as usize) + p[2] as usize;
         (field.mask[k] == 1).then(|| field.values.to_f64()[k])
     };
-    for hold_b in [false, true] {
+    for read_b in [ReadB::Along, ReadB::Held] {
         for (along, a, b) in [
             (0u32, [1u32, 2, 3], [0u32, 0, 1]),
             (1, [0, 1, 3], [1, 0, 3]),
@@ -185,7 +185,7 @@ fn a_combined_line_is_the_combine_of_the_slices_it_crosses() {
                 .decode_line_combined(
                     &LineRequest::new(t, along, a.to_vec()),
                     &LineRequest::new(t, along, b.to_vec()),
-                    hold_b,
+                    read_b,
                     CombineOp::Ratio,
                     &opts(),
                 )
@@ -196,14 +196,18 @@ fn a_combined_line_is_the_combine_of_the_slices_it_crosses() {
                     p[along as usize] = k as u32;
                     p
                 };
-                let want_b = if hold_b { cell(b) } else { cell(step(b)) };
+                let want_b = if read_b == ReadB::Held {
+                    cell(b)
+                } else {
+                    cell(step(b))
+                };
                 let want = fieldglass::combine_cell(cell(step(a)), want_b, CombineOp::Ratio);
                 match (got, want) {
                     (Some(g), Some(w)) => assert!(
                         (g - w).abs() <= 1e-6 * w.abs().max(1.0),
-                        "hold {hold_b}, along {along}, point {k}: {g} against {w}"
+                        "{read_b:?}, along {along}, point {k}: {g} against {w}"
                     ),
-                    (g, w) => assert_eq!(*g, w, "hold {hold_b}, along {along}, point {k}"),
+                    (g, w) => assert_eq!(*g, w, "{read_b:?}, along {along}, point {k}"),
                 }
             }
         }
@@ -218,7 +222,7 @@ fn a_combined_line_refuses_what_it_cannot_read() {
     let session = open(DIMSCALE);
     let t = variable(&session, "temperature");
     let refused = |a: LineRequest, b: LineRequest| {
-        session.decode_line_combined(&a, &b, true, CombineOp::Difference, &opts())
+        session.decode_line_combined(&a, &b, ReadB::Held, CombineOp::Difference, &opts())
     };
     match refused(
         LineRequest::new(t, 0, vec![0, 0, 0]),
@@ -243,7 +247,7 @@ fn a_combined_line_refuses_what_it_cannot_read() {
         grib.decode_line_combined(
             &LineRequest::new(0, 0, vec![0, 0]),
             &LineRequest::new(0, 0, vec![0, 0]),
-            false,
+            ReadB::Along,
             CombineOp::Difference,
             &opts(),
         ),
@@ -293,18 +297,18 @@ fn a_held_combined_line_needs_only_bs_cell() {
     ]))
     .expect("opens");
     let (a, b) = (variable(&session, "a"), variable(&session, "b"));
-    let combined = |at_a: Vec<u32>, at_b: Vec<u32>, hold_b: bool| {
+    let combined = |at_a: Vec<u32>, at_b: Vec<u32>, read_b: ReadB| {
         session.decode_line_combined(
             &LineRequest::new(a, 0, at_a),
             &LineRequest::new(b, 0, at_b),
-            hold_b,
+            read_b,
             CombineOp::Difference,
             &opts(),
         )
     };
 
     // A at `[1, 0]` along its three steps is 10, 110, 210; B at time 1 is 1010.
-    let line = combined(vec![0, 1, 0], vec![1, 1, 0], true).expect("the held line");
+    let line = combined(vec![0, 1, 0], vec![1, 1, 0], ReadB::Held).expect("the held line");
     assert_eq!(
         points(&line),
         vec![Some(-1000.0), Some(-900.0), Some(-800.0)]
@@ -313,12 +317,12 @@ fn a_held_combined_line_needs_only_bs_cell() {
 
     // Read along the axis, the same two variables are not one axis.
     assert!(matches!(
-        combined(vec![0, 1, 0], vec![1, 1, 0], false),
+        combined(vec![0, 1, 0], vec![1, 1, 0], ReadB::Along),
         Err(Error::Unsupported { .. })
     ));
 
     // B's index is checked against B's own axis (length 2), not A's (3).
-    match combined(vec![0, 1, 0], vec![2, 1, 0], true) {
+    match combined(vec![0, 1, 0], vec![2, 1, 0], ReadB::Held) {
         Err(Error::InvalidOption { detail, .. }) => {
             assert!(detail.contains("past the end"), "{detail}");
             assert!(detail.contains("time_b"), "{detail}");
@@ -327,7 +331,7 @@ fn a_held_combined_line_needs_only_bs_cell() {
     }
     // An index off a non-along axis of B is refused the same way.
     assert!(matches!(
-        combined(vec![0, 1, 0], vec![0, 2, 0], true),
+        combined(vec![0, 1, 0], vec![0, 2, 0], ReadB::Held),
         Err(Error::InvalidOption { .. })
     ));
 }
@@ -358,7 +362,7 @@ fn a_held_combined_line_reads_a_non_finite_b_cell_as_a_gap() {
             .decode_line_combined(
                 &LineRequest::new(a, 0, vec![0, 0, 0]),
                 &LineRequest::new(b, 0, vec![at, 0, 0]),
-                true,
+                ReadB::Held,
                 CombineOp::Ratio,
                 &opts(),
             )
