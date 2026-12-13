@@ -455,6 +455,29 @@ mod tests {
         assert_eq!(meta.chunk_key(&[1, 0]).unwrap(), "1.0");
     }
 
+    /// A name the document gives is quoted as it was typed, with an invisible
+    /// character shown (#1659).
+    #[test]
+    fn a_refused_name_is_quoted_with_its_invisible_characters_shown() {
+        let doc = |grid: &str, encoding: &str| {
+            format!(
+                r#"{{"zarr_format": 3, "node_type": "array", "shape": [4],
+                    "data_type": "uint8", "codecs": [],
+                    "chunk_grid": {grid},
+                    "chunk_key_encoding": {encoding}}}"#
+            )
+        };
+        let regular = r#"{"name": "regular", "configuration": {"chunk_shape": [2]}}"#;
+        let err = ArrayMetadata::parse(&doc(r#"{"name": "a\u200bb"}"#, r#"{"name": "default"}"#))
+            .unwrap_err();
+        assert!(err.to_string().contains("grid \"a\\u{200b}b\""), "{err}");
+        let err = ArrayMetadata::parse(&doc(regular, r#"{"name": "n\u200bx"}"#)).unwrap_err();
+        assert!(
+            err.to_string().contains("encoding \"n\\u{200b}x\""),
+            "{err}"
+        );
+    }
+
     /// Each unsupported feature is refused in one place, so the two readers
     /// that used to do this separately cannot drift about which is which.
     #[test]

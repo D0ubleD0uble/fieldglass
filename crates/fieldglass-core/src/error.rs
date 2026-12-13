@@ -478,8 +478,10 @@ pub fn printable_bytes(bytes: &[u8]) -> String {
 ///   U+1160, U+3164, U+FFA0) and the combining grapheme joiner (U+034F), as
 ///   `\u{..}`. These draw nothing, so a refusal that names one would
 ///   otherwise look like it quoted a name identical to the one beside it;
-/// - a combining mark that begins the name, as `\u{..}`, because written
-///   there it would draw on the opening quote.
+/// - a combining (grapheme-extending) mark that begins the name, as
+///   `\u{..}`, because written there it would draw on the opening quote.
+///   The test is Rust's own, so a character it cannot print is escaped there
+///   too, unless it is a space or a private-use character.
 ///
 /// Everything else passes through unchanged: combining marks after a
 /// character, composed or decomposed letters, emoji and their variation
@@ -493,9 +495,15 @@ pub fn quoted(name: &str) -> String {
     out.push('"');
     for (at, c) in name.chars().enumerate() {
         match c {
-            // `escape_debug` escapes a combining mark only where it would
-            // attach to what comes before, which at the start is the quote.
-            c if at == 0 && c.escape_debug().to_string().starts_with("\\u{") => {
+            // `escape_debug` escapes the grapheme-extending (combining) marks,
+            // and also the characters it cannot print. Of those, a space or
+            // a private-use character is kept as typed; what is left at the
+            // start is a mark that would attach to the opening quote.
+            c if at == 0
+                && c.escape_debug().to_string().starts_with("\\u{")
+                && !c.is_whitespace()
+                && !is_private_use(c) =>
+            {
                 let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
             }
             '"' => out.push_str("\\\""),
@@ -512,6 +520,11 @@ pub fn quoted(name: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// A private-use character: the writer's own, drawn as the font draws it.
+fn is_private_use(c: char) -> bool {
+    matches!(u32::from(c), 0xE000..=0xF8FF | 0xF_0000..=0xF_FFFD | 0x10_0000..=0x10_FFFD)
 }
 
 /// A character that draws nothing and is not a control character: Unicode
@@ -593,6 +606,9 @@ mod tests {
         assert_eq!(quoted("\u{301}x"), r#""\u{301}x""#);
         assert_eq!(quoted("x\u{301}"), "\"x\u{301}\"");
         assert_eq!(quoted("\u{20d0}"), r#""\u{20d0}""#);
+        // A space or a private-use character at the start is not a mark.
+        assert_eq!(quoted("\u{a0}x"), "\"\u{a0}x\"");
+        assert_eq!(quoted("\u{e000}x"), "\"\u{e000}x\"");
     }
 
     #[test]

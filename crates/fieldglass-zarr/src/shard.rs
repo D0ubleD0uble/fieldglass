@@ -1236,6 +1236,20 @@ mod tests {
         }
     }
 
+    /// A string `index_location` that is not read is quoted with its
+    /// invisible characters shown (#1659).
+    #[test]
+    fn an_unread_index_location_is_quoted_with_its_invisible_characters_shown() {
+        let err = ShardLayout::from_v3(&json!({
+            "chunk_shape": [2, 2],
+            "codecs": [{"name": "bytes"}],
+            "index_codecs": [{"name": "bytes", "configuration": {"endian": "little"}}],
+            "index_location": "sta\u{200b}rt",
+        }))
+        .expect_err("refused");
+        assert!(err.to_string().contains("\"sta\\u{200b}rt\""), "{err}");
+    }
+
     /// An inner grid whose entry count overflows is refused, not wrapped into
     /// a small index that would then be believed.
     #[test]
