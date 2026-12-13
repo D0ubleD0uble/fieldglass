@@ -44,9 +44,18 @@ suite("The editor's list as HTML (#1055)", () => {
     assert.ok(!/data-message-index="1"/.test(html), "the undrawable row has no button");
   });
 
-  test("a long value shows a preview that opens to the rest", () => {
+  test("a drawable row's long line is cut plain inside its button, and its Details hold the whole", () => {
     const html = inventoryHtml(inventory(), null);
-    assert.match(html, /<details class="long-value"><summary><span class="long-value-preview">x{120}…<\/span>/);
+    const button = /<button type="button" class="inv-draw" data-message-index="2">([\s\S]*?)<\/button>/.exec(html);
+    assert.ok(button, html);
+    // Nothing in the button opens or takes the focus: a disclosure there
+    // drew the row on a click meant to open it, and the keyboard could not
+    // reach it.
+    assert.ok(!/<details|<summary|<a |tabindex/.test(button[1]), button[1]);
+    assert.match(button[1], /<span class="inv-meta">x{120}…<\/span>/);
+    // The whole line is in the row's Details, behind its own preview.
+    const row = /data-message-index="2">[\s\S]*?<\/li>/.exec(html)![0];
+    assert.match(row, /<details class="inv-details"><summary aria-label="Details of u">Details<\/summary><dl><dt>Summary<\/dt><dd><details class="long-value"><summary><span class="long-value-preview">x{120}…<\/span><\/summary><div class="long-value-full">x{500}<\/div>/);
   });
 
   test("a list of nothing current marks no row", () => {

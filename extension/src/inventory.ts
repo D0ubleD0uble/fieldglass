@@ -110,19 +110,28 @@ function valueHtml(s: string): string {
 function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: InventorySection["id"]): string {
   const t = row.target;
   const isCurrent = !!t && !!current && t.kind === current.kind && t.index === current.index;
-  const label = `<span class="inv-name">${escapeHtml(row.name)}</span>`
-    + (row.meta ? `<span class="inv-meta">${valueHtml(row.meta)}</span>` : "");
+  const name = `<span class="inv-name">${escapeHtml(row.name)}</span>`;
   // A row that draws is one button, so a click anywhere on it or Enter on
-  // it draws the field (#1525). One that cannot says why in its place.
+  // it draws the field (#1525). Nothing inside it opens or takes the focus:
+  // a long line is cut there, and its Details hold the whole of it. A row
+  // that cannot be drawn keeps its long values' disclosure, and says why
+  // it can't in its place.
+  const cut = !!t && row.meta.length > PREVIEW_LIMIT;
   const head = t
-    ? `<button type="button" class="inv-draw" data-${t.kind}-index="${t.index}"${isCurrent ? ` aria-current="true"` : ""}>${label}</button>`
-    : section === "attributes"
-      ? `<div class="inv-static">${label}</div>`
-      : `<div class="inv-static">${label}</div><div class="inv-reason">Can't be drawn: ${escapeHtml(row.reason ?? "this can't be drawn.")}</div>`;
-  const details = row.details.length > 0 || row.note
+    ? `<button type="button" class="inv-draw" data-${t.kind}-index="${t.index}"${isCurrent ? ` aria-current="true"` : ""}>${name}`
+      + (row.meta ? `<span class="inv-meta">${escapeHtml(cut ? `${cutAtCharacter(row.meta, PREVIEW_LIMIT)}…` : row.meta)}</span>` : "")
+      + `</button>`
+    : (() => {
+      const label = name + (row.meta ? `<span class="inv-meta">${valueHtml(row.meta)}</span>` : "");
+      return section === "attributes"
+        ? `<div class="inv-static">${label}</div>`
+        : `<div class="inv-static">${label}</div><div class="inv-reason">Can't be drawn: ${escapeHtml(row.reason ?? "this can't be drawn.")}</div>`;
+    })();
+  const rows: ReadonlyArray<readonly [string, string]> = cut ? [["Summary", row.meta], ...row.details] : row.details;
+  const details = rows.length > 0 || row.note
     ? `<details class="inv-details"><summary aria-label="Details of ${escapeHtml(row.name)}">Details</summary>`
-      + (row.details.length > 0
-        ? `<dl>${row.details.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${valueHtml(v)}</dd>`).join("")}</dl>`
+      + (rows.length > 0
+        ? `<dl>${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${valueHtml(v)}</dd>`).join("")}</dl>`
         : "")
       + (row.note ? `<div class="inv-note">${escapeHtml(row.note)}</div>` : "")
       + `</details>`
