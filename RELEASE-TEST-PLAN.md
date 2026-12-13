@@ -943,6 +943,29 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
 
 ---
 
+## 13. An ICON field with its CLAT and CLON in the file is drawn (#420)
+
+Pairing, the four-part match, the refusals and the placed probe are held by
+`crates/fieldglass/tests/unstructured_attach.rs`, both hosts by the conformance
+suite's `icon_attached` subject, and the render panel by
+`extension/src/test/suite/icon-placed.test.ts`. What no test sees is the map.
+
+**`F: icon_d2_with_grid.grib2`**, built from the three ICON fixtures in
+`crates/fieldglass-grib2/tests/fixtures/`:
+`cat icon_d2_clat.grib2 icon_d2_clon.grib2 icon_d2_t_2m.grib2 > icon_d2_with_grid.grib2`.
+
+- [ ] **The temperature is drawn over Germany.** Open it with *Open With…*,
+      *Fieldglass Viewer*. Messages `#0` and `#1` are the CLAT and CLON, and
+      still say their cell positions are in a separate file. Render `#2`.
+      The 2 m temperature covers Germany and its neighbors, from about 43° to
+      58° N and 4° W to 20° E, cooler over the Alps, with no stripes or
+      holes inside the domain. The probe at a point inside it reads a
+      temperature near the colors around it. Contours and Arrows read "not
+      available". Failure looks like a refusal, a single row of colors, or a
+      field off the coast of Africa (latitudes and longitudes swapped).
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -950,6 +973,10 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
+- **#1987, cited by the #420 entry.** It is the extension's Choose grid file...
+  picker, still to come; the entry names it only to say the extension can't
+  pick CLAT and CLON from their own files yet. Section 13 covers what #420
+  changes in the extension.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this

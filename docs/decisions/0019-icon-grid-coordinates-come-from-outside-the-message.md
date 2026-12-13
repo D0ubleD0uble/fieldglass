@@ -3,9 +3,9 @@
 **Status:** Accepted (2026-12-10, the owner's four decisions on #419). Written
 2026-12-11. Governs the ICON epic #1984: #1985, #1986, #420, #1987 and #1988,
 with #1989 and #1990 after them. D3, D8 and D9 below, and the rules marked
-"(this record's call)" inside other decisions, are this record's own calls,
-pending the owner's acknowledgement, and the API note under Consequences
-corrects the wording of owner decision 3.
+"(this record's call)" inside other decisions, are this record's own calls.
+The owner accepted D3, D8 and D9 on 2026-12-13. The API note under
+Consequences corrects the wording of owner decision 3.
 
 ## Context
 
@@ -92,9 +92,9 @@ owner decisions 1 to 4 here. The same day the owner accepted the scoping
 comment's answers on resolution order, cache, layer split and hosts "as
 proposed". This record's decisions are numbered D1 to D10, and each says
 which of those it comes from. D3, D8 and D9 come from neither: they are this
-record's calls, pending the owner's acknowledgement. So are the rules marked
-"(this record's call)" inside a decision that otherwise comes from the owner
-or the scoping proposal.
+record's calls, which the owner accepted on 2026-12-13. So are the rules
+marked "(this record's call)" inside a decision that otherwise comes from the
+owner or the scoping proposal.
 
 Names below are provisional, in the sense of
 [`docs/architecture/planned/README.md`](../architecture/planned/README.md):
@@ -145,8 +145,8 @@ ICON-EU in 2026, so a table can be out of date, and content can't.
 ### D3. A field and its coordinates match on four things (this record's call)
 
 Owner decision 1 says coordinates are matched "by `uuidOfHGrid` and the grid
-number". This record widens that key, pending the owner's acknowledgement,
-because the D2 `ELAT` file above shares both with `CLAT` and is a different
+number". This record widens that key, and the owner accepted that on
+2026-12-13, because the D2 `ELAT` file above shares both with `CLAT` and is a different
 set of points. Coordinates answer for a field when all four agree:
 
 - `uuidOfHGrid` (for the NetCDF, its `uuidOfHGrid` attribute),
@@ -289,7 +289,7 @@ the corners stay a plain value, and `placement` beside them says which absence
 a `null` is. By that analogy `grid_unresolved` is a unit variant, and the
 grid's identity is its own sibling field. Owner decision 3 says the state
 "carries" the identity and doesn't say how; this is the reading this record
-takes, pending the owner's acknowledgement.
+takes, which the owner accepted on 2026-12-13.
 
 ### D9. An unresolved grid still has an identity (this record's call)
 

@@ -111,8 +111,8 @@ These are the users of the lookup, in the order they were filed:
 
 ICON is the first user whose centers aren't in the file being drawn, so the
 index can't be built when the file opens. The umbrella's `Session` matches
-coordinates the host attaches (`attach_grid`, provisional, #420) to the
-fields on that grid, and memoizes one index per grid, the way ADR-0011
+coordinates the host attaches (`Session::attach_grid`, #420), or CLAT and
+CLON in the same file, to the fields on that grid, and memoizes one index per grid, the way ADR-0011
 memoizes a placement. Until then the field still decodes and reports the
 `grid_unresolved` placement. The lookup itself is unchanged, and so is its
 `NearestOnly` rule. A list of cells with no rows and columns also refuses
