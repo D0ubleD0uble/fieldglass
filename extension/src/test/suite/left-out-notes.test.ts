@@ -23,6 +23,7 @@ import { loadNative } from "../../native";
 import { ATTR_FULL_LIMIT, axisNotDated, lineNotDated, renderHtml } from "../../provider";
 import { cfTimeOrigin, coordinateTicks, datedAxis, heldSliceParts, noteLine, railTicks } from "../../render-panel";
 import { extensionPath, isType, type Msg, openEditor, openReal, provider } from "./real-panel";
+import { fakeWebview } from "./fake-webview";
 
 const DAMAGED = () => path.join(
   extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures", "netcdf4_damaged_text.nc",
@@ -110,7 +111,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     assert.ok(native, "native binding required");
     const meta = native.open(fs.readFileSync(DAMAGED())).metadata();
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf", DAMAGED(), undefined, meta, undefined, false, undefined,
     );
     assert.ok(rowText(html, "Variables", "temperature").includes(LONG_NAME_NOTE),
@@ -123,7 +124,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     // A file that lost nothing says nothing.
     const whole = native.open(fs.readFileSync(WHOLE())).metadata();
     const plain = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf", WHOLE(), undefined, whole, undefined, false, undefined,
     );
     assert.ok(!plain.includes("attrs-not-read"), "no note on an undamaged file");
@@ -134,7 +135,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     assert.ok(native, "native binding required");
     const meta = native.open(fs.readFileSync(DAMAGED())).metadata();
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf", DAMAGED(), undefined, meta, undefined, false, undefined,
     );
     // Escaped text and no markup: no <details>, no "Show more", no cut. The
@@ -152,7 +153,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     assert.ok(temperature >= 0, "temperature is listed");
     const variables = meta.variables.map((v, i) => (i === temperature ? { ...v, attributesNotRead: long } : v));
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf", DAMAGED(), undefined, { ...meta, globalAttributesNotRead: long, variables }, undefined, false, undefined,
     );
     const lines = noteLines(html);

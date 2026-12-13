@@ -48,7 +48,7 @@ suite("Opening a long attribute value moves no column (#1390)", function () {
         }
       });
       const page = renderHtml(panel.webview, "netcdf", HUGE, undefined, meta, undefined, false, undefined);
-      const nonce = /<script nonce="([^"]+)">/.exec(page)?.[1];
+      const nonce = /<script nonce="([^"]+)"/.exec(page)?.[1];
       assert.ok(nonce, "the page has a nonce'd script");
       const memo = `<script nonce="${nonce}">(function(){const a=window.acquireVsCodeApi;let api;window.acquireVsCodeApi=()=>api||(api=a());})();</script>`;
       const reader = `<script nonce="${nonce}">
@@ -130,7 +130,7 @@ async function probe(render: (webview: vscode.Webview) => string, body: string):
       }
     });
     const page = render(panel.webview);
-    const nonce = /<script nonce="([^"]+)">/.exec(page)?.[1];
+    const nonce = /<script nonce="([^"]+)"/.exec(page)?.[1];
     assert.ok(nonce, "the page has a nonce'd script");
     const memo = `<script nonce="${nonce}">(function(){const a=window.acquireVsCodeApi;let api;window.acquireVsCodeApi=()=>api||(api=a());})();</script>`;
     const reader = `<script nonce="${nonce}">

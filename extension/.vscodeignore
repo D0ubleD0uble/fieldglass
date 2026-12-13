@@ -5,6 +5,12 @@ tsconfig.json
 # Compiled tests — only the production extension code ships
 out/test/**
 
+# The pages' scripts as tsc compiles them, module by module: the pages load
+# the bundles beside them (out/webview/render-panel.js, out/webview/editor.js),
+# and the host loads only the DOM-free shared modules.
+out/webview/render-panel/main.js
+out/webview/editor/main.js
+
 # Dev/test artifacts
 node_modules/**
 .vscode-test/**
