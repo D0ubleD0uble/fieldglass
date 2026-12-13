@@ -52,8 +52,11 @@ fn type_of_level(name: &str) -> MessageFilter {
 /// message by. The oracle's messages are these bases with the center and
 /// types rewritten by `grib_set` (`tools/gen_type_of_level.py --oracle`), so
 /// the GRIB2 surfaces keep the base's scale factors and values, coded
-/// missing, and the GRIB1 level octets are 0; the patches here write the
-/// same octets.
+/// missing, and the GRIB1 level octets are 0. The patches here write the
+/// same surface, center and level octets, which are all `typeOfLevel`
+/// reads. The files are not byte for byte the same: for a GRIB1 center
+/// other than ECMWF, `grib_set` also drops the base's ECMWF local extension
+/// from section 1.
 #[test]
 fn every_surface_type_is_named_as_eccodes_names_it() {
     let oracle: serde_json::Value = serde_json::from_str(ORACLE).expect("the oracle reads");

@@ -209,13 +209,14 @@ def build(base: Path, settings: list[str]) -> list[str]:
                 subprocess.run(["grib_set", "-s", s, str(base), str(one)], check=True)
                 all_messages.write(one.read_bytes())
         names = grib_ls(out)
-    assert len(names) == len(settings), (len(names), len(settings))
+    if len(names) != len(settings):
+        raise SystemExit(f"grib_ls named {len(names)} of {len(settings)} messages")
     return names
 
 
 def oracle() -> None:
+    require_pinned_eccodes()
     v = subprocess.run(["grib_get", "-V"], capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    assert "2.34.1" in v, f"needs the pinned eccodes 2.34.1, found {v.strip()}"
     grib2_cases = []
     for centre in (98, 7):
         for first in range(256):
