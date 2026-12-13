@@ -67,8 +67,9 @@
 //!   128 MiB, as libzstd allows and GDAL writes at its highest levels, and
 //!   decoding it then holds that much memory however small the block.
 //! - Predictor: none, horizontal differencing (2), and floating point (3),
-//!   on LZW, Deflate and ZSTD blocks. On uncompressed and PackBits blocks
-//!   the tag is ignored and listed, as libtiff ignores it.
+//!   on LZW, Deflate and ZSTD blocks. Under any compression libtiff runs no
+//!   predictor with, uncompressed and PackBits among them, the tag is
+//!   ignored and listed, as libtiff ignores it ([`Ifd::predictor`]).
 //! - Samples: 8-, 16-, 32- and 64-bit integers, signed and unsigned, and 32-
 //!   and 64-bit floating point, the same type for every band.
 //! - Strips and tiles, chunky and planar. A tile that runs past the image's
@@ -174,15 +175,23 @@
 //! header's first IFD offset, is at byte 0 of no message. An error reading
 //! an IFD, the read budget's included, is at that IFD. A file that is not a
 //! TIFF has no location. An error decoding a block is at the IFD the block
-//! belongs to, and its text names the block by its index in TIFF order. This
+//! belongs to. When it is the block's own bytes that are wrong, a stream
+//! that is corrupt, ends short or runs past the block
+//! ([`FieldglassError::Parse`]), the text also
+//! names the block by its index in TIFF order. Every other decode error
+//! names no block: one that holds for the whole IFD ([`Ifd::decode_refusal`]),
+//! a block index or region the image doesn't have or one too large
+//! ([`FieldglassError::Array`]), or what the source returns. This
 //! mapping is the crate's own (#1976), recorded here because nothing in TIFF
 //! fixes it. The error's text says what is wrong and leaves where to the
 //! location, which its `Display` appends.
 
+mod arrays;
 mod codec;
 mod decode;
 mod epsg;
 mod epsg_table;
+mod gdal_metadata;
 mod geokeys;
 mod georef;
 mod ifd;
@@ -191,9 +200,11 @@ mod parse;
 mod problem;
 pub mod tag;
 
-pub use decode::{DecodedBlock, MAX_BLOCK_BYTES, Samples};
+pub use arrays::{BAND_DATA, GeoTiffArrays};
+pub use decode::{DecodedBlock, MAX_BLOCK_BYTES, SampleValue, Samples};
 pub use fieldglass_core::projection::{CrsParams, GridGeometry, RasterType};
 pub use fieldglass_core::{ByteRange, ByteSource, ErrorLocation, FieldglassError};
+pub use gdal_metadata::BandMetadata;
 pub use geokeys::{GeoKey, GeoKeyValue, GeoKeys};
 pub use georef::GeoCrs;
 
@@ -225,6 +236,7 @@ pub struct Tiff {
     images: Vec<Image>,
     unattached: Vec<usize>,
     problems: Vec<Problem>,
+    headers_before_data: bool,
 }
 
 impl Tiff {
@@ -247,6 +259,7 @@ impl Tiff {
         let header = parse::read_header(source)?;
         let (ifds, problems) = parse::read_ifds(source, &header)?;
         let (images, unattached) = image::group(&ifds);
+        let headers_before_data = headers_before_data(header.variant, &ifds);
         Ok(Self {
             byte_order: header.order,
             variant: header.variant,
@@ -255,6 +268,7 @@ impl Tiff {
             images,
             unattached,
             problems,
+            headers_before_data,
         })
     }
 
@@ -305,4 +319,57 @@ impl Tiff {
     pub fn problems(&self) -> &[Problem] {
         &self.problems
     }
+
+    /// Whether the file's headers all come before its data, the layout a
+    /// cloud-optimized GeoTIFF has (#1980): every IFD in the chain, its
+    /// entries and every value it stores out of line (the block addresses
+    /// among them) end at or before the first byte of the first strip or
+    /// tile any IFD has written. A reader that fetches the front of such a
+    /// file has its whole structure in one read.
+    ///
+    /// `true` for a file with no written block. GDAL's COG validator
+    /// (`validate_cloud_optimized_geotiff.py`) asks the same of the last IFD
+    /// and the smallest overview's first block; this asks it of every IFD,
+    /// every out-of-line value and every block. So a file whose overviews
+    /// were appended after its full-resolution data is not headers-first,
+    /// where the validator reports that data out of order instead. It is
+    /// not the whole of COG validity, which also asks for tiles and for the
+    /// overviews' data in order, smallest first.
+    #[must_use]
+    pub fn headers_before_data(&self) -> bool {
+        self.headers_before_data
+    }
+}
+
+/// [`Tiff::headers_before_data`], worked out once when the file is read.
+fn headers_before_data(variant: TiffVariant, ifds: &[Ifd]) -> bool {
+    // An IFD's entry count, its entries and its next-IFD offset.
+    let (count, entry, next) = match variant {
+        TiffVariant::Classic => (2u64, 12u64, 4u64),
+        TiffVariant::BigTiff => (8, 20, 8),
+    };
+    let header_end = ifds
+        .iter()
+        .flat_map(|ifd| {
+            let own = (ifd.entries().len() as u64)
+                .saturating_mul(entry)
+                .saturating_add(count + next)
+                .saturating_add(ifd.offset());
+            let values = ifd.entries().iter().filter_map(|e| match e.location() {
+                ValueLocation::At(range) => Some(range.start.saturating_add(range.len)),
+                _ => None,
+            });
+            std::iter::once(own).chain(values)
+        })
+        .max()
+        .unwrap_or(0);
+    let first_block = ifds
+        .iter()
+        .flat_map(|ifd| ifd.blocks().iter())
+        .filter_map(|block| match block {
+            Block::At(range) => Some(range.start),
+            Block::Sparse => None,
+        })
+        .min();
+    first_block.is_none_or(|start| header_end <= start)
 }

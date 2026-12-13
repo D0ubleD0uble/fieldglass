@@ -123,10 +123,17 @@ pub(crate) fn decompress(
     #[cfg(not(feature = "codecs"))]
     {
         let _ = (stored, limit);
-        Err(FieldglassError::UnsupportedSection(format!(
-            "TIFF: {} blocks are decoded only with fieldglass-geotiff's `codecs` feature, \
-             which this build leaves out",
-            codec.name()
-        )))
+        Err(needs_codecs(codec))
     }
+}
+
+/// The refusal of a compressed block in a build without the `codecs`
+/// feature.
+#[cfg(not(feature = "codecs"))]
+pub(crate) fn needs_codecs(codec: Codec) -> FieldglassError {
+    FieldglassError::UnsupportedSection(format!(
+        "TIFF: {} blocks are decoded only with fieldglass-geotiff's `codecs` feature, \
+         which this build leaves out",
+        codec.name()
+    ))
 }

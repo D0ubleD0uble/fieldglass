@@ -198,6 +198,17 @@ region read spells the chunk keys it covers from core, prefetches them in one
 batch and then reads them, and `tests/stores.rs` holds it to exactly
 that through a recorded `MemoryObjects`.
 
+`GeoTiffArrays` implements it over a `ByteSource` as well (#1980): each
+image of a TIFF is one `(band, y, x)` array. A GeoTIFF says two things CF
+would otherwise work out from attributes, so the trait has a provided
+method for each, with CF's answer as the default. `stated_placement` is a
+placement the container states itself, which `cf::placement` takes before
+any CF rule; a GeoTIFF's is its own tags. `unpacking` is the scale, offset
+and fill that apply to a region, given the region itself; the default is
+the array's attributes, and a GeoTIFF answers for the bands the region
+covers, from `GDAL_METADATA`. `Session` asks `unpacking` wherever it unpacks, so the
+NetCDF and Zarr arrays read as they did.
+
 `fieldglass-netcdf`'s `hdf5::Addressed` is a `ByteSource` over another one,
 shifted by the HDF5 [superblock](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsec_fmt3_boot_super)'s base address, so a file that begins with a
 userblock is walked with the addresses it states (#936). It is the one place
@@ -233,6 +244,8 @@ classDiagram
         +group() Group
         +read_region(array, region) raw
         +read_region_physical(array, region) (provided)
+        +stated_placement(array, y, x) (provided, #1980)
+        +unpacking(array, region) (provided, #1980)
     }
 
     ByteSource <|.. Vec
@@ -243,6 +256,7 @@ classDiagram
     ObjectSource <|.. DirectoryObjects
     ArraySource <|.. ZarrStore
     ArraySource <|.. NetcdfArrays
+    ArraySource <|.. GeoTiffArrays
     ZarrStore ..> ObjectSource : reads through
 ```
 
