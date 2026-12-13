@@ -1,0 +1,149 @@
+{
+  "by_gdal_version": {
+    "3.12.2": {
+      "float32_scan": {
+        "WriteArray": {
+          "differ": 4095,
+          "gdal_bits": [
+            31744
+          ],
+          "ieee_bits": [
+            31743
+          ],
+          "max": 65519.99609375,
+          "min": 65504.00390625
+        },
+        "count": 51200,
+        "from": 65400.0,
+        "gdal_translate": {
+          "differ": 4095,
+          "gdal_bits": [
+            31744
+          ],
+          "ieee_bits": [
+            31743
+          ],
+          "max": 65519.99609375,
+          "min": 65504.00390625
+        },
+        "step": 0.00390625,
+        "to": 65600.0
+      },
+      "mask_band": {
+        "cells_holding_0xf0e2": 1068,
+        "cells_the_mask_hides": 0,
+        "fixture": "tiles_be_f16_deflate_pred3.tif",
+        "mask_flags": 8,
+        "nodata": -9999.0,
+        "statistics_min_max": [
+          225.5,
+          797.5
+        ]
+      },
+      "overflow_fixture": {
+        "nodata": 65519.0,
+        "row0_bits": [
+          31743,
+          31744,
+          31744,
+          31744,
+          31744,
+          31744,
+          31744,
+          31744,
+          64512,
+          15360,
+          15360,
+          15360,
+          15360,
+          15360,
+          15360,
+          15360
+        ],
+        "unwritten_block_bits": [
+          31744
+        ]
+      }
+    },
+    "3.12.3": {
+      "float32_scan": {
+        "WriteArray": {
+          "differ": 4095,
+          "gdal_bits": [
+            31744
+          ],
+          "ieee_bits": [
+            31743
+          ],
+          "max": 65519.99609375,
+          "min": 65504.00390625
+        },
+        "count": 51200,
+        "from": 65400.0,
+        "gdal_translate": {
+          "differ": 4095,
+          "gdal_bits": [
+            31744
+          ],
+          "ieee_bits": [
+            31743
+          ],
+          "max": 65519.99609375,
+          "min": 65504.00390625
+        },
+        "step": 0.00390625,
+        "to": 65600.0
+      },
+      "mask_band": {
+        "cells_holding_0xf0e2": 1068,
+        "cells_the_mask_hides": 0,
+        "fixture": "tiles_be_f16_deflate_pred3.tif",
+        "mask_flags": 8,
+        "nodata": -9999.0,
+        "statistics_min_max": [
+          225.5,
+          797.5
+        ]
+      },
+      "overflow_fixture": {
+        "nodata": 65519.0,
+        "row0_bits": [
+          31743,
+          31744,
+          31744,
+          31744,
+          31744,
+          31744,
+          31744,
+          31744,
+          64512,
+          15360,
+          15360,
+          15360,
+          15360,
+          15360,
+          15360,
+          15360
+        ],
+        "unwritten_block_bits": [
+          31744
+        ]
+      }
+    }
+  },
+  "note": "Row 0 of the overflow fixture holds `overflow_values` then 1.0, written as doubles; the right 16 x 16 block is unwritten. `float32_scan` compares GDAL's half with NumPy's IEEE 754 round-to-nearest-even half for every float32 in the range.",
+  "oracle": "ghcr.io/osgeo/gdal@sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3 and ghcr.io/osgeo/gdal@sha256:a82193802ff7a3510bd6214d47898cd194267ec608d23ef532ace07c3d07352d, osgeo.gdal",
+  "overflow_values": [
+    65504.0,
+    65504.5,
+    65505.0,
+    65510.0,
+    65519.0,
+    65519.996,
+    65520.0,
+    65536.0,
+    -65510.0,
+    1.0
+  ],
+  "written_by": "ghcr.io/osgeo/gdal@sha256:a82193802ff7a3510bd6214d47898cd194267ec608d23ef532ace07c3d07352d"
+}

@@ -88,6 +88,9 @@ impl Hdf5Attribute {
     /// The decision is made here, not on the datatype, because the dataspace
     /// belongs to the attribute and the datatype says nothing about it.
     ///
+    /// netCDF-C drops an `f2` (half) attribute, so `ncdump` prints nothing for
+    /// one; `float16` is this crate's name for it.
+    ///
     /// [`NcType::name`]: crate::classic::NcType::name
     #[must_use]
     pub fn type_name(&self) -> &'static str {

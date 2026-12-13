@@ -285,6 +285,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5` | 14 |
 | `F: crates/fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip`, `stores/v3_nested`; any `.docx` | 16 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 17 |
+| `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
 
 ---
 
@@ -1174,7 +1176,47 @@ left out) and `sub/inner`.
 
 ---
 
-## 17. A HEALPix grid stated off 45° is drawn turned (#2061)
+## 17. 16-bit floats are drawn, HDF5 and GeoTIFF (#2064)
+
+The HDF5 values, both byte orders, the chunked fill and the `_FillValue` mask
+are held by `crates/fieldglass-netcdf/tests/hdf5_float16.rs` against h5py,
+and the drawn map's hashes by the napi characterization golden. The GeoTIFF
+values are held against GDAL by `crates/fieldglass-geotiff/tests/decode.rs`,
+and the no-data rounding and its listing by `arrays.rs`. What no test sees is
+the extension listing and drawing the files.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5`.** Four
+`float16` datasets on invented axes, so each is drawn in its own grid.
+
+- [ ] **Every variable is listed and draws.** Open it with *Open With…*,
+      *Fieldglass Viewer*. The list holds `half_le_contiguous`,
+      `half_be_contiguous`, `half_chunked_fill` and `half_be_chunked`, each
+      with a Draw button, and nothing under what could not be read. Failure
+      looks like any of them listed as unreadable with `<f2` or `>f2`.
+- [ ] **Unwritten chunks show as the fill.** Draw `half_chunked_fill`. Its
+      top two rows hold values, its middle two rows and the right half of
+      the bottom two are blank (masked), and the probe on the top row's
+      second cell reads about 0.3333. Draw `half_be_chunked`: every cell but
+      the top-left 2 x 3 block probes 0.5, and none is blank. Failure looks
+      like a blank `half_be_chunked` cell, or a value of -10000 in
+      `half_chunked_fill`.
+
+**`F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`.**
+The 64 x 48 CHIRPS crop of January 2020 rainfall, stored as `Float16` with
+the floating-point predictor; the sea is no-data.
+
+- [ ] **The band draws, with the sea blank.** Open it with *Open With…*,
+      *Fieldglass Viewer*, and draw `band_data`. Land shows rainfall in
+      millimeters, the sea is blank, and the probe over the sea reads no
+      value. Open `strips_le_f32.tif` from the same folder beside it: the
+      two maps look the same, and a probe on one land cell reads the same
+      to about three significant figures. Failure looks like a refusal
+      naming `Float16`, a sea of -10000, or noise where the land should be
+      (the predictor undone wrong).
+
+---
+
+## 18. A HEALPix grid stated off 45° is drawn turned (#2061)
 
 That every point of the resample grid reads the pixel healpy puts there is
 held by `crates/fieldglass-grib2/tests/healpix_rotation.rs`, and the probe by

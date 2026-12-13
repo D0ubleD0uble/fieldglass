@@ -1068,8 +1068,9 @@ fn wrong_addressing(mode: Addressing, called: &str, instead: &str) -> Error {
 ///
 /// NetCDF's own type names (`short`, `float`, `double`, `ubyte`, …), which is
 /// what a NetCDF variable reported before #704 and so what a host already shows.
-/// A Zarr array of the same type reports the same name; a width NetCDF has no
-/// name for (a Zarr `float16`) is spelled from its kind and width.
+/// A Zarr array of the same type reports the same name; a width the classic
+/// NetCDF types have no name for is spelled from its kind and width, so a
+/// half is `float16` from a GeoTIFF, an HDF5 file or, once read, a Zarr store.
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn dtype_name(element_type: &ElementType) -> String {
     match element_type {
