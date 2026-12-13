@@ -1628,6 +1628,64 @@ mod tests {
         assert_eq!(out, vec![Some(1.0)]);
     }
 
+    /// `decode_slab` runs its own loop per type (#2064), so it is a second
+    /// copy of `decode_element_f64`. For every type, over pseudo-random
+    /// bytes, at lengths around one element and the whole buffer, and with a
+    /// fill that is in the data, NaN, and one that is not, the two agree bit
+    /// for bit, and a value is masked exactly when it is a fill.
+    #[test]
+    fn decode_slab_agrees_with_decode_element_f64_for_every_type() {
+        // xorshift64: reproducible and needs no crate.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut bytes: Vec<u8> = (0..32 * 1024)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 24) as u8
+            })
+            .collect();
+        // A signaling-NaN half first, big-endian, as a classic slab holds it.
+        bytes[..2].copy_from_slice(&0x7c01u16.to_be_bytes());
+        for nc_type in [
+            NcType::Byte,
+            NcType::Char,
+            NcType::Short,
+            NcType::Int,
+            NcType::Float,
+            NcType::Double,
+            NcType::UByte,
+            NcType::UShort,
+            NcType::UInt,
+            NcType::Int64,
+            NcType::UInt64,
+            NcType::Float16,
+        ] {
+            let w = nc_type.element_size();
+            let present = decode_element_f64(&bytes[w..], nc_type).unwrap();
+            for fills in [vec![present], vec![f64::NAN], vec![0.123_456_789]] {
+                for len in [0, 1, w - 1, w, w + 1, bytes.len()] {
+                    let slab = &bytes[..len];
+                    let mut got = Vec::new();
+                    decode_slab(slab, nc_type, &fills, &mut got);
+                    let want: Vec<f64> = slab
+                        .chunks_exact(w)
+                        .filter_map(|c| decode_element_f64(c, nc_type))
+                        .collect();
+                    assert_eq!(got.len(), want.len(), "{nc_type:?} {len}");
+                    for (i, (got, want)) in got.iter().zip(&want).enumerate() {
+                        if fills.contains(want) {
+                            assert_eq!(*got, None, "{nc_type:?} {len} [{i}]");
+                        } else {
+                            let got = got.unwrap_or_else(|| panic!("{nc_type:?} {len} [{i}]"));
+                            assert_eq!(got.to_bits(), want.to_bits(), "{nc_type:?} {len} [{i}]");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// A numeric attribute declaring zero elements has no first value: the
     /// empty byte slice is simply too short for one element.
     #[test]
