@@ -604,3 +604,40 @@ step over it. It is copied rather than read from the sibling crate so that the
 published `fieldglass-grib1` carries every file its tests read (#926). It sits
 in `tests/other_edition/`, outside this directory, so neither the fixture sweeps
 nor the napi display golden's corpus walk count it as a GRIB1 fixture.
+
+## `spectral_{complex,simple}_t63_data_{long,short}.grib1` (#2062)
+
+Byte edits of `spectral_complex_t63.grib1` and `spectral_simple_t63.grib1`
+above, made by `tools/build_spectral_count_fixtures.py`, so they carry the
+same ECMWF sample data under the same Apache License 2.0. Each grows or cuts
+the data section by eight octets at its end (zero octets when it grows; eight
+keeps the section's length even) and moves the section's length and the
+indicator's total length with it. Nothing else changes.
+
+GRIB1 states no value count for a spectral field: the data section's length is
+the only one, and the truncation `J` is what lays the coefficients out. So a
+`_long` section is read by `J`, and the reader says the eight octets past it
+were not read (`SpectralCoefficients::counts_disagree`,
+`Grib1Reader::spectral_counts_disagree`). A `_short` section is refused. The
+one octet that pads a section to an even length (`spectral_simple_t63.grib1`
+carries one) is not a surplus.
+
+**Known divergences from eccodes 2.34.1**, which derives `numberOfCodedValues`
+from the section's length:
+
+- `spectral_simple_t63_data_long.grib1`: eccodes counts 4164 values and errors
+  "wrong number of components for spherical harmonics 4160 != 4164". Its value
+  oracle is the source fixture's eccodes values, which the edit did not touch,
+  copied from the source's snapshot to
+  `spectral_simple_t63_data_long_expected.json` by the same script.
+- `spectral_simple_t63_data_short.grib1`: eccodes counts 4156 and errors the
+  same way. fieldglass refuses it too.
+- `spectral_complex_t63_data_short.grib1`: eccodes reads past the end of the
+  section and reports the source's values. fieldglass refuses a section too
+  short for its truncation rather than read past it.
+
+`spectral_complex_t63_data_long.grib1` eccodes decodes as the source. The
+eccodes 2.48.0 wheel agrees with the pin on all four except the two simple
+ones, where it returns 4164 and 4156 values rather than erroring. Their
+`.eccodes.ref.json` snapshots are from `tools/regenerate-eccodes-snapshots.py`;
+the three divergences are in `NO_VALUE_CHECK` in `tests/eccodes_reference.rs`.

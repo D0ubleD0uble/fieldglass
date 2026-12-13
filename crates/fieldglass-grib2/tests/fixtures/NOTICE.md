@@ -1358,3 +1358,55 @@ eccodes 2.34.1, which decodes a 3.101 message's values and reports no
 latitude or longitude for it. `grib_dump -j` writes the temperature's masked
 cells as eccodes' `missingValue` (9999) rather than `null`, so the script
 reads 9999 as masked when its count is exactly `numberOfMissing`.
+
+## `spectral_{complex,simple}_t63_*.grib2`: counts that disagree with the truncation (#2062)
+
+Byte edits of `spectral_complex_t63.grib2` (template 5.51) and
+`spectral_simple_t63.grib2` (5.50) above, made by
+`tools/build_spectral_count_fixtures.py`, so they carry the same ECMWF sample
+data under the same Apache License 2.0. Each changes one thing:
+
+| Fixture | Edit |
+|---|---|
+| `spectral_complex_t63_values_100.grib2` | §5 numberOfValues (octets 6-9) 4160 to 100 |
+| `spectral_complex_t63_values_9999.grib2` | §5 numberOfValues 4160 to 9999 |
+| `spectral_complex_t63_points_100.grib2` | §3 numberOfDataPoints (octets 7-10) 4160 to 100 |
+| `spectral_complex_t63_ts_100.grib2` | §5 `TS` (octets 31-34) 462 to 100 |
+| `spectral_complex_t63_data_long.grib2` | §7 grown by eight zero octets |
+| `spectral_complex_t63_data_short.grib2` | §7 cut by its last eight octets |
+| `spectral_simple_t63_values_100.grib2` | §5 numberOfValues 4160 to 100 |
+| `spectral_simple_t63_data_long.grib2` | §7 grown by eight zero octets |
+| `spectral_simple_t63_data_short.grib2` | §7 cut by its last eight octets |
+
+A §7 edit moves §7's length and §0's total length with it.
+
+A triangular truncation `J` holds `(J+1)(J+2)` coefficient parts, which §3 and
+§5 state again as their counts, and template 5.51's `TS` is the count its
+sub-truncation `KS` fixes, `(KS+1)(KS+2)` (FM 92 GRIB2, templates 3.50, 5.50
+and 5.51). The truncation lays the coefficients out and §7 is held to it, so a
+count that disagrees is read by `J` and the reader says which count and what
+it should be (`SpectralCoefficients::counts_disagree`,
+`Grib2Reader::spectral_counts_disagree`, and `MessageInfo::counts_disagree`
+through `Session`). §7 octets past the truncation's last value are named the
+same way. A §7 too short for the truncation is refused.
+
+**eccodes as oracle, not definition.** eccodes 2.34.1 aborts on both
+`_values_` fixtures of template 5.51 (`grib_dump`: "assertion failed: `*len >=
+i'" for 100, "`size2 == size'" for 9999), so neither has a snapshot; their
+value oracle is the source fixture's decode, which `tests/spectral_counts.rs`
+holds them to. The eccodes 2.48.0 wheel crashes on the 100 ("free(): invalid
+pointer") and returns 9999 values for the 9999. Its `isMessageValid` is 0 for
+the 9999, `_points_100` and `simple_t63_values_100` (ECC-2126: the values', §3's
+and §5's counts must agree), and 1 for `_ts_100`, whose `TS` it does not check. On
+`spectral_complex_t63_data_short.grib2` eccodes 2.34.1 reads past the end of
+§7 and reports the source's values, where fieldglass refuses; on
+`spectral_simple_t63_data_short.grib2` it errors "Data section size mismatch".
+Both short fixtures are in `NO_VALUE_CHECK` in `tests/eccodes_reference.rs`;
+every other fixture here has a `.eccodes.ref.json` from
+`tools/regenerate-eccodes-snapshots.py`.
+
+The same check finds a real case in this directory: `spectral_simple_t383.grib2`
+above states 4160 in §5, the T63 sample's count, which the 2.48 wheel left in
+place when `codes_set_values` installed 147,840 coefficients; §3 and §7 hold
+T383's. Its decode is T383's, held to pyshtools, and it now says that §5
+disagrees.

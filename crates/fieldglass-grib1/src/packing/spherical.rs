@@ -66,6 +66,12 @@ pub struct SpectralCoefficients {
     pub m: u16,
     /// `(real, imaginary)` pairs — see the type docs for the traversal.
     pub coefficients: Vec<f64>,
+    /// Set when the data section holds more than the truncation reads, and
+    /// the coefficients were read by the truncation anyway (#2062): what
+    /// [`Grib1Reader::spectral_counts_disagree`](crate::Grib1Reader::spectral_counts_disagree)
+    /// says for the message. `None` when they agree. The reader's prose, for
+    /// showing; it may be reworded.
+    pub counts_disagree: Option<String>,
 }
 
 impl SpectralCoefficients {
@@ -179,6 +185,62 @@ pub(crate) fn decode_spectral(
         k,
         m,
         coefficients,
+        counts_disagree: spectral_counts_disagree(header, j, k, m),
+    })
+}
+
+/// What a spherical-harmonic BDS holds that its truncation does not read,
+/// worded for showing, or `None` when the two agree (#2062).
+///
+/// A GRIB1 message states no value count: the data section's length is the
+/// only one, and eccodes derives `numberOfCodedValues` from it. A section
+/// shorter than the truncation needs is refused by the decode. One longer by
+/// more than the octet GRIB1 encoders pad a section to an even length with
+/// (`spectral_simple_t63.grib1`, written by eccodes, carries one) holds
+/// values the truncation does not lay out, and is named here: the truncation
+/// is what lays the coefficients out, so the decode reads by it.
+///
+/// `None` as well for a truncation or packing the decode refuses, whose
+/// counts are not defined.
+pub(crate) fn spectral_counts_disagree(
+    header: &BdsHeader,
+    j: u16,
+    k: u16,
+    m: u16,
+) -> Option<String> {
+    if j != k || j != m || header.bits_per_value > 32 {
+        return None;
+    }
+    let n = triangular_value_count(j).ok()?;
+    let bits = usize::from(header.bits_per_value);
+    let (offset, read) = match header.spherical_extended? {
+        SphericalExtendedHeader::Simple { .. } => (
+            SPECTRAL_SIMPLE_DATA_OFFSET,
+            (n - 1).checked_mul(bits)?.div_ceil(8),
+        ),
+        SphericalExtendedHeader::Complex { js, ks, ms, .. } => {
+            if js != ks || js != ms || u16::from(ks) > j {
+                return None;
+            }
+            let unpacked = triangular_value_count(u16::from(ks)).ok()?;
+            let packed = (n - unpacked).checked_mul(bits)?.div_ceil(8);
+            (
+                SPECTRAL_COMPLEX_DATA_OFFSET,
+                unpacked
+                    .checked_mul(usize::from(UNPACKED_BITS / 8))?
+                    .checked_add(packed)?,
+            )
+        }
+    };
+    let end = offset.checked_add(read)?;
+    let pad = end % 2;
+    let extra = (header.section_len as usize).checked_sub(end.checked_add(pad)?)?;
+    (extra > 0).then(|| {
+        format!(
+            "the data section holds {extra} octets past the last value of truncation \
+             T{j} ({n} values), which were not read. The coefficients were read by the \
+             truncation."
+        )
     })
 }
 

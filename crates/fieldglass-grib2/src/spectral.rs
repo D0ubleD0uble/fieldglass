@@ -20,11 +20,12 @@
 //! eccodes' `DataComplexPacking::unpack_real` (see [`decode_spectral_complex`]).
 
 use crate::code_table::{BIFOURIER_SUB_TRUNCATION, BIFOURIER_TRUNCATION, CodeTable, PRECISION};
+use crate::drs::DataRepresentationSection;
 use crate::drs::{
     BiFourierPackingTemplate, SpectralComplexPackingTemplate, SpectralSimplePackingTemplate,
     packing_scaling,
 };
-use crate::gds::BiFourierTemplate;
+use crate::gds::{BiFourierTemplate, SphericalHarmonicTemplate};
 use fieldglass_core::unpacking::{decimal_factor, unpack_simple_into};
 use fieldglass_core::{FieldglassError, bits::BitReader};
 
@@ -46,6 +47,12 @@ pub struct SpectralCoefficients {
     pub m: u32,
     /// `(real, imaginary)` pairs — see the type docs for the traversal.
     pub coefficients: Vec<f64>,
+    /// Set when the message's own counts disagree with its truncation, and
+    /// the coefficients were read by the truncation anyway (#2062): what
+    /// [`Grib2Reader::spectral_counts_disagree`](crate::Grib2Reader::spectral_counts_disagree)
+    /// says for the message. `None` when they agree. The reader's prose, for
+    /// showing; it may be reworded.
+    pub counts_disagree: Option<String>,
 }
 
 impl SpectralCoefficients {
@@ -71,6 +78,110 @@ impl SpectralCoefficients {
 /// same truncations (#631).
 fn triangular_value_count(t: u32) -> Result<usize, FieldglassError> {
     fieldglass_core::sht::coefficient_count(t)
+}
+
+/// How many octets of §7 a `spectral_simple` decode of truncation `j` reads,
+/// or `None` where [`decode_spectral_simple`] refuses the template outright.
+fn simple_octets_read(t: &SpectralSimplePackingTemplate, j: u32) -> Option<usize> {
+    if t.bits_per_value > 32 {
+        return None;
+    }
+    let packed = triangular_value_count(j).ok()? - 1;
+    Some(
+        packed
+            .checked_mul(usize::from(t.bits_per_value))?
+            .div_ceil(8),
+    )
+}
+
+/// How many octets of §7 a `spectral_complex` decode of truncation `j` reads,
+/// or `None` where [`decode_spectral_complex`] refuses the template outright.
+fn complex_octets_read(t: &SpectralComplexPackingTemplate, j: u32) -> Option<usize> {
+    let ks = u32::from(t.ks);
+    if t.js != t.ks
+        || t.js != t.ms
+        || t.bits_per_value > 32
+        || t.unpacked_subset_precision != 1
+        || ks > j
+    {
+        return None;
+    }
+    let n = triangular_value_count(j).ok()?;
+    let unpacked = triangular_value_count(ks).ok()?;
+    let unpacked_octets = unpacked.checked_mul(4)?;
+    if ks == j {
+        return Some(unpacked_octets);
+    }
+    let packed_bits = (n - unpacked).checked_mul(usize::from(t.bits_per_value))?;
+    unpacked_octets.checked_add(packed_bits.div_ceil(8))
+}
+
+/// What a spherical-harmonic message's own counts say that its truncation
+/// does not (#2062), worded for showing, or `None` when they agree.
+///
+/// A triangular truncation `J` holds `(J+1)(J+2)` coefficient parts, and the
+/// message states that count twice more: §3's number of data points (octets
+/// 7-10) and §5's number of values (octets 6-9). Template 5.51 also states its
+/// unpacked subset's count, `TS` (octets 31-34), which sub-truncation `KS`
+/// fixes at `(KS+1)(KS+2)`. eccodes calls a message whose three counts differ
+/// invalid (ECC-2126) and errors or crashes on one whose §5 count differs. The
+/// truncation is what lays the coefficients out, and §7 is checked against
+/// it, so the decode reads by the truncation and this says what disagreed.
+/// §7 octets past the last value the truncation reads are named too.
+///
+/// `None` as well wherever the decode refuses the message, since its text
+/// says the coefficients were read: a §7 too short for the truncation, and a
+/// truncation or packing whose counts are not defined.
+pub(crate) fn spectral_counts_disagree(
+    sh: &SphericalHarmonicTemplate,
+    section3_points: u32,
+    drs: &DataRepresentationSection,
+    payload_octets: usize,
+) -> Option<String> {
+    let j = sh.j;
+    if j != sh.k || j != sh.m {
+        return None;
+    }
+    let n = triangular_value_count(j).ok()?;
+    let (read, subset) = if let Some(t) = drs.spectral_simple() {
+        (simple_octets_read(t, j)?, None)
+    } else {
+        let t = drs.spectral_complex()?;
+        let read = complex_octets_read(t, j)?;
+        let held = triangular_value_count(u32::from(t.ks)).ok()?;
+        (read, (t.ts as usize != held).then_some((t.ts, t.ks, held)))
+    };
+    // Short of the truncation: the decode refuses it, and says why.
+    let extra = payload_octets.checked_sub(read)?;
+
+    let mut clauses = Vec::new();
+    if section3_points as usize != n {
+        clauses.push(format!(
+            "§3 declares {section3_points} data points where truncation T{j} holds {n}"
+        ));
+    }
+    if drs.num_data_points as usize != n {
+        clauses.push(format!(
+            "§5 declares {} values where truncation T{j} holds {n}",
+            drs.num_data_points
+        ));
+    }
+    if let Some((ts, ks, held)) = subset {
+        clauses.push(format!(
+            "§5 declares {ts} unpacked values (TS) where sub-truncation KS={ks} holds {held}"
+        ));
+    }
+    if extra > 0 {
+        clauses.push(format!(
+            "§7 holds {extra} octets past the last value of truncation T{j}, which were not read"
+        ));
+    }
+    (!clauses.is_empty()).then(|| {
+        format!(
+            "{}. The coefficients were read by the truncation.",
+            clauses.join("; ")
+        )
+    })
 }
 
 /// Decode a `spectral_simple` (template 5.50) data section into coefficients.
@@ -138,6 +249,7 @@ pub(crate) fn decode_spectral_simple(
             k,
             m,
             coefficients: out,
+            counts_disagree: None,
         });
     }
 
@@ -148,6 +260,7 @@ pub(crate) fn decode_spectral_simple(
         k,
         m,
         coefficients: out,
+        counts_disagree: None,
     })
 }
 
@@ -274,6 +387,7 @@ pub(crate) fn decode_spectral_complex(
             k,
             m,
             coefficients,
+            counts_disagree: None,
         });
     }
 
@@ -356,6 +470,7 @@ pub(crate) fn decode_spectral_complex(
         k,
         m,
         coefficients: out,
+        counts_disagree: None,
     })
 }
 
