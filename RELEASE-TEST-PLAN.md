@@ -1088,10 +1088,32 @@ record's reading and writing.
       close VS Code, move the file away, and open VS Code again. The panel
       reads `Nothing drawn` and says the file could not be read again,
       naming it. Failure looks like a blank tab or a panel that vanished.
-- [ ] **A tab shown again is not drawn again.** On a large file (an RTOFS or
-      0.1° global field), switch away from a render panel's tab and back. The
-      map is back at once, without `Rendering…` in its corner. Failure looks
-      like the map being drawn again from scratch.
+- [ ] **A file that comes back brings the panel back.** Continue from the
+      last check: close VS Code, move the file back where it was, and open
+      VS Code again. The panel comes back drawing its field, with its view.
+      The refusal page runs no script and saves nothing, so this relies on
+      VS Code keeping the state it handed the panel the first time; no
+      automated test can see that. Failure looks like the panel still
+      reading `Nothing drawn`, a blank tab, or another field drawn: record
+      which, since it decides whether a refused view is lost for good.
+
+**`B: samples/0.6.0/air_v2.zarr`.**
+
+- [ ] **A Zarr store comes back.** Open it with *Fieldglass: Open Zarr
+      Store*, draw `air`, step its time to a later index and set a colormap,
+      then use *Open in New Panel*. Reload the window. The store's page comes
+      back with its list, drawing `air` at the same time step, and the panel
+      comes back on the same step and colormap. Failure looks like either tab
+      gone, blank, on its first time step, or the page on its list with
+      nothing drawn.
+
+**`B: samples/rtofs_ice.nc`** (fetched by section 0's setup; a 60 MB
+tripolar grid that takes seconds to draw on an orthographic map).
+
+- [ ] **A tab shown again is not drawn again.** Draw `ice_coverage` on the
+      orthographic projection and wait for the map. Switch to another tab and
+      back. The map is back at once, without `Rendering…` in its corner.
+      Failure looks like the map being drawn again from scratch.
 
 ---
 

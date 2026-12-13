@@ -21,6 +21,7 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import {
   extensionPath,
+  fourDimensionStore,
   isType,
   type Msg,
   openEditor,
@@ -119,42 +120,6 @@ async function roundTrip(
   };
   assert.deepStrictEqual(comparable(resaved), comparable(saved), "the restored page saves the record it was restored from");
   return done.moved;
-}
-
-/** A Zarr v2 store with a time × level × lat × lon variable `t`: two axes to
- *  animate along besides the map's, which no committed fixture has. */
-function fourDimensionStore(root: string): void {
-  fs.mkdirSync(root);
-  fs.writeFileSync(path.join(root, ".zgroup"), JSON.stringify({ zarr_format: 2 }));
-  const array = (name: string, dims: string[], shape: number[], values: number[], units: string) => {
-    const dir = path.join(root, name);
-    fs.mkdirSync(dir);
-    fs.writeFileSync(
-      path.join(dir, ".zarray"),
-      JSON.stringify({
-        zarr_format: 2,
-        shape,
-        chunks: shape,
-        dtype: "<f4",
-        compressor: null,
-        fill_value: null,
-        order: "C",
-        filters: null,
-      }),
-    );
-    fs.writeFileSync(path.join(dir, ".zattrs"), JSON.stringify({ _ARRAY_DIMENSIONS: dims, units }));
-    const bytes = Buffer.alloc(values.length * 4);
-    values.forEach((v, i) => bytes.writeFloatLE(v, i * 4));
-    fs.writeFileSync(path.join(dir, shape.map(() => "0").join(".")), bytes);
-  };
-  array("lat", ["lat"], [3], [-10, 0, 10], "degrees_north");
-  array("lon", ["lon"], [4], [0, 90, 180, 270], "degrees_east");
-  array("time", ["time"], [2], [0, 1], "days since 2000-01-01");
-  array("level", ["level"], [2], [1000, 500], "hPa");
-  array("t", ["time", "level", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => 250 + i), "K");
-  // The same axes with time second: a default kept by position would animate
-  // `level` here.
-  array("u", ["level", "time", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => i), "m s-1");
 }
 
 suite("A render panel keeps its controls across a rebuild (#1027)", function () {

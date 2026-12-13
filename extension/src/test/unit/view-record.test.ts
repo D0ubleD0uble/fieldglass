@@ -7,10 +7,12 @@ import * as assert from "assert";
 
 import {
   dimensionKeys,
+  readFingerprint,
   readSelection,
   readSource,
   readViewRecord,
   type RecordVariable,
+  sameFingerprint,
   shareableView,
   sliceFromSelection,
   sliceSelection,
@@ -39,9 +41,9 @@ function full(): ViewRecord {
       layers: { coastlines: { on: true, color: "#ff0000", colorUserSet: true, width: "2" } },
       graticuleSpacing: "15",
       contours: { on: true, interval: "5", only: false },
-      vectors: { on: false, v: "4", vKey: "k4", spacing: "20" },
+      vectors: { on: false, v: "4", vKey: { edition: "grib2", parameter: 3 }, spacing: "20" },
     },
-    compare: { op: "sub", fieldB: "1", keyB: "k1", indicesB: [0, 0, 0, 0] },
+    compare: { op: "sub", fieldB: "1", keyB: { edition: "grib2", parameter: 1 }, indicesB: [0, 0, 0, 0] },
     animation: { dim: "time", speed: "2", loop: true },
     plots: { zonal: false, line: true, lineAxis: "level" },
     page: { drawer: { open: true, closed: ["overlays"], last: "color" }, inventory: { open: true, closed: [], scroll: 40 } },
@@ -89,11 +91,33 @@ suite("Saved view record (#1065)", () => {
   });
 
   test("a message selection needs a whole index; one with no identity keeps the index alone", () => {
-    assert.deepStrictEqual(readSelection({ kind: "message", index: 3, key: "k" }), { kind: "message", index: 3, key: "k" });
+    const key = { edition: "grib2", parameter: 3 };
+    assert.deepStrictEqual(readSelection({ kind: "message", index: 3, key }), { kind: "message", index: 3, key });
     assert.deepStrictEqual(readSelection({ kind: "message", index: 3 }), { kind: "message", index: 3, key: null });
+    for (const none of ["k", "", 3, [], {}, null]) {
+      assert.deepStrictEqual(readSelection({ kind: "message", index: 3, key: none }), { kind: "message", index: 3, key: null }, JSON.stringify(none));
+    }
     for (const bad of [{ kind: "message", index: -1 }, { kind: "message", index: 1.5 }, { kind: "message", index: "3" }, { kind: "msg", index: 3 }]) {
       assert.strictEqual(readSelection(bad), undefined, JSON.stringify(bad));
     }
+  });
+
+  test("a message's identity is kept as its fields, and matched on the fields both sides have", () => {
+    // As Rust writes a GRIB1 fingerprint today: a field (#994's
+    // extensionOctets) has been added since an older record was saved.
+    const now = { edition: "grib1", tableVersion: 128, parameter: 167, levelType: 1, extensionOctets: "0a0b" };
+    const older = { edition: "grib1", tableVersion: 128, parameter: 167, levelType: 1 };
+    assert.ok(sameFingerprint(older, now), "a saved identity lacking a field the file's has still matches");
+    assert.ok(sameFingerprint({ ...now, futureField: [1, 2] }, now), "and so does one with a field this build lacks");
+    assert.ok(!sameFingerprint({ ...older, parameter: 168 }, now), "a field both have that differs keeps them apart");
+    assert.ok(!sameFingerprint({ levelOctets: [500, 0] }, now), "a saved identity with no field in common names nothing");
+    assert.ok(sameFingerprint(older, JSON.stringify(now)), "the page's option keys are the JSON of one");
+    assert.ok(!sameFingerprint(older, "not json"));
+    assert.deepStrictEqual(readFingerprint(JSON.stringify(older)), older);
+    // A field named __proto__ is kept as a field, never a prototype.
+    const proto = readFingerprint(JSON.parse('{"__proto__": {"edition": "grib1"}}'));
+    assert.ok(proto && Object.prototype.hasOwnProperty.call(proto, "__proto__"));
+    assert.ok(!sameFingerprint(proto!, { edition: "grib1" }));
   });
 
   test("a variable selection needs its name, both axes and whole indices", () => {
@@ -180,7 +204,8 @@ suite("Saved view record (#1065)", () => {
       scaleLog: false,
       compareOp: "sub",
       compareFieldB: "1",
-      compareKeyB: "k1",
+      // As the page kept an identity before #1065: its JSON.
+      compareKeyB: JSON.stringify({ edition: "grib2", parameter: 1 }),
       compareIndices: [0, 0, 0, 0],
       flipY: true,
       rangeMode: "manual",
@@ -228,7 +253,7 @@ suite("Saved view record (#1065)", () => {
         contours: { on: true, interval: "5", only: false },
         vectors: { on: false, v: "4" },
       },
-      compare: { op: "sub", fieldB: "1", keyB: "k1", indicesB: [0, 0, 0, 0] },
+      compare: { op: "sub", fieldB: "1", keyB: { edition: "grib2", parameter: 1 }, indicesB: [0, 0, 0, 0] },
       animation: { dim: "time", speed: "2", loop: true },
       plots: { zonal: false, line: true, lineAxis: "level" },
       page: {

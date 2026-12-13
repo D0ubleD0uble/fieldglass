@@ -28,15 +28,24 @@ export const VIEW_RECORD_VERSION = 1;
  *  or the Zarr store directory's URI, as `vscode.Uri.toString()` writes it. */
 export type ViewSource = { kind: "file"; uri: string } | { kind: "store"; uri: string };
 
+/** A GRIB message's identity as the record keeps it: the fields of Rust's
+ *  `MessageFingerprint`, as an object, never as one string. The fingerprint
+ *  may gain a field in a patch (it gained `extensionOctets` in #994), so a
+ *  saved one is compared with the file's on the fields both have
+ *  ({@link sameFingerprint}): a view saved before a field was added still
+ *  finds its message. */
+export type SavedFingerprint = Record<string, unknown>;
+
 /** Which field of the source is drawn.
  *
- *  A GRIB message is named by its identity (`key`, Rust's fingerprint) and
- *  by its index, which settles a tie between two messages of one identity.
+ *  A GRIB message is named by its identity (`key`, its
+ *  {@link SavedFingerprint}) and by its index, which settles a tie between
+ *  two messages of one identity.
  *  A variable is named by its name, and its slice by dimension name
  *  ({@link dimensionKeys}): the map's two axes (`y`, `x`) and the index on
  *  every dimension, the map's own included. */
 export type ViewSelection =
-  | { kind: "message"; index: number; key: string | null }
+  | { kind: "message"; index: number; key: SavedFingerprint | null }
   | { kind: "variable"; variable: string; y: string; x: string; indices: Record<string, number> };
 
 /** A layer's toggle and style. */
@@ -127,7 +136,7 @@ export interface ViewRecord {
       on?: boolean;
       /** The V component, by index and identity, as `compare.fieldB`. */
       v?: string;
-      vKey?: string;
+      vKey?: SavedFingerprint;
       spacing?: string;
       color?: string;
       colorUserSet?: boolean;
@@ -136,7 +145,7 @@ export interface ViewRecord {
   };
   /** A difference map: the operation, Field B by index and identity (#959),
    *  and Field B's held indices on a slice panel. */
-  compare?: { op?: string; fieldB?: string; keyB?: string; indicesB?: number[] };
+  compare?: { op?: string; fieldB?: string; keyB?: SavedFingerprint; indicesB?: number[] };
   /** The axis animated, which only the user's pick sets, and how it plays. */
   animation?: { dim?: string; speed?: string; loop?: boolean };
   /** The zonal average and the line plot, with the line's axis. */
@@ -206,6 +215,43 @@ function pruned<T extends object>(o: T): T | undefined {
   return Object.keys(out).length > 0 ? (out as T) : undefined;
 }
 
+/** The identity in `v`: an object of at least one field. A string is
+ *  read as the JSON of one, as a state saved before #1065 kept Field B's
+ *  and V's and as the page keeps an option's. Anything else is none. */
+export function readFingerprint(v: unknown): SavedFingerprint | undefined {
+  let o = v;
+  if (typeof v === "string") {
+    try {
+      o = JSON.parse(v);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!isObj(o) || Object.keys(o).length === 0) return undefined;
+  const out: SavedFingerprint = {};
+  for (const [k, x] of Object.entries(o)) {
+    Object.defineProperty(out, k, { value: x, enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+}
+
+/** Whether `saved` is the identity of the message whose fingerprint is
+ *  `current`: equal on every field both have, and with at least one field
+ *  in common. A field only one side has is not compared, so a fingerprint
+ *  that gained a field since the view was saved still matches, and the
+ *  fields both have still keep two messages apart. */
+export function sameFingerprint(saved: SavedFingerprint, current: unknown): boolean {
+  const now = readFingerprint(current);
+  if (!now) return false;
+  let shared = 0;
+  for (const [k, v] of Object.entries(saved)) {
+    if (!Object.prototype.hasOwnProperty.call(now, k)) continue;
+    if (JSON.stringify(v) !== JSON.stringify(now[k])) return false;
+    shared += 1;
+  }
+  return shared > 0;
+}
+
 /** The source in `v`, or nothing when it is not one this build knows. */
 export function readSource(v: unknown): ViewSource | undefined {
   if (!isObj(v) || typeof v.uri !== "string" || v.uri === "") return undefined;
@@ -218,7 +264,7 @@ export function readSelection(v: unknown): ViewSelection | undefined {
   if (!isObj(v)) return undefined;
   if (v.kind === "message") {
     if (!isIndex(v.index)) return undefined;
-    return { kind: "message", index: v.index, key: typeof v.key === "string" ? v.key : null };
+    return { kind: "message", index: v.index, key: readFingerprint(v.key) ?? null };
   }
   if (v.kind === "variable") {
     if (typeof v.variable !== "string" || typeof v.y !== "string" || typeof v.x !== "string") return undefined;
@@ -371,7 +417,7 @@ function fromLegacy(s: Obj, variables?: readonly RecordVariable[]): ViewRecord {
       vectors: pruned({
         on: bool(s.vectors),
         v: str(s.vectorFieldV),
-        vKey: str(s.vectorKeyV),
+        vKey: readFingerprint(s.vectorKeyV),
         spacing: str(s.vectorSpacing),
         color: str(s.vectorColor),
         colorUserSet: bool(s.vectorColorUserSet),
@@ -381,7 +427,7 @@ function fromLegacy(s: Obj, variables?: readonly RecordVariable[]): ViewRecord {
     compare: pruned({
       op: str(s.compareOp),
       fieldB: str(s.compareFieldB),
-      keyB: str(s.compareKeyB),
+      keyB: readFingerprint(s.compareKeyB),
       indicesB: Array.isArray(s.compareIndices) && s.compareIndices.every(isIndex) ? (s.compareIndices as number[]) : undefined,
     }),
     animation: pruned({ dim: str(s.animateDim), speed: str(s.animSpeed), loop: bool(s.animLoop) }),

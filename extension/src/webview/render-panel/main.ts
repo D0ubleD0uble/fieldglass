@@ -94,7 +94,9 @@ import type { CompareFieldOption, SliceSpec } from "../../render-panel";
 import {
   type DrawerState,
   type InventoryState,
+  readFingerprint,
   readViewRecord,
+  sameFingerprint,
   type SavedLayer,
   shareableView,
   sliceFromSelection,
@@ -5365,7 +5367,7 @@ function snapshotState() {
         vKey: (() => {
           const v = document.getElementById('vector-field-v');
           const chosen = v && v.selectedOptions[0];
-          return chosen ? chosen.dataset.key : undefined;
+          return chosen ? readFingerprint(chosen.dataset.key) : undefined;
         })(),
         spacing: val('vector-spacing'),
         color: val('color-vectors'),
@@ -5381,7 +5383,7 @@ function snapshotState() {
       keyB: (() => {
         const b = document.getElementById('compare-field-b');
         const chosen = b && b.selectedOptions[0];
-        return chosen ? chosen.dataset.key : undefined;
+        return chosen ? readFingerprint(chosen.dataset.key) : undefined;
       })(),
       indicesB: compareIndices.slice(),
     },
@@ -5449,7 +5451,7 @@ function currentSelection(saved: ViewRecord | undefined): ViewSelection | undefi
     return (v && sliceSelection(v, sliceState)) || before;
   }
   if (currentMessage === null) return before;
-  return { kind: 'message', index: currentMessage, key: currentKey };
+  return { kind: 'message', index: currentMessage, key: readFingerprint(currentKey) ?? null };
 }
 
 // Field B of a GRIB panel. The page can have been written again for a
@@ -5459,23 +5461,26 @@ function currentSelection(saved: ViewRecord | undefined): ViewSelection | undefi
 // and otherwise left unchosen, which compares nothing. A snapshot with
 // no identity (a NetCDF panel's, or one saved before #959) restores by
 // index, as before. True when the saved Field B is not in this file.
-function restoreFieldB(index: string | undefined, key: string | undefined) {
+function restoreFieldB(index: string | undefined, key: unknown) {
   return restoreMessagePick('compare-field-b', index, key);
 }
 
 // A message picker's saved choice, kept where its index still names
 // that message and found by identity where it moved. Field B (#959) and
 // the V component (#1027) both use it. True when the saved message is
-// not in this file, so the picker is left with nothing chosen.
-function restoreMessagePick(id: string, index: string | null | undefined, key: string | undefined) {
+// not in this file, so the picker is left with nothing chosen. The
+// identity is compared on the fields the saved one and the file's both
+// have (#1065), so one saved before Rust added a field still finds it.
+function restoreMessagePick(id: string, index: string | null | undefined, key: unknown) {
   const b = document.getElementById(id) as HTMLSelectElement | null;
   if (!b || index === undefined || index === null) return false;
-  if (typeof key !== 'string') {
+  const saved = readFingerprint(key);
+  if (!saved) {
     if (Array.from(b.options).some((o) => o.value === String(index))) b.value = String(index);
     return false;
   }
   const options = Array.from(b.options);
-  const same = options.filter((o) => o.dataset.key === key);
+  const same = options.filter((o) => sameFingerprint(saved, o.dataset.key));
   const kept = same.find((o) => o.value === String(index));
   const chosen = kept || (same.length === 1 ? same[0] : null);
   if (chosen) b.value = chosen.value;
