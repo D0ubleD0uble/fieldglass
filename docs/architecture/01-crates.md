@@ -36,6 +36,7 @@ flowchart TD
     fieldglass --> grib2
     fieldglass --> netcdf
     fieldglass --> zarr
+    fieldglass --> geotiff
     fieldglass --> core
     fieldglass --> fetchplan
     napi --> fieldglass
@@ -241,8 +242,8 @@ rules that list the variables and place a slice are `fieldglass-core`'s
 it only in its `@fieldglass/wasm/full` entry, so the default bundle doesn't
 pay for it (#659).
 
-**`fieldglass-geotiff` has no edge but `core`, and nothing depends on it
-yet.** It reads a TIFF's structure: the IFD chain, every tag, and the
+**`fieldglass-geotiff` has no edge but `core`, and the umbrella is the one
+crate that depends on it.** It reads a TIFF's structure: the IFD chain, every tag, and the
 address of every strip and tile, recorded so a later range plan needs no
 second parse (ADR-0005 decision 4). It decodes strips and tiles too (#1977),
 with `miniz_oxide`, `ruzstd` and `weezl` behind a default-on `codecs`
@@ -252,8 +253,12 @@ the image (#1979) through `core`'s `projection::raster_geometry`, the
 function CF grid mappings go through, with an EPSG table generated into its
 own `src/` by `tools/gen_epsg_table.py`: the table is a GeoTIFF reader's
 need, so it adds nothing to `core`. It presents its images as `core`'s
-`ArraySource` (#1980), so the umbrella's `Session` can reach it through the
-`Arrays` arm; that feature comes with the rest of the GeoTIFF epic (#1975).
+`ArraySource` (#1980), and the umbrella's `geotiff` feature opens it in
+`Session` through the `Arrays` arm, detected from the bytes like a NetCDF
+file. Both hosts name the feature: the addon opens a GeoTIFF with `open` and
+holds it in the handle a Zarr store uses, and the browser module's default
+entry carries it, since its DEFLATE and Zstandard decoders are NetCDF's
+already.
 
 **`fieldglass-bufr` depends on `core` alone, and nothing depends on it yet.**
 Its reader (#1994) scans a source for messages through `ByteSource`, reads

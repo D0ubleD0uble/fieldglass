@@ -476,6 +476,9 @@ pub struct Ifd {
     pub(crate) photometric: Option<u16>,
     pub(crate) planar_configuration: u16,
     pub(crate) predictor: u16,
+    /// `FillOrder` (266): 2 when each stored byte holds its bits least
+    /// significant first, else 1.
+    pub(crate) fill_order: u16,
     pub(crate) extra_samples: Vec<u16>,
     /// Whether the `ColorMap` was readable: see [`Ifd::has_color_map`].
     pub(crate) color_map: bool,

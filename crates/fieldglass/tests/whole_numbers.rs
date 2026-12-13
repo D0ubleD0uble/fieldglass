@@ -4,7 +4,7 @@
 //! float field is written `799.00`. A GRIB field is always decoded to floats
 //! and has no such flag. Paths are relative for the `wasm32-wasip1` run.
 
-#![cfg(all(feature = "netcdf", feature = "zarr"))]
+#![cfg(all(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 
 use fieldglass::{MemoryObjects, Session, VariableInfo};
 

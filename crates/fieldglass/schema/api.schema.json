@@ -1737,7 +1737,7 @@
               "type": "string"
             },
             "codec": {
-              "description": "The codec's name: a Zarr codec's id or name as the document\nspells it (`\"bz2\"`); an HDF5 filter's name in the library for\na predefined one (`\"scaleoffset\"`), its short name in The HDF\nGroup's registry for a registered one (`\"BZIP2\"`, `\"LZ4\"`), or\n`\"filter <id>\"`. For showing; not a key into any table.",
+              "description": "The codec's name: a Zarr codec's id or name as the document\nspells it (`\"bz2\"`); an HDF5 filter's name in the library for\na predefined one (`\"scaleoffset\"`), its short name in The HDF\nGroup's registry for a registered one (`\"BZIP2\"`, `\"LZ4\"`), or\n`\"filter <id>\"`; a TIFF compression's name (`\"LZMA\"`), or\n`\"compression <code>\"`. For showing; not a key into any table.",
               "type": "string"
             }
           },
@@ -3942,6 +3942,11 @@
         {
           "const": "zarr",
           "description": "A Zarr store, v2 or v3, opened from its objects with\n`Session::open_store` (#704, behind the `zarr` feature).",
+          "type": "string"
+        },
+        {
+          "const": "geotiff",
+          "description": "A GeoTIFF or plain TIFF file, each image an array on band, y and x\n(#1980, behind the `geotiff` feature).",
           "type": "string"
         }
       ]

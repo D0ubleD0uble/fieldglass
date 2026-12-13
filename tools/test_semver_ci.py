@@ -1257,6 +1257,83 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a regular manifest again passes", rc == 0 and out == "a\nb\n", out + err)
 
 
+print("new")
+
+
+def run_new(root: Path, *args: str) -> tuple[int, str, str]:
+    """`new` as the job runs it: `-I`, from the PR's checkout."""
+    proc = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "new", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    git(root, "init", "-q")
+    write(root, "Cargo.toml", ROOT_MANIFEST)
+    write(root, "crates/a/Cargo.toml", crate_manifest("a"))
+    write(root, "crates/b/Cargo.toml", crate_manifest("b"))
+    write(root, "crates/private/Cargo.toml", crate_manifest("private", "publish = false\n"))
+    for crate in ("a", "b", "private"):
+        write(root, f"crates/{crate}/src/lib.rs", "pub fn f() {}\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "released")
+    git(root, "tag", "v0.1.0")
+
+    rc, out, err = run_new(root, "v0.1.0")
+    check("nothing new: no crate is excluded", rc == 0 and out == "", out + err)
+    check("nothing new: said so", "Every crate this checkout publishes is in v0.1.0" in err, err)
+
+    # After the tag: crate c is added and published, crate d is added
+    # unpublished, and the crate that was private at the tag now publishes.
+    write(
+        root,
+        "Cargo.toml",
+        ROOT_MANIFEST.replace('"crates/private"]', '"crates/private", "crates/c", "crates/d"]'),
+    )
+    write(root, "crates/c/Cargo.toml", crate_manifest("c"))
+    write(root, "crates/d/Cargo.toml", crate_manifest("d", "publish = false\n"))
+    write(root, "crates/private/Cargo.toml", crate_manifest("private"))
+    for crate in ("c", "d"):
+        write(root, f"crates/{crate}/src/lib.rs", "pub fn f() {}\n")
+
+    rc, out, err = run_new(root, "v0.1.0")
+    check("a published crate the tag lacks is listed, alone", rc == 0 and out == "c\n", out + err)
+    check("the listing is explained", "Not in v0.1.0" in err and ": c" in err, err)
+    check("an unpublished new crate is not listed", "d" not in out.split(), out)
+    check(
+        "a crate the tag has is never listed, even one it did not publish",
+        not {"a", "b", "private"} & set(out.split()),
+        out,
+    )
+
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "after the release")
+    git(root, "tag", "v0.2.0")
+    rc, out, err = run_new(root, "v0.2.0")
+    check("once a tag ships the crate it is checked again", rc == 0 and out == "", out + err)
+
+    for bad in ("HEAD", "v0.1", "0.1.0", "v0.1.0-rc1", "--all"):
+        rc, out, err = run_new(root, bad)
+        check(f"a baseline that is not a vX.Y.Z tag fails: {bad}", rc == 1 and out == "", err)
+
+    rc, out, err = run_new(root, "v0.9.0")
+    check("a tag that does not exist fails", rc == 1 and out == "" and "::error::" in err, err)
+
+    # Only a tag counts: a branch spelled like one is not read in its place.
+    git(root, "branch", "v0.3.0")
+    rc, out, err = run_new(root, "v0.3.0")
+    check("a branch named like a tag is not a baseline", rc == 1 and out == "", err)
+
+    rc, out, err = run_new(root)
+    check("no tag argument is a usage error", rc == 2 and out == "", err)
+
+
 print("packages: the workflow")
 
 # The step that runs the check must take its crates from the script, keyed
@@ -1285,6 +1362,15 @@ check(
 check(
     "each crate becomes a --package argument",
     'package_args+=(--package "$crate")' in code,
+)
+check(
+    "the crates the baseline tag lacks are read from the script, keyed on the tag",
+    'new_crates=$(python3 -I tools/semver_ci.py new "$baseline")' in code,
+)
+stripped = "\n".join(line.strip() for line in code_lines)
+check(
+    "each crate the tag lacks becomes an --exclude argument, used by every run",
+    'for crate in $new_crates; do\npackage_args+=(--exclude "$crate")\ndone' in stripped,
 )
 
 # The gate's path filter, run through grep -E as the step runs it: a change

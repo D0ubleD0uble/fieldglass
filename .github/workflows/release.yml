@@ -720,13 +720,17 @@ jobs:
           # decision 10), so if that was missed it fails here, before anything
           # else goes out.
           #
+          # `fieldglass-geotiff` comes right after core, which it pins. Its first
+          # publish, at 0.7.0, is manual (#1980); a missed one fails here after
+          # aec and core are out, and a re-run skips those.
+          #
           # `fieldglass-zarr`, `fieldglass-fetchplan` and `fieldglass` follow, in
           # that order: zarr pins core, fetchplan pins zarr, and the umbrella pins
           # every crate before it, so it goes last. Each had a manual first
-          # publish too (#851); a missed one fails here after the five ahead of
+          # publish too (#851); a missed one fails here after the six ahead of
           # it are out, and a re-run skips those.
-          for crate in fieldglass-aec fieldglass-core fieldglass-grib1 fieldglass-grib2 fieldglass-netcdf \
-                       fieldglass-zarr fieldglass-fetchplan fieldglass; do
+          for crate in fieldglass-aec fieldglass-core fieldglass-geotiff fieldglass-grib1 fieldglass-grib2 \
+                       fieldglass-netcdf fieldglass-zarr fieldglass-fetchplan fieldglass; do
             if published "$crate" "$version"; then
               echo "${crate} ${version} is already on crates.io — skipping"
               continue

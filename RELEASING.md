@@ -7,7 +7,7 @@ this doc is the *how*, not the *why*.
 
 Versioning is plain semver, and **every tag is a stable release**. Pre-1.0, a
 minor bump (`0.3.0` → `0.4.0`) may break the Rust API; a patch (`0.3.0` →
-`0.3.1`) does not. The extension and the eight library crates share the version.
+`0.3.1`) does not. The extension and the nine library crates share the version.
 
 There is no pre-release channel. Fieldglass used one through `0.1.x` — under the
 Marketplace's odd/even-minor convention, where the minor digit encodes the
@@ -219,7 +219,7 @@ The tag push triggers `release.yml`'s publish path:
 - checks that the stored Marketplace token can still publish (the *Check
   Marketplace token* job); every publish below waits for it too
 - publishes to the VS Code Marketplace
-- publishes the eight library crates to crates.io, on a **stable tag only** (see
+- publishes the nine library crates to crates.io, on a **stable tag only** (see
   below)
 - publishes `@fieldglass/wasm` to npm, also tag-only (see below)
 - creates the GitHub Release with the `.vsix` files attached and the release
@@ -229,9 +229,9 @@ The tag push triggers `release.yml`'s publish path:
 
 ### crates.io
 
-The eight library crates publish to crates.io from the `publish-crates` job, in
-dependency order: `fieldglass-aec`, `fieldglass-core`, `-grib1`, `-grib2`,
-`-netcdf`, `-zarr`, `-fetchplan`, and the `fieldglass` umbrella last.
+The nine library crates publish to crates.io from the `publish-crates` job, in
+dependency order: `fieldglass-aec`, `fieldglass-core`, `-geotiff`, `-grib1`,
+`-grib2`, `-netcdf`, `-zarr`, `-fetchplan`, and the `fieldglass` umbrella last.
 `fieldglass-napi` and `fieldglass-wasm` do not: each carries `publish = false`,
 since each is a host binding, not a library anyone should depend on (the browser
 build reaches users through npm instead; see below).
@@ -239,9 +239,9 @@ build reaches users through npm instead; see below).
 **Every tag publishes.** A `workflow_dispatch` dry run has no tag, so it skips
 this job — the dry run remains free of side effects.
 
-**Every stable release publishes all eight crates, whether or not they changed.**
-Each crate pins the workspace crates it takes with `=` (the format crates pin
-core, `-grib2` and `-netcdf` also pin `fieldglass-aec`, `-fetchplan` pins
+**Every stable release publishes all nine crates, whether or not they changed.**
+Each crate pins the workspace crates it takes with `=` (the format crates,
+`-geotiff` among them, pin core, `-grib2` and `-netcdf` also pin `fieldglass-aec`, `-fetchplan` pins
 `-zarr`, and `fieldglass` pins them all), so their manifests change with every
 version bump by construction. That lockstep is deliberate while the API is
 pre-1.0; it is not worth the bookkeeping to publish them independently.
@@ -293,8 +293,8 @@ loop, so a missed bootstrap fails the job before any other crate goes out, and
 the re-run skips whatever is already published.
 
 **`fieldglass-zarr`, `fieldglass-fetchplan` and `fieldglass` need it once too**
-(#851). They join the end of the loop at 0.6.0, in that order. Each pins the
-ones before it with `=`, so publish them in that order, once the five crates
+(#851). They joined the end of the loop at 0.6.0, in that order. Each pins the
+ones before it with `=`, so publish them in that order, once the crates
 ahead of them in the loop are on the index at the same version:
 
 ```sh
@@ -303,11 +303,11 @@ cargo publish -p fieldglass-fetchplan
 cargo publish -p fieldglass
 ```
 
-then add a Trusted Publishing entry for each, as above. The simplest order is to
-let the tag's `publish-crates` job publish the first five crates and fail on
+then add a Trusted Publishing entry for each, as above. The simplest order was
+to let the tag's `publish-crates` job publish the crates ahead of them and fail on
 `fieldglass-zarr`, run the three commands from a clean checkout of the tag, add the
-entries, and re-run the job, which then skips all eight. Unlike `fieldglass-aec`,
-a missed bootstrap here fails the job *after* those five are out, so the
+entries, and re-run the job, which then skipped them all. Unlike `fieldglass-aec`,
+a missed bootstrap here fails the job *after* those crates are out, so the
 failure is partial; the re-run is still safe.
 
 At 0.6.0 this falls in the same release as `fieldglass-aec`'s first publish
@@ -317,10 +317,25 @@ fails on `fieldglass-zarr`; after the three commands above a final re-run skips
 all eight. `fieldglass-aec` pins nothing, so it can also be published by hand
 before the tag, which saves the first stop.
 
-To check all eight package and build before a release, without uploading
+**`fieldglass-geotiff` needs it once, at 0.7.0** (#1980). It joins the loop
+right after `fieldglass-core`, which it pins with `=`, so it can be published
+only once core 0.7.0 is on the index. At the 0.7.0 tag the `publish-crates`
+job publishes `fieldglass-aec` and `fieldglass-core` and fails on
+`fieldglass-geotiff`. From a clean checkout of the tag:
+
+```sh
+cargo publish -p fieldglass-geotiff     # API token with the publish-new scope
+```
+
+then add its Trusted Publishing entry (repository `D0ubleD0uble/fieldglass`,
+workflow `release.yml`) before re-running the job, which skips the three
+crates already out and publishes the rest. A missed bootstrap fails the job
+after aec and core are out, so the failure is partial; the re-run is safe.
+
+To check all nine package and build before a release, without uploading
 anything, run `cargo publish --workspace --dry-run`. Cargo packages every
 publishable member and verifies each against the others' packages rather than
-crates.io, so it works before any of the three new crates exists there. Run it
+crates.io, so it works before a new crate exists there. Run it
 on the prep branch after the version bump, when the new version is not on
 crates.io yet; that is the case it was checked on (#851).
 
@@ -459,8 +474,8 @@ gh run watch
 
 - [ ] **GitHub Release created** at `https://github.com/D0ubleD0uble/fieldglass/releases/tag/vX.Y.Z` with six `.vsix` attachments.
 - [ ] **CHANGELOG link refs resolve** — `[X.Y.Z]: …/compare/v{prev}...vX.Y.Z` should be live now that the tag exists.
-- [ ] **crates.io shows the new version** for all eight library crates — `cargo info fieldglass-core` should report `X.Y.Z`, and likewise for `-grib1`, `-grib2`, `-netcdf`, `fieldglass-aec`, `fieldglass-zarr`, `fieldglass-fetchplan` and `fieldglass`. `cargo info fieldglass-aec` and the last three are the ones that catch a missed first publish (see *crates.io → First publish* above).
-- [ ] **docs.rs built every crate** — docs.rs builds each crate on nightly shortly after the publish, so a new rustdoc lint can fail a build that passed here. For each of the eight crates, `curl -s https://docs.rs/crate/<crate>/X.Y.Z/status.json` should print `"doc_status":true`. A 404 page means the build is still queued, so check again in a few minutes. On `"doc_status":false`, read the build log at `https://docs.rs/crate/<crate>/X.Y.Z/builds`. If the failure was docs.rs's own (a timeout, a network error), ask for a rebuild in an issue on `rust-lang/docs.rs`. If the crate caused it (a lint, a feature that does not build on nightly), fix it and ship a patch, because a published `.crate` cannot be changed.
+- [ ] **crates.io shows the new version** for all nine library crates — `cargo info fieldglass-core` should report `X.Y.Z`, and likewise for `-grib1`, `-grib2`, `-netcdf`, `fieldglass-aec`, `fieldglass-geotiff`, `fieldglass-zarr`, `fieldglass-fetchplan` and `fieldglass`. `cargo info fieldglass-geotiff` is the one that catches a missed first publish at 0.7.0 (see *crates.io → First publish* above).
+- [ ] **docs.rs built every crate** — docs.rs builds each crate on nightly shortly after the publish, so a new rustdoc lint can fail a build that passed here. For each of the nine crates, `curl -s https://docs.rs/crate/<crate>/X.Y.Z/status.json` should print `"doc_status":true`. A 404 page means the build is still queued, so check again in a few minutes. On `"doc_status":false`, read the build log at `https://docs.rs/crate/<crate>/X.Y.Z/builds`. If the failure was docs.rs's own (a timeout, a network error), ask for a rebuild in an issue on `rust-lang/docs.rs`. If the crate caused it (a lint, a feature that does not build on nightly), fix it and ship a patch, because a published `.crate` cannot be changed.
 - [ ] **npm shows the new version** — `npm view @fieldglass/wasm version` should report `X.Y.Z`. If the trusted publisher is configured for staged publishing, the version sits unapproved until a maintainer approves it from the Versions tab, and `npm view` will not report it until then.
 - [ ] **Marketplace listing updated** at `https://marketplace.visualstudio.com/items?itemName=fieldglass.fieldglass` — the new version number, screenshot, and README all reflect what shipped.
 - [ ] **Install from Marketplace and round-trip** a real file from each format in a clean VS Code install. The full chain — Marketplace → `.vsix` selection by platform → activation → file open → render — is something only a real install can validate.

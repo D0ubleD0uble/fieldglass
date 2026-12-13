@@ -4,7 +4,7 @@
 //! `default_x_dim`, so the extension and the browser host open the same
 //! plane. Paths are relative for the `wasm32-wasip1` run's sandbox.
 
-#![cfg(all(feature = "netcdf", feature = "zarr"))]
+#![cfg(all(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 
 use std::path::Path;
 

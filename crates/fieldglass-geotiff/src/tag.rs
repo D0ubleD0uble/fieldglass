@@ -24,6 +24,9 @@ pub const COMPRESSION: u16 = 259;
 /// 262: how sample values map to color, such as 1 (black is zero), 2 (RGB),
 /// 3 (palette), 4 (transparency mask) or 6 (YCbCr).
 pub const PHOTOMETRIC_INTERPRETATION: u16 = 262;
+/// 266: the order of bits in a byte: 1, most significant first (the
+/// default), or 2, least significant first.
+pub const FILL_ORDER: u16 = 266;
 /// 273: where each strip starts.
 pub const STRIP_OFFSETS: u16 = 273;
 /// 277: samples in each pixel.
