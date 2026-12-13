@@ -709,7 +709,13 @@ const DRIVER = `
     const acquire = window.acquireVsCodeApi;
     let api = null;
     window.acquireVsCodeApi = function () {
-      if (!api) api = acquire();
+      if (!api) {
+        api = acquire();
+        // The state VS Code hands a webview it opens again after a window
+        // reload (#1065): there before the page's script reads it.
+        const preset = window.__fieldglassPresetState;
+        if (preset !== undefined && !api.getState()) api.setState(preset);
+      }
       return api;
     };
     const byId = (id) => document.getElementById(id);
@@ -812,8 +818,10 @@ const DRIVER = `
             box: boxOf(el),
           })),
         } : null,
-        saved: saved && saved.drawer ? saved.drawer : null,
-        savedKeys: saved ? Object.keys(saved) : [],
+        // The drawer is the page's own, under \`page\` in its saved view (#1065).
+        saved: saved && saved.page && saved.page.drawer ? saved.page.drawer : null,
+        // The view's keys and the page's own keys beside them.
+        savedKeys: saved ? Object.keys(saved).concat(Object.keys(saved.page || {})) : [],
         header: shownBox(byId('panel-header')),
         renderArea: shownBox(byId('render-area')),
         status: shownBox(byId('status')),
@@ -1517,6 +1525,11 @@ const DRIVER = `
         api.postMessage({ type: 'test:controls', tag: m.tag, controls: controls() });
         return;
       }
+      // What the page saved with setState, as VS Code keeps it (#1065).
+      if (m && m.type === 'test:saved') {
+        api.postMessage({ type: 'test:saved', tag: m.tag, saved: api.getState() ?? null });
+        return;
+      }
       // A timer of the page's own, answered when it fires. Timers fire in
       // the order they fall due, throttled or not, so its answer means a
       // shorter one the page set before it has fired too (#1259).
@@ -1710,10 +1723,15 @@ const DRIVER = `
 `;
 
 /** The page with the driver ahead of the panel's script, under its nonce. */
-function withDriver(html: string): string {
+function withDriver(html: string, presetState?: unknown): string {
   const nonce = /<script nonce="([^"]+)"/.exec(html);
   assert.ok(nonce, "the panel script carries a nonce");
-  return html.replace("</head>", `<script nonce="${nonce[1]}">${DRIVER}</script>\n</head>`);
+  // The saved state a page opened again after a reload finds (#1065), as
+  // JSON a script can hold: `<` escaped so it cannot close the tag.
+  const preset = presetState === undefined
+    ? ""
+    : `window.__fieldglassPresetState = ${JSON.stringify(presetState).replace(/</g, "\\u003c")};\n`;
+  return html.replace("</head>", `<script nonce="${nonce[1]}">${preset}${DRIVER}</script>\n</head>`);
 }
 
 /** Where a click or a wheel landed, as client coordinates of the page, and
@@ -1799,6 +1817,9 @@ export interface RealPanel {
   deliverFrom(origin: string | null, m: Msg): Promise<void>;
   /** Every control on the page, by id (radio groups as `radio:<name>`). */
   controls(): Promise<Record<string, string | boolean>>;
+  /** What the page last saved with `setState`, which VS Code keeps through
+   *  a window reload (#1065); `null` for nothing. */
+  saved(): Promise<unknown>;
   /** Resolves once a timer of `ms` the page sets now has fired: after every
    *  shorter wait the page started before it, such as a wheel settling,
    *  however much a hidden page's timers are held back. */
@@ -1935,6 +1956,9 @@ export async function openReal(
   // a Zarr store's page), or the editor VS Code opens on a file, whose page
   // is the map with the file's contents beside it (#1055).
   from: "panel" | "editor" = "panel",
+  // `presetState`: the state VS Code hands back to a webview it opens again
+  // after a window reload (#1065), which the page finds already saved.
+  opts: { presetState?: unknown } = {},
 ): Promise<RealPanel> {
   const received: Msg[] = [];
   const sent: Msg[] = [];
@@ -1948,7 +1972,7 @@ export async function openReal(
   const instrument = (panel: vscode.WebviewPanel): vscode.WebviewPanel => {
     const webview = panel.webview;
     // The provider writes the page through `html`; the driver goes in on the way.
-    interceptHtml(webview, withDriver, () => {
+    interceptHtml(webview, (html) => withDriver(html, opts.presetState), () => {
       const cb = nextWrite;
       nextWrite = undefined;
       cb?.();
@@ -2079,6 +2103,15 @@ export async function openReal(
       );
     },
     controls,
+    saved: async () => {
+      const mine = ++tag;
+      await panel.webview.postMessage({ type: "test:saved", tag: mine });
+      const reply = await waitUntil(
+        () => received.find((m) => m.type === "test:saved" && m.tag === mine),
+        `the page's saved state ${mine}`,
+      );
+      return reply.saved;
+    },
     pageTimer: async (ms) => {
       const mine = ++tag;
       await panel.webview.postMessage({ type: "test:timer", tag: mine, ms });
@@ -2532,4 +2565,40 @@ export async function goneMessagePanel(fixture: string): Promise<{
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+/** A Zarr v2 store with a time × level × lat × lon variable `t`: two axes to
+ *  animate along besides the map's, which no committed fixture has. */
+export function fourDimensionStore(root: string): void {
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, ".zgroup"), JSON.stringify({ zarr_format: 2 }));
+  const array = (name: string, dims: string[], shape: number[], values: number[], units: string) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(
+      path.join(dir, ".zarray"),
+      JSON.stringify({
+        zarr_format: 2,
+        shape,
+        chunks: shape,
+        dtype: "<f4",
+        compressor: null,
+        fill_value: null,
+        order: "C",
+        filters: null,
+      }),
+    );
+    fs.writeFileSync(path.join(dir, ".zattrs"), JSON.stringify({ _ARRAY_DIMENSIONS: dims, units }));
+    const bytes = Buffer.alloc(values.length * 4);
+    values.forEach((v, i) => bytes.writeFloatLE(v, i * 4));
+    fs.writeFileSync(path.join(dir, shape.map(() => "0").join(".")), bytes);
+  };
+  array("lat", ["lat"], [3], [-10, 0, 10], "degrees_north");
+  array("lon", ["lon"], [4], [0, 90, 180, 270], "degrees_east");
+  array("time", ["time"], [2], [0, 1], "days since 2000-01-01");
+  array("level", ["level"], [2], [1000, 500], "hPa");
+  array("t", ["time", "level", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => 250 + i), "K");
+  // The same axes with time second: a default kept by position would animate
+  // `level` here.
+  array("u", ["level", "time", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => i), "m s-1");
 }
