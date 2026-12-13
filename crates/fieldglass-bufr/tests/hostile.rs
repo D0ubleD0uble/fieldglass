@@ -1,0 +1,568 @@
+//! The reader over made-up messages: broken framing, editions it doesn't
+//! read, sections that don't add up, and descriptor lists that can't be
+//! expanded or are too large (#1994). Nothing here panics, and every `BUFR`
+//! found is listed.
+#![cfg(feature = "wmo-tables")]
+
+use std::time::Instant;
+
+use fieldglass_bufr::{
+    BufrReader, Descriptor, FieldglassError, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, Message, Node,
+    Refusal, RefusalKind, Year,
+};
+
+fn d(number: u32) -> Descriptor {
+    Descriptor::from_fxxyyy(number).unwrap()
+}
+
+/// The parts of a made-up message that a test changes.
+#[derive(Clone)]
+struct Spec {
+    edition: u8,
+    master_table: u8,
+    category: u8,
+    version: u8,
+    subsets: u16,
+    descriptors: Vec<u32>,
+    local_section: bool,
+}
+
+impl Default for Spec {
+    fn default() -> Self {
+        Self {
+            edition: 4,
+            master_table: 0,
+            category: 0,
+            version: 38,
+            subsets: 1,
+            descriptors: vec![301001, 12101],
+            local_section: false,
+        }
+    }
+}
+
+fn section(body: &[u8]) -> Vec<u8> {
+    let len = (body.len() + 3) as u32;
+    let mut out = len.to_be_bytes()[1..].to_vec();
+    out.extend_from_slice(body);
+    out
+}
+
+fn section_1(spec: &Spec) -> Vec<u8> {
+    let flag = if spec.local_section { 0x80 } else { 0 };
+    let body = if spec.edition == 3 {
+        vec![
+            spec.master_table,
+            0,
+            98,
+            0,
+            flag,
+            spec.category,
+            7,
+            spec.version,
+            0,
+            26,
+            12,
+            11,
+            6,
+            30,
+        ]
+    } else {
+        vec![
+            spec.master_table,
+            0,
+            98,
+            0,
+            0,
+            0,
+            flag,
+            spec.category,
+            3,
+            7,
+            spec.version,
+            0,
+            0x07,
+            0xEA,
+            12,
+            11,
+            6,
+            30,
+            15,
+        ]
+    };
+    section(&body)
+}
+
+fn section_3(spec: &Spec) -> Vec<u8> {
+    let mut body = vec![0];
+    body.extend_from_slice(&spec.subsets.to_be_bytes());
+    body.push(0x80);
+    for &n in &spec.descriptors {
+        body.extend_from_slice(&d(n).bits().to_be_bytes());
+    }
+    section(&body)
+}
+
+/// A message from its sections 1 to 4, with section 0 stating the length
+/// they add up to.
+fn assemble(edition: u8, sections: &[Vec<u8>]) -> Vec<u8> {
+    let body: Vec<u8> = sections.concat();
+    let total = (8 + body.len() + 4) as u32;
+    let mut out = b"BUFR".to_vec();
+    out.extend_from_slice(&total.to_be_bytes()[1..]);
+    out.push(edition);
+    out.extend(body);
+    out.extend_from_slice(b"7777");
+    out
+}
+
+fn message(spec: &Spec) -> Vec<u8> {
+    let mut sections = vec![section_1(spec)];
+    if spec.local_section {
+        sections.push(section(&[0, 1, 2, 3]));
+    }
+    sections.push(section_3(spec));
+    sections.push(section(&[0; 9]));
+    assemble(spec.edition, &sections)
+}
+
+fn open(bytes: Vec<u8>) -> BufrReader {
+    BufrReader::from_bytes(bytes).expect("only a source error fails the open")
+}
+
+fn only(bytes: Vec<u8>) -> Message {
+    let reader = open(bytes);
+    assert_eq!(reader.message_count(), 1);
+    reader.messages()[0].clone()
+}
+
+fn refusal(message: &Message) -> &Refusal {
+    message.refusal().expect("a refusal")
+}
+
+fn with(descriptors: &[u32]) -> Message {
+    only(message(&Spec {
+        descriptors: descriptors.to_vec(),
+        ..Spec::default()
+    }))
+}
+
+fn expand(descriptors: &[u32]) -> Result<Vec<Node>, FieldglassError> {
+    open(message(&Spec {
+        descriptors: descriptors.to_vec(),
+        ..Spec::default()
+    }))
+    .expanded_descriptors(0)
+    .map(|e| e.nodes().to_vec())
+}
+
+#[test]
+fn a_well_formed_message_reads_whole() {
+    for edition in [3, 4] {
+        let m = only(message(&Spec {
+            edition,
+            local_section: true,
+            ..Spec::default()
+        }));
+        assert_eq!(m.refusal(), None);
+        assert_eq!(m.edition(), Some(edition));
+        let id = m.identification().unwrap();
+        assert_eq!((id.center(), id.data_category()), (98, 0));
+        assert_eq!(id.local_subcategory(), 7);
+        assert_eq!(id.international_subcategory(), (edition == 4).then_some(3));
+        assert!(id.has_local_section());
+        assert_eq!(m.local_section().unwrap().len, 7);
+        let year = id.typical_time().year();
+        assert_eq!(
+            year,
+            if edition == 3 {
+                Year::OfCentury(26)
+            } else {
+                Year::Full(2026)
+            }
+        );
+        let data = m.data_section().unwrap();
+        assert_eq!(data.start + data.len, m.length().unwrap() - 4);
+    }
+}
+
+#[test]
+fn nothing_but_garbage_opens_with_no_messages() {
+    assert_eq!(open(Vec::new()).message_count(), 0);
+    assert_eq!(open(b"GRIB and some text, BUF".to_vec()).message_count(), 0);
+    let reader = open(b"x".to_vec());
+    assert!(matches!(
+        reader.message(0),
+        Err(FieldglassError::OutOfRange { index: 0, bound: 0 })
+    ));
+    assert!(reader.expanded_descriptors(3).is_err());
+}
+
+/// A `BUFR` too near the end to hold section 0 is listed, not dropped.
+#[test]
+fn a_bufr_at_the_end_of_the_source_is_listed() {
+    let mut bytes = message(&Spec::default());
+    bytes.extend_from_slice(b"junkBUFR\0\x01");
+    let reader = open(bytes);
+    assert_eq!(reader.message_count(), 2);
+    let cut = &reader.messages()[1];
+    assert_eq!((cut.edition(), cut.length()), (None, None));
+    assert_eq!(refusal(cut).kind(), RefusalKind::Malformed);
+    assert!(reader.expanded_descriptors(1).is_err());
+}
+
+/// A message whose length is wrong is listed with a refusal, and the scan
+/// finds the next one after it, as in a DWD bulletin seen while choosing
+/// the fixtures: a message cut short 59 bytes in, then the next whole one.
+#[test]
+fn a_wrong_length_hides_no_message_after_it() {
+    let good = message(&Spec::default());
+    for stated in [good.len() as u32 + 1000, good.len() as u32 - 1, 11, 0] {
+        let mut broken = good.clone();
+        broken[4..7].copy_from_slice(&stated.to_be_bytes()[1..]);
+        let mut bytes = b"head".to_vec();
+        bytes.extend_from_slice(&broken[..40]);
+        bytes.extend_from_slice(b"\r\r\n");
+        bytes.extend_from_slice(&good);
+        bytes.extend_from_slice(&good);
+        let reader = open(bytes);
+        assert_eq!(reader.message_count(), 3, "stated {stated}");
+        let first = &reader.messages()[0];
+        assert_eq!(first.length(), Some(u64::from(stated)));
+        assert_eq!(refusal(first).kind(), RefusalKind::Malformed);
+        for m in &reader.messages()[1..] {
+            assert_eq!(m.refusal(), None, "stated {stated}");
+        }
+        assert_eq!(reader.messages()[1].offset(), 4 + 40 + 3);
+    }
+}
+
+/// The sections of a message that is cut short still read as far as they
+/// go.
+#[test]
+fn a_message_with_no_7777_keeps_what_its_sections_say() {
+    let mut bytes = message(&Spec::default());
+    let n = bytes.len();
+    bytes[n - 1] = b'6';
+    let m = only(bytes);
+    assert_eq!(refusal(&m).kind(), RefusalKind::Malformed);
+    assert!(refusal(&m).reason().contains("7777"));
+    assert!(m.identification().is_some());
+    assert!(m.description().is_some());
+}
+
+#[test]
+fn editions_other_than_3_and_4_are_listed_and_stepped_over() {
+    // Edition 0 and 1 state no total length: the scan looks again after
+    // `BUFR`, and finds the edition 4 message that follows.
+    let mut bytes = b"BUFR\0\0\x12\x01".to_vec();
+    bytes.extend_from_slice(&[0; 20]);
+    bytes.extend_from_slice(&message(&Spec::default()));
+    let reader = open(bytes);
+    assert_eq!(reader.message_count(), 2);
+    let old = &reader.messages()[0];
+    assert_eq!((old.edition(), old.length()), (Some(1), None));
+    assert_eq!(refusal(old).kind(), RefusalKind::Unsupported);
+    assert_eq!(reader.messages()[1].refusal(), None);
+
+    // Edition 2 and 5 state one, and are stepped over by it: a `BUFR` inside
+    // isn't listed.
+    for edition in [2, 5] {
+        let mut inner = message(&Spec::default());
+        inner.truncate(20);
+        let mut bytes = assemble(edition, &[section(&inner)]);
+        bytes.extend_from_slice(&message(&Spec::default()));
+        let reader = open(bytes);
+        assert_eq!(reader.message_count(), 2, "edition {edition}");
+        let m = &reader.messages()[0];
+        assert_eq!(refusal(m).kind(), RefusalKind::Unsupported);
+        assert!(refusal(m).reason().contains(&format!("edition {edition}")));
+        assert!(m.identification().is_none());
+        assert!(reader.expanded_descriptors(0).is_err());
+    }
+}
+
+#[test]
+fn sections_that_do_not_add_up_are_malformed() {
+    let spec = Spec::default();
+    let cases: Vec<(&str, Vec<Vec<u8>>)> = vec![
+        // Section 1 shorter than edition 4's 22 octets.
+        ("short section 1", vec![section(&[0; 10])]),
+        // Section 3 claims more than the message holds.
+        ("section 3 runs past", {
+            let mut s3 = section_3(&spec);
+            s3[0] = 0x10;
+            vec![section_1(&spec), s3, section(&[0; 9])]
+        }),
+        // Section 4 missing.
+        ("no section 4", vec![section_1(&spec), section_3(&spec)]),
+        // Bytes left over after section 4.
+        (
+            "left over",
+            vec![
+                section_1(&spec),
+                section_3(&spec),
+                section(&[0; 9]),
+                vec![0; 5],
+            ],
+        ),
+        // Section 2 flagged, and not there.
+        (
+            "no section 2",
+            vec![
+                section_1(&Spec {
+                    local_section: true,
+                    ..spec.clone()
+                }),
+                vec![0xff, 0xff, 0xff],
+            ],
+        ),
+    ];
+    for (name, sections) in cases {
+        let m = only(assemble(4, &sections));
+        assert_eq!(refusal(&m).kind(), RefusalKind::Malformed, "{name}");
+        assert!(
+            matches!(m.refusal_error(), Some(FieldglassError::Located { .. })),
+            "{name}"
+        );
+    }
+    let m = only(assemble(4, &[section(&[0; 10])]));
+    assert!(m.identification().is_none());
+}
+
+/// A master table other than 0 is refused before any table is looked at.
+#[test]
+fn master_table_10_is_refused_before_any_lookup() {
+    // 3 63 255 isn't in Table D, so a lookup would have refused it as that.
+    let m = only(message(&Spec {
+        master_table: 10,
+        descriptors: vec![363255],
+        ..Spec::default()
+    }));
+    assert!(refusal(&m).reason().contains("master table 10"));
+    assert_eq!(refusal(&m).descriptor(), None);
+    assert_eq!(
+        m.identification().unwrap().master_table_version_used(),
+        None
+    );
+    let reader = open(message(&Spec {
+        master_table: 10,
+        ..Spec::default()
+    }));
+    let error = reader.expanded_descriptors(0).unwrap_err();
+    assert!(error.to_string().contains("master table 10"), "{error}");
+}
+
+#[test]
+fn a_tables_message_is_refused() {
+    let m = only(message(&Spec {
+        category: 11,
+        ..Spec::default()
+    }));
+    assert_eq!(refusal(&m).kind(), RefusalKind::Unsupported);
+    assert!(refusal(&m).reason().contains("category 11"));
+}
+
+/// Zero subsets and an empty descriptor list are valid: NCEP writes
+/// messages of no subsets that carry only a time.
+#[test]
+fn zero_subsets_and_no_descriptors_are_no_refusal() {
+    let m = only(message(&Spec {
+        subsets: 0,
+        descriptors: vec![],
+        ..Spec::default()
+    }));
+    assert_eq!(m.refusal(), None);
+    assert_eq!(m.description().unwrap().subset_count(), 0);
+    assert_eq!(expand(&[]).unwrap(), []);
+}
+
+/// A version the tables weren't built from reads with the next one up, and
+/// one newer than the latest with the latest; both are said, neither is
+/// refused.
+#[test]
+fn the_version_used_is_listed_beside_the_one_named() {
+    for (named, used) in [(0, 2), (12, 13), (38, 38), (200, 47)] {
+        let m = only(message(&Spec {
+            version: named,
+            ..Spec::default()
+        }));
+        let id = m.identification().unwrap();
+        assert_eq!(id.master_table_version(), named);
+        assert_eq!(id.master_table_version_used(), Some(used));
+        assert_eq!(m.refusal(), None, "v{named}");
+    }
+}
+
+#[test]
+fn an_element_or_sequence_the_tables_lack_is_named() {
+    // Not local, and not in Table B: refused, and the list still expands.
+    let m = with(&[12101, 9]);
+    assert_eq!(refusal(&m).descriptor(), Some(d(9)));
+    assert!(!refusal(&m).reason().contains("local"));
+    assert!(expand(&[12101, 9]).is_ok());
+    // Local: said so.
+    let m = with(&[12101, 12250]);
+    assert_eq!(refusal(&m).descriptor(), Some(d(12250)));
+    assert!(refusal(&m).reason().contains("local use"));
+    // After 2 06, a local element is no refusal.
+    assert_eq!(with(&[206008, 12250, 12101]).refusal(), None);
+    // A sequence the tables lack stops the expansion.
+    let m = with(&[12101, 363255]);
+    assert_eq!(refusal(&m).descriptor(), Some(d(363255)));
+    assert!(expand(&[12101, 363255]).is_err());
+    let m = with(&[301190]);
+    assert_eq!(refusal(&m).descriptor(), Some(d(301190)));
+}
+
+#[test]
+fn an_operator_out_of_scope_is_named() {
+    for (op, name) in [
+        (204008, Some("associated field")),
+        (222000, None),
+        (241001, None),
+        (250000, None),
+    ] {
+        let m = with(&[op, 12101]);
+        let r = refusal(&m);
+        assert_eq!(
+            (r.kind(), r.descriptor()),
+            (RefusalKind::Unsupported, Some(d(op)))
+        );
+        if let Some(name) = name {
+            assert!(r.reason().to_lowercase().contains(name), "{}", r.reason());
+        }
+        assert!(expand(&[op, 12101]).is_ok());
+    }
+    assert!(
+        refusal(&with(&[250000]))
+            .reason()
+            .contains("not in Table C")
+    );
+    for op in [201130, 202129, 203014, 205004, 207002, 208010] {
+        assert_eq!(with(&[op, 12101]).refusal(), None, "{op}");
+    }
+}
+
+#[test]
+fn replications_the_list_does_not_complete_are_malformed() {
+    for list in [
+        &[101000, 12101][..],         // delayed, no factor
+        &[101000, 12101, 31001][..],  // factor after its members
+        &[101000][..],                // nothing at all
+        &[102003, 12101][..],         // two to repeat, one there
+        &[103000, 31001, 12101][..],  // three to repeat, one there
+        &[100003, 12101][..],         // repeats no descriptors
+        &[206008][..],                // 2 06 ends the list
+        &[206008, 301001][..],        // 2 06 before a sequence
+        &[206008, 101002, 12101][..], // 2 06 before a replication
+        &[101002, 206008][..],        // 2 06 ends a replication
+    ] {
+        let m = with(list);
+        assert_eq!(refusal(&m).kind(), RefusalKind::Malformed, "{list:?}");
+        assert!(refusal(&m).descriptor().is_some(), "{list:?}");
+        assert!(expand(list).is_err(), "{list:?}");
+    }
+    // Every delayed factor is accepted.
+    for factor in [31000, 31001, 31002, 31011, 31012] {
+        assert_eq!(with(&[101000, factor, 12101]).refusal(), None, "{factor}");
+    }
+    assert_eq!(
+        refusal(&with(&[101000, 31021, 12101])).kind(),
+        RefusalKind::Malformed
+    );
+}
+
+/// Replications nested to the limit expand; one more is refused.
+#[test]
+fn nesting_is_bounded() {
+    // Each replication repeats everything after it: `1 XX 001` with `XX`
+    // counting the replications inside it too.
+    let nest = |deep: usize| {
+        let mut list = vec![12101];
+        for _ in 0..deep {
+            let x = list.len().min(63) as u32;
+            list.insert(0, 100_001 + x * 1000);
+        }
+        list
+    };
+    let at_limit = nest(MAX_NESTING);
+    assert_eq!(with(&at_limit).refusal(), None);
+    let mut nodes = expand(&at_limit).unwrap();
+    for _ in 0..MAX_NESTING {
+        let [Node::Replication(r)] = nodes.as_slice() else {
+            panic!("{nodes:?}")
+        };
+        nodes = r.members().to_vec();
+    }
+    assert_eq!(nodes, [Node::Element(d(12101))]);
+    let m = with(&nest(MAX_NESTING + 1));
+    assert_eq!(refusal(&m).kind(), RefusalKind::Unsupported);
+    assert!(expand(&nest(MAX_NESTING + 1)).is_err());
+    // Deeper still, as a fuzzer would write it, without overflowing the stack.
+    assert!(expand(&[101001; 20_000]).is_err());
+    assert!(expand(&nest(20_000)).is_err());
+}
+
+/// Fixed replications are counted written out, without being written out.
+#[test]
+fn the_expanded_size_is_bounded() {
+    // 255 x 255 x 8 elements, plus the replications: under the limit.
+    let under = [103255, 102255, 101008, 12101];
+    assert_eq!(with(&under).refusal(), None);
+    // Twice as many: over it.
+    let over = [103255, 102255, 101016, 12101];
+    let m = with(&over);
+    assert_eq!(refusal(&m).kind(), RefusalKind::Unsupported);
+    assert!(
+        refusal(&m)
+            .reason()
+            .contains(&MAX_EXPANDED_DESCRIPTORS.to_string())
+    );
+    // 255 to the fourth, which would not fit in memory written out, is
+    // refused at once.
+    let start = Instant::now();
+    assert!(expand(&[104255, 103255, 102255, 101255, 12101]).is_err());
+    assert!(start.elapsed().as_secs() < 5);
+}
+
+/// Messages whose descriptors each expand to the limit, every list
+/// different so none is expanded once for all, open in bounded time: the
+/// cost of an open is linear in the file, at most the limit per message.
+#[test]
+fn a_huge_descriptor_list_opens_in_bounded_time() {
+    let bytes: Vec<u8> = (0..20u32)
+        .flat_map(|i| {
+            let mut descriptors = vec![12001 + i];
+            descriptors.extend([340019; 30_000]);
+            message(&Spec {
+                descriptors,
+                ..Spec::default()
+            })
+        })
+        .collect();
+    let start = Instant::now();
+    let reader = open(bytes);
+    let elapsed = start.elapsed();
+    assert_eq!(reader.message_count(), 20);
+    for m in reader.messages() {
+        assert_eq!(refusal(m).kind(), RefusalKind::Unsupported);
+    }
+    assert!(elapsed.as_secs() < 10, "{elapsed:?}");
+}
+
+/// Edition 3 pads section 3 to an even length; the pad is no descriptor.
+#[test]
+fn a_pad_octet_is_not_read_as_a_descriptor() {
+    let spec = Spec {
+        edition: 3,
+        descriptors: vec![12101, 12103],
+        ..Spec::default()
+    };
+    let mut s3 = section_3(&spec);
+    s3.push(0);
+    s3[2] += 1;
+    let m = only(assemble(3, &[section_1(&spec), s3, section(&[0; 9])]));
+    assert_eq!(m.refusal(), None);
+    assert_eq!(m.description().unwrap().descriptors(), [d(12101), d(12103)]);
+}
