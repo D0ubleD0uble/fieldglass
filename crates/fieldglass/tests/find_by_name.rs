@@ -28,6 +28,9 @@ const PERCENTILE_MIN: &[u8] =
     include_bytes!("../../fieldglass-grib2/tests/fixtures/percentile_min_4_10.grib2");
 const APCP: &[u8] = include_bytes!("fixtures/nbm_core_co_apcp.grib2");
 const APCP_PROB: &[u8] = include_bytes!("fixtures/nbm_core_co_apcp_prob.grib2");
+const TPG100: &[u8] = include_bytes!("fixtures/ecmwf_ifs_0p25_tpg100.grib2");
+const MONTHLY_ANALYSES: &[u8] = include_bytes!("fixtures/monthly_mean_of_analyses.grib2");
+const MONTHLY_ACCUMS: &[u8] = include_bytes!("fixtures/monthly_mean_of_6h_accums.grib2");
 const SAME_NAME: &[u8] = include_bytes!("fixtures/netcdf4_same_name_in_groups.nc");
 const GROUPED: &[u8] = include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_grouped.nc");
 const ERSST: &[u8] =
@@ -247,10 +250,32 @@ fn one_name_and_level_under_four_step_texts_are_four_messages() {
         .short_name(one_of(&["TMP"]))
         .level(one_of(&["2"]));
     assert_eq!(found(&session, &name_and_level), [0, 1, 2, 3]);
-    // The hours are where each one starts, so 0 keeps three of them.
+    // A number is where each period ends, and `a-b` the period, as
+    // `grib_ls -w` reads them on the same four messages (eccodes 2.34.1):
+    //
+    //   $ grib_ls -p shortName,startStep,endStep,step,stepRange four.grib2
+    //   mn2t3  0  3   3   0-3
+    //   mx2t3  0  3   3   0-3
+    //   mx2t6  0  6   6   0-6
+    //   mn2t6  6  12  12  6-12
+    //   step=0: none   step=3: 1 2   step=6: 3   step=12: 4
+    //   step=6/12: 3 4   step!=6: 1 2 4   stepRange=0-6: 3
+    //
+    // `step=0-6` keeps nothing in eccodes, whose `step` is a number; here
+    // `a-b` is its `stepRange`.
+    let step = |values: &[&str]| found(&session, &name_and_level.clone().step(one_of(values)));
+    assert_eq!(step(&["0"]), [] as [u32; 0]);
+    assert_eq!(step(&["3"]), [0, 1]);
+    assert_eq!(step(&["6"]), [2]);
+    assert_eq!(step(&["12"]), [3]);
+    assert_eq!(step(&["6", "12"]), [2, 3]);
+    assert_eq!(step(&["0-6"]), [2]);
+    assert_eq!(step(&["0-3"]), [0, 1]);
+    assert_eq!(step(&["6-12"]), [3]);
+    assert_eq!(step(&["0-12", "3-6"]), [] as [u32; 0]);
     assert_eq!(
-        found(&session, &name_and_level.clone().step(one_of(&["0"]))),
-        [0, 1, 2]
+        found(&session, &name_and_level.clone().step(none_of(&["6"]))),
+        [0, 1, 3]
     );
     // The text singles one out, as a message list words it.
     assert_eq!(
@@ -265,6 +290,165 @@ fn one_name_and_level_under_four_step_texts_are_four_messages() {
         found(&session, &name_and_level.step(one_of(&["0-3h max"]))),
         [] as [u32; 0]
     );
+}
+
+/// An accumulation's step is where it ends, as `grib_ls -w` reads it: the
+/// NBM's 0–1h precipitation and its probability at `1`, ECMWF's 12–36h
+/// `tpg100` at `36` and not at `12`. Recorded with eccodes 2.34.1 on the three
+/// messages concatenated:
+///
+/// ```text
+/// $ grib_ls -p shortName,startStep,endStep,stepRange acc.grib2
+/// tp      0   1   0-1
+/// tp      0   1   0-1
+/// tpg100  12  36  12-36
+/// step=1: 1 2   step=0: none   step=36: 3   step=12: none
+/// stepRange=0-1: 1 2   stepRange=12-36: 3   step!=1: 3   step=1/36: 1 2 3
+/// ```
+#[test]
+fn an_accumulation_is_at_the_hour_it_ends() {
+    let session = open(&[APCP, APCP_PROB, TPG100]);
+    let step = |condition: KeyCondition| found(&session, &MessageFilter::new().step(condition));
+    let cases: [(&str, KeyCondition, &[u32]); 8] = [
+        ("step=1", one_of(&["1"]), &[1, 2]),
+        ("step=0", one_of(&["0"]), &[]),
+        ("step=36", one_of(&["36"]), &[3]),
+        ("step=12", one_of(&["12"]), &[]),
+        ("stepRange=0-1", one_of(&["0-1"]), &[1, 2]),
+        ("stepRange=12-36", one_of(&["12-36"]), &[3]),
+        ("step!=1", none_of(&["1"]), &[3]),
+        ("step=1/36", one_of(&["1", "36"]), &[1, 2, 3]),
+    ];
+    for (clause, condition, eccodes) in cases {
+        let from_one: Vec<u32> = eccodes.iter().map(|count| count - 1).collect();
+        assert_eq!(step(condition), from_one, "-w {clause}");
+    }
+}
+
+/// GRIB1's period is P1 to P2 of time-range indicators 2 to 5. Six messages
+/// of `uv_mismatch.grib1` with PDS octets 19-21 rewritten, byte for byte what
+/// `grib_set -s timeRangeIndicator=…,P1=…,P2=…` writes, and eccodes 2.34.1's
+/// answers on them:
+///
+/// ```text
+/// $ grib_ls -p timeRangeIndicator,P1,P2,startStep,endStep,stepRange g1.grib1
+/// 4  0  6   0  6   0-6
+/// 1  6  0   6  6   6
+/// 3  6  12  6  12  6-12
+/// 4  6  6   6  6   6
+/// 2  0  12  0  12  0-12
+/// 5  6  24  6  24  6-24
+/// step=0: none   step=6: 1 2 4   step=12: 3 5   step=24: 6
+/// stepRange=0-6: 1   stepRange=6-12: 3   stepRange=0-12: 5
+/// stepRange=6-24: 6   step!=6: 3 5 6
+/// ```
+///
+/// One difference, on purpose: an analysis (indicator 1) is at the
+/// reference time whatever P1 holds (FM 92 Code Table 5), so the second
+/// message is at `0` here, where eccodes puts it at P1.
+#[test]
+fn a_grib1_period_runs_from_p1_to_p2() {
+    let messages = grib1_messages(UV1);
+    let patched: Vec<Vec<u8>> = [
+        (0, 0, 6, 4),
+        (1, 6, 0, 1),
+        (2, 6, 12, 3),
+        (3, 6, 6, 4),
+        (4, 0, 12, 2),
+        (5, 6, 24, 5),
+    ]
+    .iter()
+    .map(|&(i, p1, p2, time_range)| {
+        let mut message = messages[i].to_vec();
+        // PDS octets 19, 20 and 21, after the 8-octet indicator section.
+        message[8 + 18..8 + 21].copy_from_slice(&[p1, p2, time_range]);
+        message
+    })
+    .collect();
+    let session = Session::open(patched.concat()).expect("the patched messages open");
+    let step = |condition: KeyCondition| found(&session, &MessageFilter::new().step(condition));
+    assert_eq!(
+        step(one_of(&["0"])),
+        [1],
+        "the analysis, which eccodes puts at 6"
+    );
+    assert_eq!(step(one_of(&["6"])), [0, 3], "eccodes adds the analysis");
+    assert_eq!(step(one_of(&["12"])), [2, 4]);
+    assert_eq!(step(one_of(&["24"])), [5]);
+    assert_eq!(step(one_of(&["0-6"])), [0]);
+    assert_eq!(step(one_of(&["6-12"])), [2]);
+    assert_eq!(step(one_of(&["0-12"])), [4]);
+    assert_eq!(step(one_of(&["6-24"])), [5]);
+    // A period that starts where it ends is written as one number.
+    assert_eq!(step(one_of(&["6-6"])), [] as [u32; 0]);
+    assert_eq!(step(none_of(&["6"])), [1, 2, 4, 5]);
+}
+
+/// A statistic over successive runs (Code Table 4.11 type 1) is at its
+/// forecast time, and of two time ranges the one within a run (type 2) is
+/// the period, as eccodes' `endStep` reads them. eccodes 2.34.1:
+///
+/// ```text
+/// $ grib_ls -p stepType,startStep,endStep,step,stepRange <file>
+/// monthly_mean_of_analyses.grib2   avgd   0  0  0  0
+/// monthly_mean_of_6h_accums.grib2  accum  0  6  6  0-262800
+/// ```
+///
+/// The first is a 720-hour mean of analyses at the reference time; the second
+/// a month of 6-hour accumulations, whose `stepRange` eccodes writes from the
+/// month (`0-262800`) while its `endStep` is 6. Here `0-6` is that period.
+///
+/// Two copies with section 4 rewritten, byte for byte what `grib_set` writes,
+/// reach the two rules about units. With the mean's range made one within a
+/// run and counted in months (`typeOfTimeIncrement=2,
+/// indicatorOfUnitForTimeRange=3`), its end is 720 months on: eccodes counts
+/// a month as 30 days and puts it at 518400; a month has no fixed length in
+/// hours, so here it has no number. With the accumulations' forecast time
+/// counted in months (`indicatorOfUnitOfTimeRange=3`), it is still 0, which
+/// is no time in any unit, and eccodes and this both put the end at 6.
+#[test]
+fn a_statistic_over_runs_is_at_its_forecast_time() {
+    let analyses = open(&[MONTHLY_ANALYSES]);
+    let accums = open(&[MONTHLY_ACCUMS]);
+    let step = |session: &Session, values: &[&str]| {
+        found(session, &MessageFilter::new().step(one_of(values)))
+    };
+    assert_eq!(step(&analyses, &["0"]), [0]);
+    assert_eq!(step(&analyses, &["720", "0-720"]), [] as [u32; 0]);
+    assert_eq!(step(&accums, &["6"]), [0]);
+    assert_eq!(step(&accums, &["0-6"]), [0]);
+    assert_eq!(step(&accums, &["0"]), [] as [u32; 0]);
+
+    // Section 4 starts at octet 127 in both files.
+    let section_4 = 126;
+    let rewrite = |bytes: &[u8], octets: &[(usize, u8, u8)]| {
+        let mut bytes = bytes.to_vec();
+        for &(octet, was, now) in octets {
+            assert_eq!(bytes[section_4 + octet - 1], was, "octet {octet}");
+            bytes[section_4 + octet - 1] = now;
+        }
+        Session::open(bytes).expect("the rewritten message opens")
+    };
+    let in_months = rewrite(MONTHLY_ANALYSES, &[(48, 1, 2), (49, 1, 3)]);
+    for value in ["0", "720", "518400", "0-518400", "missing"] {
+        assert_eq!(step(&in_months, &[value]), [] as [u32; 0], "step={value}");
+    }
+    let from_zero_months = rewrite(MONTHLY_ACCUMS, &[(18, 1, 3)]);
+    assert_eq!(step(&from_zero_months, &["6"]), [0]);
+}
+
+/// The messages of a GRIB1 file, each by the length its indicator section
+/// states (octets 5-7).
+fn grib1_messages(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut messages = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let length = usize::from(rest[4]) << 16 | usize::from(rest[5]) << 8 | usize::from(rest[6]);
+        let (message, after) = rest.split_at(length);
+        messages.push(message);
+        rest = after;
+    }
+    messages
 }
 
 /// RRFS writes `COLMD` four times under `anl`, once per aerosol (#1071), and
@@ -413,10 +597,22 @@ fn a_name_in_two_groups_is_refused_with_both() {
             candidate
         );
     }
-    // A leading `/` is optional.
+    // A leading `/` is the root: a whole path from it finds its variable,
+    // and a name from it is never the end of a longer path.
     assert_eq!(
         session.variable("/forecast/t2m").expect("found").name,
         "forecast/t2m"
+    );
+    assert_eq!(session.variable("/msl").expect("at the root").name, "msl");
+    let rooted = session.variable("/t2m").expect_err("no t2m at the root");
+    assert_eq!(rooted.code(), "no_such_variable");
+    assert_eq!(
+        session.variable("/forecast/msl").expect("found").name,
+        "forecast/msl"
+    );
+    assert_eq!(
+        session.variable("/msl/x").expect_err("nothing").code(),
+        "no_such_variable"
     );
 
     // `msl` is the root variable's whole name and the end of `forecast/msl`.

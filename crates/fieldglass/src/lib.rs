@@ -322,9 +322,12 @@ pub use session::{
 pub use session::{
     DecodeOptions, DisplayDecodeOptions, LineRequest, Session, SliceRequest, pack_values,
 };
-/// A where-clause over messages, and a variable found by its name, for
-/// [`Session::find_messages`] and [`Session::variable`] (#1071).
-pub use session::{KeyCondition, MessageFilter, variable_named};
+/// A where-clause over messages, for [`Session::find_messages`] (#1071).
+pub use session::{KeyCondition, MessageFilter};
+// Not advertised API: the napi host lists a NetCDF file's variables itself
+// and finds one by `Session::variable`'s rule over that list (#1071).
+#[doc(hidden)]
+pub use session::variable_named;
 #[cfg(feature = "render")]
 pub use session::{PaletteOptions, Raster, WarpOptions};
 /// One line through a named array, and one axis of it with its coordinates, for

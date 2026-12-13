@@ -529,10 +529,20 @@ export interface Handle {
   /** The index of every message `filter` keeps, in file order: a `grib_ls -w`
    *  where-clause as data (#1071). Every match, never one picked from several;
    *  empty when nothing matches. An unknown key throws `invalid_option`, and a
-   *  variable container throws `wrong_addressing`. */
+   *  variable container throws `wrong_addressing`.
+   *
+   *  Values are compared with what `message(i)` reports, not with eccodes'
+   *  keys: a GRIB2 `level` is as the message states it (`92500` for 925 hPa,
+   *  in pascals, where GRIB1 states `850` in hectopascals), and a GRIB2
+   *  `shortName` is wgrib2's for every center (`TMP`, not `t` or `2t`). A
+   *  numeric `step` is the hour a statistic's period ends, as `grib_ls -w`
+   *  reads it, and `a-b` is the period. A `levelType`, a `level` that names a
+   *  surface, and a `step` compared as text are display wording, which can
+   *  change in any release. */
   findMessages(filter: MessageFilter): number[];
   /** The variable called `name`, by its whole path-qualified name or the end of
-   *  one (#1071). An end that could mean several variables throws
+   *  one (#1071). A name that starts with `/` is a path from the root, so `/t2m`
+   *  is only a `t2m` at the root. An end that could mean several variables throws
    *  `ambiguous_variable` with the `candidates`, an unknown name
    *  `no_such_variable`, and a message stream `wrong_addressing`. */
   variable(name: string): VariableInfo;

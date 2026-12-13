@@ -33090,6 +33090,253 @@
       ]
     },
     {
+      "id": "nbm_apcp/find_messages/step_at_the_end",
+      "fixture": "fieldglass/tests/fixtures/nbm_core_co_apcp.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "1"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        0
+      ]
+    },
+    {
+      "id": "nbm_apcp/find_messages/step_not_at_the_start",
+      "fixture": "fieldglass/tests/fixtures/nbm_core_co_apcp.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "0"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "tpg100/find_messages/step_at_the_end",
+      "fixture": "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "36"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        0
+      ]
+    },
+    {
+      "id": "tpg100/find_messages/step_range",
+      "fixture": "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "12-36"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        0
+      ]
+    },
+    {
+      "id": "tpg100/find_messages/step_not_at_the_start",
+      "fixture": "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "12",
+              "0-36"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": []
+    },
+    {
       "id": "error/find_messages/no_values",
       "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
       "op": "findMessages",
@@ -33436,6 +33683,70 @@
       }
     },
     {
+      "id": "same_name/variable/from_the_root",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "/msl"
+      },
+      "expect": {
+        "attributesNotRead": null,
+        "coordinatesNotWritten": null,
+        "defaultXDim": 1,
+        "defaultYDim": 0,
+        "detectedTimeDim": null,
+        "detectedXDim": 1,
+        "detectedYDim": 0,
+        "dims": [
+          {
+            "length": 3,
+            "name": "lat"
+          },
+          {
+            "length": 4,
+            "name": "lon"
+          }
+        ],
+        "dtype": "float",
+        "index": 3,
+        "name": "msl",
+        "notPlaced": null,
+        "placedByName": null,
+        "units": "Pa",
+        "wholeNumbers": false
+      }
+    },
+    {
       "id": "error/variable/ambiguous",
       "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
       "op": "variable",
@@ -33474,7 +33785,55 @@
       },
       "expect": {
         "error": {
+          "candidates": [
+            "analysis/t2m",
+            "forecast/t2m"
+          ],
           "code": "ambiguous_variable",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/variable/not_at_the_root",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "/t2m"
+      },
+      "expect": {
+        "error": {
+          "code": "no_such_variable",
           "hasMessage": true
         }
       }

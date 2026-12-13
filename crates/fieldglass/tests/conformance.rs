@@ -251,6 +251,7 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/unsupported_template",
     "error/variable/ambiguous",
     "error/variable/no_such_variable",
+    "error/variable/not_at_the_root",
     "error/variable/wrong_addressing",
     "error/wrong_addressing",
     // A line's refusals (#172): the three a slice has, plus an axis to read

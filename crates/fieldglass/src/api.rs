@@ -1260,7 +1260,10 @@ api_type! {
         /// Units as the parameter's table states them, under the same rule as
         /// [`Field::units`].
         pub units: Option<String>,
-        /// The level, rendered — `"500 hPa"`, `"2 m above ground"`. `None`
+        /// The level's value as the message states it, without a unit, which
+        /// `level_type` names: `"85000"` for a GRIB2 isobaric surface,
+        /// which GRIB2 states in pascals, `"850"` for a GRIB1 one, which GRIB1
+        /// states in hectopascals, and `"10"` for 10 m above ground. `None`
         /// when the message states no level value: a GRIB1 surface or
         /// whole-column type, a GRIB2 surface coded missing, or a GRIB2
         /// product template that carries no surface (#775). A GRIB2 surface

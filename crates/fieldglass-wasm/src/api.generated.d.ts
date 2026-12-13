@@ -1306,6 +1306,10 @@ export interface Isoline {
  * * as a number when it reads as one and the key has a number, so `10.0`
  *   is the level `10` and `6` the step of a message 6 hours out. An integer,
  *   a decimal or an exponent reads as a number; `inf` and `NaN` do not;
+ * * for `step` alone, as a period when it reads as two numbers joined by
+ *   `-`, as eccodes' `stepRange` is written: `0-6` is the period from hour 0
+ *   to hour 6. A field at an instant has no period, and neither has a
+ *   period that starts where it ends, which eccodes writes as one number;
  * * `missing` (or `MISSING`, or `Missing`) is also a message that states no
  *   value for the key: `MessageInfo`'s field is `null`. For `step` that is
  *   `MessageInfo::forecast_hours`. It is still text as well, so `Missing`
@@ -1670,17 +1674,27 @@ export interface LonLatIsoline {
  *
  * The keys are read from what `Session::message` reports, not from
  * eccodes' keys of the same name, so a value is written as a message list
- * shows it: `level` is `92500` for a GRIB2 isobaric surface, which states
- * pascals, where eccodes' `level` is `925` in hectopascals; and `short_name`
- * is `MessageInfo::abbreviation`, which for an NCEP field is wgrib2's
- * `TMP`, where eccodes says `t`.
+ * shows it, which is not always eccodes' value:
+ *
+ * * a GRIB2 `level` is as the message states it, in the surface's SI unit:
+ *   `92500` for the 925 hPa isobaric surface, which GRIB2 states in pascals,
+ *   where eccodes' `level` is `925`. GRIB1 states an isobaric level in
+ *   hectopascals, so there it is `850`;
+ * * a GRIB2 `short_name` is `MessageInfo::abbreviation`, which is wgrib2's
+ *   name for every center: `TMP`, where eccodes says `t` or `2t`.
  *
  * | key | compared with |
  * |---|---|
  * | `short_name` | `MessageInfo::abbreviation` |
  * | `level_type` | `MessageInfo::level_type` |
  * | `level` | `MessageInfo::level` |
- * | `step` | `MessageInfo::forecast_hours` for a number, `MessageInfo::forecast` for any other text |
+ * | `step` | the hours to the end of the message's period for a number, the period for `a-b`, `MessageInfo::forecast` for any other text |
+ *
+ * Text that a table or the display wording supplies can change in any
+ * release: a `level_type` such as `Isobaric surface (Pa)`, a `level` that
+ * names a surface such as `Mean sea level`, and a `step` compared with
+ * `MessageInfo::forecast`. A filter meant to work across versions names a
+ * short name, a level by its number and a step by its hours.
  *
  * How one value is compared is `KeyCondition`'s.
  *
@@ -1691,26 +1705,47 @@ export interface LonLatIsoline {
  */
 export interface MessageFilter {
   /**
-   * The level, compared with `MessageInfo::level`: `92500`, `2`,
-   * `Mean sea level`.
+   * The level, compared with `MessageInfo::level`: `92500` (a GRIB2
+   * isobaric level, in pascals), `850` (a GRIB1 one, in hectopascals), `2`,
+   * or the name of a surface such as `Mean sea level`, which is table
+   * wording and can change in any release.
    */
   level?: KeyCondition | null;
   /**
    * The level's surface type, compared with `MessageInfo::level_type`:
-   * `Isobaric surface (Pa)`, `Ground or water surface`.
+   * `Isobaric surface (Pa)`, `Ground or water surface`. This is table
+   * wording, which can change in any release.
    */
   levelType?: KeyCondition | null;
   /**
    * The parameter's short name, compared with
-   * `MessageInfo::abbreviation`: `2t`, `TMP`, `WEASD`.
+   * `MessageInfo::abbreviation`: `2t`, `TMP`, `WEASD`. A GRIB2 message's
+   * is wgrib2's for every center, so ECMWF's 2 m temperature is `TMP`.
    */
   shortName?: KeyCondition | null;
   /**
-   * The step. A number is compared with `MessageInfo::forecast_hours`,
-   * the hours to the start of what the message describes, so `0` keeps an
-   * analysis and a `0–6h accum` alike. Any other text is compared with
+   * The step, as `grib_ls -w step=` reads it. A number is the hours to the
+   * end of what the message describes: the forecast hour of a field at an
+   * instant, and the end of a statistic's period, so `6` keeps a `0–6h`
+   * accumulation and not a `6–12h` one. `a-b` is eccodes' `stepRange`, the
+   * period from hour `a` to hour `b` exactly, so `0-6` keeps the `0–6h`
+   * accumulation alone. Any other text is compared with
    * `MessageInfo::forecast`, whose wording is for display and can change
    * in any release, so a filter kept across versions names the hours.
+   *
+   * The period is the one eccodes' `endStep` reads. For GRIB2 it is the
+   * time range of templates 4.8 to 4.12 within one run (Code Table 4.11
+   * type 2); a statistic over successive runs at one forecast time, type
+   * 1, has its step at that forecast time. For GRIB1 it is P1 to P2 of
+   * time-range indicators 2 to 5. Every other GRIB1 indicator has its step
+   * where `MessageInfo::forecast_hours` puts it, so an analysis
+   * (indicator 1) is at `0` whatever P1 holds, as FM 92 Code Table 5
+   * defines it. A period whose end has no length in hours, a month for
+   * instance, has no number, where eccodes counts a month as 30 days.
+   *
+   * `a-b` is the period this reads, which can differ from eccodes'
+   * `stepRange` text: for a month of 6-hour accumulations, whose `endStep`
+   * is 6, eccodes writes `0-262800`, and `0-6` finds it here.
    */
   step?: KeyCondition | null;
 }
@@ -1978,7 +2013,10 @@ export interface MessageInfo {
    */
   units: string | null;
   /**
-   * The level, rendered — `"500 hPa"`, `"2 m above ground"`. `None`
+   * The level's value as the message states it, without a unit, which
+   * `level_type` names: `"85000"` for a GRIB2 isobaric surface,
+   * which GRIB2 states in pascals, `"850"` for a GRIB1 one, which GRIB1
+   * states in hectopascals, and `"10"` for 10 m above ground. `None`
    * when the message states no level value: a GRIB1 surface or
    * whole-column type, a GRIB2 surface coded missing, or a GRIB2
    * product template that carries no surface (#775). A GRIB2 surface

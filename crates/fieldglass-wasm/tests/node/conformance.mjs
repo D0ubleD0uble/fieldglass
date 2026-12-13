@@ -298,7 +298,8 @@ function rasterObservation(raster) {
 }
 
 /** What the browser host answers for one case. Failures become the same
- *  `{ error: { code, hasMessage } }` shape the Rust runner records — and the
+ *  `{ error: { code, hasMessage } }` shape the Rust runner records, with an
+ *  `ambiguous_variable`'s `candidates` — and the
  *  code is really there, because `throw()` sets it on the JS `Error`. */
 /** Error codes only a *transport* can produce, which this binding does not have.
  *
@@ -361,12 +362,13 @@ function observe(caseSpec) {
   try {
     return run(caseSpec, new Uint8Array(bytes));
   } catch (e) {
-    return {
-      error: {
-        code: e && typeof e.code === 'string' ? e.code : null,
-        hasMessage: Boolean(e && e.message),
-      },
+    const error = {
+      code: e && typeof e.code === 'string' ? e.code : null,
+      hasMessage: Boolean(e && e.message),
     };
+    // The suite records an `ambiguous_variable`'s candidates (#1071).
+    if (error.code === 'ambiguous_variable') error.candidates = e.candidates;
+    return { error };
   }
 }
 
@@ -689,8 +691,8 @@ for (const entry of suite.cases) {
 for (const [op, want] of [
   ['messageListing', 16],
   ['vectorMismatch', 41],
-  ['findMessages', 15],
-  ['variable', 8],
+  ['findMessages', 20],
+  ['variable', 10],
 ]) {
   if ((reached.get(op) ?? 0) !== want) {
     failures += 1;

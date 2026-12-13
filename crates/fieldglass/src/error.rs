@@ -586,16 +586,22 @@ impl std::fmt::Display for Error {
                 FieldglassError::not_fetched(keys.clone()).to_string(),
                 location,
             ),
-            Self::NoSuchVariable { variable } => format!("no variable is called {variable:?}"),
+            Self::NoSuchVariable { variable } => {
+                format!(
+                    "no variable is called {}",
+                    fieldglass_core::quoted(variable)
+                )
+            }
             Self::AmbiguousVariable {
                 variable,
                 candidates,
             } => format!(
-                "{variable:?} could mean any of {} variables: {}",
+                "{} could mean any of {} variables: {}",
+                fieldglass_core::quoted(variable),
                 candidates.len(),
                 candidates
                     .iter()
-                    .map(|c| format!("{c:?}"))
+                    .map(|c| fieldglass_core::quoted(c))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),

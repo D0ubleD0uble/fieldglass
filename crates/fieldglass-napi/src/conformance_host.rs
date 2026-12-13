@@ -86,7 +86,8 @@
 //!
 //! `Error::code()` is the stable half of the API contract. Every refusal this
 //! `Handle` throws carries it (#1073, #1203), as the browser module's do, so an
-//! error observation is `{ error: { code, hasMessage } }` and is compared whole.
+//! error observation is `{ error: { code, hasMessage } }`, with the
+//! `candidates` of an `ambiguous_variable` (#1071), and is compared whole.
 //! A refusal that arrives without a code is a disagreement, not a bare failure.
 
 use super::*;
@@ -452,7 +453,12 @@ fn observe(case: &Case) -> Option<Value> {
 fn refusal(e: &RenderError) -> Value {
     match e.api() {
         Some(api) => {
-            json!({ "error": { "code": api.code(), "hasMessage": !api.message().is_empty() } })
+            let mut error = json!({ "code": api.code(), "hasMessage": !api.message().is_empty() });
+            // The suite records an `ambiguous_variable`'s candidates (#1071).
+            if let fieldglass::Error::AmbiguousVariable { candidates, .. } = api {
+                error["candidates"] = json!(candidates);
+            }
+            json!({ "error": error })
         }
         None => json!({ "error": { "code": null, "hasMessage": !e.reason().is_empty() } }),
     }
@@ -610,8 +616,8 @@ fn this_host_agrees_with_the_conformance_suite() {
         ("AxisValues", 14),
         ("MessageListing", 16),
         ("VectorMismatch", 41),
-        ("FindMessages", 15),
-        ("Variable", 8),
+        ("FindMessages", 20),
+        ("Variable", 10),
     ] {
         assert_eq!(
             reached.get(op).copied().unwrap_or(0),

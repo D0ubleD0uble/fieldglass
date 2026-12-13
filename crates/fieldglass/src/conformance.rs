@@ -1929,6 +1929,8 @@ fn find_cases() -> Vec<Case> {
     let uv2 = "fieldglass/tests/fixtures/uv_mismatch.grib2";
     let members = "fieldglass/tests/fixtures/uv_members.grib2";
     let derived = "fieldglass/tests/fixtures/uv_derived.grib2";
+    let apcp = "fieldglass/tests/fixtures/nbm_core_co_apcp.grib2";
+    let tpg100 = "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2";
     let same_name = "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc";
     let grouped = format!("{NC}netcdf4_grouped.nc");
     let ersst = format!("{NC}ersst_v5_187001_cdf1.nc");
@@ -2018,6 +2020,33 @@ fn find_cases() -> Vec<Case> {
             derived,
             empty().short_name(one_of(&["VGRD"])).step(one_of(&["+0h"])),
         ),
+        // A statistic's step is where its period ends, and `a-b` is the
+        // period, as `grib_ls -w step=` and `stepRange=` read them.
+        find(
+            "nbm_apcp/find_messages/step_at_the_end",
+            apcp,
+            empty().step(one_of(&["1"])),
+        ),
+        find(
+            "nbm_apcp/find_messages/step_not_at_the_start",
+            apcp,
+            empty().step(one_of(&["0"])),
+        ),
+        find(
+            "tpg100/find_messages/step_at_the_end",
+            tpg100,
+            empty().step(one_of(&["36"])),
+        ),
+        find(
+            "tpg100/find_messages/step_range",
+            tpg100,
+            empty().step(one_of(&["12-36"])),
+        ),
+        find(
+            "tpg100/find_messages/step_not_at_the_start",
+            tpg100,
+            empty().step(one_of(&["12", "0-36"])),
+        ),
         find(
             "error/find_messages/no_values",
             uv1,
@@ -2036,7 +2065,9 @@ fn find_cases() -> Vec<Case> {
             "/analysis/t2m",
         ),
         variable("same_name/variable/root_and_nested", same_name, "msl"),
+        variable("same_name/variable/from_the_root", same_name, "/msl"),
         variable("error/variable/ambiguous", same_name, "t2m"),
+        variable("error/variable/not_at_the_root", same_name, "/t2m"),
         variable(
             "grouped/variable/end_of_a_path",
             &grouped,
@@ -2396,9 +2427,15 @@ fn axis_value(axis: &AxisValues) -> Value {
 /// The observation for a failed call.
 ///
 /// The message is deliberately reduced to "is there one": `code` is the stable
-/// half of the contract and `message` is prose a reword should not redden.
+/// half of the contract and `message` is prose a reword should not redden. An
+/// `ambiguous_variable` refusal adds its `candidates`, which are data a host
+/// offers its user rather than prose (#1071).
 fn error_value(e: &Error) -> Value {
-    json!({ "error": { "code": e.code(), "hasMessage": !e.message().is_empty() } })
+    let mut error = json!({ "code": e.code(), "hasMessage": !e.message().is_empty() });
+    if let Error::AmbiguousVariable { candidates, .. } = e {
+        error["candidates"] = json!(candidates);
+    }
+    json!({ "error": error })
 }
 
 /// Decode options from a case's [`Args`]: [`Args::decode_options`] read the
