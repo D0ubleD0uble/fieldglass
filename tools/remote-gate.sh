@@ -28,10 +28,10 @@ echo "== end environment"
 export CARGO_BUILD_JOBS=4
 
 # CARGO_TARGET_DIR stays at the default target/, so the runner's warm target/
-# is reused between jobs. build.build-dir is not set in the repo: the desktop's
-# /mnt/SSD_Games/cargo-build comes from the machine-local ~/Code/rust/.cargo/
-# config.toml, which does not exist on the runner, so there is nothing to
-# override here. Overriding it would also move the desktop's local runs.
+# is reused between jobs. build.build-dir is not set in the repo. A developer's
+# machine-local cargo config outside the repo may set it, but the runner has
+# none, so there is nothing to override here. Overriding it would also move
+# local runs.
 
 # rustdoc's search index grows without bound in a reused target/doc, and one
 # run spent about 48 s per rustdoc call rewriting it. Start from a clean one.
