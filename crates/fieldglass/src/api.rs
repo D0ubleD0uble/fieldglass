@@ -1337,6 +1337,13 @@ api_type! {
         /// (`"Ground or water surface"`), whether or not the message states a
         /// value for it (#1396), and so is any GRIB2 surface with no scaled
         /// value, because Code Table 4.5's entry is the description.
+        ///
+        /// A filter's `level` does not compare this text. It compares
+        /// eccodes' `level` (see [`MessageFilter`](crate::MessageFilter)):
+        /// hectopascals on an isobaric surface, a layer by its first surface,
+        /// and a scaled GRIB2 value as the decimal the message states, so the
+        /// 10-40 cm layer is `10` and sigma 9950 with scale factor 4 is
+        /// `0.995`.
         pub level: Option<String>,
         /// The level's surface type on its own, for grouping messages that
         /// share a surface at different values. `None` for a GRIB2 product
