@@ -15,7 +15,7 @@
 //! The Mercator and Gaussian grids share this longitude handling and differ
 //! only in how they space their rows.
 
-use super::{GridIndex, axis_position, within_margin};
+use super::{GridIndex, axis_position, lon_step, within_margin};
 
 /// A regular latitude/longitude grid — GRIB1 `grid_type` 0, GRIB2 template
 /// 3.0. Both axes are evenly spaced in degrees, so the two stated corners
@@ -214,13 +214,15 @@ pub(super) fn latlon_inverse_within(
 /// the inverse reads it, rather than doubling back west. It is returned in the
 /// grid's own frame and may exceed 360°; see [`super::normalize_lon`].
 pub fn latlon_point(p: &LatLonParams, i: u32, j: u32) -> Option<(f64, f64)> {
-    if p.ni < 2 || p.nj < 2 {
+    if p.ni < 1 || p.nj < 1 {
         return None;
     }
-    let east_span = eastward_lon_span(p.lon_first, p.lon_last);
+    // A one-row grid sits at `lat_first` and a one-column grid at `lon_first`,
+    // which is where the message puts its first point; the other axis runs
+    // between its own corners as ever (#1986).
     Some((
         axis_position(p.lat_first, p.lat_last, p.nj, j),
-        p.lon_first + i as f64 * (east_span / (p.ni as f64 - 1.0)),
+        p.lon_first + i as f64 * lon_step(p.lon_first, p.lon_last, p.ni),
     ))
 }
 #[cfg(test)]

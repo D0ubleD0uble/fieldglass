@@ -17,7 +17,8 @@
 
 use super::latlon::{LatLonParams, eastward_lon_span, latlon_inverse, latlon_inverse_within};
 use super::{
-    DEG2RAD, GridIndex, LonLatBox, RAD2DEG, axis_position, enclosing_lon_arc, snap_to_range,
+    DEG2RAD, GridIndex, LonLatBox, RAD2DEG, axis_position, enclosing_lon_arc, lon_step,
+    snap_to_range,
 };
 
 /// A regular lat/lon grid laid out on a *rotated* sphere: the geographic south
@@ -270,12 +271,11 @@ impl RotatedLatLonProjector {
 /// `unrotate_latlon` (the same routine, matching eccodes, that the bbox walk
 /// uses).
 pub fn rotated_latlon_point(p: &RotatedLatLonParams, i: u32, j: u32) -> Option<(f64, f64)> {
-    if p.ni < 2 || p.nj < 2 {
+    if p.ni < 1 || p.nj < 1 {
         return None;
     }
-    let east_span = eastward_lon_span(p.lon_first, p.lon_last);
     let rlat = axis_position(p.lat_first, p.lat_last, p.nj, j);
-    let rlon = p.lon_first + i as f64 * (east_span / (p.ni as f64 - 1.0));
+    let rlon = p.lon_first + i as f64 * lon_step(p.lon_first, p.lon_last, p.ni);
     Some(unrotate_latlon(
         rlat,
         rlon,
