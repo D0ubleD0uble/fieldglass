@@ -70,7 +70,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use fieldglass_core::array::{ArraySource, CfUnpacking};
+use fieldglass_core::array::ArraySource;
 use fieldglass_core::bytes::ObjectSource;
 use fieldglass_core::cf::{RenderableArray, values_out_of_range};
 use fieldglass_core::projection::LatLonParams;
@@ -80,6 +80,7 @@ use fieldglass_core::{FieldglassError, GridGeometry};
 use super::wrong_addressing;
 use super::{
     Arrays, DecodeOptions, Reader, Session, array_units, axes_past_any_degree, build_field,
+    physical_region,
 };
 #[cfg(any(feature = "grib1", feature = "grib2"))]
 use crate::api::Addressing;
@@ -550,11 +551,12 @@ impl Session {
             .map_err(FieldglassError::from)?;
         let width = usize::try_from(ni).map_err(|_| too_large())?;
         let height = usize::try_from(nj).map_err(|_| too_large())?;
-        let mut raw: Vec<Option<f64>> = vec![None; cells];
+        let mut values: Vec<Option<f64>> = vec![None; cells];
         let mut offset = 0usize;
         for run in &window.columns {
             let run_width = usize::try_from(run.end - run.start).map_err(|_| too_large())?;
-            let block = source.read_region(&window.var.name, &window.region(run))?;
+            // In physical units, by the rule the region gives.
+            let block = physical_region(source, &window.var.name, &window.region(run))?;
             if block.len() != run_width * height {
                 return Err(Error::decode(format!(
                     "a {height} x {run_width} region of {} read back {} values",
@@ -571,16 +573,11 @@ impl Session {
                     } else {
                         i * height + j
                     };
-                    raw[j * width + offset + i] = block[at];
+                    values[j * width + offset + i] = block[at];
                 }
             }
             offset += run_width;
         }
-        let attributes = source
-            .array(&window.var.name)
-            .map(|d| d.attributes.as_slice())
-            .unwrap_or_default();
-        let values = CfUnpacking::from_attributes(attributes).apply_owned(raw);
         let geometry = GridGeometry::LatLon(window_params(&window));
         let ni = u32::try_from(ni).map_err(|_| too_large())?;
         let nj = u32::try_from(nj).map_err(|_| too_large())?;

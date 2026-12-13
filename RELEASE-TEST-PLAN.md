@@ -281,6 +281,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
+| `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 
 ---
 
@@ -896,6 +897,28 @@ EOF
       `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc` and render
       `sst`. The subtitle ends `time 1870-01-01`. Failure looks like `time 0
       minutes since 1870-01-01 00:00`, as 0.6.2 showed it.
+
+---
+
+## 11. GRIB1 ensemble members show which member they are (#1793)
+
+`F: crates/fieldglass/tests/fixtures/uv_members.grib1`, five wind messages
+built from GRIB1 ensemble members: `#0` to `#2` from ECMWF's local definition
+1 (`10u` member 1, `10v` member 1, `10v` member 7), and `#3` and `#4` from
+NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
+
+- [ ] **The list shows each member.** Open the file with *Open With…*,
+      *Fieldglass Viewer*. The list has a member column reading `1`, `1`,
+      `7`, `1` and `5`, top to bottom. Failure looks like no member column,
+      as 0.6 showed for every GRIB1 file, or a `—` in any row.
+- [ ] **Two members' arrows say so.** Render `#0` and turn on Arrows with
+      `#2` as the V component. The arrows draw, with a note that says
+      `U is member 1 and V member 7.` Pick `#1` as the V component instead:
+      the note goes. Failure looks like no note for `#2`, or a note for `#1`.
+- [ ] **An analysis shows no member.** Open
+      `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1`, an
+      ECMWF analysis that eccodes reads `number` 0 from. Its list has no
+      member column. Failure looks like a member column reading `0`.
 
 ---
 

@@ -16,7 +16,7 @@ use common::{CLASSIC_LE, E, LONG, SHORT, Spec, build, e};
 use fieldglass_core::array::ArrayError;
 use fieldglass_core::testing::Recording;
 use fieldglass_geotiff::{
-    Block, ByteRange, ByteSource, FieldglassError, Ifd, MAX_BLOCK_BYTES, SampleType, Samples, Tiff,
+    Block, ByteRange, ByteSource, FieldglassError, Ifd, SampleType, Samples, Tiff,
 };
 use serde_json::Value;
 
@@ -58,6 +58,10 @@ const DATA: &[Fixture] = &[
     fixture!("planar_strips_be_f64_3band_deflate_pred3"),
     fixture!("chunky_tiles_be_i32_3band_deflate_pred2"),
     fixture!("cog_f32_zstd22"),
+    // Added for the array source (#1980).
+    fixture!("nodata_frac_f32"),
+    fixture!("nodata_nan_f32"),
+    fixture!("scaled_i16_3band"),
 ];
 
 /// The imagery fixtures, refused by decision (#1975).
@@ -199,8 +203,8 @@ fn values_equal_gdals_on_every_data_fixture() {
             compared += 1;
         }
     }
-    // 19 images and 4 overviews; uncompressed only without `codecs`.
-    let expected = if cfg!(feature = "codecs") { 23 } else { 2 };
+    // 22 images and 4 overviews; uncompressed only without `codecs`.
+    let expected = if cfg!(feature = "codecs") { 26 } else { 2 };
     assert_eq!(compared, expected);
 }
 
@@ -657,11 +661,13 @@ impl ByteSource for Huge<'_> {
     }
 }
 
+/// Without `codecs` the IFD is refused before its blocks are looked at.
+#[cfg(feature = "codecs")]
 #[test]
 fn a_compressed_block_stored_past_what_it_could_hold_is_refused_unread() {
     let mut entries = strip_entries(16, 4, 4, 8);
     entries.push(e(273, LONG, &[1 << 30]));
-    entries.push(e(279, LONG, &[2 * MAX_BLOCK_BYTES + 1]));
+    entries.push(e(279, LONG, &[2 * fieldglass_geotiff::MAX_BLOCK_BYTES + 1]));
     let bytes = build(CLASSIC_LE, &[entries]).bytes;
     let source = Huge(&bytes);
     let tiff = Tiff::read(&source).unwrap();
@@ -684,7 +690,7 @@ fn one_big_strip(width: u64, height: u64, bits: u64, format: u64) -> Vec<u8> {
         e(257, LONG, &[height]),
         e(258, SHORT, &[bits]),
         e(339, SHORT, &[format]),
-        e(259, SHORT, &[8]),
+        e(259, SHORT, &[1]),
         e(273, LONG, &[8]),
         e(279, LONG, &[1]),
     ];
@@ -881,7 +887,10 @@ fn a_predictor_on_blocks_libtiff_runs_none_over_is_ignored_as_gdal_ignores_it() 
     let tiff = equals_gdal_per_ifd(&hand!("predictor_ignored"));
     for (i, ifd) in tiff.ifds().iter().enumerate() {
         assert_eq!(ifd.predictor(), 1, "IFD {i}");
-        assert!(ifd.decode_refusal().is_none(), "IFD {i}");
+        // Without `codecs` a PackBits IFD is refused as compressed.
+        if cfg!(feature = "codecs") || ifd.compression() == 1 {
+            assert!(ifd.decode_refusal().is_none(), "IFD {i}");
+        }
         assert!(
             tiff.problems().iter().any(|p| p.ifd() == i
                 && p.tag() == Some(317)
@@ -1000,5 +1009,100 @@ fn an_unwritten_blocks_no_data_is_cast_as_gdal_casts_it() {
             (Samples::F32(g), Samples::F32(w)) if w[0].is_nan() => assert!(g[0].is_nan()),
             _ => assert_eq!(&got, want, "{bits} bits, format {format}, {text:?}"),
         }
+    }
+}
+
+/// `PhotometricInterpretation`: a value no TIFF specification or registered
+/// extension defines is damage, refused as `Parse` before any imagery
+/// refusal (#1061, #1980). One that is defined is imagery this crate leaves
+/// alone, as before.
+#[test]
+fn a_photometric_interpretation_nothing_defines_is_damage() {
+    let read = |photometric: u64| {
+        let mut entries = strip_entries(4, 1, 1, 1);
+        entries.push(e(262, SHORT, &[photometric]));
+        let bytes = with_strips(CLASSIC_LE, &entries, &[vec![0; 4]]);
+        let tiff = Tiff::read(&bytes).unwrap();
+        let refusal = tiff.ifds()[0].decode_refusal();
+        let err = tiff.ifds()[0].read_region(&bytes[..], &whole(&tiff.ifds()[0]));
+        (refusal, err.err())
+    };
+    for p in [7, 11, 999, 32_767, 65_535] {
+        let (refusal, err) = read(p);
+        let err = err.expect("refused");
+        assert!(
+            matches!(err.kind(), FieldglassError::Parse(m)
+                if m.contains(&format!("photometric interpretation {p} is none"))),
+            "{p}: {err}"
+        );
+        assert_eq!(refusal.map(|r| r.to_string()), Some(err.to_string()));
+    }
+    for p in [
+        2, 3, 5, 6, 8, 9, 10, 32_803, 32_844, 32_845, 34_892, 51_177, 52_527,
+    ] {
+        let err = read(p).1.expect("refused");
+        assert!(
+            matches!(err.kind(), FieldglassError::UnsupportedSection(m) if m.contains("not a data field")),
+            "{p}: {err}"
+        );
+    }
+    // Black- and white-is-zero decode.
+    for p in [0, 1] {
+        assert!(read(p).0.is_none(), "{p}");
+    }
+}
+
+/// A compressed IFD in a build without `codecs` is refused before anything
+/// is read, so `decode_refusal` says so; with the feature it decodes
+/// (#1980).
+#[test]
+fn whether_a_compressed_ifd_decodes_is_known_before_reading() {
+    for code in [5, 8, 32_946, 32_773, 50_000] {
+        let bytes = with_strips(CLASSIC_LE, &strip_entries(4, 1, 1, code), &[vec![0; 4]]);
+        let tiff = Tiff::read(&bytes).unwrap();
+        let refusal = tiff.ifds()[0].decode_refusal();
+        if cfg!(feature = "codecs") {
+            assert!(refusal.is_none(), "{code}: {refusal:?}");
+        } else {
+            assert!(
+                matches!(refusal.as_ref().map(FieldglassError::kind),
+                    Some(FieldglassError::UnsupportedSection(m)) if m.contains("`codecs`")),
+                "{code}: {refusal:?}"
+            );
+        }
+    }
+    let bytes = with_strips(CLASSIC_LE, &strip_entries(4, 1, 1, 1), &[vec![0; 4]]);
+    assert!(
+        Tiff::read(&bytes).unwrap().ifds()[0]
+            .decode_refusal()
+            .is_none()
+    );
+}
+
+/// libtiff runs a predictor inside its LZW, Deflate, PixarLog, LZMA and
+/// ZSTD codecs and no other (#1980): under any other compression the tag
+/// reads as 1 and is listed as ignored.
+#[test]
+fn the_predictor_is_kept_only_where_libtiff_runs_one() {
+    let read = |compression: u64| {
+        let mut entries = strip_entries(4, 1, 1, compression);
+        entries.push(e(317, SHORT, &[2]));
+        let bytes = with_strips(CLASSIC_LE, &entries, &[vec![0; 4]]);
+        Tiff::read(&bytes).unwrap()
+    };
+    let ignored = |tiff: &Tiff| {
+        tiff.problems()
+            .iter()
+            .any(|p| p.tag() == Some(317) && p.action() == fieldglass_geotiff::Action::TagIgnored)
+    };
+    for code in [5, 8, 32_909, 32_946, 34_925, 50_000] {
+        let tiff = read(code);
+        assert_eq!(tiff.ifds()[0].predictor(), 2, "{code}");
+        assert!(!ignored(&tiff), "{code}");
+    }
+    for code in [1, 2, 7, 32_773, 34_887, 50_001, 12_345] {
+        let tiff = read(code);
+        assert_eq!(tiff.ifds()[0].predictor(), 1, "{code}");
+        assert!(ignored(&tiff), "{code}: {:?}", tiff.problems());
     }
 }

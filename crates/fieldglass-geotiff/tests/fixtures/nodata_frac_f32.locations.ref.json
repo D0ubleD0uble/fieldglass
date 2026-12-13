@@ -1,0 +1,148 @@
+{
+  "encoding": "values as gdallocationinfo prints them (%.15g), raw: no scale or offset",
+  "oracle": "gdallocationinfo -xml, ghcr.io/osgeo/gdal@sha256:885caba325a405ab08793feba1510170ef19d9758c41849f8554ac97e7221dd3 (GDAL 3.12.2)",
+  "pixels": [
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "630.168701171875"
+        }
+      ],
+      "line": 0,
+      "pixel": 0,
+      "query": [
+        0,
+        0
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "576.933349609375"
+        }
+      ],
+      "line": 5,
+      "pixel": 10,
+      "query": [
+        10,
+        5
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "-9999.900390625"
+        }
+      ],
+      "line": 47,
+      "pixel": 63,
+      "query": [
+        63,
+        47
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "-9999.900390625"
+        }
+      ],
+      "line": 2,
+      "pixel": 60,
+      "query": [
+        60,
+        2
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "288.254699707031"
+        }
+      ],
+      "line": 24,
+      "pixel": 31,
+      "query": [
+        31,
+        24
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "438.449890136719"
+        }
+      ],
+      "line": 40,
+      "pixel": 5,
+      "query": [
+        5,
+        40
+      ]
+    }
+  ],
+  "points": [
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "568.333801269531"
+        }
+      ],
+      "line": 9,
+      "pixel": 7,
+      "query": [
+        48.0,
+        -16.5
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "-9999.900390625"
+        }
+      ],
+      "line": 0,
+      "pixel": 61,
+      "query": [
+        50.7,
+        -16.05
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "253.450622558594"
+        }
+      ],
+      "line": 35,
+      "pixel": 30,
+      "query": [
+        49.123,
+        -17.777
+      ]
+    },
+    {
+      "bands": [
+        {
+          "band": 1,
+          "value": "466.263488769531"
+        }
+      ],
+      "line": 47,
+      "pixel": 0,
+      "query": [
+        47.63,
+        -18.37
+      ]
+    }
+  ]
+}

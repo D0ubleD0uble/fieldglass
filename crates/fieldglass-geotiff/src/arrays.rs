@@ -1,0 +1,530 @@
+//! A GeoTIFF's images as named arrays, through core's [`ArraySource`]
+//! (#1980): the seam NetCDF and Zarr already present, so a host lists, reads,
+//! places and unpacks a GeoTIFF the way it does those.
+
+use fieldglass_core::quoted;
+use std::ops::Range;
+
+use fieldglass_core::array::{
+    ArrayDescription, ArraySource, Attribute, CfUnpacking, ChunkGrid, Dimension, ElementType,
+    Group, LeftOut, LeftOutCause,
+};
+use fieldglass_core::cf::{SOURCE_ONLY, SlicePlacement};
+use fieldglass_core::projection::{GridFingerprint, GridGeometry};
+use fieldglass_core::{ByteSource, FieldglassError};
+
+use crate::{BandMetadata, BlockLayout, Ifd, SampleType, Samples, Tiff};
+
+/// The name of a file's first image as an array: `band_data`, as rioxarray
+/// names a GeoTIFF's data variable. Stable.
+pub const BAND_DATA: &str = "band_data";
+
+/// A GeoTIFF's images, presented as arrays over the source they are read
+/// from.
+///
+/// # Arrays
+///
+/// Each full-resolution image ([`Tiff::images`]) is one array; its overviews
+/// and masks are not arrays. The names are stable:
+///
+/// - the first image is [`BAND_DATA`] (`band_data`), as rioxarray names it;
+/// - each later image, a page that is a separate image, is `image_<n>`,
+///   where `n` is its index in [`Tiff::images`]: `image_1`, `image_2`.
+///
+/// Each array's axes are `(band, y, x)`: the image's bands, then its rows
+/// from the first stored, then its columns. A later image names an axis the
+/// same as the first image does when it has as many points along it, and
+/// `band_<n>`, `y_<n>` or `x_<n>` when it does not, so axes of one length
+/// are shared and axes of two are never confused. The chunks are the
+/// strips or tiles, one band of them for a planar image.
+///
+/// Each array's element type is its samples'. Its attributes are those CF
+/// would give it: `_FillValue`, from `GDAL_NODATA` as [`Ifd::nodata`] casts
+/// it to the samples' type, and `missing_value` for the second value an
+/// integer band's fractional no-data masks; and from `GDAL_METADATA`, `scale_factor`,
+/// `add_offset`, `units` and `long_name` (a band's description), each only
+/// when every band states the same. A band that states its own scale or
+/// offset is unpacked by its own ([`ArraySource::unpacking`]).
+///
+/// An image whose pixels this crate does not decode (imagery, by owner
+/// decision on #1975; a sample type or compression not decoded; an IFD a
+/// decode refuses as damaged) is still an array, so its structure shows,
+/// and is listed by [`ArraySource::undecodable`] with the refusal a read
+/// gives.
+///
+/// # Placement
+///
+/// The slice on axes `(1, 2)`, `(y, x)`, is placed by the image's own tags
+/// ([`Ifd::grid_geometry`]), ahead of any CF rule
+/// ([`ArraySource::stated_placement`]). A CRS or transform the crate does
+/// not place is drawn in its own raster, labeled
+/// [`SOURCE_ONLY`](fieldglass_core::cf::SOURCE_ONLY); tags that are damaged
+/// are the placement's error. An image with no model tags, and any other
+/// pair of axes, is left to CF, which places nothing here.
+pub struct GeoTiffArrays<S = Vec<u8>> {
+    source: S,
+    tiff: Tiff,
+    group: Group,
+    images: Vec<ImageArray>,
+}
+
+impl<S> std::fmt::Debug for GeoTiffArrays<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GeoTiffArrays")
+            .field("tiff", &self.tiff)
+            .field("group", &self.group)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One image, as an array.
+struct ImageArray {
+    name: String,
+    /// Its IFD, by index in [`Tiff::ifds`].
+    ifd: usize,
+    /// Each band's mask-and-scale.
+    rules: Vec<CfUnpacking>,
+    /// Each band's scale and offset, as bits. The no-data value is the
+    /// IFD's, so two bands whose pairs are equal have the same rule, though
+    /// a NaN fill keeps the rules themselves from comparing equal.
+    pairs: Vec<(u64, u64)>,
+}
+
+impl ImageArray {
+    /// The one rule for bands `bands`, or `None` when they differ, when the
+    /// range is empty, or when it runs past the last band.
+    fn rule(&self, bands: Range<u64>) -> Option<&CfUnpacking> {
+        let start = usize::try_from(bands.start).ok()?;
+        let end = usize::try_from(bands.end).ok()?;
+        let all = self.pairs.get(start..end)?;
+        let &first = all.first()?;
+        all.iter()
+            .all(|&pair| pair == first)
+            .then(|| self.rules.get(start))
+            .flatten()
+    }
+}
+
+impl<S: ByteSource> GeoTiffArrays<S> {
+    /// Read `source`'s structure ([`Tiff::read`]) and present its images.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Tiff::read`].
+    pub fn open(source: S) -> Result<Self, FieldglassError> {
+        let tiff = Tiff::read(&source)?;
+        Ok(Self::new(source, tiff))
+    }
+}
+
+impl<S> GeoTiffArrays<S> {
+    /// Present the images of `tiff`, read from `source`.
+    #[must_use]
+    pub fn new(source: S, tiff: Tiff) -> Self {
+        let mut group = Group {
+            name: String::new(),
+            attributes: Vec::new(),
+            dimensions: Vec::new(),
+            arrays: Vec::new(),
+            groups: Vec::new(),
+        };
+        let mut images = Vec::new();
+        let mut first_shape: Option<[u64; 3]> = None;
+        for (n, image) in tiff.images().iter().enumerate() {
+            let Some(ifd) = tiff.ifds().get(image.ifd()) else {
+                continue;
+            };
+            let name = if n == 0 {
+                BAND_DATA.to_owned()
+            } else {
+                format!("image_{n}")
+            };
+            let shape = [
+                u64::from(ifd.samples_per_pixel()),
+                ifd.height(),
+                ifd.width(),
+            ];
+            let first = *first_shape.get_or_insert(shape);
+            let dims: Vec<String> = ["band", "y", "x"]
+                .iter()
+                .zip(shape.iter().zip(first))
+                .map(|(axis, (&len, first))| {
+                    if len == first {
+                        (*axis).to_owned()
+                    } else {
+                        format!("{axis}_{n}")
+                    }
+                })
+                .collect();
+            for (dim, &length) in dims.iter().zip(&shape) {
+                if !group.dimensions.iter().any(|d| d.name == *dim) {
+                    group.dimensions.push(Dimension {
+                        name: dim.clone(),
+                        length,
+                    });
+                }
+            }
+            let rules: Vec<CfUnpacking> = (0..ifd.samples_per_pixel())
+                .map(|band| CfUnpacking::from_attributes(&band_attributes(ifd, band)))
+                .collect();
+            let pairs = (0..ifd.samples_per_pixel())
+                .map(|band| {
+                    let meta = ifd.band_metadata(band);
+                    (
+                        meta.scale().unwrap_or(1.0).to_bits(),
+                        meta.offset().unwrap_or(0.0).to_bits(),
+                    )
+                })
+                .collect();
+            group.arrays.push(ArrayDescription {
+                name: name.clone(),
+                element_type: element_type(ifd),
+                dimensions: dims,
+                attributes: array_attributes(ifd),
+                chunk_grid: chunk_grid(ifd, shape),
+            });
+            images.push(ImageArray {
+                name,
+                ifd: image.ifd(),
+                rules,
+                pairs,
+            });
+        }
+        Self {
+            source,
+            tiff,
+            group,
+            images,
+        }
+    }
+
+    /// The file's structure.
+    #[must_use]
+    pub fn tiff(&self) -> &Tiff {
+        &self.tiff
+    }
+
+    /// The source the values are read from.
+    #[must_use]
+    pub fn source(&self) -> &S {
+        &self.source
+    }
+
+    /// The source, given back.
+    #[must_use]
+    pub fn into_source(self) -> S {
+        self.source
+    }
+
+    /// The IFD the array `array` is read from, or `None` for a name that is
+    /// no array here.
+    #[must_use]
+    pub fn ifd(&self, array: &str) -> Option<&Ifd> {
+        let image = self.image(array)?;
+        self.tiff.ifds().get(image.ifd)
+    }
+
+    fn image(&self, array: &str) -> Option<&ImageArray> {
+        self.images.iter().find(|i| i.name == array)
+    }
+
+    fn no_such_array(array: &str) -> FieldglassError {
+        FieldglassError::Parse(format!(
+            "this GeoTIFF holds no array {array}",
+            array = quoted(array)
+        ))
+    }
+}
+
+/// The no-data attributes: `_FillValue`, the value an unwritten block reads
+/// as, and `missing_value`, the other value GDAL's mask hides when an integer
+/// band's no-data has a fraction (see [`Ifd::nodata`]). `CfUnpacking` masks
+/// every value of both.
+fn fill_attributes(ifd: &Ifd) -> Vec<Attribute> {
+    let Some((fill, truncated)) = ifd.nodata_both() else {
+        return Vec::new();
+    };
+    let mut attributes = vec![Attribute::number("_FillValue", fill.to_f64())];
+    if let Some(truncated) = truncated {
+        attributes.push(Attribute::numbers(
+            "missing_value",
+            vec![truncated.to_f64()],
+        ));
+    }
+    attributes
+}
+
+/// The CF attributes one band's values are unpacked by.
+fn band_attributes(ifd: &Ifd, band: u16) -> Vec<Attribute> {
+    let meta = ifd.band_metadata(band);
+    let mut attributes = Vec::new();
+    attributes.extend(fill_attributes(ifd));
+    attributes.push(Attribute::number(
+        "scale_factor",
+        meta.scale().unwrap_or(1.0),
+    ));
+    attributes.push(Attribute::number(
+        "add_offset",
+        meta.offset().unwrap_or(0.0),
+    ));
+    attributes
+}
+
+/// The array's own attributes: what every band shares.
+fn array_attributes(ifd: &Ifd) -> Vec<Attribute> {
+    let mut attributes = Vec::new();
+    attributes.extend(fill_attributes(ifd));
+    let bands: Vec<&BandMetadata> = (0..ifd.samples_per_pixel())
+        .map(|b| ifd.band_metadata(b))
+        .collect();
+    // A number every band has alike, compared by its bits, when some band
+    // states it at all.
+    let number = |of: fn(&BandMetadata) -> Option<f64>, absent: f64| {
+        bands.iter().any(|b| of(b).is_some()).then_some(())?;
+        let first = of(bands.first()?).unwrap_or(absent);
+        bands
+            .iter()
+            .all(|b| of(b).unwrap_or(absent).to_bits() == first.to_bits())
+            .then_some(first)
+    };
+    // Text every band has alike, when it is not empty.
+    let text = |of: fn(&BandMetadata) -> Option<&str>| {
+        let first = of(bands.first()?).filter(|t| !t.is_empty())?;
+        bands
+            .iter()
+            .all(|b| of(b) == Some(first))
+            .then(|| first.to_owned())
+    };
+    if let Some(scale) = number(BandMetadata::scale, 1.0) {
+        attributes.push(Attribute::number("scale_factor", scale));
+    }
+    if let Some(offset) = number(BandMetadata::offset, 0.0) {
+        attributes.push(Attribute::number("add_offset", offset));
+    }
+    if let Some(units) = text(BandMetadata::units) {
+        attributes.push(Attribute::text("units", units));
+    }
+    if let Some(name) = text(BandMetadata::description) {
+        attributes.push(Attribute::text("long_name", name));
+    }
+    attributes
+}
+
+/// What tells apart two images whose placement this crate declines (#962):
+/// their size and every GeoTIFF tag, each written out field by field so the
+/// fingerprint stays the same from one version to the next.
+fn declined_fingerprint(ifd: &Ifd) -> GridFingerprint {
+    let geo = ifd.geo();
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&ifd.width().to_le_bytes());
+    bytes.extend_from_slice(&ifd.height().to_le_bytes());
+    let mut doubles = |tag: u16, values: Option<&[f64]>| {
+        bytes.extend_from_slice(&tag.to_le_bytes());
+        match values {
+            None => bytes.push(0),
+            Some(values) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&(values.len() as u64).to_le_bytes());
+                for v in values {
+                    bytes.extend_from_slice(&v.to_bits().to_le_bytes());
+                }
+            }
+        }
+    };
+    doubles(crate::tag::MODEL_PIXEL_SCALE, geo.model_pixel_scale());
+    doubles(crate::tag::MODEL_TIEPOINT, geo.model_tiepoint());
+    doubles(crate::tag::MODEL_TRANSFORMATION, geo.model_transformation());
+    doubles(crate::tag::GEO_DOUBLE_PARAMS, geo.double_params());
+    bytes.extend_from_slice(&crate::tag::GEO_KEY_DIRECTORY.to_le_bytes());
+    match geo.key_directory() {
+        None => bytes.push(0),
+        Some(keys) => {
+            bytes.push(1);
+            bytes.extend_from_slice(&(keys.len() as u64).to_le_bytes());
+            for k in keys {
+                bytes.extend_from_slice(&k.to_le_bytes());
+            }
+        }
+    }
+    bytes.extend_from_slice(&crate::tag::GEO_ASCII_PARAMS.to_le_bytes());
+    match geo.ascii_params_bytes.as_deref() {
+        None => bytes.push(0),
+        Some(text) => {
+            bytes.push(1);
+            bytes.extend_from_slice(&(text.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(text);
+        }
+    }
+    GridFingerprint::of(&bytes)
+}
+
+/// The samples' type as the array model names it.
+fn element_type(ifd: &Ifd) -> ElementType {
+    match ifd.sample_type() {
+        Some(SampleType::U8) => ElementType::Uint(8),
+        Some(SampleType::U16) => ElementType::Uint(16),
+        Some(SampleType::U32) => ElementType::Uint(32),
+        Some(SampleType::U64) => ElementType::Uint(64),
+        Some(SampleType::I8) => ElementType::Int(8),
+        Some(SampleType::I16) => ElementType::Int(16),
+        Some(SampleType::I32) => ElementType::Int(32),
+        Some(SampleType::I64) => ElementType::Int(64),
+        Some(SampleType::F32) => ElementType::Float(32),
+        Some(SampleType::F64) => ElementType::Float(64),
+        None => ElementType::Other(dtype(ifd)),
+    }
+}
+
+/// The samples' bits and format, spelled for a type the model doesn't name.
+fn dtype(ifd: &Ifd) -> String {
+    format!(
+        "bits {:?}, sample format {:?}",
+        ifd.bits_per_sample(),
+        ifd.sample_format()
+    )
+}
+
+/// The strips or tiles as the array's chunks: one band of them for a planar
+/// image, every band for a chunky one.
+fn chunk_grid(ifd: &Ifd, shape: [u64; 3]) -> Option<ChunkGrid> {
+    let per_pixel = if ifd.planar_configuration() == 2 {
+        1
+    } else {
+        shape[0]
+    };
+    let (rows, columns) = match ifd.blocks().layout() {
+        BlockLayout::Strips { rows_per_strip } => (rows_per_strip, ifd.width()),
+        BlockLayout::Tiles { width, length } => (length, width),
+    };
+    ChunkGrid::new(shape.to_vec(), vec![per_pixel, rows, columns]).ok()
+}
+
+/// Samples as the seam's values: each `Some`, as a double.
+fn to_values(samples: Samples) -> Vec<Option<f64>> {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "64-bit integers read as doubles"
+    )]
+    match samples {
+        Samples::U8(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::U16(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::U32(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::U64(v) => v.into_iter().map(|x| Some(x as f64)).collect(),
+        Samples::I8(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::I16(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::I32(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::I64(v) => v.into_iter().map(|x| Some(x as f64)).collect(),
+        Samples::F32(v) => v.into_iter().map(|x| Some(f64::from(x))).collect(),
+        Samples::F64(v) => v.into_iter().map(Some).collect(),
+    }
+}
+
+impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
+    fn group(&self) -> &Group {
+        &self.group
+    }
+
+    /// The image's samples over `region`, `(band, y, x)`, as stored: no
+    /// no-data, scale or offset applied. Every value is `Some`.
+    fn read_region(
+        &self,
+        array: &str,
+        region: &[Range<u64>],
+    ) -> Result<Vec<Option<f64>>, FieldglassError> {
+        let ifd = self.ifd(array).ok_or_else(|| Self::no_such_array(array))?;
+        Ok(to_values(ifd.read_region(&self.source, region)?))
+    }
+
+    /// Each band's values with that band's own rule.
+    fn read_region_physical(
+        &self,
+        array: &str,
+        region: &[Range<u64>],
+    ) -> Result<Vec<Option<f64>>, FieldglassError> {
+        let image = self
+            .image(array)
+            .ok_or_else(|| Self::no_such_array(array))?;
+        let mut values = self.read_region(array, region)?;
+        // `read_region` checked the region: three ranges, inside the image.
+        let (Some(bands), Some(rows), Some(columns)) =
+            (region.first(), region.get(1), region.get(2))
+        else {
+            return Ok(values);
+        };
+        let per_band = usize::try_from((rows.end - rows.start) * (columns.end - columns.start))
+            .unwrap_or(usize::MAX)
+            .max(1);
+        for (band, chunk) in (bands.start..bands.end).zip(values.chunks_mut(per_band)) {
+            let Some(rule) = usize::try_from(band).ok().and_then(|b| image.rules.get(b)) else {
+                continue;
+            };
+            for cell in chunk {
+                *cell = cell.and_then(|v| rule.value(v));
+            }
+        }
+        Ok(values)
+    }
+
+    /// The arrays whose pixels a read refuses, each with that refusal: see
+    /// [`Ifd::decode_refusal`].
+    fn undecodable(&self) -> Vec<LeftOut> {
+        self.images
+            .iter()
+            .filter_map(|image| {
+                let ifd = self.tiff.ifds().get(image.ifd)?;
+                let refusal = ifd.decode_refusal()?;
+                let cause = if ifd.sample_type().is_none() {
+                    LeftOutCause::UnsupportedDtype { dtype: dtype(ifd) }
+                } else if matches!(refusal.kind(), FieldglassError::Parse(_)) {
+                    LeftOutCause::UnreadableMetadata
+                } else {
+                    LeftOutCause::Unsupported
+                };
+                Some(LeftOut {
+                    name: image.name.clone(),
+                    reason: refusal.to_string(),
+                    cause,
+                })
+            })
+            .collect()
+    }
+
+    /// The image's own placement, on its `(y, x)` axes (see
+    /// [the type](GeoTiffArrays#placement)).
+    fn stated_placement(
+        &self,
+        array: &str,
+        y_dim: usize,
+        x_dim: usize,
+    ) -> Option<Result<SlicePlacement, FieldglassError>> {
+        if (y_dim, x_dim) != (1, 2) {
+            return None;
+        }
+        let ifd = self.ifd(array)?;
+        let geometry = match ifd.grid_geometry() {
+            Ok(Some(geometry)) => geometry,
+            Ok(None) => return None,
+            Err(e) if matches!(e.kind(), FieldglassError::UnsupportedSection(_)) => {
+                // Two images this declines are still told apart (#962).
+                GridGeometry::Unsupported {
+                    label: SOURCE_ONLY.to_owned(),
+                    declared: Some(declined_fingerprint(ifd)),
+                }
+            }
+            Err(e) => return Some(Err(e)),
+        };
+        Some(Ok(SlicePlacement {
+            geometry,
+            scan: None,
+        }))
+    }
+
+    /// The rule the bands of `region` share: a band's own for a region of
+    /// one band, and `None` when the bands it covers scale or offset
+    /// differently, or when it is no region of the array (an empty or
+    /// out-of-range band axis).
+    fn unpacking(&self, array: &str, region: &[Range<u64>]) -> Option<CfUnpacking> {
+        let image = self.image(array)?;
+        image.rule(region.first()?.clone()).cloned()
+    }
+}

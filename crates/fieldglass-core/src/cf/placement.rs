@@ -7,6 +7,11 @@
 //!
 //! # The order, and why
 //!
+//! Before any of these, a placement the container states itself
+//! ([`ArraySource::stated_placement`]), as a GeoTIFF states its own in its
+//! tags. It is returned as given, and nothing below is tried. NetCDF and Zarr
+//! state none, so for them the order starts at step 1.
+//!
 //! 1. 2-D coordinates. A pair of 2-D latitude and longitude arrays gives the
 //!    position of every cell outright, and no formula could do better, so they
 //!    come first. [`curvilinear_lookup`] builds a spatial index over them, and
@@ -378,6 +383,12 @@ fn place(
             entry.dims.len(),
         ));
     };
+    // (0) A placement the container states itself, such as a GeoTIFF's own
+    // tags (#1980), ahead of every CF rule: it reads no coordinate, so
+    // `absent` has nothing to answer for.
+    if let Some(stated) = source.stated_placement(array, y_dim, x_dim) {
+        return stated;
+    }
     let ni = u32::try_from(x_axis.length).unwrap_or(u32::MAX);
     let nj = u32::try_from(y_axis.length).unwrap_or(u32::MAX);
 

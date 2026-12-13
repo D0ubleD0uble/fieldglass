@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 fieldglass-geotiff = { path = ".." }
+fieldglass-core = { path = "../../fieldglass-core", default-features = false }
 
 [[bin]]
 name = "parse"
