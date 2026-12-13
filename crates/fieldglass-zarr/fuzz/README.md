@@ -20,6 +20,12 @@ three decoders built from real fixture documents — blosc, raw and sharded —
 which between them reach all five inner compressors, both shuffle modes, the
 element-width arithmetic and the shard index.
 
+**A zipped store** (`.zarr.zip`, #2066) is a ZIP archive: a central directory
+of offsets and sizes, Zip64 values in extra fields, local headers that have to
+agree with it, and deflated entries that inflate to a stated length. The
+target opens the input as one with `ZipObjects`, reads every entry whole and
+by range, and walks the store it holds.
+
 The crate has bounds checks and a decompression ceiling on each of those, and
 unit tests for the malformed cases someone thought to hand-write. Its fixtures
 are all well-formed stores written by zarr-python, so the malformed space is
@@ -37,10 +43,10 @@ cargo +nightly fuzz run decode
 ```
 
 The seed corpus under `corpus/decode/` is copied from the crate's own fixture
-stores — four metadata documents, a blosc chunk, a multi-block blosc chunk, a
+stores: four metadata documents, a blosc chunk, a multi-block blosc chunk, a
 shard object, a shard compressed whole by gzip, and a chunk through the
-`fixedscaleoffset` filter — so the fuzzer starts from bytes that decode rather than from
-nothing. Their provenance is `tests/fixtures/NOTICE.md`.
+`fixedscaleoffset` filter, and a zipped v3 store. So the fuzzer starts from
+bytes that decode rather than from nothing. Their provenance is `tests/fixtures/NOTICE.md`.
 `shuffle_huge_elementsize.zarray.json` is hand-written instead: a `.zarray`
 whose `shuffle` filter states an `elementsize` of 4294967295 over a 16-byte
 chunk. The unshuffle walked one empty row per byte of that width, four billion

@@ -30,6 +30,7 @@ Run from the repo root. Needs ``zarr`` and ``numcodecs``:
     python3 tools/build_zarr_fixtures.py --transposed-shards-only  # #1343
     python3 tools/build_zarr_fixtures.py --wrapped-shards-only     # #1303
     python3 tools/build_zarr_fixtures.py --fixedscaleoffset-only   # #1823
+    python3 tools/build_zarr_fixtures.py --zips-only               # #2066
 
 ``--plan-only`` rebuilds the ``fieldglass-fetchplan`` fixtures from the
 committed stores without rewriting the corpus, which matters because gzip
@@ -39,11 +40,15 @@ even when nothing changed.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
 import shutil
 import struct
 import sys
+import time
+import types
+import zipfile
 from pathlib import Path
 
 import numcodecs
@@ -280,6 +285,11 @@ def main() -> None:
     if "--fixedscaleoffset-only" in sys.argv:
         write_fixedscaleoffset_fixtures()
         return
+    # The zipped stores (#2066), likewise. They copy the committed stores, so
+    # this flag needs no rewrite of those either.
+    if "--zips-only" in sys.argv:
+        write_zip_fixtures()
+        return
 
     clean(ZARR_FIXTURES)
     clean(PLAN_FIXTURES)
@@ -465,6 +475,7 @@ def main() -> None:
     # `clean` above emptied these too.
     write_transposed_shard_fixtures()
     write_wrapped_shard_fixtures()
+    write_zip_fixtures()
 
     print(f"wrote {len(oracle)} store fixtures to {ZARR_FIXTURES}")
     print(f"wrote the planner's addressing fixtures to {PLAN_FIXTURES}")
@@ -1851,6 +1862,210 @@ def write_plan_fixtures() -> None:
         + "\n",
         encoding="utf-8",
     )
+
+
+# --- Zipped stores (#2066) ---------------------------------------------------
+#
+# zarr-python's `ZipStore` keeps a whole store in one ZIP archive. These are
+# written by it: five are the committed stores above, copied object by object
+# through `ZipStore`, so a test can read each archive and its unzipped twin and
+# require the same values; two are written into a `ZipStore` directly and
+# consolidated there, which is what leaves a root document in the archive
+# twice. Two more are built here around what zarr-python does not write: the
+# same store in the Zip64 form, and a store zipped inside its folder, as `zip
+# -r` and the file managers do. `zips_oracle.json` records every array's values
+# as zarr-python reads them back from the archive itself.
+
+ZIPS = ZARR_FIXTURES / "zips"
+
+# Every entry's modification time, so a rebuild writes the same bytes. ZipStore
+# stamps the current local time on each entry it writes.
+ZIP_TIME = (2026, 1, 1, 0, 0, 0)
+
+# The copies: the archive, the store it copies, and how its entries are
+# compressed.
+ZIP_COPIES = [
+    ("v2_nested", "v2_nested", zipfile.ZIP_STORED),
+    ("v2_slash", "v2_slash", zipfile.ZIP_DEFLATED),
+    ("v3_nested", "v3_nested", zipfile.ZIP_DEFLATED),
+    ("v3_sharded", "v3_sharded", zipfile.ZIP_STORED),
+    ("v3_sharded_deflated", "v3_sharded", zipfile.ZIP_DEFLATED),
+]
+
+
+class pinned_zip_time:
+    """Make `ZipStore` stamp :data:`ZIP_TIME` rather than the time it is."""
+
+    def __enter__(self):
+        import zarr.storage._zip as zip_module
+
+        self.module = zip_module
+        self.saved = zip_module.time
+        stamp = time.struct_time(ZIP_TIME + (3, 1, 0))
+        zip_module.time = types.SimpleNamespace(time=lambda: 0.0, localtime=lambda _=None: stamp)
+
+    def __exit__(self, *exc):
+        self.module.time = self.saved
+
+
+def store_files(root: Path) -> list[tuple[str, bytes]]:
+    """Every object of a directory store, keyed by its path, in key order."""
+    return sorted(
+        (path.relative_to(root).as_posix(), path.read_bytes())
+        for path in root.rglob("*")
+        if path.is_file()
+    )
+
+
+def copy_into_zip(source: Path, target: Path, compression: int) -> None:
+    """Write every object of the store at `source` into a new `ZipStore`."""
+    from zarr.core.buffer import default_buffer_prototype
+    from zarr.core.sync import sync
+
+    target.unlink(missing_ok=True)
+    zip_store = zarr.storage.ZipStore(target, mode="w", compression=compression)
+    with pinned_zip_time():
+        for key, value in store_files(source):
+            sync(zip_store.set(key, default_buffer_prototype().buffer.from_bytes(value)))
+    zip_store.close()
+
+
+def write_into_zip(target: Path, edition: int, compression: int) -> None:
+    """A store written into a `ZipStore` by zarr-python itself, and then
+    consolidated, which writes the root document a second time."""
+    target.unlink(missing_ok=True)
+    zip_store = zarr.storage.ZipStore(target, mode="w", compression=compression)
+    with pinned_zip_time():
+        root = zarr.open_group(zip_store, mode="w", zarr_format=edition)
+        root.attrs["title"] = "written into a ZipStore"
+        temp = root.create_array("temp", shape=(4, 6), chunks=(2, 3), dtype="<f4", fill_value=-1.0)
+        temp[:3, :] = BASE[:3, :]
+        sub = root.create_group("sub")
+        count = sub.create_array("count", shape=(5,), chunks=(2,), dtype="<i2", fill_value=0)
+        count[:] = np.arange(5, dtype="<i2") - 2
+        zarr.consolidate_metadata(zip_store)
+    zip_store.close()
+
+
+def zip64_form(archive: bytes) -> bytes:
+    """`archive` with every central directory size and offset moved into a
+    Zip64 extra field, and the Zip64 end records in front of the end of
+    central directory record, as APPNOTE 4.3.14, 4.3.15 and 4.5.3 lay them
+    out. The local headers and data are kept as they are."""
+    with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+        entries = len(zf.infolist())
+        cd_start = zf.start_dir
+    record = struct.Struct("<IHHHHHHIIIHHHHHII")
+    cd = bytearray()
+    at = cd_start
+    for _ in range(entries):
+        fields = list(record.unpack_from(archive, at))
+        name_len, extra_len, comment_len = fields[10], fields[11], fields[12]
+        tail = archive[at + record.size : at + record.size + name_len + extra_len + comment_len]
+        name, rest = tail[:name_len], tail[name_len:]
+        compressed, size, offset = fields[8], fields[9], fields[16]
+        zip64 = struct.pack("<HHQQQ", 1, 24, size, compressed, offset)
+        fields[2] = max(fields[2], 45)
+        fields[8] = fields[9] = fields[16] = 0xFFFFFFFF
+        fields[11] = extra_len + len(zip64)
+        cd += record.pack(*fields) + name + zip64 + rest
+        at += record.size + len(tail)
+    zip64_at = cd_start + len(cd)
+    end64 = struct.pack(
+        "<IQHHIIQQQQ", 0x06064B50, 44, 45, 45, 0, 0, entries, entries, len(cd), cd_start
+    )
+    locator = struct.pack("<IIQI", 0x07064B50, 0, zip64_at, 1)
+    end = struct.pack(
+        "<IHHHHIIH", 0x06054B50, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0
+    )
+    return archive[:cd_start] + bytes(cd) + end64 + locator + end
+
+
+def zip_folder(source: Path, target: Path, folder: str) -> None:
+    """The store at `source` zipped inside a folder named `folder`, with an
+    entry for each directory, as `zip -r` writes it."""
+    target.unlink(missing_ok=True)
+    directories = sorted(
+        {""} | {path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_dir()}
+    )
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for directory in directories:
+            name = f"{folder}/{directory}/" if directory else f"{folder}/"
+            zf.writestr(zipfile.ZipInfo(name, date_time=ZIP_TIME), b"")
+        for key, value in store_files(source):
+            info = zipfile.ZipInfo(f"{folder}/{key}", date_time=ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, value)
+
+
+def zip_arrays(path: Path, folder: str | None) -> dict:
+    """Every array zarr-python reads from the archive at `path`: its shape and
+    its values, in C order."""
+    zip_store = zarr.storage.ZipStore(path, mode="r")
+    root = zarr.open_group(zip_store, mode="r", path=folder or "")
+    arrays = {}
+    for name, node in sorted(root.members(max_depth=None)):
+        if isinstance(node, zarr.Array):
+            values = np.asarray(node[...], dtype="f8").ravel()
+            arrays[name] = {
+                "shape": list(node.shape),
+                "values": [json_number(v) for v in values],
+            }
+    zip_store.close()
+    return arrays
+
+
+def write_zip_fixtures() -> None:
+    ZIPS.mkdir(parents=True, exist_ok=True)
+    for stale in ZIPS.glob("*.zip"):
+        stale.unlink()
+    cases: dict[str, dict] = {}
+    for name, store, compression in ZIP_COPIES:
+        copy_into_zip(STORES / store, ZIPS / f"{name}.zarr.zip", compression)
+        cases[name] = {"unzipped": f"stores/{store}"}
+    write_into_zip(ZIPS / "written_v2.zarr.zip", 2, zipfile.ZIP_STORED)
+    cases["written_v2"] = {"unzipped": None}
+    write_into_zip(ZIPS / "written_v3.zarr.zip", 3, zipfile.ZIP_DEFLATED)
+    cases["written_v3"] = {"unzipped": None}
+
+    plain = (ZIPS / "v3_nested.zarr.zip").read_bytes()
+    wide = zip64_form(plain)
+    with (
+        zipfile.ZipFile(io.BytesIO(plain)) as narrow_zf,
+        zipfile.ZipFile(io.BytesIO(wide)) as wide_zf,
+    ):
+        # Python's reader, which is not the code under test, has to read the
+        # rewritten archive as the one it came from.
+        assert narrow_zf.namelist() == wide_zf.namelist()
+        for info in wide_zf.infolist():
+            assert wide_zf.read(info) == narrow_zf.read(info.filename), info.filename
+        assert wide_zf.testzip() is None
+    (ZIPS / "v3_nested_zip64.zarr.zip").write_bytes(wide)
+    cases["v3_nested_zip64"] = {"unzipped": "stores/v3_nested"}
+
+    zip_folder(STORES / "v2_nested", ZIPS / "v2_nested_in_folder.zarr.zip", "v2_nested.zarr")
+    cases["v2_nested_in_folder"] = {
+        "unzipped": "stores/v2_nested",
+        "root_folder": "v2_nested.zarr",
+    }
+
+    for name, case in cases.items():
+        path = ZIPS / f"{name}.zarr.zip"
+        with zipfile.ZipFile(path) as zf:
+            files = [i for i in zf.infolist() if not i.is_dir()]
+        names = [i.filename for i in files]
+        case["methods"] = sorted({i.compress_type for i in files})
+        case["duplicates"] = sorted({n for n in names if names.count(n) > 1})
+        case.setdefault("root_folder", None)
+        case["arrays"] = zip_arrays(path, case["root_folder"])
+        assert case["arrays"], f"{name} holds no array zarr-python reads"
+    # The consolidated stores are what a duplicate name comes from; a rebuild
+    # that stopped writing one would leave that rule untested.
+    assert cases["written_v2"]["duplicates"] and cases["written_v3"]["duplicates"]
+    (ZARR_FIXTURES / "zips_oracle.json").write_text(
+        json.dumps(cases, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    print(f"wrote {len(cases)} zipped stores to {ZIPS}")
 
 
 if __name__ == "__main__":

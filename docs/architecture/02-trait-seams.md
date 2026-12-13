@@ -171,6 +171,15 @@ chunk and refuses with `NotFetched`, whose keys a host fetches before it reads
 again (#1171). `MemoryObjects` and `DirectoryObjects` hold
 a whole store, so the provided default, nothing unfetched, is their answer.
 
+`ZipObjects` is the fifth (#2066, `fieldglass-zarr`'s `zip` feature): a store
+zipped into one file, as zarr-python's `ZipStore` writes it. Like
+`KerchunkObjects` it turns a `ByteSource` into keys, here from the archive's
+central directory, which is all opening reads. A stored entry borrows from a
+buffer, and a range of one reads only that range. A deflated entry is
+inflated whole. Core holds
+none of it: core's `Format::Zip` only says the bytes are an archive, and the
+umbrella's `Session::open` hands them to this.
+
 An object can also be held in part (#1123). A [Zarr shard](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html) is one object holding
 many inner chunks and an index of where each is, so a browser fetches the index
 and then the inner chunks a window needs, by range, rather than the shard.
@@ -254,6 +263,7 @@ classDiagram
     ObjectSource <|.. PrefetchedObjects
     ObjectSource <|.. KerchunkObjects
     ObjectSource <|.. DirectoryObjects
+    ObjectSource <|.. ZipObjects
     ArraySource <|.. ZarrStore
     ArraySource <|.. NetcdfArrays
     ArraySource <|.. GeoTiffArrays

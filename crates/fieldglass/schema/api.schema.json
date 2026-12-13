@@ -3941,7 +3941,7 @@
         },
         {
           "const": "zarr",
-          "description": "A Zarr store, v2 or v3, opened from its objects with\n`Session::open_store` (#704, behind the `zarr` feature).",
+          "description": "A Zarr store, v2 or v3, opened from its objects with\n`Session::open_store` (#704, behind the `zarr` feature), or\nzipped into one file and opened from its bytes (#2066).",
           "type": "string"
         },
         {

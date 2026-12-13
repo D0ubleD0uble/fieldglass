@@ -21,6 +21,11 @@
 //! present, so a program that reads one kind of container reads the others
 //! the same way.
 //!
+//! A store zipped into one file (`.zarr.zip`, as zarr-python's `ZipStore`
+//! writes it) is read through `ZipObjects`, an [`ObjectSource`] over the
+//! archive's bytes, behind the default `zip` feature. Named rather than
+//! linked, because this page is built without that feature too.
+//!
 //! Values come back as stored, or in physical units through
 //! [`ArraySource::read_region_physical`], which applies the array's
 //! `scale_factor`, `add_offset` and `_FillValue` from the attributes
@@ -104,7 +109,11 @@ mod blosclz;
 mod codec;
 #[cfg(feature = "codecs")]
 mod crc32c;
-#[cfg(feature = "codecs")]
+// `zip` inflates a deflated entry with it, and nothing else of the module.
+#[cfg(feature = "zip")]
+mod crc32;
+#[cfg(any(feature = "codecs", feature = "zip"))]
+#[cfg_attr(not(feature = "codecs"), allow(dead_code))]
 mod deflate;
 mod dtype;
 #[cfg(feature = "codecs")]
@@ -116,6 +125,8 @@ mod metadata;
 mod shard;
 #[cfg(feature = "codecs")]
 mod shuffle;
+#[cfg(feature = "zip")]
+mod zip;
 // The store walker. Not behind `codecs`: listing what a store holds reads
 // documents only, and a region read without the feature says so rather than
 // failing to compile.
@@ -148,10 +159,16 @@ pub use fieldglass_core::{LeftOut, LeftOutCause};
 // a store can name the trait, the tree and the seam without a `fieldglass-core`
 // line of its own (#658).
 pub use fieldglass_core::array::{ArrayDescription, ArraySource, Group};
+/// What [`ZipObjects`] reads an archive through, so a consumer of this crate
+/// alone can name it.
+#[cfg(feature = "zip")]
+pub use fieldglass_core::bytes::ByteSource;
 pub use fieldglass_core::bytes::{ByteRange, ObjectSource};
 #[cfg(feature = "codecs")]
 pub use store::{InnerChunkRange, ShardIndexRange};
 pub use store::{MAX_REGION_ELEMENTS, ZarrStore};
+#[cfg(feature = "zip")]
+pub use zip::ZipObjects;
 // Re-exported so a consumer needs no direct `fieldglass-core` line in its
 // manifest, and so cannot take one without `default-features = false` — which
 // would re-enable `render` and `fs` across the whole dependency graph (#537).

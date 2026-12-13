@@ -1126,6 +1126,12 @@ tripolar grid that takes seconds to draw on an orthographic map).
   them on committed fixtures against what `grib_ls -w` keeps, and the
   conformance suite's `find_messages` and `variable` cases replay them through
   the napi addon and the browser package.
+- **#2066, zipped Zarr stores.** The extension doesn't open a `.zarr.zip` yet,
+  so nothing in its UI changes. `crates/fieldglass-zarr/tests/zipped_stores.rs`
+  reads every committed archive value by value against zarr-python and the
+  same store unzipped, `crates/fieldglass/tests/zarr_zip.rs` opens them
+  through `Session::open`, and the addon's `zarr_handle_tests` through
+  `open`.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
