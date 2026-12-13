@@ -176,6 +176,29 @@ pub enum Error {
         #[serde(default)]
         location: ErrorLocation,
     },
+    /// A variable name that names no variable (#1071): no variable listed by
+    /// [`crate::Session::variables`] is called that, or ends in it.
+    #[non_exhaustive]
+    NoSuchVariable {
+        /// The name that was asked for, as given. Not `name`, which a
+        /// thrown JavaScript error already has.
+        variable: String,
+    },
+    /// A variable name that could mean more than one variable (#1071): it is
+    /// the end of several variables' paths, such as `t2m` for both
+    /// `analysis/t2m` and `forecast/t2m`, and the whole name of none.
+    ///
+    /// Refused rather than picked, since either answer could be the wrong
+    /// field. A host shows the candidates and asks for one by its whole name,
+    /// which always finds it.
+    #[non_exhaustive]
+    AmbiguousVariable {
+        /// The name that was asked for, as given.
+        variable: String,
+        /// The whole name of every variable it could mean, in the order
+        /// [`crate::Session::variables`] lists them.
+        candidates: Vec<String>,
+    },
 }
 
 /// Where an error happened, as the hosts carry it (#1072).
@@ -382,6 +405,22 @@ impl Error {
         }
     }
 
+    /// [`Self::NoSuchVariable`] for `name`.
+    pub fn no_such_variable(name: impl Into<String>) -> Self {
+        Self::NoSuchVariable {
+            variable: name.into(),
+        }
+    }
+
+    /// [`Self::AmbiguousVariable`] for `name`, which could mean each of
+    /// `candidates`.
+    pub fn ambiguous_variable(name: impl Into<String>, candidates: Vec<String>) -> Self {
+        Self::AmbiguousVariable {
+            variable: name.into(),
+            candidates,
+        }
+    }
+
     /// The refused color range this error carries, if it is one (#1155).
     pub fn range_refusal(&self) -> Option<&crate::api::RangeRefusal> {
         match self {
@@ -450,6 +489,9 @@ impl Error {
                 format!("ask for a message from 0 to {}", count - 1)
             }),
             Self::Closed { .. } => Some("open or decode it again".to_string()),
+            Self::AmbiguousVariable { .. } => {
+                Some("ask for one of the candidates by its whole name".to_string())
+            }
             _ => None,
         }
     }
@@ -467,6 +509,8 @@ impl Error {
             Self::InvalidOption { .. } => "invalid_option",
             Self::Closed { .. } => "closed",
             Self::NotFetched { .. } => "not_fetched",
+            Self::NoSuchVariable { .. } => "no_such_variable",
+            Self::AmbiguousVariable { .. } => "ambiguous_variable",
         }
     }
 
@@ -541,6 +585,19 @@ impl std::fmt::Display for Error {
             Self::NotFetched { keys, location } => with_place(
                 FieldglassError::not_fetched(keys.clone()).to_string(),
                 location,
+            ),
+            Self::NoSuchVariable { variable } => format!("no variable is called {variable:?}"),
+            Self::AmbiguousVariable {
+                variable,
+                candidates,
+            } => format!(
+                "{variable:?} could mean any of {} variables: {}",
+                candidates.len(),
+                candidates
+                    .iter()
+                    .map(|c| format!("{c:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         };
         f.write_str(&text)
@@ -673,6 +730,8 @@ mod tests {
             Error::invalid_option("x"),
             Error::closed("handle"),
             Error::not_fetched(vec!["t/0.0".into()]),
+            Error::no_such_variable("t2m"),
+            Error::ambiguous_variable("t2m", vec!["a/t2m".into(), "b/t2m".into()]),
         ];
         for e in &all {
             match e {
@@ -684,7 +743,9 @@ mod tests {
                 | Error::ShortRead { .. }
                 | Error::Closed { .. }
                 | Error::InvalidOption { .. }
-                | Error::NotFetched { .. } => {}
+                | Error::NotFetched { .. }
+                | Error::NoSuchVariable { .. }
+                | Error::AmbiguousVariable { .. } => {}
             }
         }
         all

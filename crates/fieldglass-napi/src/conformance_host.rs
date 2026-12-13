@@ -28,6 +28,8 @@
 //! | `axis_values` | `axisValues(variable, dim)` | the whole `AxisValues`, key for key: coordinates, `units`, `calendar`, `dates` and `vertical` (#1575, #1033) |
 //! | `message_listing` | `messageListing(i)` | the whole `MessageListing`, key for key, with no projection (#811) |
 //! | `vector_mismatch` | `vectorMismatch(u, v)` | the whole `VectorMismatch`, key for key, with no projection (#1140) |
+//! | `find_messages` | `findMessages(filter)` | the indices it keeps, in order (#1071) |
+//! | `variable` | `variable(name)` | the whole `VariableInfo`, key for key, with no projection, or the refusal's code (#1071) |
 //! | `decode_display` | `decodeDisplay(i, { reduction })` | raster shape, reduction, the derived `Georef`, value count, mask sum, the sampled cells (#1082) |
 //! | `decode_display` with `truncate` | `decodeDisplayPrefix(bytes, { reduction })` | as `decode_display` (#1785) |
 //! | `render_display` | `renderDisplayGrid(display, stats, …)` with `projection: "source"`, the stats `decode` returns | as `render` |
@@ -113,6 +115,9 @@ const COMPARED: &[Op] = &[
     // together (#1140): both compared whole, with no projection.
     Op::MessageListing,
     Op::VectorMismatch,
+    // Messages and variables found by name (#1071).
+    Op::FindMessages,
+    Op::Variable,
     // A field decoded to draw (#1082): `decodeDisplay`, and its render through
     // `renderDisplayGrid` in the source projection.
     Op::DecodeDisplay,
@@ -122,7 +127,12 @@ const COMPARED: &[Op] = &[
 /// The ops this host answers with the API's own DTO, so the recording is
 /// compared as it stands rather than projected onto this host's keys: a key
 /// dropped or added at any depth is a disagreement.
-const UNPROJECTED: &[Op] = &[Op::MessageListing, Op::VectorMismatch];
+const UNPROJECTED: &[Op] = &[
+    Op::MessageListing,
+    Op::VectorMismatch,
+    Op::FindMessages,
+    Op::Variable,
+];
 
 /// The ops whose recorded keys this host answers every one of, each with the
 /// keys it is excused from and why.
@@ -392,6 +402,11 @@ fn observe(case: &Case) -> Option<Value> {
         // Both exactly as the addon hands them to JavaScript.
         Op::MessageListing => handle.message_listing(args.index),
         Op::VectorMismatch => handle.vector_mismatch(args.index, args.index_v),
+        // The filter as JavaScript sends it, and the name.
+        Op::FindMessages => handle
+            .find_messages(serde_json::to_value(&args.filter).expect("a filter serializes"))
+            .map(|kept| json!(kept)),
+        Op::Variable => handle.variable(args.name.as_deref().expect("a variable case names it")),
         Op::DecodeDisplay => handle
             .decode_display(args.index, display_options(args))
             .and_then(|display| display_value(&display)),
@@ -595,6 +610,8 @@ fn this_host_agrees_with_the_conformance_suite() {
         ("AxisValues", 14),
         ("MessageListing", 16),
         ("VectorMismatch", 41),
+        ("FindMessages", 15),
+        ("Variable", 8),
     ] {
         assert_eq!(
             reached.get(op).copied().unwrap_or(0),

@@ -6810,6 +6810,11 @@ mod grib2_compiled_out {
     }
 }
 
+// Finding messages and variables by name (#1071). A child module, as `window`
+// is, so the rest of this file is unchanged by it.
+mod lookup;
+pub use lookup::{KeyCondition, MessageFilter, variable_named};
+
 // A lat/lon box planned into the chunks of a Zarr store it touches, and decoded
 // from them (#1083). A child module so it reaches the arrays arm without
 // widening it, and written below everything else so the rest of this file is

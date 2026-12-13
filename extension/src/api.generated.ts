@@ -933,6 +933,39 @@ export type ApiError =
      * Which variable the call was reading, when it was one.
      */
     location: ErrorLocation;
+  }
+  /**
+   * A variable name that names no variable (#1071): no variable listed by
+   * `Session::variables` is called that, or ends in it.
+   */
+  | {
+    code: "no_such_variable";
+    /**
+     * The name that was asked for, as given. Not `name`, which a
+     * thrown JavaScript error already has.
+     */
+    variable: string;
+  }
+  /**
+   * A variable name that could mean more than one variable (#1071): it is
+   * the end of several variables' paths, such as `t2m` for both
+   * `analysis/t2m` and `forecast/t2m`, and the whole name of none.
+   *
+   * Refused rather than picked, since either answer could be the wrong
+   * field. A host shows the candidates and asks for one by its whole name,
+   * which always finds it.
+   */
+  | {
+    code: "ambiguous_variable";
+    /**
+     * The name that was asked for, as given.
+     */
+    variable: string;
+    /**
+     * The whole name of every variable it could mean, in the order
+     * `Session::variables` lists them.
+     */
+    candidates: string[];
   };
 
 /**
@@ -1554,6 +1587,46 @@ export interface Isoline {
 }
 
 /**
+ * One condition of a `MessageFilter`: the key's value is one of these, or
+ * none of them (#1071).
+ *
+ * `grib_ls -w` writes the two as `key=a/b` and `key!=a/b`. A value is
+ * compared the way `grib_ls` compares it:
+ *
+ * * as text, exactly, case and all;
+ * * as a number when it reads as one and the key has a number, so `10.0`
+ *   is the level `10` and `6` the step of a message 6 hours out. An integer,
+ *   a decimal or an exponent reads as a number; `inf` and `NaN` do not;
+ * * `missing` (or `MISSING`, or `Missing`) is also a message that states no
+ *   value for the key: `MessageInfo`'s field is `null`. For `step` that is
+ *   `MessageInfo::forecast_hours`. It is still text as well, so `Missing`
+ *   keeps a level type a table names `Missing`, as eccodes'
+ *   `typeOfFirstFixedSurface=missing` keeps a surface coded 255.
+ *
+ * A message that states no value for a key never equals a value, so `oneOf`
+ * does not keep it and `noneOf` does. eccodes 2.34.1 differs there for a key
+ * it computes as a number: it reads a key it cannot get as 0.
+ *
+ * **On the wire** it is an object of one key, `{ "oneOf": [...] }` or
+ * `{ "noneOf": [...] }`. Every value is text, numbers included, as on the
+ * `grib_ls` command line. A condition with no values, or with an empty one,
+ * is refused as `invalid_option`.
+ */
+export type KeyCondition =
+  /**
+   * The key's value is one of these: `key=a/b`.
+   */
+  | {
+    oneOf: string[];
+  }
+  /**
+   * The key's value is none of these: `key!=a/b`.
+   */
+  | {
+    noneOf: string[];
+  };
+
+/**
  * One array a container holds that `Session::variables` does not
  * offer, and why.
  *
@@ -1903,6 +1976,62 @@ export interface LonLatIsoline {
    * and in `[-180, 180]` (see the type).
    */
   segments: ([number, number, number, number])[];
+}
+
+/**
+ * Which messages `Session::find_messages` keeps: a `grib_ls -w`
+ * where-clause, as data (#1071).
+ *
+ * Each key set is one condition, and a message is kept when it meets every
+ * one, as `grib_ls -w shortName=t,level=500` keeps a message that is both. A
+ * key left `None` keeps every message. A filter with no key set keeps them
+ * all, as `grib_ls` without `-w` lists them all.
+ *
+ * The keys are read from what `Session::message` reports, not from
+ * eccodes' keys of the same name, so a value is written as a message list
+ * shows it: `level` is `92500` for a GRIB2 isobaric surface, which states
+ * pascals, where eccodes' `level` is `925` in hectopascals; and `short_name`
+ * is `MessageInfo::abbreviation`, which for an NCEP field is wgrib2's
+ * `TMP`, where eccodes says `t`.
+ *
+ * | key | compared with |
+ * |---|---|
+ * | `short_name` | `MessageInfo::abbreviation` |
+ * | `level_type` | `MessageInfo::level_type` |
+ * | `level` | `MessageInfo::level` |
+ * | `step` | `MessageInfo::forecast_hours` for a number, `MessageInfo::forecast` for any other text |
+ *
+ * How one value is compared is `KeyCondition`'s.
+ *
+ * **On the wire** it is a camelCase object, each key optional and an unknown
+ * one refused: a misspelt `shortname` dropped silently would keep every
+ * message. `{ "shortName": { "oneOf": ["VGRD"] }, "level": { "noneOf":
+ * ["10"] } }` is `grib_ls -w shortName=VGRD,level!=10`.
+ */
+export interface MessageFilter {
+  /**
+   * The level, compared with `MessageInfo::level`: `92500`, `2`,
+   * `Mean sea level`.
+   */
+  level?: KeyCondition | null;
+  /**
+   * The level's surface type, compared with `MessageInfo::level_type`:
+   * `Isobaric surface (Pa)`, `Ground or water surface`.
+   */
+  levelType?: KeyCondition | null;
+  /**
+   * The parameter's short name, compared with
+   * `MessageInfo::abbreviation`: `2t`, `TMP`, `WEASD`.
+   */
+  shortName?: KeyCondition | null;
+  /**
+   * The step. A number is compared with `MessageInfo::forecast_hours`,
+   * the hours to the start of what the message describes, so `0` keeps an
+   * analysis and a `0–6h accum` alike. Any other text is compared with
+   * `MessageInfo::forecast`, whose wording is for display and can change
+   * in any release, so a filter kept across versions names the hours.
+   */
+  step?: KeyCondition | null;
 }
 
 /**

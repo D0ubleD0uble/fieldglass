@@ -926,6 +926,11 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#1071, `findMessages` and `variable`.** They are API only: the extension
+  calls neither, and nothing in its UI changes. `tests/find_by_name.rs` checks
+  them on committed fixtures against what `grib_ls -w` keeps, and the
+  conformance suite's `find_messages` and `variable` cases replay them through
+  the napi addon and the browser package.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this

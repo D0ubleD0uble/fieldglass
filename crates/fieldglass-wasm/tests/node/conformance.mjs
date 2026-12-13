@@ -428,6 +428,12 @@ function withHandle(caseSpec, handle) {
   if (op === 'vectorMismatch') {
     return wire(handle.vectorMismatch(args.index, args.indexV), `${current}: vectorMismatch`);
   }
+  // Messages and variables found by name (#1071): the indices a filter keeps,
+  // and the variable a name finds, each compared whole.
+  if (op === 'findMessages') {
+    return wire(handle.findMessages(args.filter), `${current}: findMessages`);
+  }
+  if (op === 'variable') return wire(handle.variable(args.name), `${current}: variable`);
   // What the listing leaves out and why (#1073): the same two lists the Node
   // addon's `leftOut()` and `undrawable()` return, held to one recording.
   if (op === 'leftOut') return wire(handle.leftOut(), `${current}: leftOut`);
@@ -683,6 +689,8 @@ for (const entry of suite.cases) {
 for (const [op, want] of [
   ['messageListing', 16],
   ['vectorMismatch', 41],
+  ['findMessages', 15],
+  ['variable', 8],
 ]) {
   if ((reached.get(op) ?? 0) !== want) {
     failures += 1;

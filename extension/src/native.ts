@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageInfo, MessageListing, Placement, SliceRequest, SourceFormat, Stats, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, Placement, SliceRequest, SourceFormat, Stats, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
 export type {
   Addressing,
@@ -37,7 +37,9 @@ export type {
   Identification,
   LeftOutArray,
   LeftOutCause,
+  KeyCondition,
   LineRequest,
+  MessageFilter,
   MessageInfo,
   MessageListing,
   ListedGrid,
@@ -473,7 +475,8 @@ export interface SliceAxes {
  *
  *  The browser package's `Handle` has the same shape for opening, listing and
  *  decoding: `count`, `message`, `variables`, `dimensions`, `vectorPairing`,
- *  `vectorMismatch`, `leftOut`, `undrawable`, `undecodable`, `decode`, `decodeSlice`, `decodeLine`, `decodeDisplay`, `format`,
+ *  `vectorMismatch`, `leftOut`, `undrawable`, `undecodable`, `decode`, `decodeSlice`, `decodeLine`, `decodeDisplay`,
+ *  `findMessages`, `variable`, `format`,
  *  `addressing` and `close` are spelt and called the same in both. The rest is
  *  the panel's map pipeline, which draws a {@link GridTarget}. A message
  *  question asked of a variable container, or the reverse, throws with
@@ -523,6 +526,16 @@ export interface Handle {
    *  `null` when they agree or either does not say. Indexed as
    *  {@link vectorPairing}. */
   vectorMismatch(u: number, v: number): VectorMismatch;
+  /** The index of every message `filter` keeps, in file order: a `grib_ls -w`
+   *  where-clause as data (#1071). Every match, never one picked from several;
+   *  empty when nothing matches. An unknown key throws `invalid_option`, and a
+   *  variable container throws `wrong_addressing`. */
+  findMessages(filter: MessageFilter): number[];
+  /** The variable called `name`, by its whole path-qualified name or the end of
+   *  one (#1071). An end that could mean several variables throws
+   *  `ambiguous_variable` with the `candidates`, an unknown name
+   *  `no_such_variable`, and a message stream `wrong_addressing`. */
+  variable(name: string): VariableInfo;
   /** The arrays the container holds and this build will not read (#709), each
    *  with the reader's reason and a `cause` code (#1129). */
   leftOut(): LeftOutArray[];

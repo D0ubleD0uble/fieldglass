@@ -61,7 +61,7 @@
 
 use fieldglass::{
     ContourOptions, DecodeOptions, DisplayDecodeOptions, DisplayField, Field, Isoline, LineRequest,
-    LonLatIsoline, PaletteOptions, Session, SliceRequest, Stats, WarpOptions,
+    LonLatIsoline, MessageFilter, PaletteOptions, Session, SliceRequest, Stats, WarpOptions,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -347,6 +347,10 @@ impl Fields for SliceRequest {
 
 impl Fields for LineRequest {
     const FIELDS: &'static [&'static str] = &["variable", "alongDim", "sliceIndices"];
+}
+
+impl Fields for MessageFilter {
+    const FIELDS: &'static [&'static str] = &["shortName", "levelType", "level", "step"];
 }
 
 /// An argument that did not read is the caller's to fix, so it is
@@ -653,6 +657,35 @@ impl Handle {
     pub fn vector_mismatch(&self, u: u32, v: u32) -> Result<JsValue, JsValue> {
         let mismatch = self.session()?.vector_mismatch(u, v).map_err(throw)?;
         to_js(&mismatch)
+    }
+
+    /// The index of every message `filter` keeps, in file order: a `grib_ls
+    /// -w` where-clause as data (#1071). `filter` is `{ shortName?,
+    /// levelType?, level?, step? }`, each `{ oneOf: [...] }` or `{ noneOf:
+    /// [...] }`; an unknown key throws `invalid_option`.
+    ///
+    /// Every message it keeps, never one picked from several: members of an
+    /// ensemble, or a field and its probability, can match alike. Empty when
+    /// nothing matches. A variable container throws `wrong_addressing`.
+    #[wasm_bindgen(js_name = findMessages, unchecked_return_type = "number[]")]
+    pub fn find_messages(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "MessageFilter")] filter: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let filter: MessageFilter = request(filter, "filter")?;
+        to_js(&self.session()?.find_messages(&filter).map_err(throw)?)
+    }
+
+    /// The variable called `name`, as `variables()` lists it (#1071): a
+    /// variable's whole path-qualified name, or the end of one.
+    ///
+    /// A name whose end could mean several variables, such as `t2m` for both
+    /// `analysis/t2m` and `forecast/t2m`, throws `ambiguous_variable` with the
+    /// `candidates`; a name no variable has throws `no_such_variable`; a
+    /// message stream throws `wrong_addressing`.
+    #[wasm_bindgen(unchecked_return_type = "VariableInfo")]
+    pub fn variable(&self, name: &str) -> Result<JsValue, JsValue> {
+        to_js(&self.session()?.variable(name).map_err(throw)?)
     }
 
     /// Decode one message. `options` is `{ dtype?: "auto" | "f32" | "f64" }`.
