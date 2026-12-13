@@ -108,8 +108,9 @@ flag_management:
 #  - `crates/fieldglass/src/session/lookup/type_of_level_table.rs`: eccodes'
 #    `typeOfLevel` concept entries (from `tools/gen_type_of_level.py`).
 #    Constant slices only; the evaluation that reads them is in
-#    `type_of_level.rs`, whose test checks its answer against eccodes' for
-#    every surface type at every center with a local file.
+#    `type_of_level.rs`, and `tests/type_of_level.rs` checks its answer
+#    against eccodes' for every surface type at every center with a local
+#    file.
 ignore:
   - "crates/fieldglass-napi/src/**"
   - "crates/fieldglass-wasm/src/**"

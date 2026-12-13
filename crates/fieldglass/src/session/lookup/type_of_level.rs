@@ -188,57 +188,6 @@ pub(super) fn grib2(surface: &Grib2Surface) -> &'static str {
 mod tests {
     use super::*;
 
-    /// The table and its evaluation give the name eccodes 2.34.1 gives, for
-    /// every GRIB2 first-surface type alone and as a layer at ECMWF and NCEP,
-    /// and every GRIB1 level type at every center with a local file and two
-    /// without. The oracle's messages are `j_consecutive_latlon` with the
-    /// type rewritten by `grib_set`, so the GRIB2 surfaces keep its scale
-    /// factors and values, coded missing, and the GRIB1 level octets are 0.
-    #[test]
-    fn every_surface_type_is_named_as_eccodes_names_it() {
-        let oracle: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/type_of_level.eccodes.ref.json"
-        ))
-        .expect("the oracle reads");
-        let number = |case: &serde_json::Value, key: &str| {
-            case[key].as_u64().expect("a number in the oracle")
-        };
-        let mut checked = 0;
-        for case in oracle["grib2"].as_array().expect("GRIB2 cases") {
-            let first = SurfaceCode {
-                surface_type: number(case, "first") as u8,
-                scale_factor: None,
-                scaled_value: None,
-            };
-            let second_type = number(case, "second") as u8;
-            let second = SurfaceCode {
-                surface_type: second_type,
-                scale_factor: None,
-                scaled_value: None,
-            };
-            let surface = Grib2Surface {
-                centre: number(case, "centre") as u16,
-                first,
-                second,
-                // No value, so eccodes keeps its default, hPa.
-                pressure_in_pascals: false,
-                coordinate_values: 0,
-            };
-            assert_eq!(grib2(&surface), case["typeOfLevel"], "{case}");
-            checked += 1;
-        }
-        for case in oracle["grib1"].as_array().expect("GRIB1 cases") {
-            let surface = Grib1Surface {
-                centre: number(case, "centre") as u8,
-                level_type: number(case, "type") as u8,
-                level: Some(0),
-            };
-            assert_eq!(grib1(&surface), case["typeOfLevel"], "{case}");
-            checked += 1;
-        }
-        assert_eq!(checked, 2 * 256 * 2 + 7 * 256);
-    }
-
     /// Every name the evaluation can give is in [`NAMES`], which is sorted.
     #[test]
     fn names_are_sorted_and_hold_unknown() {

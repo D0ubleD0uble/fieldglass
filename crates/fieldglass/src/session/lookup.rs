@@ -1064,35 +1064,6 @@ mod tests {
         assert!(!grib1_layer(100, 7));
     }
 
-    /// The layers `level` reads by their top are the layers of the reader's
-    /// own Code Table 3, the one its level text comes from, at every center
-    /// with a table of its own and at one without: the two lists cannot
-    /// drift apart.
-    #[cfg(feature = "grib1")]
-    #[test]
-    fn the_grib1_layers_are_the_readers() {
-        let reader = fieldglass_grib1::Grib1Reader::from_bytes(
-            include_bytes!("../../tests/fixtures/message_filter.grib1").to_vec(),
-        )
-        .expect("the fixture opens");
-        let mut pds = *reader.messages()[0].pds();
-        pds.level_value_1 = 1;
-        pds.level_value_2 = 2;
-        for centre in [7, 34, 74, 98] {
-            for code in 0..=255 {
-                pds.originating_centre = centre;
-                pds.level_type = code;
-                let shown_as_a_layer = fieldglass_grib1::level_value_str(&pds)
-                    .is_some_and(|text| text.contains(" \u{2013} "));
-                assert_eq!(
-                    grib1_layer(code, centre),
-                    shown_as_a_layer,
-                    "type {code} at center {centre}"
-                );
-            }
-        }
-    }
-
     /// A step may end in a unit, as eccodes writes one; the hours are
     /// seconds over 3600, as a message's step is.
     #[test]

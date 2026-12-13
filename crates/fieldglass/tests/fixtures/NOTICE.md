@@ -489,9 +489,9 @@ lists the clause with the reason; these are known divergences:
 by `tools/gen_type_of_level.py --oracle`: the name eccodes 2.34.1 gives
 `j_consecutive_latlon.grib2` with every first-surface type 0-255, alone and as
 a layer, at ECMWF and NCEP, and `j_consecutive_latlon.grib1` with every level
-type at ECMWF, NCEP, DWD, JMA, SMHI, Met Eireann and UKMO. The unit test in
-`src/session/lookup/type_of_level.rs` checks the generated table's answer for
-all 2,816.
+type at ECMWF, NCEP, DWD, JMA, SMHI, Met Eireann and UKMO.
+`tests/type_of_level.rs` patches the same center and types into those bases
+and checks that a filter keeps each by eccodes' name, all 2,816.
 
 ## Built lead-time fixtures
 
