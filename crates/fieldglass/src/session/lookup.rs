@@ -942,6 +942,10 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "grib1")]
+    use super::grib1_layer;
+    #[cfg(feature = "grib2")]
+    use super::{grib2_level, type_of_level};
     use super::{number, period, step_value};
 
     /// A period is two numbers joined by the first `-` after the first
@@ -960,6 +964,40 @@ mod tests {
         for text in ["6", "-6", "1e-5", "6.0"] {
             assert!(number(text).is_some(), "{text}");
         }
+    }
+
+    /// Potential vorticity of 2 x 10^-6 K m2 kg-1 s-1 is eccodes' `level`
+    /// 2000 (10^-9 units, GRIB-637), and 2 PVU for a TIGGE message
+    /// (production status 4 or 5), as `G2Level.cc` reads them. No committed
+    /// fixture is TIGGE, so the arm is held here.
+    #[cfg(feature = "grib2")]
+    #[test]
+    fn potential_vorticity_is_in_pvu_for_tigge() {
+        let pv = type_of_level::SurfaceCode {
+            surface_type: 109,
+            scale_factor: Some(6),
+            scaled_value: Some(2),
+        };
+        assert_eq!(grib2_level(&pv, false, false), Some(2000.0));
+        assert_eq!(grib2_level(&pv, false, true), Some(2.0));
+        let unscaled = type_of_level::SurfaceCode {
+            scale_factor: None,
+            ..pv
+        };
+        assert_eq!(grib2_level(&unscaled, false, true), Some(2.0));
+        assert_eq!(grib2_level(&unscaled, false, false), Some(2.0));
+    }
+
+    /// NCEP's GRIB1 level type 236 is a layer between two depths below sea
+    /// level in ON388 Table 3, so `level` is its top octet, as for the
+    /// layers eccodes lists. Another center's 236 is not one.
+    #[cfg(feature = "grib1")]
+    #[test]
+    fn ncep_236_is_a_layer() {
+        assert!(grib1_layer(236, 7));
+        assert!(!grib1_layer(236, 98));
+        assert!(grib1_layer(112, 98));
+        assert!(!grib1_layer(100, 7));
     }
 
     /// A step may end in a unit, as eccodes writes one; the hours are
