@@ -771,6 +771,21 @@ grib2/hrrr_complex_spd_lambert.grib2#00	combine/a_minus_b/render/source/nearest	
 grib2/hrrr_complex_spd_lambert.grib2#00	meta	family=lambert ni=1799 nj=1059 reprojectable=true supports=contours,vectors,long_csv,bilinear	3bf6c55b3d0e88c5
 grib2/hrrr_complex_spd_lambert.grib2#00	render/equirectangular/nearest	ok w=1799 h=1059 opaque=1437692	ee28b314e67d0a2a
 grib2/hrrr_complex_spd_lambert.grib2#00	render/source/nearest	ok w=1799 h=1059 opaque=1905141	0cd348e5cac38ffe
+grib2/icon_d2_clat.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/icon_d2_clat.grib2#00	combine/a_minus_b/render/source/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_clat.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
+grib2/icon_d2_clat.grib2#00	render/equirectangular/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_clat.grib2#00	render/source/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_clon.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/icon_d2_clon.grib2#00	combine/a_minus_b/render/source/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_clon.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
+grib2/icon_d2_clon.grib2#00	render/equirectangular/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_clon.grib2#00	render/source/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_t_2m.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/icon_d2_t_2m.grib2#00	combine/a_minus_b/render/source/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_t_2m.grib2#00	meta	family=unresolved err: grid has no declared dimensions	3bfbf8e313925536
+grib2/icon_d2_t_2m.grib2#00	render/equirectangular/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
+grib2/icon_d2_t_2m.grib2#00	render/source/nearest	err: this field's cell positions are in a separate grid file, which this build cannot attach yet, so nothing is drawn, warped, probed or contoured on it	238c4adc5d6a77bc
 grib2/ieee32_regular_latlon.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/ieee32_regular_latlon.grib2#00	combine/a_minus_b/render/source/nearest	ok w=16 h=31 opaque=496	4c47b20d3e507de0
 grib2/ieee32_regular_latlon.grib2#00	meta	family=latlon ni=16 nj=31 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	9d23a2768f2d3b08

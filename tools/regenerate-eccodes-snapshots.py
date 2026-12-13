@@ -40,6 +40,7 @@ import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -77,6 +78,12 @@ GRIB2_KEYS: list[str] = [
     # where a row starts, which is the projection's business, not the decode's.
     "jPointsAreConsecutive",
     "alternativeRowScanning",
+    # Template 3.101, the general unstructured grid: what names the grid in
+    # place of coordinates (#1985). `grib_dump -j` leaves out the UUID, a byte
+    # array, and `grib_get` prints it as 32 hex digits.
+    "numberOfGridUsed",
+    "numberOfGridInReference",
+    "uuidOfHGrid",
     # §4 Product Definition
     "productDefinitionTemplateNumber",
     "parameterCategory",
@@ -307,6 +314,11 @@ def grib_get_values(path: Path, key: str) -> list[str] | None:
 # same thing the Rust side skips.
 MISSING = "MISSING"
 
+# Keys whose printed value is text whatever it looks like. A UUID's 32 hex
+# digits can be all decimal digits, or read as a float with an exponent, and
+# `typed` would then turn it into a number.
+TEXT_KEYS = frozenset({"uuidOfHGrid"})
+
 
 def typed(value: str) -> int | float | str:
     """``grib_get`` prints everything as text; the snapshot needs the JSON type
@@ -333,7 +345,12 @@ def curate(path: Path, messages: list[list[dict]], keys: list[str]) -> list[dict
         if values is None or len(values) != len(dumped):
             continue
         for kv, value in zip(dumped, values):
-            kv[key] = None if value == MISSING else typed(value)
+            if value == MISSING:
+                kv[key] = None
+            elif key in TEXT_KEYS:
+                kv[key] = value
+            else:
+                kv[key] = typed(value)
     return [{k: kv[k] for k in keys if k in kv} for kv in dumped]
 
 
@@ -353,6 +370,29 @@ def is_missing(value) -> bool:
     `null` means the bitmap masks this point.
     """
     return value is None or (isinstance(value, (int, float)) and value <= -1e99)
+
+
+# eccodes' default `missingValue`, which it decodes a masked point to.
+ECCODES_MISSING_VALUE = 9999
+
+
+def masked_rule(values: list, number_of_missing) -> Callable[[object], bool]:
+    """How this message's array marks a masked point.
+
+    Usually `is_missing`. For some messages, though, `grib_dump -j` writes a
+    masked point as eccodes' `missingValue` (9999) rather than either sentinel:
+    DWD's ICON-D2 2 m temperature, whose 16,968 masked cells all come out as
+    9999 (#1985). That is read as masked only when no entry uses the usual
+    sentinels and the 9999s are exactly as many as `numberOfMissing`, so a
+    real value of 9999 in a field without a bitmap stays a value.
+    """
+    if not isinstance(number_of_missing, int) or number_of_missing == 0:
+        return is_missing
+    if any(is_missing(v) for v in values):
+        return is_missing
+    if sum(1 for v in values if v == ECCODES_MISSING_VALUE) != number_of_missing:
+        return is_missing
+    return lambda v: is_missing(v) or v == ECCODES_MISSING_VALUE
 
 
 def value_block(kv: dict) -> dict | None:
@@ -382,13 +422,14 @@ def value_block(kv: dict) -> dict | None:
     n = len(values)
     step = max(1, n // VALUE_SAMPLE_POINTS)
     indices = sorted({0, n - 1, *range(0, n, step)})[:VALUE_SAMPLE_POINTS + 2]
+    masked = masked_rule(values, kv.get("numberOfMissing"))
     return {
         "count": n,
         "numberOfMissing": kv.get("numberOfMissing"),
         "minimum": kv.get("minimum"),
         "maximum": kv.get("maximum"),
         "average": kv.get("average"),
-        "sample": [[i, None if is_missing(values[i]) else values[i]] for i in indices],
+        "sample": [[i, None if masked(values[i]) else values[i]] for i in indices],
     }
 
 

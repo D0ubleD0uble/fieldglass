@@ -740,9 +740,9 @@ api_type! {
         /// a map.
         Unplaceable,
         /// The message declares a grid in a template this build does not model
-        /// (a GRIB2 §3 template such as 3.4 or 3.101, a GRIB1 data
-        /// representation type such as 90), so the grid has points and this
-        /// build knows neither their shape nor where they are.
+        /// (a GRIB2 §3 template such as 3.4, a GRIB1 data representation type
+        /// such as 90), so the grid has points and this build knows neither
+        /// their shape nor where they are.
         ///
         /// Kept apart from [`NoRaster`](Self::NoRaster) because the reasons
         /// differ and so does what fixes them: nothing makes a spectral field a
@@ -757,6 +757,19 @@ api_type! {
         /// Only [`MessageInfo::placement`] reports this. A [`Georef`] exists
         /// only once a grid is known, so its placement is never this one.
         PredefinedUnresolved,
+        /// A grid whose points are positioned by coordinates outside the
+        /// message, and this session has none for it: a GRIB2 §3.101 general
+        /// unstructured grid, such as DWD's ICON, which names its grid by a
+        /// UUID and a grid number and carries no positions (ADR-0019).
+        ///
+        /// Unlike [`Unsupported`](Self::Unsupported), this build reads the
+        /// template, and its values decode: one row of cells, in the order the
+        /// grid lists its points, so statistics and the matrix export work.
+        /// Nothing that needs a position does, and a host offers no render.
+        /// The coordinates are in a file the user can supply (for ICON, the
+        /// CLAT and CLON messages DWD publishes beside every field); this
+        /// release does not yet attach them (#420).
+        GridUnresolved,
     }
 
     /// Which of the operations that need a position for each grid point this
@@ -1331,6 +1344,10 @@ api_type! {
         /// With no `grid`, this is [`Placement::PredefinedUnresolved`] when the
         /// message names a predefined grid this build cannot resolve, and
         /// [`Placement::NoRaster`] when it names none (grid number 255).
+        ///
+        /// A GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in
+        /// its `grid`: its values decode, and its positions are in another
+        /// file.
         ///
         /// Placed is not decodable: a GRIB1 matrix-of-values or GRIB2
         /// bi-Fourier message is refused by [`crate::Session::decode`]
@@ -2356,12 +2373,13 @@ impl VectorPairing {
 impl Placement {
     /// Every value, in declaration order: the vocabulary a host that declares
     /// the field by hand (the napi binding's TypeScript union) is held to.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Placed,
         Self::NoRaster,
         Self::Unplaceable,
         Self::Unsupported,
         Self::PredefinedUnresolved,
+        Self::GridUnresolved,
     ];
 
     /// Whether `geom` can be placed, and why not — what
@@ -2425,8 +2443,8 @@ impl Placement {
 
     /// The wire spelling, for a host that maps this into a DTO of its own
     /// rather than serializing it: `"placed"`, `"no_raster"`, `"unplaceable"`,
-    /// `"unsupported"` or `"predefined_unresolved"`. A test holds it to the
-    /// serde tag.
+    /// `"unsupported"`, `"predefined_unresolved"` or `"grid_unresolved"`. A
+    /// test holds it to the serde tag.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Placed => "placed",
@@ -2434,6 +2452,7 @@ impl Placement {
             Self::Unplaceable => "unplaceable",
             Self::Unsupported => "unsupported",
             Self::PredefinedUnresolved => "predefined_unresolved",
+            Self::GridUnresolved => "grid_unresolved",
         }
     }
 }
@@ -2548,6 +2567,36 @@ impl From<MessageInfo> for MessageListing {
 }
 
 impl Georef {
+    /// `Ok` when this build can draw a field placed here, and the refusal
+    /// every drawing call gives it otherwise.
+    ///
+    /// Today the one placement it refuses is [`Placement::GridUnresolved`]
+    /// (ADR-0019 D7): such a field's values are real, but they are one row in
+    /// the order its grid lists its cells, so a picture, a warp, a probe or an
+    /// isoline of that row says nothing about the grid. A later state this
+    /// build cannot draw is refused here too, so a caller needs no second
+    /// check. The refusal is [`crate::Error::Unsupported`], as for any valid
+    /// file this build cannot draw (#1061).
+    ///
+    /// `Session::render`, `Session::warp` and `Session::contours`, their
+    /// display and lon/lat forms, ask it before anything else, and
+    /// `Session::probe` answers `None` where it refuses. A host that draws
+    /// through a pipeline of its own asks it before drawing or probing, as
+    /// the Node addon does.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::Unsupported`] for a placement this build cannot draw.
+    pub fn check_drawable(&self) -> Result<(), crate::Error> {
+        if self.placement != Placement::GridUnresolved {
+            return Ok(());
+        }
+        Err(crate::Error::unsupported(
+            "this field's cell positions are in a separate grid file, which this build \
+             cannot attach yet, so nothing is drawn, warped, probed or contoured on it",
+        ))
+    }
+
     /// Flatten a [`GridGeometry`] and the scan order of its decoded values
     /// (what [`Georef::scan`] reports, not the flags the message stored; #792)
     /// into the scalar form a host consumes.
@@ -3079,7 +3128,8 @@ mod tests {
                 | Placement::NoRaster
                 | Placement::Unplaceable
                 | Placement::Unsupported
-                | Placement::PredefinedUnresolved => {}
+                | Placement::PredefinedUnresolved
+                | Placement::GridUnresolved => {}
             }
             assert_eq!(
                 serde_json::to_value(p).expect("serializes"),

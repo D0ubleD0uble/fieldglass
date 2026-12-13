@@ -28,7 +28,7 @@
 
 use fieldglass_grib2::{
     ConstituentTemplate, Grib2Reader, GridTemplate, SCAN_ALTERNATE_ROWS, SCAN_J_CONSECUTIVE,
-    ScaledLimit, parse_bit_map,
+    ScaledLimit, UnstructuredTemplate, parse_bit_map,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -153,6 +153,7 @@ fn assert_message_matches(
                 GridTemplate::Gaussian(t) => check_u64(key, expected, t.shape_of_earth as u64),
                 GridTemplate::SpaceView(t) => check_u64(key, expected, t.shape_of_earth as u64),
                 GridTemplate::Healpix(t) => check_u64(key, expected, t.shape_of_earth as u64),
+                GridTemplate::Unstructured(t) => check_u64(key, expected, t.shape_of_earth as u64),
                 // Spherical harmonics carry no earth shape (not a projected grid).
                 GridTemplate::SphericalHarmonic(_) => true,
                 // Bi-Fourier coefficients likewise carry no earth shape.
@@ -238,6 +239,34 @@ fn assert_message_matches(
             "alternativeRowScanning" => match msg.gds.scanning_mode() {
                 Some(sm) => check_bool(key, expected, sm & SCAN_ALTERNATE_ROWS != 0),
                 None => true,
+            },
+            // Template 3.101 (#1985). eccodes states these only for that
+            // template, so a parser that did not read one is a mismatch.
+            "numberOfGridUsed" => match unstructured(msg) {
+                Some(t) => check_u64(key, expected, u64::from(t.number_of_grid_used)),
+                None => not_read(fixture, key),
+            },
+            "numberOfGridInReference" => match unstructured(msg) {
+                Some(t) => check_u64(key, expected, u64::from(t.number_of_grid_in_reference)),
+                None => not_read(fixture, key),
+            },
+            "uuidOfHGrid" => match unstructured(msg) {
+                Some(t) => {
+                    record(key);
+                    let hex: String = t
+                        .uuid_of_h_grid
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect();
+                    let exp = expected
+                        .as_str()
+                        .unwrap_or_else(|| panic!("snapshot {key:?} is not text: {expected}"));
+                    if exp != hex {
+                        eprintln!("key {key}: eccodes={exp}, parser={hex}");
+                    }
+                    exp == hex
+                }
+                None => not_read(fixture, key),
             },
 
             // §4 Product Definition
@@ -454,6 +483,14 @@ fn first_time_range(
     msg: &fieldglass_grib2::Grib2Message,
 ) -> Option<&fieldglass_grib2::TimeRangeSpec> {
     msg.pds.stats().and_then(|s| s.specs.first())
+}
+
+/// The §3.101 template, for a message on an unstructured grid.
+fn unstructured(msg: &fieldglass_grib2::Grib2Message) -> Option<UnstructuredTemplate> {
+    match msg.gds.template {
+        GridTemplate::Unstructured(t) => Some(t),
+        _ => None,
+    }
 }
 
 /// eccodes states a field the parser did not read.
