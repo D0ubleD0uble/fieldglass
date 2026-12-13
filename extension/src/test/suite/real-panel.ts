@@ -2245,7 +2245,17 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
   assert.ok(handlers.length > 0, "the editor registers a message handler");
   const send = (m: object) => { for (const h of handlers) h(m); };
   return {
-    send: (m) => send({ page: pageNumberOf(editor.webview.html), ...m }),
+    send: (m) => {
+      // A render panel of its own for a message or a variable, as Open in
+      // New Panel opens one. The file page's Render buttons that asked for
+      // it are gone (#1055), and the tests that drive a panel open one so.
+      const named = m as { type?: string; messageIndex?: number; variableIndex?: number };
+      if (named.type === "decodeGrid" || named.type === "renderVariable") {
+        openFieldPanel(p, doc, named);
+        return;
+      }
+      send({ page: pageNumberOf(editor.webview.html), ...m });
+    },
     asksAgain: () => send({ page: pageNumberOf(editor.webview.html), type: "ready", seq: 1 }),
     html: () => editor.webview.html,
     options: () => editor.webview.options,
@@ -2255,6 +2265,27 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
       for (const cb of onDispose.splice(0)) cb();
     },
   };
+}
+
+/** Open a render panel of its own on the document's message
+ *  (`decodeGrid`) or variable (`renderVariable`), through the provider's own
+ *  openers. A message that can't be drawn opens nothing. */
+function openFieldPanel(
+  p: FieldglassEditorProvider,
+  doc: FieldglassDocument,
+  m: { type?: string; messageIndex?: number; variableIndex?: number },
+): void {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const opener = p as any;
+  if (m.type === "renderVariable") {
+    opener.openNetcdfRenderPanel(doc, m.variableIndex);
+    return;
+  }
+  const handle = opener._handlesByDoc.get(doc.uri.toString());
+  const index = m.messageIndex;
+  if (!handle || typeof index !== "number" || index < 0 || index >= handle.count()) return;
+  const meta = handle.messageListing(index);
+  if (meta.placement === "placed" || meta.placement === "unplaceable") opener.openRenderPanel(doc, meta, handle);
 }
 
 /** HTML text as a reader sees it: tags dropped, entities read, whitespace

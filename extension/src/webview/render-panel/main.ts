@@ -34,6 +34,7 @@ import {
   displayUnits,
   DRAWER_HIDE_TITLE,
   DRAWER_SHOW_TITLE,
+  GRID_RELATIVE_NOTE,
   INVENTORY_HIDE_TITLE,
   INVENTORY_SHOW_TITLE,
   exportCanvasWidth,
@@ -50,6 +51,7 @@ import {
   joinNotes,
   layoutAxisLabels,
   type MapWindow,
+  type PickedMessage,
   MAP_MOST_ASPECT,
   MAP_PROJECTIONS,
   nextFrame,
@@ -218,6 +220,8 @@ interface CompareRider {
 interface Rider {
   slice?: SliceSpec;
   compare?: CompareRider | null;
+  /** The GRIB message an editor's page picked from its list (#1055). */
+  message?: number;
 }
 
 /** A render the page asked for, kept under its seq until its answer
@@ -331,7 +335,6 @@ interface InventoryState {
   open: boolean;
   closed: string[];
   scroll: number;
-  focus?: string;
 }
 /** Arrows drawn for a u/v pair (#241): a `vectorResult` that is not a
  *  refusal. */
@@ -460,7 +463,9 @@ let TITLE_LINE = DATA.titleLine;
 // SUB_LINE's band-limit note follows the map on screen: a Compare map
 // is labeled by whichever operand is band-limited (#814), so every
 // gridReady recomposes it over SUB_BASE.
-const SUB_BASE = DATA.subBase;
+// A GRIB editor moves between messages in place (#1055), and each
+// answer for a message picked from its list brings that message's.
+let SUB_BASE = DATA.subBase;
 let SUB_LINE = DATA.subLine;
 // The file or store, which stays on the line under the heading even
 // while no message is drawn (#1038).
@@ -470,7 +475,13 @@ const SOURCE_NAME = DATA.sourceName;
 let DEFAULT_PNG_NAME = DATA.defaultPngName;
 // Whether this message's u/v run along the grid's axes (#241). The file
 // says so; the panel passes it on rather than asking the user.
-const UV_GRID_RELATIVE = DATA.uvRelativeToGrid;
+// Not const, for the reason SUB_BASE is not.
+let UV_GRID_RELATIVE = DATA.uvRelativeToGrid;
+// The GRIB message drawn, and whether any message in the file can be its
+// V component (#1856): taken from each message picked from the editor's
+// list (#1055).
+let currentMessage: number | null = DATA.messageIndex;
+let vOffered = DATA.vOffered;
 // Whether the picker offers the map targets. It starts as the answer
 // for the field the panel opened on; a slice panel replaces it with the
 // answer for each slice it draws (#822), since the picker can move onto
@@ -572,6 +583,7 @@ function controlFacts() {
     graticule: on('overlay-graticule'),
     contours: on('overlay-contours'),
     arrows: on('overlay-vectors'),
+    noVComponent: !SLICE && !vOffered,
     compare: !!(el('compare-op') || {} as { value?: string }).value,
     lineAxes: !!SLICE && lineAxes().length > 0,
     animateAxes: !!animate && animate.options.length > 0,
@@ -2261,6 +2273,34 @@ function endStaleWait() {
   if (varSel && sliceState) varSel.value = String(sliceState.variableIndex);
 }
 
+// Take what the page was written with for its message, for the one a
+// GRIB editor drew from its list (#1055): the line under the heading,
+// the grid's answers (as a slice's render carries them), and the
+// Vectors row's. A pick awaited ends, and the list marks the row.
+function takePickedMessage(p: PickedMessage) {
+  currentMessage = p.index;
+  SUB_BASE = p.subBase;
+  UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
+  vOffered = p.vOffered === true;
+  if (messagesOffered || awaitingPick) {
+    messagesOffered = false;
+    setAwaitingPick(false);
+  }
+  // V starts on the message that pairs with this one (#1843), else on
+  // the first that is not this one.
+  const v = document.getElementById('vector-field-v');
+  if (v) {
+    const start = p.vPartner !== null
+      ? String(p.vPartner)
+      : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
+    if (start !== '') v.value = start;
+  }
+  const note = document.getElementById('vector-note');
+  if (note) note.textContent = UV_GRID_RELATIVE && vOffered ? GRID_RELATIVE_NOTE : '';
+  applySliceAnswer(p.grid, false);
+  syncInventoryCurrent(p.index);
+}
+
 function handleGridReady(msg: GridReadyMessage) {
   lastPayload = msg;
   lastRenderFailed = false;
@@ -2272,6 +2312,7 @@ function handleGridReady(msg: GridReadyMessage) {
   drawnScene = scene;
   mountAnswered = true;
   endStaleWait();
+  if (msg.picked) takePickedMessage(msg.picked);
   // Re-label for the field actually drawn. A NetCDF panel switches
   // variables inside one webview, and name/units travel with the
   // variable; a GRIB panel sends the same strings every time, so this
@@ -2372,6 +2413,7 @@ function handleGridError(msg: GridErrorMessage) {
     drawnNoCells = msg.nothingToDraw === true;
   }
   const err = msg.error || 'render failed';
+  if (latest && msg.picked) takePickedMessage(msg.picked);
   const askedKey = takeAskedKey(msg);
   mountAnswered = true;
   // A field with no cells, or no longer one, moves what is shown.
@@ -2507,6 +2549,19 @@ function askedRequest(msg: { seq?: number }): DrawnRequest | null {
   const asked = channels.render.record(msg);
   return asked ? Object.assign({ field: asked.field }, asked.request) : null;
 }
+// Ask for a GRIB message picked from the editor's list (#1055): a render
+// request naming it, answered in place, so the page keeps its controls,
+// its focus and its scroll as they are. The newest pick wins, as any
+// newer render does.
+function postPickMessage(index: number) {
+  const options = currentOptions(true);
+  const rider: Rider = Object.assign({}, compareRequest(), { message: index });
+  const seq = newAsk(options, rider, fieldKey(index));
+  vscode.postMessage(Object.assign({ type: 'rerenderRequest', seq }, options, rider));
+  snapshotState();
+  setStatus('Rendering…');
+}
+
 function postRerender(forPlayback?: boolean | Event) {
   const options = currentOptions(true);
   const rider: Rider = Object.assign({}, sliceFields(), compareRequest());
@@ -2547,9 +2602,9 @@ let drawnScene: string | null = null;
 
 // The field selection a refusal was said of: the message, the variable
 // and slice, and the compare operation with its Field B.
-function fieldKey() {
+function fieldKey(message: number | null = currentMessage) {
   const pick = document.getElementById('message-pick');
-  return JSON.stringify([pick ? pick.value : '', sliceFields(), compareRequest()]);
+  return JSON.stringify([pick ? pick.value : '', sliceFields(), compareRequest(), message]);
 }
 
 // A refusal that holds whatever the data is: it names only what was
@@ -3053,6 +3108,8 @@ function overlayKey() {
     o.boundsLatMin, o.boundsLatMax, o.boundsLonMin, o.boundsLonMax,
     o.width, o.height,
     drawnSpec() ? [drawnSpec()!.variableIndex, drawnSpec()!.yDim, drawnSpec()!.xDim] : null,
+    // A GRIB editor's message, which can move onto another grid (#1055).
+    SLICE || !lastPayload ? null : lastPayload.messageIndex,
     overlaysOffered(),
   ]);
 }
@@ -3075,6 +3132,7 @@ function contourKey() {
     lastPayload.usedMin, lastPayload.usedMax,
     Number.isFinite(iv) && iv > 0 ? iv : null,
     drawnSliceFields(),
+    SLICE ? null : lastPayload.messageIndex,
     // The rider requestContours sends: contours follow the combined
     // field, and under a manual range nothing above moves when
     // Compare or Field B does (#1149).
@@ -3131,7 +3189,7 @@ function handleOverlayReady(msg: OverlayReadyReply) {
 // is '', which Number() would read as message 0.
 function vectorsEnabled() {
   const v = document.getElementById('vector-field-v');
-  return overlaysOffered() && fieldSupports.vectors === true &&
+  return overlaysOffered() && fieldSupports.vectors === true && (SLICE !== null || vOffered) &&
     !!(document.getElementById('overlay-vectors') || {}).checked &&
     !!v && v.value !== '';
 }
@@ -4944,9 +5002,9 @@ function saveDrawer() {
 // The editor's own page has the file's messages, or its dimensions,
 // coordinates, variables and attributes, in a list beside the map. A
 // row that can be drawn is a button: a GRIB message picked from it is
-// drawn by the provider writing the page again for it, and the controls
-// come back from the saved state as they do for any page written again;
-// a variable is picked as the Variable picker picks it, in place. Up and
+// asked for by a render request naming it (postPickMessage), and a
+// variable is picked as the Variable picker picks it, both in place, so
+// the controls, the focus and the scroll stay as they are. Up and
 // Down move between the rows, Home and End to the first and last.
 let inventoryState: InventoryState | null = DATA.viewer ? readInventoryState(vscode.getState()) : null;
 
@@ -4956,7 +5014,6 @@ function readInventoryState(s: SavedState | undefined): InventoryState {
     open: d.open !== false,
     closed: Array.isArray(d.closed) ? d.closed.filter((id: unknown) => typeof id === 'string') : [],
     scroll: typeof d.scroll === 'number' && Number.isFinite(d.scroll) ? d.scroll : 0,
-    focus: typeof d.focus === 'string' ? d.focus : undefined,
   };
 }
 
@@ -4972,13 +5029,13 @@ function inventoryRows() {
     .filter((b) => b.getClientRects().length > 0);
 }
 
-// A slice page draws a variable picked from its own Variable picker as
-// well as from the list, so the list marks the one drawn after each
-// render. A GRIB page is written again for each message, marked.
-function syncInventoryCurrent(variableIndex: number | null) {
-  if (!SLICE) return;
+// The list marks the field drawn after each render: a slice page's
+// variable, picked from its own Variable picker as well as from the
+// list, or a GRIB page's message.
+function syncInventoryCurrent(index: number | null) {
+  const key = SLICE ? 'variableIndex' : 'messageIndex';
   document.querySelectorAll<HTMLButtonElement>('#inventory button.inv-draw').forEach((b) => {
-    const on = variableIndex !== null && b.dataset.variableIndex === String(variableIndex);
+    const on = index !== null && b.dataset[key] === String(index);
     if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
     const row = b.closest('.inv-row');
     if (row) row.classList.toggle('inv-current', on);
@@ -4990,15 +5047,8 @@ function drawFromList(btn: HTMLButtonElement) {
     const index = Number(btn.dataset.messageIndex);
     if (!Number.isInteger(index) || index < 0) return;
     // The message drawn already: nothing to ask for.
-    if (btn.getAttribute('aria-current') === 'true' && !namesNoField()) return;
-    // The new page gives the focus back to this row, and restores the
-    // controls from what is saved now.
-    if (inventoryState) {
-      inventoryState.focus = document.activeElement === btn ? 'message:' + index : undefined;
-    }
-    snapshotState();
-    vscode.postMessage({ type: 'pickMessage', messageIndex: index });
-    setStatus('Rendering…');
+    if (index === currentMessage && lastPayload && !namesNoField()) return;
+    postPickMessage(index);
     return;
   }
   const varSel = document.getElementById('slice-variable');
@@ -5062,14 +5112,6 @@ function setupInventory() {
   }, { passive: true });
   const current = inv.querySelector<HTMLElement>('button.inv-draw[aria-current="true"]');
   if (current) current.scrollIntoView({ block: 'nearest' });
-  // The row a pick was made from, on the page written for it.
-  if (state.focus) {
-    const [kind, index] = state.focus.split(':');
-    state.focus = undefined;
-    saveInventory();
-    const row = inv.querySelector<HTMLButtonElement>('button.inv-draw[data-' + (kind === 'message' ? 'message' : 'variable') + '-index="' + escapeAttr(index || '') + '"]');
-    if (row) row.focus();
-  }
   // Open in New Panel: the field drawn, in a panel of its own, starting
   // from this view (#1055). The page's own marks (a kept picture, the
   // list's state, a paused frame) are this page's and stay here.

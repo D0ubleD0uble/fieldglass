@@ -65,6 +65,7 @@ import {
   composeDefaultPngName,
   composeExportName,
   composeTabTitle,
+  composeSubBase,
   composeTitleLine,
   composeTruncationNote,
   CSV_FIELD_A_NOTE,
@@ -84,6 +85,7 @@ import {
   typesetMinus,
   unavailableControls,
   type CompareFieldOption,
+  type PickedMessage,
   type ExportExtension,
   type PanelField,
   type PanelSource,
@@ -253,16 +255,6 @@ interface ReadyMessage {
   type: "ready";
 }
 
-interface DecodeGridMessage {
-  type: "decodeGrid";
-  messageIndex: number;
-}
-
-interface RenderVariableMessage {
-  type: "renderVariable";
-  variableIndex: number;
-}
-
 /** The editor's map page asks for the field it draws in a panel of its own
  *  (#1055): its view as it saved it, and a slice page's variable. */
 interface OpenInNewPanelMessage {
@@ -276,8 +268,6 @@ interface OpenInNewPanelMessage {
 type WebviewMessage = (
   | EditP1Message
   | ReadyMessage
-  | DecodeGridMessage
-  | RenderVariableMessage
   | OpenInNewPanelMessage
 ) & { page?: unknown };
 
@@ -618,12 +608,10 @@ export class FieldglassEditorProvider
       // variable numbers are the old file's, so serving it would open whatever
       // the new file holds at that number. The editor's own map page numbers
       // itself as a render panel's does (#1055).
-      const viewer = this._viewers.get(panel);
-      if (!msg || msg.page !== (viewer ? viewer.page() : this._editorPages.get(panel))) return;
-      if (viewer) {
-        this.handleViewerMessage(document, viewer, msg);
-        return;
-      }
+      // The editor's own map page (#1055) is its render panel's to answer
+      // (`servePanel`, `answerOpenInNewPanel`).
+      if (this._viewers.has(panel)) return;
+      if (!msg || msg.page !== this._editorPages.get(panel)) return;
       this.handleWebviewMessage(document, panel, msg);
     });
   }
@@ -636,33 +624,6 @@ export class FieldglassEditorProvider
    *  (#1055), and what each draws. An editor not here shows the file's
    *  metadata page: a file with nothing to draw. */
   private readonly _viewers = new Map<vscode.WebviewPanel, ViewerField>();
-
-  /** A message from the editor's map page that only the editor answers: the
-   *  page's render requests are its render panel's (`servePanel`). */
-  private handleViewerMessage(
-    document: FieldglassDocument,
-    viewer: ViewerField,
-    msg: WebviewMessage,
-  ): void {
-    switch (msg.type) {
-      // "Open in New Panel" is the map page's own (`answerOpenInNewPanel`),
-      // as a Zarr store's page, which has no editor, sends it too.
-      // A message or variable named by number, opened in a panel of its own,
-      // as the metadata page's Render buttons ask. Nothing is posted back:
-      // the map page reads every `gridError` as its own render's answer.
-      case "decodeGrid": {
-        const handle = this._handlesByDoc.get(document.uri.toString());
-        if (!handle || !isNonNegativeInt(msg.messageIndex) || msg.messageIndex >= handle.count()) return;
-        const meta = handle.messageListing(msg.messageIndex);
-        if (messageIsRenderable(meta)) this.openRenderPanel(document, meta, handle);
-        return;
-      }
-      case "renderVariable":
-        if (!isNonNegativeInt(msg.variableIndex)) return;
-        this.openNetcdfRenderPanel(document, msg.variableIndex);
-        return;
-    }
-  }
 
   /** Whether `document` has a field to draw, and if so make `panel`, its
    *  editor, the map with the file's contents beside it (#1055). A file of
@@ -717,7 +678,6 @@ export class FieldglassEditorProvider
    *  runs (`reloadDocument`), so this only opens the file's handles again. */
   private writeEditorPage(document: FieldglassDocument, panel: vscode.WebviewPanel): void {
     const viewing = this._viewers.has(panel);
-    const fresh = !viewing && !this._editorPages.has(panel);
     const native = loadNative();
     const header = document.bytes.slice(0, 32);
     // The whole buffer, not `header`: an HDF5 file may put its signature after
@@ -731,10 +691,11 @@ export class FieldglassEditorProvider
     // copied once (#411).
     const ncHandle = native && format === "netcdf" ? this.openOrReuseNetcdfHandle(document) : undefined;
     if (viewing) return;
-    if (fresh && this.openViewer(document, panel, format, handle, ncHandle)) return;
+    // The metadata page is the editor's only while its file has nothing to
+    // draw: a revert into a file that has becomes the map too (#1055).
+    if (this.openViewer(document, panel, format, handle, ncHandle)) return;
     const messages = handle ? listMessages(handle) : undefined;
     let dataset: DatasetMeta | undefined;
-    let netcdfVariables: VariableInfo[] | undefined;
     if (native && format === "netcdf") {
       try {
         dataset = ncHandle?.metadata();
@@ -742,14 +703,6 @@ export class FieldglassEditorProvider
         console.error("[Fieldglass] Handle.metadata failed:", err);
         // Leave `dataset` undefined; the renderer falls back to its
         // nothing-listed status line with the format badge intact.
-      }
-      // The renderable-variable list drives the "Render" affordances in the
-      // metadata view. A backing without a render path yet (HDF5, #169) returns
-      // an empty list, so the dump shows without render buttons.
-      try {
-        netcdfVariables = ncHandle && native ? listVariables(native, ncHandle) : undefined;
-      } catch (err) {
-        console.error("[Fieldglass] Handle.variables failed:", err);
       }
     }
     const headerBytes = format === "unknown" ? header : undefined;
@@ -769,7 +722,6 @@ export class FieldglassEditorProvider
       dataset,
       headerBytes,
       editable,
-      netcdfVariables,
       page,
     );
   }
@@ -835,73 +787,7 @@ export class FieldglassEditorProvider
         if (!isNonNegativeInt(msg.messageIndex) || !isNonNegativeInt(msg.value)) return;
         this.applyP1Edit(document, msg.messageIndex, msg.value);
         return;
-      case "decodeGrid":
-        if (!isNonNegativeInt(msg.messageIndex)) return;
-        this.handleDecodeGrid(document, panel, msg.messageIndex, msg.page);
-        return;
-      case "renderVariable":
-        if (!isNonNegativeInt(msg.variableIndex)) return;
-        this.openNetcdfRenderPanel(document, msg.variableIndex);
-        void panel.webview.postMessage({ type: "renderOpened", variableIndex: msg.variableIndex, page: msg.page });
-        return;
     }
-  }
-
-  /** Decode one message's grid in Rust and post values + shape to the webview. */
-  private handleDecodeGrid(
-    document: FieldglassDocument,
-    panel: vscode.WebviewPanel,
-    messageIndex: number,
-    page: unknown,
-  ): void {
-    // Every reply names the page that asked (#1219): a revert can write the
-    // page again before the reply lands, and the new page drops it.
-    const reply = (m: object) => void panel.webview.postMessage({ ...m, page });
-    const native = loadNative();
-    if (!native) {
-      reply({
-        type: "gridError",
-        messageIndex,
-        error: `native module ${nativeBinaryName()} not loaded`,
-      });
-      return;
-    }
-    const handle = this._handlesByDoc.get(document.uri.toString());
-    if (!handle) {
-      reply({
-        type: "gridError",
-        messageIndex,
-        error: "no reader handle for document (not a GRIB file?)",
-      });
-      return;
-    }
-    // messageIndex originates from a webview-controlled message, so it is
-    // bounds-checked against the count before the handle is asked for it.
-    const meta = messageIndex < handle.count() ? handle.messageListing(messageIndex) : undefined;
-    if (!meta) {
-      reply({
-        type: "gridError",
-        messageIndex,
-        error: `message ${messageIndex} out of range`,
-      });
-      return;
-    }
-    if (!messageIsRenderable(meta)) {
-      reply({
-        type: "gridError",
-        messageIndex,
-        error: unrenderableReason(meta),
-      });
-      return;
-    }
-
-    // The first render uses the picker defaults: source projection +
-    // nearest resampling + auto range + no y-flip. Subsequent renders
-    // come back via `rerenderRequest` with whatever the user has dialed
-    // in.
-    this.openRenderPanel(document, meta, handle);
-
-    reply({ type: "renderOpened", messageIndex });
   }
 
   /** Export one GRIB message's decoded field to a CSV file the user picks.
@@ -1431,37 +1317,78 @@ export class FieldglassEditorProvider
     // The user picked one of the new file's messages. The index is the one the
     // refusal listed, in the file the gate holds: it has already checked that
     // the file has not changed again since, and the editor may have closed.
-    // In the editor, a message is picked from its list at any time (#1055).
     // `null` when the page is written again for it, or no pick is awaited.
+    // The editor picks from its list with a render request instead (moveTo).
     const pick = (index: unknown): GridErrorMessage | null => {
       const current = gate.handle;
-      if (!picking && !choosing && !viewer) return null;
+      if (!picking) return null;
       // A pick with no file to read from is answered, not dropped: the page
       // waits on "Rendering…" for an answer (#1508). So is one of a message
       // the refusal did not list, with the list again.
-      // The editor's list is picked from with a message drawn as well, and a
-      // pick with no file to read is told so then too.
-      if (!current) {
-        return refuse() ?? { type: "gridError", messageIndex: shown.index, error: FILE_UNREADABLE, handleGone: true };
-      }
-      if (!isNonNegativeInt(index) || index >= current.count()) return refuse();
+      if (!current || !isNonNegativeInt(index) || index >= current.count()) return refuse();
       const m = current.messageListing(index);
       if (!messageIsRenderable(m)) {
-        const offered = picking ?? (choosing ? compareFields : undefined);
         return {
           type: "gridError",
           messageIndex: index,
           error: unrenderableReason(m),
-          ...(offered ? { pickMessages: offered } : {}),
+          pickMessages: picking,
         };
+      }
+      shown = m;
+      picking = null;
+      setTitle(titleOf(shown));
+      gate.rewrite(current);
+      write();
+      return null;
+    };
+
+    // The editor draws a message picked from its list in place (#1055): the
+    // page asks for it with a render request naming it, and is not written
+    // again, which on a file of thousands of messages took seconds. A pick
+    // made before the last one is answered is superseded by it, as any
+    // render is. The index is the page's, in the file the gate holds. `null`
+    // once the panel draws it; otherwise the answer that says why it can't.
+    const moveTo = (index: unknown, ask: { seq?: number }): GridErrorMessage | null => {
+      const current = gate.handle;
+      if (!current) {
+        setTitle(composeTabTitle(NOTHING_DRAWN_TAB, source));
+        return { type: "gridError", ...ask, messageIndex: shown.index, error: FILE_UNREADABLE, handleGone: true };
+      }
+      if (!isNonNegativeInt(index) || index >= current.count()) {
+        return { type: "gridError", ...ask, messageIndex: shown.index, error: `this file has no message ${String(index)}` };
+      }
+      const m = current.messageListing(index);
+      if (!messageIsRenderable(m)) {
+        return { type: "gridError", ...ask, messageIndex: index, error: unrenderableReason(m) };
       }
       shown = m;
       picking = null;
       choosing = false;
       setTitle(titleOf(shown));
-      gate.rewrite(current);
-      write();
       return null;
+    };
+    // What the page was written with for its message, for the one it moved to.
+    const pickedOf = (m: MessageListing, reader: Handle): PickedMessage => {
+      const label = m.grid ? m.grid.label : null;
+      const supports = m.supports ?? NO_SUPPORT;
+      return {
+        index: m.index,
+        subBase: composeSubBase(m, source),
+        uvRelativeToGrid: m.uvRelativeToGrid === true,
+        grid: {
+          label,
+          reprojectable: m.reprojectable,
+          placed: offersOverlays(m.placement),
+          supports,
+          unavailable: unavailableControls(
+            { reprojectable: m.reprojectable, placement: m.placement, label, supports },
+            { arrows: listed.length >= 2, csv: true },
+          ),
+        },
+        vPartner: vectorPartner(reader, m, listed) ?? null,
+        vOffered: listed.some((f) => f.index !== m.index && sameGrid(f, m)),
+      };
     };
 
     const paint = async (
@@ -1469,10 +1396,13 @@ export class FieldglassEditorProvider
       compare: GribCompare | undefined,
       ask: { seq?: number },
       signal: AbortSignal,
+      moved = false,
     ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
       // The message asked for: `shown` can move while the render runs.
       const drawn = shown;
+      // Read now, before the render: `listed` can move with the file.
+      const picked = moved && reader ? { picked: pickedOf(drawn, reader) } : {};
       if (!reader) {
         // The page heads itself "Nothing drawn" on this answer (#1350), and
         // the tab says the same rather than name the message (#1388).
@@ -1503,6 +1433,7 @@ export class FieldglassEditorProvider
         return {
           ...buildGridReadyMessage(rendered, drawn, options, { kind: "message", name: source }),
           ...ask,
+          ...picked,
           // The rider this map combined with, which the probe, the contours
           // and the CSV export follow until the next map lands (#1145).
           compare: compare ?? null,
@@ -1520,6 +1451,7 @@ export class FieldglassEditorProvider
           messageIndex: drawn.index,
           error: `render failed: ${errorText(err)}`,
           ...ask,
+          ...picked,
           titleLine: composeTitleLine(drawn, "message"),
           ...rangeRefusalOf(err),
         };
@@ -1589,9 +1521,14 @@ export class FieldglassEditorProvider
       adopt: (current, req) => adopt(current, answeredSeq(req)),
       // No message is chosen: a render is answered with the refusal again (a
       // page shown again after it was hidden asks for one).
-      render: async (req, signal) =>
-        refuse(seqOf(req)) ??
-        paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal),
+      // The editor's page names the message picked from its list (#1055).
+      render: async (req, signal) => {
+        const moving = viewer && req.type === "rerenderRequest" && req.message !== undefined;
+        const refused = moving ? moveTo(req.message, seqOf(req)) : null;
+        if (refused) return refused;
+        return refuse(seqOf(req)) ??
+          paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal, moving);
+      },
       // Every other request would read a message nobody chose.
       withheld: () => (picking ? MESSAGE_GONE : choosing ? PICK_FROM_LIST : null),
       // A difference map's contours, probe and zonal mean are the combined
@@ -1782,9 +1719,12 @@ export class FieldglassEditorProvider
     this._reverts.set(key, (this._reverts.get(key) ?? 0) + 1);
     this._handlesByDoc.delete(key);
     this._netcdfHandlesByDoc.delete(key);
+    // The render panels drawing the old file, before an editor's metadata
+    // page becomes the map of the new one (#1055): that map is drawn from
+    // the new file already.
+    const drawing = [...this._renderPanelDocs].filter(([, doc]) => doc === key).map(([panel]) => panel);
     for (const panel of this._panelsByDoc.get(key) ?? []) this.writeEditorPage(document, panel);
-    for (const [panel, doc] of this._renderPanelDocs) {
-      if (doc !== key) continue;
+    for (const panel of drawing) {
       // The panel's handle is the old file's. If the new bytes did not open,
       // the panel has nothing to draw, not the old file (#1338).
       this._renderPanelGates.get(panel)?.outdate();
@@ -3119,6 +3059,9 @@ export interface GridReadyMessage {
    *  the same variable, `null` when it is not (#1041). Absent for a GRIB
    *  panel. */
   compareSliceIndicesB?: number[] | null;
+  /** The message an editor's render drew when its page asked for another
+   *  from its list (#1055). Absent otherwise. */
+  picked?: PickedMessage;
   /** The Compare rider the map drawn combined with, as the provider took it
    *  (after its own fallback to a single field), or `null` for a single
    *  field (#1145). The probe, the contours and the CSV export follow it, not
@@ -3188,6 +3131,8 @@ export interface GridErrorMessage {
    *  not it drew, so a failed render does not leave them on the previous
    *  slice's answer. Absent for a GRIB panel. */
   sliceGrid?: SliceAnswer;
+  /** As {@link GridReadyMessage.picked}, for a message that failed to draw. */
+  picked?: PickedMessage;
   /** The panel has no handle, because its document was read again into bytes
    *  that did not open (File: Revert File). Closing the editor does not set
    *  this: the panel keeps its handle then (#1338). The answer is about the
@@ -3831,10 +3776,7 @@ export function describeProjection(meta: Pick<MessageListing, "sizeLabel" | "gri
   return `${type} ${dims} (grid coordinates)`;
 }
 
-function renderDatasetBody(
-  d: DatasetMeta,
-  netcdfVariables?: VariableInfo[],
-): string {
+function renderDatasetBody(d: DatasetMeta): string {
   // Long attribute strings are common in CF-Convention NetCDF files, and a
   // `history` can run to thousands of characters. A row shows the first
   // ATTR_PREVIEW_LIMIT of one, and the value opens to its whole text (#1232).
@@ -3883,32 +3825,6 @@ function renderDatasetBody(
   }
 
   sections.push(`<div class="dump-label">${escapeHtml(d.backingLabel)}</div>`);
-
-  // Render affordances: one button per renderable variable (numeric, ≥ 2-D).
-  // Clicking opens the slice-picker render panel scoped to that variable (#122).
-  // None for a variable the page lists under Variables not decoded: one whose
-  // filter pipeline a read cannot undo is still in the handle's list, which
-  // answers as the browser package does, but every render of it fails (#1855).
-  const notDecoded = new Set((d.unsupportedVariables ?? []).map((u) => u.name));
-  const drawable = (netcdfVariables ?? []).filter((v) => !notDecoded.has(v.name));
-  if (drawable.length > 0) {
-    const buttons = drawable
-      .map(
-        (v) =>
-          `<button type="button" class="netcdf-render-btn" data-variable-index="${v.index}">Render ${escapeHtml(v.name)}</button>`,
-      )
-      .join(" ");
-    sections.push(`
-      <h2>Render</h2>
-      <div class="netcdf-render">
-        ${buttons}
-        <div class="render-legend">
-          Opens a 2-D slice of the variable in a new editor tab. Pick the
-          image axes and step through the other dimensions in the panel.
-        </div>
-        <div class="render-status" id="netcdf-render-status"></div>
-      </div>`);
-  }
 
   if (d.dimensions.length > 0) {
     const rows = d.dimensions.map((dim) => `
@@ -4310,7 +4226,6 @@ export function renderHtml(
   dataset: DatasetMeta | undefined,
   headerBytes: Uint8Array | undefined,
   editable: boolean,
-  netcdfVariables?: VariableInfo[],
   // The number the provider wrote this page under, which the page sends back
   // on every message (#1217).
   page = 0,
@@ -4368,14 +4283,12 @@ export function renderHtml(
       const fcstCell = editable && p1 != null
         ? `<input type="number" class="p1-input" data-message-index="${m.index}" min="0" max="255" step="1" value="${p1}" />`
         : escapeHtml(m.forecast ?? "—");
-      const canRender = messageIsRenderable(m);
       const idx = m.index;
-      // Render is in the row itself, so a user sees what can be drawn without
-      // opening anything (#1628). A message that can't be drawn says why in
-      // the same place. A row does nothing when clicked (#1702): Render is the
-      // one control, and the render tab has the Export CSV and Export PNG.
-      const renderCell = canRender
-        ? `<button type="button" class="render-btn" data-message-index="${idx}" aria-label="Render message ${idx}">Render</button>`
+      // The page is the editor's only for a file with nothing to draw (#1055),
+      // so each message says why it can't be drawn, in the row itself (#1628).
+      // A row does nothing when clicked (#1702).
+      const renderCell = messageIsRenderable(m)
+        ? ""
         : `<div class="render-na">${escapeHtml(renderUnavailableText(m))}</div>`;
       return `
       <tr class="msg-row" data-message-index="${idx}">
@@ -4398,21 +4311,12 @@ export function renderHtml(
       </tr>`;
     }).join("");
     const fcstHeader = editable ? "Fcst (p1)" : "Fcst";
-    // The hint and the render status only where something can be drawn.
-    const anyRenders = messages.some(messageIsRenderable);
-    const hint = anyRenders
-      ? `
-    <div class="table-head">
-      <p class="table-hint">Render draws the message in a new tab, on a map projection where the grid allows one.</p>
-      <div class="render-status" id="grib-render-status" role="status"></div>
-    </div>`
-      : "";
-    bodyContent = `${hint}
+    bodyContent = `
     <div class="table-scroll">
     <table>
       <thead>
         <tr>
-          <th>#</th><th class="render-cell"><span class="visually-hidden">Render</span></th><th>Parameter</th><th>Abbrev</th><th>Units</th>
+          <th>#</th><th class="render-cell"><span class="visually-hidden">Why it can't be drawn</span></th><th>Parameter</th><th>Abbrev</th><th>Units</th>
           <th>Level</th><th>Level Type</th><th>Reference Time</th><th>${fcstHeader}</th>${hasMember ? "<th>Member</th>" : ""}${hasDerived ? "<th>Derived</th>" : ""}
           <th>Grid</th><th>Size</th><th>Bounds (lat,lon)</th><th>Packing</th><th>Center</th>
         </tr>
@@ -4421,7 +4325,7 @@ export function renderHtml(
     </table>
     </div>`;
   } else if (dataset) {
-    bodyContent = renderDatasetBody(dataset, netcdfVariables);
+    bodyContent = renderDatasetBody(dataset);
   } else if (!isKnown && headerBytes && headerBytes.length > 0) {
     const hex = Array.from(headerBytes)
       .map((b) => b.toString(16).padStart(2, "0"))
@@ -4505,26 +4409,15 @@ export function renderHtml(
     table { border-collapse: collapse; font-size: 0.85rem; width: 100%; }
     th, td { text-align: left; padding: 0.3rem 0.6rem; border-bottom: 1px solid var(--vscode-panel-border); white-space: nowrap; }
     th { color: var(--vscode-descriptionForeground); font-weight: 600; }
-    /* A message that can't be drawn says why in the Render column. The
+    /* A message that can't be drawn says why in its row. The
        sentence wraps there, so one such row does not push every column of
        the table to the right. The minimum keeps a wide table from squeezing
        it to one word per line. */
     td.render-cell .render-na { white-space: normal; min-width: 16em; max-width: 22em; }
-    /* The hint and the render status stay at the top of the window while the
-       table scrolls, so a Render far down a long file still reports where it
-       can be seen. */
-    .table-head {
-      position: sticky;
-      top: 0;
-      z-index: 2;
-      background: var(--vscode-editor-background);
-      padding: 0.25rem 0;
-    }
     /* The copy of a table's column headers that stays under the head while
        the table scrolls (#1716). The page's script places it and sizes its
-       columns to the table's. It sits below the head, so when the table's
-       last row takes it up and away it slides under the head. It can't be
-       selected, so copying the page gives the header row once. */
+       columns to the table's. It can't be selected, so copying the page
+       gives the header row once. */
     .stuck-cols {
       position: fixed;
       z-index: 1;
@@ -4534,22 +4427,10 @@ export function renderHtml(
     }
     .stuck-cols table { table-layout: fixed; width: auto; }
     .stuck-cols th { box-sizing: border-box; }
-    .table-hint { color: var(--vscode-descriptionForeground); font-size: 0.85rem; margin: 0 0 0.25rem; }
-    /* One line tall whether empty or not, so the table does not move when a
-       Render reports. */
-    #grib-render-status { line-height: 1.4; min-height: 1.4em; }
     .visually-hidden {
       position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
       overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
     }
-    /* #448 capped the center column specifically - white-space: normal and a
-       22rem max-width - because it was the one cell wide enough to push the
-       page sideways. The .table-scroll rule above is the general form of that
-       fix, so the special case is gone rather than kept alongside it: a single
-       wrapping column in an otherwise single-line table gave that row a height
-       unlike every other, which is what makes a dense table hard to scan.
-       The long name is still all there, on one line, a scroll away. */
-    button.render-btn { white-space: nowrap; }
     /* A long attribute value, and a variable's attributes past the first
        three, open in place (#1232). Closed, the cell is the one-line preview
        it was; open, the whole value wraps within the width the preview had,
@@ -4633,9 +4514,7 @@ export function renderHtml(
       ${FOCUS_RING_CSS}
     }
     button:disabled { opacity: 0.4; cursor: default; }
-    .netcdf-render { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
     .render-na { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
-    .render-status { font-size: 0.85rem; min-height: 1.1em; }
     .render-legend { font-size: 0.75rem; color: var(--vscode-descriptionForeground); }
   </style>
 </head>

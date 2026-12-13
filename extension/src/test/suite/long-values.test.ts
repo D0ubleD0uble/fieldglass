@@ -172,7 +172,7 @@ suite("A long attribute value can be read in full on the file page (#1232)", fun
       fakeWebview(),
       "netcdf", file, undefined,
       { ...meta, unsupportedVariables: [{ ...first, reason }, ...others] },
-      undefined, false, undefined,
+      undefined, false,
     );
     const row = tableRows(html, "Variables not decoded").find((cells) => textOf(cells[0]) === first.name);
     assert.ok(row, "the variable is listed");

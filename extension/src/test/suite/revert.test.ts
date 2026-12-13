@@ -15,7 +15,7 @@ import * as vm from "vm";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { type FieldglassEditorProvider, listMessages, listVariables, renderHtml } from "../../provider";
+import { type FieldglassEditorProvider, listMessages, renderHtml } from "../../provider";
 import { extensionPath, inventoryOf, isType, type Msg, openEditor, openReal, pageNumberOf, provider, waitUntil } from "./real-panel";
 import { PAGE_DATA_SELECTOR } from "../../webview/page-data";
 import { fakeWebview, pageBundle, pageData } from "./fake-webview";
@@ -43,25 +43,6 @@ function rowsOf(bytes: Buffer): string[] {
   const native = loadNative();
   assert.ok(native, "native binding required");
   return listMessages(native.open(bytes)).map((m) => `${m.index} #${m.index} ${m.abbreviation ?? m.parameter}`);
-}
-
-/** Run `send` and report how many panels it opened, opening none for real. */
-function panelsOpenedBy(send: () => void): number {
-  let opened = 0;
-  const origCreate = vscode.window.createWebviewPanel;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (vscode.window as any).createWebviewPanel = () => {
-    opened += 1;
-    throw new Error("a panel was opened");
-  };
-  try {
-    send();
-  } catch {
-    // Counted above.
-  } finally {
-    vscode.window.createWebviewPanel = origCreate;
-  }
-  return opened;
 }
 
 async function revert(p: FieldglassEditorProvider, doc: Parameters<FieldglassEditorProvider["revertCustomDocument"]>[0]) {
@@ -96,15 +77,7 @@ suite("File: Revert File", function () {
       );
       assert.notStrictEqual(pageNumberOf(editor.html()), oldPage, "the page is numbered afresh");
 
-      // A click on the old table's first row, temperature, sent before the
-      // page was written again: the new file's first message is MSLP.
-      assert.strictEqual(
-        panelsOpenedBy(() => editor.send({ type: "decodeGrid", messageIndex: 0, page: oldPage })),
-        0,
-        "a row of the old table opens nothing",
-      );
-
-      // The new table's first row draws the new file's message 0 under its own
+      // The new list's first message draws the new file's message 0 under its own
       // heading.
       const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
       try {
@@ -168,14 +141,7 @@ suite("File: Revert File", function () {
       const state = await panel.drive([]);
       assert.strictEqual(state.sliceVariable, "sst");
       assert.deepStrictEqual(state.sliceVariables, ["ice", "sst"]);
-
-      // The old dump's Render sst names sst by its old number, which is ice's
-      // in the new file.
-      assert.strictEqual(
-        panelsOpenedBy(() => editor.send({ type: "renderVariable", variableIndex: indexIn(before), page: oldPage })),
-        0,
-        "a button on the old dump opens nothing",
-      );
+      assert.notStrictEqual(pageNumberOf(editor.html()), oldPage, "the page is numbered afresh");
     } finally {
       panel.dispose();
       editor.close();
@@ -183,61 +149,40 @@ suite("File: Revert File", function () {
     }
   });
 
-  // Since #1055 a file the editor can draw opens on its map, and the
-  // metadata page, with its Render buttons and the status line their answers
-  // set, is written only by `renderHtml`. Its script still drops an answer
-  // for a page it replaced, which these check on pages `renderHtml` writes
-  // under two numbers.
-  function gribPage(bytes: Buffer, page: number): string {
+  // Since #1055 the metadata page is the editor's only for a file with
+  // nothing to draw, and has no Render buttons. Its script still drops a
+  // message for a page it replaced, and one from another origin, which these
+  // check through its dormant P1 boxes on pages `renderHtml` writes under two
+  // numbers.
+  function editablePage(page: number): string {
     const native = loadNative();
     assert.ok(native, "native binding required");
-    return renderHtml(fakeWebview(), "grib2", "reverted.grib2", listMessages(native.open(bytes)), undefined, undefined, false, undefined, page);
+    const messages = listMessages(native.open(gribFixture("spectral_simple_t63.grib1")));
+    return renderHtml(fakeWebview(), "grib1", "reverted.grib1", messages, undefined, undefined, true, page);
   }
-
-  function netcdfPage(bytes: Buffer, page: number): string {
-    const native = loadNative();
-    assert.ok(native, "native binding required");
-    const handle = native.open(bytes);
-    return renderHtml(
-      fakeWebview(), "netcdf", "reverted.nc", undefined, handle.metadata(), undefined, false, listVariables(native, handle), page,
-    );
-  }
-
-  test("an answer from a replaced metadata page changes nothing on the new page (#1219)", () => {
-    const before = Buffer.concat([gribFixture("regular_latlon_surface.grib2"), gribFixture("eta_lambert_msg0.grib2")]);
-    const oldPage = 4;
-    const newPage = 5;
-    const answer = { type: "renderOpened", messageIndex: 0, page: oldPage };
-    const failed = { type: "gridError", messageIndex: 0, error: "Message 0 could not be decoded.", page: oldPage };
-    const page = runEditorScript(gribPage(before, newPage));
-    assert.deepStrictEqual(page.posted.map((m) => m.page), [newPage], "the page's own ready is numbered");
-    page.receive(answer);
-    page.receive(failed);
-    assert.strictEqual(page.text("grib-render-status"), "", "the old page's answers do not set the new page's status");
-
-    // The same answers for this page are shown.
-    page.receive({ ...answer, page: newPage });
-    assert.match(page.text("grib-render-status"), /Opened render of message 0/);
-    page.receive({ ...failed, page: newPage });
-    assert.match(page.text("grib-render-status"), /^Render of message 0 failed: /);
+  const update = (p1Octet: number, page: number) => ({
+    type: "update",
+    page,
+    messages: [{ index: 0, identification: { edition: "grib1", p1Octet } }],
   });
 
-  test("a NetCDF render answer from a replaced metadata page does not set the new page's status (#1219)", () => {
-    const page = runEditorScript(netcdfPage(netcdfFixture("oisst_avhrr_v2.nc"), 7));
-    const answer = { type: "renderOpened", variableIndex: 0, page: 6 };
-    page.receive(answer);
-    assert.strictEqual(page.text("netcdf-render-status"), "", "the old page's answer is ignored");
-    page.receive({ ...answer, page: 7 });
-    assert.strictEqual(page.text("netcdf-render-status"), "Opened render in a new tab.");
+  test("an update from a replaced metadata page changes nothing on the new page (#1219)", () => {
+    const page = runEditorScript(editablePage(5));
+    assert.deepStrictEqual(page.posted.map((m) => m.page), [5], "the page's own ready is numbered");
+    const before = page.p1(0);
+    page.receive(update(9, 4));
+    assert.strictEqual(page.p1(0), before, "the old page's update is dropped");
+    page.receive(update(9, 5));
+    assert.strictEqual(page.p1(0), "9", "this page's own is taken");
   });
 
   test("the metadata page ignores a message from another origin (#1809)", () => {
-    const page = runEditorScript(netcdfPage(netcdfFixture("ersst_v5_187001_cdf1.nc"), 3));
-    const answer = { type: "renderOpened", variableIndex: 0, page: 3 };
-    page.receive(answer, "https://example.invalid");
-    assert.strictEqual(page.text("netcdf-render-status"), "", "another origin's message is ignored");
-    page.receive(answer);
-    assert.strictEqual(page.text("netcdf-render-status"), "Opened render in a new tab.");
+    const page = runEditorScript(editablePage(3));
+    const before = page.p1(0);
+    page.receive(update(11, 3), "https://example.invalid");
+    assert.strictEqual(page.p1(0), before, "another origin's message is ignored");
+    page.receive(update(11, 3));
+    assert.strictEqual(page.p1(0), "11");
   });
 
   test("a CSV export whose file was reverted during the layout prompt writes nothing (#1219)", async () => {
@@ -427,6 +372,13 @@ function runEditorScript(html: string) {
   const elements = new Map<string, { textContent: string }>();
   const posted: Msg[] = [];
   const listeners: Array<(e: { data: Msg; origin: string }) => void> = [];
+  // The dormant P1 boxes, by message number.
+  const inputs = new Map<string, { value: string }>();
+  const input = (index: string) => {
+    let e = inputs.get(index);
+    if (!e) inputs.set(index, (e = { value: "" }));
+    return e;
+  };
   const el = (id: string) => {
     let e = elements.get(id);
     if (!e) elements.set(id, (e = { textContent: "" }));
@@ -437,7 +389,11 @@ function runEditorScript(html: string) {
     document: {
       getElementById: el,
       // The page finds its data block by type and id, never by id alone.
-      querySelector: (selector: string) => (selector === PAGE_DATA_SELECTOR ? dataBlock : null),
+      querySelector: (selector: string) => {
+        if (selector === PAGE_DATA_SELECTOR) return dataBlock;
+        const p1 = /^input\.p1-input\[data-message-index="(\d+)"\]$/.exec(selector);
+        return p1 ? input(p1[1]) : null;
+      },
       querySelectorAll: () => [],
       activeElement: null,
       addEventListener: () => {},
@@ -453,5 +409,7 @@ function runEditorScript(html: string) {
      *  from `origin` as another frame would. */
     receive: (m: Msg, origin = PAGE_ORIGIN) => listeners.forEach((cb) => cb({ data: m, origin })),
     text: (id: string) => el(id).textContent,
+    /** What message `index`'s P1 box holds. */
+    p1: (index: number) => input(String(index)).value,
   };
 }

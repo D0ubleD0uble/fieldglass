@@ -24,11 +24,14 @@ import { NO_MESSAGE_HEADING, NO_VARIABLE_HEADING, PICK_FROM_LIST } from "../../r
 import {
   classicNetcdf,
   extensionPath,
+  inventoryOf,
   isType,
   type Msg,
+  openEditor,
   openReal,
   provider,
   type RealPanel,
+  waitUntil,
 } from "./real-panel";
 
 const CRATES = path.join(extensionPath(), "..", "crates");
@@ -240,6 +243,61 @@ suite("One editor per file: the list beside the map (#1055)", function () {
     }
   });
 
+  test("a GRIB pick draws in place: the page is not written again", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "inplace.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900)]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      let written = 0;
+      const watch = () => panel.onNextWrite(() => {
+        written += 1;
+        watch();
+      });
+      watch();
+      const html = panel.html();
+      for (const index of [1, 2, 0]) {
+        const drawn = await pickMessage(panel, index);
+        assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+        assert.strictEqual(drawn.messageIndex, index);
+        // The answer brings what the page needs of the message it moved to.
+        assert.strictEqual(drawn.picked?.index, index, "the message picked comes with its answer");
+      }
+      assert.strictEqual(written, 0, "no pick wrote the page again");
+      assert.strictEqual(panel.html(), html, "the page is the one written on open");
+      const state = await panel.drive([]);
+      assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [true, false, false], "the list marks the message drawn");
+      assert.match(state.title, /^Message 0\b/);
+      assert.match(state.subtitle, /^inplace\.grib2 · /, "the line under the heading is the message's");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("of two picks made at once, the second is drawn", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "twice.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900)]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      const row = (i: number) => `#inventory button.inv-draw[data-message-index="${i}"]`;
+      const from = panel.sent.length;
+      // Both clicks in one turn of the page, before either is answered.
+      await panel.drive([{ selector: row(1), click: true }, { selector: row(2), click: true }]);
+      const drawn = await panel.waitSent((m) => isType("gridReady")(m) && m.messageIndex === 2, from, "message 2 drawn");
+      assert.strictEqual(drawn.picked?.index, 2);
+      // Long enough for an answer to the first to have come.
+      await panel.pageTimer(500);
+      const answers = panel.sent.slice(from).filter(drawnOrRefused);
+      assert.deepStrictEqual(answers.map((m) => [m.type, m.messageIndex]), [["gridReady", 2]], "only the second is answered");
+      const state = await panel.drive([]);
+      assert.match(state.title, /^Message 2\b/);
+      assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [false, false, true]);
+    } finally {
+      await opened.close();
+    }
+  });
+
   test("the list works from the keyboard: arrows move between rows, and the focus stays on the row picked", async () => {
     const p = await provider();
     const opened = await openFile(p, "keys.grib2", Buffer.concat([field(0, 270), bifourier(), field(2, 5)]));
@@ -255,8 +313,8 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       state = await panel.drive([{ selector: row(0), key: "End" }]);
       assert.strictEqual(state.inventory?.focusedRow, "2");
       // A row is a button, so Enter or Space presses it; a press here is a
-      // click with the focus on it. The page written for the pick gives the
-      // focus back to the row.
+      // click with the focus on it. The message is drawn in place, so the
+      // focus stays on the row.
       const from = panel.sent.length;
       await panel.drive([{ selector: row(2), click: true }]);
       const drawn = await panel.waitSent(drawnOrRefused, from, "message 2 drawn");
@@ -466,6 +524,113 @@ suite("One editor per file: the list beside the map (#1055)", function () {
     } finally {
       renders.restore();
       panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a NetCDF pick keeps the view, and an Auto window follows a field on another domain (#1524)", async () => {
+    const p = await provider();
+    const bytes = classicNetcdf(
+      [["lat", 3], ["lon", 4], ["lat2", 3], ["lon2", 4]],
+      [
+        { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: [-10, 0, 10] },
+        { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: [0, 10, 20, 30] },
+        { name: "lat2", dims: ["lat2"], attrs: { units: "degrees_north" }, values: [40, 50, 60] },
+        { name: "lon2", dims: ["lon2"], attrs: { units: "degrees_east" }, values: [100, 110, 120, 130] },
+        { name: "a", dims: ["lat", "lon"], attrs: { units: "K" }, values: Array.from({ length: 12 }, (_, k) => 270 + k) },
+        { name: "b", dims: ["lat2", "lon2"], attrs: { units: "K" }, values: Array.from({ length: 12 }, (_, k) => 900 + k) },
+      ],
+    );
+    const opened = await openFile(p, "domains.nc", bytes);
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      const variable = (name: string) => inventoryOf(panel.html())!.rows.find((r) => r.name === name)!.draws!;
+      const pickVariable = async (name: string) => {
+        const from = panel.sent.length;
+        await panel.drive([{ selector: `#inventory button.inv-draw[data-variable-index="${variable(name)}"]`, click: true }]);
+        return panel.waitSent(drawnOrRefused, from, `${name} drawn`);
+      };
+      await pickVariable("a");
+      let from = panel.sent.length;
+      await panel.drive([
+        { id: "picker-projection", value: "equirectangular" },
+        { id: "picker-colormap", value: "plasma" },
+        { id: "overlay-coastlines", checked: true },
+      ]);
+      await panel.waitSent(isType("gridReady"), from, "the view drawn");
+      const view = ["picker-projection", "picker-colormap", "overlay-coastlines"];
+      const bounds = ["radio:bounds-mode", "bounds-lat-min", "bounds-lat-max", "bounds-lon-min", "bounds-lon-max"];
+      const pick = (c: Record<string, string | boolean>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, c[k]]));
+      const onA = await panel.controls();
+      assert.strictEqual(onA["radio:bounds-mode"], "auto");
+      assert.ok(Number(onA["bounds-lat-max"]) <= 15, `a's window: ${JSON.stringify(pick(onA, bounds))}`);
+
+      // b lies far from a: on Auto the window is b's, and the view is kept.
+      const b = await pickVariable("b");
+      assert.strictEqual(b.type, "gridReady", `${b.error ?? ""}`);
+      assert.strictEqual(b.options.projection, "equirectangular");
+      const onB = await panel.controls();
+      assert.deepStrictEqual(pick(onB, view), pick(onA, view), "projection, colormap and overlays kept");
+      assert.strictEqual(onB["radio:bounds-mode"], "auto");
+      assert.ok(
+        Number(onB["bounds-lat-min"]) >= 35 && Number(onB["bounds-lon-min"]) >= 95,
+        `the window refilled for b: ${JSON.stringify(pick(onB, bounds))}`,
+      );
+
+      // A zoom is a window of the user's own, and stays for the next pick.
+      from = panel.sent.length;
+      await panel.drive([{ id: "zoom-in", click: true }]);
+      const zoomed = await panel.waitSent(isType("gridReady"), from, "zoomed in");
+      const before = await panel.controls();
+      assert.strictEqual(before["radio:bounds-mode"], "manual");
+      const back = await pickVariable("a");
+      assert.strictEqual(back.type, "gridReady", `${back.error ?? ""}`);
+      const after = await panel.controls();
+      assert.deepStrictEqual(pick(after, [...view, ...bounds]), pick(before, [...view, ...bounds]), "the zoom is kept");
+      assert.deepStrictEqual(
+        [back.options.latMin, back.options.latMax, back.options.lonMin, back.options.lonMax],
+        [zoomed.options.latMin, zoomed.options.latMax, zoomed.options.lonMin, zoomed.options.lonMax],
+        "drawn in the same window",
+      );
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a revert into a file with a field to draw makes the metadata page the map", async () => {
+    const p = await provider();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1055-"));
+    const file = path.join(dir, "reverted.grib2");
+    fs.writeFileSync(file, bifourier());
+    const editor = await openEditor(p, file);
+    const opened: string[] = [];
+    const origCreate = vscode.window.createWebviewPanel;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (vscode.window as any).createWebviewPanel = (...args: Parameters<typeof origCreate>) => {
+      opened.push(String(args[1]));
+      return origCreate(...args);
+    };
+    try {
+      assert.match(editor.html(), /<table>/, "a file with nothing to draw opens on the metadata page");
+      assert.strictEqual(inventoryOf(editor.html()), null);
+
+      fs.writeFileSync(file, field(0, 270));
+      await p.revertCustomDocument(editor.document, new vscode.CancellationTokenSource().token);
+      const inv = inventoryOf(editor.html());
+      assert.ok(inv, "the editor is the map, with the list beside it");
+      assert.doesNotMatch(editor.html(), /<table>/, "and not the table");
+      assert.deepStrictEqual(inv.rows.map((r) => r.draws), [0]);
+      // The page asks for its field, and draws it in the editor.
+      const from = editor.sent.length;
+      editor.asksAgain();
+      const drawn = await waitUntil(() => editor.sent.slice(from).find(drawnOrRefused), "the map's first answer");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      assert.strictEqual(drawn.messageIndex, 0);
+      assert.deepStrictEqual(opened, [], "no second tab opened for it");
+    } finally {
+      vscode.window.createWebviewPanel = origCreate;
+      editor.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

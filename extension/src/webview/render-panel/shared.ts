@@ -50,6 +50,38 @@ export interface PanelPageData {
   /** The view a panel opened with "Open in New Panel" starts from: the
    *  editor page's saved state. `null` for any other page (#1055). */
   seed: object | null;
+  /** The GRIB message drawn, `null` for a slice panel and while one is to be
+   *  picked. The editor moves between messages in place (#1055), so the page
+   *  keeps it from then on. */
+  messageIndex: number | null;
+  /** Whether a GRIB message in the file can be the drawn one's V component:
+   *  another message on its grid (#1856). */
+  vOffered: boolean;
+}
+
+/** What the Vectors row says of a message whose u/v run along its grid's axes
+ *  (#241). */
+export const GRID_RELATIVE_NOTE = "This file states its components along the grid's axes; they are rotated to true north.";
+
+/** What a GRIB editor's render answer carries of the message it drew when the
+ *  page asked for another from its list (#1055): what the page was written
+ *  with for its first message, which the page then takes in place. */
+export interface PickedMessage {
+  index: number;
+  subBase: string;
+  uvRelativeToGrid: boolean;
+  /** The grid's answers, as a slice panel's render carries them. */
+  grid: {
+    label: string | null;
+    reprojectable: boolean;
+    placed: boolean;
+    supports: GridSupport;
+    unavailable: UnavailableGroup[];
+  };
+  /** The message the V component starts on (#1843), `null` for none. */
+  vPartner: number | null;
+  /** Whether any message can be its V component (#1856). */
+  vOffered: boolean;
 }
 
 /** The tooltip of the editor's list toggle, open and closed (#1055). */
@@ -123,6 +155,9 @@ export interface ControlFacts {
   graticule: boolean;
   contours: boolean;
   arrows: boolean;
+  /** The GRIB message drawn has no other message on its grid to be its V
+   *  component (#1856), which an editor moving between messages meets (#1055). */
+  noVComponent?: boolean;
   /** Compare has an operation picked. */
   compare: boolean;
   /** The variable drawn has an axis to plot a line along (#1037). */
@@ -212,7 +247,7 @@ export function controlStates(f: ControlFacts): Record<string, ControlState> {
   put("contour-layer", ruledOut("contours"));
   put("contour-interval-label", !f.contours);
   put("contours-only-label", !f.contours);
-  put("vector-fieldset", ruledOut("arrows"));
+  put("vector-fieldset", ruledOut("arrows") || f.noVComponent === true);
   put("vector-field-v-label", !f.arrows);
   put("vector-spacing-label", !f.arrows);
   put("vector-note", !f.arrows);

@@ -11,14 +11,9 @@
 // a probe element, so the test holds no copy of any theme's colors.
 
 import * as assert from "assert";
-import * as fs from "fs";
-import * as path from "path";
-import * as vscode from "vscode";
 
-import { loadNative } from "../../native";
-import { renderHtml } from "../../provider";
-import { PANEL_BUTTONS_SCRIPT, type PanelButton, type PageState, type RealPanel } from "./real-panel";
-import { inThemes, inThemesRead, openAnimated, pageHasFocus } from "./themed-panel";
+import { type PanelButton, type PageState, type RealPanel } from "./real-panel";
+import { inThemes, openAnimated, pageHasFocus } from "./themed-panel";
 
 const THEMES = [
   ["Default Light Modern", "vscode-light"],
@@ -140,104 +135,5 @@ suite("Render panel buttons follow the theme (#1118)", function () {
     // Light and dark really are different colors, so following the theme is
     // not the same as drawing one color in both.
     assert.notStrictEqual(seen.get("Default Light Modern"), seen.get("Default Dark Modern"));
-  });
-
-  // The dump page's own buttons (Render, Export CSV, the NetCDF render
-  // buttons) live in the editor's webview, so they are read from a real
-  // webview panel showing the page `renderHtml` writes.
-  test("the dump page's buttons take the theme's colors in the same themes", async () => {
-    const native = loadNative();
-    assert.ok(native, "native module required");
-    const ext = vscode.extensions.getExtension("fieldglass.fieldglass");
-    assert.ok(ext, "extension installed");
-    const fixtures = path.join(ext.extensionPath, "src", "test", "fixtures");
-    const grib = path.join(fixtures, "regular_latlon_surface.grib2");
-    const nc = path.join(fixtures, "netcdf_classic_dummy.nc");
-    const messages = [native.open(fs.readFileSync(grib)).messageListing(0)];
-    const ncHandle = native.open(fs.readFileSync(nc));
-    const variables = ncHandle.variables();
-    assert.ok(variables.length > 0, "the NetCDF fixture has a renderable variable");
-
-    const pages: Array<[string, (w: vscode.Webview) => string, string[]]> = [
-      ["GRIB", (w) => renderHtml(w, "grib2", grib, messages, undefined, undefined, false), ["render-btn"]],
-      [
-        "NetCDF",
-        (w) => renderHtml(w, "netcdf", nc, undefined, ncHandle.metadata(), undefined, false, variables),
-        ["netcdf-render-btn"],
-      ],
-    ];
-    for (const [what, html, classes] of pages) {
-      const panel = vscode.window.createWebviewPanel("fieldglass.test1118", what, vscode.ViewColumn.One, { enableScripts: true });
-      const reads: Array<(m: { buttons: PanelButton[]; themeKind: string; docHasFocus?: boolean }) => void> = [];
-      panel.webview.onDidReceiveMessage((m) => {
-        if (m && m.type === "test:buttons") reads.splice(0).forEach((r) => r(m));
-      });
-      const page = html(panel.webview);
-      const nonce = /<script nonce="([^"]+)"/.exec(page)?.[1];
-      assert.ok(nonce, "the dump page has a nonce'd script");
-      // The page's script asks for the VS Code API once; hand the same one
-      // to the reader.
-      const memo = `<script nonce="${nonce}">(function(){const a=window.acquireVsCodeApi;let api;window.acquireVsCodeApi=()=>api||(api=a());})();</script>`;
-      const reader = `<script nonce="${nonce}">
-        ${PANEL_BUTTONS_SCRIPT}
-        const api = acquireVsCodeApi();
-        window.addEventListener('message', (ev) => {
-          if (!ev.data || ev.data.type !== 'test:read') return;
-          const buttons = panelButtons();
-          const all = Array.from(document.querySelectorAll('button'));
-          // Focus each shown button, as the Tab key would, and keep its ring.
-          all.forEach((b, i) => {
-            if (!b.getClientRects().length) return;
-            window.focus();
-            b.focus({ focusVisible: true });
-            const s = getComputedStyle(b);
-            buttons[i].focused = document.activeElement === b;
-            buttons[i].focusOutlineColor = s.outlineColor;
-            buttons[i].focusOutlineStyle = s.outlineStyle;
-            buttons[i].focusOutlineWidth = s.outlineWidth;
-            buttons[i].focusOutlineOffset = s.outlineOffset;
-            b.blur();
-          });
-          api.postMessage({ type: 'test:buttons', buttons, docHasFocus: document.hasFocus(), themeKind: document.body.getAttribute('data-vscode-theme-kind') || document.body.className });
-        });
-      </script>`;
-      panel.webview.html = page.replace("<head>", `<head>${memo}`).replace("</body>", `${reader}</body>`);
-      const read = () =>
-        new Promise<{ buttons: PanelButton[]; themeKind: string; docHasFocus?: boolean }>((resolve, reject) => {
-          // The page may not be up yet, so ask again until it answers.
-          const ask = setInterval(() => void panel.webview.postMessage({ type: "test:read" }), 200);
-          const give = setTimeout(() => {
-            clearInterval(ask);
-            reject(new Error(`the ${what} dump page did not answer`));
-          }, 15_000);
-          reads.push((m) => {
-            clearTimeout(give);
-            clearInterval(ask);
-            resolve(m);
-          });
-        });
-
-      await inThemesRead(read, () => panel.dispose(), THEMES, async (first, theme) => {
-        // The ring is read while the page is focused: read again until it is.
-        let read1 = first;
-        await pageHasFocus(
-          async () => !!(read1.docHasFocus || (read1 = await read()).docHasFocus),
-          () => panel.reveal(panel.viewColumn, false),
-          `the ${what} dump page in ${theme}`,
-        );
-        const { buttons, themeKind } = read1;
-        for (const cls of classes) {
-          assert.ok(buttons.some((b) => b.id === cls), `the ${what} dump page has a .${cls} button in ${theme}`);
-        }
-        assert.ok(!buttons.some((b) => b.id === "row-toggle" || b.id === "export-csv-btn"), `a GRIB row has Render only in ${theme}`);
-        assertButtons(buttons, `${theme} (${what} dump page)`, themeKind);
-        for (const b of buttons.filter((x) => x.focused)) {
-          assert.notStrictEqual(b.focusOutlineStyle, "none", `${b.id} has a focus ring`);
-          assert.strictEqual(b.focusOutlineColor, b.wantFocus, `${b.id}'s ring is --vscode-focusBorder`);
-          assertRingSize(b, `${b.id} in ${theme} (${what} dump page)`);
-        }
-        assert.ok(buttons.some((b) => b.focused), `a ${what} dump button took focus in ${theme}`);
-      });
-    }
   });
 });

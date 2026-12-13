@@ -112,7 +112,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const meta = native.open(fs.readFileSync(DAMAGED())).metadata();
     const html = renderHtml(
       fakeWebview(),
-      "netcdf", DAMAGED(), undefined, meta, undefined, false, undefined,
+      "netcdf", DAMAGED(), undefined, meta, undefined, false,
     );
     assert.ok(rowText(html, "Variables", "temperature").includes(LONG_NAME_NOTE),
       rowText(html, "Variables", "temperature"));
@@ -125,7 +125,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const whole = native.open(fs.readFileSync(WHOLE())).metadata();
     const plain = renderHtml(
       fakeWebview(),
-      "netcdf", WHOLE(), undefined, whole, undefined, false, undefined,
+      "netcdf", WHOLE(), undefined, whole, undefined, false,
     );
     assert.ok(!plain.includes("attrs-not-read"), "no note on an undamaged file");
   });
@@ -136,7 +136,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const meta = native.open(fs.readFileSync(DAMAGED())).metadata();
     const html = renderHtml(
       fakeWebview(),
-      "netcdf", DAMAGED(), undefined, meta, undefined, false, undefined,
+      "netcdf", DAMAGED(), undefined, meta, undefined, false,
     );
     // Escaped text and no markup: no <details>, no "Show more", no cut. The
     // reader is told the text is damaged, not where in the bytes.
@@ -154,7 +154,7 @@ suite("What was left out, and why a time is not dated (#1604)", function () {
     const variables = meta.variables.map((v, i) => (i === temperature ? { ...v, attributesNotRead: long } : v));
     const html = renderHtml(
       fakeWebview(),
-      "netcdf", DAMAGED(), undefined, { ...meta, globalAttributesNotRead: long, variables }, undefined, false, undefined,
+      "netcdf", DAMAGED(), undefined, { ...meta, globalAttributesNotRead: long, variables }, undefined, false,
     );
     const lines = noteLines(html);
     assert.strictEqual(lines.length, 2, "the global note and temperature's");

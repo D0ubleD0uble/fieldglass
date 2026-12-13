@@ -31,6 +31,7 @@ import {
   NO_MESSAGE_HEADING,
   NO_VARIABLE_HEADING,
   type PanelPageData,
+  GRID_RELATIVE_NOTE,
   projectionOptionsHtml,
   type SliceNotePart,
   type UnavailableGroup,
@@ -278,12 +279,18 @@ function vectorFieldsetHtml(
   fields: CompareFieldOption[],
   gridRelative: boolean,
   hidden: boolean,
+  // The editor's page (#1055), which moves between messages in place: the row
+  // is written for any file of two messages or more, and hidden while the
+  // message drawn has none on its grid to pair with.
+  viewer = false,
 ): string {
   // Nothing to pair with: fewer than two messages, or none that shares the
   // drawn grid (#1856).
-  if (fields.length < 2 || fields.every((f) => f.notV)) {
+  const noV = fields.every((f) => f.notV);
+  if (fields.length < 2 || (noV && !viewer)) {
     return "";
   }
+  hidden = hidden || noV;
   // V starts on the message that pairs with this one, where the file has one
   // (#1843). The first message, where it started before, is often this one,
   // and arrows of u against itself mean nothing.
@@ -312,7 +319,7 @@ ${options}
       <span class="picker-note" id="vector-note" hidden>${
         // Said only of arrows that can be drawn, and shown only while they
         // are (#1945).
-        gridRelative && !hidden ? "This file states its components along the grid's axes; they are rotated to true north." : ""
+        gridRelative && !hidden ? GRID_RELATIVE_NOTE : ""
       }</span>
       <span class="picker-note" id="vector-pair-note" aria-live="polite"></span>
       <span class="picker-note" id="vector-key-note" aria-live="polite"></span>
@@ -834,6 +841,28 @@ export function composeTruncationNote(meta: Pick<PanelField, "truncation">): str
  *  slice picker — a variable selector, X / Y axis selectors, and one index
  *  control per non-horizontal dimension — and every `rerenderRequest` /
  *  `overlayRequest` carries the chosen {@link SliceSpec}. */
+/** The line under a panel's heading before its notes: the file or store,
+ *  then the field's level, times, and ensemble member or derived forecast.
+ *  A GRIB editor sends it with each message picked from its list (#1055).
+ *
+ *  `level` is the bare value ("300", "100 – 85"); `levelType` carries the
+ *  unit and surface name ("(hPa) Isobaric level", "Cloud base level").
+ *  Together they read naturally as "300 (hPa) Isobaric level". For surface
+ *  types whose value is meaningless `level` is `null` (#775) and only the
+ *  levelType is informative. Some level types have no meaningful value, and
+ *  the decoder then reports the surface name in *both* fields (a spectral
+ *  message reads level = levelType = "Ground or water surface"); it is said
+ *  once. The source comes first, in every format and while a message is
+ *  being picked: with several panels open on twins of the same data, it is
+ *  what tells them apart (#1038). */
+export function composeSubBase(meta: PanelField, sourceName: string): string {
+  const levelDescription = meta.level && meta.level !== meta.levelType
+    ? [meta.level, meta.levelType].filter((s) => !!s).join(" ")
+    : meta.levelType;
+  return [sourceName, levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta), derivedLabel(meta)]
+    .filter((s) => !!s).join(" · ");
+}
+
 export function renderImagePanelHtml(
   webview: vscode.Webview,
   meta: PanelField,
@@ -870,25 +899,7 @@ export function renderImagePanelHtml(
     : slice?.picking === true
       ? NO_VARIABLE_HEADING
       : composeTitleLine(meta, source.kind);
-  // `level` is the bare value ("300", "100 – 85"); `levelType` carries the
-  // unit and surface name ("(hPa) Isobaric level", "Cloud base level").
-  // Together they read naturally as "300 (hPa) Isobaric level". For surface
-  // types whose value is meaningless `level` is `null` (#775) and only the
-  // levelType is informative.
-  // Some level types have no meaningful value, and the decoder then reports the
-  // surface name in *both* fields (a spectral message reads level = levelType =
-  // "Ground or water surface"). Joining them blind printed it twice, in the
-  // panel header and the exported PNG alike.
-  const levelDescription = meta.level && meta.level !== meta.levelType
-    ? [meta.level, meta.levelType].filter((s) => !!s).join(" ")
-    : meta.levelType;
-  // The source first, in every format and while a message is being picked:
-  // with several panels open on twins of the same data, it is what tells
-  // them apart (#1038).
-  const subBase = [
-    source.name, levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta), derivedLabel(meta),
-  ]
-    .filter((s) => !!s).join(" · ");
+  const subBase = composeSubBase(meta, source.name);
   const subLine = picking ? source.name : composeSubtitle(subBase, composeTruncationNote(meta));
   const defaultPngName = composeDefaultPngName(meta, source);
   // Whether the overlays are offered for the field the panel is written for.
@@ -938,6 +949,8 @@ export function renderImagePanelHtml(
     pickMessages: pickMessages ?? null,
     viewer: extra.inventory !== undefined,
     seed: extra.seed ?? null,
+    messageIndex: slice || picking ? null : meta.index,
+    vOffered: !slice && (compareFields ?? []).length >= 2 && !(compareFields ?? []).every((f) => f.notV),
   };
   const script = pageScriptTags(webview, cspNonce, "render-panel", data);
   const viewer = extra.inventory !== undefined;
@@ -1753,7 +1766,7 @@ ${drawerSectionOpen("overlays")}
         <label id="contours-only-label" hidden><input type="checkbox" id="contours-only"> only</label>
       </span>
     </fieldset>
-${slice ? "" : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid === true, hides("arrows") || picking)}
+${slice ? "" : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid === true, hides("arrows") || picking, viewer)}
 ${DRAWER_SECTION_CLOSE}
 ${drawerSectionOpen("compare")}
 ${slice ? netcdfCompareFieldsetHtml(combineOps, picking) : gribCompareFieldsetHtml(compareFields ?? [], combineOps, picking)}
