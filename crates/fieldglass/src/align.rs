@@ -146,7 +146,8 @@ pub fn same_grid(a: &GridGeometry, b: &GridGeometry) -> bool {
 /// the grid's own axes.
 ///
 /// GRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3
-/// bit 5), which [`MessageInfo::component_frame`] reads. What
+/// bit 5), which
+/// [`MessageInfo::component_frame`](crate::MessageInfo::component_frame) reads. What
 /// [`component_frame`] and the `render::VectorOptions::component_frame` field
 /// take in place of the `grid_relative` booleans they took before. A
 /// JavaScript host sends it by name.

@@ -231,6 +231,9 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/find_messages/no_values",
     "error/find_messages/wrong_addressing",
     "error/invalid_option",
+    // A decode options object with a key it does not read (#1075): refused,
+    // where it used to decode at the file's own width.
+    "error/invalid_option_decode_key",
     // A decode options object no host can read (#1073): refused with the
     // code, on every host.
     "error/invalid_option_dtype",
