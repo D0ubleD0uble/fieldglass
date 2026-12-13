@@ -14,7 +14,12 @@
 //!   stream chooses, and a v3 shard index of offset/length pairs whose "absent"
 //!   sentinel is an all-ones offset a decoder must not read as a position.
 //!
-//! Both halves run on every input. The crate's unit tests reach the malformed
+//! A third input is a whole store zipped into one file (#2066): a central
+//! directory of offsets and sizes, Zip64 values in extra fields, local headers
+//! that must agree with it, and deflated entries that inflate to a stated
+//! length. The archive half reads the fuzzer's bytes as one.
+//!
+//! Every half runs on every input. The crate's unit tests reach the malformed
 //! cases someone thought to hand-write; its fixtures are all well-formed stores
 //! written by zarr-python, so the malformed space is exactly what is otherwise
 //! uncovered.
@@ -25,7 +30,9 @@ use std::sync::LazyLock;
 
 use libfuzzer_sys::fuzz_target;
 
-use fieldglass_zarr::{ChunkDecoder, StoredShape};
+use fieldglass_zarr::{
+    ArraySource, ByteRange, ChunkDecoder, ObjectSource, StoredShape, ZarrStore, ZipObjects,
+};
 
 /// The fixed decoders the chunk half runs against, built from real fixture
 /// documents rather than copies of them: a copy drifts silently, and
@@ -125,7 +132,33 @@ fuzz_target!(|data: &[u8]| {
     for decoder in FIXED.iter() {
         drive(decoder, data);
     }
+
+    // ---- Archive half --------------------------------------------------
+    drive_zip(data);
 });
+
+/// The bytes as a zipped store: the central directory read, every entry read
+/// whole and by range, and the store walked over them. No region is read: its
+/// shape would be the fuzzer's, and the chunk half already owns the decode.
+fn drive_zip(archive: &[u8]) {
+    let Ok(zip) = ZipObjects::new(archive) else {
+        return;
+    };
+    let _ = zip.root_folder();
+    let Ok(keys) = zip.list("") else {
+        return;
+    };
+    let _ = zip.prefetch(&keys.iter().map(String::as_str).collect::<Vec<_>>());
+    for key in &keys {
+        let _ = zip.get(key);
+        let _ = zip.object_size(key);
+        let _ = zip.get_range(key, ByteRange::new(1, 3));
+    }
+    if let Ok(store) = ZarrStore::open(&zip) {
+        let _ = store.group().arrays_qualified();
+        let _ = store.left_out();
+    }
+}
 
 /// Every decode entry point, on bytes that are expected to be refused.
 ///

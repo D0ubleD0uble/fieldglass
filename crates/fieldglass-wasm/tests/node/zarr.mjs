@@ -844,6 +844,46 @@ console.log('\nfixedscaleoffset');
   store.free();
 }
 
+// A store zipped into one file (#2066) opens through `open`, from the
+// archive's bytes, and reads as the same store opened unzipped through
+// `openStore`: the same arrays, and the same values, masked where the store
+// leaves a chunk out. `zips/v3_nested.zarr.zip` is `stores/v3_nested`
+// copied into zarr-python 3.3.0's `ZipStore`.
+console.log('\nzipped store');
+{
+  const root = join(FIXTURES, 'stores', 'v3_nested');
+  const objects = new Map(listing(root).map((k) => [k, new Uint8Array(readFileSync(join(root, ...k.split('/'))))]));
+  // The chunks the store leaves out are absent, which a host says with
+  // `null` once a read names them; the archive just doesn't hold them.
+  let unzipped = wasm.openStore(objects);
+  const temp = unzipped.variables().find((v) => v.name === 'temp');
+  try {
+    unzipped.decodeSlice({ variable: temp.index, yDim: 0, xDim: 1, sliceIndices: [0, 0] }, {});
+  } catch (e) {
+    if (e?.code !== 'not_fetched') throw e;
+    for (const key of e.keys) objects.set(key, null);
+    unzipped.free();
+    unzipped = wasm.openStore(objects);
+  }
+  const zipped = wasm.open(new Uint8Array(readFileSync(join(FIXTURES, 'zips', 'v3_nested.zarr.zip'))));
+  same('it is a Zarr store', zipped.format(), 'zarr');
+  const names = (h) => h.variables().map((v) => [v.name, v.dims]);
+  same('the same arrays are listed', names(zipped), names(unzipped));
+  const read = (h) => {
+    const temp = h.variables().find((v) => v.name === 'temp');
+    const field = h.decodeSlice({ variable: temp.index, yDim: 0, xDim: 1, sliceIndices: [0, 0] }, { dtype: 'f64' });
+    const values = Array.from(field.values());
+    const mask = Array.from(field.mask());
+    field.free();
+    return values.map((v, i) => (mask[i] === 1 ? v : null));
+  };
+  const values = read(zipped);
+  same('temp reads the same values', values, read(unzipped));
+  check('and most of them are values', values.filter((v) => v !== null).length > 7, values);
+  zipped.free();
+  unzipped.free();
+}
+
 // A message stream has no windows to plan.
 const grib = wasm.open(
   new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2'))),

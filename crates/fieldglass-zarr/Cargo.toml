@@ -38,8 +38,9 @@ fieldglass-core = { path = "../fieldglass-core", version = "=0.6.2", default-fea
 # struct wrapped round them.
 serde_json = { workspace = true }
 
-# DEFLATE for the `zlib` and `gzip` codecs, and for blosc's zlib-compressed
-# blocks. Already in the tree via `png` and `fieldglass-netcdf`.
+# DEFLATE for the `zlib` and `gzip` codecs, for blosc's zlib-compressed
+# blocks, and for a deflated entry of a zipped store (`zip`). Already in the
+# tree via `png` and `fieldglass-netcdf`.
 miniz_oxide = { workspace = true, optional = true }
 # zstd for the `zstd` codec and for blosc's zstd-compressed blocks. Already in
 # the tree via `fieldglass-netcdf`'s HDF5 filter 32015.
@@ -52,7 +53,7 @@ ruzstd = { workspace = true, optional = true }
 # crate each for a format that only ever appears *inside* a blosc block.
 
 [features]
-default = ["codecs"]
+default = ["codecs", "zip"]
 
 # Turning stored chunk bytes into numbers. **On by default**, so nothing
 # downstream changes by upgrading; the win is for a consumer that wants to know
@@ -68,6 +69,17 @@ default = ["codecs"]
 # document is not decoding one, and the split is the point (ADR-0010 decision
 # 6).
 codecs = ["dep:miniz_oxide", "dep:ruzstd"]
+
+# Reading a store from a ZIP archive, as zarr-python's `ZipStore` writes one
+# (`.zarr.zip`, #2066): `ZipObjects`, an `ObjectSource` over the archive's
+# bytes. **On by default.** It adds no dependency: the central directory and
+# the CRC-32 are read here, and a deflated entry is inflated by the
+# `miniz_oxide` the codecs already take. A `zip` crate would bring its own
+# writer, its own choice of decompressors and their features, for an archive
+# format whose read side is a few hundred lines. Apart from `codecs`, so a
+# consumer that only plans fetches from a zipped store's metadata takes no
+# zstd.
+zip = ["dep:miniz_oxide"]
 
 # Decodes a chunk, so it needs the feature that does.
 [[example]]

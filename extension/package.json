@@ -109,6 +109,9 @@
           },
           {
             "filenamePattern": "*.netcdf"
+          },
+          {
+            "filenamePattern": "*.zarr.zip"
           }
         ],
         "priority": "default"

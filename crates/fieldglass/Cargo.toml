@@ -112,8 +112,11 @@ netcdf = ["dep:fieldglass-netcdf"]
 # Zarr stores, opened from their objects with `Session::open_store` and
 # addressed by variables through the same arm as NetCDF (#704). Neither host
 # asks for it yet — both take this crate with `default-features = false` — so
-# no bundle carries it until one opens a store (#659).
-zarr = ["dep:fieldglass-zarr"]
+# no bundle carries it until one opens a store (#659). With it, `Session::open`
+# and `Session::open_source` read a store zipped into one file (#2066), which
+# is `fieldglass-zarr`'s `zip`, named here so a change to that crate's
+# defaults cannot take it away.
+zarr = ["dep:fieldglass-zarr", "fieldglass-zarr/zip"]
 # GeoTIFF files (#1980): each image an array on band, y and x, placed by its
 # own tags, opened by `Session::open` and `Session::open_source` from the
 # bytes and addressed by variables through the same arm as NetCDF.
