@@ -3230,21 +3230,6 @@ mod tests {
             near(lat, roots[5], 1e-12) && near(lon, 330.0, 1e-9),
             "{lat} {lon}"
         );
-        // A first latitude that names no node keeps the whole list from the pole.
-        let off = GaussianProjector::new(GaussianParams {
-            ni: 8,
-            nj: 3,
-            lat_first: 10.0,
-            lon_first: 0.0,
-            lat_last: -10.0,
-            lon_last: 315.0,
-            n_parallels: 4,
-        });
-        assert!(near(
-            off.grid_point_lonlat(0, 0).expect("on grid").0,
-            roots[0],
-            1e-12
-        ));
     }
 
     /// A band of a regular Gaussian grid that has no rows to sit on is
@@ -3280,6 +3265,19 @@ mod tests {
         assert!(hostile.row_placement_refusal().is_some());
         hostile.nj = u32::MAX;
         assert!(hostile.row_placement_refusal().is_some());
+        // A global grid of an `N` over the cap is refused too, and no table of
+        // latitudes is built for it (the table at N = 1e6 would take hours, so
+        // finishing at all is the check).
+        let global = GaussianParams {
+            ni: 1,
+            nj: 2_000_000,
+            n_parallels: 1_000_000,
+            ..band(90.0, 0, -90.0)
+        };
+        let why = global.row_placement_refusal().expect("over the cap");
+        assert!(why.contains("N1000000"), "{why}");
+        // A global grid under the cap is placed even when `lat_first` is no node.
+        assert_eq!(band(80.0, 8, -80.0).row_placement_refusal(), None);
         // A run that passes the last node.
         let why = band(roots[6], 3, roots[7])
             .row_placement_refusal()
@@ -3290,6 +3288,27 @@ mod tests {
             .row_placement_refusal()
             .expect("last");
         assert!(why.contains("not at its last latitude"), "{why}");
+    }
+
+    /// A projector built directly on a band that has no rows to sit on places
+    /// nothing, rather than drawing the band from the pole (#1986).
+    #[test]
+    fn a_gaussian_band_with_no_rows_places_nothing() {
+        let params = GaussianParams {
+            ni: 8,
+            nj: 3,
+            lat_first: 30.0,
+            lon_first: 0.0,
+            lat_last: 10.0,
+            lon_last: 315.0,
+            n_parallels: 8,
+        };
+        let projector = GaussianProjector::new(params);
+        for j in 0..3 {
+            assert_eq!(projector.grid_point_lonlat(0, j), None);
+        }
+        assert_eq!(projector.inverse(20.0, 10.0), None);
+        assert_eq!(projector.inverse(81.0, 10.0), None);
     }
 
     #[test]

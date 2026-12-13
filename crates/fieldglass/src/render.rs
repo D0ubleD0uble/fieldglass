@@ -2528,7 +2528,7 @@ fn rows_are_latitude_circles(geometry: &GridGeometry) -> bool {
     match geometry {
         // A Gaussian grid's rows come from a table of latitudes that is not
         // built for an `N` no real grid has (#1986).
-        GridGeometry::Gaussian(p) => p.has_latitude_table(),
+        GridGeometry::Gaussian(p) => p.row_placement_refusal().is_none(),
         GridGeometry::LatLon(_) | GridGeometry::Mercator(_) => true,
         _ => false,
     }

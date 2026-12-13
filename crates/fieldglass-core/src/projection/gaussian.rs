@@ -694,14 +694,6 @@ fn node_run(p: &GaussianParams, nodes: &[f64]) -> Result<Vec<f64>, String> {
 }
 
 impl GaussianParams {
-    /// Whether `N` is one a table of Gaussian latitudes is built for. Real grids
-    /// stop at O8000; the table costs time and memory in proportion to `N` (and
-    /// its roots quadratically), so a file that states a hostile `N` is not
-    /// handed a table by anything that runs when a session opens.
-    pub fn has_latitude_table(&self) -> bool {
-        self.n_parallels <= MAX_PARALLELS
-    }
-
     /// Why this regular Gaussian grid's rows cannot be placed, or `None` when
     /// they can (#1986).
     ///
@@ -711,22 +703,32 @@ impl GaussianParams {
     /// to land on the stated last latitude, each within a millidegree. eccodes
     /// refuses the same grids (`Failed to find index for latitude`), and a
     /// reader declines them rather than draw the band from the pole.
+    ///
+    /// An `N` above 10,000 is refused whatever the rows: no real grid is that
+    /// fine (O8000 is the finest in use), and the table of latitudes costs time
+    /// quadratic in `N`, which a hostile file would spend when it is opened.
+    ///
+    /// The returned text is worded for a person and may change; it is an
+    /// explanation, not something to parse.
+    ///
+    /// A global grid (`nj == 2N`) is placed even when `lat_first` is no node:
+    /// all `2N` rows mean exactly one thing, so the file's rows are repaired to
+    /// the nodes rather than refused.
     pub fn row_placement_refusal(&self) -> Option<String> {
         // In `u64`: `N` is a 32-bit count a file states, and `2N` of a hostile
         // one overflows `u32`.
         let rows = 2 * u64::from(self.n_parallels);
-        if u64::from(self.nj) == rows {
-            return None;
-        }
-        // A band cannot have more rows than the grid, and the table of nodes is
-        // never built for an `N` no real grid has (O8000 is the finest in use),
-        // so a hostile count costs nothing here.
-        if u64::from(self.nj) > rows || !self.has_latitude_table() {
+        // The cap comes first, so a global grid of a hostile `N` builds no
+        // table either. A band cannot have more rows than the grid.
+        if self.n_parallels > MAX_PARALLELS || u64::from(self.nj) > rows {
             return Some(format!(
                 "the Gaussian grid cannot be placed: its {} rows do not fit in the {rows} \
                  Gaussian latitudes of an N{} grid",
                 self.nj, self.n_parallels
             ));
+        }
+        if u64::from(self.nj) == rows {
+            return None;
         }
         let mut nodes = gaussian_latitudes(self.n_parallels);
         if self.lat_first <= self.lat_last {
@@ -738,9 +740,9 @@ impl GaussianParams {
     }
 }
 
-/// The largest `N` whose node table a band is checked against. Real grids stop
-/// at O8000; the table costs time quadratic in `N`.
-const MAX_PARALLELS: u32 = 20_000;
+/// The largest `N` a Gaussian grid is placed for. Real grids stop at O8000; the
+/// table of latitudes costs about 2 s at this `N` and grows quadratically.
+const MAX_PARALLELS: u32 = 10_000;
 
 /// How far `lat_first` may sit from a Gauss–Legendre node, in degrees, and
 /// still name it. A GRIB1 corner is in whole millidegrees, so it can be off its
@@ -769,16 +771,23 @@ impl GaussianProjector {
     /// band of latitude, or to a single row, is placed on its own nodes rather
     /// than from the pole (#1986). A global grid starts at the outermost node
     /// and is unchanged. When `lat_first` is within a millidegree of no
-    /// node, or the run would pass the last node, the whole list is kept as it
-    /// always was, since no row can be named without guessing.
+    /// node, or the run would pass the last node, no row can be named, so
+    /// nothing is placed.
     pub fn new(params: GaussianParams) -> Self {
         let north_to_south = params.lat_first > params.lat_last;
-        let mut row_lats = gaussian_latitudes(params.n_parallels);
+        // A grid with no rows to sit on, or of an `N` too large to tabulate,
+        // places nothing, as the forward map does for any unplaceable point.
+        // A global grid is always placed (see `row_placement_refusal`).
+        let mut row_lats = if params.n_parallels > MAX_PARALLELS {
+            Vec::new()
+        } else {
+            gaussian_latitudes(params.n_parallels)
+        };
         if !north_to_south {
             row_lats.reverse();
         }
-        if let Ok(run) = node_run(&params, &row_lats) {
-            row_lats = run;
+        if u64::from(params.nj) != 2 * u64::from(params.n_parallels) {
+            row_lats = node_run(&params, &row_lats).unwrap_or_default();
         }
         Self {
             params,
@@ -811,7 +820,7 @@ impl GaussianProjector {
         let i = rel_lon / ew;
 
         const BOUND_EPS: f64 = 1e-3;
-        let last_row = self.row_lats.len() - 1;
+        let last_row = self.row_lats.len().checked_sub(1)?;
         if self.north_to_south {
             if lat >= self.row_lats[0] - BOUND_EPS {
                 return Some(GridIndex { i, j: 0.0 });
@@ -875,7 +884,7 @@ impl GaussianProjector {
         let i = rel_lon / ew;
 
         const BOUND_EPS: f64 = 1e-3;
-        let last_row = self.row_lats.len() - 1;
+        let last_row = self.row_lats.len().checked_sub(1)?;
         if self.north_to_south {
             if lat >= self.row_lats[0] - BOUND_EPS {
                 return Some(GridIndex { i, j: 0.0 });
