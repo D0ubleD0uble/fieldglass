@@ -2534,10 +2534,10 @@ fn palette_options(args: &Args) -> PaletteOptions {
 /// `bytes` is the fixture file. Every failure is an observation too — the
 /// error cases in [`cases`] are how [`Suite::error_codes`] is proved reachable
 /// — so this returns a value rather than a `Result`.
-#[must_use]
 ///
 /// A case that attaches files ([`Args::attach`]) needs their bytes: see
 /// [`observe_attached`]. Here none are attached.
+#[must_use]
 pub fn observe(bytes: &[u8], case: &Case) -> Value {
     observe_attached(bytes, &[], case)
 }

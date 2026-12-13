@@ -33,7 +33,10 @@ use fieldglass_grib2::UnstructuredAxis;
 use fieldglass_grib2::gds::{GridDefinitionSection, GridTemplate};
 
 use super::{Bytes, Reader, Session};
-use crate::api::{Georef, Placement, UnstructuredGridInfo};
+use crate::api::{
+    Georef, Placement, UnstructuredGridInfo, describe_unstructured as describe,
+    unstructured_differences as differences,
+};
 use crate::error::Error;
 
 /// DWD's center number, the one center whose 0/191/1 and 0/191/2 are read as
@@ -157,12 +160,15 @@ fn coordinate_of(
 /// A point the message masks is `NaN`, so the index leaves it out and the
 /// field's value there is never drawn; the other points keep their places.
 ///
-/// Before anything is decoded, the message must hold at least one bit a
-/// point in its bitmap and data sections together. The cells of a grid are
-/// in different places, so a coordinate that packs to less is no list of
-/// positions, and the point count in §3 would otherwise size the decode,
-/// the index and its tree from a header alone: a 507-byte file of constant
-/// CLAT, CLON and field declaring 64 Mi cells took 4.5 GB to list.
+/// Before anything is decoded, the message must give a position to at least
+/// one point, and its data section must hold at least one bit for each point
+/// its bitmap marks present. The cells of a grid are in different places, so
+/// a coordinate that packs to less is no list of positions, and the point
+/// count in §3 would otherwise size the decode, the index and its tree from a
+/// header alone: a 507-byte file of constant CLAT, CLON and field declaring
+/// 64 Mi cells took 4.5 GB to list, and a 4 MB one whose bitmap marked 16 Mi
+/// cells present took 735 MB. For the same reason a packing that stores no
+/// bits a value (a constant field) is refused for more than one point.
 fn coordinate_values(
     reader: &fieldglass_grib2::Grib2Reader<Bytes>,
     j: usize,
@@ -170,15 +176,29 @@ fn coordinate_values(
     grid: &UnstructuredGrid,
 ) -> Result<Arc<[f64]>, Error> {
     let msg = &reader.messages[j];
-    // The bytes after each section's own header: §7's five, §6's six.
-    let stored_bits = (msg.ds_range.len.saturating_sub(5) + msg.bms_range.len.saturating_sub(6))
-        .saturating_mul(8);
-    if stored_bits < u64::from(grid.points()) {
+    let present = present_points(reader, msg, grid.points())?;
+    if present == 0 {
         return Err(Error::decode(format!(
-            "the {} message stores {stored_bits} bits for {} points, less than one a point, so \
-             it does not list a position for each cell",
+            "the {} message's bitmap marks none of its {} points present, so it gives no \
+             position",
             axis_name(axis),
             grid.points()
+        )));
+    }
+    if present > 1 && constant_packing(&msg.drs.template) {
+        return Err(Error::decode(format!(
+            "the {} message packs its {present} points at zero bits a value, one constant for \
+             all of them, so it does not list a position for each cell",
+            axis_name(axis)
+        )));
+    }
+    // The bytes after §7's own five-byte header.
+    let stored_bits = msg.ds_range.len.saturating_sub(5).saturating_mul(8);
+    if stored_bits < present {
+        return Err(Error::decode(format!(
+            "the {} message stores {stored_bits} bits for {present} points, less than one a \
+             point, so it does not list a position for each cell",
+            axis_name(axis)
         )));
     }
     let raw = reader.decode_message_values(j)?;
@@ -201,6 +221,17 @@ fn coordinate_values(
             "the CLAT message gives point {k} a latitude of {lat}, which is past a pole"
         )));
     }
+    if axis == UnstructuredAxis::Longitude
+        && let Some((k, lon)) = values
+            .iter()
+            .enumerate()
+            .find(|(_, v)| v.abs() > LONGITUDE_LIMIT_DEG)
+    {
+        return Err(Error::decode(format!(
+            "the CLON message gives point {k} a longitude of {lon}, more than a full turn from \
+             the prime meridian"
+        )));
+    }
     if let Some(k) = values.iter().position(|v| v.is_infinite()) {
         return Err(Error::decode(format!(
             "the {} message gives point {k} no finite position",
@@ -210,41 +241,87 @@ fn coordinate_values(
     Ok(values)
 }
 
+/// Longitudes past this many degrees either way are no position on the
+/// sphere a grid file would state; ICON's run from -180 to 180.
+const LONGITUDE_LIMIT_DEG: f64 = 360.0;
+
+/// How many of `points` the message's bitmap marks present: all of them
+/// when no bitmap applies, or when the decode is left to refuse the bitmap.
+///
+/// Reads only §6, which a bitmap that applies holds one bit a point of.
+fn present_points(
+    reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+    msg: &fieldglass_grib2::Grib2Message,
+    points: u32,
+) -> Result<u64, Error> {
+    use fieldglass_core::ByteSource as _;
+    // §6's header is five bytes, then the indicator; a bitmap follows it.
+    const INDICATOR: usize = 5;
+    let bms = reader.source().read(msg.bms_range)?;
+    if bms.get(INDICATOR) != Some(&0) {
+        // 255 is no bitmap, so every point is present; 254 is resolved to
+        // the bitmap it means when the file is read, so it reads 0 here.
+        return Ok(u64::from(points));
+    }
+    let bits = &bms[INDICATOR + 1..];
+    let whole = (points / 8) as usize;
+    let mut present: u64 = bits
+        .iter()
+        .take(whole)
+        .map(|b| u64::from(b.count_ones()))
+        .sum();
+    let rest = points % 8;
+    if rest > 0
+        && let Some(last) = bits.get(whole)
+    {
+        present += u64::from((last >> (8 - rest)).count_ones());
+    }
+    Ok(present)
+}
+
+/// Whether the packing stores no bits a value, which the GRIB2 packings that
+/// scale an integer read as one constant for every point. Complex packing is
+/// left out: its zero-bit reference values still carry per-group widths.
+fn constant_packing(template: &fieldglass_grib2::drs::DataRepresentationTemplate) -> bool {
+    use fieldglass_grib2::drs::DataRepresentationTemplate as T;
+    match template {
+        T::Simple(t) => t.bits_per_value == 0,
+        T::Png(t) => t.bits_per_value == 0,
+        T::Ccsds(t) => t.bits_per_value == 0,
+        T::Jpeg2000(t) => t.bits_per_value == 0,
+        T::LogPreprocessing(t) => t.bits_per_value == 0,
+        _ => false,
+    }
+}
+
+/// Why `lat` and `lon` place none of `grid`'s points, or the index they
+/// build: at least one point must have both, and the points must not all
+/// share their places.
+fn build_index(grid: &UnstructuredGrid, lat: &[f64], lon: &[f64]) -> Result<SpatialIndex, String> {
+    // One row of N cells, as the values decode: never a 2-D shape factored
+    // from N, which would offer contours over cells in list order (#1986).
+    let index = SpatialIndex::new(grid.points(), 1, lat, lon).ok_or_else(|| {
+        format!(
+            "no point of {} has both a latitude and a longitude, so the CLAT and CLON place \
+             nothing",
+            describe(grid)
+        )
+    })?;
+    if index.max_chord() == 0.0 {
+        return Err(format!(
+            "most points of {} share their position with another, so the CLAT and CLON measure \
+             no spacing between cells and place nothing",
+            describe(grid)
+        ));
+    }
+    Ok(index)
+}
+
 fn axis_name(axis: UnstructuredAxis) -> &'static str {
     match axis {
         UnstructuredAxis::Latitude => "CLAT",
         _ => "CLON",
     }
-}
-
-/// `grid` as a refusal names it.
-fn describe(grid: &UnstructuredGrid) -> String {
-    format!(
-        "grid {}, reference {}, {} points, UUID {}",
-        grid.number_of_grid_used(),
-        grid.number_of_grid_in_reference(),
-        grid.points(),
-        grid.uuid_text()
-    )
-}
-
-/// The parts of the match key (ADR-0019 D3) on which `a` and `b` differ, by
-/// their eccodes names, in the key's order.
-fn differences(a: &UnstructuredGrid, b: &UnstructuredGrid) -> Vec<&'static str> {
-    let mut out = Vec::new();
-    if a.uuid() != b.uuid() {
-        out.push("uuidOfHGrid");
-    }
-    if a.number_of_grid_used() != b.number_of_grid_used() {
-        out.push("numberOfGridUsed");
-    }
-    if a.number_of_grid_in_reference() != b.number_of_grid_in_reference() {
-        out.push("numberOfGridInReference");
-    }
-    if a.points() != b.points() {
-        out.push("numberOfDataPoints");
-    }
-    out
 }
 
 /// The refusal for coordinates of `grid` that no field in a session on
@@ -295,8 +372,11 @@ impl Session {
     ///
     /// A session keeps the first coordinates it has for a grid: CLAT and CLON
     /// in its own file come before any attached, and a half already attached
-    /// is not replaced. A half in its own file that gives no positions is
-    /// passed over, and one attached is taken in its place.
+    /// is not replaced. A half in its own file that gives no positions, alone
+    /// or with any other half the session has or is given, is passed over,
+    /// and one attached is taken in its place. So are two messages in its
+    /// own file for one half, as two in `bytes` are refused: which to keep
+    /// would be a guess.
     ///
     /// # Errors
     ///
@@ -310,8 +390,12 @@ impl Session {
     /// has that half of that grid.
     /// [`Error::Unsupported`] when the only coordinates in them are from a
     /// center other than DWD's. [`Error::Decode`] when a coordinate message
-    /// stores less than one bit a point, does not decode to one finite
-    /// position a point, or gives a latitude past a pole.
+    /// marks no point present, stores less than one bit a present point or
+    /// one constant for many, does not decode to one finite position a point,
+    /// or gives a latitude past a pole or a longitude more than a full turn
+    /// from the prime meridian; and when the grid's two halves, once these
+    /// bytes complete it, place nothing: no point has both, or the points all
+    /// share their places.
     pub fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
         // Asked first, as `message` asks it: a container of variables has no
         // message for coordinates to place, whatever the bytes hold.
@@ -366,43 +450,85 @@ impl Session {
             if !fields.iter().any(|(_, f)| *f == grid) {
                 return Err(no_field_matches(&grid, &fields));
             }
-            // An in-file half that gives no positions places nothing, so
-            // one attached takes its place.
-            let held = self
-                .in_file_coordinate(&grid, axis)
-                .is_some_and(|k| match &self.reader {
-                    Reader::Grib2(r) => coordinate_values(r, k, axis, &grid).is_ok(),
-                    #[allow(unreachable_patterns)]
-                    _ => false,
-                })
-                || self
-                    .grids
-                    .attached
-                    .get(&grid)
-                    .and_then(|h| h.get(axis))
-                    .is_some();
             if staged.iter().any(|(g, a, _)| *g == grid && *a == axis) {
-                return Err(Error::InvalidOption {
-                    detail: format!(
-                        "these bytes hold the {} of {} twice, and which to keep would be a guess",
-                        axis_name(axis),
-                        describe(&grid)
-                    ),
-                    range_refusal: None,
-                });
+                return Err(twice("these bytes hold", axis, &grid));
             }
+            let values = coordinate_values(theirs, j, axis, &grid)?;
+            staged.push((grid, axis, values));
+        }
+        let mine = match &self.reader {
+            Reader::Grib2(r) => Some(r),
+            #[allow(unreachable_patterns)]
+            _ => None,
+        };
+        for (grid, axis, _) in &staged {
+            let other = other_axis(*axis);
+            let attached = self.grids.attached.get(grid);
+            // A half this session holds is kept: one already attached, or
+            // one in its own file that gives positions with some other half
+            // it has or is given here. A half in the file that places
+            // nothing with any of them is passed over, and this one taken.
+            let held = attached.and_then(|h| h.get(*axis)).is_some()
+                || mine
+                    .and_then(|r| in_file_half(r, grid, *axis))
+                    .is_some_and(|in_file| {
+                        let others: Vec<Arc<[f64]>> = mine
+                            .and_then(|r| in_file_half(r, grid, other))
+                            .into_iter()
+                            .chain(attached.and_then(|h| h.get(other)).cloned())
+                            .chain(
+                                staged
+                                    .iter()
+                                    .filter(|(g, a, _)| g == grid && *a == other)
+                                    .map(|(_, _, v)| v.clone()),
+                            )
+                            .collect();
+                        others.is_empty()
+                            || others.iter().any(|o| {
+                                let (lat, lon) = in_order(*axis, &in_file, o);
+                                build_index(grid, lat, lon).is_ok()
+                            })
+                    });
             if held {
                 return Err(Error::InvalidOption {
                     detail: format!(
                         "this session already has the {} of {}, and keeps the first it was given",
-                        axis_name(axis),
-                        describe(&grid)
+                        axis_name(*axis),
+                        describe(grid)
                     ),
                     range_refusal: None,
                 });
             }
-            let values = coordinate_values(theirs, j, axis, &grid)?;
-            staged.push((grid, axis, values));
+        }
+        // Each grid these bytes complete must then be placed by what the
+        // session would have: say why not, rather than keep halves that
+        // leave it unresolved with no reason given.
+        for (grid, _, _) in &staged {
+            let half = |axis| -> Vec<Arc<[f64]>> {
+                mine.and_then(|r| in_file_half(r, grid, axis))
+                    .into_iter()
+                    .chain(
+                        self.grids
+                            .attached
+                            .get(grid)
+                            .and_then(|h| h.get(axis))
+                            .cloned(),
+                    )
+                    .chain(
+                        staged
+                            .iter()
+                            .filter(|(g, a, _)| g == grid && *a == axis)
+                            .map(|(_, _, v)| v.clone()),
+                    )
+                    .collect()
+            };
+            if let Some(Err(reason)) = first_placing(
+                grid,
+                &half(UnstructuredAxis::Latitude),
+                &half(UnstructuredAxis::Longitude),
+            ) {
+                return Err(Error::decode(reason));
+            }
         }
         for (grid, axis, values) in staged {
             self.grids
@@ -430,19 +556,6 @@ impl Session {
         }
     }
 
-    /// The first message of this session's own file that is the `axis`
-    /// coordinate of `grid`.
-    fn in_file_coordinate(&self, grid: &UnstructuredGrid, axis: UnstructuredAxis) -> Option<usize> {
-        let r = match &self.reader {
-            Reader::Grib2(r) => r,
-            #[allow(unreachable_patterns)]
-            _ => return None,
-        };
-        r.messages
-            .iter()
-            .position(|m| coordinate_of(m).is_some_and(|(a, g)| a == axis && g == *grid))
-    }
-
     /// The placement of message `i`'s §3.101 grid, when this session has
     /// coordinates for it that place something: built the first time a grid
     /// is asked about and kept (ADR-0019 D5). `None` for any other template.
@@ -460,30 +573,42 @@ impl Session {
         built
     }
 
-    /// `grid`'s placement from the first coordinates this session has for it,
-    /// in the order of ADR-0019 D2: its own file's, then attached ones.
+    /// `grid`'s placement from the first coordinates this session has for it
+    /// that place something, in the order of ADR-0019 D2: its own file's,
+    /// then attached ones.
     ///
-    /// A half in the file that does not decode to positions is passed over
-    /// for one attached, which [`Session::attach_grid`] accepts in its place.
-    /// `None` when a half is still missing: the grid stays `grid_unresolved`.
-    /// Decoding that half's own message says what is wrong with it.
+    /// The halves are tried in pairs, the file's before attached ones, and
+    /// the first pair that gives positions wins: at least one point with
+    /// both a latitude and a longitude, and points that do not all share a
+    /// place. So a half in the file that does not decode, or that places
+    /// nothing with the other, is passed over for one attached, which
+    /// [`Session::attach_grid`] accepts in its place. Two messages in the
+    /// file for one half are a guess, and neither is used.
+    ///
+    /// `None` when no pair places the grid: it stays `grid_unresolved`.
     fn place_unstructured(
         &self,
         reader: &fieldglass_grib2::Grib2Reader<Bytes>,
         grid: &UnstructuredGrid,
     ) -> Option<Georef> {
-        let half = |axis| -> Option<Arc<[f64]>> {
-            self.in_file_coordinate(grid, axis)
-                .and_then(|j| coordinate_values(reader, j, axis, grid).ok())
-                .or_else(|| self.grids.attached.get(grid)?.get(axis).cloned())
+        let half = |axis| -> Vec<Arc<[f64]>> {
+            in_file_half(reader, grid, axis)
+                .into_iter()
+                .chain(
+                    self.grids
+                        .attached
+                        .get(grid)
+                        .and_then(|h| h.get(axis))
+                        .cloned(),
+                )
+                .collect()
         };
-        let lat = half(UnstructuredAxis::Latitude)?;
-        let lon = half(UnstructuredAxis::Longitude)?;
-        // One row of N cells, as the values decode: never a 2-D shape
-        // factored from N, which would offer contours over cells in list
-        // order (#1986).
-        let index = SpatialIndex::new(grid.points(), 1, &lat, &lon)?;
-        drop((lat, lon));
+        let index = first_placing(
+            grid,
+            &half(UnstructuredAxis::Latitude),
+            &half(UnstructuredAxis::Longitude),
+        )?
+        .ok()?;
         let geometry = GridGeometry::Lookup(index);
         let georef = Georef::from_container(
             &geometry,
@@ -497,5 +622,84 @@ impl Session {
             Some((grid.points(), 1)),
         );
         Some(georef)
+    }
+}
+
+/// The `axis` coordinate of `grid` in `reader`'s file, when it holds exactly
+/// one message for it and that message decodes to positions.
+///
+/// Two are refused as [`Session::attach_grid`] refuses two in one attached
+/// file: which to keep would be a guess (ADR-0019 D3), so neither is.
+fn in_file_half(
+    reader: &fieldglass_grib2::Grib2Reader<Bytes>,
+    grid: &UnstructuredGrid,
+    axis: UnstructuredAxis,
+) -> Option<Arc<[f64]>> {
+    let mut matching = reader
+        .messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| coordinate_of(m).is_some_and(|(a, g)| a == axis && g == *grid))
+        .map(|(j, _)| j);
+    let j = matching.next()?;
+    if matching.next().is_some() {
+        return None;
+    }
+    coordinate_values(reader, j, axis, grid).ok()
+}
+
+/// The index of the first pair of halves that places `grid`, latitudes
+/// outermost so the first of each list is paired first.
+///
+/// `None` when either list is empty; otherwise why the first pair places
+/// nothing, when none does.
+fn first_placing(
+    grid: &UnstructuredGrid,
+    lats: &[Arc<[f64]>],
+    lons: &[Arc<[f64]>],
+) -> Option<Result<SpatialIndex, String>> {
+    let mut first_reason = None;
+    for lat in lats {
+        for lon in lons {
+            match build_index(grid, lat, lon) {
+                Ok(index) => return Some(Ok(index)),
+                Err(reason) => {
+                    first_reason.get_or_insert(reason);
+                }
+            }
+        }
+    }
+    first_reason.map(Err)
+}
+
+/// The other half of a grid's coordinates.
+fn other_axis(axis: UnstructuredAxis) -> UnstructuredAxis {
+    match axis {
+        UnstructuredAxis::Latitude => UnstructuredAxis::Longitude,
+        _ => UnstructuredAxis::Latitude,
+    }
+}
+
+/// `this` (the `axis` half) and `other`, as `(latitudes, longitudes)`.
+fn in_order<'a>(
+    axis: UnstructuredAxis,
+    this: &'a [f64],
+    other: &'a [f64],
+) -> (&'a [f64], &'a [f64]) {
+    match axis {
+        UnstructuredAxis::Latitude => (this, other),
+        _ => (other, this),
+    }
+}
+
+/// The refusal for one half of `grid` given twice where it must be once.
+fn twice(source: &str, axis: UnstructuredAxis, grid: &UnstructuredGrid) -> Error {
+    Error::InvalidOption {
+        detail: format!(
+            "{source} the {} of {} twice, and which to keep would be a guess",
+            axis_name(axis),
+            describe(grid)
+        ),
+        range_refusal: None,
     }
 }

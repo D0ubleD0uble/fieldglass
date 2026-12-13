@@ -137,6 +137,15 @@ A CLAT without its CLON, or the reverse, is held by the session until its
 partner arrives, from the same file or a later attach. Until then the grid
 stays unresolved (this record's call).
 
+Coordinates count for a step only when they give positions: the two halves
+must place at least one point that has both a latitude and a longitude, and
+the points must not all share one place. Halves from step 1 that don't, such
+as an all-masked CLAT or a CLAT and CLON whose masks don't overlap, are passed
+over, and halves attached in step 2 are taken in their place. Two messages
+for one half in one source are a guess, so neither is used: the session's
+own file then falls through to step 2, and an attached file is refused (this
+record's call, from the review of #2049).
+
 A small table from grid number to model name, keyed by center as well (for
 center 78: 47 is ICON-D2, 62 the EU nest, 26 global; keying it by center is
 this record's call), may name a grid in a message. It is never used to match coordinates to a field. DWD regridded
@@ -310,6 +319,15 @@ grid's unstructured identity: `uuidOfHGrid`, `numberOfGridUsed`,
   compares by its identity. Combining or comparing two `grid_unresolved`
   fields value by value is allowed only when their identities are equal, and
   refused otherwise.
+
+The message list keeps this arm after the grid is placed (from the review of
+#2049). A placed grid's `geometry` is a lookup over every cell center, 2 ×
+542,040 numbers on D2, which napi's JSON conversion refuses past a million
+values and the browser host spent about 650 ms and 20 MB a call building.
+So `MessageInfo::grid` for a placed 3.101 grid reads `placed`, kind
+`lookup`, with its shape and extent, and its `geometry` is the identity arm;
+`MessageListing` carries no geometry at all. The cell centers stay behind
+`decode`, `probe` and the render calls, whose `Field::georef` carries them.
 
 ### D10. The test fixture is real DWD data (owner decision 4)
 

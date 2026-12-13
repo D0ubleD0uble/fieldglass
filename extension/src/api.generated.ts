@@ -2408,6 +2408,13 @@ export interface MessageInfo {
    * `pds.grid_number` is not a predefined grid this build's catalog
    * resolves — either 255, "no predefined grid", or a number outside the
    * catalog. `placement` tells the two apart.
+   *
+   * It never carries a list of cell coordinates. A §3.101 grid this
+   * session has coordinates for reads `kind` `lookup` and `placed`,
+   * with its shape and extent, but its `geometry` is the grid's
+   * identity (`unstructured`), as it is before it is placed: the cell
+   * centers stay behind `Session::decode`, `probe` and the
+   * render calls (#420).
    */
   grid: Georef | null;
   /**

@@ -19,6 +19,7 @@
 
 use fieldglass_core::GridGeometry;
 
+use crate::api::{describe_unstructured, unstructured_differences};
 use crate::error::Error;
 use crate::render::Source;
 
@@ -90,6 +91,13 @@ pub fn aligned(a: &Source<'_>, b: &Source<'_>) -> Result<(), Error> {
                 ga.label()
             )))
         }
+        // Two §3.101 grids name themselves by four numbers (ADR-0019 D3), so
+        // the refusal names the ones that differ rather than two equal labels.
+        (Ok(GridGeometry::Unstructured(x)), Ok(GridGeometry::Unstructured(y))) => Err(mismatch(
+            &unstructured_differences(x, y).join(", "),
+            &describe_unstructured(x),
+            &describe_unstructured(y),
+        )),
         (Ok(ga), Ok(gb)) => Err(mismatch("grid", &describe(ga), &describe(gb))),
         (ga, gb) => Err(mismatch("grid", &side(ga), &side(gb))),
     }

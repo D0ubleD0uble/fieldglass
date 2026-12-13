@@ -1341,6 +1341,13 @@ api_type! {
         /// `pds.grid_number` is not a predefined grid this build's catalog
         /// resolves — either 255, "no predefined grid", or a number outside the
         /// catalog. [`placement`](Self::placement) tells the two apart.
+        ///
+        /// It never carries a list of cell coordinates. A §3.101 grid this
+        /// session has coordinates for reads `kind` `lookup` and `placed`,
+        /// with its shape and extent, but its `geometry` is the grid's
+        /// identity (`unstructured`), as it is before it is placed: the cell
+        /// centers stay behind [`crate::Session::decode`], `probe` and the
+        /// render calls (#420).
         pub grid: Option<Georef>,
         /// Whether this message's **values** can be placed on the Earth, and
         /// why not (#776) — the answer a message list reads to decide whether
@@ -2667,13 +2674,7 @@ impl Georef {
             return Ok(());
         }
         let grid = match &self.geometry {
-            GridGeometry::Unstructured(g) => format!(
-                " (grid {}, reference {}, {} points, UUID {})",
-                g.number_of_grid_used(),
-                g.number_of_grid_in_reference(),
-                g.points(),
-                g.uuid_text()
-            ),
+            GridGeometry::Unstructured(g) => format!(" ({})", describe_unstructured(g)),
             _ => String::new(),
         };
         Err(crate::Error::unsupported(format!(
@@ -2951,6 +2952,41 @@ fn scan_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         "additionalProperties": false,
         "description": "The scan order of the decoded values, which for a column-major message is not the order the message stored."
     })
+}
+
+/// An unstructured grid as a refusal names it: the four parts of its key
+/// (ADR-0019 D3).
+pub(crate) fn describe_unstructured(g: &fieldglass_core::UnstructuredGrid) -> String {
+    format!(
+        "grid {}, reference {}, {} points, UUID {}",
+        g.number_of_grid_used(),
+        g.number_of_grid_in_reference(),
+        g.points(),
+        g.uuid_text()
+    )
+}
+
+/// The parts of the key (ADR-0019 D3) on which two unstructured grids
+/// differ, by their eccodes names, in the key's order.
+#[cfg(any(feature = "grib2", feature = "render", feature = "analysis"))]
+pub(crate) fn unstructured_differences(
+    a: &fieldglass_core::UnstructuredGrid,
+    b: &fieldglass_core::UnstructuredGrid,
+) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if a.uuid() != b.uuid() {
+        out.push("uuidOfHGrid");
+    }
+    if a.number_of_grid_used() != b.number_of_grid_used() {
+        out.push("numberOfGridUsed");
+    }
+    if a.number_of_grid_in_reference() != b.number_of_grid_in_reference() {
+        out.push("numberOfGridInReference");
+    }
+    if a.points() != b.points() {
+        out.push("numberOfDataPoints");
+    }
+    out
 }
 
 #[cfg(test)]

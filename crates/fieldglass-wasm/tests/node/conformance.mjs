@@ -894,6 +894,40 @@ let combinedCount = 0;
   }
 }
 
+// `message` on an ICON field placed by an attached CLAT and CLON (#420). The
+// suite strips `grid.geometry`, so it cannot see that the message list once
+// carried the grid's 2 x 542,040 coordinates: about 20 MB and 650 ms a call
+// here, and a refusal past napi's million-value JSON limit. The list carries
+// the grid's identity instead.
+{
+  current = 'message() on a placed ICON field (#420)';
+  const fixture = (name) =>
+    new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures', name)));
+  const handle = wasm.open(fixture('icon_d2_t_2m.grib2'));
+  const lines = [];
+  try {
+    handle.attachGrid(fixture('icon_d2_clat.grib2'));
+    handle.attachGrid(fixture('icon_d2_clon.grib2'));
+    const info = handle.message(0);
+    if (info.placement !== 'placed') lines.push(`placement ${info.placement}`);
+    if (info.grid?.kind !== 'lookup') lines.push(`grid.kind ${info.grid?.kind}`);
+    if (info.grid?.geometry?.kind !== 'unstructured') {
+      lines.push(`grid.geometry.kind ${info.grid?.geometry?.kind}`);
+    }
+    const size = JSON.stringify(info).length;
+    if (size > 10_000) lines.push(`the info is ${size} bytes of JSON`);
+  } catch (e) {
+    lines.push(`threw ${e}`);
+  } finally {
+    handle.free();
+  }
+  if (lines.length) {
+    failures += 1;
+    console.error(`FAIL ${current}`);
+    for (const line of lines) console.error(`       ${line}`);
+  }
+}
+
 if (undefinedValues.length) {
   failures += 1;
   console.error(

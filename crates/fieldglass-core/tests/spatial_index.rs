@@ -509,3 +509,21 @@ fn the_lookup_geometry_forwards_and_bounds_like_its_index() {
     assert!(geometry.lonlat_bbox().is_some(), "a placeable grid");
     assert_eq!(geometry.resampling(), GridResampling::NearestOnly);
 }
+
+/// `max_chord` reports the cutoff `nearest` applies: twice the spacing for a
+/// lattice, infinite for one cell, the override when one is set, and zero
+/// when every center shares its place, which a caller refuses (#420).
+#[test]
+fn max_chord_reports_the_cutoff() {
+    let (lats, lons) = lattice(8, 6, (-20.0, 20.0), (30.0, 70.0));
+    let ix = SpatialIndex::new(8, 6, &lats, &lons).expect("index builds");
+    let chord = ix.max_chord();
+    assert!(chord.is_finite() && chord > 0.0, "{chord}");
+    let one = SpatialIndex::new(1, 1, &[10.0], &[20.0]).expect("index builds");
+    assert_eq!(one.max_chord(), f64::INFINITY);
+    let set = ix.with_max_distance(1000.0, 6_371_000.0);
+    let want = 2.0 * (1000.0 / 6_371_000.0_f64 / 2.0).sin();
+    assert!((set.max_chord() - want).abs() < 1e-15);
+    let same = SpatialIndex::new(4, 1, &[50.0; 4], &[10.0; 4]).expect("index builds");
+    assert_eq!(same.max_chord(), 0.0);
+}

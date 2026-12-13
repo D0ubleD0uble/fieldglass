@@ -6168,9 +6168,18 @@ fn grib2_message(
         ),
         None => (None, None),
     };
-    let grid = match unstructured {
-        Some(placed) => (*placed).clone(),
-        None => Georef::from_container(
+    let grid = match (unstructured, unstructured::identity(&msg.gds)) {
+        // The placement says where the grid is, but the message list carries
+        // no coordinate array: a D2 grid's is 2 × 542,040 numbers, which no
+        // list needs and napi's JSON conversion refuses. Its geometry is the
+        // grid's identity, as before it was placed; the cell centers stay
+        // behind `decode`, `probe` and the render calls.
+        (Some(placed), Some(id)) => Georef {
+            geometry: GridGeometry::Unstructured(id),
+            ..(*placed).clone()
+        },
+        (Some(placed), None) => (*placed).clone(),
+        (None, _) => Georef::from_container(
             &GridGeometry::from(&*msg.gds),
             grib2_scan(msg),
             &msg.gds.template_name(),

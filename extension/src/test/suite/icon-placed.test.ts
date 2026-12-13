@@ -11,6 +11,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import { loadNative } from "../../native";
 import { extensionPath, isType, openEditor, openReal, provider } from "./real-panel";
 
 const FIXTURES = path.join(extensionPath(), "..", "crates", "fieldglass-grib2", "tests", "fixtures");
@@ -20,6 +21,25 @@ function fixture(name: string): Buffer {
 }
 
 suite("An ICON field with its coordinates in the file is drawn (#420)", () => {
+  // `message` on a placed ICON field used to throw "Exceeded maximum JSON
+  // value count": its grid carried 2 x 542,040 coordinates, past napi's
+  // million-value limit. The message list carries the grid's identity
+  // instead, and the coordinates stay behind the render calls.
+  test("message() on a placed field crosses the addon boundary without its coordinates", () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const handle = native.open(fixture("icon_d2_t_2m.grib2"));
+    handle.attachGrid(fixture("icon_d2_clat.grib2"));
+    handle.attachGrid(fixture("icon_d2_clon.grib2"));
+    const info = handle.message(0);
+    assert.strictEqual(info.placement, "placed");
+    assert.strictEqual(info.grid?.kind, "lookup");
+    const geometry = (info.grid as unknown as { geometry: Record<string, unknown> }).geometry;
+    assert.strictEqual(geometry.kind, "unstructured");
+    const text = JSON.stringify(info);
+    assert.ok(text.length < 10_000, `a message's info is small, not ${text.length} bytes`);
+  });
+
   test("the field lists as placed, offers Render, and renders", async () => {
     const p = await provider();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-420-"));

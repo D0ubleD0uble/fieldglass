@@ -162,6 +162,19 @@ impl SpatialIndex {
         self
     }
 
+    /// The cutoff: the chord on the unit sphere past which a query is off the
+    /// grid, as [`nearest`](Self::nearest) applies it.
+    ///
+    /// Twice the grid's own spacing, unless
+    /// [`with_max_distance`](Self::with_max_distance) set it; infinite for a
+    /// grid of one searchable cell. Zero when most centers share their place
+    /// with another, so the centers measure no spacing: such an index finds a
+    /// cell only at its exact center, and a caller placing a field on it
+    /// should refuse it (#420).
+    pub fn max_chord(&self) -> f64 {
+        self.max_chord
+    }
+
     /// The source grid's `(ni, nj)`, which the returned cell indices address.
     pub fn dims(&self) -> (u32, u32) {
         (self.ni, self.nj)
