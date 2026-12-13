@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The two decisions behind the *Public API* check that a PR must not change.
+"""The decisions behind the *Public API* check that a PR must not change.
 
     python3 -I tools/semver_ci.py guard
     python3 -I tools/semver_ci.py baseline
     python3 -I tools/semver_ci.py packages <base commit>
+    python3 -I tools/semver_ci.py new <baseline tag>
 
 Always run it with `-I`. Without it Python puts `tools/` first on the module
 path, so a PR could add an unguarded `tools/json.py` and change what this
@@ -68,7 +69,21 @@ the tool reads; the base tree is checked out by git into a temporary
 directory, through a scratch index, and read from there.
 Run it from the PR's checkout. The base must be a full commit SHA.
 
-All three are tested by `tools/test_semver_ci.py`, which `semver.yml` runs in
+**new** (`semver.yml`, #1980). Prints the crates the PR's checkout publishes
+that are not workspace members at the baseline tag, one per line, and the job
+passes each as `--exclude`. A crate the tag does not have has no released API
+to break, and cargo-semver-checks fails on it rather than skipping it: it
+looks the package up in the tag's workspace and stops at "package not found".
+`--exclude` wins over the `--package` that `packages` adds, so the crate
+drops out until the first tag that ships it, and is checked from then on
+without a change here. A crate that is a member at the tag is never listed,
+whether or not it published then, so `new` cannot take a released crate out
+of the check; renaming or dropping one still fails in `packages`. The tag
+must be a `vX.Y.Z` tag, read as `refs/tags/<tag>`. Both sides are read with
+`cargo metadata --no-deps`, the tag's tree through the same scratch index as
+`packages`.
+
+All four are tested by `tools/test_semver_ci.py`, which `semver.yml` runs in
 a job of its own.
 """
 
@@ -939,6 +954,44 @@ def packages_main(root: Path, base_rev: str) -> int:
     return 0
 
 
+def new_crates(tagged: dict, head: dict) -> list[str]:
+    """Crates `head` publishes that are not workspace members in `tagged`.
+
+    Both are `cargo metadata` output: the baseline tag's tree and the PR's
+    checkout.
+    """
+    at_tag = workspace_members(tagged)
+    return sorted(
+        name
+        for name, package in workspace_members(head).items()
+        if is_published(package) and name not in at_tag
+    )
+
+
+def new_main(root: Path, tag: str) -> int:
+    if not TAG.match(tag):
+        print(f"::error::the baseline must be a vX.Y.Z tag, got '{tag}'", file=sys.stderr)
+        return 1
+    try:
+        with tempfile.TemporaryDirectory(prefix="semver-tag-") as tmp:
+            extract_tree(root, f"refs/tags/{tag}", Path(tmp))
+            tagged = cargo_metadata(Path(tmp) / "tree")
+        head = cargo_metadata(root)
+    except (PackagesError, ValueError) as err:
+        print(f"::error::{err}", file=sys.stderr)
+        return 1
+    crates = new_crates(tagged, head)
+    if crates:
+        print(
+            f"Not in {tag}, so not checked until a tag ships them: " + ", ".join(crates),
+            file=sys.stderr,
+        )
+        print("\n".join(crates))
+    else:
+        print(f"Every crate this checkout publishes is in {tag}", file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if argv == ["guard"]:
         return guard_main(dict(os.environ))
@@ -946,6 +999,8 @@ def main(argv: list[str]) -> int:
         return baseline_main(Path.cwd())
     if len(argv) == 2 and argv[0] == "packages":
         return packages_main(Path.cwd(), argv[1])
+    if len(argv) == 2 and argv[0] == "new":
+        return new_main(Path.cwd(), argv[1])
     print(__doc__.split("\n\n")[1], file=sys.stderr)
     return 2
 
