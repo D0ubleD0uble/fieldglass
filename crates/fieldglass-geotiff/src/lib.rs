@@ -78,9 +78,9 @@
 //!   it: the `GDAL_NODATA` value, or 0.
 //!
 //! Each block decodes to at most what it holds (a tile, or a strip of
-//! `rows_per_strip` rows), and no block may hold more than 256 MiB. A
-//! stream that decodes to more, or to less than its block needs, is
-//! refused, so a few bytes can't ask for a great deal of memory.
+//! `rows_per_strip` rows), and in this release no block may hold more than
+//! 256 MiB. A stream that decodes to more, or to less than its block needs,
+//! is refused, so a few bytes can't ask for a great deal of memory.
 //!
 //! Imagery is not decoded (owner decision on #1975): an RGB, palette, YCbCr
 //! or other color image, or a JPEG-compressed one, is refused with that
@@ -138,8 +138,8 @@
 //!   `GDAL_METADATA`, any tag this crate doesn't read) whose value runs past
 //!   the end of the file or has the wrong type is ignored, and its entry kept;
 //! - a next-IFD offset after the first IFD that leads to an IFD that can't
-//!   be read, to one already read (a loop), or to one past the 65,536th
-//!   ends the chain at the IFD that holds it;
+//!   be read, to one already read (a loop), or to one past this release's
+//!   limit (the 65,536th) ends the chain at the IFD that holds it;
 //! - missing byte counts for one strip or tile per plane are computed, as
 //!   libtiff computes them, and so is the count of an image's one strip when
 //!   libtiff judges the stored one wrong: 0, or, uncompressed, past the end
@@ -160,8 +160,8 @@
 //! end of the file. So are two limits on memory, wherever in the chain they
 //! are reached: IFDs that overlap or share their values so much that reading
 //! them would take more than twice the file's size, which is how a small file
-//! could otherwise ask for a great deal of memory, and an IFD with more than
-//! 2^24 block addresses, which is
+//! could otherwise ask for a great deal of memory, and an IFD with more
+//! block addresses than this release keeps (2^24), which is
 //! [`FieldglassError::UnsupportedSection`]. A file shorter than its header
 //! is [`FieldglassError::Parse`] when its first four bytes are a TIFF's, and
 //! a file that is not a TIFF at all is [`FieldglassError::InvalidMagic`].
@@ -202,7 +202,7 @@ mod mask;
 mod parse;
 mod problem;
 // The tag numbers the reader names. Internal (#2056): [`Ifd`] has a typed
-// accessor for each, and [`Ifd::entry`] takes any number.
+// accessor for most, and [`Ifd::entry`] takes any tag number.
 mod tag;
 
 pub use arrays::{BAND_DATA, GeoTiffArrays};
@@ -217,10 +217,12 @@ pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErro
 // itself, so a caller can call its methods, the group and array descriptions
 // it lists, what it leaves out and why, each band's unpacking, and the
 // placement of a slice and its scan, with `SOURCE_ONLY`, the label of one
-// drawn in its own raster. `ArrayError` is the payload of
+// drawn in its own raster, and the attribute names an array lost
+// (`ArraySource::unread_attribute_names`). `ArrayError` is the payload of
 // `FieldglassError::Array`, which the decode returns for a block or region
 // too large or out of range.
 pub use fieldglass_core::Scan;
+pub use fieldglass_core::UnreadAttributeNames;
 pub use fieldglass_core::array::{
     ArrayDescription, ArrayError, ArraySource, CfUnpacking, Group, LeftOut, LeftOutCause,
 };
@@ -346,10 +348,13 @@ pub use problem::{Action, Problem};
 /// ```
 /// use fieldglass_geotiff::{
 ///     ArrayDescription, ArraySource, FieldglassError, GeoTiffArrays, GridGeometry, LeftOut,
-///     SOURCE_ONLY, Scan, SlicePlacement,
+///     SOURCE_ONLY, Scan, SlicePlacement, UnreadAttributeNames,
 /// };
 /// fn listed(arrays: &GeoTiffArrays) -> (Vec<&ArrayDescription>, Vec<LeftOut>) {
 ///     (arrays.group().arrays.iter().collect(), arrays.undecodable())
+/// }
+/// fn unread(arrays: &GeoTiffArrays, name: &str) -> Option<UnreadAttributeNames> {
+///     arrays.unread_attribute_names(name)
 /// }
 /// fn drawn_in_own_raster(placement: &SlicePlacement) -> (bool, Option<Scan>) {
 ///     let own = matches!(

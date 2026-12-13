@@ -1037,9 +1037,10 @@ impl Ifd {
     /// [`FieldglassError::UnsupportedSection`]. A sample format, a
     /// photometric interpretation or a predictor TIFF does not define, or
     /// the floating-point predictor on integers, is
-    /// [`FieldglassError::Parse`], checked before the rest. A block of more samples than one field
-    /// may hold is [`ArrayError::FieldTooLarge`], and one of more than
-    /// 256 MiB [`ArrayError::ChunkTooLarge`], checked in that order (see the
+    /// [`FieldglassError::Parse`], checked before the rest. A block of more
+    /// samples than one field may hold is [`ArrayError::FieldTooLarge`], and
+    /// one larger than this release's limit (256 MiB)
+    /// [`ArrayError::ChunkTooLarge`], checked in that order (see the
     /// [crate docs](crate#decoding-samples)); both are
     /// [`FieldglassError::Array`].
     #[must_use]
@@ -1197,8 +1198,8 @@ impl Ifd {
     ///
     /// As [`decode_block`](Self::decode_block), and also
     /// [`ArrayError::StoredChunkTooLarge`] for a compressed block stored as
-    /// more than 512 MiB, twice what a block may decode to, before it is
-    /// read, and whatever the source returns.
+    /// more than twice what a block may decode to (512 MiB in this
+    /// release), before it is read, and whatever the source returns.
     pub fn read_block<S: ByteSource + ?Sized>(
         &self,
         source: &S,

@@ -13,8 +13,8 @@ use crate::ifd::Ifd;
 ///   (GDAL lists those as subdatasets). One with other bits that is neither
 ///   reduced-resolution nor a mask fits nothing, and GDAL ignores it too.
 /// - A reduced-resolution IFD is an overview of the image before it if it has
-///   as many samples per pixel, up to 30 overviews, as in GDAL. GDAL checks
-///   no size.
+///   as many samples per pixel, up to this release's limit of 30 overviews,
+///   GDAL's. GDAL checks no size.
 /// - A full-resolution mask is that image's mask if the image has none yet.
 /// - A reduced-resolution mask is the mask of the first overview already seen
 ///   with its size and no mask. One that comes before its overview fits
