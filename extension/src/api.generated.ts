@@ -1633,8 +1633,8 @@ export interface Isoline {
  * `grib_ls -w` writes the two as `key=a/b` and `key!=a/b`. A value is
  * compared the way `grib_ls` compares it:
  *
- * * as text, exactly, case and all, for `abbreviation`, `type_of_level`
- *   and a `step` that is not a number;
+ * * as text, exactly, case and all, for `abbreviation` and
+ *   `type_of_level`;
  * * as a number when it reads as one and the key has a number, so `10.0`
  *   is the level `10` and `6` the step of a message 6 hours out. An integer,
  *   a decimal or an exponent reads as a number; `inf` and `NaN` do not. A
@@ -2058,18 +2058,14 @@ export interface LonLatIsoline {
  * |---|---|
  * | `abbreviation` | `MessageInfo::abbreviation` |
  * | `type_of_level` | eccodes' `typeOfLevel` name for the surface |
- * | `level` | eccodes' `level`: the first surface's value, in eccodes' units |
- * | `step` | the hours to the end of the message's period for a number, the period for `a-b`, `MessageInfo::forecast` for any other text |
+ * | `level` | eccodes' `level`: a surface's value, in eccodes' units |
+ * | `step` | the hours to the end of the message's period for a number, the period for `a-b` |
  *
  * `type_of_level` and `level` are eccodes' keys, worked out from the
  * message's own codes, so `typeOfLevel=isobaricInhPa,level=925` keeps here
  * what it keeps in `grib_ls -w`. `abbreviation` is not eccodes'
  * `shortName`: it is the name a message list shows, wgrib2's for a GRIB2
  * message from any center (`TMP`, where eccodes says `t` or `2t`).
- *
- * A `step` compared with `MessageInfo::forecast` compares display wording,
- * which can change in any release, so a filter meant to work across versions
- * names a step by its hours.
  *
  * How one value is compared is `KeyCondition`'s.
  *
@@ -2088,9 +2084,12 @@ export interface MessageFilter {
    */
   abbreviation?: KeyCondition | null;
   /**
-   * The level, as eccodes' `level` reads it: the first surface's value, so
-   * a layer is compared by its first surface (GRIB1 PDS octet 11), in
-   * eccodes' units for the surface.
+   * The level, as eccodes' `level` reads it, in eccodes' units for the
+   * surface. A layer is compared by its first surface (GRIB1 PDS octet
+   * 11, GRIB2 §4's first fixed surface), except a GRIB2 layer of soil,
+   * snow, sea ice or ocean model levels (both surfaces of type 151, 152,
+   * 168 or 114), which eccodes compares by its second: ECMWF's soil layer
+   * from level 2 to level 3 is `3`.
    *
    * * An isobaric level is in hectopascals: `925` for GRIB2's 92500 Pa,
    *   and `850` for GRIB1's type 100. A GRIB2 isobaric surface below
@@ -2132,10 +2131,9 @@ export interface MessageFilter {
    * `m` or `s` for hours, minutes or seconds, as eccodes writes a step:
    * `30m` is `0.5`. `a-b` is eccodes' `stepRange`, the period from `a` to
    * `b` exactly, so `0-6` keeps the `0–6h` accumulation alone and
-   * `15m-45m` an accumulation over those minutes. Any other text is
-   * compared with `MessageInfo::forecast`, whose wording is for display
-   * and can change in any release, so a filter kept across versions names
-   * the hours.
+   * `15m-45m` an accumulation over those minutes. Any other text, except
+   * `missing`, is refused as `invalid_option`: `6hr`, `6d` and `NaN` name
+   * no step.
    *
    * eccodes 2.34.1 reads a number without a unit in the message's own
    * unit, so its `step=30` keeps a 30-minute lead; here it is 30 hours.
@@ -2452,10 +2450,11 @@ export interface MessageInfo {
    *
    * A filter's `level` does not compare this text. It compares
    * eccodes' `level` (see `MessageFilter`):
-   * hectopascals on an isobaric surface, a layer by its first surface,
-   * and a scaled GRIB2 value as the decimal the message states, so the
-   * 10-40 cm layer is `10` and sigma 9950 with scale factor 4 is
-   * `0.995`.
+   * hectopascals on an isobaric surface, a layer by its first surface
+   * (by its second for a GRIB2 layer of soil, snow, sea ice or ocean
+   * levels), and a scaled GRIB2 value as the decimal the message
+   * states, so the GRIB1 10-40 cm layer is `10`, ECMWF's GRIB2 soil
+   * layer 2 to 3 is `3`, and sigma 9950 with scale factor 4 is `0.995`.
    */
   level: string | null;
   /**

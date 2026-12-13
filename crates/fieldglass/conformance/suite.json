@@ -36332,7 +36332,7 @@
       ]
     },
     {
-      "id": "uv_mismatch_grib2/find_messages/type_of_level_and_step_text",
+      "id": "uv_mismatch_grib2/find_messages/type_of_level_and_step_in_hours",
       "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib2",
       "op": "findMessages",
       "args": {
@@ -37255,6 +37255,59 @@
             ]
           },
           "step": null
+        },
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/find_messages/step_not_a_step",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "6hr"
+            ]
+          }
         },
         "name": null
       },

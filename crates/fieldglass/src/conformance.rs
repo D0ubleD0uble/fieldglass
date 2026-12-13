@@ -2114,7 +2114,7 @@ fn find_cases() -> Vec<Case> {
                 .step(one_of(&["204"])),
         ),
         find(
-            "uv_mismatch_grib2/find_messages/type_of_level_and_step_text",
+            "uv_mismatch_grib2/find_messages/type_of_level_and_step_in_hours",
             uv2,
             empty()
                 .type_of_level(one_of(&["surface"]))
@@ -2217,6 +2217,11 @@ fn find_cases() -> Vec<Case> {
             "error/find_messages/level_not_a_number",
             filter2,
             empty().level(one_of(&["Mean sea level"])),
+        ),
+        find(
+            "error/find_messages/step_not_a_step",
+            filter2,
+            empty().step(one_of(&["6hr"])),
         ),
         find(
             "error/find_messages/unknown_type_of_level",

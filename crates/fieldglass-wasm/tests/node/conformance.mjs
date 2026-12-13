@@ -691,7 +691,7 @@ for (const entry of suite.cases) {
 for (const [op, want] of [
   ['messageListing', 17],
   ['vectorMismatch', 41],
-  ['findMessages', 28],
+  ['findMessages', 29],
   ['variable', 10],
 ]) {
   if ((reached.get(op) ?? 0) !== want) {

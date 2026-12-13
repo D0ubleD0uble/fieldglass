@@ -234,8 +234,8 @@ fn a_key_a_message_does_not_state_equals_nothing() {
 
 /// A step is stated by its hours, not its text. The second message of
 /// `lead_hours.grib1` has a time range (200) Fieldglass describes but
-/// cannot put hours on, so its step is missing even though it has text,
-/// and its text still matches as text.
+/// cannot put hours on, so its step is missing even though it has text.
+/// The text is not a step a filter takes (#2053).
 #[test]
 fn a_step_with_text_but_no_hours_is_missing() {
     let session = open(&[LEAD_HOURS]);
@@ -248,7 +248,8 @@ fn a_step_with_text_but_no_hours_is_missing() {
     let stated = MessageFilter::new().step(none_of(&["missing"]));
     assert_eq!(found(&session, &stated), [0]);
     let text = MessageFilter::new().step(one_of(&["time range 200, P1 12h, P2 0h"]));
-    assert_eq!(found(&session, &text), [1]);
+    let err = session.find_messages(&text).expect_err("display text");
+    assert_eq!(err.code(), "invalid_option", "{err}");
 }
 
 /// RAP writes `WEASD:surface` under four step texts (#1071). The same shape
@@ -296,19 +297,15 @@ fn one_name_and_level_under_four_step_texts_are_four_messages() {
         found(&session, &name_and_level.clone().step(none_of(&["6"]))),
         [0, 1, 3]
     );
-    // The text singles one out, as a message list words it.
-    assert_eq!(
-        found(
-            &session,
-            &name_and_level.clone().step(one_of(&["0–3h max"]))
-        ),
-        [1]
-    );
-    // An ASCII hyphen is not the en dash the text uses.
-    assert_eq!(
-        found(&session, &name_and_level.step(one_of(&["0-3h max"]))),
-        [] as [u32; 0]
-    );
+    // The step does not tell a minimum from a maximum over one period, and
+    // the text a message list words that with is display wording, which a
+    // filter does not compare (#2053): it is refused.
+    for text in ["0–3h max", "0-3h max"] {
+        let err = session
+            .find_messages(&name_and_level.clone().step(one_of(&[text])))
+            .expect_err("display text");
+        assert_eq!(err.code(), "invalid_option", "{text}: {err}");
+    }
 }
 
 /// An accumulation's step is where it ends, as `grib_ls -w` reads it: the
@@ -514,7 +511,7 @@ fn a_field_and_its_probability_are_both_kept() {
     let filter = MessageFilter::new()
         .abbreviation(one_of(&["APCP"]))
         .type_of_level(one_of(&["surface"]))
-        .step(one_of(&["0–1h accum"]));
+        .step(one_of(&["1"]));
     assert_eq!(found(&session, &filter), [0, 1]);
     // They are two fields: their identities differ.
     let identity = |i| session.message(i).expect("a message").fingerprint;
@@ -540,6 +537,64 @@ fn a_condition_with_nothing_to_compare_is_refused() {
         .find_messages(&MessageFilter::new().level(one_of(&[])))
         .expect_err("refused");
     assert!(err.to_string().contains("`level`"), "{err}");
+}
+
+/// A GRIB2 soil layer is compared by its bottom, as eccodes'
+/// `template.4.horizontal.def` gives `level` for a layer whose two surfaces
+/// are both soil, snow, sea ice or ocean levels (ECC-854). ECMWF open data
+/// writes soil layers that way. Recorded with eccodes 2.34.1:
+///
+/// ```text
+/// $ grib_ls -p typeOfLevel,level,topLevel,bottomLevel FILE
+/// ecmwf_ifs_0p25_vsw_sol1.grib2   soilLayer  1  0  1
+/// ecmwf_ifs_0p25_sot_sol3.grib2   soilLayer  3  2  3
+/// level=0: none  level=1: vsw  level=2: none  level=3: sot
+/// ```
+#[test]
+fn a_grib2_soil_layer_is_compared_by_its_bottom() {
+    let session = open(&[
+        include_bytes!("fixtures/ecmwf_ifs_0p25_vsw_sol1.grib2"),
+        include_bytes!("fixtures/ecmwf_ifs_0p25_sot_sol3.grib2"),
+    ]);
+    let level = |l: &str| found(&session, &MessageFilter::new().level(one_of(&[l])));
+    assert_eq!(level("0"), [] as [u32; 0]);
+    assert_eq!(level("1"), [0]);
+    assert_eq!(level("2"), [] as [u32; 0]);
+    assert_eq!(level("3"), [1]);
+    let soil = MessageFilter::new().type_of_level(one_of(&["soilLayer"]));
+    assert_eq!(found(&session, &soil), [0, 1]);
+}
+
+/// A step that is neither hours, a number with a unit, a period nor
+/// `missing` is refused, as a `level` that is not a number is (#2053); text
+/// ending in a character of more than one byte is refused too, not a panic.
+#[test]
+fn a_step_that_names_no_step_is_refused() {
+    let session = open(&[UV2]);
+    for text in [
+        "6hr",
+        "6d",
+        "NaN",
+        "inf",
+        "1é",
+        "é",
+        "€",
+        "6日",
+        "0-é",
+        "é-6",
+        "+204h max",
+    ] {
+        let err = session
+            .find_messages(&MessageFilter::new().step(one_of(&[text])))
+            .expect_err("not a step");
+        assert_eq!(err.code(), "invalid_option", "{text}: {err}");
+        assert!(err.to_string().contains("`step`"), "{text}: {err}");
+    }
+    for text in ["6", "0.5", "30m", "90s", "6h", "0-6", "15m-45m", "missing"] {
+        session
+            .find_messages(&MessageFilter::new().step(one_of(&[text])))
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
+    }
 }
 
 /// A value its key never has is refused rather than keeping nothing: a
@@ -762,7 +817,7 @@ fn a_long_stream_is_filtered_in_linear_time() {
 /// A long list of values costs each message a lookup, not a pass over the
 /// list (#1071 review: a million values over 16,000 messages took 78 s). Here
 /// 16,200 messages, most with a period, against 600,000 values on each of two
-/// keys, a third each text, numbers and periods. Testing every value against
+/// keys; for the step, a third each hours, minutes and periods. Testing every value against
 /// every message is billions of comparisons, tens of seconds in a debug build
 /// for any one of the three kinds; looked up in sets it is about two seconds
 /// here, most of it reading the values.
@@ -774,7 +829,7 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
         (0..600_000)
             .map(|i| match i % 3 {
                 0 => format!("{i}.5"),
-                1 => format!("name{i}"),
+                1 => format!("{i}m"),
                 _ => format!("{}-{}", i + 100, i + 101),
             })
             .chain([extra.to_string()])

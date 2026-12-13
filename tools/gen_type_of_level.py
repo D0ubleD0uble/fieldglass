@@ -248,7 +248,17 @@ def oracle() -> None:
     )
 
 
+def require_pinned_eccodes() -> None:
+    """Refuse to run on any eccodes but the pin: the definitions read and the
+    tools the oracle runs come from the one installed package."""
+    version = subprocess.run(
+        ["grib_get", "-V"], capture_output=True, text=True, encoding="utf-8", check=True
+    ).stdout.strip()
+    assert "2.34.1" in version, f"needs the pinned eccodes 2.34.1, found {version}"
+
+
 if __name__ == "__main__":
+    require_pinned_eccodes()
     generate()
     if "--oracle" in sys.argv[1:]:
         oracle()
