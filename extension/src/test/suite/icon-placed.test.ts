@@ -93,6 +93,10 @@ suite("An ICON field with its coordinates in the file is drawn (#420)", () => {
         );
         assert.strictEqual(asked.type, "gridReady", `no refusal: ${JSON.stringify(asked.error)}`);
         assert.strictEqual(asked.options.projection, "equirectangular");
+        // And the picker shows the map it is drawn on, selected.
+        const page = await panel.drive([]);
+        assert.strictEqual(page.projection, "equirectangular", "the picker shows the map it is drawn in");
+        assert.ok(!page.projectionOffers.includes("source"), "and offers no source view");
       } finally {
         panel.dispose();
       }
