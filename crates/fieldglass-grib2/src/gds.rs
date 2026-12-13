@@ -609,10 +609,13 @@ pub struct HealpixTemplate {
     /// Pixels along one side of each of the twelve base pixels. The field has
     /// `12·Nside²` points.
     pub nside: u32,
-    /// Longitude of the center line of the first rhomboid, degrees. The
-    /// standard fixes this at 45; a message stating anything else is describing
-    /// a grid this decoder has no oracle for, so it is carried rather than
-    /// assumed.
+    /// Longitude of the center line of the first rhomboid, degrees, as the
+    /// message states it (octets 36-39): carried rather than assumed. The grid
+    /// Górski et al. define has it at 45. WMO's note to the octet makes it a
+    /// stated value, not a fixed one, so a message stating another describes
+    /// that grid turned in longitude by the difference, and the field is
+    /// placed that way
+    /// ([`fieldglass_core::healpix::resample_to_global_rotated`]).
     pub lon_first: f64,
     /// Code table 3.8 — where in its cell a value sits. 4 is "at the centre",
     /// which is what HEALPix means and what every real message states.

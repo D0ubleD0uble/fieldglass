@@ -697,6 +697,11 @@ grib2/healpix_n2_nested.grib2#00	combine/a_minus_b/render/source/nearest	ok w=14
 grib2/healpix_n2_nested.grib2#00	meta	family=latlon ni=14 nj=8 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	d8625b8f81ced662
 grib2/healpix_n2_nested.grib2#00	render/equirectangular/nearest	ok w=720 h=411 opaque=295920	dd4e16a3422c726b
 grib2/healpix_n2_nested.grib2#00	render/source/nearest	ok w=14 h=8 opaque=112	ca6a7ad797436e07
+grib2/healpix_n2_nested_lo100p5.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/healpix_n2_nested_lo100p5.grib2#00	combine/a_minus_b/render/source/nearest	ok w=14 h=8 opaque=112	04786762fc73a5a0
+grib2/healpix_n2_nested_lo100p5.grib2#00	meta	family=latlon ni=14 nj=8 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	d8625b8f81ced662
+grib2/healpix_n2_nested_lo100p5.grib2#00	render/equirectangular/nearest	ok w=720 h=411 opaque=295920	7c550a856bb8eec9
+grib2/healpix_n2_nested_lo100p5.grib2#00	render/source/nearest	ok w=14 h=8 opaque=112	041f37bb126f0165
 grib2/healpix_n2_ring.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/healpix_n2_ring.grib2#00	combine/a_minus_b/render/source/nearest	ok w=14 h=8 opaque=112	04786762fc73a5a0
 grib2/healpix_n2_ring.grib2#00	meta	family=latlon ni=14 nj=8 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	d8625b8f81ced662
@@ -771,6 +776,11 @@ grib2/healpix_n4_ring.grib2#00	render/source/nearest	ok w=26 h=14 opaque=364	b35
 grib2/healpix_n4_ring.grib2#00	render/source/nearest+flip_y	ok w=26 h=14 opaque=364	8b186659f31c099e
 grib2/healpix_n4_ring.grib2#00	render/web_mercator/bilinear	ok w=720 h=388 opaque=279360	6b167501a098c1c2
 grib2/healpix_n4_ring.grib2#00	render/web_mercator/nearest	ok w=720 h=388 opaque=279360	6732e398627dea80
+grib2/healpix_n4_ring_lo0.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/healpix_n4_ring_lo0.grib2#00	combine/a_minus_b/render/source/nearest	ok w=26 h=14 opaque=364	05ed009ab86d87e7
+grib2/healpix_n4_ring_lo0.grib2#00	meta	family=latlon ni=26 nj=14 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	3373476418b68243
+grib2/healpix_n4_ring_lo0.grib2#00	render/equirectangular/nearest	ok w=720 h=388 opaque=279360	bc642d33d3a81e41
+grib2/healpix_n4_ring_lo0.grib2#00	render/source/nearest	ok w=26 h=14 opaque=364	187693fddc6983e2
 grib2/hrrr_complex_spd_lambert.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/hrrr_complex_spd_lambert.grib2#00	combine/a_minus_b/render/source/nearest	ok w=1799 h=1059 opaque=1905141	d0b0300a381ab6d0
 grib2/hrrr_complex_spd_lambert.grib2#00	meta	family=lambert ni=1799 nj=1059 reprojectable=true supports=contours,vectors,long_csv,bilinear	3bf6c55b3d0e88c5

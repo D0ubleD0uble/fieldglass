@@ -27,6 +27,8 @@
 //! [`global_grid`](crate::global_grid), since a finer grid would only repeat
 //! pixels. [`resample_to_global`] resamples onto it, and
 //! [`resample_to_latlon`] onto a grid you choose.
+//! [`resample_to_global_rotated`] does the same for a grid turned in longitude
+//! from the standard one, as a GRIB2 message may state.
 //!
 //! Positions are checked against eccodes: RING against the pinned 2.34.1, and
 //! NESTED against a newer release, because 2.34.1 can place RING pixels only.
@@ -358,13 +360,57 @@ pub fn healpix_render_grid(nside: u32) -> GlobalGrid {
 /// call, so a host cannot declare one shape in its render meta and evaluate at
 /// another. Returns `None` on the same mismatch
 /// [`resample_to_latlon`] does — `values` not `12·Nside²` long.
+///
+/// Places the grid Górski et al. define, with base pixels 0 and 8 centered on
+/// the 45° meridian. [`resample_to_global_rotated`] places one turned from there.
 pub fn resample_to_global(
     nside: u32,
     nested: bool,
     values: &[Option<f64>],
 ) -> Option<SynthesizedField> {
+    resample_to_global_rotated(nside, nested, STANDARD_LON_FIRST_DEG, values)
+}
+
+/// Longitude, in degrees, of the meridian through the centers of base pixels 0
+/// and 8 on the grid Górski et al. (2005) define: 45°. Every other function in
+/// this module places pixels on that grid.
+///
+/// GRIB2 template 3.150 states this longitude in octets 36-39 rather than
+/// assuming it. WMO's note to the octet ("Lo") defines it as the longitude of
+/// the line dividing rhomboids 0 and 8 vertically, given in microdegrees, and
+/// gives 45 as an example, not as the only value. A message stating another
+/// value describes the same grid turned about the polar axis by the
+/// difference; [`resample_to_global_rotated`] places it.
+pub const STANDARD_LON_FIRST_DEG: f64 = 45.0;
+
+/// [`resample_to_global`] for a grid whose base pixels 0 and 8 are centered on
+/// `lon_first_deg` rather than on [`STANDARD_LON_FIRST_DEG`].
+///
+/// The whole grid is turned eastward by `lon_first_deg − 45` about the polar
+/// axis, so the output point at `(lat, lon)` takes the pixel the standard grid
+/// has at `(lat, lon − (lon_first_deg − 45))`. The output grid is the same one
+/// [`resample_to_global`] returns; only which pixel lands where changes. At
+/// `lon_first_deg = 45` the result is identical to [`resample_to_global`]'s,
+/// bit for bit.
+///
+/// Returns `None` where [`resample_to_global`] does, and when `lon_first_deg`
+/// is not finite, which places no pixel anywhere.
+pub fn resample_to_global_rotated(
+    nside: u32,
+    nested: bool,
+    lon_first_deg: f64,
+    values: &[Option<f64>],
+) -> Option<SynthesizedField> {
+    if !lon_first_deg.is_finite() {
+        return None;
+    }
+    let shift = lon_first_deg - STANDARD_LON_FIRST_DEG;
     let grid = healpix_render_grid(nside);
     let (lats, lons) = grid.axes();
+    // Where each output longitude sits on the standard grid. A zero shift
+    // leaves every longitude untouched, so the standard case is unchanged.
+    // `ang2pix_ring` wraps any finite longitude itself.
+    let lons: Vec<f64> = lons.into_iter().map(|lon| lon - shift).collect();
     let out = resample_to_latlon(nside, nested, values, &lats, &lons)?;
     Some((grid, out))
 }

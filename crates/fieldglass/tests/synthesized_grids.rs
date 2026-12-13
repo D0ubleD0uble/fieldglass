@@ -54,6 +54,13 @@ const SUBJECTS: &[(&str, &str, (usize, usize))] = &[
         "../fieldglass-grib2/tests/fixtures/healpix_n2_nested.grib2",
         (14, 8),
     ),
+    (
+        // Turned 45 degrees west of the standard grid (#2061): the same grid,
+        // so every operation must treat it no differently.
+        "grib2 healpix (ring, Lo 0)",
+        "../fieldglass-grib2/tests/fixtures/healpix_n4_ring_lo0.grib2",
+        (26, 14),
+    ),
 ];
 
 fn session(path: &str) -> Session {
@@ -247,5 +254,52 @@ fn a_bifourier_message_is_still_declined() {
     assert!(
         err.message().contains("bi-Fourier"),
         "the refusal should name the family: {err}"
+    );
+}
+
+/// A HEALPix grid whose `Lo` is not 45° is probed where it lands, not where the
+/// standard grid would put it (#2061).
+///
+/// Every node of the resample grid is probed through `Session`, the path a
+/// host's hover takes, and compared with the pixel healpy puts there. The
+/// fixture holds a ramp, so the value read is the pixel's number. The format
+/// crate checks the decoded field the same way
+/// (`fieldglass-grib2/tests/healpix_rotation.rs`); this checks that the probe
+/// reads that field rather than placing the pixels a second way.
+#[test]
+fn a_turned_healpix_grid_is_probed_where_it_lands() {
+    let dir = "../fieldglass-grib2/tests/fixtures/";
+    let name = "healpix_n4_ring_lo0.grib2";
+    let oracle: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{dir}{name}.healpy.json")).expect("oracle"),
+    )
+    .expect("oracle parses");
+    let session = session(&format!("{dir}{name}"));
+    let ni = oracle["ni"].as_u64().expect("ni") as usize;
+    let nj = oracle["nj"].as_u64().expect("nj") as usize;
+    let grid = GlobalGrid::new(ni, nj);
+    let (lats, lons) = grid.axes();
+    let pixels = oracle["pixels"].as_array().expect("pixels");
+    assert_eq!(pixels.len(), ni * nj);
+
+    let mut wrong = Vec::new();
+    for (j, &lat) in lats.iter().enumerate() {
+        for (i, &lon) in lons.iter().enumerate() {
+            let want = pixels[j * ni + i].as_f64().expect("pixel number");
+            let got = session
+                .probe_message(0, lat, lon)
+                .expect("probes")
+                .and_then(|p| p.value);
+            if got != Some(want) {
+                wrong.push((lat, lon, got, want));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} probes read the wrong pixel, e.g. (lat, lon, got, healpy) {:?}",
+        wrong.len(),
+        ni * nj,
+        &wrong[..wrong.len().min(5)]
     );
 }

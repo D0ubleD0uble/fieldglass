@@ -1174,6 +1174,31 @@ left out) and `sub/inner`.
 
 ---
 
+## 17. A HEALPix grid stated off 45° is drawn turned (#2061)
+
+That every point of the resample grid reads the pixel healpy puts there is
+held by `crates/fieldglass-grib2/tests/healpix_rotation.rs`, and the probe by
+`a_turned_healpix_grid_is_probed_where_it_lands` in
+`crates/fieldglass/tests/synthesized_grids.rs`. What no test sees is the map.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/healpix_n4_ring.grib2`** (`Lo`
+45°, the standard grid) **and `healpix_n4_ring_lo0.grib2`** (the same bytes
+with `Lo` 0°). Each pixel holds its own number, so the values rise from north
+to south and eastward along each ring.
+
+- [ ] **priority. The Lo 0 map is the standard one moved 45° west.** Open
+      both and draw each on the equirectangular projection, side by side.
+      The Lo 0 map shows the same pattern shifted west by 45°, a little over
+      three of its 26 columns, and wrapped round at the date line. Failure
+      looks like two identical maps, as 0.6.2 drew them, or a shift east.
+- [ ] **The probe reads the moved pixel.** On each map, click the cell at
+      about 76°N, 0°E (the second row, first column). The standard file reads
+      `4` and the Lo 0 file reads `0`. Then click about 7°S, 42°E (the eighth
+      row, fourth column): `106` and `108`. Failure looks like the same value
+      on both maps.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

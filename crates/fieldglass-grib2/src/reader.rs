@@ -1472,9 +1472,12 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// HEALPix one. A message that is not a synthesis family cannot fail here
     /// at all: it answers `Ok(None)` before anything is decoded.
     ///
-    /// The pixel-count mismatch [`fieldglass_core::healpix::resample_to_global`]
-    /// can report is **not** reachable through this call, and is reported
-    /// rather than unwrapped only so the arm is total:
+    /// The pixel-count mismatch
+    /// [`fieldglass_core::healpix::resample_to_global_rotated`] can report is
+    /// **not** reachable through this call, and is reported rather than
+    /// unwrapped only so the arm is total. Its other refusal, a longitude that
+    /// is not finite, cannot arise either: `lon_first` is four octets over a
+    /// million. As for the count:
     /// [`decode_message_values`](Self::decode_message_values) already
     /// cross-checks `12·Nside²` against §3's own point count, and §3.150 parsing
     /// refuses `Nside = 0` and a non-power-of-two `Nside` under NESTED.
@@ -1496,14 +1499,21 @@ impl<S: ByteSource> Grib2Reader<S> {
             }
             Synthesis::Healpix(t) => {
                 let pixels = self.decode_message_values(message_index)?;
-                fieldglass_core::healpix::resample_to_global(t.nside, t.nested, &pixels)
-                    .ok_or_else(|| {
-                        FieldglassError::Parse(format!(
-                            "HEALPix field has {} values, not the 12*{}^2 its geometry declares",
-                            pixels.len(),
-                            t.nside
-                        ))
-                    })?
+                // Turned by the stated `lon_first`: §3.150 octets 36-39 place
+                // the grid, and 45 is only the usual value (#2061).
+                fieldglass_core::healpix::resample_to_global_rotated(
+                    t.nside,
+                    t.nested,
+                    t.lon_first,
+                    &pixels,
+                )
+                .ok_or_else(|| {
+                    FieldglassError::Parse(format!(
+                        "HEALPix field has {} values, not the 12*{}^2 its geometry declares",
+                        pixels.len(),
+                        t.nside
+                    ))
+                })?
             }
         };
         // Two derivations of the same grid: this one from the transform or the
