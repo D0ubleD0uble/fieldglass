@@ -238,5 +238,6 @@ fn a_half_is_described_as_float16() {
         .collect();
     assert_eq!(attr.values, want);
     assert_eq!(want, [1.5, 2f64.powi(-24), 65504.0, f64::NEG_INFINITY]);
-    assert!(attr.value.starts_with("1.5"), "{}", attr.value);
+    // Each as the shortest decimal that is the half, as NumPy prints it.
+    assert_eq!(attr.value, "1.5, 0.00000006, 65504, -inf");
 }

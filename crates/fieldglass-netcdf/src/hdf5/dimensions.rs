@@ -100,6 +100,7 @@ pub struct Hdf5Variable {
     /// The variable's name, path-qualified when it lives in a nested group.
     pub name: String,
     /// The variable's element type, mapped onto the classic vocabulary.
+    /// [`NcType::Float16`], an HDF5 half, is the one name outside it.
     pub nc_type: NcType,
     /// Ordered dimension names, resolved from `DIMENSION_LIST` (or the scale's
     /// own name for a coordinate variable).

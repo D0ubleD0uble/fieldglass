@@ -21,7 +21,7 @@ use fieldglass_core::quoted;
 use std::ops::Range;
 
 use fieldglass_core::array::ArrayError;
-use fieldglass_core::bits::{half_to_f32, half_to_f64};
+use fieldglass_core::bits::{f64_to_half, half_to_f32, half_to_f64};
 use fieldglass_core::bytes::{FileCursor, checked_usize, read_exact, read_head};
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
 
@@ -87,6 +87,7 @@ enum FieldWidth {
 
 /// NetCDF external type codes (`nc_type`). See the Unidata classic format
 /// spec; the CDF-5 entries (UBYTE…UINT64) are only legal in CDF-5 files.
+/// [`Self::Float16`] is the one type with no code: only an HDF5 file holds it.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NcType {
@@ -115,7 +116,8 @@ pub enum NcType {
     /// IEEE 754 half precision (binary16), as HDF5 stores NumPy's `float16`
     /// (`f2`). NetCDF defines no `nc_type` code for it, so a classic file never
     /// holds one; only an HDF5 (NetCDF-4) file does. Each element is read as
-    /// the `f32` it equals, so nothing is rounded (#2064).
+    /// the `f32` it equals, so nothing is rounded (#2064). A classic writer
+    /// has no code for it and must refuse it.
     Float16,
 }
 
@@ -161,7 +163,8 @@ impl NcType {
     }
 
     /// The NetCDF type an array-model element type is: the inverse of
-    /// [`Self::element_type`]. `None` for one NetCDF has no name for — a width
+    /// [`Self::element_type`]. `Float(16)` maps to [`Self::Float16`], the half
+    /// HDF5 stores. `None` otherwise for one NetCDF has no name for — a width
     /// it does not define, or a type the model keeps only as a spelling.
     pub fn from_element_type(element_type: &fieldglass_core::array::ElementType) -> Option<Self> {
         use fieldglass_core::array::ElementType;
@@ -1422,8 +1425,34 @@ fn render_element(raw: &[u8], nc_type: NcType) -> Option<String> {
         NcType::Double => format_float(f64::from_be_bytes(*raw.first_chunk()?)),
         NcType::Int64 => i64::from_be_bytes(*raw.first_chunk()?).to_string(),
         NcType::UInt64 => u64::from_be_bytes(*raw.first_chunk()?).to_string(),
-        NcType::Float16 => format_float(half_to_f32(u16::from_be_bytes(*raw.first_chunk()?))),
+        NcType::Float16 => format_half(u16::from_be_bytes(*raw.first_chunk()?)),
     })
+}
+
+/// A half as the shortest decimal that reads back as the same half, as
+/// NumPy prints a `float16` (0.1, not the `f32` 0.099975586), written as
+/// [`format_float`] writes. Every digit before the point is kept, so the
+/// largest half is 65504, where NumPy prints 65500. A half has at most 5
+/// significant digits.
+fn format_half(bits: u16) -> String {
+    let value = f64::from(half_to_f32(bits));
+    if !value.is_finite() {
+        return format_float(half_to_f32(bits));
+    }
+    // The digits after the first in the integer part: 4 for 65504.
+    let whole = if value.abs() >= 1.0 {
+        value.abs().log10().floor() as usize
+    } else {
+        0
+    };
+    for digits in whole..5 {
+        if let Ok(shorter) = format!("{value:.digits$e}").parse::<f64>()
+            && f64_to_half(shorter) == bits
+        {
+            return format_float(shorter);
+        }
+    }
+    format_float(value)
 }
 
 /// Format a float as the shortest decimal string that round-trips at its own
@@ -1616,6 +1645,36 @@ mod tests {
             f64::from(low),
             "the display text is not the stored value"
         );
+    }
+
+    /// A half's text is the shortest decimal that reads back as it, as NumPy
+    /// prints a `float16`, not the `f32` it widens to, keeping its integer
+    /// part whole.
+    #[test]
+    fn a_half_renders_as_its_shortest_decimal() {
+        for (bits, text) in [
+            (0x2e66, "0.1"),
+            (0x3c00, "1"),
+            (0x3e00, "1.5"),
+            (0x0001, "0.00000006"),
+            (0x7bff, "65504"),
+            (0xf0e2, "-10000"),
+            (0x3555, "0.3333"),
+            (0x63d1, "1000.5"),
+            (0x8000, "0"),
+            (0xfc00, "-inf"),
+            (0x7e00, "NaN"),
+        ] {
+            assert_eq!(format_half(bits), text, "{bits:#06x}");
+        }
+        for bits in (0..0x7c00u16).chain(0x8000..0xfc00) {
+            let text = format_half(bits);
+            let back = f64_to_half(text.parse().unwrap());
+            assert!(
+                back == bits || (bits == 0x8000 && back == 0),
+                "{bits:#06x} {text}"
+            );
+        }
     }
 
     #[test]
