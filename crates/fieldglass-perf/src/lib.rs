@@ -3,7 +3,8 @@
 //! One catalog of scenarios, built from the generated corpus, and one way to
 //! run each of them. The `measure` binary runs a scenario under the heap
 //! profiler and again over a recording source; the Gungraun bench runs the same
-//! scenario under Callgrind; the `report` binary times it. Keeping the scenario
+//! scenario under Callgrind; the `fuel` binary runs it in wasm under Wasmtime's
+//! fuel meter; the `report` binary times it. Keeping the scenario
 //! in one place is what lets a row in `docs/performance.md` mean the same work
 //! in every column.
 //!
@@ -15,6 +16,8 @@
 //! the loading around it.
 
 mod corpus;
+#[cfg(not(target_family = "wasm"))]
+pub mod fuel;
 mod io;
 pub mod isolated;
 pub mod real;
@@ -26,7 +29,7 @@ use fieldglass::{DecodeOptions, Field, PaletteOptions, Session, WarpOptions};
 use fieldglass_core::bytes::{FIRST_WINDOW_BYTES, MemoryObjects};
 use fieldglass_core::testing::Recording;
 
-pub use corpus::Corpus;
+pub use corpus::{Corpus, ReadFile};
 pub use io::Io;
 use io::{Recorder, SharedBytes, SharedObjects};
 

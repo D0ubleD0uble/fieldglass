@@ -14,7 +14,6 @@ fieldglass = { path = "../fieldglass", default-features = false, features = ["gr
 fieldglass-aec = { path = "../fieldglass-aec" }
 fieldglass-core = { path = "../fieldglass-core", features = ["testing"] }
 fieldglass-zarr = { path = "../fieldglass-zarr" }
-dhat = "=0.3.3"
 serde_json = "1"
 # The codecs alone, for the codec-ceiling rows. Pinned to exactly what the root
 # `Cargo.lock` resolves, so a row measures the implementation the readers link.
@@ -23,9 +22,31 @@ png = "=0.18.1"
 ruzstd = "=0.9.1"
 rust-j2k = "=0.5.0"
 
+# The native side only. The fuel guest (`src/bin/fuel_guest.rs`) is this crate
+# built for wasm32, and links neither.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+dhat = "=0.3.3"
+# The fuel tier's runtime (#1922), embedded rather than the CLI, so it is
+# fetched and built with the harness and cannot be missing. Pinned exactly:
+# most wasm instructions cost one unit of fuel, but which ones cost none is
+# Wasmtime's choice and can change between releases, moving every fuel row.
+# Bump it deliberately, re-record, and say so, as with the Rust toolchain.
+wasmtime = { version = "=51.0.1", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+
 [dev-dependencies]
 gungraun = "=0.19.4"
 
 [[bench]]
 name = "instructions"
 harness = false
+
+# The fuel guest's build: the root manifest's `wasm-release`, which builds the
+# shipped `@fieldglass/wasm` module, setting for setting, so the decoders in it
+# are compiled the way they ship. `run.sh` builds `fuel_guest` with it.
+[profile.fuel]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
