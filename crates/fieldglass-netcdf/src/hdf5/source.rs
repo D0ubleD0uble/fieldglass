@@ -67,20 +67,15 @@ use super::object_header::read_uint_le;
 /// (`H5F__super_read` overrides a stored base address that differs). A view
 /// of a view adds the base twice, so wrap the file once.
 #[derive(Debug, Clone, Copy)]
-pub struct Addressed<S> {
+pub(crate) struct Addressed<S> {
     file: S,
     base: u64,
 }
 
 impl<S: ByteSource> Addressed<S> {
     /// `file` read from `base` on.
-    pub fn new(file: S, base: u64) -> Self {
+    pub(crate) fn new(file: S, base: u64) -> Self {
         Self { file, base }
-    }
-
-    /// The file offset of HDF5 address 0.
-    pub fn base(&self) -> u64 {
-        self.base
     }
 
     /// The file offset `range` covers. An address past the end of the address

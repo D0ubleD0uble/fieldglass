@@ -18,7 +18,7 @@ const MSG_DATATYPE: u16 = 0x0003;
 
 /// The decoded shape and element type of a dataset.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DatasetShape {
+pub(crate) struct DatasetShape {
     /// The dataset's decoded shape.
     pub dataspace: Dataspace,
     /// The dataset's decoded element type.
@@ -26,7 +26,7 @@ pub struct DatasetShape {
 }
 
 /// Describe the dataset whose object header is at `object_header_address`.
-pub fn describe<S: ByteSource + ?Sized>(
+pub(crate) fn describe<S: ByteSource + ?Sized>(
     source: &S,
     object_header_address: u64,
     probe: &Hdf5Probe,

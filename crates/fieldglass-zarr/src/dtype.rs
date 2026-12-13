@@ -20,6 +20,7 @@ use fieldglass_core::FieldglassError;
 use fieldglass_core::quoted;
 
 /// The byte order of a multi-byte element as it is stored.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endian {
     /// Least-significant byte first — `<` in a NumPy dtype string, `"little"`
@@ -66,6 +67,7 @@ pub enum ScalarKind {
 /// A single-byte type has no order to state, so [`endian`](Self::endian) is
 /// `None` there rather than an arbitrary choice — which is also what a v2
 /// dtype string spells with `|`.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DType {
     /// Whether the element is a boolean, an integer, or a float.

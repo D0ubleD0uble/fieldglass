@@ -360,7 +360,7 @@ classDiagram
 
 ## Decode options
 
-#463 adds a `DecodeOptions { reduction }` to the GRIB2 decode path. It isn't a
+#463 adds a `RasterOptions { reduction }` to the GRIB2 decode path. It isn't a
 trait. Only [5.40](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml) honors it, the rest return `Unsupported` for a value other
 than zero, and a message with a bitmap refuses it. It's drawn because a
 reduced field carries a derived `GridGeometry`, never the message's own GDS.
@@ -450,7 +450,7 @@ sequenceDiagram
     participant J as rust_j2k
     participant G as GridGeometry (core)
     H->>S: decode_display(i, { reduction: r })
-    S->>R: decode_message_raster_with(i, DecodeOptions(r))
+    S->>R: decode_message_raster_with(i, RasterOptions(r))
     R->>J: decode_with(bytes, reduction = r)
     J-->>R: ceil(ni/2^r) × ceil(nj/2^r) samples
     R->>G: subsampled(r), first point kept, dx·2^r, last point recomputed

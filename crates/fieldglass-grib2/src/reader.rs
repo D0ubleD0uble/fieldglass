@@ -22,7 +22,7 @@ use crate::lus::{LUS_SECTION_NUMBER, parse_local_use_with_header};
 use crate::pds::{
     PDS_SECTION_NUMBER, ProductDefinitionSection, parse_product_definition_with_header,
 };
-use crate::reduced_resolution::{DecodeOptions, ReducedRaster};
+use crate::reduced_resolution::{RasterOptions, ReducedRaster};
 use crate::section::{SECTION_HEADER_LEN, SectionHeader, parse_section_header};
 use crate::spectral::{
     BiFourierCoefficients, SpectralCoefficients, decode_bifourier, decode_spectral_complex,
@@ -73,49 +73,38 @@ pub struct Grib2Message {
     /// decode method takes. Its position among the file's fields for a scanned
     /// reader, and among the one message's fields, from `0`, for one built by
     /// [`Grib2Reader::from_message_at`].
-    pub message_index: usize,
+    pub(crate) message_index: usize,
     /// Which field of its message this entry is, counting from 1: the `k` of
     /// wgrib2's `N.k` (#1840). `1` for a message that carries one field.
-    pub field_in_message: u32,
+    pub(crate) field_in_message: u32,
     /// Byte offset of the start of this message ("GRIB" magic) within the file.
     /// Every field of one message has the same.
-    pub byte_offset: u64,
+    pub(crate) byte_offset: u64,
     /// Parsed Indicator Section (Section 0).
-    pub is: IndicatorSection,
+    pub(crate) is: IndicatorSection,
     /// Parsed Identification Section (Section 1) — required in every message.
-    pub ids: IdentificationSection,
+    pub(crate) ids: IdentificationSection,
     /// Byte range of the Local Use Section (Section 2) within the file that
     /// applies to this field, if any: the last one seen in the message up to
     /// this field. The section is optional per WMO spec.
-    pub lus_range: Option<ByteRange>,
+    pub(crate) lus_range: Option<ByteRange>,
     /// Parsed Grid Definition Section (Section 3) — required by spec. The
     /// last one seen in the message up to this field.
     ///
     /// Shared, not copied: every field a §3 applies to holds the same `Arc`, so
     /// a message that repeats sections 4 to 7 many times after a large §3 (a
     /// reduced grid's `PL` list can be megabytes) costs a pointer per field,
-    /// not a copy of the grid (#1840). It dereferences to the section, so
-    /// `message.gds.template` and `&message.gds` read as they did.
-    pub gds: Arc<GridDefinitionSection>,
+    /// not a copy of the grid (#1840).
+    pub(crate) gds: Arc<GridDefinitionSection>,
     /// Parsed Product Definition Section (Section 4) — required by spec.
-    pub pds: ProductDefinitionSection,
+    pub(crate) pds: ProductDefinitionSection,
     /// Parsed Data Representation Section (Section 5) — required by spec.
-    pub drs: DataRepresentationSection,
+    pub(crate) drs: DataRepresentationSection,
     /// Byte range of the Bit-Map Section (Section 6) whose bitmap applies to
-    /// this field. Required by spec; presence of an inline bitmap is signaled
-    /// by §6's own indicator byte (0=inline, 255=none).
-    ///
-    /// Usually the field's own §6. When that says indicator 254, "a bit map
-    /// previously defined in the same GRIB message applies" (Code Table 6.0),
-    /// it is the §6 that defined it: the last one earlier in the message that
-    /// carried a bitmap, on a grid of the same point count. A §6 of 255
-    /// defines none, so a 254 after it reaches past it. A 254 with no such
-    /// section before it keeps its own range, and decoding refuses it as a
-    /// damaged message, [`FieldglassError::Parse`] (`decode` through the
-    /// `fieldglass` crate), since Code Table 6.0 gives it nothing to point at.
-    pub bms_range: ByteRange,
+    /// this field; see [`Self::bms_range`] for indicator 254.
+    pub(crate) bms_range: ByteRange,
     /// Byte range of the Data Section (Section 7) within the file.
-    pub ds_range: ByteRange,
+    pub(crate) ds_range: ByteRange,
     /// Whether the message carries more than one field, which an error
     /// location names the field for.
     multi_field: bool,
@@ -143,6 +132,96 @@ pub struct UnstructuredCoordinate {
 }
 
 impl Grib2Message {
+    /// Zero-based index of this entry within the reader, which is what every
+    /// decode method takes. Its position among the file's fields for a scanned
+    /// reader, and among the one message's fields, from `0`, for one built by
+    /// [`Grib2Reader::from_message_at`].
+    #[must_use]
+    pub fn message_index(&self) -> usize {
+        self.message_index
+    }
+
+    /// Which field of its message this entry is, counting from 1: the `k` of
+    /// wgrib2's `N.k` (#1840). `1` for a message that carries one field.
+    #[must_use]
+    pub fn field_in_message(&self) -> u32 {
+        self.field_in_message
+    }
+
+    /// Byte offset of the start of this message ("GRIB" magic) within the
+    /// file. Every field of one message has the same.
+    #[must_use]
+    pub fn byte_offset(&self) -> u64 {
+        self.byte_offset
+    }
+
+    /// The Indicator Section (Section 0).
+    #[must_use]
+    pub fn is(&self) -> &IndicatorSection {
+        &self.is
+    }
+
+    /// The Identification Section (Section 1), which every message has.
+    #[must_use]
+    pub fn ids(&self) -> &IdentificationSection {
+        &self.ids
+    }
+
+    /// Byte range of the Local Use Section (Section 2) that applies to this
+    /// field, if any: the last one seen in the message up to this field. The
+    /// section is optional per WMO spec.
+    #[must_use]
+    pub fn lus_range(&self) -> Option<ByteRange> {
+        self.lus_range
+    }
+
+    /// The Grid Definition Section (Section 3) that applies to this field: the
+    /// last one seen in the message up to it.
+    ///
+    /// Shared, not copied: the fields one §3 applies to return the same
+    /// section, so a message that repeats sections 4 to 7 many times after a
+    /// large §3 (a reduced grid's `PL` list can be megabytes) holds the grid
+    /// once (#1840).
+    #[must_use]
+    pub fn gds(&self) -> &GridDefinitionSection {
+        &self.gds
+    }
+
+    /// The Product Definition Section (Section 4).
+    #[must_use]
+    pub fn pds(&self) -> &ProductDefinitionSection {
+        &self.pds
+    }
+
+    /// The Data Representation Section (Section 5).
+    #[must_use]
+    pub fn drs(&self) -> &DataRepresentationSection {
+        &self.drs
+    }
+
+    /// Byte range of the Bit-Map Section (Section 6) whose bitmap applies to
+    /// this field. Required by spec; presence of an inline bitmap is signaled
+    /// by §6's own indicator byte (0=inline, 255=none).
+    ///
+    /// Usually the field's own §6. When that says indicator 254, "a bit map
+    /// previously defined in the same GRIB message applies" (Code Table 6.0),
+    /// it is the §6 that defined it: the last one earlier in the message that
+    /// carried a bitmap, on a grid of the same point count. A §6 of 255
+    /// defines none, so a 254 after it reaches past it. A 254 with no such
+    /// section before it keeps its own range, and decoding refuses it as a
+    /// damaged message, [`FieldglassError::Parse`] (`decode` through the
+    /// `fieldglass` crate), since Code Table 6.0 gives it nothing to point at.
+    #[must_use]
+    pub fn bms_range(&self) -> ByteRange {
+        self.bms_range
+    }
+
+    /// Byte range of the Data Section (Section 7) within the file.
+    #[must_use]
+    pub fn ds_range(&self) -> ByteRange {
+        self.ds_range
+    }
+
     /// The coordinate this message's values are, when it is one of an
     /// unstructured grid's coordinate fields: `Some` for a §3.101 message of
     /// parameter 0/191/1 (geographical latitude) or 0/191/2 (geographical
@@ -265,6 +344,7 @@ enum Synthesis {
 /// grid-point major (scan order) with each point's `nr·nc` matrix cells stored
 /// consecutively; `None` marks a bitmap-masked cell or absent grid point.
 /// Mirrors GRIB1's `MatrixField`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatrixField {
     /// Grid width `Ni`.
@@ -302,7 +382,7 @@ pub struct MatrixField {
 pub struct Grib2Reader<S = Vec<u8>> {
     source: S,
     /// Every message in the file, in the order they appear in it.
-    pub messages: Vec<Grib2Message>,
+    pub(crate) messages: Vec<Grib2Message>,
 }
 
 impl Grib2Reader<Vec<u8>> {
@@ -364,6 +444,21 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// (#1840). Entry indices run `0..this`.
     pub fn message_count(&self) -> usize {
         self.messages.len()
+    }
+
+    /// Every entry in the file, in the order they appear in it: one per field,
+    /// so a message that carries several fields is listed once for each.
+    /// Entry `i` here is what decode index `i` reads.
+    #[must_use]
+    pub fn messages(&self) -> &[Grib2Message] {
+        &self.messages
+    }
+
+    /// The entry a decode index names, or `None` past
+    /// [`message_count`](Self::message_count).
+    #[must_use]
+    pub fn message(&self, message_index: usize) -> Option<&Grib2Message> {
+        self.messages.get(message_index)
     }
 
     /// Prefetch `ranges` as one batch, then read the first of them back.
@@ -701,7 +796,7 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// `options` asks for — the coarse half of the pyramid a JPEG 2000 (§5.40)
     /// message already carries (#463).
     ///
-    /// At [`DecodeOptions::reduction`] zero this is
+    /// At [`RasterOptions::reduction`] zero this is
     /// [`Self::decode_message_raster`] carried beside the message's own
     /// geometry, and the values are bit-identical to it — for every layout that
     /// *has* a raster. The two that do not (spherical-harmonic and bi-Fourier
@@ -760,7 +855,7 @@ impl<S: ByteSource> Grib2Reader<S> {
     pub fn decode_message_raster_with(
         &self,
         message_index: usize,
-        options: DecodeOptions,
+        options: RasterOptions,
     ) -> Result<ReducedRaster, FieldglassError> {
         let msg = self
             .messages
@@ -988,7 +1083,7 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// [`decode_message_values`](Self::decode_message_values) for the flat
     /// `matrixBitmapsPresent = 0` form — this errors on it. eccodes cannot decode
     /// this variant (it crashes), so it follows the GRIBEX interpretation the
-    /// GRIB1 matrix path uses; see [`crate::matrix`].
+    /// GRIB1 matrix path uses.
     pub fn decode_matrix_message(
         &self,
         message_index: usize,
@@ -1529,11 +1624,11 @@ fn partial_data_section_payload(ds_bytes: &[u8]) -> Result<(&[u8], bool), Fieldg
 /// that level, so they are display values in the same way.
 ///
 /// ```
-/// # use fieldglass_grib2::{DecodeOptions, MessagePrefix};
+/// # use fieldglass_grib2::{RasterOptions, MessagePrefix};
 /// let file = std::fs::read("tests/fixtures/rap_jpeg2000_lambert.grib2").unwrap();
 /// // §0 to §6 and the first 8,000 bytes of §7.
 /// let prefix = MessagePrefix::parse(file[..8_181].to_vec()).unwrap();
-/// let coarse = prefix.decode_display(DecodeOptions::new(1)).unwrap();
+/// let coarse = prefix.decode_display(RasterOptions::new(1)).unwrap();
 /// // Reduction 1 needs more of §7, so this is the finest level that is there.
 /// assert_eq!(coarse.reduction(), 3);
 /// ```
@@ -1614,7 +1709,7 @@ impl MessagePrefix {
     /// A §7 that has reached the length it declares is decoded at the level
     /// asked as the whole message's reduced decode is, with its refusals, so
     /// an empty one is a parse error and not a wait for more bytes.
-    pub fn decode_display(&self, options: DecodeOptions) -> Result<ReducedRaster, FieldglassError> {
+    pub fn decode_display(&self, options: RasterOptions) -> Result<ReducedRaster, FieldglassError> {
         if self.whole {
             return self.reader.decode_message_raster_with(0, options);
         }

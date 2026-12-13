@@ -54,7 +54,7 @@ pub(crate) fn max_output(input_len: usize) -> usize {
 /// stream because the block format does not carry one. A stream that decodes to
 /// a different length than the container promised is a corrupt chunk, and is
 /// refused rather than returned short.
-pub fn decompress(input: &[u8], expected: usize) -> Result<Vec<u8>, FieldglassError> {
+pub(crate) fn decompress(input: &[u8], expected: usize) -> Result<Vec<u8>, FieldglassError> {
     // `expected` is the container's number, not the block's: a few bytes
     // stating 256 MiB reserve what they could fill, not 256 MiB (#986).
     let mut out: Vec<u8> = Vec::with_capacity(expected.min(max_output(input.len())));
@@ -129,7 +129,7 @@ pub fn decompress(input: &[u8], expected: usize) -> Result<Vec<u8>, FieldglassEr
 ///
 /// The header is why this codec needs no external size, and why its output
 /// length is checked against a caller's ceiling rather than against a promise.
-pub fn decompress_numcodecs(input: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
+pub(crate) fn decompress_numcodecs(input: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
     let header: [u8; 4] = input
         .get(..4)
         .and_then(|h| h.try_into().ok())

@@ -11,41 +11,41 @@ const FIXTURE: &[u8] = include_bytes!("fixtures/reduced_gaussian_pressure_level.
 #[test]
 fn fixture_ids_fields_decode() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
     // Sourced from `xxd` of the fixture's IDS (octets 17..=37 of the file).
-    assert_eq!(msg.ids.section_length, 21);
-    assert_eq!(msg.ids.centre, 98);
-    assert_eq!(msg.ids.sub_centre, 0);
-    assert_eq!(msg.ids.master_tables_version, 5);
-    assert_eq!(msg.ids.local_tables_version, 0);
-    assert_eq!(msg.ids.reference_time_significance, 1);
-    assert_eq!(msg.ids.year, 2008);
-    assert_eq!(msg.ids.month, 2);
-    assert_eq!(msg.ids.day, 6);
-    assert_eq!(msg.ids.hour, 12);
-    assert_eq!(msg.ids.minute, 0);
-    assert_eq!(msg.ids.second, 0);
-    assert_eq!(msg.ids.production_status, 0);
-    assert_eq!(msg.ids.data_type, 255);
+    assert_eq!(msg.ids().section_length, 21);
+    assert_eq!(msg.ids().centre, 98);
+    assert_eq!(msg.ids().sub_centre, 0);
+    assert_eq!(msg.ids().master_tables_version, 5);
+    assert_eq!(msg.ids().local_tables_version, 0);
+    assert_eq!(msg.ids().reference_time_significance, 1);
+    assert_eq!(msg.ids().year, 2008);
+    assert_eq!(msg.ids().month, 2);
+    assert_eq!(msg.ids().day, 6);
+    assert_eq!(msg.ids().hour, 12);
+    assert_eq!(msg.ids().minute, 0);
+    assert_eq!(msg.ids().second, 0);
+    assert_eq!(msg.ids().production_status, 0);
+    assert_eq!(msg.ids().data_type, 255);
 }
 
 #[test]
 fn fixture_ids_renders_iso8601_reference_time() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.ids.reference_time_iso8601(), "2008-02-06T12:00:00Z");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.ids().reference_time_iso8601(), "2008-02-06T12:00:00Z");
 }
 
 #[test]
 fn fixture_centre_lookup_resolves_ecmwf() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
     // WMO's own wording, from Common Code Table C-11 — note "Medium Range"
     // unhyphenated and the trailing `(RSMC)`, which the curated entry this
     // replaced did not carry (#440).
     assert_eq!(
-        lookup_centre(msg.ids.centre),
+        lookup_centre(msg.ids().centre),
         Some("European Centre for Medium Range Weather Forecasts (ECMWF) (RSMC)")
     );
 }
@@ -53,24 +53,24 @@ fn fixture_centre_lookup_resolves_ecmwf() {
 #[test]
 fn fixture_table_lookups_resolve() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
     assert_eq!(
-        lookup_reference_time_significance(msg.ids.reference_time_significance),
+        lookup_reference_time_significance(msg.ids().reference_time_significance),
         Some("Start of forecast")
     );
     assert_eq!(
-        lookup_production_status(msg.ids.production_status),
+        lookup_production_status(msg.ids().production_status),
         Some("Operational products")
     );
-    assert_eq!(lookup_data_type(msg.ids.data_type), Some("Missing"));
+    assert_eq!(lookup_data_type(msg.ids().data_type), Some("Missing"));
 }
 
 #[test]
 fn fixture_includes_local_use_section() {
     // The ECMWF reduced-Gaussian fixture has a §2 LUS following the IDS.
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
-    let msg = &reader.messages[0];
-    let range = msg.lus_range.expect("fixture has LUS");
+    let msg = &reader.messages()[0];
+    let range = msg.lus_range().expect("fixture has LUS");
     let (start, end) = (range.start as usize, (range.start + range.len) as usize);
     // §2 starts immediately after IS (16) + IDS (21) = byte offset 37.
     assert_eq!(start, 37);
@@ -192,20 +192,20 @@ fn message_without_lus_parses_with_none_range() {
     // Real GRIB2 messages frequently omit §2; the reader must not require it.
     let bytes = build_message(false);
     let reader = Grib2Reader::from_bytes(bytes).expect("parse synthetic message");
-    let msg = &reader.messages[0];
-    assert!(msg.lus_range.is_none());
-    assert_eq!(msg.ids.centre, 98);
-    assert_eq!(msg.ids.year, 2024);
-    assert_eq!(msg.gds.template_number, 0);
+    let msg = &reader.messages()[0];
+    assert!(msg.lus_range().is_none());
+    assert_eq!(msg.ids().centre, 98);
+    assert_eq!(msg.ids().year, 2024);
+    assert_eq!(msg.gds().template_number, 0);
 }
 
 #[test]
 fn message_with_lus_parses_both_lus_and_gds() {
     let bytes = build_message(true);
     let reader = Grib2Reader::from_bytes(bytes).expect("parse synthetic message");
-    let msg = &reader.messages[0];
-    assert!(msg.lus_range.is_some());
-    assert_eq!(msg.gds.template_number, 0);
+    let msg = &reader.messages()[0];
+    assert!(msg.lus_range().is_some());
+    assert_eq!(msg.gds().template_number, 0);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! versions 1 (v1 fixture) and 3 (v2 fixture), and dense fractal-heap storage
 //! (the v2 fixture's `dense_attrs` dataset).
 
-use fieldglass_netcdf::{NetcdfBacking, NetcdfReader, list_attributes, list_root_children};
+use fieldglass_netcdf::{Hdf5Metadata, NetcdfReader};
 use std::collections::BTreeMap;
 
 const V1_SYMBOLTABLE: &[u8] = include_bytes!("fixtures/hdf5_v1_symboltable.h5");
@@ -13,19 +13,17 @@ const V2_LINKINFO: &[u8] = include_bytes!("fixtures/hdf5_v2_linkinfo.h5");
 const BTREEV2_MULTILEVEL: &[u8] = include_bytes!("fixtures/hdf5_btreev2_multilevel.h5");
 const CHILD_INDIRECT: &[u8] = include_bytes!("fixtures/hdf5_child_indirect.h5");
 
-fn probe(bytes: &[u8]) -> fieldglass_netcdf::Hdf5Probe {
-    match NetcdfReader::from_bytes(bytes.to_vec()).unwrap().backing {
-        NetcdfBacking::Hdf5(p) => p,
-        other => panic!("expected HDF5, got {}", other.label()),
-    }
+fn metadata(bytes: &[u8]) -> Hdf5Metadata {
+    NetcdfReader::from_bytes(bytes.to_vec())
+        .unwrap()
+        .hdf5_metadata()
+        .unwrap()
 }
 
 /// Attributes (name → display value) of the root group.
 fn global_attrs(bytes: &[u8]) -> BTreeMap<String, String> {
-    let p = probe(bytes);
-    let root = fieldglass_netcdf::root_group_address(bytes, &p).unwrap();
-    list_attributes(bytes, root, &p)
-        .unwrap()
+    metadata(bytes)
+        .global_attributes
         .into_iter()
         .map(|a| (a.name, a.value))
         .collect()
@@ -33,14 +31,12 @@ fn global_attrs(bytes: &[u8]) -> BTreeMap<String, String> {
 
 /// Attributes of a named child dataset.
 fn dataset_attrs(bytes: &[u8], name: &str) -> BTreeMap<String, String> {
-    let p = probe(bytes);
-    let child = list_root_children(bytes, &p)
-        .unwrap()
+    metadata(bytes)
+        .variables
         .into_iter()
-        .find(|c| c.name == name)
-        .unwrap_or_else(|| panic!("no dataset {name}"));
-    list_attributes(bytes, child.object_header_address, &p)
-        .unwrap()
+        .find(|v| v.name == name)
+        .unwrap_or_else(|| panic!("no dataset {name}"))
+        .attributes
         .into_iter()
         .map(|a| (a.name, a.value))
         .collect()

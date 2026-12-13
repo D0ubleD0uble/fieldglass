@@ -19,7 +19,7 @@
 //! edited inside a `MessagePrefix`, so sections are spliced between fixtures
 //! or patched in place, and each test names what it changed.
 
-use fieldglass_grib2::{DecodeOptions, FieldglassError, Grib2Reader, MessagePrefix, ReducedRaster};
+use fieldglass_grib2::{FieldglassError, Grib2Reader, MessagePrefix, RasterOptions, ReducedRaster};
 use std::path::Path;
 
 const RAP: &str = "rap_jpeg2000_lambert.grib2";
@@ -83,7 +83,7 @@ fn prefix(bytes: Vec<u8>) -> MessagePrefix {
 }
 
 fn display(bytes: &[u8], n: usize, reduction: u8) -> Result<ReducedRaster, FieldglassError> {
-    prefix(cut(bytes, n)).decode_display(DecodeOptions::new(reduction))
+    prefix(cut(bytes, n)).decode_display(RasterOptions::new(reduction))
 }
 
 fn bits(values: &[Option<f64>]) -> Vec<Option<u64>> {
@@ -130,7 +130,7 @@ fn a_prefix_cut_at_a_level_boundary_is_that_level_of_the_whole_message() {
         let whole = Grib2Reader::from_bytes(bytes.clone()).expect("the fixture parses");
         for (level, &n) in boundaries.iter().enumerate() {
             let level = level as u8;
-            let want = whole.decode_message_raster_with(0, DecodeOptions::new(level));
+            let want = whole.decode_message_raster_with(0, RasterOptions::new(level));
             for asked in 0..=level {
                 let what = format!("{fixture}: {n} bytes asked for reduction {asked}");
                 let got = display(&bytes, n, asked);
@@ -181,7 +181,7 @@ fn a_prefix_one_byte_short_is_the_level_below() {
             n - 1
         );
         let want = whole
-            .decode_message_raster_with(0, DecodeOptions::new(level + 1))
+            .decode_message_raster_with(0, RasterOptions::new(level + 1))
             .expect("the whole message at the level below");
         assert_same(&got, &want, &format!("{} bytes", n - 1));
     }
@@ -195,7 +195,7 @@ fn a_coarser_level_than_the_bytes_reach_is_the_one_asked_for() {
     let whole = Grib2Reader::from_bytes(bytes.clone()).expect("RAP parses");
     let got = display(&bytes, BOUNDARIES[0].1[2], 4).expect("reduction 2 is whole");
     let want = whole
-        .decode_message_raster_with(0, DecodeOptions::new(4))
+        .decode_message_raster_with(0, RasterOptions::new(4))
         .expect("the whole message at reduction 4");
     assert_same(&got, &want, "reduction 4 from a reduction 2 prefix");
 }
@@ -217,11 +217,11 @@ fn the_whole_message_is_todays_display_decode() {
         let bytes = read(fixture);
         let want = Grib2Reader::from_bytes(bytes.clone())
             .expect("parses")
-            .decode_message_raster_with(0, DecodeOptions::new(reduction));
+            .decode_message_raster_with(0, RasterOptions::new(reduction));
         let mut padded = bytes.clone();
         padded.extend_from_slice(b"trailing bytes after the message");
         for bytes in [bytes, padded] {
-            let got = prefix(bytes).decode_display(DecodeOptions::new(reduction));
+            let got = prefix(bytes).decode_display(RasterOptions::new(reduction));
             match (&got, &want) {
                 (Ok(got), Ok(want)) => assert_same(got, want, fixture),
                 (Err(got), Err(want)) => assert_eq!(got.to_string(), want.to_string()),
@@ -238,7 +238,7 @@ fn assert_refused(bytes: Vec<u8>, expected: &str) {
     let p = prefix(bytes);
     for reduction in [0u8, 1] {
         let err = p
-            .decode_display(DecodeOptions::new(reduction))
+            .decode_display(RasterOptions::new(reduction))
             .expect_err("refused");
         assert!(
             matches!(err.kind(), FieldglassError::UnsupportedSection(_)),
@@ -296,7 +296,10 @@ fn a_bitmap_is_refused() {
 fn a_reduced_grid_is_refused() {
     let spliced = splice(&read("reduced_gaussian_pressure_level.grib2"), &read(RAP));
     let p = prefix(cut(&spliced, 5_000));
-    assert!(p.message().gds.points_per_row().is_some(), "a reduced grid");
+    assert!(
+        p.message().gds().points_per_row().is_some(),
+        "a reduced grid"
+    );
     assert_refused(cut(&spliced, 5_000), "reduced grid");
 }
 
@@ -332,7 +335,7 @@ fn an_exotic_scan_order_is_refused() {
             .expect("a §3");
         bytes[gds + 71] |= flag;
         let short = cut(&bytes, 500);
-        let scan = prefix(short.clone()).message().gds.scanning_mode();
+        let scan = prefix(short.clone()).message().gds().scanning_mode();
         assert_eq!(scan.map(|s| s & flag), Some(flag), "the flag is set");
         assert_refused(short, expected);
     }
@@ -361,7 +364,7 @@ fn a_level_past_the_pyramid_is_refused() {
     let bytes = read(RAP);
     let want = Grib2Reader::from_bytes(bytes.clone())
         .expect("parses")
-        .decode_message_raster_with(0, DecodeOptions::new(6))
+        .decode_message_raster_with(0, RasterOptions::new(6))
         .expect_err("the whole message refuses it too");
     // With most of the codestream, and with too little for any level: more
     // bytes never answer this one, so it is not the refusal that waits.
@@ -413,7 +416,7 @@ fn a_damaged_message_is_a_parse_error() {
     let mut not_soc = cut(&bytes, 400);
     not_soc[codestream_start(&bytes)] = 0;
     let err = prefix(not_soc)
-        .decode_display(DecodeOptions::new(1))
+        .decode_display(RasterOptions::new(1))
         .expect_err("no SOC");
     assert!(
         matches!(err.kind(), FieldglassError::Parse(_)) && err.to_string().contains("SOC"),
@@ -469,12 +472,12 @@ fn a_complete_section_7_is_decoded_as_the_whole_message_is() {
     let reduced = |bytes: &[u8], reduction: u8| {
         Grib2Reader::from_bytes(bytes.to_vec())
             .expect("parses")
-            .decode_message_raster_with(0, DecodeOptions::new(reduction))
+            .decode_message_raster_with(0, RasterOptions::new(reduction))
             .expect_err("an empty §7 decodes to nothing")
     };
     for reduction in [0u8, 1, 2] {
         let err = prefix(cut.clone())
-            .decode_display(DecodeOptions::new(reduction))
+            .decode_display(RasterOptions::new(reduction))
             .expect_err("an empty §7 decodes to nothing");
         assert!(
             matches!(err.kind(), FieldglassError::Parse(m) if m.contains("SOC")),
@@ -494,12 +497,12 @@ fn a_complete_section_7_is_decoded_as_the_whole_message_is() {
     // level is there, the finest included.
     let full = read(LATLON);
     let got = prefix(full[..full.len() - 4].to_vec())
-        .decode_display(DecodeOptions::new(0))
+        .decode_display(RasterOptions::new(0))
         .expect("§7 is whole");
     assert_eq!(got.reduction(), 0);
     let want = Grib2Reader::from_bytes(full)
         .expect("parses")
-        .decode_message_raster_with(0, DecodeOptions::new(0))
+        .decode_message_raster_with(0, RasterOptions::new(0))
         .expect("whole");
     assert_same(&got, &want, "end marker missing");
 }
@@ -519,11 +522,11 @@ fn the_end_marker_is_checked_only_when_the_bytes_reach_it() {
 
     let longer = with_total_length(garbage, n as u64 + 100);
     let got = prefix(longer)
-        .decode_display(DecodeOptions::new(0))
+        .decode_display(RasterOptions::new(0))
         .expect("a prefix of a longer message");
     let want = Grib2Reader::from_bytes(bytes)
         .expect("parses")
-        .decode_message_raster_with(0, DecodeOptions::new(0))
+        .decode_message_raster_with(0, RasterOptions::new(0))
         .expect("whole");
     assert_same(&got, &want, "inflated length");
 }

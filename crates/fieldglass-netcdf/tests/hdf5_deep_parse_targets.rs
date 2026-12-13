@@ -19,7 +19,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 fn probe_superblock(bytes: &[u8]) -> u8 {
     match NetcdfReader::from_bytes(bytes.to_vec())
         .expect("HDF5 file is recognized")
-        .backing
+        .backing()
     {
         NetcdfBacking::Hdf5(p) => p.superblock_version,
         other => panic!("expected HDF5 backing, got {:?}", other.label()),

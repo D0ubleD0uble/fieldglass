@@ -8,9 +8,8 @@
 //! position in `vars` and the wrong one silently unpacks with another
 //! variable's attributes.
 
-use fieldglass_netcdf::{
-    DatasetView, NcType, NetcdfBacking, NetcdfReader, extract_plane, unpack_cf_data,
-};
+use fieldglass_core::cf::{extract_plane, unpack_cf_data};
+use fieldglass_netcdf::{DatasetView, NcType, NetcdfBacking, NetcdfReader};
 
 const CLASSIC: &[u8] = include_bytes!("fixtures/ersst_v5_187001_cdf1.nc");
 const NC4: &[u8] = include_bytes!("fixtures/netcdf4_dimscale.nc");
@@ -19,7 +18,7 @@ const PHONY: &[u8] = include_bytes!("fixtures/netcdf4_hdf5_dummy.nc");
 #[test]
 fn view_matches_the_hand_written_backing_match_on_both_layouts() {
     let classic = NetcdfReader::from_bytes(CLASSIC.to_vec()).expect("classic parses");
-    let NetcdfBacking::Classic(header) = &classic.backing else {
+    let NetcdfBacking::Classic(header) = classic.backing() else {
         panic!("the CDF-1 fixture is a classic backing");
     };
     assert_eq!(
@@ -28,7 +27,7 @@ fn view_matches_the_hand_written_backing_match_on_both_layouts() {
     );
 
     let nc4 = NetcdfReader::from_bytes(NC4.to_vec()).expect("nc4 parses");
-    assert!(matches!(nc4.backing, NetcdfBacking::Hdf5(_)));
+    assert!(matches!(nc4.backing(), NetcdfBacking::Hdf5(_)));
     assert_eq!(
         nc4.view().expect("nc4 view"),
         DatasetView::from_hdf5(&nc4.hdf5_metadata().expect("hdf5 metadata"))

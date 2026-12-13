@@ -31,12 +31,12 @@ use fieldglass_core::{
 };
 
 /// Section number for the Data Section.
-pub const DS_SECTION_NUMBER: u8 = 7;
+pub(crate) const DS_SECTION_NUMBER: u8 = 7;
 
 /// Validate the §7 header and return the byte slice that holds the packed
 /// values. Errors if the slice doesn't start with a §7 header, or if the
 /// declared section length exceeds `bytes.len()`.
-pub fn parse_data_section_body(
+pub(crate) fn parse_data_section_body(
     bytes: &[u8],
     header: SectionHeader,
 ) -> Result<&[u8], FieldglassError> {
@@ -69,7 +69,7 @@ pub fn parse_data_section_body(
 /// `expected_count` is the grid-point count from §3 GDS — the output is
 /// always that length. `bitmap` is the decoded §6 bitmap when present;
 /// pass `None` when §6 indicator was 255 (no bitmap).
-pub fn decode_values(
+pub(crate) fn decode_values(
     ds_payload: &[u8],
     template: DataRepresentationTemplate,
     bitmap: Option<&[bool]>,
@@ -2116,7 +2116,7 @@ fn check_second_order_groups(
 /// `decode_second_order` does exactly that ordering (`interleave_with_bitmap`,
 /// then this reversal on the length-`expected_count` output), so the row
 /// reversal is correct whether or not a bitmap is present.
-pub fn undo_second_order_boustrophedonic(
+pub(crate) fn undo_second_order_boustrophedonic(
     values: &mut [Option<f64>],
     template: &DataRepresentationTemplate,
     runs: StoredRuns<'_>,

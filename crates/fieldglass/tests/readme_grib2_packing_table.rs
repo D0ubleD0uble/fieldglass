@@ -15,7 +15,12 @@
 
 use std::collections::BTreeSet;
 
-use fieldglass_grib2::{DataRepresentationTemplate, parse_data_representation};
+use fieldglass_grib2::{DataRepresentationTemplate, Grib2Reader};
+
+/// A real message to carry each synthetic §5: its first message, with the §5
+/// swapped for one naming the template under test.
+const CARRIER: &[u8] =
+    include_bytes!("../../fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2");
 
 const README: &str = include_str!("../../../README.md");
 
@@ -29,16 +34,36 @@ const UNLISTED_LOCAL: &[u16] = &[40000, 40010];
 /// zero-filled payload is enough, because the template number is matched
 /// before the payload is read; a registered template may then return `Ok` or a
 /// parse error for the degenerate body, and both count as registered.
+///
+/// The section is read the way a caller reads one, inside a whole message
+/// through [`Grib2Reader`], since the section parser is internal to the crate
+/// (#1076). It keeps the carrier's value count, so nothing but the template
+/// differs from a message the reader opens.
 fn registered(n: u16) -> bool {
+    let be32 = |at: usize| u32::from_be_bytes(CARRIER[at..at + 4].try_into().expect("4")) as usize;
+    let total = u64::from_be_bytes(CARRIER[8..16].try_into().expect("8")) as usize;
+    let mut at = 16;
+    while CARRIER[at + 4] != 5 {
+        at += be32(at);
+    }
     let mut section = vec![0u8; 11 + 128];
     let len = section.len() as u32;
     section[0..4].copy_from_slice(&len.to_be_bytes());
     section[4] = 5;
+    section[5..9].copy_from_slice(&CARRIER[at + 5..at + 9]);
     section[9..11].copy_from_slice(&n.to_be_bytes());
-    !matches!(
-        parse_data_representation(&section).map(|s| s.template),
-        Ok(DataRepresentationTemplate::Unsupported(_))
-    )
+    let mut message = CARRIER[..at].to_vec();
+    message.extend_from_slice(&section);
+    message.extend_from_slice(&CARRIER[at + be32(at)..total]);
+    let new_total = message.len() as u64;
+    message[8..16].copy_from_slice(&new_total.to_be_bytes());
+    match Grib2Reader::from_bytes(message) {
+        Ok(reader) => !matches!(
+            reader.messages()[0].drs().template,
+            DataRepresentationTemplate::Unsupported(_)
+        ),
+        Err(_) => true,
+    }
 }
 
 /// The "GRIB2 packing modes" section: from its heading to the `<details>`
@@ -129,4 +154,14 @@ fn the_summary_sentence_claims_every_registered_template() {
             assert_eq!(n, 53, "5.{n} is marked as only partly decoding");
         }
     }
+}
+
+/// The carrier itself opens, and a number no template uses comes back
+/// `Unsupported`: without this, a carrier the reader refused would count every
+/// template as registered.
+#[test]
+fn the_probe_tells_registered_from_unregistered() {
+    assert!(Grib2Reader::from_bytes(CARRIER.to_vec()).is_ok());
+    assert!(!registered(60_000));
+    assert!(registered(0));
 }

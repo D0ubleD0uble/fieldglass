@@ -2,6 +2,7 @@ use fieldglass_core::bits::{ibm_float_to_f64, sign_magnitude_i16};
 use fieldglass_core::{FieldglassError, StoredRuns};
 
 /// Header of the Binary Data Section. Does not own the packed data.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BdsHeader {
     /// Length of the section in bytes, from its own 3-octet length prefix.
@@ -31,15 +32,17 @@ pub struct BdsHeader {
     /// header (the field mean, or the sub-truncation + Laplacian exponent).
     pub spherical_extended: Option<SphericalExtendedHeader>,
     /// Present for every non-spherical complex-packed section. Holds N1 + the
-    /// extended flag byte (octets 12-14) so [`crate::packing`] decoders can
+    /// extended flag byte (octets 12-14) so the packing decoders can
     /// branch on the precise variant without re-parsing the section header.
-    /// Not gated on `has_extra_flags` — see [`parse_bds_header`].
+    /// Not gated on `has_extra_flags`: ecCodes reads this block for every
+    /// non-spherical complex-packed section whatever the bit says.
     pub complex_extended: Option<ComplexExtendedHeader>,
 }
 
 /// The 3-octet header that follows the standard 11-octet BDS header on every
 /// non-spherical complex-packed section. See WMO Manual on Codes Vol I.2,
 /// "GRIB1 BDS extended flag" (mirrored in eccodes' `grib1/section.4.def`).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComplexExtendedHeader {
     /// Octets 12-13. Byte offset (from start of BDS) to the first-order
@@ -111,7 +114,7 @@ impl ComplexExtendedHeader {
 
 impl BdsHeader {
     /// eccodes-style `packingType` identifier for this BDS, covering every
-    /// variant [`crate::packing::decoder_for`] dispatches on. Mirrors that
+    /// variant the decoder dispatch tells apart. Mirrors that
     /// dispatch order exactly, so the label names the decoder that will run.
     /// Surfaced as metadata (the friendly form ships in the message table) and
     /// kept in step with the README GRIB1 packing-modes table.
@@ -144,18 +147,19 @@ impl BdsHeader {
 }
 
 /// Offset (within the BDS) at which packed data values begin.
-pub const BDS_DATA_OFFSET: usize = 11;
+pub(crate) const BDS_DATA_OFFSET: usize = 11;
 
 /// Shortest BDS that can hold the complex-packing extended header: the standard
 /// 11 octets plus N1 (12-13) and the extended flag (14).
-pub const COMPLEX_EXTENDED_LEN: usize = 14;
+pub(crate) const COMPLEX_EXTENDED_LEN: usize = 14;
 
 /// Parse the 11-byte BDS header. `bytes` should begin at the start of the BDS.
-pub fn parse_bds_header(bytes: &[u8]) -> Result<BdsHeader, FieldglassError> {
+pub(crate) fn parse_bds_header(bytes: &[u8]) -> Result<BdsHeader, FieldglassError> {
     let header = parse_bds_header_prefix(bytes)?;
     // The whole-section check, which is a *decode* precondition and not a header
-    // one: every caller of this function goes on to read packed data out of
-    // `bytes`, so a section claiming more than arrived is a malformed message.
+    // one: the decoders go on to read packed data out of `bytes`, so a section
+    // claiming more than arrived is a malformed message, and
+    // `Grib1Reader::bds_header` answers as they would.
     // `parse_bds_header_prefix` leaves it out so a metadata-only caller can
     // answer from a bounded prefix instead of fetching the field (#709).
     if bytes.len() < header.section_len as usize {
@@ -175,7 +179,7 @@ pub fn parse_bds_header(bytes: &[u8]) -> Result<BdsHeader, FieldglassError> {
 /// this much — 18 bytes rather than a whole field, which over a transport is the
 /// difference between a metadata listing and downloading the file
 /// (#709). `bds_header_prefix_covers_every_variant` pins it.
-pub const BDS_HEADER_PREFIX: usize = SPECTRAL_COMPLEX_DATA_OFFSET;
+pub(crate) const BDS_HEADER_PREFIX: usize = SPECTRAL_COMPLEX_DATA_OFFSET;
 
 /// [`parse_bds_header`] without the whole-section requirement.
 ///
@@ -190,7 +194,7 @@ pub const BDS_HEADER_PREFIX: usize = SPECTRAL_COMPLEX_DATA_OFFSET;
 /// the minimum. Note that it does **not** check `section_len` against what
 /// arrived — that is [`parse_bds_header`]'s, for callers that go on to read the
 /// data.
-pub fn parse_bds_header_prefix(bytes: &[u8]) -> Result<BdsHeader, FieldglassError> {
+pub(crate) fn parse_bds_header_prefix(bytes: &[u8]) -> Result<BdsHeader, FieldglassError> {
     if bytes.len() < BDS_DATA_OFFSET {
         return Err(FieldglassError::Parse(format!(
             "BDS header requires {BDS_DATA_OFFSET} bytes, got {}",
@@ -280,6 +284,7 @@ pub fn parse_bds_header_prefix(bytes: &[u8]) -> Result<BdsHeader, FieldglassErro
 /// 11). The two spectral packings lay these octets out differently, so the
 /// variant is decided by the complex-packing flag — exactly as eccodes'
 /// `grib1/data.spectral_{simple,complex}.def` do.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SphericalExtendedHeader {
     /// `spectral_simple`: octets 12-15 hold the real part of the `(0, 0)`
@@ -310,9 +315,9 @@ pub enum SphericalExtendedHeader {
 /// Octet at which a spectral BDS's data begins, counted from the start of the
 /// section. `spectral_simple` ends after the 4-byte real part; `spectral_complex`
 /// ends after `MS`.
-pub const SPECTRAL_SIMPLE_DATA_OFFSET: usize = 15;
+pub(crate) const SPECTRAL_SIMPLE_DATA_OFFSET: usize = 15;
 /// Octet at which a `spectral_complex` BDS's data begins — after `MS`.
-pub const SPECTRAL_COMPLEX_DATA_OFFSET: usize = 18;
+pub(crate) const SPECTRAL_COMPLEX_DATA_OFFSET: usize = 18;
 
 fn parse_spherical_extended(
     bytes: &[u8],
@@ -363,7 +368,7 @@ fn parse_spherical_extended(
 /// by the bitmap, `Some(value)` otherwise. The actual decoding is
 /// delegated to a [`crate::packing::Grib1Packing`] implementation chosen
 /// by the BDS flag bits.
-pub fn decode_values(
+pub(crate) fn decode_values(
     bds: &[u8],
     header: &BdsHeader,
     decimal_scale: i16,

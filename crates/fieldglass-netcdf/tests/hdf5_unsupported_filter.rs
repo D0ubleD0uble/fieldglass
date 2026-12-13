@@ -26,10 +26,13 @@
 //!
 //! See `tests/fixtures/NOTICE.md` for each.
 
+mod hdf5_support;
+
 use fieldglass_core::array::ArraySource;
 use fieldglass_core::array::LeftOutCause;
-use fieldglass_netcdf::array_source::NetcdfArrays;
-use fieldglass_netcdf::{ChildKind, NetcdfReader, list_root_children};
+use fieldglass_netcdf::NetcdfArrays;
+use fieldglass_netcdf::NetcdfReader;
+use hdf5_support::dataset_index;
 
 const CROSS_LE: &[u8] = include_bytes!("fixtures/hdf5_szip2_cross_le.h5");
 const LISTING: &[u8] = include_bytes!("fixtures/hdf5_scale_offset_listing.h5");
@@ -44,16 +47,8 @@ fn reader(bytes: &[u8]) -> NetcdfReader {
 
 /// Each root dataset's decode index, the position `decode_variable_raw` reads
 /// it by.
-fn decode_index(r: &NetcdfReader, bytes: &[u8], name: &str) -> usize {
-    let fieldglass_netcdf::NetcdfBacking::Hdf5(probe) = &r.backing else {
-        panic!("expected the HDF5 backing");
-    };
-    list_root_children(bytes, probe)
-        .expect("list children")
-        .into_iter()
-        .filter(|c| c.kind == ChildKind::Dataset)
-        .position(|c| c.name == name)
-        .unwrap_or_else(|| panic!("no dataset {name}"))
+fn decode_index(r: &NetcdfReader, _bytes: &[u8], name: &str) -> usize {
+    dataset_index(r, name)
 }
 
 /// The names `undecodable` gives, in its order.
@@ -362,10 +357,7 @@ fn a_field_on_an_undecodable_coordinate_is_placed_source_only() {
     let placement = r
         .slice_placement_with_absent(&view, &field, 0, 1, absent)
         .expect("placed, not refused");
-    assert_eq!(
-        placement.geometry.label(),
-        fieldglass_netcdf::placement::SOURCE_ONLY
-    );
+    assert_eq!(placement.geometry.label(), fieldglass_core::cf::SOURCE_ONLY);
     assert_eq!(*skipped.borrow(), ["x"]);
     assert_eq!(
         r.curvilinear_index_with_absent(&view, &field, 0, 1, |n| undecodable

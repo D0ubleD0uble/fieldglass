@@ -59,9 +59,9 @@ const PROBE_LONS: [f64; 6] = [0.0, 60.0, 120.0, 180.0, 240.0, 300.0];
 fn declares_a_large_truncation(reader: &Grib2Reader, i: usize) -> bool {
     const FUZZ_MAX_TRUNCATION: u32 = 512;
     reader
-        .messages
+        .messages()
         .get(i)
-        .and_then(|m| m.gds.spherical_harmonic())
+        .and_then(|m| m.gds().spherical_harmonic())
         .is_some_and(|sh| sh.j > FUZZ_MAX_TRUNCATION)
 }
 
@@ -88,16 +88,16 @@ const FUZZ_MAX_FIELD_POINTS: u64 = 1 << 22;
 /// has already sized from the grid. So a decode is skipped when any count is
 /// past the budget, and run anyway only when the *grid* is past the cap.
 fn declared(reader: &Grib2Reader, i: usize) -> (u64, u64) {
-    let Some(m) = reader.messages.get(i) else {
+    let Some(m) = reader.messages().get(i) else {
         return (0, 0);
     };
     let raster = m
-        .gds
+        .gds()
         .dimensions()
         .map_or(0, |(ni, nj)| u64::from(ni) * u64::from(nj));
     (
-        u64::from(m.gds.num_data_points).max(raster),
-        u64::from(m.drs.num_data_points),
+        u64::from(m.gds().num_data_points).max(raster),
+        u64::from(m.drs().num_data_points),
     )
 }
 
@@ -111,9 +111,9 @@ fn affordable(grid: u64, values: u64, cells: u64) -> bool {
 /// `NR·NC`, the cells per point a template 5.1 matrix holds; one otherwise.
 fn matrix_cells(reader: &Grib2Reader, i: usize) -> u64 {
     reader
-        .messages
+        .messages()
         .get(i)
-        .and_then(|m| m.drs.matrix_simple())
+        .and_then(|m| m.drs().matrix_simple())
         .map_or(1, |t| u64::from(t.nr) * u64::from(t.nc))
 }
 
@@ -125,16 +125,16 @@ fn matrix_cells(reader: &Grib2Reader, i: usize) -> u64 {
 /// it only when the count matches §5, so a decode costs about the larger of
 /// §5's count and the rows, never the layout itself (#849).
 fn bifourier_affordable(reader: &Grib2Reader, i: usize) -> bool {
-    let Some(m) = reader.messages.get(i) else {
+    let Some(m) = reader.messages().get(i) else {
         return true;
     };
-    let Some(t) = m.gds.bifourier() else {
+    let Some(t) = m.gds().bifourier() else {
         return true;
     };
     let layout = (u64::from(t.bif_i) + 1)
         .saturating_mul(u64::from(t.bif_j) + 1)
         .saturating_mul(4);
-    let cost = u64::from(m.drs.num_data_points).max((u64::from(t.bif_j) + 1).saturating_mul(4));
+    let cost = u64::from(m.drs().num_data_points).max((u64::from(t.bif_j) + 1).saturating_mul(4));
     cost.min(layout) <= FUZZ_MAX_FIELD_POINTS
         || layout > fieldglass_core::sht::MAX_COEFFICIENTS as u64
 }
@@ -178,7 +178,7 @@ const J2K_MAX_IMAGE_SAMPLES: u64 = 1 << 28;
 /// subsampled component areas the decoder budgets, so this can only
 /// over-count.
 fn j2k_affordable(reader: &Grib2Reader, data: &[u8], i: usize) -> bool {
-    let Some(range) = reader.messages.get(i).map(|m| m.ds_range) else {
+    let Some(range) = reader.messages().get(i).map(|m| m.ds_range()) else {
         return true;
     };
     // §7 is a 5-byte header, then the codestream: SOC (FF4F), SIZ (FF51), Lsiz,
@@ -261,8 +261,8 @@ fuzz_target!(|data: &[u8]| {
             // (#838), and the decode itself is fuzzed above. Every other
             // packing still reaches the resample.
             if field
-                && reader.messages.get(i).is_some_and(|m| {
-                    m.gds.spherical_harmonic().is_none() && m.drs.jpeg2000().is_none()
+                && reader.messages().get(i).is_some_and(|m| {
+                    m.gds().spherical_harmonic().is_none() && m.drs().jpeg2000().is_none()
                 })
             {
                 let _ = reader.synthesize_message_global(i);

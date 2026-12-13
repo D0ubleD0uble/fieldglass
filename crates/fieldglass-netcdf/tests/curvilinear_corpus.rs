@@ -34,9 +34,9 @@ const SWATH_ORACLE: &str = include_str!("fixtures/mirs_swath_n21.nc.oracle.json"
 fn view(bytes: &[u8]) -> (NetcdfReader, DatasetView) {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("fixture parses");
     assert!(
-        matches!(reader.backing, NetcdfBacking::Hdf5(_)),
+        matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
         "expected HDF5 backing, got {:?}",
-        reader.backing.label()
+        reader.backing().label()
     );
     let view = reader.view().expect("hdf5 metadata");
     (reader, view)
@@ -279,7 +279,7 @@ fn a_two_dimensional_coordinate_is_not_offered_as_a_field() {
 fn a_regular_grid_still_detects_its_own_axes() {
     const ERSST: &[u8] = include_bytes!("fixtures/ersst_v5_187001_cdf1.nc");
     let reader = NetcdfReader::from_bytes(ERSST.to_vec()).expect("fixture parses");
-    let NetcdfBacking::Classic(header) = &reader.backing else {
+    let NetcdfBacking::Classic(header) = reader.backing() else {
         panic!("expected a classic backing");
     };
     let view_ = DatasetView::from_classic(header);

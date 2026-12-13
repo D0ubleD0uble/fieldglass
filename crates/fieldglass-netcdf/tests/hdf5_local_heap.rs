@@ -7,7 +7,7 @@
 //! provenance in `tests/fixtures/NOTICE.md`, libhdf5's outcome in each oracle.
 
 use fieldglass_core::testing::Recording;
-use fieldglass_netcdf::{NetcdfBacking, NetcdfReader, list_root_children};
+use fieldglass_netcdf::NetcdfReader;
 
 /// Segment size 16: `beta`'s offset 16 is at the end. libhdf5 refuses it too.
 const SHORT: &[u8] = include_bytes!("fixtures/hdf5_local_heap_short.h5");
@@ -15,13 +15,6 @@ const SHORT: &[u8] = include_bytes!("fixtures/hdf5_local_heap_short.h5");
 /// it as `betaxxxx`; the spec puts a name inside the segment, so the reader
 /// refuses it, a known divergence.
 const UNTERMINATED: &[u8] = include_bytes!("fixtures/hdf5_local_heap_unterminated.h5");
-
-fn probe(bytes: &[u8]) -> fieldglass_netcdf::Hdf5Probe {
-    match NetcdfReader::from_bytes(bytes.to_vec()).unwrap().backing {
-        NetcdfBacking::Hdf5(p) => p,
-        other => panic!("expected HDF5, got {}", other.label()),
-    }
-}
 
 /// The local heap's data segment, as `(address, end)`: header `HEAP`,
 /// version, reserved, segment size, free-list head, segment address. Checked
@@ -40,12 +33,14 @@ fn segment(bytes: &[u8], size: u64) -> (u64, u64) {
 }
 
 fn refused_without_reading_past_the_segment(bytes: &[u8], size: u64, why: &str) {
-    let p = probe(bytes);
-    let source = Recording::new(bytes);
-    let err = list_root_children(&source, &p).expect_err("refused");
+    // Opened through the recording, with the reads the opening made
+    // forgotten, then listed: the walk every metadata call starts with.
+    let reader = NetcdfReader::from_source(Recording::new(bytes)).expect("opens");
+    reader.source().clear();
+    let err = reader.hdf5_metadata().expect_err("refused");
     assert!(err.to_string().contains(why), "{err}");
     let (address, end) = segment(bytes, size);
-    let reads = source.reads();
+    let reads = reader.source().reads();
     // A name read starts inside the segment, so it is caught by where it
     // *ends* (#915): a scan from `beta`'s offset that fetched a window
     // crossing the end would otherwise pass. A read of an unrelated
@@ -94,10 +89,13 @@ fn a_short_heap_name_window_is_a_short_read() {
     use fieldglass_core::FieldglassError;
     use fieldglass_core::testing::Short;
 
-    let p = probe(UNTERMINATED);
     let (address, _) = segment(UNTERMINATED, 24);
-    let source = Short::new(UNTERMINATED.to_vec(), address, 1);
-    let err = list_root_children(&source, &p).expect_err("a short window is not a verdict");
+    // The superblock lies before the segment, so the file opens whole.
+    let reader =
+        NetcdfReader::from_source(Short::new(UNTERMINATED.to_vec(), address, 1)).expect("opens");
+    let err = reader
+        .hdf5_metadata()
+        .expect_err("a short window is not a verdict");
     assert!(
         matches!(err, FieldglassError::ShortRead { at, .. } if at >= address),
         "{err}"

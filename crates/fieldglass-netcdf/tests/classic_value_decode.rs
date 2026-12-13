@@ -32,7 +32,7 @@ const FIXTURES: &[Fixture] = &[
 ];
 
 fn classic_header(reader: &NetcdfReader) -> &ClassicHeader {
-    match &reader.backing {
+    match reader.backing() {
         NetcdfBacking::Classic(h) => h,
         other => panic!("expected Classic backing, got {:?}", other.label()),
     }

@@ -21,7 +21,7 @@
 //! --test unit_notation` and read the diff before committing it.
 
 use fieldglass_core::units::normalize_table_units;
-use fieldglass_grib1::tables::lookup_parameter;
+use fieldglass_grib1::lookup_parameter;
 use std::collections::BTreeSet;
 
 const SNAPSHOT: &str = include_str!("fixtures/unit_notation.snapshot.txt");

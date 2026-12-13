@@ -22,11 +22,11 @@ const ECMWF_GAUSSIAN: &[u8] = include_bytes!("fixtures/reduced_gaussian_pressure
 #[test]
 fn gfs_latlon_pds_template_4_0_decodes() {
     let reader = Grib2Reader::from_bytes(GFS_LATLON.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.pds.template_number, 0);
-    let common = msg.pds.common().expect("4.0 has common");
-    assert_eq!(msg.is.discipline, 0);
+    assert_eq!(msg.pds().template_number, 0);
+    let common = msg.pds().common().expect("4.0 has common");
+    assert_eq!(msg.is().discipline, 0);
 
     // Pin the exact triple from this fixture: GFS T+204 pressure forecast at
     // an NCEP local-use surface (242). Spec-defined fields (parameter +
@@ -36,8 +36,8 @@ fn gfs_latlon_pds_template_4_0_decodes() {
     assert_eq!(common.parameter_number, 0); // PRES
     assert_eq!(
         lookup_parameter(
-            msg.ids.originator(),
-            msg.is.discipline,
+            msg.ids().originator(),
+            msg.is().discipline,
             common.parameter_category,
             common.parameter_number
         ),
@@ -64,18 +64,18 @@ fn gfs_latlon_pds_template_4_0_decodes() {
 #[test]
 fn eta_lambert_pds_template_4_0_decodes() {
     let reader = Grib2Reader::from_bytes(ETA_LAMBERT.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.pds.template_number, 0);
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.pds().template_number, 0);
     assert!(matches!(
-        msg.pds.template,
+        msg.pds().template,
         ProductTemplate::HorizontalAnalysisForecast(_)
     ));
-    let common = msg.pds.common().expect("4.0 has common");
+    let common = msg.pds().common().expect("4.0 has common");
 
     // First message of the Eta archive is a T+24 mean-sea-level pressure
     // forecast. Parameter (3, 192) is an NCEP-local mass field that our
     // curated table does not cover; surface 101 is the WMO MSL code.
-    assert_eq!(msg.is.discipline, 0);
+    assert_eq!(msg.is().discipline, 0);
     assert_eq!(common.forecast_time, 24);
     assert_eq!(
         lookup_time_range_unit(common.forecast_time_unit),
@@ -94,16 +94,16 @@ fn eta_lambert_pds_template_4_0_decodes() {
 #[test]
 fn ecmwf_reduced_gaussian_pds_template_4_0_decodes() {
     let reader = Grib2Reader::from_bytes(ECMWF_GAUSSIAN.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.pds.template_number, 0);
-    let common = msg.pds.common().expect("4.0 has common");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.pds().template_number, 0);
+    let common = msg.pds().common().expect("4.0 has common");
 
     // ECMWF reduced-Gaussian pressure-level analysis of 1000 hPa temperature.
-    assert_eq!(msg.is.discipline, 0);
+    assert_eq!(msg.is().discipline, 0);
     assert_eq!(
         lookup_parameter(
-            msg.ids.originator(),
-            msg.is.discipline,
+            msg.ids().originator(),
+            msg.is().discipline,
             common.parameter_category,
             common.parameter_number
         ),
@@ -260,23 +260,23 @@ fn template_4_8_round_trips_via_full_reader() {
     bytes.extend_from_slice(b"7777");
 
     let reader = Grib2Reader::from_bytes(bytes).expect("end-to-end parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.pds.template_number, 8);
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.pds().template_number, 8);
     assert!(matches!(
-        msg.pds.template,
+        msg.pds().template,
         ProductTemplate::HorizontalTimeInterval(_)
     ));
-    let common = msg.pds.common().unwrap();
+    let common = msg.pds().common().unwrap();
     assert_eq!(
         lookup_parameter(
-            msg.ids.originator(),
-            msg.is.discipline,
+            msg.ids().originator(),
+            msg.is().discipline,
             common.parameter_category,
             common.parameter_number
         ),
         Some(("APCP", "Total precipitation", "kg m⁻²")),
     );
-    let stats = msg.pds.stats().unwrap();
+    let stats = msg.pds().stats().unwrap();
     assert_eq!(stats.end_time_iso8601(), "2024-01-01T06:00:00Z");
     assert_eq!(stats.specs.len(), 1);
     assert_eq!(
@@ -333,10 +333,10 @@ fn template_4_11_round_trips_via_full_reader() {
     bytes.extend_from_slice(b"7777");
 
     let reader = Grib2Reader::from_bytes(bytes).expect("end-to-end parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.pds.template_number, 11);
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.pds().template_number, 11);
 
-    let t = match &msg.pds.template {
+    let t = match &msg.pds().template {
         ProductTemplate::EnsembleTimeInterval(t) => t,
         other => panic!("expected EnsembleTimeInterval, got {other:?}"),
     };
@@ -344,11 +344,11 @@ fn template_4_11_round_trips_via_full_reader() {
     assert_eq!(t.num_forecasts_in_ensemble, 20);
     assert_eq!(t.ensemble_type, 3);
 
-    let common = msg.pds.common().unwrap();
+    let common = msg.pds().common().unwrap();
     assert_eq!(
         lookup_parameter(
-            msg.ids.originator(),
-            msg.is.discipline,
+            msg.ids().originator(),
+            msg.is().discipline,
             common.parameter_category,
             common.parameter_number
         ),
@@ -360,7 +360,7 @@ fn template_4_11_round_trips_via_full_reader() {
         Some("Ensemble forecast"),
     );
 
-    let stats = msg.pds.stats().unwrap();
+    let stats = msg.pds().stats().unwrap();
     assert_eq!(stats.end_time_iso8601(), "2024-01-01T18:00:00Z");
     assert_eq!(
         lookup_statistical_process(stats.specs[0].stat_process),

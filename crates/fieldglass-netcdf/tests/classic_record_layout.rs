@@ -8,7 +8,8 @@
 //! libnetcdf; `tools/build_netcdf_record_layout_fixtures.py` generates them and
 //! the oracle.
 
-use fieldglass_netcdf::{NetcdfBacking, NetcdfReader, classic};
+use fieldglass_core::testing::Recording;
+use fieldglass_netcdf::{ByteRange, ClassicHeader, NetcdfBacking, NetcdfReader};
 use serde_json::Value;
 
 const ORACLE: &str = include_str!("fixtures/record_layout.oracle.json");
@@ -36,11 +37,32 @@ const FIXTURES: [(&str, &[u8]); 5] = [
     ),
 ];
 
-fn header(reader: &NetcdfReader) -> &classic::ClassicHeader {
-    match &reader.backing {
+fn header(reader: &NetcdfReader) -> &ClassicHeader {
+    match reader.backing() {
         NetcdfBacking::Classic(header) => header,
         other => panic!("expected a classic backing, got {other:?}"),
     }
+}
+
+/// The header of `bytes` and the fetch plan of variable `index`: the one batch
+/// the decode prefetches before it reads anything, which is the plan itself.
+fn header_and_plan(bytes: &'static [u8], index: usize) -> (ClassicHeader, Vec<ByteRange>) {
+    let reader = NetcdfReader::from_source(Recording::new(bytes)).unwrap();
+    reader.source().clear();
+    reader.decode_variable_raw(index).unwrap();
+    let mut batches = reader.source().prefetches();
+    assert_eq!(
+        batches.len(),
+        1,
+        "the decode prefetches its plan in one batch"
+    );
+    let plan = batches.remove(0);
+    assert_eq!(reader.source().reads(), plan, "the decode reads its plan");
+    let header = match reader.backing() {
+        NetcdfBacking::Classic(header) => header.clone(),
+        other => panic!("expected a classic backing, got {other:?}"),
+    };
+    (header, plan)
 }
 
 /// Every numeric variable of every fixture decodes to what netCDF4 read.
@@ -73,7 +95,7 @@ fn every_record_layout_fixture_matches_netcdf4() {
                 .map(|x| Some(x.as_f64().unwrap()))
                 .collect();
             assert_eq!(
-                classic::variable_shape(header, index).unwrap(),
+                reader.variable_shape(index).unwrap(),
                 shape,
                 "{name}/{var_name} shape"
             );
@@ -91,12 +113,11 @@ fn every_record_layout_fixture_matches_netcdf4() {
 #[test]
 fn a_lone_record_variable_is_planned_unpadded_despite_its_padded_vsize() {
     for (name, bytes) in &FIXTURES[..4] {
-        let header = classic::parse_header(bytes).unwrap();
+        let (header, plan) = header_and_plan(bytes, 0);
         let var = &header.variables[0];
         let elem = if name.contains("ubyte") { 1 } else { 2 };
         let slab: u64 = 3 * elem;
         assert_eq!(var.vsize, 4 * slab.div_ceil(4), "{name}: vsize is padded");
-        let plan = classic::variable_plan(&header, 0).unwrap();
         let starts: Vec<u64> = plan.iter().map(|r| r.start).collect();
         assert_eq!(
             starts,
@@ -114,7 +135,7 @@ fn a_lone_record_variable_is_planned_unpadded_despite_its_padded_vsize() {
 #[test]
 fn several_record_variables_are_planned_padded() {
     let (_, bytes) = FIXTURES[4];
-    let header = classic::parse_header(bytes).unwrap();
+    let header = header(&NetcdfReader::from_bytes(bytes.to_vec()).unwrap()).clone();
     for name in ["a", "b"] {
         let index = header
             .variables
@@ -122,7 +143,7 @@ fn several_record_variables_are_planned_padded() {
             .position(|v| v.name == name)
             .unwrap();
         let begin = header.variables[index].begin;
-        let plan = classic::variable_plan(&header, index).unwrap();
+        let (_, plan) = header_and_plan(bytes, index);
         let starts: Vec<u64> = plan.iter().map(|r| r.start).collect();
         assert_eq!(starts, vec![begin, begin + 12, begin + 24], "{name}");
     }

@@ -23,8 +23,11 @@
 //!
 //! See `tests/fixtures/NOTICE.md` for what each dataset covers.
 
+mod hdf5_support;
+
 use fieldglass_core::FieldglassError;
-use fieldglass_netcdf::{ChildKind, NetcdfBacking, NetcdfReader, list_root_children};
+use fieldglass_netcdf::NetcdfReader;
+use hdf5_support::dataset_names;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -47,16 +50,10 @@ const MAX_DECOMPRESSED_CHUNK: u32 = 256 << 20;
 
 fn decode_all(bytes: &[u8]) -> BTreeMap<String, Result<Vec<Option<f64>>, FieldglassError>> {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("recognized NetCDF");
-    let probe = match &reader.backing {
-        NetcdfBacking::Hdf5(p) => p.clone(),
-        other => panic!("expected HDF5 backing, got {}", other.label()),
-    };
-    list_root_children(bytes, &probe)
-        .expect("list children")
+    dataset_names(&reader)
         .into_iter()
-        .filter(|c| c.kind == ChildKind::Dataset)
         .enumerate()
-        .map(|(index, c)| (c.name, reader.decode_variable_raw(index)))
+        .map(|(index, name)| (name, reader.decode_variable_raw(index)))
         .collect()
 }
 

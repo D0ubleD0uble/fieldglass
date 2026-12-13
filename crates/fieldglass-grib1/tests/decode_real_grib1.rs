@@ -23,9 +23,9 @@ fn open() -> Grib1Reader {
 fn parses_one_message_with_polar_stereo_grid() {
     let reader = open();
     assert_eq!(reader.message_count(), 1);
-    let msg = &reader.messages[0];
-    assert_eq!(msg.byte_offset, 0);
-    let gds = msg.gds.as_ref().expect("GDS present");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.byte_offset(), 0);
+    let gds = msg.gds().expect("GDS present");
     assert_eq!(gds.grid_type_name(), "polar_stereo");
     assert_eq!(gds.dimensions(), Some((135, 95)));
 
@@ -58,7 +58,7 @@ fn parses_one_message_with_polar_stereo_grid() {
 #[test]
 fn polar_stereo_accessors_supply_the_sign_and_the_true_scale() {
     let reader = open();
-    let gds = reader.messages[0].gds.as_ref().expect("polar stereo GDS");
+    let gds = reader.messages()[0].gds().expect("polar stereo GDS");
     let GridDescription::PolarStereographic(g) = gds else {
         panic!("expected a polar-stereographic grid");
     };
@@ -86,7 +86,7 @@ fn polar_stereo_grid_points_match_the_eccodes_iterator() {
     // 3.5 km from where eccodes puts it. The first point matched either way,
     // which is exactly why a corner-only check missed it for so long.
     let reader = open();
-    let gds = reader.messages[0].gds.as_ref().expect("polar stereo GDS");
+    let gds = reader.messages()[0].gds().expect("polar stereo GDS");
     let GridDescription::PolarStereographic(g) = gds else {
         panic!("expected a polar-stereographic grid");
     };

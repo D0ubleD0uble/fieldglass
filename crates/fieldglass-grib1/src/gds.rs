@@ -8,6 +8,7 @@ use fieldglass_core::{
 // ---------------------------------------------------------------------------
 
 /// Resolution and component flags — WMO ON388 Code Table 7 (GDS octet 17).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolutionFlags {
     /// True if Di/Dj increments are given in the GDS.
@@ -22,7 +23,7 @@ pub struct ResolutionFlags {
 /// GRIB1's spherical Earth (ON388 Code Table 7, earth-shape bit clear). This is
 /// the value eccodes reports as `radius` for a GRIB1 message, and the one its
 /// grid iterators project with.
-pub const GRIB1_SPHERICAL_RADIUS_M: f64 = 6_367_470.0;
+pub(crate) const GRIB1_SPHERICAL_RADIUS_M: f64 = 6_367_470.0;
 
 /// The IAU 1965 spheroid GRIB1 selects when the earth-shape bit is set.
 const IAU_1965_MAJOR_AXIS_M: f64 = 6_378_160.0;
@@ -64,6 +65,7 @@ impl ResolutionFlags {
 }
 
 /// Scanning mode flags — WMO ON388 Flag Table 8 (GDS octet 28).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScanningMode {
     /// True = points scan in −i direction (east→west); false = west→east.
@@ -95,6 +97,7 @@ impl ScanningMode {
 // ---------------------------------------------------------------------------
 
 /// Grid type 0 — Latitude/Longitude (equidistant cylindrical / Plate Carrée).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LatLonGrid {
     /// Points along a row (`Ni`).
@@ -127,6 +130,7 @@ pub struct LatLonGrid {
 /// scanning-mode octet (after four reserved octets). The corner coordinates
 /// (`lat_first`/`lon_first`/`lat_last`/`lon_last`) are in the rotated frame —
 /// converting them to geographic is the reprojector's job, not the parser's.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RotatedLatLonGrid {
     /// Points along a row (`Ni`).
@@ -163,6 +167,7 @@ pub struct RotatedLatLonGrid {
 /// `0xFFFF`) and instead carries a `PL` list giving the number of points in
 /// each of the `Nj` rows — fewer points toward the poles. The total point
 /// count is `points_per_row.sum()`, not `Ni·Nj`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReducedLatLonGrid {
     /// Rows (`Nj`).
@@ -190,6 +195,7 @@ pub struct ReducedLatLonGrid {
 /// As [`ReducedLatLonGrid`], but the row latitudes are Gauss–Legendre nodes
 /// (`n_gaussians` between pole and equator) rather than equispaced. This is the
 /// common ECMWF "reduced_gg" layout.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReducedGaussianGrid {
     /// Rows (`Nj`).
@@ -213,6 +219,7 @@ pub struct ReducedGaussianGrid {
 }
 
 /// Grid type 4 — Gaussian Latitude/Longitude.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GaussianGrid {
     /// Points along a row (`Ni`).
@@ -238,6 +245,7 @@ pub struct GaussianGrid {
 }
 
 /// Grid type 5 — Polar Stereographic.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PolarStereoGrid {
     /// Points along the projection plane's x axis (`Nx`).
@@ -279,7 +287,7 @@ impl PolarStereoGrid {
     /// [`Self::dx_m`] and [`Self::dy_m`] are the unsigned magnitudes ON388
     /// encodes (GDS octets 21–23 / 24–26); the direction lives in the scanning
     /// mode. Anything that walks from the first scanned point — the warp, the
-    /// far-corner recovery below, [`crate::geometry`] — needs the signed pair,
+    /// far-corner recovery below, the grid geometry — needs the signed pair,
     /// and a grid scanning north-to-south walks `-Dy`.
     pub fn signed_increments(&self) -> (f64, f64) {
         signed_grid_increments(
@@ -317,6 +325,7 @@ impl PolarStereoGrid {
 }
 
 /// Grid type 3 — Lambert Conformal (conic or bi-polar).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LambertGrid {
     /// Points along the projection plane's x axis (`Nx`).
@@ -423,6 +432,7 @@ pub enum GridDescription {
 
 /// Pentagonal resolution parameters of a spherical-harmonic "grid" (GDS data
 /// representation type 50). Real data is always triangular (`j == k == m`).
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SphericalHarmonicGrid {
     /// Pentagonal resolution parameter J (octets 7-8).
@@ -466,7 +476,7 @@ impl GridDescription {
     }
 
     /// The data representation type the GDS states (octet 6, ON388 Table 6):
-    /// the code [`parse_grid_description`] read the variant from.
+    /// the code the variant was read from.
     pub fn grid_type(&self) -> u8 {
         match self {
             Self::LatLon(_) | Self::ReducedLatLon(_) => 0,
@@ -484,7 +494,7 @@ impl GridDescription {
     /// `None` for the two variants that describe no raster: spherical-harmonic
     /// coefficients live in wavenumber space and an unsupported grid type was
     /// never parsed past its number, so neither carries a scan direction.
-    /// Mirrors `fieldglass_grib2::gds::GridDefinition::scanning_mode`, which
+    /// Mirrors `fieldglass_grib2::GridDefinitionSection::scanning_mode`, which
     /// answers the same question about a GRIB2 §3 template.
     ///
     /// Prefer this over matching the variant: every consumer that has done so
@@ -593,7 +603,7 @@ impl GridDescription {
     /// derives rather than anything the file says. Both state their size
     /// precisely in their own terms — a truncation, a Gaussian number — and
     /// that is what this returns. Mirrors
-    /// `fieldglass_grib2::gds::GridDefinition::size_label`.
+    /// `fieldglass_grib2::GridDefinitionSection::size_label`.
     ///
     /// `None` for a grid whose `Ni × Nj` *is* its description, which is most of
     /// them. A caller showing a size should prefer this where it is present
@@ -812,7 +822,7 @@ impl GridDescription {
 
 /// Parse the Grid Description Section starting at `bytes[0]`.
 /// `bytes` should begin at the first byte of the GDS (the section-length octet).
-pub fn parse_grid_description(bytes: &[u8]) -> Result<GridDescription, FieldglassError> {
+pub(crate) fn parse_grid_description(bytes: &[u8]) -> Result<GridDescription, FieldglassError> {
     if bytes.len() < 6 {
         return Err(FieldglassError::Parse(format!(
             "GDS too short for header: {} bytes",

@@ -9,9 +9,12 @@
 //! timed: the duplicated index used to inflate its one 16 MB chunk per record,
 //! about 10.6 s on the fuzz build for these 16 records.
 
+mod hdf5_support;
+
 use fieldglass_core::ByteSource;
 use fieldglass_core::testing::Recording;
-use fieldglass_netcdf::{ChildKind, NetcdfBacking, NetcdfReader, list_root_children};
+use fieldglass_netcdf::NetcdfReader;
+use hdf5_support::dataset_names;
 
 /// One element in one gzip chunk of 16 Mi elements: legal for an extendable
 /// dataset, and placed without walking the rest of the chunk.
@@ -37,20 +40,14 @@ const OUTSIDE: &[u8] = include_bytes!("fixtures/hdf5_outside_chunk_record.h5");
 const CONFLICTING: &[u8] = include_bytes!("fixtures/hdf5_conflicting_chunk_records.h5");
 
 /// Decode `v`, the only root dataset, through `source`.
-fn decode_v<S: ByteSource>(bytes: &[u8], source: &S) -> Result<Vec<Option<f64>>, String> {
-    let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("recognized NetCDF");
-    let NetcdfBacking::Hdf5(probe) = &reader.backing else {
-        panic!("fixture is not HDF5");
-    };
-    let children: Vec<u64> = list_root_children(source, probe)
-        .expect("list children")
-        .into_iter()
-        .filter(|c| c.kind == ChildKind::Dataset)
-        .map(|c| c.object_header_address)
-        .collect();
-    assert_eq!(children.len(), 1, "one dataset, `v`");
-    fieldglass_netcdf::hdf5::values::read_dataset_values(source, children[0], probe)
-        .map_err(|e| e.to_string())
+///
+/// The reader opens over `source` too, so the header and the traversal are
+/// read through it before the decode; the decode's chunk fetch is still the
+/// last prefetch batch.
+fn decode_v<S: ByteSource>(_bytes: &[u8], source: &S) -> Result<Vec<Option<f64>>, String> {
+    let reader = NetcdfReader::from_source(source).expect("recognized NetCDF");
+    assert_eq!(dataset_names(&reader), ["v"], "one dataset, `v`");
+    reader.decode_variable_raw(0).map_err(|e| e.to_string())
 }
 
 #[test]

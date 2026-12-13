@@ -33,9 +33,9 @@ const SAMPLES: &[(usize, f64)] = &[
 fn ieee_section_reports_template_5_4() {
     for fixture in [IEEE32_FIXTURE, IEEE64_FIXTURE] {
         let reader = Grib2Reader::from_bytes(fixture.to_vec()).expect("fixture parses");
-        let msg = &reader.messages[0];
-        assert_eq!(msg.drs.template_number, 4, "DRS template 5.4");
-        assert_eq!(msg.drs.template_name(), "ieee");
+        let msg = &reader.messages()[0];
+        assert_eq!(msg.drs().template_number, 4, "DRS template 5.4");
+        assert_eq!(msg.drs().template_name(), "ieee");
     }
 }
 

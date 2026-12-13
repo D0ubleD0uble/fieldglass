@@ -29,11 +29,7 @@ const ORACLE: &str = include_str!("fixtures/localconcepts_edzw.ref.json");
 const DWD: u16 = 78;
 
 /// A center with no local table, so lookups reach the WMO master set.
-const MASTER_ONLY: Originator = Originator {
-    centre: 0,
-    sub_centre: 0,
-    local_tables_version: 0,
-};
+const MASTER_ONLY: Originator = Originator::new(0, 0, 0);
 
 fn oracle() -> Oracle {
     let oracle = Oracle::load(ORACLE);

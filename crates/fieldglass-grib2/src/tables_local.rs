@@ -66,6 +66,7 @@ use crate::tables::Originator;
 /// today — `tables_local::lookup` is the sole caller of every `tables_*::lookup`
 /// — and the generated tables are `pub(crate)`, so it would take a deliberate
 /// second dispatch path to break.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct LocalTableCentre {
     /// WMO Common Code Table C-11 code. Sub-centers share it — NBM is

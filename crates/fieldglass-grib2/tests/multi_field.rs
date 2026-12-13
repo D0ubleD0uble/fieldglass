@@ -9,7 +9,7 @@
 //! holds every field's metadata and value block to its snapshot.
 
 use fieldglass_core::testing::OneRange;
-use fieldglass_grib2::{ByteRange, DecodeOptions, Grib2Reader, MessagePrefix};
+use fieldglass_grib2::{ByteRange, Grib2Reader, MessagePrefix, RasterOptions};
 
 fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(format!("tests/fixtures/{name}")).expect("fixture")
@@ -51,9 +51,9 @@ fn assert_values(what: &str, got: &[Option<f64>], want: &[Option<f64>]) {
 
 /// `(discipline, category, number)` of entry `i`.
 fn parameter(reader: &Grib2Reader, i: usize) -> (u8, u8, u8) {
-    let m = &reader.messages[i];
-    let c = m.pds.common().expect("template 4.0");
-    (m.is.discipline, c.parameter_category, c.parameter_number)
+    let m = &reader.messages()[i];
+    let c = m.pds().common().expect("template 4.0");
+    (m.is().discipline, c.parameter_category, c.parameter_number)
 }
 
 /// The sections of the message at the start of `bytes`: `(offset, number,
@@ -84,20 +84,20 @@ fn a_repeat_of_sections_4_to_7_is_a_second_entry() {
     let reader = Grib2Reader::from_bytes(bytes.clone()).expect("scan");
     assert_eq!(reader.message_count(), 2);
     let fields: Vec<_> = reader
-        .messages
+        .messages()
         .iter()
-        .map(|m| (m.message_index, m.field_in_message, m.byte_offset))
+        .map(|m| (m.message_index(), m.field_in_message(), m.byte_offset()))
         .collect();
     assert_eq!(fields, [(0, 1, 0), (1, 2, 0)]);
     // One message: §0 states its whole length, and both fields share it.
-    for m in &reader.messages {
-        assert_eq!(m.is.total_length, bytes.len() as u64);
-        assert_eq!(m.gds.dimensions(), Some((4, 3)));
+    for m in reader.messages() {
+        assert_eq!(m.is().total_length, bytes.len() as u64);
+        assert_eq!(m.gds().dimensions(), Some((4, 3)));
     }
     assert_eq!(parameter(&reader, 0), (0, 2, 2), "U first");
     assert_eq!(parameter(&reader, 1), (0, 2, 3), "V second");
     // The second field's sections, not the first's again.
-    assert!(reader.messages[1].ds_range.start > reader.messages[0].ds_range.start);
+    assert!(reader.messages()[1].ds_range().start > reader.messages()[0].ds_range().start);
     let want = oracle("multi_field_repeat_4_7_expected.json");
     for (i, want) in want.iter().enumerate() {
         let got = reader.decode_message_values(i).expect("decode");
@@ -112,15 +112,23 @@ fn a_repeat_of_sections_4_to_7_is_a_second_entry() {
 fn a_repeat_from_section_3_or_2_brings_its_own_grid_and_local_use() {
     let reader = Grib2Reader::from_bytes(fixture("multi_field_repeat_3_7.grib2")).expect("scan");
     assert_eq!(reader.message_count(), 3);
-    let dims: Vec<_> = reader.messages.iter().map(|m| m.gds.dimensions()).collect();
+    let dims: Vec<_> = reader
+        .messages()
+        .iter()
+        .map(|m| m.gds().dimensions())
+        .collect();
     assert_eq!(dims, [Some((4, 3)), Some((5, 2)), Some((4, 3))]);
     let lus: Vec<_> = reader
-        .messages
+        .messages()
         .iter()
-        .map(|m| m.lus_range.is_some())
+        .map(|m| m.lus_range().is_some())
         .collect();
     assert_eq!(lus, [false, false, true], "§2 arrives with the third field");
-    let numbers: Vec<_> = reader.messages.iter().map(|m| m.field_in_message).collect();
+    let numbers: Vec<_> = reader
+        .messages()
+        .iter()
+        .map(|m| m.field_in_message())
+        .collect();
     assert_eq!(numbers, [1, 2, 3]);
     assert_eq!(parameter(&reader, 1), (0, 1, 1));
     let want = oracle("multi_field_repeat_3_7_expected.json");
@@ -140,8 +148,14 @@ fn a_bitmap_of_254_reuses_the_one_defined_before_it() {
     let reader = Grib2Reader::from_bytes(fixture("multi_field_bitmap_254.grib2")).expect("scan");
     assert_eq!(reader.message_count(), 3);
     // The reuse points at the first field's §6, which is what carries it.
-    assert_eq!(reader.messages[1].bms_range, reader.messages[0].bms_range);
-    assert_ne!(reader.messages[2].bms_range, reader.messages[0].bms_range);
+    assert_eq!(
+        reader.messages()[1].bms_range(),
+        reader.messages()[0].bms_range()
+    );
+    assert_ne!(
+        reader.messages()[2].bms_range(),
+        reader.messages()[0].bms_range()
+    );
     let want = oracle("multi_field_bitmap_254_expected.json");
     for (i, want) in want.iter().enumerate() {
         let got = reader.decode_message_values(i).expect("decode");
@@ -167,7 +181,10 @@ fn a_bitmap_of_254_after_a_255_reaches_the_last_defined_bitmap() {
     let reader =
         Grib2Reader::from_bytes(fixture("multi_field_bitmap_254_after_none.grib2")).expect("scan");
     assert_eq!(reader.message_count(), 3);
-    assert_eq!(reader.messages[2].bms_range, reader.messages[0].bms_range);
+    assert_eq!(
+        reader.messages()[2].bms_range(),
+        reader.messages()[0].bms_range()
+    );
     let want = oracle("multi_field_bitmap_254_after_none_expected.json");
     for (i, want) in want.iter().enumerate() {
         let got = reader.decode_message_values(i).expect("decode");
@@ -222,8 +239,11 @@ fn a_bitmap_of_254_on_a_grid_of_another_size_is_refused() {
     message.extend(b"7777");
     let reader = Grib2Reader::from_bytes(with_total_length(message)).expect("scan");
     assert_eq!(reader.message_count(), 2);
-    assert_eq!(reader.messages[1].gds.dimensions(), Some((5, 2)));
-    assert_ne!(reader.messages[1].bms_range, reader.messages[0].bms_range);
+    assert_eq!(reader.messages()[1].gds().dimensions(), Some((5, 2)));
+    assert_ne!(
+        reader.messages()[1].bms_range(),
+        reader.messages()[0].bms_range()
+    );
     let e = reader
         .decode_message_values(1)
         .expect_err("no bitmap of this size");
@@ -313,7 +333,7 @@ fn a_decode_error_in_a_later_field_names_the_field() {
 
     // A message of one field names no field.
     let single = Grib2Reader::from_bytes(fixture("regular_latlon_surface.grib2")).unwrap();
-    assert_eq!(single.messages[0].field_in_message, 1);
+    assert_eq!(single.messages()[0].field_in_message(), 1);
 }
 
 /// A host holding one message's bytes picks field k: `from_message_at` lists
@@ -333,9 +353,9 @@ fn a_host_holding_one_message_picks_its_field() {
     );
     assert_eq!(
         whole
-            .messages
+            .messages()
             .iter()
-            .map(|m| m.field_in_message)
+            .map(|m| m.field_in_message())
             .collect::<Vec<_>>(),
         [1, 1, 2]
     );
@@ -344,11 +364,12 @@ fn a_host_holding_one_message_picks_its_field() {
     let source = OneRange::new(&file, ByteRange::new(at, message.len() as u64));
     let one = Grib2Reader::from_message_at(&source, at).expect("one message");
     assert_eq!(one.message_count(), 2);
-    for (k, m) in one.messages.iter().enumerate() {
-        assert_eq!(m.message_index, k);
-        assert_eq!(m.field_in_message as usize, k + 1);
+    for (k, m) in one.messages().iter().enumerate() {
+        assert_eq!(m.message_index(), k);
+        assert_eq!(m.field_in_message() as usize, k + 1);
         assert_eq!(
-            m.byte_offset, at,
+            m.byte_offset(),
+            at,
             "the file's offset, as the sidecar gave it"
         );
         assert_eq!(
@@ -368,9 +389,9 @@ fn a_real_rap_wind_message_is_two_entries() {
     assert_eq!(reader.message_count(), 2);
     assert_eq!(parameter(&reader, 0), (0, 2, 2), "178.1 UGRD");
     assert_eq!(parameter(&reader, 1), (0, 2, 3), "178.2 VGRD");
-    for (i, m) in reader.messages.iter().enumerate() {
-        assert_eq!(m.field_in_message as usize, i + 1);
-        let surface = &m.pds.common().unwrap().first_surface;
+    for (i, m) in reader.messages().iter().enumerate() {
+        assert_eq!(m.field_in_message() as usize, i + 1);
+        let surface = &m.pds().common().unwrap().first_surface;
         assert_eq!(
             (surface.surface_type, surface.scaled_value),
             (100, Some(92_500)),
@@ -391,9 +412,9 @@ fn a_real_rap_wind_message_is_two_entries() {
 fn a_prefix_of_a_multi_field_message_is_its_first_field() {
     let bytes = fixture("rap_multi_field_uv_925mb.grib2");
     let whole = MessagePrefix::parse(bytes.clone()).expect("whole");
-    assert_eq!(whole.message().field_in_message, 1);
+    assert_eq!(whole.message().field_in_message(), 1);
     let reader = Grib2Reader::from_bytes(bytes.clone()).unwrap();
-    let options = DecodeOptions::new(2);
+    let options = RasterOptions::new(2);
     assert_eq!(
         whole.decode_display(options).unwrap().display_values(),
         reader
@@ -402,9 +423,9 @@ fn a_prefix_of_a_multi_field_message_is_its_first_field() {
             .display_values()
     );
     // Cut inside the first field's §7: still that field, coarse.
-    let ds = reader.messages[0].ds_range;
+    let ds = reader.messages()[0].ds_range();
     let part =
         MessagePrefix::parse(bytes[..(ds.start + ds.len / 2) as usize].to_vec()).expect("prefix");
-    assert_eq!(part.message().field_in_message, 1);
+    assert_eq!(part.message().field_in_message(), 1);
     assert!(part.decode_display(options).is_ok());
 }

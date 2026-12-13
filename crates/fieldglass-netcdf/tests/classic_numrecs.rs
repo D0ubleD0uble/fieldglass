@@ -136,7 +136,7 @@ fn open(bytes: &[u8]) -> NetcdfReader {
 }
 
 fn index(reader: &NetcdfReader, name: &str) -> usize {
-    let fieldglass_netcdf::NetcdfBacking::Classic(header) = &reader.backing else {
+    let fieldglass_netcdf::NetcdfBacking::Classic(header) = reader.backing() else {
         panic!("a classic file");
     };
     header
@@ -236,7 +236,7 @@ fn the_records_the_file_holds_still_read() {
 #[allow(clippy::single_range_in_vec_init)]
 fn assert_reads_records(name: &str, bytes: &[u8], records: u64) {
     let reader = open(bytes);
-    let fieldglass_netcdf::NetcdfBacking::Classic(header) = &reader.backing else {
+    let fieldglass_netcdf::NetcdfBacking::Classic(header) = reader.backing() else {
         panic!("{name}: a classic file");
     };
     assert_eq!(

@@ -1,30 +1,4 @@
-//! The numcodecs `fixedscaleoffset` filter (#1823).
-//!
-//! The definition is numcodecs' own, `numcodecs/fixedscaleoffset.py` (read at
-//! 0.16.5). Encode is `round((x - offset) * scale)`, rounded half to even by
-//! `np.around` and stored as `astype`. Decode is
-//!
-//! ```python
-//! dec = (enc / self.scale) + self.offset
-//! dec = dec.astype(self.dtype, copy=False)
-//! ```
-//!
-//! with `enc` the stored codes viewed as `astype`. Decoding rounds nothing,
-//! so what this has to match is numpy's arithmetic on that line:
-//!
-//! - **The type it divides in.** `scale` and `offset` are Python numbers,
-//!   which numpy does not let widen an array (NEP 50, and the value-based
-//!   casting before it). float32 codes are divided and offset in float32,
-//!   `scale` and `offset` first rounded to float32. Any other code, integer
-//!   or float64, is divided in float64: numpy's true division of integers
-//!   gives float64.
-//! - **The cast to `dtype`.** A float `dtype` takes the result rounded to
-//!   nearest. An integer `dtype` takes it truncated toward zero, which is C's
-//!   cast and numpy's. A value the integer type cannot hold, NaN included,
-//!   is undefined behavior in C and junk in numpy, so it is refused here.
-//!
-//! The filter decodes inside the codec chain, before any CF `scale_factor` or
-//! `add_offset` is applied. It divides by its scale where CF multiplies.
+//! numcodecs' `fixedscaleoffset` filter.
 
 use crate::dtype::{DType, Endian, ScalarKind};
 use fieldglass_core::FieldglassError;
@@ -37,8 +11,33 @@ use serde_json::{Number, Value};
 ///
 /// On encode it is handed [`dtype`](Self::dtype) elements and hands on
 /// [`astype`](Self::astype) codes, `round((x - offset) * scale)`. Decode is
-/// `code / scale + offset`, cast to `dtype`, in numpy's arithmetic: see the
-/// [module documentation](self).
+/// `code / scale + offset`, cast to `dtype`, in numpy's arithmetic.
+///
+/// The definition is numcodecs' own, `numcodecs/fixedscaleoffset.py` (read at
+/// 0.16.5). Encode is `round((x - offset) * scale)`, rounded half to even by
+/// `np.around` and stored as `astype`. Decode is
+///
+/// ```python
+/// dec = (enc / self.scale) + self.offset
+/// dec = dec.astype(self.dtype, copy=False)
+/// ```
+///
+/// with `enc` the stored codes viewed as `astype`. Decoding rounds nothing,
+/// so what this has to match is numpy's arithmetic on that line:
+///
+/// - **The type it divides in.** `scale` and `offset` are Python numbers,
+///   which numpy does not let widen an array (NEP 50, and the value-based
+///   casting before it). float32 codes are divided and offset in float32,
+///   `scale` and `offset` first rounded to float32. Any other code, integer
+///   or float64, is divided in float64: numpy's true division of integers
+///   gives float64.
+/// - **The cast to `dtype`.** A float `dtype` takes the result rounded to
+///   nearest. An integer `dtype` takes it truncated toward zero, which is C's
+///   cast and numpy's. A value the integer type cannot hold, NaN included,
+///   is undefined behavior in C and junk in numpy, so it is refused here.
+///
+/// The filter decodes inside the codec chain, before any CF `scale_factor` or
+/// `add_offset` is applied. It divides by its scale where CF multiplies.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct FixedScaleOffset {

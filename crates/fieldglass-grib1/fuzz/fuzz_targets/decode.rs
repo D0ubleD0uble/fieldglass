@@ -60,7 +60,7 @@ const PROBE_LONS: [f64; 6] = [0.0, 60.0, 120.0, 180.0, 240.0, 300.0];
 fn declares_a_large_truncation(reader: &Grib1Reader, i: usize) -> bool {
     const FUZZ_MAX_TRUNCATION: u16 = 512;
     matches!(
-        reader.messages.get(i).and_then(|m| m.gds.as_ref()),
+        reader.messages().get(i).and_then(|m| m.gds()),
         Some(GridDescription::SphericalHarmonic(sh)) if sh.j > FUZZ_MAX_TRUNCATION
     )
 }
@@ -84,7 +84,7 @@ const FUZZ_MAX_FIELD_POINTS: u64 = 1 << 22;
 /// a reduced grid) or the raster it states, whichever is larger. A message with
 /// no GDS uses a predefined grid, which is small.
 fn declared_points(reader: &Grib1Reader, i: usize) -> u64 {
-    let Some(gds) = reader.messages.get(i).and_then(|m| m.gds.as_ref()) else {
+    let Some(gds) = reader.messages().get(i).and_then(|m| m.gds()) else {
         return 0;
     };
     let raster = gds
@@ -106,7 +106,7 @@ fn declared_points(reader: &Grib1Reader, i: usize) -> u64 {
 /// bits select the matrix packing and which `extendedFlag` bit marks it in that
 /// context.
 fn matrix_cells(reader: &Grib1Reader, data: &[u8], i: usize) -> u64 {
-    let Some(range) = reader.messages.get(i).map(|m| m.bds_range) else {
+    let Some(range) = reader.messages().get(i).map(|m| m.bds_range()) else {
         return 1;
     };
     let Some(bds) = usize::try_from(range.start)
