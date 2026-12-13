@@ -28,6 +28,7 @@ import {
   typesetMinus,
   verticalAxisFlips,
 } from "../../render-panel";
+import { fakeWebview, withPageScript } from "./fake-webview";
 
 function extensionPath(): string {
   const ext = vscode.extensions.getExtension("fieldglass.fieldglass");
@@ -492,14 +493,14 @@ suite("Cross-sections", () => {
       initial: { variableIndex: v.index, yDim: 2, xDim: 3, sliceIndices: [0, 0, 0, 0] },
     };
     const meta = { grid: { label: "latlon" }, reprojectable: true } as unknown as PanelField;
-    const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+    const html = withPageScript(renderImagePanelHtml(
+      fakeWebview(),
       meta,
       "summary",
       native.colormaps(),
       native.combineOps(),
       slice,
-    );
+    ));
     for (const id of ["axis-y", "axis-x", "axis-caption", "cross-section-note", "overlay-fieldset"]) {
       assert.ok(html.includes(`id="${id}"`), `the panel has #${id}`);
     }

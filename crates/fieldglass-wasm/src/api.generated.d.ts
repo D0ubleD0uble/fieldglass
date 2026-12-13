@@ -1933,6 +1933,10 @@ export interface MessageInfo {
    * message names a predefined grid this build cannot resolve, and
    * `Placement::NoRaster` when it names none (grid number 255).
    *
+   * A GRIB2 §3.101 message is `Placement::GridUnresolved` here and in
+   * its `grid`: its values decode, and its positions are in another
+   * file.
+   *
    * Placed is not decodable: a GRIB1 matrix-of-values or GRIB2
    * bi-Fourier message is refused by `Session::decode`
    * whatever this says, and the refusal names the call that reads it.
@@ -2461,9 +2465,9 @@ export type Placement =
   | "unplaceable"
   /**
    * The message declares a grid in a template this build does not model
-   * (a GRIB2 §3 template such as 3.4 or 3.101, a GRIB1 data
-   * representation type such as 90), so the grid has points and this
-   * build knows neither their shape nor where they are.
+   * (a GRIB2 §3 template such as 3.4, a GRIB1 data representation type
+   * such as 90), so the grid has points and this build knows neither
+   * their shape nor where they are.
    *
    * Kept apart from `NoRaster` because the reasons
    * differ and so does what fixes them: nothing makes a spectral field a
@@ -2480,7 +2484,22 @@ export type Placement =
    * Only `MessageInfo::placement` reports this. A `Georef` exists
    * only once a grid is known, so its placement is never this one.
    */
-  | "predefined_unresolved";
+  | "predefined_unresolved"
+  /**
+   * A grid whose points are positioned by coordinates outside the
+   * message, and this session has none for it: a GRIB2 §3.101 general
+   * unstructured grid, such as DWD's ICON, which names its grid by a
+   * UUID and a grid number and carries no positions (ADR-0019).
+   *
+   * Unlike `Unsupported`, this build reads the
+   * template, and its values decode: one row of cells, in the order the
+   * grid lists its points, so statistics and the matrix export work.
+   * Nothing that needs a position does, and a host offers no render.
+   * The coordinates are in a file the user can supply (for ICON, the
+   * CLAT and CLON messages DWD publishes beside every field); this
+   * release does not yet attach them (#420).
+   */
+  | "grid_unresolved";
 
 /**
  * Which way a vertical axis's values increase, CF's `positive` (§4.3).

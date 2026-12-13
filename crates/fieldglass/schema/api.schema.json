@@ -2445,7 +2445,7 @@
         },
         "placement": {
           "$ref": "#/$defs/Placement",
-          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. Always the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
+          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. Always the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nA GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in\nits `grid`: its values decode, and its positions are in another\nfile.\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
         },
         "referenceTime": {
           "description": "Reference (analysis) time as RFC 3339. Every GRIB message states\none, in its §1 (GRIB2) or PDS (GRIB1).",
@@ -2957,12 +2957,17 @@
         },
         {
           "const": "unsupported",
-          "description": "The message declares a grid in a template this build does not model\n(a GRIB2 §3 template such as 3.4 or 3.101, a GRIB1 data\nrepresentation type such as 90), so the grid has points and this\nbuild knows neither their shape nor where they are.\n\nKept apart from [`NoRaster`](Self::NoRaster) because the reasons\ndiffer and so does what fixes them: nothing makes a spectral field a\nraster, and support for the template would make this one placeable.\nNothing decodes it today, so a host offers no render.",
+          "description": "The message declares a grid in a template this build does not model\n(a GRIB2 §3 template such as 3.4, a GRIB1 data representation type\nsuch as 90), so the grid has points and this build knows neither\ntheir shape nor where they are.\n\nKept apart from [`NoRaster`](Self::NoRaster) because the reasons\ndiffer and so does what fixes them: nothing makes a spectral field a\nraster, and support for the template would make this one placeable.\nNothing decodes it today, so a host offers no render.",
           "type": "string"
         },
         {
           "const": "predefined_unresolved",
           "description": "A GRIB1 message with no grid description, identified only by a\npredefined grid number (WMO ON388 Table B) this build does not have\nin its catalog. The message names a grid; this build cannot say\nwhich.\n\nOnly [`MessageInfo::placement`] reports this. A [`Georef`] exists\nonly once a grid is known, so its placement is never this one.",
+          "type": "string"
+        },
+        {
+          "const": "grid_unresolved",
+          "description": "A grid whose points are positioned by coordinates outside the\nmessage, and this session has none for it: a GRIB2 §3.101 general\nunstructured grid, such as DWD's ICON, which names its grid by a\nUUID and a grid number and carries no positions (ADR-0019).\n\nUnlike [`Unsupported`](Self::Unsupported), this build reads the\ntemplate, and its values decode: one row of cells, in the order the\ngrid lists its points, so statistics and the matrix export work.\nNothing that needs a position does, and a host offers no render.\nThe coordinates are in a file the user can supply (for ICON, the\nCLAT and CLON messages DWD publishes beside every field); this\nrelease does not yet attach them (#420).",
           "type": "string"
         }
       ]

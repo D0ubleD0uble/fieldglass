@@ -2,7 +2,7 @@
 //
 // What is pinned: the addon reports which axis is time for the CF and WRF
 // spellings a file uses; the axis a panel offers first and the frame playback
-// steps to are the pure functions the panel script runs as serialized copies;
+// steps to are the pure functions the panel script imports;
 // a color range locked for playback holds across frames whose own extremes
 // differ; and the transport controls are in a slice panel's markup, wired, and
 // absent from a GRIB panel. Through the real panel: a frame paused on a held
@@ -37,6 +37,7 @@ import {
   waitUntil,
 } from "./real-panel";
 import { waitFor } from "./themed-panel";
+import { fakeWebview, withPageScript } from "./fake-webview";
 
 function fixture(name: string): Buffer {
   const ext = vscode.extensions.getExtension("fieldglass.fieldglass");
@@ -213,8 +214,8 @@ suite("Time animation", () => {
       initial: { variableIndex: v.index, yDim: 1, xDim: 2, sliceIndices: [0, 0, 0] },
     };
     const meta = { grid: { label: "latlon" }, reprojectable: true } as unknown as PanelField;
-    const webview = { cspSource: "" } as unknown as vscode.Webview;
-    const html = renderImagePanelHtml(webview, meta, "summary", native.colormaps(), native.combineOps(), slice);
+    const webview = fakeWebview();
+    const html = withPageScript(renderImagePanelHtml(webview, meta, "summary", native.colormaps(), native.combineOps(), slice));
     for (const id of ["animate-row", "animate-dim", "anim-first", "anim-back", "anim-play", "anim-forward", "anim-last", "anim-speed", "anim-loop"]) {
       assert.ok(html.includes(`id="${id}"`), `slice panel has #${id}`);
     }

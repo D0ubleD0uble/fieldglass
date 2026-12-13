@@ -13,12 +13,12 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import * as vscode from "vscode";
 
 import { escapeHtml } from "../../html";
 import { loadNative } from "../../native";
 import { renderHtml } from "../../provider";
 import { classicNetcdf, extensionPath, openEditor, provider } from "./real-panel";
+import { fakeWebview } from "./fake-webview";
 
 const HUGE = path.join(
   extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures", "netcdf4_huge_attributes.nc",
@@ -169,7 +169,7 @@ suite("A long attribute value can be read in full on the file page (#1232)", fun
     assert.ok(first, "the fixture has a variable left out");
     const reason = (first.reason + " ").repeat(20);
     const html = renderHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       "netcdf", file, undefined,
       { ...meta, unsupportedVariables: [{ ...first, reason }, ...others] },
       undefined, false, undefined,
@@ -200,12 +200,14 @@ suite("A long attribute value can be read in full on the file page (#1232)", fun
       assert.ok(!/<script|<img/i.test(row[4]), "the value is text, not markup");
       assert.ok(longValues(row[4]).some((d) => d.body === hostile), "and reads back whole");
       // The only script on the page is the nonce'd one; the disclosure is
-      // native, so no inline handler was added to make it work.
-      const scriptAt = html.indexOf("<script");
-      const scriptEnd = html.indexOf("</script>", scriptAt);
+      // native, so no inline handler was added to make it work. The page's
+      // data block beside it is JSON, which does not run (#1809).
+      const page = html.replace(/<script type="application\/json" id="fieldglass-page-data">[^<]*<\/script>/, "");
+      const scriptAt = page.indexOf("<script");
+      const scriptEnd = page.indexOf("</script>", scriptAt);
       assert.ok(scriptAt >= 0 && scriptEnd > scriptAt, "the page has its script");
-      assert.strictEqual(html.indexOf("<script", scriptEnd), -1, "and only the one");
-      const outside = html.slice(0, scriptAt) + html.slice(scriptEnd + "</script>".length);
+      assert.strictEqual(page.indexOf("<script", scriptEnd), -1, "and only the one");
+      const outside = page.slice(0, scriptAt) + page.slice(scriptEnd + "</script>".length);
       const handlers = tagsAndText(outside).filter((part) => part.tag && /\son[a-z]+=/i.test(part.text));
       assert.deepStrictEqual(handlers, [], "no inline event handlers");
     } finally {

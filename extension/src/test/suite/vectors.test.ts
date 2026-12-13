@@ -24,6 +24,7 @@ import {
   type CompareFieldOption,
   type PanelField,
 } from "../../render-panel";
+import { fakeWebview, pageData, withPageScript } from "./fake-webview";
 
 /** One arrow is one run of five vertices: tail, tip, barb, tip, barb. */
 const ARROW_VERTICES = 5;
@@ -196,7 +197,7 @@ suite("Vector arrows", () => {
     ];
     const html = (m: PanelField, f: CompareFieldOption[]) =>
       renderImagePanelHtml(
-        { cspSource: "" } as unknown as vscode.Webview,
+        fakeWebview(),
         m,
         "summary",
         native.colormaps(),
@@ -205,7 +206,7 @@ suite("Vector arrows", () => {
         f,
       );
 
-    const paired = html(meta(true), fields);
+    const paired = withPageScript(html(meta(true), fields));
     for (const id of [
       "vector-fieldset",
       "overlay-vectors",
@@ -216,7 +217,7 @@ suite("Vector arrows", () => {
     ]) {
       assert.ok(paired.includes(`id="${id}"`), `the Vectors row has #${id}`);
     }
-    assert.ok(/const UV_GRID_RELATIVE = true;/.test(paired), "the file's convention reaches the script");
+    assert.strictEqual(pageData(paired).uvRelativeToGrid, true, "the file's convention reaches the script");
     assert.match(paired, /rotated to true north/, "and is explained in the row");
     // Arrows start unticked, so the note is not on the page until they are (#1945).
     assert.match(paired, /class="picker-note" id="vector-note" hidden>[^<]*rotated to true north/, "but hidden");
@@ -236,7 +237,7 @@ suite("Vector arrows", () => {
     // Earth-relative: the row is there, the note is not.
     const plain = html(meta(false), fields);
     assert.ok(plain.includes('id="vector-fieldset"'));
-    assert.ok(/const UV_GRID_RELATIVE = false;/.test(plain));
+    assert.strictEqual(pageData(plain).uvRelativeToGrid, false);
     assert.doesNotMatch(plain, /rotated to true north/);
 
     // A placed grid that takes no arrows (a space view, #945): the
@@ -266,7 +267,7 @@ suite("Vector arrows", () => {
     assert.ok(!html(meta(false), [fields[0]]).includes('id="vector-fieldset"'));
     // And a NetCDF slice panel has no message pair either.
     const slicePanel = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       meta(false),
       "summary",
       native.colormaps(),

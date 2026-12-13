@@ -3335,6 +3335,16 @@ impl Session {
             let mut field = build_field(
                 &raw, ni, nj, &geometry, scan, &declared, parameter, units, options,
             );
+            // An unstructured grid's one row of cells is not a raster that
+            // renders in grid coordinates (`unplaceable`): its cells have no
+            // neighbors across the row. It is the `grid_unresolved` the
+            // message reports.
+            #[cfg(feature = "grib2")]
+            if let Reader::Grib2(r) = &self.reader
+                && grid_unresolved(&r.messages[i].gds)
+            {
+                field.georef.placement = Placement::GridUnresolved;
+            }
             // A reduced grid's values arrive widened to its widest row, and the
             // field has to say how many of each row's cells are the file's own
             // (#244). A synthesized grid is not reduced whatever the message
@@ -4354,9 +4364,11 @@ impl Session {
     /// coordinates place, a planar grid with degenerate parameters — is
     /// refused as [`Error::Unsupported`] with the message the render path
     /// gives it, whether or not [`WarpOptions::bounds`] names a window. A
-    /// window says where to look, not where the grid is (#843).
+    /// window says where to look, not where the grid is (#843). So is a field
+    /// whose placement is [`GridUnresolved`](crate::Placement::GridUnresolved), before anything else.
     #[cfg(feature = "render")]
     pub fn warp(&self, field: &Field, options: &WarpOptions) -> Result<Warped, Error> {
+        field.georef.check_drawable()?;
         warp_field(field, options)
     }
 
@@ -4376,6 +4388,7 @@ impl Session {
         field: &DisplayField,
         options: &WarpOptions,
     ) -> Result<Warped, Error> {
+        field.georef.check_drawable()?;
         warp_cells(&Cells::from(field), options)
     }
 
@@ -4525,7 +4538,9 @@ impl Session {
     /// from [`Session::palette`] instead. The raster is the field's `ni × nj`,
     /// so a field not holding one value per cell is refused (#913), and so is
     /// one with no cells, as [`Error::Unsupported`]: a raster with no pixels is
-    /// one a browser's `ImageData` throws on (#1425).
+    /// one a browser's `ImageData` throws on (#1425). A field whose placement
+    /// is [`GridUnresolved`](crate::Placement::GridUnresolved) is refused as [`Error::Unsupported`]
+    /// before anything else: its one row of cells is not a picture of its grid.
     ///
     /// **`flip_y` composes with the field's own row order, it does not replace
     /// it.** Grid point `(i, j)` paints at pixel `(i, j)`, so a field
@@ -4544,6 +4559,7 @@ impl Session {
         options: &PaletteOptions,
         flip_y: bool,
     ) -> Result<Raster, Error> {
+        field.georef.check_drawable()?;
         paint_cells(
             &Cells::from(field),
             field.stats.min.zip(field.stats.max),
@@ -4570,17 +4586,25 @@ impl Session {
         options: &PaletteOptions,
         flip_y: bool,
     ) -> Result<Raster, Error> {
+        field.georef.check_drawable()?;
         let extremes =
             crate::full_field_extremes(full, field.mask.contains(&1), options.min, options.max)?;
         paint_cells(&Cells::from(field), extremes, options, flip_y)
     }
 
     /// Sample one geographic point out of a field.
+    ///
+    /// `None` where the point is off the grid, and everywhere for a field
+    /// whose placement is [`GridUnresolved`](crate::Placement::GridUnresolved).
     pub fn probe(&self, field: &Field, lat: f64, lon: f64) -> Option<Probe> {
         // An empty raster has no cell to report, and `f64::clamp` *panics* when
         // its bounds cross — which `0.0 ..= ni - 1.0` does at `ni == 0`. A
         // malformed file reaching here is exactly the input a fuzzer supplies.
         if field.ni == 0 || field.nj == 0 {
+            return None;
+        }
+        // No cell of a `grid_unresolved` field has a position to find.
+        if field.georef.check_drawable().is_err() {
             return None;
         }
         let geometry = &field.georef.geometry;
@@ -4875,6 +4899,8 @@ impl Session {
     ///
     /// # Errors
     ///
+    /// [`Error::Unsupported`] for a field whose placement is
+    /// [`GridUnresolved`](crate::Placement::GridUnresolved), asked before anything else.
     /// [`Error::InvalidOption`] for a range the render would refuse, with the
     /// same `RangeRefusal`, whether or not `levels` is empty.
     #[cfg(feature = "analysis")]
@@ -4884,6 +4910,7 @@ impl Session {
         levels: &[f64],
         options: &ContourOptions,
     ) -> Result<Vec<Isoline>, Error> {
+        field.georef.check_drawable()?;
         let Some((raw, _)) = trace_contours(field, levels, options)? else {
             return Ok(Vec::new());
         };
@@ -4926,6 +4953,7 @@ impl Session {
         levels: &[f64],
         options: &ContourOptions,
     ) -> Result<Vec<LonLatIsoline>, Error> {
+        field.georef.check_drawable()?;
         let source = field.source();
         let forward = crate::render::contour_forward_map(&source)?;
         let Some((raw, periodic_i)) = trace_contours(field, levels, options)? else {
@@ -5530,6 +5558,17 @@ fn grib1_without_geometry(gds: &fieldglass_grib1::gds::GridDescription) -> Place
     raster_without_geometry(gds.dimensions())
 }
 
+/// Whether a GRIB2 grid is placed by coordinates from outside its message
+/// that this session does not have: a §3.101 unstructured grid, until
+/// coordinates can be attached (#420).
+#[cfg(feature = "grib2")]
+fn grid_unresolved(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> bool {
+    matches!(
+        gds.template,
+        fieldglass_grib2::gds::GridTemplate::Unstructured(_)
+    )
+}
+
 /// The GRIB2 half of [`grib1_without_geometry`]. A §3 template this build does
 /// not model is `unsupported` when the section states grid points at all
 /// (octets 7–10, present in every template); a modeled one with a raster the
@@ -5537,6 +5576,11 @@ fn grib1_without_geometry(gds: &fieldglass_grib1::gds::GridDescription) -> Place
 /// `unplaceable`; spectral, bi-Fourier and HEALPix have no rows and columns.
 #[cfg(feature = "grib2")]
 fn grib2_without_geometry(gds: &fieldglass_grib2::gds::GridDefinitionSection) -> Placement {
+    // A §3.101 grid has its points in another file, and this session has
+    // none for it (ADR-0019).
+    if grid_unresolved(gds) {
+        return Placement::GridUnresolved;
+    }
     if matches!(
         gds.template,
         fieldglass_grib2::gds::GridTemplate::Unsupported(_)

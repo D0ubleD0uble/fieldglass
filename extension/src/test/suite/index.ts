@@ -32,7 +32,10 @@ export async function run(): Promise<void> {
     grep: process.env.MOCHA_GREP,
   });
 
-  for (const file of testFiles(path.resolve(__dirname))) {
+  // The suite, and the unit tests `npm run test:unit` runs without Electron
+  // (#1809), so CI runs those here too.
+  const dirs = [path.resolve(__dirname), path.resolve(__dirname, "..", "unit")];
+  for (const file of dirs.flatMap(testFiles)) {
     mocha.addFile(file);
   }
 

@@ -20,6 +20,7 @@ import * as path from "path";
 import { loadNative } from "../../native";
 import { type ControlFacts, controlStates } from "../../render-panel";
 import { extensionPath, goneMessagePanel, isType, type Msg, openEditor, openReal, provider, type RealPanel } from "./real-panel";
+import { withPageScript } from "./fake-webview";
 
 /** A field drawn on a map with every answer yes and every toggle off. */
 function facts(over: Partial<ControlFacts> = {}): ControlFacts {
@@ -203,7 +204,8 @@ suite("controlStates: one function decides which controls show (#1054)", () => {
         const panel = await openReal(p, () => editor.send(send));
         try {
           await panel.waitSent(isType("gridReady"), 0, "the first render");
-          pages.push(panel.html());
+          // The page and the script it loads (#1809).
+          pages.push(withPageScript(panel.html()));
         } finally {
           panel.dispose();
           editor.close();
