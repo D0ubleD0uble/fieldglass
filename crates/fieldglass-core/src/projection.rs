@@ -3274,6 +3274,12 @@ mod tests {
             why.contains("30°") && why.contains("N4") && why.contains("is not one of"),
             "{why}"
         );
+        // A hostile `N` or row count costs nothing and cannot overflow.
+        let mut hostile = band(roots[2], 3, roots[4]);
+        hostile.n_parallels = u32::MAX;
+        assert!(hostile.row_placement_refusal().is_some());
+        hostile.nj = u32::MAX;
+        assert!(hostile.row_placement_refusal().is_some());
         // A run that passes the last node.
         let why = band(roots[6], 3, roots[7])
             .row_placement_refusal()

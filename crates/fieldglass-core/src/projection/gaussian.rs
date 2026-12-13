@@ -694,6 +694,14 @@ fn node_run(p: &GaussianParams, nodes: &[f64]) -> Result<Vec<f64>, String> {
 }
 
 impl GaussianParams {
+    /// Whether `N` is one a table of Gaussian latitudes is built for. Real grids
+    /// stop at O8000; the table costs time and memory in proportion to `N` (and
+    /// its roots quadratically), so a file that states a hostile `N` is not
+    /// handed a table by anything that runs when a session opens.
+    pub fn has_latitude_table(&self) -> bool {
+        self.n_parallels <= MAX_PARALLELS
+    }
+
     /// Why this regular Gaussian grid's rows cannot be placed, or `None` when
     /// they can (#1986).
     ///
@@ -704,8 +712,21 @@ impl GaussianParams {
     /// refuses the same grids (`Failed to find index for latitude`), and a
     /// reader declines them rather than draw the band from the pole.
     pub fn row_placement_refusal(&self) -> Option<String> {
-        if self.nj == 2 * self.n_parallels {
+        // In `u64`: `N` is a 32-bit count a file states, and `2N` of a hostile
+        // one overflows `u32`.
+        let rows = 2 * u64::from(self.n_parallels);
+        if u64::from(self.nj) == rows {
             return None;
+        }
+        // A band cannot have more rows than the grid, and the table of nodes is
+        // never built for an `N` no real grid has (O8000 is the finest in use),
+        // so a hostile count costs nothing here.
+        if u64::from(self.nj) > rows || !self.has_latitude_table() {
+            return Some(format!(
+                "the Gaussian grid cannot be placed: its {} rows do not fit in the {rows} \
+                 Gaussian latitudes of an N{} grid",
+                self.nj, self.n_parallels
+            ));
         }
         let mut nodes = gaussian_latitudes(self.n_parallels);
         if self.lat_first <= self.lat_last {
@@ -716,6 +737,10 @@ impl GaussianParams {
             .map(|why| format!("the Gaussian grid cannot be placed: {why}"))
     }
 }
+
+/// The largest `N` whose node table a band is checked against. Real grids stop
+/// at O8000; the table costs time quadratic in `N`.
+const MAX_PARALLELS: u32 = 20_000;
 
 /// How far `lat_first` may sit from a Gauss–Legendre node, in degrees, and
 /// still name it. A GRIB1 corner is in whole millidegrees, so it can be off its
