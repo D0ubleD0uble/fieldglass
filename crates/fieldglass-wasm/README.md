@@ -290,11 +290,14 @@ Two things are worth knowing before you try to make it smaller:
 a warm-up, against the native release build of the same code going through
 the same `Session::decode`. On one x86-64 Linux machine, with Node 22:
 
-| Field | Points | native ms | wasm ms | wasm / native |
+<!-- perf-fuel:readme:begin — regenerate with crates/fieldglass-perf/run.sh --write -->
+| Decode | Cells | native instructions | wasm fuel | wasm / native |
 |---|---:|---:|---:|---:|
-| ECMWF IFS 0.25°, [CCSDS](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-42.shtml) | 1,038,240 | 33.1 | 69.3 | 2.1× |
-| HRRR 3 km Lambert, [complex packing with spatial differencing](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-3.shtml) | 1,905,141 | 35.9 | 57.4 | 1.6× |
-| RAP 13 km Lambert, [JPEG 2000](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml) | 151,987 | 45.0 | 147.4 | 3.3× |
+| GRIB2, [CCSDS](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-42.shtml) (`grib2-5.42-L/decode`) | 65,160 | 9,742,453 | 26,565,805 | 2.73× |
+| GRIB2, [complex packing with spatial differencing](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-3.shtml) (`grib2-5.3-L/decode`) | 65,160 | 14,738,700 | 36,354,437 | 2.47× |
+| GRIB2, [JPEG 2000](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-40.shtml) (`grib2-5.40-L/decode`) | 65,160 | 30,606,733 | 87,028,518 | 2.84× |
+| NetCDF-4, zlib and shuffle, one time step (`netcdf4-zlib-L/slice`) | 65,160 | 16,876,883 | 57,825,178 | 3.43× |
+<!-- perf-fuel:readme:end -->
 
 The JPEG 2000 row was measured before 0.6.2's faster JPEG 2000 decoder, and
 will be measured again by a deterministic count
