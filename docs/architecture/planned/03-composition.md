@@ -25,7 +25,7 @@ classDiagram
 Template 3.101 names its grid and carries no coordinates
 ([ADR-0019](../../decisions/0019-icon-grid-coordinates-come-from-outside-the-message.md)).
 `GridTemplate` gets a variant for it (#1985), and the umbrella gets the
-matching and one new placement. The coordinates arrive from the host as
+matching (#420) and one new placement (#1985). The coordinates arrive from the host as
 bytes, and the session keeps one index per grid. The names are the ADR's
 provisional ones.
 
@@ -42,7 +42,7 @@ classDiagram
     }
     GridTemplate --> UnstructuredTemplate
     class Session {
-        +attach_grid(bytes) planned #420
+        +attach_grid(bytes) shipped #420
         index memo per grid UUID, grid number, reference and point count
     }
     class Placement {
@@ -61,8 +61,9 @@ classDiagram
 A field with no coordinates decodes as one row of N cells and lists as
 `grid_unresolved`, with its grid UUID, grid number, reference number and model
 name in a field beside the placement rather than inside it (ADR-0019 D8).
-Until then its geometry carries the UUID, grid number and reference number,
-so two unresolved fields from different meshes never combine (D9). Once coordinates
+Until then its geometry is `GridGeometry::Unstructured`, which carries the UUID,
+grid number, reference number and point count, so two unresolved fields from
+different meshes never combine (D9, shipped #420). Once coordinates
 match, the same field is `placed` and draws through `GridGeometry::Lookup`.
 `fieldglass-grib2` reads the template and the values and links nothing new.
 Reading an ICON grid NetCDF instead of CLAT/CLON (#1988) needs the umbrella's

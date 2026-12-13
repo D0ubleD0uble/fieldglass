@@ -683,6 +683,30 @@ impl Handle {
         to_js(&listing)
     }
 
+    /// Attach the cell coordinates of an unstructured grid from another file:
+    /// DWD's CLAT or CLON for an ICON grid, one file per call, in either order
+    /// (ADR-0019). Once a grid has both, every message on it is placed; list
+    /// again and its `placement` reads `"placed"`. The same call as the Node
+    /// addon's `attachGrid`.
+    ///
+    /// The bytes are copied into linear memory. Each coordinate message must
+    /// match a message in this file on its grid UUID, grid number, reference
+    /// number and point count. Throws `invalid_option` when one matches none
+    /// (the detail names the parts that differ), when the bytes hold no CLAT
+    /// or CLON, or when this file already has that half of that grid;
+    /// `unsupported` for coordinates from a center other than DWD;
+    /// `unsupported_format` for bytes that are no GRIB2 file; `decode` for
+    /// coordinates that are no positions; and `wrong_addressing` on a NetCDF
+    /// file or a store. A call that throws keeps nothing.
+    #[wasm_bindgen(js_name = attachGrid)]
+    pub fn attach_grid(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        let session = self.session.as_mut().ok_or_else(|| closed("handle"))?;
+        session.attach_grid(bytes.to_vec()).map_err(throw)
+    }
+
     /// Whether `u` and `v` are the two components of one vector, by the
     /// parameter each names (#1049): `"recognized"`, `"swapped"` (a pair in
     /// the wrong order), `"not_a_pair"`, or `"unknown"` when a field has no

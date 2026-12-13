@@ -1054,6 +1054,27 @@ impl Handle {
         self.message_listing(index).map_err(|e| e.throw(&env))
     }
 
+    /// Attach the cell coordinates of an unstructured grid from another file:
+    /// DWD's CLAT or CLON for an ICON grid, one file per call, in either order
+    /// (ADR-0019). Once a grid has both, every message on it is placed; list
+    /// again and its `placement` reads `"placed"`. The same call as the
+    /// browser module's `attachGrid`.
+    ///
+    /// The bytes are copied. Each coordinate message must match a message in
+    /// this file on its grid UUID, grid number, reference number and point
+    /// count. Throws with `code: "invalid_option"` when one matches none (the
+    /// detail names the parts that differ), when the bytes hold no CLAT or
+    /// CLON, or when this file already has that half of that grid; with
+    /// `"unsupported"` for coordinates from a center other than DWD; with
+    /// `"unsupported_format"` for bytes that are no GRIB2 file; with
+    /// `"decode"` for coordinates that are no positions; and with
+    /// `"wrong_addressing"` on a NetCDF file or a store. A call that throws
+    /// keeps nothing.
+    #[napi(js_name = "attachGrid")]
+    pub fn attach_grid_for_js(&mut self, env: Env, bytes: Uint8Array) -> napi::Result<()> {
+        self.attach_grid(bytes.to_vec()).map_err(|e| e.throw(&env))
+    }
+
     /// The variables a slice can be drawn from, each with its axes and the
     /// image axes detected on it: the API's `VariableInfo`, as the browser
     /// module returns it. Empty for a message stream.
@@ -1527,6 +1548,25 @@ impl Handle {
     pub(crate) fn message(&self, index: u32) -> Result<serde_json::Value, RenderError> {
         let stream = self.messages("message")?;
         to_js(serde_json::to_value(stream.session.message(index)?))
+    }
+
+    /// See `attach_grid_for_js`.
+    pub(crate) fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), RenderError> {
+        let stream = match self.inner.as_mut() {
+            None => return Err(Error::closed("handle").into()),
+            Some(Inner::Grib1(h)) => &mut h.stream,
+            Some(Inner::Grib2(h)) => &mut h.stream,
+            // As `Session::attach_grid` refuses a container of variables.
+            Some(Inner::Netcdf(_) | Inner::Zarr(_)) => {
+                return Err(wrong_addressing(
+                    Addressing::Variables,
+                    "`attachGrid` places messages on a §3.101 grid, and a container of \
+                     variables holds none",
+                ));
+            }
+        };
+        stream.session.attach_grid(bytes)?;
+        Ok(())
     }
 
     /// See `message_listing_for_js`.
