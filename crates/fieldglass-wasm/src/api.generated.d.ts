@@ -394,6 +394,29 @@ export interface CombineOpInfo {
 }
 
 /**
+ * Which way a vector's two components run (#1075): east and north, or along
+ * the grid's own axes.
+ *
+ * GRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3
+ * bit 5), which
+ * `MessageInfo::component_frame` reads. What
+ * `component_frame` and the `render::VectorOptions::component_frame` field
+ * take in place of the `grid_relative` booleans they took before. A
+ * JavaScript host sends it by name.
+ */
+export type ComponentFrame =
+  /**
+   * `u` runs east and `v` north, at every cell. The default.
+   */
+  | "earth_relative"
+  /**
+   * `u` runs along the grid's `x` axis and `v` along its `y` axis, which
+   * on a projected grid turn away from east and north by the grid's
+   * convergence angle. HRRR and NAM state this.
+   */
+  | "grid_relative";
+
+/**
  * The color range contours are spaced over when no levels are named: the
  * range fields of `PaletteOptions`, so a host sends contours the range it
  * renders with and the two agree (#1155). Every field `None` is the field's
@@ -422,6 +445,10 @@ export interface ContourOptions {
 
 /**
  * How a decode should be shaped.
+ *
+ * A key this does not take is refused, not ignored (#1075): a misspelt
+ * `dType` read as nothing would decode at the source's own width and say
+ * nothing.
  */
 export interface DecodeOptions {
   /**
@@ -456,6 +483,9 @@ export interface DimensionInfo {
  * A type of its own rather than a field on `DecodeOptions`, because the two
  * decodes return different types: `decode` a `Field`, whose values are the
  * file's, and `decode_display` a `DisplayField`, whose values may not be.
+ *
+ * A key this does not take is refused, not ignored, as on
+ * `DecodeOptions`.
  */
 export interface DisplayDecodeOptions {
   /**
@@ -3687,16 +3717,22 @@ export interface VectorMismatch {
 /**
  * How to draw a vector field: which cells get an arrow, how long the arrows
  * are, and which way the components point (#241).
+ *
+ * A key this does not take is refused, not ignored (#1075): the
+ * `gridRelative` boolean that `componentFrame` replaced, read as nothing,
+ * would draw a grid-relative pair as east and north.
  */
 export interface VectorOptions {
   /**
-   * **Are the components along the grid's axes rather than east and north?**
+   * **Do the components run along the grid's axes, or east and north?**
    *
    * GRIB says so in its resolution flags, and the common projected files —
-   * HRRR, NAM — set it. Drawn as if they were east and north, a grid-relative
-   * pair points wrong by the grid's convergence angle: up to tens of degrees
-   * away from the projection's central meridian. When this is set the
-   * components are rotated through the grid's own north, per cell.
+   * HRRR, NAM — say the grid's axes. Drawn as if they were east and north, a
+   * grid-relative pair points wrong by the grid's convergence angle: up to
+   * tens of degrees away from the projection's central meridian. A
+   * grid-relative pair is rotated through the grid's own north, per cell.
+   * Left out, earth-relative. An unknown name is refused with the nearest
+   * one suggested.
    *
    * **One frame for both components.** GRIB states it per message, so a
    * caller pairing two messages must check they agree before setting it: a
@@ -3705,7 +3741,7 @@ export interface VectorOptions {
    * `component_frame` refuses such a pair and
    * resolves this from the frames the two messages state (#805).
    */
-  gridRelative?: boolean;
+  componentFrame?: ComponentFrame;
   /**
    * The speed the longest arrow stands for.
    *

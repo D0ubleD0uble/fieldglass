@@ -210,7 +210,7 @@ fn grid_relative_components_agree_with_earth_relative_on_a_latlon_grid() {
     )
     .expect("arrows");
     let mut grid_relative = VectorOptions::new();
-    grid_relative.grid_relative = true;
+    grid_relative.component_frame = fieldglass::ComponentFrame::GridRelative;
     let grid = one_grid(
         &source(&geometry, "latlon"),
         &u,
@@ -270,10 +270,10 @@ fn grid_relative_and_earth_relative_part_company_on_a_lambert_grid() {
         fieldglass::Resampling::Nearest,
     );
     let mut grid_relative = VectorOptions::new();
-    grid_relative.grid_relative = true;
+    grid_relative.component_frame = fieldglass::ComponentFrame::GridRelative;
     grid_relative.spacing = Some(6);
     let mut earth_relative = grid_relative.clone();
-    earth_relative.grid_relative = false;
+    earth_relative.component_frame = fieldglass::ComponentFrame::EarthRelative;
 
     let source = source(&geometry, "lambert");
     let grid = shafts(&one_grid(&source, &u, &v, &options, &grid_relative).expect("arrows"));
@@ -1350,4 +1350,29 @@ fn a_v_on_another_grid_is_refused_as_combine_refuses_it() {
     )
     .expect("two equal geometries align");
     assert!(!shafts(&arrows).is_empty());
+}
+
+/// `MessageInfo::component_frame` reads the frame a message states (#1075):
+/// the CMC wind file states grid-relative components (GRIB1 GDS octet 17,
+/// bit 5 set; eccodes `uvRelativeToGrid` 1) and the ECMWF one earth-relative
+/// (`uvRelativeToGrid` 0).
+#[test]
+fn a_message_states_its_component_frame() {
+    /// Embedded rather than read, so the test runs under wasm32 too.
+    const GRID: &[u8] =
+        include_bytes!("../../fieldglass-grib1/tests/fixtures/ieee32_cmc_wind.grib1");
+    const EARTH: &[u8] =
+        include_bytes!("../../fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1");
+    let frame = |bytes: &[u8]| {
+        fieldglass::Session::open(bytes.to_vec())
+            .expect("the fixture opens")
+            .message(0)
+            .expect("message 0")
+            .component_frame()
+    };
+    assert_eq!(frame(GRID), Some(fieldglass::ComponentFrame::GridRelative));
+    assert_eq!(
+        frame(EARTH),
+        Some(fieldglass::ComponentFrame::EarthRelative)
+    );
 }

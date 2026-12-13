@@ -432,14 +432,15 @@ export type GridTarget = GridField | CombinedFields;
 
 /** Two lines combined point by point under `op` (#1208): the line plot
  *  through a Compare map. Both run along the same `alongDim`. Along an axis of
- *  the map (`holdB` false) `b` is read along it too; along a held axis
- *  (`holdB` true) `b` is its one cell at its own position, its entry for
- *  `alongDim` included, combined with every step of `a`. */
+ *  the map (`readB: "along"`) `b` is read along it too; along a held axis
+ *  (`readB: "held"`) `b` is its one cell at its own position, its entry for
+ *  `alongDim` included, combined with every step of `a`. Any other name, and
+ *  the `holdB` boolean it replaced, throws `invalid_option` (#1075). */
 export interface CombinedLines {
   a: LineRequest;
   b: LineRequest;
   op: string;
-  holdB: boolean;
+  readB: "along" | "held";
 }
 
 /** The polylines an overlay projects (#72): flat `[lat, lon, …]` and how many
@@ -457,13 +458,14 @@ export interface ContourSpacing {
 
 /** Two messages drawn as arrows (#241). `u` eastward and `v` northward, or
  *  along the grid's own axes, as each message's `MessageInfo.uvRelativeToGrid`
- *  reports; `gridRelative` overrides the frame the pair states, and left out
- *  the pair's own is used. */
+ *  reports; `componentFrame` overrides the frame the pair states, and left out
+ *  the pair's own is used. Any other name, and the `gridRelative` boolean it
+ *  replaced, throws `invalid_option` (#1075). */
 export interface VectorPair {
   u: number;
   v: number;
   spacing?: number;
-  gridRelative?: boolean;
+  componentFrame?: "earth_relative" | "grid_relative";
 }
 
 /** A variable's two image axes, without a position on the rest: all that
@@ -571,7 +573,7 @@ export interface Handle {
    *  `line.sliceIndices` — the entry for `alongDim` is ignored (#172). */
   decodeLine(line: LineRequest, options?: DecodeOptions | null): LineResult;
   /** One line through a combined map (#1208): `a` and `b` along the same
-   *  axis, combined point by point; see {@link CombinedLines} for `holdB`.
+   *  axis, combined point by point; see {@link CombinedLines} for `readB`.
    *  The point at `a`'s entry is the map's value. Named as `a`'s line. */
   decodeLineCombined(line: CombinedLines, options?: DecodeOptions | null): LineResult;
   /** Decode a message to draw, at a reduced resolution (#1082): `reduction`
@@ -606,7 +608,8 @@ export interface Handle {
   zonalMean(target: GridTarget): LineResult;
   /** One field as CSV, as its UTF-8 bytes to write straight to disk (#341).
    *  `format` is `"matrix"` (a 2-D grid of values) or `"long"` (a
-   *  `lat,lon,value` table); missing points are empty value cells. */
+   *  `lat,lon,value` table); missing points are empty value cells. Any other
+   *  format throws `invalid_option`, with the nearest suggested. */
   exportCsv(field: GridField, format: "matrix" | "long"): Uint8Array;
   /** Where the slice on these image axes sits (#574). Decodes nothing. */
   sliceGrid(axes: SliceAxes): SliceGrid;

@@ -222,6 +222,24 @@ equal(
   /did you mean "mean"\?/.test(refusal(() => handle.combine(full, full, 'mena'))?.[1] ?? ''),
   true,
 );
+// The decode options refuse a key they do not read (#1075): a misspelt
+// `dType` used to decode at the source's own width, as the addon did.
+equal(
+  'decode refuses a misspelt dtype key and names dtype',
+  refusal(() => handle.decode(0, { dType: 'f32' })),
+  ['invalid_option', 'unknown option "dType"; did you mean "dtype"? (expected "dtype")'],
+);
+equal(
+  'decodeDisplay refuses a key it does not read',
+  refusal(() => handle.decodeDisplay(0, { reducton: 1 })),
+  ['invalid_option', 'unknown option "reducton"; did you mean "reduction"? (expected "reduction" or "dtype")'],
+);
+equal(
+  'a dtype one slip away is named',
+  /unknown dtype "F32"; did you mean "f32"\?/.test(refusal(() => handle.decode(0, { dtype: 'F32' }))?.[1] ?? ''),
+  true,
+);
+equal('the decode keys it reads still decode', handle.decode(0, { dtype: 'f64' }).dtype(), 'f64');
 
 // --- refusals -----------------------------------------------------------------
 equal(
