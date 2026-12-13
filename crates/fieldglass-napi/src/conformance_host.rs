@@ -593,7 +593,7 @@ fn this_host_agrees_with_the_conformance_suite() {
     // op as well as in the total below.
     for (op, want) in [
         ("AxisValues", 14),
-        ("MessageListing", 16),
+        ("MessageListing", 17),
         ("VectorMismatch", 41),
     ] {
         assert_eq!(

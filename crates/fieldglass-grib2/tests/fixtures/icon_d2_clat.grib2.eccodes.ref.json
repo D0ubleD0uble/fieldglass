@@ -1,0 +1,123 @@
+{
+  "messages": [
+    {
+      "discipline": 0,
+      "editionNumber": 2,
+      "totalLength": 585941,
+      "centre": 78,
+      "subCentre": 255,
+      "significanceOfReferenceTime": 1,
+      "dataDate": 20261212,
+      "dataTime": 0,
+      "productionStatusOfProcessedData": 0,
+      "typeOfProcessedData": 1,
+      "gridDefinitionTemplateNumber": 101,
+      "shapeOfTheEarth": 6,
+      "numberOfDataPoints": 542040,
+      "numberOfGridUsed": 47,
+      "numberOfGridInReference": 1,
+      "uuidOfHGrid": "c6b12daa91ad64045b26c1b6452a2a20",
+      "productDefinitionTemplateNumber": 0,
+      "parameterCategory": 191,
+      "parameterNumber": 1,
+      "typeOfGeneratingProcess": 2,
+      "indicatorOfUnitOfTimeRange": 0,
+      "forecastTime": 0,
+      "typeOfFirstFixedSurface": 1,
+      "scaleFactorOfFirstFixedSurface": 0,
+      "scaledValueOfFirstFixedSurface": 0,
+      "typeOfSecondFixedSurface": 255,
+      "scaleFactorOfSecondFixedSurface": null,
+      "scaledValueOfSecondFixedSurface": null,
+      "dataRepresentationTemplateNumber": 42,
+      "referenceValue": 43.044,
+      "binaryScaleFactor": -12,
+      "decimalScaleFactor": 0,
+      "bitsPerValue": 16,
+      "bitMapIndicator": 255
+    }
+  ],
+  "values": [
+    {
+      "count": 542040,
+      "numberOfMissing": 0,
+      "minimum": 43.044,
+      "maximum": 58.1647,
+      "average": 50.672,
+      "sample": [
+        [
+          0,
+          58.0379
+        ],
+        [
+          33877,
+          55.5006
+        ],
+        [
+          67754,
+          56.1056
+        ],
+        [
+          101631,
+          57.7403
+        ],
+        [
+          135508,
+          56.4261
+        ],
+        [
+          169385,
+          53.0084
+        ],
+        [
+          203262,
+          54.5128
+        ],
+        [
+          237139,
+          52.7442
+        ],
+        [
+          271016,
+          49.368
+        ],
+        [
+          304893,
+          49.3741
+        ],
+        [
+          338770,
+          50.7591
+        ],
+        [
+          372647,
+          49.0606
+        ],
+        [
+          406524,
+          46.994
+        ],
+        [
+          440401,
+          47.9618
+        ],
+        [
+          474278,
+          46.7799
+        ],
+        [
+          508155,
+          44.2836
+        ],
+        [
+          542032,
+          43.7557
+        ],
+        [
+          542039,
+          43.6568
+        ]
+      ]
+    }
+  ]
+}

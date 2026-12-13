@@ -1641,6 +1641,9 @@ fn render_display_grid(
     if field.closed {
         return Err(closed_display_grid());
     }
+    // As `render_placed` asks, and before the options are read: a display
+    // grid `Session` would not draw is not drawn here either (ADR-0019 D7).
+    field.placed.drawable()?;
     let full: Option<fieldglass::Stats> =
         match handle::object_or_absent(full_stats, "full-field stats")? {
             None => None,
@@ -3234,6 +3237,7 @@ impl NetcdfFile {
             scan,
             family,
             points_per_row: None,
+            undrawable: None,
         })
     }
 
@@ -3407,6 +3411,7 @@ impl ZarrSlice {
             scan: field.georef.scan,
             family: field.georef.label.clone(),
             points_per_row: field.georef.points_per_row.clone(),
+            undrawable: field.georef.check_drawable().err(),
             geometry: kept_grid(kept, &geometry)
                 .map_or_else(|| std::sync::Arc::new(geometry), std::sync::Arc::clone),
         };
@@ -4275,6 +4280,7 @@ fn render_placed(
     raw: &[Option<f64>],
     options: &RenderOptions,
 ) -> Result<RenderedGrid, RenderError> {
+    placed.drawable()?;
     render_over(
         Some((warps, &placed.geometry)),
         &placed.source(),
@@ -4459,6 +4465,11 @@ struct Placed {
     /// A reduced grid's points per row, so the long CSV and the zonal mean read
     /// the points the file holds rather than every widened cell (#244).
     points_per_row: Option<Vec<u32>>,
+    /// The refusal `fieldglass::Georef::check_drawable` gives this
+    /// placement (ADR-0019 D7), kept so the drawing entry points refuse what
+    /// `Session` refuses, in its words, while the values still decode and
+    /// export. `None` for every placement but `grid_unresolved`.
+    undrawable: Option<fieldglass::Error>,
 }
 
 impl Placed {
@@ -4468,7 +4479,9 @@ impl Placed {
     /// whose geometry has no dimensions, and `resolved` decodes first — so the
     /// shape is always stated; `0` is never what a display reads.
     fn from_georef(georef: fieldglass::Georef) -> Self {
+        let undrawable = georef.check_drawable().err();
         Self {
+            undrawable,
             ni: georef.ni.unwrap_or_default(),
             nj: georef.nj.unwrap_or_default(),
             scan: georef.scan,
@@ -4489,8 +4502,17 @@ impl Placed {
             scan,
             family: geometry.label().to_string(),
             points_per_row: None,
+            undrawable: None,
             geometry: std::sync::Arc::new(geometry),
         }
+    }
+
+    /// `Ok` unless `Session` would refuse to draw this placement; see
+    /// [`undrawable`](Self::undrawable).
+    fn drawable(&self) -> Result<(), RenderError> {
+        self.undrawable
+            .clone()
+            .map_or(Ok(()), |e| Err(RenderError::Api(e)))
     }
 
     /// This placement as the projection pipeline's input.
@@ -4588,6 +4610,7 @@ fn project_contours_impl(
     options: &RenderOptions,
     interval: Option<f64>,
 ) -> Result<ProjectedPolylines, RenderError> {
+    placed.drawable()?;
     let engine = engine_options(options);
     warps
         .contour_polylines(&placed.geometry, &placed.source(), raw, &engine, interval)
@@ -4806,6 +4829,12 @@ fn probe_placed(
     px: u32,
     py: u32,
 ) -> Result<Option<ProbeResult>, RenderError> {
+    // No cell of a field `Session` would not draw has a position: `None`, as
+    // `Session::probe` answers (ADR-0019 D7). Every placed probe, a combined
+    // map's included, comes through here.
+    if placed.undrawable.is_some() {
+        return Ok(None);
+    }
     probe_over(
         Some((warps, &placed.geometry)),
         &placed.source(),
@@ -10960,5 +10989,89 @@ mod grouped_metadata_name_tests {
             .map(|u| u.name.as_str())
             .collect();
         assert_eq!(names, [format!("PRODUCT/{bare}")]);
+    }
+}
+
+/// ADR-0019 D7 through this host's own pipeline (#1985): an ICON field with
+/// no coordinates attached is decoded but never drawn or probed, as `Session`
+/// refuses it. This host paints and probes without going through
+/// `Session::render` or `Session::probe`, so each of its entry points is
+/// asked here, under `projection: "source"`, where the row would otherwise
+/// paint as a 542,040 by 1 strip and a probe would read a cell of it.
+#[cfg(test)]
+mod grid_unresolved_tests {
+    use super::*;
+
+    const ICON: &[u8] = include_bytes!("../../fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2");
+
+    fn source() -> RenderOptions {
+        RenderOptions {
+            projection: "source".to_string(),
+            projection_preset: None,
+            center_lat: None,
+            center_lon: None,
+            resampling: "nearest".to_string(),
+            flip_y: false,
+            range_min: None,
+            range_max: None,
+            range_center: None,
+            bounds_lat_min: None,
+            bounds_lat_max: None,
+            bounds_lon_min: None,
+            bounds_lon_max: None,
+            colormap: None,
+            reverse_colormap: None,
+            colormap_table: None,
+            scale_mode: None,
+            width: None,
+            height: None,
+        }
+    }
+
+    fn assert_refused<T>(what: &str, result: Result<T, RenderError>) {
+        match result {
+            Ok(_) => panic!("{what}: drew a grid_unresolved field"),
+            Err(RenderError::Api(e)) => assert_eq!(e.code(), "unsupported", "{what}: {e}"),
+            Err(e) => panic!("{what}: refused in this host's words, not the engine's: {e}"),
+        }
+    }
+
+    #[test]
+    fn nothing_draws_a_grid_unresolved_field() {
+        let handle = Grib2File::from_vec(ICON.to_vec()).expect("parses");
+        let options = source();
+        assert_refused("renderGrid", handle.stream.render(0, &options));
+        assert_refused(
+            "renderGrid combined",
+            handle.stream.render_combined(0, 0, "a_minus_b", &options),
+        );
+        // A manual range, so the display path needs no full-field stats and
+        // nothing but the refusal stops it painting.
+        let mut ranged = source();
+        ranged.range_min = Some(250.0);
+        ranged.range_max = Some(300.0);
+        let display = handle.decode_display(0, None).expect("decodes for display");
+        assert_refused(
+            "renderDisplayGrid",
+            handle.render_display(&display, None, &ranged),
+        );
+    }
+
+    /// The cell the review read 277.003 K from, a quarter of the way along
+    /// the row, alone and as a combined map.
+    #[test]
+    fn nothing_probes_a_grid_unresolved_field() {
+        let handle = Grib2File::from_vec(ICON.to_vec()).expect("parses");
+        let options = source();
+        let probed = handle
+            .stream
+            .probe(0, &options, 135_510, 0)
+            .expect("answers");
+        assert!(probed.is_none(), "probePixel read {probed:?}");
+        let combined = handle
+            .stream
+            .probe_combined(0, 0, "a_minus_b", &options, 135_510, 0)
+            .expect("answers");
+        assert!(combined.is_none(), "combined probePixel read {combined:?}");
     }
 }

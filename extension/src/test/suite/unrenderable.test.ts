@@ -111,6 +111,12 @@ const CASES: Case[] = [
     placement: "predefined_unresolved",
     reason: /^the message names a predefined grid that Fieldglass doesn't have\.$/,
   },
+  {
+    name: "an unstructured grid whose positions are in another file (3.101, #1985)",
+    bytes: () => grib2("icon_d2_t_2m.grib2"),
+    placement: "grid_unresolved",
+    reason: /^the grid's cell positions are in a separate file, which Fieldglass can't open alongside this one yet\.$/,
+  },
 ];
 
 /** The note in place of the Render button, as text. */

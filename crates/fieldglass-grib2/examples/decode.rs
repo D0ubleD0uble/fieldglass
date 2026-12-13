@@ -23,7 +23,7 @@ const REGULAR_LATLON: &[u8] = include_bytes!("../tests/fixtures/regular_latlon_s
 const REDUCED_GAUSSIAN: &[u8] =
     include_bytes!("../tests/fixtures/reduced_gaussian_pressure_level.grib2");
 
-/// A HEALPix field (§3.101): a list of pixels, with no rows and columns to
+/// A HEALPix field (§3.150): a list of pixels, with no rows and columns to
 /// report, so it takes the skip branch below rather than the scalar decode.
 const HEALPIX: &[u8] = include_bytes!("../tests/fixtures/healpix_n2_nested.grib2");
 

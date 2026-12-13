@@ -213,6 +213,15 @@ impl From<&GridDefinitionSection> for GridGeometry {
                 Some(params) => Self::Geostationary(params),
                 None => declined(gds),
             },
+            // An unstructured grid has no geometry of its own until its
+            // coordinates arrive from another file (ADR-0019). It carries the
+            // section's fingerprint, which covers the UUID, the grid and
+            // reference numbers and the point count, so two fields on
+            // different meshes never line up by the family name alone (#962).
+            GridTemplate::Unstructured(_) => Self::Unsupported {
+                label: gds.template_name(),
+                declared: Some(gds.fingerprint),
+            },
             _ => Self::Unsupported {
                 label: gds.template_name(),
                 declared: None,
