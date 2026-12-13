@@ -248,3 +248,56 @@ fn a_subset_precision_the_decode_refuses_reports_no_counts() {
     assert!(r.decode_spectral_message(0).is_err());
     assert_eq!(r.spectral_counts_disagree(0), None);
 }
+
+/// The sub-truncation sweep (ECC-2337), as in `fieldglass-grib1`: a 5.51
+/// subset `JS`, `KS`, `MS` (§5 octets 25-30) that is not triangular, or that
+/// exceeds `J`, is refused, so it reports no counts even where §5's count
+/// disagrees.
+#[test]
+fn a_sub_truncation_that_is_not_triangular_or_exceeds_j_is_refused() {
+    let original = include_bytes!("fixtures/spectral_complex_t63_values_100.grib2");
+    let s5 = section(original, 5);
+    let subset = |b: &[u8]| -> [u16; 3] {
+        [24, 26, 28].map(|at| u16::from_be_bytes([b[s5 + at], b[s5 + at + 1]]))
+    };
+    assert_eq!(subset(original), [20, 20, 20], "the fixture's subset");
+    assert!(
+        reader(original).spectral_counts_disagree(0).is_some(),
+        "the fixture's note"
+    );
+    for (js, ks, ms, why) in [
+        (21u16, 20u16, 20u16, "is not triangular"),
+        (20, 20, 21, "is not triangular"),
+        (64, 64, 64, "exceeds the truncation"),
+    ] {
+        let mut bytes = original.to_vec();
+        for (at, v) in [(24, js), (26, ks), (28, ms)] {
+            bytes[s5 + at..s5 + at + 2].copy_from_slice(&v.to_be_bytes());
+        }
+        assert_eq!(subset(&bytes), [js, ks, ms], "the edit landed");
+        let r = reader(&bytes);
+        assert!(
+            r.decode_spectral_message(0).is_err(),
+            "JS={js} KS={ks} MS={ms} {why}"
+        );
+        assert_eq!(
+            r.spectral_counts_disagree(0),
+            None,
+            "JS={js} KS={ks} MS={ms} {why}"
+        );
+    }
+}
+
+/// More than 32 bits per value is refused by both packings, so such a message
+/// reports no counts, even with §7 octets past what the width would read.
+#[test]
+fn a_width_the_decode_refuses_reports_no_counts() {
+    for (original, read) in [
+        (SIMPLE, (4159usize * 33).div_ceil(8)),
+        (COMPLEX, 462 * 4 + (3698usize * 33).div_ceil(8)),
+    ] {
+        let r = reader(&repacked(original, 33, read + 8));
+        assert!(r.decode_spectral_message(0).is_err());
+        assert_eq!(r.spectral_counts_disagree(0), None);
+    }
+}

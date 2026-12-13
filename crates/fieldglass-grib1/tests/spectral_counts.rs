@@ -206,3 +206,17 @@ fn a_packed_run_ending_inside_an_octet_is_counted_to_that_octet() {
         assert_eq!(short.spectral_counts_disagree(0), None, "{bits} bits");
     }
 }
+
+/// More than 32 bits per value is refused, so such a message reports no
+/// counts, even with octets past what the width would read.
+#[test]
+fn a_width_the_decode_refuses_reports_no_counts() {
+    for (original, end) in [
+        (SIMPLE, 15 + (4159usize * 33).div_ceil(8)),
+        (COMPLEX, 18 + 462 * 4 + (3698usize * 33).div_ceil(8)),
+    ] {
+        let r = reader(&repacked(original, 33, end + end % 2 + 8));
+        assert!(r.decode_spectral_message(0).is_err());
+        assert_eq!(r.spectral_counts_disagree(0), None);
+    }
+}
