@@ -24,8 +24,8 @@ import { extensionPath, type Msg, openEditor, openReal, pageNumberOf, provider, 
 const NBM = () => path.join(extensionPath(), "..", "crates", "fieldglass", "tests", "fixtures", "nbm_core_co_apcp.grib2");
 
 /** The slow request: the whole field reprojected onto a world map. */
-const SLOW = { projection: "mollweide", resampling: "bilinear", flipY: false };
-const QUICK = { projection: "source", resampling: "nearest", flipY: false };
+const SLOW = { projection: "mollweide", resampling: "bilinear", orientation: "north_up" };
+const QUICK = { projection: "source", resampling: "nearest", orientation: "north_up" };
 
 async function nbmPanel(): Promise<{ panel: RealPanel; close: () => void }> {
   const p = await provider();

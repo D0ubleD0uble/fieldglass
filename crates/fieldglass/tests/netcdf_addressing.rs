@@ -75,7 +75,11 @@ fn a_sliced_field_goes_through_the_same_operations_a_message_does() {
         .palette(&field, &PaletteOptions::default())
         .expect("palette");
     let raster = session
-        .render(&field, &PaletteOptions::default(), false)
+        .render(
+            &field,
+            &PaletteOptions::default(),
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("render");
     assert_eq!(
         raster.rgba.len(),

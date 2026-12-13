@@ -93,7 +93,7 @@ function fixturePath(name: string): string {
 }
 
 function defaultRenderOptions(): RenderOptions {
-  return { projection: "source", resampling: "nearest", flipY: false };
+  return { projection: "source", resampling: "nearest", orientation: "north_up" };
 }
 
 // --------------------------------------------------------------------------
@@ -454,7 +454,7 @@ suite("Render pipeline", () => {
     const eqr: RenderOptions = {
       projection: "equirectangular",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const auto = handle.renderGrid(0, eqr);
 
@@ -508,7 +508,7 @@ suite("Render pipeline", () => {
     const merc = handle.renderGrid(0, {
       projection: "web_mercator",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     });
 
     // Web Mercator is a warped lat/lon target, so it echoes geographic bounds.
@@ -542,7 +542,7 @@ suite("Render pipeline", () => {
       centerLat: 55.0,
       centerLon: -100.0,
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     });
     // Azimuthal targets fit a disc to the raster — no lat/lon-box extent.
     assert.ok(
@@ -558,7 +558,7 @@ suite("Render pipeline", () => {
       projectionPreset: "north",
       centerLon: -45.0,
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     });
     assert.ok(polar.usedLatMin === undefined || polar.usedLatMin === null);
     assert.ok(/polar stereographic/.test(polar.projectionSummary), polar.projectionSummary);
@@ -1544,7 +1544,7 @@ suite("overlay projection (native)", () => {
     const eqr: RenderOptions = {
       projection: "equirectangular",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const out = handle.projectOverlay(0, eqr, { latlon: coast.latlon, ringLengths: coast.ringLengths });
     const total = Array.from(out.segLengths).reduce((a, b) => a + b, 0);
@@ -1574,7 +1574,7 @@ suite("overlay projection (native)", () => {
     const opts: RenderOptions = {
       projection: "web_mercator",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
       boundsLatMin: 86,
       boundsLatMax: 88,
       boundsLonMin: -10,
@@ -1624,7 +1624,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
 
     const warped = handle.renderGrid(
       { variable: sst.index, yDim: 2, xDim: 3, sliceIndices: indices },
-      { projection: "equirectangular", resampling: "nearest", flipY: false },
+      { projection: "equirectangular", resampling: "nearest", orientation: "north_up" },
     );
     assert.ok(warped.width > 0 && warped.height > 0);
     assert.ok(warped.usedLatMin !== undefined, "warp echoes its extent back");
@@ -1679,7 +1679,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       {
       projection: "equirectangular",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     },
     );
     assert.ok(auto.xy.length > 0, "auto-level contours produce runs");
@@ -1692,7 +1692,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     },
       { interval: 2 },
     );
@@ -1705,7 +1705,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     assert.ok(sst);
     const indices = sst.dims.map(() => 0);
     const [y, x] = [sst.detectedYDim ?? 2, sst.detectedXDim ?? 3];
-    const opts = { projection: "source" as const, resampling: "nearest" as const, flipY: false };
+    const opts = { projection: "source" as const, resampling: "nearest" as const, orientation: "north_up" as const };
 
     // A pixel well inside the 180×89 grid resolves to a cell.
     const r = handle.probePixel({ variable: sst.index, yDim: y, xDim: x, sliceIndices: indices }, opts, 90, 44);
@@ -1833,7 +1833,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     const coast = loadVectorLayer("coastline");
     const out = handle.projectOverlay(
       { variable: sst.index, yDim: 2, xDim: 3, sliceIndices: [] },
-      { projection: "equirectangular", resampling: "nearest", flipY: false },
+      { projection: "equirectangular", resampling: "nearest", orientation: "north_up" },
       { latlon: coast.latlon, ringLengths: coast.ringLengths },
     );
     const total = Array.from(out.segLengths).reduce((a, b) => a + b, 0);
@@ -1891,7 +1891,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       // And the default actually geolocates — reprojection is what #218 is for.
       const rendered = handle.renderGrid(
         { variable: v.index, yDim: y, xDim: x, sliceIndices: v.dims.map(() => 0) },
-        { projection: "equirectangular", resampling: "nearest", flipY: false },
+        { projection: "equirectangular", resampling: "nearest", orientation: "north_up" },
       );
       assert.ok(
         rendered.projectionSummary.includes("curvilinear"),
@@ -1944,7 +1944,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     );
     const rendered = handle.renderGrid(
       { variable: qa.index, yDim: spec.yDim, xDim: spec.xDim, sliceIndices: spec.sliceIndices },
-      { projection: "source", resampling: "nearest", flipY: false },
+      { projection: "source", resampling: "nearest", orientation: "north_up" },
     );
     assert.ok(rendered.width > 0 && rendered.height > 0, "the default plane draws");
 

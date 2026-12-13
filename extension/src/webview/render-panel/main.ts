@@ -188,7 +188,7 @@ interface Animation {
 interface PageOptions {
   projection: string;
   resampling: string;
-  flipY: boolean;
+  orientation: 'north_up' | 'flipped';
   colormap?: string;
   reverseColormap?: boolean;
   scaleMode?: string;
@@ -986,7 +986,7 @@ function drawnOptions() {
 // the one to come.
 function drawnFlipY() {
   const drawn = drawnOptions();
-  return drawn && typeof drawn.flipY === 'boolean' ? drawn.flipY : rowsFlipped();
+  return drawn && typeof drawn.orientation === 'string' ? drawn.orientation === 'flipped' : rowsFlipped();
 }
 
 // The projection of the image on screen (#1114): the provider's own
@@ -1783,9 +1783,9 @@ function currentOptions(render?: boolean): PageOptions {
     ? requestedProjection()
     : (document.getElementById('picker-projection') || {} as { value?: string }).value || 'source';
   const resampling = (document.getElementById('picker-resampling') || {} as { value?: string }).value || 'nearest';
-  const flipY = rowsFlipped();
+  const orientation = rowsFlipped() ? 'flipped' : 'north_up';
   const mode = document.querySelector<HTMLInputElement>('input[name="range-mode"]:checked');
-  const options: PageOptions = { projection, resampling, flipY };
+  const options: PageOptions = { projection, resampling, orientation };
   // Colors. The name is a registry name the Rust side knows; reverse
   // flips the ramp end-for-end.
   const cmapEl = document.getElementById('picker-colormap');
@@ -1862,7 +1862,7 @@ function currentOptions(render?: boolean): PageOptions {
   const drawn = render === true ? null : drawnOptions();
   if (drawn) {
     for (const key of [
-      'projection', 'projectionPreset', 'centerLat', 'centerLon', 'flipY',
+      'projection', 'projectionPreset', 'centerLat', 'centerLon', 'orientation',
       'boundsLatMin', 'boundsLatMax', 'boundsLonMin', 'boundsLonMax',
     ] as const) {
       if (drawn[key] === undefined || drawn[key] === null) delete (options as unknown as Record<string, unknown>)[key];
@@ -3130,7 +3130,7 @@ function overlayState() {
 function overlayKey() {
   const o = currentOptions();
   return JSON.stringify([
-    o.projection, o.projectionPreset, o.centerLat, o.centerLon, !!o.flipY,
+    o.projection, o.projectionPreset, o.centerLat, o.centerLon, o.orientation === 'flipped',
     o.boundsLatMin, o.boundsLatMax, o.boundsLonMin, o.boundsLonMax,
     o.width, o.height,
     drawnSpec() ? [drawnSpec()!.variableIndex, drawnSpec()!.yDim, drawnSpec()!.xDim] : null,
@@ -3152,7 +3152,7 @@ function contourKey() {
   const o = currentOptions();
   const iv = Number((document.getElementById('contour-interval') || {}).value);
   return JSON.stringify([
-    o.projection, o.projectionPreset, o.centerLat, o.centerLon, !!o.flipY,
+    o.projection, o.projectionPreset, o.centerLat, o.centerLon, o.orientation === 'flipped',
     o.boundsLatMin, o.boundsLatMax, o.boundsLonMin, o.boundsLonMax,
     o.width, o.height,
     lastPayload.usedMin, lastPayload.usedMax,
@@ -6285,7 +6285,7 @@ axisPending = {};
 // A kept picture's follow-up render waits for the axis on its own.
 if (!keptAtLoad && isCrossSection() && !yAxisKnown()) {
   awaitingYAxis = () => {
-    if (awaitingPick || rowsFlipped() === readyOptions.flipY) return;
+    if (awaitingPick || rowsFlipped() === (readyOptions.orientation === 'flipped')) return;
     // Not requestRender: the first paint may not have answered yet,
     // and this one has to follow it either way.
     postRerender();

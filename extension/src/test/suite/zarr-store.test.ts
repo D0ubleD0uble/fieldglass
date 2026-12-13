@@ -105,7 +105,7 @@ suite("Zarr store", () => {
       {
         projection: "equirectangular",
         resampling: "nearest",
-        flipY: false,
+        orientation: "north_up",
         colormap: "viridis",
       },
     );

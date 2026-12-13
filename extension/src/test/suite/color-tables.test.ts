@@ -216,7 +216,7 @@ suite("Imported color tables", () => {
     const rendered = handle.renderGrid(0, {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
       colormapTable: table,
     });
     const seen = new Set<string>();
@@ -232,7 +232,7 @@ suite("Imported color tables", () => {
         handle.renderGrid(0, {
           projection: "source",
           resampling: "nearest",
-          flipY: false,
+          orientation: "north_up",
           colormap: "viridis",
           colormapTable: table,
         }),

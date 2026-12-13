@@ -115,8 +115,15 @@ fn source_view_contours_on_a_lookup_grid_keep_their_fractional_positions() {
             let (field, values) = decoded(&session, var);
             let source = field.source();
             for requested_flip in [false, true] {
-                let mut options = RenderOptions::new("source", "nearest");
-                options.flip_y = requested_flip;
+                let mut options = RenderOptions::new(
+                    fieldglass::Projection::Source,
+                    fieldglass::Resampling::Nearest,
+                );
+                options.orientation = if requested_flip {
+                    fieldglass::Orientation::Flipped
+                } else {
+                    fieldglass::Orientation::NorthUp
+                };
                 let want = traced(
                     &values,
                     source.ni,

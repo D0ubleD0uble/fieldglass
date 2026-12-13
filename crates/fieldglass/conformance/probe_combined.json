@@ -12,7 +12,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -22,7 +22,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -35,7 +35,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -64,7 +66,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -74,7 +76,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -87,7 +89,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -116,7 +120,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -126,7 +130,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -139,7 +143,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -168,7 +174,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -178,7 +184,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -191,7 +197,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -220,7 +228,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -230,7 +238,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -243,7 +251,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -272,7 +282,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -282,7 +292,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": -30.0,
         "lon": -0.5,
         "levels": null,
@@ -295,7 +305,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -324,7 +336,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -334,7 +346,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -347,7 +359,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -376,7 +390,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -386,7 +400,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -399,7 +413,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -428,7 +444,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -438,7 +454,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -451,7 +467,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -480,7 +498,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -490,7 +508,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -503,7 +521,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": null,
@@ -526,7 +546,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -536,7 +556,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 120.0,
         "lon": 45.5,
         "levels": null,
@@ -549,7 +569,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -565,7 +587,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -575,7 +597,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -588,7 +610,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -609,7 +633,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -619,7 +643,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -632,7 +656,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -653,7 +679,7 @@
         "truncate": null,
         "shortRead": null,
         "dtype": null,
-        "bilinear": null,
+        "resampling": null,
         "bounds": null,
         "width": null,
         "height": null,
@@ -663,7 +689,7 @@
         "scale": null,
         "rangeMin": null,
         "rangeMax": null,
-        "flipY": null,
+        "orientation": null,
         "lat": 45.5,
         "lon": 120.0,
         "levels": null,
@@ -676,7 +702,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {

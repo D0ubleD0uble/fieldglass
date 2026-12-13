@@ -416,7 +416,7 @@ once.close();
 once.close();
 closedThrows('field.values', () => once.values());
 closedThrows('field.ni', () => once.ni());
-closedThrows('a closed field handed to render', () => handle.render(once, {}, false));
+closedThrows('a closed field handed to render', () => handle.render(once, {}, 'north_up'));
 once[Symbol.dispose]();
 
 // A slice across an axis of length 0 is refused, naming the axis, rather than

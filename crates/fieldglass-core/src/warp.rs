@@ -100,8 +100,12 @@ const POLAR_STEREO_EQUATOR_RHO: f64 = 2.0;
 ///
 /// `#[non_exhaustive]`, so a later release can add a method without a breaking
 /// change. A `match` outside this crate needs a wildcard arm;
-/// [`Resampling::as_str`] names every method.
+/// [`Resampling::as_str`] names every method, and
+/// [`FromStr`](std::str::FromStr) reads one back, refusing any other name with
+/// an [`UnknownName`](crate::UnknownName) that suggests the nearest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 #[non_exhaustive]
 pub enum Resampling {
     /// Take the nearest source cell's value unchanged.
@@ -112,6 +116,9 @@ pub enum Resampling {
 }
 
 impl Resampling {
+    /// Every method, in the order a picker lists them.
+    pub const ALL: [Resampling; 2] = [Resampling::Nearest, Resampling::Bilinear];
+
     /// Stable lowercase name, for a caption that says how a map was drawn.
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -136,6 +143,20 @@ impl Resampling {
             GridResampling::NearestOnly => Self::Nearest,
             GridResampling::Any => method,
         }
+    }
+}
+
+impl std::str::FromStr for Resampling {
+    type Err = crate::UnknownName;
+
+    /// The method an [`as_str`](Self::as_str) name names, exactly.
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|r| r.as_str() == name)
+            .ok_or_else(|| {
+                crate::UnknownName::new("resampling", name, &Self::ALL.map(|r| r.as_str()))
+            })
     }
 }
 
@@ -1941,6 +1962,19 @@ mod tests {
     fn each_method_has_its_caption_name() {
         assert_eq!(Resampling::Nearest.as_str(), "nearest");
         assert_eq!(Resampling::Bilinear.as_str(), "bilinear");
+    }
+
+    /// Each name parses back, and a near miss is refused with it (#1075).
+    #[test]
+    fn each_method_parses_from_its_name() {
+        for r in Resampling::ALL {
+            assert_eq!(r.as_str().parse::<Resampling>(), Ok(r));
+        }
+        let e = "Bilinear"
+            .parse::<Resampling>()
+            .expect_err("exact names only");
+        assert_eq!(e.suggestion(), Some("bilinear"));
+        assert_eq!(e.what(), "resampling");
     }
 
     /// Build a source grid whose value at `(i, j)` is `j * 100 + i` — the

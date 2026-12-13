@@ -63,7 +63,7 @@ function rng(seed) {
   };
 }
 
-const OPTS = { projection: 'equirectangular', resampling: 'nearest', flipY: false };
+const OPTS = { projection: 'equirectangular', resampling: 'nearest', orientation: 'north_up' };
 
 /** Probe `n` seeded on-grid pixels of the raster `target` paints. */
 function sample(h, target, label, args) {

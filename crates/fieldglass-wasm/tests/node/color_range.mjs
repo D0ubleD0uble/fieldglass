@@ -81,7 +81,7 @@ const allClear = (rgba) => rgba.every((b, i) => i % 4 !== 3 || b === 0);
   for (const scale of ['linear', 'log10']) {
     let raster = null;
     equal(`rule 1 (${scale}): render does not throw`, thrown(() => {
-      raster = handle.render(empty, { scale }, false);
+      raster = handle.render(empty, { scale }, 'north_up');
     }), null);
     equal(`rule 1 (${scale}): every pixel is transparent`, raster !== null && allClear(raster.rgba), true);
     equal(`rule 1 (${scale}): and the range is null`, raster && [raster.range.usedMin, raster.range.usedMax, raster.range.present], [null, null, 0]);
@@ -102,7 +102,7 @@ const allClear = (rgba) => rgba.every((b, i) => i % 4 !== 3 || b === 0);
   equal('rule 2: min alone, max from the data', [p.t0, p.t1], [76711, hi]);
   const q = handle.palette(field, { max: 60000 });
   equal('rule 2: max alone, min from the data', [q.t0, q.t1], [lo, 60000]);
-  const e = thrown(() => handle.render(field, { min: 100000 }, false));
+  const e = thrown(() => handle.render(field, { min: 100000 }, 'north_up'));
   equal('rule 2: refused as invalid_option', e && e.code, 'invalid_option');
   equal('rule 2: the refusal as fields', e && e.rangeRefusal, {
     reason: 'inverted',
@@ -152,7 +152,7 @@ for (const scale of ['linear', 'log10']) {
   }
 }
 {
-  const e = thrown(() => handle.render(field, { min: 0, scale: 'log10' }, false));
+  const e = thrown(() => handle.render(field, { min: 0, scale: 'log10' }, 'north_up'));
   equal('rule 4: log10 with a zero minimum', e && [e.rangeRefusal.reason, e.rangeRefusal.end], [
     'log10_not_positive',
     'min',
@@ -227,7 +227,7 @@ for (const scale of ['linear', 'log10']) {
     ['log10', { min: 60000, scale: 'log10' }],
     ['centered', { center: 80000 }],
   ]) {
-    const r = handle.render(field, options, false);
+    const r = handle.render(field, options, 'north_up');
     equal(`rule 7 (${label}): render's raster`, [r.rgba.constructor.name, r.width, r.height, r.rgba.length], [
       'Uint8Array',
       ni,
@@ -260,7 +260,7 @@ for (const scale of ['linear', 'log10']) {
     if (v < 60000) below += 1;
     if (v > 90000) above += 1;
   });
-  equal('rule 7: the range result of a clamped render', handle.render(field, { min: 60000, max: 90000 }, false).range, {
+  equal('rule 7: the range result of a clamped render', handle.render(field, { min: 60000, max: 90000 }, 'north_up').range, {
     usedMin: 60000,
     usedMax: 90000,
     rangeSource: 'manual',
@@ -272,7 +272,7 @@ for (const scale of ['linear', 'log10']) {
     total: ni * nj,
   });
   equal('rule 7: cells clamp at both ends', below > 0 && above > 0, true);
-  const auto = handle.render(field, null, false).range;
+  const auto = handle.render(field, null, 'north_up').range;
   equal('rule 7: an automatic range is the field\'s, with nothing outside it', [
     auto.usedMin,
     auto.usedMax,
@@ -280,8 +280,8 @@ for (const scale of ['linear', 'log10']) {
     auto.below,
     auto.above,
   ], [lo, hi, 'auto', 0, 0]);
-  equal('rule 7: one end given', handle.render(field, { max: 80000 }, false).range.rangeSource, 'manual_max');
-  equal('rule 7: a center is echoed', handle.render(field, { center: 80000 }, false).range.center, 80000);
+  equal('rule 7: one end given', handle.render(field, { max: 80000 }, 'north_up').range.rangeSource, 'manual_max');
+  equal('rule 7: a center is echoed', handle.render(field, { center: 80000 }, 'north_up').range.center, 80000);
 }
 
 field.free();

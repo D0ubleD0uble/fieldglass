@@ -47,7 +47,10 @@ fn assert_agrees(geometry: &GridGeometry, ni: u32, nj: u32) -> GridSupport {
     let src = source(geometry, ni, nj);
     let values = ramp((ni * nj) as usize);
     for projection in ["source", "equirectangular"] {
-        let options = RenderOptions::new(projection, "nearest");
+        let options = RenderOptions::new(
+            projection.parse().expect("a projection"),
+            fieldglass::Resampling::Nearest,
+        );
         let contours = contour_polylines(&src, &values, &options, None);
         assert_eq!(
             supports.contours,
@@ -92,7 +95,10 @@ fn a_list_of_cells_refuses_contours_and_arrows_with_a_reason() {
 
         let src = source(&geometry, ni, nj);
         let values = ramp(12);
-        let options = RenderOptions::new("source", "nearest");
+        let options = RenderOptions::new(
+            fieldglass::Projection::Source,
+            fieldglass::Resampling::Nearest,
+        );
         let why = contour_polylines(&src, &values, &options, None)
             .expect_err("no contours")
             .to_string();
@@ -160,7 +166,10 @@ fn a_one_row_or_one_column_latlon_grid_refuses_both_and_places_its_points() {
         let why = contour_polylines(
             &src,
             &ramp(12),
-            &RenderOptions::new("source", "nearest"),
+            &RenderOptions::new(
+                fieldglass::Projection::Source,
+                fieldglass::Resampling::Nearest,
+            ),
             None,
         )
         .expect_err("no contours")

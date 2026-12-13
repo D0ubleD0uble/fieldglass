@@ -662,6 +662,42 @@ pub(crate) fn object_arg<T: FromNapiValue>(
     Ok(T::from_unknown(value)?)
 }
 
+/// Every key an options object reads, as JavaScript spells it (#1075).
+///
+/// napi-rs reads an object by asking it for each field the type declares, so
+/// a key the type does not declare is never seen: `flipY: true` beside the
+/// `orientation` that replaced it painted north up, and `scale` for
+/// `scaleMode` painted linear. [`strict_object_arg`] checks the keys against
+/// this list first. `options_fields_match_the_declarations` holds each list to
+/// the type's own declaration in `index.d.ts`.
+pub(crate) trait Fields {
+    /// The keys, in declaration order.
+    const FIELDS: &'static [&'static str];
+}
+
+impl Fields for ContourSpacing {
+    const FIELDS: &'static [&'static str] = &["interval"];
+}
+
+/// [`object_arg`] for an options type, refusing a key it does not read, as
+/// `fieldglass::Error::unknown_option` words it, with its `invalid_option`
+/// code. The browser module refuses the same keys the same way.
+pub(crate) fn strict_object_arg<T: FromNapiValue + Fields>(
+    env: &Env,
+    value: Unknown<'_>,
+    what: &str,
+) -> Result<T, RenderError> {
+    if value.get_type()? == napi::ValueType::Object && !value.is_array()? && !is_binary(env, value)?
+    {
+        let object = napi::bindgen_prelude::Object::from_unknown(value)?;
+        let keys = napi::bindgen_prelude::Object::keys(&object)?;
+        if let Some(key) = keys.iter().find(|key| !T::FIELDS.contains(&key.as_str())) {
+            return Err(fieldglass::Error::unknown_option(key, T::FIELDS).into());
+        }
+    }
+    object_arg(env, value, what)
+}
+
 /// [`object_arg`] for an argument that may be left out. napi reads `null` and
 /// `undefined` as `None` before this is asked, so they stay the default.
 pub(crate) fn object_arg_or_absent<T: FromNapiValue>(
@@ -1208,7 +1244,8 @@ impl Handle {
     ) -> napi::Result<RenderedGrid> {
         let throw = |e: RenderError| e.throw(&env);
         let target = target_arg(&env, target, "target").map_err(throw)?;
-        let options = object_arg(&env, options, "options object").map_err(throw)?;
+        let options =
+            strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         self.render_grid(target, options).map_err(throw)
     }
 
@@ -1227,7 +1264,8 @@ impl Handle {
         let throw = |e: RenderError| e.throw(&env);
         let full_stats =
             object_arg_or_absent(&env, full_stats, "full-field stats").map_err(throw)?;
-        let options = object_arg(&env, options, "options object").map_err(throw)?;
+        let options =
+            strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         self.render_display_grid(field, full_stats, &options)
             .map_err(throw)
     }
@@ -1247,7 +1285,8 @@ impl Handle {
     ) -> napi::Result<ProjectedOverlay> {
         let throw = |e: RenderError| e.throw(&env);
         let target = target_arg(&env, target, "target").map_err(throw)?;
-        let options = object_arg(&env, options, "options object").map_err(throw)?;
+        let options =
+            strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         let lines = object_arg(&env, lines, "polylines").map_err(throw)?;
         self.project_overlay(target, options, lines).map_err(throw)
     }
@@ -1266,8 +1305,11 @@ impl Handle {
     ) -> napi::Result<ProjectedOverlay> {
         let throw = |e: RenderError| e.throw(&env);
         let target = target_arg(&env, target, "target").map_err(throw)?;
-        let options = object_arg(&env, options, "options object").map_err(throw)?;
-        let spacing = object_arg_or_absent::<ContourSpacing>(&env, spacing, "contour spacing")
+        let options =
+            strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
+        let spacing = spacing
+            .map(|s| strict_object_arg::<ContourSpacing>(&env, s, "contour spacing"))
+            .transpose()
             .map_err(throw)?;
         self.project_contours(target, options, spacing.and_then(|s| s.interval))
             .map_err(throw)
@@ -1287,7 +1329,8 @@ impl Handle {
     ) -> napi::Result<ProjectedVectors> {
         let throw = |e: RenderError| e.throw(&env);
         let pair = object_arg(&env, pair, "vector pair").map_err(throw)?;
-        let options = object_arg(&env, options, "options object").map_err(throw)?;
+        let options =
+            strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         self.project_vectors(pair, options).map_err(throw)
     }
 
@@ -1309,7 +1352,8 @@ impl Handle {
     ) -> napi::Result<Option<ProbeResult>> {
         let throw = |e: RenderError| e.throw(&env);
         let target = target_arg(&env, target, "target").map_err(throw)?;
-        let options = object_arg(&env, options, "options object").map_err(throw)?;
+        let options =
+            strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         self.probe_pixel(target, options, px, py).map_err(throw)
     }
 
@@ -3066,5 +3110,50 @@ mod tests {
         ] {
             assert_eq!(code(&e), Some("closed"), "{e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod fields_tests {
+    use super::Fields;
+
+    /// The `pub` fields of `struct name` in `source`, in camelCase as napi-rs
+    /// names them for JavaScript.
+    fn declared(source: &str, name: &str) -> Vec<String> {
+        let start = source
+            .find(&format!("pub struct {name} {{"))
+            .unwrap_or_else(|| panic!("{name} is declared"));
+        let body = &source[start..];
+        let body = &body[..body.find("\n}").expect("the struct ends")];
+        body.lines()
+            .filter_map(|line| line.trim().strip_prefix("pub ")?.split_once(':'))
+            .map(|(field, _)| {
+                let mut words = field.split('_');
+                let mut out = words.next().unwrap_or_default().to_string();
+                for w in words {
+                    let mut c = w.chars();
+                    out.extend(c.next().map(|c| c.to_ascii_uppercase()));
+                    out.push_str(c.as_str());
+                }
+                out
+            })
+            .collect()
+    }
+
+    /// Each options object's key list is its declaration's fields, so a field
+    /// added to one and not the other is caught here rather than refused as
+    /// unknown at run time (#1075).
+    #[test]
+    fn options_fields_match_the_declarations() {
+        let lib = include_str!("lib.rs");
+        let handle = include_str!("handle.rs");
+        assert_eq!(
+            declared(lib, "RenderOptions"),
+            <crate::RenderOptions as Fields>::FIELDS
+        );
+        assert_eq!(
+            declared(handle, "ContourSpacing"),
+            <super::ContourSpacing as Fields>::FIELDS
+        );
     }
 }

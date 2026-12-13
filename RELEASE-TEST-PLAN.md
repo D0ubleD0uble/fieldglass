@@ -942,6 +942,29 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
       which Fieldglass can't open alongside this one yet. Failure looks like
       `this message can't be drawn`, a Render button, or an error.
 
+## 13. Flip Y and the polar hemisphere still reach the renderer (#1075)
+
+The options a render takes are typed now, and the extension sends Flip Y as
+an orientation (`"north_up"` or `"flipped"`) instead of a boolean. A name the
+renderer doesn't know throws with the nearest one suggested; that is held by
+`an_unknown_option_name_throws_with_the_nearest` in `fieldglass-napi`,
+`tests/node/reduced.mjs` for the browser module, and the
+`an_unknown_name_is_refused_with_the_nearest` test in `render.rs`. What no
+test sees is the panel's own toggles.
+
+**`S: samples/gfs.grib2`.** A global lat/lon grid, north at the top.
+
+- [ ] **Flip Y turns the map over and back.** Render the first message in the
+      source view. North America is in the upper half. Tick Flip Y: it is in
+      the lower half, and the color bar and the probe still agree with the
+      cell under the pointer. Untick it: the first picture comes back.
+      Failure looks like a picture that does not move, or one that is upside
+      down with Flip Y off.
+- [ ] **The south pole view is the south pole.** Pick Polar stereographic,
+      then the south hemisphere. Antarctica is at the center. Switch to
+      Orthographic and back to Polar stereographic. Failure looks like an
+      error popup naming a preset, or the north pole drawn with south chosen.
+
 ---
 
 ## 13. A file opens as one tab, with its fields listed beside the map (#1055)

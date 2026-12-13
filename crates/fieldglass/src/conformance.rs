@@ -293,8 +293,8 @@ pub struct Args {
     /// a caller's option, which is a code the suite claims to have proved
     /// reachable.
     pub dtype: Option<Dtype>,
-    /// [`WarpOptions::bilinear`].
-    pub bilinear: Option<bool>,
+    /// [`WarpOptions::resampling`].
+    pub resampling: Option<crate::Resampling>,
     /// [`WarpOptions::bounds`], and the render window of nothing else.
     pub bounds: Option<[f64; 4]>,
     /// [`WarpOptions::width`] — the caller's output raster (#465), read only by
@@ -309,13 +309,13 @@ pub struct Args {
     /// [`PaletteOptions::reversed`].
     pub reversed: Option<bool>,
     /// [`PaletteOptions::scale`].
-    pub scale: Option<String>,
+    pub scale: Option<crate::ScaleMode>,
     /// [`PaletteOptions::min`].
     pub range_min: Option<f64>,
     /// [`PaletteOptions::max`].
     pub range_max: Option<f64>,
-    /// The `flip_y` argument of [`Session::render`].
-    pub flip_y: Option<bool>,
+    /// The `orientation` argument of [`Session::render`].
+    pub orientation: Option<crate::Orientation>,
     /// Latitude for [`Session::probe`].
     pub lat: Option<f64>,
     /// Longitude for [`Session::probe`].
@@ -630,12 +630,12 @@ pub fn cases() -> Vec<Case> {
         }
 
         // Both resamplings, and a window that is not the grid's own extent.
-        for bilinear in [false, true] {
+        for resampling in crate::Resampling::ALL {
             push(
-                &format!("warp/{}", if bilinear { "bilinear" } else { "nearest" }),
+                &format!("warp/{}", resampling.as_str()),
                 Op::Warp,
                 Args {
-                    bilinear: Some(bilinear),
+                    resampling: Some(resampling),
                     ..Args::default()
                 },
             );
@@ -644,7 +644,7 @@ pub fn cases() -> Vec<Case> {
             "warp/window",
             Op::Warp,
             Args {
-                bilinear: Some(true),
+                resampling: Some(crate::Resampling::Bilinear),
                 bounds: Some([-20.0, 40.0, -30.0, 60.0]),
                 ..Args::default()
             },
@@ -663,7 +663,7 @@ pub fn cases() -> Vec<Case> {
             "warp/sized",
             Op::Warp,
             Args {
-                bilinear: Some(true),
+                resampling: Some(crate::Resampling::Bilinear),
                 width: Some(37),
                 height: Some(23),
                 ..Args::default()
@@ -673,7 +673,7 @@ pub fn cases() -> Vec<Case> {
             "warp/sized_window",
             Op::Warp,
             Args {
-                bilinear: Some(true),
+                resampling: Some(crate::Resampling::Bilinear),
                 bounds: Some([-20.0, 40.0, -30.0, 60.0]),
                 width: Some(37),
                 height: Some(23),
@@ -687,7 +687,7 @@ pub fn cases() -> Vec<Case> {
             Args {
                 colormap: Some("viridis".to_string()),
                 reversed: Some(false),
-                scale: Some("linear".to_string()),
+                scale: Some(crate::ScaleMode::Linear),
                 ..Args::default()
             },
         );
@@ -700,24 +700,24 @@ pub fn cases() -> Vec<Case> {
             Args {
                 colormap: Some("plasma".to_string()),
                 reversed: Some(true),
-                scale: Some("log10".to_string()),
+                scale: Some(crate::ScaleMode::Log10),
                 range_min: Some(1.0),
                 range_max: Some(1000.0),
                 ..Args::default()
             },
         );
 
-        // Both flips. `false` is the north-up default a host gets for free;
-        // `true` composes with the message's own `jScansPositively` flag.
-        for flip in [false, true] {
+        // Both orientations. North up is the default a host gets for free;
+        // flipped composes with the message's own `jScansPositively` flag.
+        for flip in crate::Orientation::ALL {
             push(
-                &format!("render/flip_{flip}"),
+                &format!("render/{}", flip.as_str()),
                 Op::Render,
                 Args {
                     colormap: Some("viridis".to_string()),
                     reversed: Some(false),
-                    scale: Some("linear".to_string()),
-                    flip_y: Some(flip),
+                    scale: Some(crate::ScaleMode::Linear),
+                    orientation: Some(flip),
                     ..Args::default()
                 },
             );
@@ -1304,10 +1304,10 @@ pub fn cases() -> Vec<Case> {
                 dtype,
                 colormap: Some("viridis".to_string()),
                 reversed: Some(false),
-                scale: Some("linear".to_string()),
+                scale: Some(crate::ScaleMode::Linear),
                 range_min: min,
                 range_max: max,
-                flip_y: Some(false),
+                orientation: Some(crate::Orientation::NorthUp),
                 ..Args::default()
             },
         });
@@ -1323,8 +1323,8 @@ pub fn cases() -> Vec<Case> {
             args: Args {
                 colormap_table: Some(table.clone()),
                 reversed: Some(true),
-                scale: Some("linear".to_string()),
-                flip_y: Some(false),
+                scale: Some(crate::ScaleMode::Linear),
+                orientation: Some(crate::Orientation::NorthUp),
                 ..Args::default()
             },
         });
@@ -1352,8 +1352,8 @@ pub fn cases() -> Vec<Case> {
             Args {
                 colormap: Some("viridis".to_string()),
                 reversed: Some(false),
-                scale: Some("linear".to_string()),
-                flip_y: Some(false),
+                scale: Some(crate::ScaleMode::Linear),
+                orientation: Some(crate::Orientation::NorthUp),
                 ..display(1)
             },
         ),
@@ -1361,7 +1361,7 @@ pub fn cases() -> Vec<Case> {
             "reduced/warp_display",
             Op::WarpDisplay,
             Args {
-                bilinear: Some(true),
+                resampling: Some(crate::Resampling::Bilinear),
                 width: Some(64),
                 height: Some(48),
                 ..display(1)
@@ -1522,7 +1522,7 @@ pub fn cases() -> Vec<Case> {
             colormap: Some("viridis".to_string()),
             colormap_table: Some(vec![0; 256 * 3]),
             reversed: Some(false),
-            scale: Some("linear".to_string()),
+            scale: Some(crate::ScaleMode::Linear),
             ..Args::default()
         },
     });
@@ -1533,7 +1533,7 @@ pub fn cases() -> Vec<Case> {
         args: Args {
             colormap: Some("no-such-colormap".to_string()),
             reversed: Some(false),
-            scale: Some("linear".to_string()),
+            scale: Some(crate::ScaleMode::Linear),
             ..Args::default()
         },
     });
@@ -1555,7 +1555,7 @@ pub fn cases() -> Vec<Case> {
         op: Op::Warp,
         args: Args {
             dtype: Some(Dtype::Auto),
-            bilinear: Some(true),
+            resampling: Some(crate::Resampling::Bilinear),
             ..Args::default()
         },
     });
@@ -2487,7 +2487,7 @@ fn decode_options(args: &Args) -> Result<DecodeOptions, Error> {
 /// Warp options from a case's [`Args`].
 fn warp_options(args: &Args) -> WarpOptions {
     WarpOptions {
-        bilinear: args.bilinear.unwrap_or(true),
+        resampling: args.resampling.unwrap_or(crate::Resampling::Bilinear),
         bounds: args.bounds,
         width: args.width,
         height: args.height,
@@ -2500,7 +2500,7 @@ fn contour_options(args: &Args) -> ContourOptions {
         min: args.range_min,
         max: args.range_max,
         center: None,
-        scale: args.scale.clone(),
+        scale: args.scale.unwrap_or_default(),
     }
 }
 
@@ -2513,7 +2513,7 @@ fn palette_options(args: &Args) -> PaletteOptions {
         min: args.range_min,
         max: args.range_max,
         center: None,
-        scale: args.scale.clone(),
+        scale: args.scale.unwrap_or_default(),
     }
 }
 
@@ -2637,7 +2637,7 @@ fn run(bytes: &[u8], case: &Case) -> Result<Value, Error> {
         Op::Render => raster_value(&session.render(
             &field(case.args.index)?,
             &palette_options(&case.args),
-            case.args.flip_y.unwrap_or(false),
+            case.args.orientation.unwrap_or_default(),
         )?),
         Op::DecodeDisplay => display_field_value(&display()?),
         Op::WarpDisplay => {
@@ -2654,7 +2654,7 @@ fn run(bytes: &[u8], case: &Case) -> Result<Value, Error> {
             &display()?,
             full_stats()?.as_ref(),
             &palette_options(&case.args),
-            case.args.flip_y.unwrap_or(false),
+            case.args.orientation.unwrap_or_default(),
         )?),
         Op::Probe => {
             let field = field(case.args.index)?;

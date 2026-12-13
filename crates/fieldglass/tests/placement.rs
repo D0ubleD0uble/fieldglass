@@ -340,7 +340,11 @@ fn a_grid_unresolved_field_is_not_drawn_warped_probed_or_contoured() {
     refused(
         "render",
         session
-            .render(&field, &fieldglass::PaletteOptions::default(), false)
+            .render(
+                &field,
+                &fieldglass::PaletteOptions::default(),
+                fieldglass::Orientation::NorthUp,
+            )
             .expect_err("render"),
     );
     refused(
@@ -372,7 +376,7 @@ fn a_grid_unresolved_field_is_not_drawn_warped_probed_or_contoured() {
                 &display,
                 Some(&field.stats),
                 &fieldglass::PaletteOptions::default(),
-                false,
+                fieldglass::Orientation::NorthUp,
             )
             .expect_err("render_display"),
     );

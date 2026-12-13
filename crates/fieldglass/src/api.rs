@@ -2078,7 +2078,8 @@ api_type! {
     /// the half pixel a line sits up and left of the cells it separates.
     ///
     /// Rows follow `render`. When `render` flips the rows (the field's
-    /// `georef().scan.jPositive` differs from the `flipY` passed to `render`), row
+    /// `georef().scan.jPositive` is true and the orientation passed to `render`
+    /// is `"north_up"`, or it is false and the orientation `"flipped"`), row
     /// `j` is pixel row `nj - 1 - j`, so the vertex is drawn at
     /// `y = nj - j - 0.5`; `x` is never flipped. `nj` is the field's row count.
     /// On a global west-to-east grid the tracer also crosses the seam, so `i`

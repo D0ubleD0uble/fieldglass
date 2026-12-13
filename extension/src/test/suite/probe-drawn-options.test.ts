@@ -14,7 +14,7 @@ import { extensionPath, isType, type Msg, openEditor, openReal, provider, type R
 
 /** The options that put an image's pixels on the field. */
 const GEOMETRY = [
-  "projection", "projectionPreset", "centerLat", "centerLon", "flipY",
+  "projection", "projectionPreset", "centerLat", "centerLon", "orientation",
   "boundsLatMin", "boundsLatMax", "boundsLonMin", "boundsLonMax",
 ] as const;
 

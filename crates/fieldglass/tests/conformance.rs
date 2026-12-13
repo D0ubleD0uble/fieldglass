@@ -271,8 +271,8 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // (ADR-0019 D7); a probe answers `null`.
     "icon/contours/auto",
     "icon/contours/explicit",
-    "icon/render/flip_false",
-    "icon/render/flip_true",
+    "icon/render/flipped",
+    "icon/render/north_up",
     "icon/warp/bilinear",
     "icon/warp/nearest",
     "icon/warp/sized",
@@ -529,7 +529,7 @@ fn assert_support_agrees(session: &fieldglass::Session, field: &fieldglass::Fiel
             continue;
         }
         let mut options = RenderOptions::default();
-        options.projection = projection.to_string();
+        options.projection = projection.parse().expect("a projection");
         let contours = contour_polylines(&source, &values, &options, None);
         assert_eq!(
             supports.contours,
@@ -607,8 +607,8 @@ fn assert_bilinear_agrees(
     }
     let draw = |resampling: &str| {
         let mut options = RenderOptions::default();
-        options.projection = "mollweide".to_string();
-        options.resampling = resampling.to_string();
+        options.projection = fieldglass::Projection::Mollweide;
+        options.resampling = resampling.parse().expect("a resampling");
         project(source, values, &options)
             .unwrap_or_else(|e| panic!("{what}: a reprojectable grid warps: {e}"))
     };

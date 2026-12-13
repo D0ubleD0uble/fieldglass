@@ -68,6 +68,8 @@ use crate::api::Unreadable;
 #[cfg(feature = "analysis")]
 use crate::combine::CombineOp;
 use crate::error::{Error, ErrorLocation};
+#[cfg(any(feature = "render", feature = "analysis"))]
+use fieldglass_core::ScaleMode;
 
 /// How a decode should be shaped.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -223,14 +225,25 @@ impl LineRequest {
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct WarpOptions {
-    /// Bilinear when true, nearest otherwise. A grid that is a list of cell
-    /// centers downgrades to nearest whatever this says.
-    #[serde(default = "yes")]
-    pub bilinear: bool,
+    /// Nearest or bilinear, bilinear when left out or `null`. A grid that is
+    /// a list of cell centers downgrades to nearest whatever this says.
+    ///
+    /// It replaced the `bilinear` boolean (#1075), and an unknown key is
+    /// refused, so a caller still sending `bilinear: false` hears about it
+    /// rather than getting a bilinear warp.
+    #[serde(
+        default = "bilinear",
+        deserialize_with = "crate::vocabulary::named_or_bilinear"
+    )]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::resampling_or_null")
+    )]
+    pub resampling: Resampling,
     /// Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the
     /// source grid's own extent.
     #[serde(default)]
@@ -252,15 +265,15 @@ pub struct WarpOptions {
 }
 
 #[cfg(feature = "render")]
-fn yes() -> bool {
-    true
+fn bilinear() -> Resampling {
+    Resampling::Bilinear
 }
 
 #[cfg(feature = "render")]
 impl Default for WarpOptions {
     fn default() -> Self {
         Self {
-            bilinear: true,
+            resampling: Resampling::Bilinear,
             bounds: None,
             width: None,
             height: None,
@@ -271,25 +284,32 @@ impl Default for WarpOptions {
 #[cfg(feature = "render")]
 impl WarpOptions {
     /// The resampling this warp wants, with the source grid's own extent as the
-    /// window. Assign [`bounds`](Self::bounds) afterwards for a manual one.
+    /// window. Set [`bounds`](Self::bounds) with
+    /// [`with_bounds`](Self::with_bounds) for a manual one.
     ///
     /// A constructor for the reason [`DecodeOptions::new`] gives.
     #[must_use]
-    pub fn new(bilinear: bool) -> Self {
+    pub fn new(resampling: Resampling) -> Self {
         Self {
-            bilinear,
-            bounds: None,
-            width: None,
-            height: None,
+            resampling,
+            ..Self::default()
         }
     }
 }
+
+#[cfg(feature = "render")]
+crate::vocabulary::with_setters!(WarpOptions {
+    Set resampling: Resampling => with_resampling,
+    Some bounds: [f64; 4] => with_bounds,
+    Some width: u32 => with_width,
+    Some height: u32 => with_height,
+});
 
 /// Color, decided once in Rust and exported as data.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct PaletteOptions {
@@ -298,8 +318,8 @@ pub struct PaletteOptions {
     #[serde(default)]
     pub colormap: Option<String>,
     /// A colormap given as its 768-byte lookup table instead of by name, as
-    /// [`RenderOptions::colormap_table`](crate::RenderOptions::colormap_table)
-    /// describes, and refused on the same terms.
+    /// [`ColormapChoice::Table`](crate::ColormapChoice::Table) describes, and
+    /// refused on the same terms. Naming a `colormap` as well is refused.
     #[serde(default)]
     pub colormap_table: Option<Vec<u8>>,
     /// Walk the colormap high-to-low. Applied after `colormap` is resolved,
@@ -317,33 +337,42 @@ pub struct PaletteOptions {
     /// symmetric about it. Validated like the two ends.
     #[serde(default)]
     pub center: Option<f64>,
-    /// `"linear"` (default) or `"log10"`.
-    #[serde(default)]
-    pub scale: Option<String>,
+    /// Linear or log10. Left out or `null`, linear.
+    #[serde(default, deserialize_with = "crate::vocabulary::named_or_default")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::scale_mode_or_null")
+    )]
+    pub scale: ScaleMode,
 }
 
 #[cfg(feature = "render")]
 impl PaletteOptions {
-    /// The two fields that pick the ramp and the transform; the display range
-    /// and the reversal are assigned afterwards.
-    ///
-    /// Both are `Option` because `None` is a real answer for each — the default
-    /// colormap, and the linear scale — so this is not "the required fields" so
-    /// much as "the ones a caller almost always states". A constructor for the
-    /// reason [`DecodeOptions::new`] gives.
+    /// Paint with `colormap`, by name or as a table. Every other field is set
+    /// with its own `with_*` setter, starting from [`Default`]: the default
+    /// colormap, linear, over the field's own range (#1075).
     #[must_use]
-    pub fn new(colormap: Option<&str>, scale: Option<&str>) -> Self {
-        Self {
-            colormap: colormap.map(str::to_string),
-            colormap_table: None,
-            reversed: false,
-            min: None,
-            max: None,
-            center: None,
-            scale: scale.map(str::to_string),
-        }
+    pub fn with_colormap(mut self, colormap: crate::ColormapChoice) -> Self {
+        (self.colormap, self.colormap_table) = crate::ColormapChoice::into_parts(Some(colormap));
+        self
+    }
+
+    /// The colormap these options name, by name or table, or the default.
+    pub(crate) fn resolved_colormap(
+        &self,
+    ) -> Result<std::borrow::Cow<'static, fieldglass_core::colormap::Colormap>, Error> {
+        crate::render::resolve_colormap(self.colormap_table.as_deref(), self.colormap.as_deref())
     }
 }
+
+#[cfg(feature = "render")]
+crate::vocabulary::with_setters!(PaletteOptions {
+    Set reversed: bool => with_reversed,
+    Some min: f64 => with_min,
+    Some max: f64 => with_max,
+    Some center: f64 => with_center,
+    Set scale: ScaleMode => with_scale,
+});
 
 /// The color range contours are spaced over when no levels are named: the
 /// range fields of `PaletteOptions`, so a host sends contours the range it
@@ -352,7 +381,7 @@ impl PaletteOptions {
 #[cfg(feature = "analysis")]
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct ContourOptions {
@@ -365,11 +394,24 @@ pub struct ContourOptions {
     /// A value to center the range on, as `PaletteOptions::center`.
     #[serde(default)]
     pub center: Option<f64>,
-    /// `"linear"` (default) or `"log10"`. The levels stay evenly spaced; the
-    /// scale decides which ranges are refused, as it does for a render.
-    #[serde(default)]
-    pub scale: Option<String>,
+    /// Linear or log10, linear when left out or `null`. The levels stay evenly
+    /// spaced; the scale decides which ranges are refused, as it does for a
+    /// render.
+    #[serde(default, deserialize_with = "crate::vocabulary::named_or_default")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "crate::vocabulary::scale_mode_or_null")
+    )]
+    pub scale: ScaleMode,
 }
+
+#[cfg(feature = "analysis")]
+crate::vocabulary::with_setters!(ContourOptions {
+    Some min: f64 => with_min,
+    Some max: f64 => with_max,
+    Some center: f64 => with_center,
+    Set scale: ScaleMode => with_scale,
+});
 
 /// A painted raster: RGBA bytes plus the dimensions they cover.
 #[cfg(feature = "render")]
@@ -4532,29 +4574,32 @@ impl Session {
     /// is [`GridUnresolved`](crate::Placement::GridUnresolved) is refused as [`Error::Unsupported`]
     /// before anything else: its one row of cells is not a picture of its grid.
     ///
-    /// **`flip_y` composes with the field's own row order, it does not replace
-    /// it.** Grid point `(i, j)` paints at pixel `(i, j)`, so a field
+    /// **`orientation` composes with the field's own row order, it does not
+    /// replace it.** Grid point `(i, j)` paints at pixel `(i, j)`, so a field
     /// stored south-to-north (`jScansPositively`) arrives upside down on a
-    /// canvas whose first row is the top; `false` therefore means *north up*,
-    /// not *rows as stored*, and `true` asks for the other one. This is the same
-    /// question [`Scan::flips_source_rows`] answers for
+    /// canvas whose first row is the top; [`Orientation::NorthUp`] therefore
+    /// turns it over, and [`Orientation::Flipped`] asks for the other one. This
+    /// is the same question [`Scan::flips_source_rows`] answers for
     /// [`crate::render::probe_pixel`] and [`crate::render::overlay_polylines`],
     /// asked here so all three agree about which row a pixel is (#573). A host
-    /// that composed the flag itself before calling this would flip twice;
+    /// that composed the scan itself before calling this would flip twice;
     /// hand the user's request straight through instead.
+    ///
+    /// [`Orientation::NorthUp`]: crate::Orientation::NorthUp
+    /// [`Orientation::Flipped`]: crate::Orientation::Flipped
     #[cfg(feature = "render")]
     pub fn render(
         &self,
         field: &Field,
         options: &PaletteOptions,
-        flip_y: bool,
+        orientation: crate::Orientation,
     ) -> Result<Raster, Error> {
         field.georef.check_drawable()?;
         paint_cells(
             &Cells::from(field),
             field.stats.min.zip(field.stats.max),
             options,
-            flip_y,
+            orientation,
         )
     }
 
@@ -4574,12 +4619,12 @@ impl Session {
         field: &DisplayField,
         full: Option<&Stats>,
         options: &PaletteOptions,
-        flip_y: bool,
+        orientation: crate::Orientation,
     ) -> Result<Raster, Error> {
         field.georef.check_drawable()?;
         let extremes =
             crate::full_field_extremes(full, field.mask.contains(&1), options.min, options.max)?;
-        paint_cells(&Cells::from(field), extremes, options, flip_y)
+        paint_cells(&Cells::from(field), extremes, options, orientation)
     }
 
     /// Sample one geographic point out of a field.
@@ -4974,7 +5019,7 @@ fn trace_contours(
         options.min,
         options.max,
         options.center,
-        crate::color_range::scale_is_log10(options.scale.as_deref())?,
+        options.scale.is_logarithmic(),
     )?;
     let chosen: Vec<f64> = if levels.is_empty() {
         match range.used() {
@@ -5177,11 +5222,7 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
         }
         field.values.get(k)
     };
-    let method = if options.bilinear {
-        Resampling::Bilinear
-    } else {
-        Resampling::Nearest
-    };
+    let method = options.resampling;
     // As the render path chooses it: a nearest sample on a reduced grid reads
     // the cell showing the point nearest the pixel (#1759).
     let inverse = match Resampling::from_grid(geometry.resampling(), method) {
@@ -5262,11 +5303,8 @@ fn build_palette(
 ) -> Result<(Palette, ColorRange), Error> {
     #[cfg(test)]
     PALETTE_BUILDS.with(|n| n.set(n.get() + 1));
-    let colormap = crate::render::resolve_colormap(
-        options.colormap_table.as_deref(),
-        options.colormap.as_deref(),
-    )?;
-    let scale = crate::render::parse_scale(options.scale.as_deref())?;
+    let colormap = options.resolved_colormap()?;
+    let scale = options.scale;
     let range = crate::color_range(
         extremes,
         options.min,
@@ -5288,7 +5326,7 @@ fn paint_cells(
     field: &Cells<'_>,
     extremes: Option<(f64, f64)>,
     options: &PaletteOptions,
-    flip_y: bool,
+    orientation: crate::Orientation,
 ) -> Result<Raster, Error> {
     // The raster is the field's stated shape, so that has to be the shape
     // of the values it holds (#913).
@@ -5304,7 +5342,10 @@ fn paint_cells(
     }
     let (palette, range) = build_palette(extremes, options)?;
     let values = field.values.to_f64();
-    let flip = field.georef.scan.flips_source_rows(flip_y);
+    let flip = field
+        .georef
+        .scan
+        .flips_source_rows(orientation.is_flipped());
     let (rgba, counts) = palette.paint_counted(&values, Some(field.mask), field.ni, field.nj, flip);
     // `paint` answers an empty buffer for a raster whose byte count this
     // target cannot address (`usize` is 32 bits on wasm32, the host this
@@ -6470,7 +6511,7 @@ mod tests {
             &field,
             &WarpOptions {
                 bounds: None,
-                bilinear: false,
+                resampling: Resampling::Nearest,
                 width: None,
                 height: None,
             },

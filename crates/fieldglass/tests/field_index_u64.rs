@@ -60,7 +60,7 @@ fn a_huge_field_probes_contours_and_warps() {
         "nothing to march"
     );
 
-    let mut options = WarpOptions::new(false);
+    let mut options = WarpOptions::new(fieldglass::Resampling::Nearest);
     options.width = Some(64);
     options.height = Some(32);
     let warped = session.warp(&field, &options).expect("warps");
@@ -98,17 +98,24 @@ fn an_output_of_a_huge_fields_own_shape_is_refused() {
             session.project(
                 &field.source(),
                 &values,
-                &RenderOptions::new(projection, "nearest"),
+                &RenderOptions::new(
+                    projection.parse().expect("a projection"),
+                    fieldglass::Resampling::Nearest,
+                ),
             ),
             projection,
         );
     }
     refused(
-        session.render(&field, &PaletteOptions::default(), false),
+        session.render(
+            &field,
+            &PaletteOptions::default(),
+            fieldglass::Orientation::NorthUp,
+        ),
         "render",
     );
     refused(
-        session.warp(&field, &WarpOptions::new(false)),
+        session.warp(&field, &WarpOptions::new(fieldglass::Resampling::Nearest)),
         "warp to its own shape",
     );
 }
@@ -132,7 +139,10 @@ fn a_grid_whose_cell_count_overflows_is_refused() {
         session.project(&source, &values, &RenderOptions::default()),
         "source target",
     );
-    refused_overflow(session.warp(&field, &WarpOptions::new(false)), "warp");
+    refused_overflow(
+        session.warp(&field, &WarpOptions::new(fieldglass::Resampling::Nearest)),
+        "warp",
+    );
 }
 
 /// The shape refusal for a `u32::MAX × u32::MAX` grid, whose cell count is
@@ -181,7 +191,10 @@ fn a_derived_raster_is_held_to_the_pixel_budget() {
         ("robinson", world(Robinson::ASPECT_RATIO)),
         ("equal_earth", world(EqualEarth::ASPECT_RATIO)),
     ] {
-        let options = RenderOptions::new(projection, "nearest");
+        let options = RenderOptions::new(
+            projection.parse().expect("a projection"),
+            fieldglass::Resampling::Nearest,
+        );
         let probe = |px, py| {
             session
                 .probe_pixel(&field.source(), &values, &options, px, py)
@@ -228,10 +241,14 @@ fn a_field_holding_its_shape_still_exports_and_paints() {
         .expect("paints");
     assert_eq!(projected.values.len(), values.len());
     session
-        .render(&field, &PaletteOptions::default(), false)
+        .render(
+            &field,
+            &PaletteOptions::default(),
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("renders");
     let warped = session
-        .warp(&field, &WarpOptions::new(false))
+        .warp(&field, &WarpOptions::new(fieldglass::Resampling::Nearest))
         .expect("warps");
     assert_eq!(warped.mask.len(), values.len());
 }

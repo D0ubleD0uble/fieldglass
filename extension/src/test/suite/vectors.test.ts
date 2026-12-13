@@ -53,14 +53,14 @@ function cmcWind() {
   return native.open(fs.readFileSync(p));
 }
 
-const SOURCE = { projection: "source" as const, resampling: "nearest" as const, flipY: false };
+const SOURCE = { projection: "source" as const, resampling: "nearest" as const, orientation: "north_up" as const };
 
 /** A window over the southern Indian Ocean, which this northern polar grid
  *  never reaches: every cell of the render is masked and every arrow clips. */
 const OFF_THE_GRID = {
   projection: "equirectangular" as const,
   resampling: "nearest" as const,
-  flipY: false,
+  orientation: "north_up" as const,
   boundsLatMin: -50,
   boundsLatMax: -30,
   boundsLonMin: 60,

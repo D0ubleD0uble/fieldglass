@@ -170,8 +170,15 @@ fn arrows_at_speed(
         .iter()
         .map(|&c| Some(speed(c) * bearing.cos()))
         .collect();
-    let mut options = RenderOptions::new("source", "nearest");
-    options.flip_y = flip_y;
+    let mut options = RenderOptions::new(
+        fieldglass::Projection::Source,
+        fieldglass::Resampling::Nearest,
+    );
+    options.orientation = if flip_y {
+        fieldglass::Orientation::Flipped
+    } else {
+        fieldglass::Orientation::NorthUp
+    };
     let mut vectors = VectorOptions::new();
     vectors.spacing = spacing;
     let free = vector_polylines(&source, &u, &source, &v, &options, &vectors)

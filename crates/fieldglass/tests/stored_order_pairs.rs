@@ -133,7 +133,10 @@ fn check_edition(name: &str, file: Vec<u8>) {
 
     // Vector arrows pair their two fields the same way, and ask the same gate:
     // the two orders make a u/v pair, and a reversed `j` does not (#793).
-    let options = RenderOptions::new("source", "nearest");
+    let options = RenderOptions::new(
+        fieldglass::Projection::Source,
+        fieldglass::Resampling::Nearest,
+    );
     let vectors = VectorOptions::new();
     vector_polylines(
         &column_major.source(),
