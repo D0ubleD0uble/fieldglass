@@ -2589,7 +2589,8 @@ async function projectOverlay(
     unlessSuperseded(err);
     // Correlate the failure with the in-flight request (`seq`) so the
     // panel can resolve it and re-arm the overlay, rather than dead-ending
-    // with an advanced `overlaySeq`/`lastOverlayKey` and a blank overlay.
+    // with the overlay channel still waiting (webview/render-panel/channels.ts),
+    // `lastOverlayKey` set and a blank overlay.
     return { type: "overlayError", messageIndex: asked.index, seq: req.seq, error: errorText(err), ...canceledMark(err) };
   }
 }

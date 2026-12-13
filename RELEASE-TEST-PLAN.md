@@ -982,6 +982,16 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
   `extension/src/test/suite/page-scripts.test.ts` holds the CSP, the one
   nonce'd script per page, the JSON data block and the `localResourceRoots`.
   The packaged smoke test opens a render panel from the built `.vsix`.
+- **#1810, an answer meant for the render panel before a tab switch.** It
+  shows only when an answer is still on its way across the switch and lands
+  after the panel's next request of its kind, which a person cannot time on a
+  fixture that answers in milliseconds. `request-channels.test.ts` holds a
+  probe answer and a playback frame's answers back across `hideShow` and
+  delivers them to the page loaded again; both failed before the fix.
+  `test/unit/channels.test.ts` holds the tracker itself, and the existing
+  panel tests (`probe-seq`, `animation`, `export-png-state`, `kept-picture`
+  and the rest of the Electron suite) hold the rest of the panel's behavior
+  unchanged.
 - **#1974, `Format` detects TIFF and BUFR.** Nothing reads either yet, and
   the addon's `detectBytes` still answers `unknown` for both, so the extension
   shows a TIFF or BUFR file's first bytes as it did before. The detection rules
