@@ -159,11 +159,7 @@ impl Codec {
                  compressor"
                     .to_string(),
             )),
-            other => Err(unsupported(
-                other,
-                "numcodecs id",
-                ", and fixedscaleoffset as a filter",
-            )),
+            other => Err(unsupported(other, V2_REFUSAL.0, V2_REFUSAL.1)),
         }
     }
 
@@ -235,7 +231,7 @@ impl Codec {
                 })?,
                 dtype,
             )?))),
-            other => Err(unsupported(other, "v3 codec name", "")),
+            other => Err(unsupported(other, V3_REFUSAL.0, V3_REFUSAL.1)),
         }
     }
 }
@@ -251,6 +247,70 @@ fn unsupported(name: &str, kind: &str, also: &str) -> FieldglassError {
          bytes, transpose, crc32c and sharding_indexed are{also})",
         name = quoted(name)
     ))
+}
+
+/// What [`Codec::from_v2`] hands [`unsupported`] for a numcodecs id it does
+/// not decode, as `(kind, also)`.
+const V2_REFUSAL: (&str, &str) = ("numcodecs id", ", and fixedscaleoffset as a filter");
+
+/// The same for a v3 codec name, which [`Codec::from_v3`] hands it.
+const V3_REFUSAL: (&str, &str) = ("v3 codec name", "");
+
+/// The codec `refusal` refuses as one this crate does not decode, of those
+/// `source` names (#1136), or `None` when the refusal is anything else.
+///
+/// A store lists an array whose chain does not build, and marks it with the
+/// read's refusal. This names the codec in that refusal as data, so a host can
+/// say "can't be read in this build: bz2" in its own words. It is told by the
+/// words [`unsupported`] gives, so the one list of what is decoded stays the
+/// parsers' own arms. Every codec name `source` states is a candidate, at any
+/// depth: a `sharding_indexed` codec's inner `codecs` and `index_codecs`
+/// too.
+pub(crate) fn refused_codec(
+    refusal: &FieldglassError,
+    source: &crate::metadata::CodecSource,
+) -> Option<String> {
+    let FieldglassError::UnsupportedSection(said) = refusal.kind() else {
+        return None;
+    };
+    let mut pending: Vec<&Value> = Vec::new();
+    match source {
+        crate::metadata::CodecSource::V2 {
+            compressor,
+            filters,
+            ..
+        } => {
+            pending.extend(compressor.iter());
+            pending.extend(filters.iter());
+        }
+        crate::metadata::CodecSource::V3 { codecs } => pending.push(codecs),
+    }
+    // A stack rather than recursion: the document is somebody else's, and
+    // shards nested deep must not grow the call stack.
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Array(list) => pending.extend(list),
+            Value::Object(codec) => {
+                let named = |key: &str, (kind, also): (&str, &str)| {
+                    let name = codec.get(key).and_then(Value::as_str)?;
+                    matches!(
+                        unsupported(name, kind, also),
+                        FieldglassError::UnsupportedSection(m) if &m == said
+                    )
+                    .then(|| name.to_string())
+                };
+                if let Some(name) = named("id", V2_REFUSAL).or_else(|| named("name", V3_REFUSAL)) {
+                    return Some(name);
+                }
+                if let Some(config) = codec.get("configuration") {
+                    pending.extend(config.get("codecs"));
+                    pending.extend(config.get("index_codecs"));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A dtype as a v2 document spells it, for a refusal.

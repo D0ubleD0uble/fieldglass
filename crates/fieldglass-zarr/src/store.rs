@@ -52,7 +52,8 @@
 //! # What fails, and how far
 //!
 //! An array whose codec this crate does not decode is listed like any other,
-//! and only reading it fails. An array whose document does not parse, or that
+//! and reading it fails. [`ArraySource::undecodable`] names it, with that
+//! failure and the codec, from its metadata (#1136). An array whose document does not parse, or that
 //! gives a shared dimension a second length, is left out of the tree and named
 //! in [`ArraySource::left_out`] — one bad array is not a reason to refuse the
 //! store, which is the failure #550 fixed for HDF5.
@@ -141,6 +142,10 @@ pub struct ZarrStore<O> {
     /// say, which is nearly every one, so an open store's size is measured
     /// to the byte (#743) and pays one word.
     notes: Option<Box<Notes>>,
+    /// [`ArraySource::undecodable`], found on its first call and kept: the
+    /// arrays and their metadata do not change under an open store, and a
+    /// session asks on every listing and placement (#1136).
+    undecodable: std::sync::OnceLock<Vec<LeftOut>>,
 }
 
 /// What the walk found wrong in documents it still opened, rather than an
@@ -253,6 +258,7 @@ impl<O: ObjectSource> ZarrStore<O> {
             arrays,
             problems,
             notes,
+            undecodable: std::sync::OnceLock::new(),
         })
     }
 
@@ -347,6 +353,42 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
     /// dimension given two lengths. One shape for every container (#709).
     fn left_out(&self) -> Vec<LeftOut> {
         self.problems.clone()
+    }
+
+    /// The arrays in [`ArraySource::group`] whose chunks this build cannot
+    /// decode, each with the error a read of it returns (#1136), in name
+    /// order. They stay listed, so a build without the `codecs` feature
+    /// lists the same arrays as one with it, and `left_out` still means "not
+    /// in the group".
+    ///
+    /// Found from each array's metadata, by building the decode side a read
+    /// builds, without fetching a chunk: a codec this crate does not decode
+    /// is [`LeftOutCause::UnsupportedCodec`] naming it, as the document
+    /// spells it; a codec configuration that does not parse is
+    /// [`LeftOutCause::UnreadableMetadata`]; anything else the chain refuses,
+    /// such as `fixedscaleoffset` as the compressor, is
+    /// [`LeftOutCause::Unsupported`]. Without the `codecs` feature no chunk
+    /// is decoded, so every array is named, as `Unsupported`.
+    ///
+    /// Found on the first call, not at the open, so an open costs what it
+    /// did, and kept: a later call builds no decoder, and allocates nothing
+    /// for a store that names no array.
+    fn undecodable(&self) -> Vec<LeftOut> {
+        self.undecodable
+            .get_or_init(|| {
+                self.arrays
+                    .iter()
+                    .filter_map(|(name, stored)| {
+                        let refusal = decode_refusal(&stored.meta)?;
+                        Some(LeftOut {
+                            name: name.clone(),
+                            reason: refusal.to_string(),
+                            cause: refusal_cause(&refusal, &stored.meta),
+                        })
+                    })
+                    .collect()
+            })
+            .clone()
     }
 
     /// Why an array opened without its attributes: its `.zattrs` or its
@@ -1266,6 +1308,36 @@ fn element_count(extents: &[u64]) -> Result<usize, FieldglassError> {
     Ok(fieldglass_core::array::field_element_count(extents)?)
 }
 
+/// What a read of the array `meta` describes refuses before it fetches a
+/// chunk, for [`ArraySource::undecodable`] (#1136): the decode side not
+/// building, which [`read`] builds first. `None` when it builds.
+#[cfg(feature = "codecs")]
+fn decode_refusal(meta: &ArrayMetadata) -> Option<FieldglassError> {
+    crate::ChunkDecoder::from_metadata(meta).err()
+}
+
+/// Without `codecs` every read refuses, with [`no_codecs`].
+#[cfg(not(feature = "codecs"))]
+fn decode_refusal(_meta: &ArrayMetadata) -> Option<FieldglassError> {
+    Some(no_codecs())
+}
+
+/// The code for [`decode_refusal`]'s refusal of `meta`'s array: the codec it
+/// names as one this crate does not decode, metadata that does not parse,
+/// or anything else unsupported.
+fn refusal_cause(refusal: &FieldglassError, meta: &ArrayMetadata) -> LeftOutCause {
+    #[cfg(feature = "codecs")]
+    if let Some(codec) = crate::codec::refused_codec(refusal, meta.codecs()) {
+        return LeftOutCause::UnsupportedCodec { codec };
+    }
+    #[cfg(not(feature = "codecs"))]
+    let _ = meta;
+    match refusal.kind() {
+        FieldglassError::Parse(_) => LeftOutCause::UnreadableMetadata,
+        _ => LeftOutCause::Unsupported,
+    }
+}
+
 #[cfg(feature = "codecs")]
 fn read<O: ObjectSource>(
     objects: &O,
@@ -1415,11 +1487,17 @@ fn read<O: ObjectSource>(
     _array: &StoredArray,
     _region: &[Range<u64>],
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
-    Err(FieldglassError::UnsupportedSection(
+    Err(no_codecs())
+}
+
+/// What every read refuses with in a build without `codecs`.
+#[cfg(not(feature = "codecs"))]
+fn no_codecs() -> FieldglassError {
+    FieldglassError::UnsupportedSection(
         "this build of fieldglass-zarr has no `codecs` feature, so it reads metadata \
          and cannot decode a chunk"
             .to_string(),
-    ))
+    )
 }
 
 #[cfg(all(test, feature = "codecs"))]

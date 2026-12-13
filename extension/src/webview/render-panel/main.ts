@@ -89,7 +89,7 @@ import type {
   ZonalResultReply,
 } from "../../panel-protocol";
 import type { GridErrorMessage, GridReadyMessage, SliceAnswer } from "../../provider";
-import type { GridSupport, RangeRefusal } from "../../api.generated";
+import type { GridSupport, LeftOutCause, RangeRefusal } from "../../api.generated";
 import type { CompareFieldOption, SliceSpec } from "../../render-panel";
 
 /** The API VS Code gives a webview's page. */
@@ -513,6 +513,14 @@ let compareIndices = SLICE ? SLICE.initial.sliceIndices.slice() : [];
 
 function sliceVariable(idx: number) {
   return SLICE ? SLICE.variables.find((v) => v.index === idx) : undefined;
+}
+
+/** What the picker says beside a variable this build cannot read (#1136):
+ *  the codec or filter by name when the reader names one. */
+function unreadableLabel(cause: LeftOutCause): string {
+  return cause.code === 'unsupported_codec'
+    ? "can't be read in this build: " + cause.codec
+    : "can't be read in this build";
 }
 
 // Extra fields merged into a rerender / overlay request: the slice spec
@@ -1590,8 +1598,15 @@ function setupSlice() {
   if (!sliceState) return;
   const varSel = document.getElementById('slice-variable');
   if (varSel) {
+    // A variable this build cannot read is shown, grayed out with why, and
+    // cannot be picked (#1136); its full reason is the option's tooltip.
     varSel.innerHTML = SLICE!.variables
-      .map((v) => '<option value="' + escapeAttr(String(v.index)) + '">' + escapeAttr(v.name) + '</option>')
+      .map((v) => {
+        const value = ' value="' + escapeAttr(String(v.index)) + '"';
+        if (v.unreadable == null) return '<option' + value + '>' + escapeAttr(v.name) + '</option>';
+        return '<option' + value + ' disabled title="' + escapeAttr(v.unreadable.reason) + '">' +
+          escapeAttr(v.name + ' (' + unreadableLabel(v.unreadable.cause) + ')') + '</option>';
+      })
       .join('');
     varSel.value = String(sliceState.variableIndex);
     // A page written while a pick is awaited opens on a blank picker,

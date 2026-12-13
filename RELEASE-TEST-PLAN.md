@@ -283,6 +283,7 @@ Each file is opened once; this is where its checks are.
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
 | `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 | `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5` | 14 |
 
 ---
 
@@ -1003,6 +1004,36 @@ Zarr store **`F: crates/fieldglass-zarr/tests/fixtures/stores/cf_v2`**
       second tab.
 - [ ] **known:** a NetCDF or Zarr page waiting for a pick also shows an
       empty Variable picker in the controls. Record it; it doesn't block.
+
+---
+
+## 14. A variable this build can't read is shown, not hidden (#1136)
+
+Which variables are marked, and with what, is held by
+`crates/fieldglass/tests/unreadable_variables.rs`, the conformance cases
+`unreadable/variables` and `unreadable/decode_slice`, and
+`extension/src/test/suite/render.test.ts`; the picker's disabled option and
+its text by `extension/src/test/suite/render-panel-script.test.ts`, and the
+list's row without a Draw button by
+`extension/src/test/suite/inventory.test.ts`. What no test sees is how it
+looks.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5`.**
+`packed` is stored through HDF5's scale-offset filter, which Fieldglass
+doesn't decode; `field` reads.
+
+- [ ] **The list shows it, and won't draw it.** Open the file with
+      *Open With…*, *Fieldglass Viewer*. In the list beside the map,
+      `packed` has no Draw button and reads `Can't be drawn: can't be read
+      in this build: scaleoffset`; hover that line and the tooltip names
+      HDF5 filter id 6. Failure looks like `packed` missing, or a row that
+      tries to draw it and fails.
+- [ ] **The picker lists it, and won't pick it.** Click `field` in the
+      list to draw it, then open the Variable picker. `packed` is in it,
+      grayed out, reading `packed (can't be read in this build:
+      scaleoffset)`, and choosing it does nothing. Hover it: the tooltip names HDF5 filter id 6. Failure
+      looks like `packed` missing from the list, or a choice of it that
+      tries to draw and fails.
 
 ---
 

@@ -41,6 +41,7 @@ import {
   type GridTarget,
   type Handle,
   type Identification,
+  type LeftOutCause,
   type LineResult,
   type MessageInfo,
   type MessageListing,
@@ -145,26 +146,36 @@ export function listMessages(handle: Handle): MessageListing[] {
 
 /** A handle's variables, as the panel shows them: the browser package's
  *  listing (#1073) with each `units` typeset for display (ADR-0007), the way a
- *  GRIB message's units arrive. A variable a read cannot decode
- *  (`undecodable()`, #1855) is left off, so no picker offers it: the variable
- *  picker, Field B and the V component alike. Each keeps its `index`. */
+ *  GRIB message's units arrive. A variable this build cannot read stays in
+ *  the list with its `unreadable` set (#1136), so the picker shows it, grayed
+ *  out with the reason, rather than hiding it; {@link readable} is the test
+ *  for one a render may start on. Each keeps its `index`. */
 export function listVariables(native: FieldglassNative, handle: Handle): VariableInfo[] {
-  return drawableVariables(handle).map((v) => ({
+  return handle.variables().map((v) => ({
     ...v,
     units: v.units == null ? null : native.typesetUnits(v.units) || null,
   }));
 }
 
-/** A handle's variables without those a read cannot decode (#1855). */
-function drawableVariables(handle: Handle): VariableInfo[] {
-  const notDecoded = new Set(handle.undecodable().map((u) => u.name));
-  return handle.variables().filter((v) => !notDecoded.has(v.name));
+/** Whether a render may start on `v`: false for a variable whose codec or
+ *  filter this build does not decode, every read of which fails (#1136). */
+export function readable(v: VariableInfo): boolean {
+  return v.unreadable == null;
+}
+
+/** What the editor's list says of a variable this build cannot read
+ *  (#1136): the codec or filter by name when the reader names one, as the
+ *  variable picker does. */
+export function unreadableReason(cause: LeftOutCause): string {
+  return cause.code === "unsupported_codec"
+    ? `can't be read in this build: ${cause.codec}`
+    : "can't be read in this build";
 }
 
 /** {@link listVariables} with the addon this extension loaded. */
 function listVariablesOf(handle: Handle): VariableInfo[] {
   const native = loadNative();
-  return native ? listVariables(native, handle) : drawableVariables(handle);
+  return native ? listVariables(native, handle) : handle.variables();
 }
 
 /** A panel's slice as the handle's `SliceRequest` (#1073): the panel names the
@@ -439,7 +450,9 @@ export class FieldglassEditorProvider
     }
     let problem: ReturnType<typeof nothingToDraw> | undefined;
     try {
-      const variables = listVariables(native, handle);
+      // Only a variable this build can read counts: one it cannot is listed
+      // beside the map, but nothing is drawn from it (#1136).
+      const variables = listVariables(native, handle).filter(readable);
       if (variables.length > 0) {
         // Registered only once it is kept, so a store with nothing to draw,
         // closed below, leaves nothing behind (#1060).
@@ -455,7 +468,7 @@ export class FieldglassEditorProvider
       // A store that opened but holds nothing drawable. `leftOut` and
       // `undrawable` say why for each of its arrays (#1129), and
       // saying so beats a panel with an empty picker.
-      problem = nothingToDraw(storeUri.fsPath, handle.leftOut(), handle.undrawable());
+      problem = nothingToDraw(storeUri.fsPath, handle.leftOut(), handle.undrawable(), handle.undecodable());
     } finally {
       // Kept only by the map, which a store with nothing to draw is not put
       // in (#1204).
@@ -656,10 +669,13 @@ export class FieldglassEditorProvider
       } catch (err) {
         console.error("[Fieldglass] Handle.variables failed:", err);
       }
-      if (variables.length === 0) return undefined;
+      // Only one this build can read is drawn, or counts toward drawing
+      // one at once; the list still shows the rest (#1136).
+      const readables = variables.filter(readable);
+      if (readables.length === 0) return undefined;
       field = this.openNetcdfRenderPanel(
         document,
-        variables.length === 1 ? variables[0].index : null,
+        readables.length === 1 ? readables[0].index : null,
         undefined,
         panel,
       );
@@ -1982,9 +1998,12 @@ export class FieldglassEditorProvider
     opts: { panel?: vscode.WebviewPanel; column?: vscode.ViewColumn; viewer?: boolean; seed?: object } = {},
   ): { panel: vscode.WebviewPanel; field: ViewerField } | undefined {
     let variables = listVariablesOf(handle);
-    let initialVar =
-      variables.find((v) => v.index === variableIndex) ?? variables[0];
-    if (!initialVar) return undefined;
+    // An unreadable variable is in the list, for the picker to show, but a
+    // render never starts on one (#1136).
+    const startOn =
+      variables.find((v) => v.index === variableIndex && readable(v)) ?? variables.find(readable);
+    if (!startOn) return undefined;
+    let initialVar: VariableInfo = startOn;
 
     let initial = defaultSliceSpec(initialVar);
     // The slice's own answers — its family, and whether it can be reprojected —
@@ -2125,21 +2144,23 @@ export class FieldglassEditorProvider
       lost = null;
       const next = listVariablesOf(current);
       listedFrom = current;
+      // Never one this build cannot read (#1136).
+      const firstReadable = next.find(readable);
       // Nothing picked yet: the editor's list is written again from the
       // changed file, still waiting for a pick (#1055).
-      if (choosing && !picked && next[0]) {
+      if (choosing && !picked && firstReadable) {
         variables = next;
-        initialVar = next[0];
-        initial = defaultSliceSpec(next[0]);
+        initialVar = firstReadable;
+        initial = defaultSliceSpec(firstReadable);
         slice = { variables, initial };
         const grid = gridOf(current, initial);
-        shown = { meta: sliceField(next[0], grid), grid };
+        shown = { meta: sliceField(firstReadable, grid), grid };
         gate.rewrite(current);
         write();
         return;
       }
-      const same = next.find((v) => v.name === name);
-      const opened = same ?? next[0];
+      const same = next.find((v) => v.name === name && readable(v));
+      const opened = same ?? firstReadable;
       if (!opened) {
         // Nothing is left under the old heading or tab either: the page clears
         // its picture on this error, and a page written again names no
@@ -4157,15 +4178,23 @@ export function sliceInventory(
     const details: Array<[string, string]> = [];
     if (units) details.push(["Units", units]);
     for (const a of meta?.attributes ?? []) details.push([a.name, a.value]);
+    // Listed, but a variable this build cannot read offers no Draw button:
+    // every render of it would fail. It says which codec, and the read's
+    // refusal is the tooltip (#1136).
+    const unreadable = info?.unreadable ?? null;
+    const drawn = info && !unreadable ? info : undefined;
     const row: InventoryRow = {
-      target: info ? { kind: "variable", index: info.index } : null,
+      target: drawn ? { kind: "variable", index: drawn.index } : null,
       name,
       meta: [
         dimList.length > 0 ? `(${dimList.join(", ")})` : null,
         type,
         units,
       ].filter((s) => !!s).join(" "),
-      reason: info ? null : reasons.get(name) ?? "this array can't be drawn.",
+      reason: unreadable
+        ? unreadableReason(unreadable.cause)
+        : info ? null : reasons.get(name) ?? "this array can't be drawn.",
+      reasonTitle: unreadable?.reason ?? null,
       details,
       note: noteLine(meta?.attributesNotRead ?? null),
     };
@@ -4184,7 +4213,18 @@ export function sliceInventory(
   for (const u of leftOut) {
     if (seen.has(u.name)) continue;
     seen.add(u.name);
-    notRead.push({ target: null, name: u.name, meta: "", reason: u.reason, details: [] });
+    // A NetCDF-4 file's description lists a variable this build cannot
+    // read with the ones it does not decode, so it is said here, as its
+    // variable's row would say it (#1136).
+    const unreadable = byName.get(u.name)?.unreadable ?? null;
+    notRead.push({
+      target: null,
+      name: u.name,
+      meta: "",
+      reason: unreadable ? unreadableReason(unreadable.cause) : u.reason,
+      reasonTitle: unreadable?.reason ?? null,
+      details: [],
+    });
   }
   const sections: InventorySection[] = [];
   if (dims.length > 0) {

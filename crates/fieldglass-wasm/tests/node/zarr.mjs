@@ -805,6 +805,45 @@ console.log('\nfixedscaleoffset');
   check('a quote in a key is escaped', quoted.includes(JSON.stringify(quote)), quoted);
 }
 
+// An array stored through a codec this build does not decode is listed and
+// marked, with the codec as data, and a read of it still fails with the
+// reason the mark gives (#1136). The array beside it is not marked.
+{
+  const encode = (value) => new TextEncoder().encode(JSON.stringify(value));
+  const zarray = (compressor) => ({
+    zarr_format: 2, shape: [2, 2], chunks: [2, 2], dtype: '<f4', fill_value: 0.0,
+    order: 'C', compressor, filters: null,
+  });
+  const values = new Uint8Array(new Float32Array([1, 2, 3, 4]).buffer);
+  const store = wasm.openStore(new Map([
+    // A key the store does not hold is null.
+    ['.zmetadata', null],
+    ['.zattrs', null],
+    ['bz/.zattrs', null],
+    ['ok/.zattrs', null],
+    ['.zgroup', encode({ zarr_format: 2 })],
+    ['bz/.zarray', encode(zarray({ id: 'bz2', level: 5 }))],
+    ['bz/0.0', values],
+    ['ok/.zarray', encode(zarray(null))],
+    ['ok/0.0', values],
+  ]));
+  const listed = store.variables();
+  same('both arrays are listed', listed.map((v) => v.name), ['bz', 'ok']);
+  const [bz, ok] = listed;
+  same('bz is marked with its codec', bz.unreadable?.cause, { code: 'unsupported_codec', codec: 'bz2' });
+  same('ok is not marked', ok.unreadable, null);
+  same(
+    'undecodable names bz too',
+    store.undecodable().map((l) => [l.name, l.cause]),
+    [['bz', { code: 'unsupported_codec', codec: 'bz2' }]],
+  );
+  const read = messageOf(() =>
+    store.decodeSlice({ variable: bz.index, yDim: 0, xDim: 1, sliceIndices: [0, 0] }, {}),
+  );
+  check(`a read of bz fails with the mark's reason: ${read}`, read.includes(bz.unreadable.reason), read);
+  store.free();
+}
+
 // A message stream has no windows to plan.
 const grib = wasm.open(
   new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2'))),

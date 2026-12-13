@@ -2624,8 +2624,20 @@ impl NetcdfFile {
     ) -> Result<DecodedGrid, RenderError> {
         let var = self.renderable(request.variable)?;
         let (y, x) = (request.y_dim as usize, request.x_dim as usize);
-        let plane = self.slice_plane(&var, y, x, &request.slice_indices)?;
-        let placed = self.slice_placed(&var, y, x)?;
+        // A refusal names the variable, as `Session::decode_slice` has it,
+        // so the two hosts word one refusal alike: a variable stored through
+        // a filter this build lacks is offered now, marked, and its read
+        // refused (#1136).
+        let located = |e: RenderError| match e {
+            RenderError::Api(e) => RenderError::Api(e.at(fieldglass::ErrorLocation::variable(
+                presented_name(&var.name),
+            ))),
+            other => other,
+        };
+        let plane = self
+            .slice_plane(&var, y, x, &request.slice_indices)
+            .map_err(located)?;
+        let placed = self.slice_placed(&var, y, x).map_err(located)?;
         decoded_grid(&plane, placed.ni, placed.nj, options)
     }
 
@@ -5793,6 +5805,16 @@ mod zarr_handle_tests {
             })
             .collect();
         assert_eq!(names, ["bz", "ok", "x1"]);
+        // `bz` is stored through `bz2`, which this build does not decode: it
+        // is named undecodable with the codec as data (#1136), and is still
+        // in the undrawable list above rather than left out.
+        let undecodable = serde_json::to_value(handle.session.undecodable()).expect("serializes");
+        assert_eq!(undecodable.as_array().map(Vec::len), Some(1));
+        assert_eq!(undecodable[0]["name"], "bz");
+        assert_eq!(
+            undecodable[0]["cause"],
+            serde_json::json!({ "code": "unsupported_codec", "codec": "bz2" })
+        );
         // And it parses back as the wire type, so nothing on the way out
         // renamed a key.
         let back: Vec<fieldglass::LeftOutArray> =
