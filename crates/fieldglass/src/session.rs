@@ -1107,10 +1107,11 @@ fn left_out_wire(l: fieldglass_core::LeftOut) -> LeftOutArray {
         Core::TooFewDimensions { rank } => LeftOutCause::TooFewDimensions { rank },
         Core::Coordinate => LeftOutCause::Coordinate,
         Core::UnsupportedCodec { codec } => LeftOutCause::UnsupportedCodec { codec },
-        // Core's enum is `#[non_exhaustive]` (#2055). A code it gains before
-        // the wire does crosses as the nearest general one, and `reason`
-        // below still carries the reader's own words for it. The test in
-        // `left_out_wire_tests` fails until such a code has a twin here.
+        // Required because core's enum is `#[non_exhaustive]` (#2055). With
+        // the workspace's `=` pins this arm should never run: the guard is
+        // `left_out_wire_tests`, which fails for any core code with no arm
+        // here. Were one to reach it, it would cross as the general code,
+        // with the reader's own words still in `reason`.
         _ => LeftOutCause::Unsupported,
     };
     LeftOutArray {
@@ -1152,6 +1153,42 @@ mod left_out_wire_tests {
                 "two core codes share `{code}`"
             );
         }
+    }
+
+    /// `LeftOutCause::one_of_each` lists every code core has (#2055).
+    ///
+    /// Core's exhaustive `match` in `one_of_each` fails to build for a code
+    /// it does not name, but a code named there and left out of the list
+    /// would build, skip the test above, and cross as `unsupported`. serde's
+    /// derive knows every variant, and its error for an unknown tag lists
+    /// them. This reads that error's text, which is not a stable format;
+    /// inside a test that is fine, since a change to it fails here rather
+    /// than passing quietly.
+    #[test]
+    fn one_of_each_lists_every_code_serde_knows() {
+        let error = serde_json::from_str::<LeftOutCause>(r#"{"code":"\u0000none"}"#)
+            .expect_err("no code is spelled with a NUL");
+        let message = error.to_string();
+        let (_, expected) = message
+            .split_once("expected one of ")
+            .unwrap_or_else(|| panic!("serde's unknown-variant error changed: {message}"));
+        let known: std::collections::BTreeSet<String> = expected
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect();
+        let listed: std::collections::BTreeSet<String> = LeftOutCause::one_of_each()
+            .iter()
+            .map(|cause| {
+                serde_json::to_value(cause).expect("core code serializes")["code"]
+                    .as_str()
+                    .expect("tagged by `code`")
+                    .to_string()
+            })
+            .collect();
+        assert!(!known.is_empty(), "no codes parsed from: {message}");
+        assert_eq!(listed, known, "one_of_each against serde's codes");
     }
 }
 

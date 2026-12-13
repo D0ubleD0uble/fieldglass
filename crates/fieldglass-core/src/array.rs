@@ -1216,13 +1216,15 @@ pub enum LeftOutCause {
 }
 
 impl LeftOutCause {
-    /// One value of every code, in declaration order, for a test of code
-    /// that maps or words each one. Behind the `testing` feature.
+    /// One value of every code, for a test of code that maps or words each
+    /// one. Behind the `testing` feature.
     ///
     /// The `match` inside names every code with no wildcard, and
     /// `#[non_exhaustive]` does not apply inside this crate, so a code added
     /// to the enum stops this crate's tests from building until it is named
-    /// there, beside the list it has to join.
+    /// there, beside the list it has to join. Naming it in the `match` alone
+    /// still builds; the `fieldglass` crate's test of its wire mapping
+    /// compares this list with every code serde knows, and fails then.
     #[cfg(any(feature = "testing", test))]
     pub fn one_of_each() -> Vec<Self> {
         let all = vec![
