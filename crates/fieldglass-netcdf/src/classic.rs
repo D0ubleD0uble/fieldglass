@@ -17,6 +17,7 @@
 //! with one exception: the records of a file's only record variable are not
 //! padded. Where each variable's data lies is the `layout` kernel's to say.
 
+use fieldglass_core::quoted;
 use std::ops::Range;
 
 use fieldglass_core::array::ArrayError;
@@ -481,8 +482,8 @@ pub fn variable_shape(
         .map(|&dim_id| {
             let dim = header.dimensions.get(dim_id as usize).ok_or_else(|| {
                 FieldglassError::Parse(format!(
-                    "variable {:?} references dim id {dim_id} but only {} dimensions exist",
-                    var.name,
+                    "variable {} references dim id {dim_id} but only {} dimensions exist",
+                    quoted(&var.name),
                     header.dimensions.len()
                 ))
             })?;
@@ -577,9 +578,9 @@ pub fn decode_variable_raw_from<S: ByteSource>(
     // which `variable_layout` does not do. Kept as the assertion that says so.
     if out.len() != layout.total {
         return Err(FieldglassError::Parse(format!(
-            "variable {:?} decoded {} of {} elements from ranges that were all \
+            "variable {} decoded {} of {} elements from ranges that were all \
              served in full, so the plan did not name whole elements",
-            var.name,
+            quoted(&var.name),
             out.len(),
             layout.total
         )));
@@ -619,8 +620,8 @@ fn variable_layout(
     let shape = variable_shape(header, var_index)?;
     let total_u64 = layout::element_count(&shape).ok_or_else(|| {
         FieldglassError::Parse(format!(
-            "variable {:?} shape {shape:?} overflows the element count",
-            var.name
+            "variable {} shape {shape:?} overflows the element count",
+            quoted(&var.name)
         ))
     })?;
     // The output and the stored bytes both count: a classic file holds every
@@ -646,8 +647,8 @@ fn variable_layout(
         let per_record =
             layout::element_count(shape.get(1..).unwrap_or_default()).ok_or_else(|| {
                 FieldglassError::Parse(format!(
-                    "variable {:?} record slab overflows the element count",
-                    var.name
+                    "variable {} record slab overflows the element count",
+                    quoted(&var.name)
                 ))
             })?;
         (per_record, numrecs, record_size(header)?)
@@ -663,17 +664,19 @@ fn variable_layout(
         && !layout::slabs_within(var.begin, stride, records, len, size)
     {
         return Err(FieldglassError::Parse(format!(
-            "variable {:?}: {records} slab(s) of {len} bytes from offset {} at stride \
+            "variable {}: {records} slab(s) of {len} bytes from offset {} at stride \
              {stride} exceeds source size {size}",
-            var.name, var.begin
+            quoted(&var.name),
+            var.begin
         )));
     }
     let ranges = layout::slab_ranges(var.begin, stride, records, len)
         .ok_or_else(|| {
             FieldglassError::Parse(format!(
-                "variable {:?} has a slab whose end overflows u64 \
+                "variable {} has a slab whose end overflows u64 \
                  ({records} slab(s) of {len} bytes from {} at stride {stride})",
-                var.name, var.begin
+                quoted(&var.name),
+                var.begin
             ))
         })?
         // `(u64, u64)` and `ByteRange` have one size and alignment, so this
@@ -698,8 +701,8 @@ fn numeric_variable(
 
     if matches!(var.nc_type, NcType::Char) {
         return Err(FieldglassError::UnsupportedSection(format!(
-            "variable {:?} is char (text); numeric value decode does not apply",
-            var.name
+            "variable {} is char (text); numeric value decode does not apply",
+            quoted(&var.name)
         )));
     }
 
@@ -713,9 +716,9 @@ fn numeric_variable(
             .is_some_and(|d| d.is_record);
         if is_record && axis != 0 {
             return Err(FieldglassError::Parse(format!(
-                "variable {:?} places the unlimited dimension at axis {axis}; \
+                "variable {} places the unlimited dimension at axis {axis}; \
                  NetCDF classic requires it first",
-                var.name
+                quoted(&var.name)
             )));
         }
     }
@@ -775,8 +778,8 @@ pub fn decode_region_raw_from<S: ByteSource>(
     }
     if out.len() != layout.total {
         return Err(FieldglassError::Parse(format!(
-            "variable {:?} decoded {} of the region's {} elements",
-            var.name,
+            "variable {} decoded {} of the region's {} elements",
+            quoted(&var.name),
             out.len(),
             layout.total
         )));
@@ -814,15 +817,15 @@ fn region_layout<'h>(
     // it to be one; the region's runs are computed inside that.
     layout::element_count(&shape).ok_or_else(|| {
         FieldglassError::Parse(format!(
-            "variable {:?} shape {shape:?} overflows the element count",
-            var.name
+            "variable {} shape {shape:?} overflows the element count",
+            quoted(&var.name)
         ))
     })?;
     let elem = var.nc_type.element_size() as u64;
     let overflow = || {
         FieldglassError::Parse(format!(
-            "variable {:?}: a region offset overflows u64",
-            var.name
+            "variable {}: a region offset overflows u64",
+            quoted(&var.name)
         ))
     };
     // A fixed variable is one C-order array at `begin`. A record variable is
@@ -856,9 +859,9 @@ fn region_layout<'h>(
             .ok_or_else(overflow)?;
         if end > size {
             return Err(FieldglassError::Parse(format!(
-                "variable {:?}: the region ends at byte {end}, which exceeds source \
+                "variable {}: the region ends at byte {end}, which exceeds source \
                  size {size}",
-                var.name
+                quoted(&var.name)
             )));
         }
     }
@@ -921,8 +924,8 @@ fn record_size(header: &ClassicHeader) -> Result<u64, FieldglassError> {
         for &dim_id in v.dim_ids.iter().skip(1) {
             let dim = header.dimensions.get(dim_id as usize).ok_or_else(|| {
                 FieldglassError::Parse(format!(
-                    "variable {:?} references dim id {dim_id} but only {} dimensions exist",
-                    v.name,
+                    "variable {} references dim id {dim_id} but only {} dimensions exist",
+                    quoted(&v.name),
                     header.dimensions.len()
                 ))
             })?;
@@ -932,8 +935,8 @@ fn record_size(header: &ClassicHeader) -> Result<u64, FieldglassError> {
             .and_then(|count| layout::slab_bytes(count, v.nc_type.element_size() as u64))
             .ok_or_else(|| {
                 FieldglassError::Parse(format!(
-                    "record variable {:?} has a record slab that overflows u64",
-                    v.name
+                    "record variable {} has a record slab that overflows u64",
+                    quoted(&v.name)
                 ))
             })?;
         slabs.push(slab);
@@ -1246,12 +1249,14 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
             .checked_mul(nc_type.element_size())
             .ok_or_else(|| {
                 FieldglassError::Parse(format!(
-                    "attribute {name:?} declares element count {nelems} that overflows usize"
+                    "attribute {name} declares element count {nelems} that overflows usize",
+                    name = quoted(&name)
                 ))
             })?;
         if total_bytes as u64 > self.size {
             return Err(FieldglassError::Parse(format!(
-                "attribute {name:?} value ({total_bytes} bytes) exceeds file size"
+                "attribute {name} value ({total_bytes} bytes) exceeds file size",
+                name = quoted(&name)
             )));
         }
         let raw = self.read_bytes_padded(total_bytes)?;
@@ -1306,7 +1311,8 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         let dimensionality = self.read_nonneg()?;
         if dimensionality > MAX_VAR_DIMS {
             return Err(FieldglassError::Parse(format!(
-                "variable {name:?} declares {dimensionality} dimensions, exceeds cap of {MAX_VAR_DIMS}"
+                "variable {name} declares {dimensionality} dimensions, exceeds cap of {MAX_VAR_DIMS}",
+                name = quoted(&name)
             )));
         }
         let dimensionality = checked_usize(dimensionality, "NetCDF variable dimensionality")?;
@@ -1318,7 +1324,8 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
             let raw = self.read_nonneg()?;
             if raw >= num_dims as u64 {
                 return Err(FieldglassError::Parse(format!(
-                    "variable {name:?} references dim id {raw} but only {num_dims} dimensions exist"
+                    "variable {name} references dim id {raw} but only {num_dims} dimensions exist",
+                    name = quoted(&name)
                 )));
             }
             dim_ids.push(raw as u32);

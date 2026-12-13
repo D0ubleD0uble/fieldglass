@@ -4,6 +4,8 @@
 //! around them, so a host can report the mismatch in its own words and a test
 //! can assert on the pair instead of on prose.
 
+use fieldglass_core::quoted;
+
 /// Which manifest dialect a parse failure, or a plan item's claims, came from.
 ///
 /// Carried on the error rather than baked into each message so the two dialects
@@ -61,7 +63,7 @@ pub enum FetchPlanError {
     },
 
     /// A field that must be an integer was not one.
-    #[error("{dialect} line {line}: {field} is not an integer: {value:?}")]
+    #[error("{dialect} line {line}: {field} is not an integer: {}", quoted(.value))]
     NotAnInteger {
         /// Which dialect was being read.
         dialect: Dialect,
@@ -121,7 +123,7 @@ pub enum FetchPlanError {
     },
 
     /// A wgrib2 record number was neither `n` nor `n.m`.
-    #[error("wgrib2 .idx line {line}: record number {value:?} is neither `n` nor `n.m`")]
+    #[error("wgrib2 .idx line {line}: record number {} is neither `n` nor `n.m`", quoted(.value))]
     BadRecordNumber {
         /// 1-based line number.
         line: usize,
@@ -130,7 +132,7 @@ pub enum FetchPlanError {
     },
 
     /// A wgrib2 reference-time field did not carry the `d=` prefix.
-    #[error("wgrib2 .idx line {line}: expected a `d=` reference time, found {value:?}")]
+    #[error("wgrib2 .idx line {line}: expected a `d=` reference time, found {}", quoted(.value))]
     MissingDatePrefix {
         /// 1-based line number.
         line: usize,
@@ -167,7 +169,7 @@ pub enum FetchPlanError {
     },
 
     /// A key the dialect requires was absent.
-    #[error("{dialect} line {line}: required key {key:?} is missing")]
+    #[error("{dialect} line {line}: required key {} is missing", quoted(.key))]
     MissingKey {
         /// Which dialect was being read.
         dialect: Dialect,
@@ -268,7 +270,7 @@ pub enum FetchPlanError {
     },
 
     /// A key the document's grammar requires was absent.
-    #[error("{dialect}: required field {key:?} is missing")]
+    #[error("{dialect}: required field {} is missing", quoted(.key))]
     MissingField {
         /// Which document was being read.
         dialect: Dialect,
@@ -277,7 +279,7 @@ pub enum FetchPlanError {
     },
 
     /// A field was present and was not the kind of value it has to be.
-    #[error("{dialect}: {key:?} must be {expected}")]
+    #[error("{dialect}: {} must be {expected}", quoted(.key))]
     BadFieldType {
         /// Which document was being read.
         dialect: Dialect,
@@ -319,7 +321,7 @@ pub enum FetchPlanError {
     /// Only `regular` divides an array into equal chunks, which is the whole of
     /// the arithmetic here; a rectilinear grid states each chunk's extent
     /// separately and needs a different one.
-    #[error("Zarr metadata: chunk grid {name:?} is not read; only \"regular\" is")]
+    #[error("Zarr metadata: chunk grid {} is not read; only \"regular\" is", quoted(.name))]
     UnsupportedChunkGrid {
         /// The grid's name, as the document spells it.
         name: String,
@@ -328,7 +330,7 @@ pub enum FetchPlanError {
     /// The array spells its chunk keys with a convention this crate does not
     /// know, so no key it built would find an object.
     #[error(
-        "Zarr metadata: chunk key encoding {name:?} is not read; only \"default\" and \"v2\" are"
+        "Zarr metadata: chunk key encoding {} is not read; only \"default\" and \"v2\" are", quoted(.name)
     )]
     UnsupportedChunkKeyEncoding {
         /// The encoding's name, as the document spells it.
@@ -349,7 +351,7 @@ pub enum FetchPlanError {
     ///
     /// Carries the key because a document holds thousands of them and the
     /// detail alone does not say which one is wrong.
-    #[error("kerchunk references: {key:?} is not a valid reference: {detail}")]
+    #[error("kerchunk references: {} is not a valid reference: {detail}", quoted(.key))]
     BadReference {
         /// The store key the entry was under.
         key: String,
@@ -362,14 +364,14 @@ pub enum FetchPlanError {
     /// The spec's templates are jinja2, so a value may be an expression or a
     /// call. Approximating one builds a URL that fetches the wrong object and
     /// reports success, so it is refused instead.
-    #[error("kerchunk references: {expression:?} is a jinja2 expression, not a template name")]
+    #[error("kerchunk references: {} is a jinja2 expression, not a template name", quoted(.expression))]
     UnsupportedTemplate {
         /// What was between the braces.
         expression: String,
     },
 
     /// A `{{name}}` naming a template the document does not declare.
-    #[error("kerchunk references: no template named {name:?}")]
+    #[error("kerchunk references: no template named {}", quoted(.name))]
     UnknownTemplate {
         /// The name that was asked for.
         name: String,
@@ -390,7 +392,7 @@ pub enum FetchPlanError {
     /// `std::io::Error` and so derives neither `Clone` nor `PartialEq`, which
     /// this enum does. The key is here because a reference document holds
     /// thousands and the message alone does not say which one.
-    #[error("kerchunk references: the metadata at {key:?} would not read: {detail}")]
+    #[error("kerchunk references: the metadata at {} would not read: {detail}", quoted(.key))]
     Metadata {
         /// The store key the document was under.
         key: String,
@@ -399,7 +401,7 @@ pub enum FetchPlanError {
     },
 
     /// A reference document carries no metadata for the array asked about.
-    #[error("kerchunk references: no array named {name:?} in this document")]
+    #[error("kerchunk references: no array named {} in this document", quoted(.name))]
     NoSuchArray {
         /// The name that was asked for.
         name: String,
@@ -468,7 +470,7 @@ pub enum Mismatch {
     /// Raised by the semantic half of verification, which lives where a decoder
     /// does — this crate names the field and carries the pair so both halves
     /// report a mismatch the same way.
-    #[error("the manifest promised {field} {expected:?} but the message has {actual:?}")]
+    #[error("the manifest promised {field} {} but the message has {}", quoted(.expected), quoted(.actual))]
     Field {
         /// Which field disagreed, in the manifest's vocabulary.
         field: &'static str,

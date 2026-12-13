@@ -519,8 +519,9 @@ impl Session {
         let window = self.window(request, "decode_window")?;
         if window.is_empty() {
             return Err(Error::invalid_option(format!(
-                "the box {:?} holds no cell center of {:?}, so there is no window to decode",
-                request.bounds, window.var.name
+                "the box {:?} holds no cell center of {}, so there is no window to decode",
+                request.bounds,
+                fieldglass_core::quoted(&window.var.name)
             )));
         }
         // Everything the read needs that the host has not fetched, named in
@@ -558,8 +559,8 @@ impl Session {
             let block = physical_region(source, &window.var.name, &window.region(run))?;
             if block.len() != run_width * height {
                 return Err(Error::decode(format!(
-                    "a {height} x {run_width} region of {:?} read back {} values",
-                    window.var.name,
+                    "a {height} x {run_width} region of {} read back {} values",
+                    fieldglass_core::quoted(&window.var.name),
                     block.len()
                 )));
             }
@@ -685,7 +686,12 @@ impl Session {
                     let culprits: Vec<String> = coordinate_chunks
                         .iter()
                         .filter(|c| unwritten.contains(&c.key))
-                        .filter(|c| detail.contains(&format!("coordinate {:?} ", c.array)))
+                        .filter(|c| {
+                            detail.contains(&format!(
+                                "coordinate {} ",
+                                fieldglass_core::quoted(&c.array)
+                            ))
+                        })
                         .filter(|c| arrays.fill_places_nothing(c))
                         .map(|c| c.key.clone())
                         .collect();
@@ -696,9 +702,9 @@ impl Session {
                     // chunk that gave them.
                     if culprits.is_empty() && detail.contains(", past the poles, ") {
                         Error::unsupported(format!(
-                            "{:?} on these axes cannot be placed, so a box cannot be \
+                            "{} on these axes cannot be placed, so a box cannot be \
                                  matched against it: {detail}{}",
-                            var.name,
+                            fieldglass_core::quoted(&var.name),
                             arrays.why_not_placed(&var, [y, x], &unwritten)
                         ))
                     } else if culprits.is_empty() {
@@ -709,9 +715,9 @@ impl Session {
                         }
                     } else {
                         Error::unsupported(format!(
-                            "{:?} on these axes cannot be placed, so a box cannot be \
+                            "{} on these axes cannot be placed, so a box cannot be \
                                  matched against it: {detail}{}",
-                            var.name,
+                            fieldglass_core::quoted(&var.name),
                             arrays.why_not_placed(&var, [y, x], &culprits)
                         ))
                     }
@@ -732,8 +738,8 @@ impl Session {
                 };
                 return Err(Error::unsupported(format!(
                     "a window is planned over a slice placed on a regular lat/lon grid \
-                         running west to east; {:?} on these axes is placed as `{}`{}{}",
-                    var.name,
+                         running west to east; {} on these axes is placed as `{}`{}{}",
+                    fieldglass_core::quoted(&var.name),
                     other.label(),
                     past,
                     arrays.why_not_placed(&var, [y, x], &unwritten)
@@ -756,9 +762,9 @@ impl Session {
             .all(|v| v.is_some_and(f64::is_finite))
         {
             return Err(Error::unsupported(format!(
-                "{:?} on these axes is placed by coordinates that are not all finite \
+                "{} on these axes is placed by coordinates that are not all finite \
                      numbers, so a box cannot be matched against them{}",
-                var.name,
+                fieldglass_core::quoted(&var.name),
                 arrays.why_not_placed(&var, [y, x], &unwritten)
             )));
         }
@@ -931,9 +937,9 @@ impl Arrays {
             _ => String::new(),
         };
         Some(format!(
-            "the store holds no {}, so those values of {:?} are its fill value{fill}",
+            "the store holds no {}, so those values of {} are its fill value{fill}",
             ticked(&unwritten),
-            first.array
+            fieldglass_core::quoted(&first.array)
         ))
     }
 
@@ -960,8 +966,8 @@ impl Arrays {
             // In the words the picker's note uses for the same values.
             let (low, high, beyond) = past.values();
             format!(
-                "; its coordinate {:?} holds {} from {low} to {high}, {beyond}",
-                past.name,
+                "; its coordinate {} holds {} from {low} to {high}, {beyond}",
+                fieldglass_core::quoted(&past.name),
                 past.kind_plural(),
             )
         })
@@ -985,8 +991,9 @@ impl Arrays {
             .filter_map(|axis| left_out.iter().find(|l| l.name == axis.name))
             .map(|l| {
                 format!(
-                    "its coordinate {:?} is left out of this store: {}",
-                    l.name, l.reason
+                    "its coordinate {} is left out of this store: {}",
+                    fieldglass_core::quoted(&l.name),
+                    l.reason
                 )
             })
             .collect();
@@ -1003,7 +1010,7 @@ impl Arrays {
 /// Keys as a refusal names them, in double quotes as every name is: "a", "b".
 fn ticked(keys: &[String]) -> String {
     keys.iter()
-        .map(|k| format!("{k:?}"))
+        .map(|k| fieldglass_core::quoted(k))
         .collect::<Vec<_>>()
         .join(", ")
 }

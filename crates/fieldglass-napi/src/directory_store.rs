@@ -27,6 +27,7 @@
 //! groups live in and never enumerates a chunk.
 //!
 
+use fieldglass::quoted;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -292,8 +293,10 @@ impl ObjectSource for DirectoryObjects {
         };
         let past = || {
             FieldglassError::Parse(format!(
-                "bytes {}..+{} of {key:?} run past its {size} bytes",
-                range.start, range.len
+                "bytes {}..+{} of {key} run past its {size} bytes",
+                range.start,
+                range.len,
+                key = quoted(key)
             ))
         };
         if range.end().is_none_or(|end| end > size) {
