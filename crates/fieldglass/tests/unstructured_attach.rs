@@ -194,21 +194,52 @@ fn the_probe_names_the_cell_at_its_center_and_reads_the_eccodes_value() {
 /// A placed field draws: the warp fills the D2 box, and a pixel's cell is the
 /// nearest center to the pixel.
 #[test]
-fn a_placed_field_warps_onto_a_lat_lon_window() {
+fn a_placed_field_warps_onto_a_lat_lon_window_as_cdo_remapnn_does() {
+    // CDO 2.1.1 `remapnn` of the same field, placed by the same CLAT and
+    // CLON, onto 0.1° nodes over 47-54° N, 6-15° E
+    // (`tools/build_icon_remapnn_oracle.py`, provenance in this crate's
+    // `tests/fixtures/NOTICE.md`).
+    let text = std::fs::read_to_string("tests/fixtures/icon_d2_t_2m.remapnn.json")
+        .expect("the CDO oracle");
+    let oracle: serde_json::Value = serde_json::from_str(&text).expect("json");
+    let rows = oracle["values"].as_array().expect("rows");
+    let (width, height) = (91u32, 71u32);
+    assert_eq!(rows.len(), height as usize);
+
     let session = attached();
     let field = session
         .decode(0, &DecodeOptions::default())
         .expect("decodes");
     let mut options = fieldglass::WarpOptions::new(false);
     options.bounds = Some([47.0, 54.0, 6.0, 15.0]);
-    options.width = Some(90);
-    options.height = Some(70);
+    options.width = Some(width);
+    options.height = Some(height);
     let warped = session.warp(&field, &options).expect("warps");
-    let filled = warped.mask.iter().filter(|&&m| m == 1).count();
+    assert_eq!((warped.width, warped.height), (width, height));
+
+    let mut differ = Vec::new();
+    for (j, row) in rows.iter().enumerate() {
+        for (i, want) in row.as_array().expect("row").iter().enumerate() {
+            let k = j * width as usize + i;
+            let got = (warped.mask[k] == 1).then(|| f64::from(warped.values[k]));
+            let same = match (got, want.as_f64()) {
+                (Some(g), Some(w)) => (g - w).abs() < 1e-3,
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                differ.push((j, i, got, want.as_f64()));
+            }
+        }
+    }
+    // Every pixel is inside the domain and takes the value of the same
+    // nearest cell as CDO's.
     assert!(
-        filled > 90 * 70 * 9 / 10,
-        "{filled} of {} pixels filled",
-        90 * 70
+        differ.is_empty(),
+        "{} of {} pixels differ from CDO remapnn: {:?}",
+        differ.len(),
+        width * height,
+        &differ[..differ.len().min(10)]
     );
     let raster = session
         .render(&field, &fieldglass::PaletteOptions::default(), false)
@@ -299,6 +330,13 @@ fn attach_grid_refuses_what_is_no_coordinate_it_can_use() {
     let e = session.attach_grid(t_2m()).expect_err("refused");
     assert_eq!(e.code(), "invalid_option", "{e}");
     assert!(e.to_string().contains("no CLAT or CLON"), "{e}");
+    // The same half twice in one file: which to keep is a guess, so neither.
+    let e = session
+        .attach_grid(concat(&[clat(), clat()]))
+        .expect_err("refused");
+    assert_eq!(e.code(), "invalid_option", "{e}");
+    assert!(e.to_string().contains("the CLAT of grid 47"), "{e}");
+    assert!(e.to_string().contains("twice"), "{e}");
     // A half the session already has.
     session.attach_grid(clat()).expect("attaches");
     let e = session.attach_grid(clat()).expect_err("refused");
@@ -398,4 +436,85 @@ fn every_field_on_a_grid_shares_one_index() {
     };
     assert_eq!(x.fingerprint(), y.fingerprint());
     assert!(fieldglass::same_grid(&a, &b));
+}
+
+/// `name` with its §3 point count set to `points` and its values replaced by
+/// one constant, `reference`, packed in zero bits (template 5.0): a few
+/// hundred bytes whose header declares any number of cells.
+fn constant(name: &str, points: u32, reference: f32) -> Vec<u8> {
+    let bytes = read(name);
+    let piece = |n: u8| {
+        let at = section(&bytes, n);
+        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("4")) as usize;
+        bytes[at..at + len].to_vec()
+    };
+    let mut s3 = piece(3);
+    s3[6..10].copy_from_slice(&points.to_be_bytes());
+    let mut s5 = vec![0u8; 21];
+    s5[0..4].copy_from_slice(&21u32.to_be_bytes());
+    s5[4] = 5;
+    s5[5..9].copy_from_slice(&points.to_be_bytes());
+    s5[11..15].copy_from_slice(&reference.to_be_bytes());
+    let body = [
+        piece(1),
+        piece(2),
+        s3,
+        piece(4),
+        s5,
+        vec![0, 0, 0, 6, 6, 255],
+        vec![0, 0, 0, 5, 7],
+        b"7777".to_vec(),
+    ]
+    .concat();
+    let total = 16 + body.len() as u64;
+    [
+        b"GRIB\0\0\0\x02".to_vec(),
+        total.to_be_bytes().to_vec(),
+        body,
+    ]
+    .concat()
+}
+
+/// A CLAT and CLON packed in less than a bit a point are no positions, and
+/// are refused before anything is sized from their header. Before the check,
+/// listing a 507-byte file like this one took 4.5 GB.
+#[test]
+fn coordinates_stored_in_less_than_a_bit_a_point_are_refused_before_decoding() {
+    let points = 64 * 1024 * 1024;
+    let lat = constant("icon_d2_clat.grib2", points, 50.0);
+    let lon = constant("icon_d2_clon.grib2", points, 10.0);
+    let field = constant("icon_d2_t_2m.grib2", points, 280.0);
+
+    // In the file: passed over, so the field stays unresolved.
+    let session = Session::open(concat(&[lat.clone(), lon, field.clone()])).expect("opens");
+    assert_eq!(
+        session.message_listing(2).expect("lists").placement,
+        Placement::GridUnresolved
+    );
+
+    // Attached: refused, saying why.
+    let mut session = Session::open(field).expect("opens");
+    let e = session.attach_grid(lat).expect_err("refused");
+    assert_eq!(e.code(), "decode", "{e}");
+    assert!(e.to_string().contains("less than one a point"), "{e}");
+}
+
+/// A CLAT in the file that gives no positions is passed over, and one
+/// attached takes its place (ADR-0019 D2), rather than leaving the field
+/// unresolved with nothing the user can do.
+#[test]
+fn a_broken_half_in_the_file_is_passed_over_for_one_attached() {
+    let mut lat = clat();
+    let s5 = section(&lat, 5);
+    let reference = f32::from_be_bytes(lat[s5 + 11..s5 + 15].try_into().expect("4"));
+    lat[s5 + 11..s5 + 15].copy_from_slice(&(reference + 100.0).to_be_bytes());
+    let mut session = Session::open(concat(&[lat, clon(), t_2m()])).expect("opens");
+    assert_eq!(
+        session.message_listing(2).expect("lists").placement,
+        Placement::GridUnresolved
+    );
+    session
+        .attach_grid(clat())
+        .expect("a good CLAT takes the place of the one past a pole");
+    assert_placed(&session, 2);
 }

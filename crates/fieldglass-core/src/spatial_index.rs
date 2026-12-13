@@ -45,8 +45,7 @@ use crate::projection::{GridFingerprint, GridIndex, GridResampling, LonLatBox};
 /// `Clone` is cheap: the centers and the tree are shared, so a clone costs two
 /// reference counts, not the 28 bytes a cell the index holds (#420; an ICON
 /// global grid is 2,949,120 cells, about 83 MB). `PartialEq` is `O(n)` and,
-/// at a million cells, reads about 28 MB, except between an index and its own
-/// clones, which it answers by pointer. It does not belong on a per-repaint
+/// at a million cells, reads about 28 MB. It does not belong on a per-repaint
 /// path: key a cache on [`fingerprint`](Self::fingerprint), which is computed
 /// once, when the index is built.
 #[derive(Debug, Clone)]
@@ -74,15 +73,15 @@ pub struct SpatialIndex {
 
 impl PartialEq for SpatialIndex {
     /// Every center, every tree entry and the cutoff, as the derived
-    /// comparison read them, after a pointer check that answers an index and
-    /// its own clones without reading their cells.
+    /// comparison read them before they were shared, so a grid with a `NaN`
+    /// center still does not equal its own copy (#1273). The cached
+    /// fingerprint is left out: it follows from the rest.
     fn eq(&self, other: &Self) -> bool {
-        let shared = std::sync::Arc::ptr_eq(&self.xyz, &other.xyz)
-            && std::sync::Arc::ptr_eq(&self.tree, &other.tree);
         self.ni == other.ni
             && self.nj == other.nj
-            && self.max_chord.to_bits() == other.max_chord.to_bits()
-            && (shared || (self.xyz == other.xyz && self.tree == other.tree))
+            && self.xyz == other.xyz
+            && self.tree == other.tree
+            && self.max_chord == other.max_chord
     }
 }
 
@@ -112,7 +111,9 @@ impl SpatialIndex {
         if n == 0 || lats.len() != n || lons.len() != n {
             return None;
         }
-        let xyz: Vec<[f64; 3]> = lats
+        // Collected straight into the shared slice: the iterator knows its
+        // length, so this is one allocation, not a `Vec` copied into an `Arc`.
+        let xyz: std::sync::Arc<[[f64; 3]]> = lats
             .iter()
             .zip(lons)
             .map(|(&lat, &lon)| unit_vector(lat, lon))
@@ -124,19 +125,25 @@ impl SpatialIndex {
         // with today's readers (`lats` would have to be 32 GiB), which is why it
         // is a guard rather than an error.
         let n_u32 = u32::try_from(n).ok()?;
-        let mut tree: Vec<u32> = (0..n_u32)
-            .filter(|&k| xyz[k as usize][0].is_finite())
-            .collect();
-        if tree.is_empty() {
+        let finite = |k: &u32| xyz[*k as usize][0].is_finite();
+        let count = (0..n_u32).filter(finite).count();
+        if count == 0 {
             return None;
         }
-        build(&mut tree, &xyz, 0);
+        // Sized first and filled in place, for the reason `xyz` is collected
+        // as it is: the tree is built where it will be kept.
+        let mut tree: std::sync::Arc<[u32]> = std::iter::repeat_n(0, count).collect();
+        let slots = std::sync::Arc::get_mut(&mut tree)?;
+        for (slot, k) in slots.iter_mut().zip((0..n_u32).filter(finite)) {
+            *slot = k;
+        }
+        build(slots, &xyz, 0);
 
         let mut index = Self {
             ni,
             nj,
-            xyz: xyz.into(),
-            tree: tree.into(),
+            xyz,
+            tree,
             max_chord: f64::INFINITY,
             fingerprint: 0,
         };

@@ -502,6 +502,13 @@ export interface Handle {
    *  reduced grid's `pointsPerRow` is one number per row, 2,560 of them on an
    *  O1280 grid. */
   messageListing(index: number): MessageListing;
+  /** Give the session a GRIB2 file of grid coordinates, DWD's CLAT or CLON
+   *  for an ICON grid (#420). Each must match a field's grid by UUID, number,
+   *  reference and point count; once both halves are there the field is
+   *  placed. Throws, keeping nothing, when they match no field, are not GRIB2,
+   *  or the session already has them. The extension doesn't call it yet
+   *  (#1987). */
+  attachGrid(bytes: Uint8Array): void;
   /** The variables a slice can be drawn from, as the browser package lists
    *  them (#1073): `index` is the position every slice request names, and
    *  `units` is the file's own spelling, which {@link FieldglassNative.typesetUnits}

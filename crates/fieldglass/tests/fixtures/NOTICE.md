@@ -594,3 +594,26 @@ with the values written. The builder asserts all of these.
 
 eccodes, its samples and its test data are released under the Apache 2.0
 license. Modified as described.
+
+## CDO oracle for the ICON fixture (#420)
+
+### `icon_d2_t_2m.remapnn.json`
+
+What CDO's `remapnn` gives for DWD's ICON-D2 2 m temperature,
+`crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2`, placed by the
+CLAT and CLON beside it (provenance in that directory's `NOTICE.md`), on
+0.1° nodes over 47 to 54° N and 6 to 15° E: 91 × 71 values, north row first.
+`tools/build_icon_remapnn_oracle.py` reads the three messages with the eccodes
+PyPI wheel (2.48), writes them as one NetCDF field on an unstructured grid
+with `clat` and `clon` cell centers, and runs `cdo remapnn` (CDO 2.1.1,
+Debian bookworm's package) in a container. `remapnn` takes each node's
+nearest cell center on the sphere, the rule a Fieldglass lookup grid draws
+with, so the test expects every pixel of the same window to carry the same
+cell's value. None of the 6,461 nodes falls on a masked cell.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `icon_d2_t_2m.remapnn.json` | 84156 | `2534fd25f4ef14b8025c5f227618a9fa5b7423e90a4e14c44fc4736ab29080fd` |
+
+The values are derived from DWD's data: CC BY 4.0, "Source: Deutscher
+Wetterdienst". Remapped as described.

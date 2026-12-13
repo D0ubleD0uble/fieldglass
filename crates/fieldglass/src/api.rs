@@ -2675,7 +2675,7 @@ impl Georef {
         };
         Err(crate::Error::unsupported(format!(
             "this field's cell positions are in a separate grid file{grid}, and this \
-             session has no coordinates for it, so nothing is drawn, warped, probed or \
+             session has no coordinates that place it, so nothing is drawn, warped, probed or \
              contoured on it; attach the grid's latitude and longitude (for ICON, its CLAT \
              and CLON) to place it"
         )))

@@ -156,12 +156,31 @@ fn coordinate_of(
 ///
 /// A point the message masks is `NaN`, so the index leaves it out and the
 /// field's value there is never drawn; the other points keep their places.
+///
+/// Before anything is decoded, the message must hold at least one bit a
+/// point in its bitmap and data sections together. The cells of a grid are
+/// in different places, so a coordinate that packs to less is no list of
+/// positions, and the point count in §3 would otherwise size the decode,
+/// the index and its tree from a header alone: a 507-byte file of constant
+/// CLAT, CLON and field declaring 64 Mi cells took 4.5 GB to list.
 fn coordinate_values(
     reader: &fieldglass_grib2::Grib2Reader<Bytes>,
     j: usize,
     axis: UnstructuredAxis,
     grid: &UnstructuredGrid,
 ) -> Result<Arc<[f64]>, Error> {
+    let msg = &reader.messages[j];
+    // The bytes after each section's own header: §7's five, §6's six.
+    let stored_bits = (msg.ds_range.len.saturating_sub(5) + msg.bms_range.len.saturating_sub(6))
+        .saturating_mul(8);
+    if stored_bits < u64::from(grid.points()) {
+        return Err(Error::decode(format!(
+            "the {} message stores {stored_bits} bits for {} points, less than one a point, so \
+             it does not list a position for each cell",
+            axis_name(axis),
+            grid.points()
+        )));
+    }
     let raw = reader.decode_message_values(j)?;
     if raw.len() != grid.points() as usize {
         return Err(Error::decode(format!(
@@ -276,7 +295,8 @@ impl Session {
     ///
     /// A session keeps the first coordinates it has for a grid: CLAT and CLON
     /// in its own file come before any attached, and a half already attached
-    /// is not replaced.
+    /// is not replaced. A half in its own file that gives no positions is
+    /// passed over, and one attached is taken in its place.
     ///
     /// # Errors
     ///
@@ -285,12 +305,13 @@ impl Session {
     /// [`Error::UnsupportedFormat`] for bytes that are no GRIB2 file, and what
     /// opening them refuses with otherwise. [`Error::InvalidOption`] when they
     /// hold no CLAT or CLON message; when one matches no message in this
-    /// session, naming the nearest and the parts of the key that differ; and
-    /// when this session already has that half of that grid.
+    /// session, naming the nearest and the parts of the key that differ;
+    /// when they hold one half of a grid twice; and when this session already
+    /// has that half of that grid.
     /// [`Error::Unsupported`] when the only coordinates in them are from a
     /// center other than DWD's. [`Error::Decode`] when a coordinate message
-    /// does not decode to one finite position a point, or gives a latitude
-    /// past a pole.
+    /// stores less than one bit a point, does not decode to one finite
+    /// position a point, or gives a latitude past a pole.
     pub fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
         // Asked first, as `message` asks it: a container of variables has no
         // message for coordinates to place, whatever the bytes hold.
@@ -345,14 +366,31 @@ impl Session {
             if !fields.iter().any(|(_, f)| *f == grid) {
                 return Err(no_field_matches(&grid, &fields));
             }
-            let held = self.in_file_coordinate(&grid, axis).is_some()
+            // An in-file half that gives no positions places nothing, so
+            // one attached takes its place.
+            let held = self
+                .in_file_coordinate(&grid, axis)
+                .is_some_and(|k| match &self.reader {
+                    Reader::Grib2(r) => coordinate_values(r, k, axis, &grid).is_ok(),
+                    #[allow(unreachable_patterns)]
+                    _ => false,
+                })
                 || self
                     .grids
                     .attached
                     .get(&grid)
                     .and_then(|h| h.get(axis))
-                    .is_some()
-                || staged.iter().any(|(g, a, _)| *g == grid && *a == axis);
+                    .is_some();
+            if staged.iter().any(|(g, a, _)| *g == grid && *a == axis) {
+                return Err(Error::InvalidOption {
+                    detail: format!(
+                        "these bytes hold the {} of {} twice, and which to keep would be a guess",
+                        axis_name(axis),
+                        describe(&grid)
+                    ),
+                    range_refusal: None,
+                });
+            }
             if held {
                 return Err(Error::InvalidOption {
                     detail: format!(
@@ -425,19 +463,19 @@ impl Session {
     /// `grid`'s placement from the first coordinates this session has for it,
     /// in the order of ADR-0019 D2: its own file's, then attached ones.
     ///
-    /// `None` when a half is missing, and when the coordinates in the file do
-    /// not decode to positions: such a grid stays `grid_unresolved`, and the
-    /// same CLAT and CLON attached say why.
+    /// A half in the file that does not decode to positions is passed over
+    /// for one attached, which [`Session::attach_grid`] accepts in its place.
+    /// `None` when a half is still missing: the grid stays `grid_unresolved`.
+    /// Decoding that half's own message says what is wrong with it.
     fn place_unstructured(
         &self,
         reader: &fieldglass_grib2::Grib2Reader<Bytes>,
         grid: &UnstructuredGrid,
     ) -> Option<Georef> {
         let half = |axis| -> Option<Arc<[f64]>> {
-            match self.in_file_coordinate(grid, axis) {
-                Some(j) => coordinate_values(reader, j, axis, grid).ok(),
-                None => self.grids.attached.get(grid)?.get(axis).cloned(),
-            }
+            self.in_file_coordinate(grid, axis)
+                .and_then(|j| coordinate_values(reader, j, axis, grid).ok())
+                .or_else(|| self.grids.attached.get(grid)?.get(axis).cloned())
         };
         let lat = half(UnstructuredAxis::Latitude)?;
         let lon = half(UnstructuredAxis::Longitude)?;

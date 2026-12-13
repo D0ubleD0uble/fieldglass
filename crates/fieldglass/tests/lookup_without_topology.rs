@@ -2,8 +2,8 @@
 //!
 //! Such a grid places its points and joins none of them to another, so a
 //! contour or an arrow field over it drew nothing. It is a NetCDF slice on an
-//! axis of length one, a one-row lat/lon message, or a 1 x N lookup grid (ICON
-//! will reach this once #420 lands). It keeps the long CSV, which needs
+//! axis of length one, a one-row lat/lon message, or a 1 x N lookup grid (an
+//! ICON field placed by its CLAT and CLON, #420). It keeps the long CSV, which needs
 //! positions only, and a lat/lon grid of one row or column has them: a single
 //! row sits at `lat_first` and a single column at `lon_first`. A grid with two
 //! rows and two columns keeps both.
