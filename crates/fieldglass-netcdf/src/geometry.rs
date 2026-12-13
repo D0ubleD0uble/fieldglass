@@ -93,6 +93,7 @@ impl VarView {
 
     /// The variable's NetCDF type. `None` only for a description built by hand
     /// with an element type NetCDF has no name for; neither backing makes one.
+    /// A half, `Float(16)`, is [`NcType::Float16`].
     pub fn nc_type(&self) -> Option<NcType> {
         NcType::from_element_type(&self.array.element_type)
     }

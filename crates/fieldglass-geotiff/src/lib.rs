@@ -70,8 +70,9 @@
 //!   on LZW, Deflate and ZSTD blocks. Under any compression libtiff runs no
 //!   predictor with, uncompressed and PackBits among them, the tag is
 //!   ignored and listed, as libtiff ignores it ([`Ifd::predictor`]).
-//! - Samples: 8-, 16-, 32- and 64-bit integers, signed and unsigned, and 32-
-//!   and 64-bit floating point, the same type for every band.
+//! - Samples: 8-, 16-, 32- and 64-bit integers, signed and unsigned, and 16-,
+//!   32- and 64-bit floating point, the same type for every band. A 16-bit
+//!   float (half precision) is widened to the `f32` it equals.
 //! - Strips and tiles, chunky and planar. A tile that runs past the image's
 //!   edge is cut to the image, and an unwritten block reads as GDAL reads
 //!   it: the `GDAL_NODATA` value, or 0.
@@ -120,7 +121,7 @@
 //! # What it doesn't do
 //!
 //! It doesn't shift a CRS's datum or prime meridian, and it doesn't decode
-//! 16- or 24-bit floating point, or the compressions above that it doesn't
+//! 24-bit floating point, or the compressions above that it doesn't
 //! list. A one-bit transparency mask is not decoded as samples of its own
 //! ([`Ifd::read_region`] refuses one), though [`GeoTiffArrays`] masks the
 //! cells an image's mask hides.

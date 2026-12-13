@@ -32,6 +32,7 @@ without it):
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import h5py
@@ -1407,7 +1408,109 @@ def build_fixed_point_precision(name: str) -> None:
     print(f"wrote {path} ({path.stat().st_size} B) + oracle [fixed-point precision]")
 
 
+def build_float16(name: str) -> None:
+    """IEEE half-precision (``f2``) datasets, as h5py writes NumPy's float16 (#2064).
+
+    libhdf5 stores ``<f2`` / ``>f2`` as a floating-point datatype of two bytes
+    with the IEEE binary16 layout (sign at 15, 5-bit exponent at 10, 10-bit
+    mantissa, bias 15). NetCDF defines no type for it; the reader names it
+    ``float16``. libhdf5 agrees with IEEE 754 here, so
+    what h5py reads back is the value oracle, recorded as each element's 16
+    bits so NaN payloads and signed zeros compare too.
+
+      * ``half_le_contiguous`` — little-endian, contiguous, 8 x 16: every kind
+        of half (zeros of both signs, subnormals, the smallest normal, one,
+        the largest finite half, infinities, quiet and signaling NaNs with
+        payloads, -10000), then every 631st bit pattern. It carries a
+        ``_FillValue`` attribute of -10000 (as an ``f2``), so those cells mask.
+      * ``half_be_contiguous`` — the same values big-endian, no attributes.
+      * ``half_chunked_fill`` — little-endian, 6 x 8 in 2 x 4 chunks, gzip and
+        shuffle (at element size 2), Fill Value message -9999 as an ``f2``
+        (-10000), and a ``_FillValue`` attribute of the same. Only some
+        chunks are written, so the rest read as the fill value, and mask.
+      * ``half_be_chunked`` — big-endian, 4 x 6 in 2 x 3 chunks, no filter,
+        Fill Value message 0.5 and no ``_FillValue`` attribute: the one written
+        chunk is data, and the unwritten ones read as 0.5, unmasked.
+
+    The root group carries ``half_attr``, an ``f2`` attribute of four values.
+    """
+    path = FIXturesDir / name
+    first = [0x0000, 0x8000, 0x0001, 0x8001, 0x0002, 0x0155, 0x03FF, 0x83FF, 0x0400, 0x8400,
+             0x3C00, 0xBC00, 0x3555, 0x7BFF, 0xFBFF, 0x7C00, 0xFC00, 0x7E00, 0xFE00, 0x7C01,
+             0x7D55, 0xFFFF, 0x3BFF, 0xF0E2]
+    bits = np.array((first + list(range(0, 65536, 631)))[:128], dtype=np.uint16)
+    values = bits.view("<f2").reshape(8, 16)
+    fill = np.float16(-9999)
+    with h5py.File(path, "w", libver="latest", track_order=False) as f:
+        f.attrs["title"] = np.bytes_(b"fieldglass half-precision fixture")
+        f.attrs["half_attr"] = np.array([1.5, 2.0 ** -24, 65504, -np.inf], dtype="<f2")
+        d = f.create_dataset("half_le_contiguous", data=values, dtype="<f2", track_times=False)
+        d.attrs["_FillValue"] = fill
+        f.create_dataset("half_be_contiguous", data=values.astype(">f2"), dtype=">f2",
+                         track_times=False)
+        chunked = f.create_dataset("half_chunked_fill", shape=(6, 8), chunks=(2, 4), dtype="<f2",
+                                   compression="gzip", shuffle=True, fillvalue=fill,
+                                   track_times=False)
+        chunked.attrs["_FillValue"] = fill
+        chunked[0:2, :] = (np.arange(16, dtype=np.float32).reshape(2, 8) / 3).astype("<f2")
+        chunked[4:6, 0:4] = np.array([[-0.0, 2.0 ** -20, 1e-7, 6e4],
+                                      [-6e4, 0.1, 1000.5, 2.0 ** -14]], dtype="<f2")
+        be = f.create_dataset("half_be_chunked", shape=(4, 6), chunks=(2, 3), dtype=">f2",
+                              fillvalue=np.float16(0.5), track_times=False)
+        be[0:2, 0:3] = np.array([[1.0, -2.5, 3.25], [2.0 ** -24, -np.inf, 7.0]], dtype=">f2")
+
+    with h5py.File(path, "r") as f:
+        objects = {}
+        for nm in f:
+            d = f[nm]
+            t = d.id.get_type()
+            spos, epos, esize, mpos, msize = t.get_fields()
+            entry = {
+                "dtype": d.dtype.str,
+                "size_bytes": t.get_size(),
+                "layout": "chunked" if d.chunks else "contiguous",
+                "chunks": list(d.chunks) if d.chunks else None,
+                "filters": [n for n, on in (("shuffle", d.shuffle),
+                                            ("deflate", d.compression == "gzip")) if on],
+                "fields": [spos, epos, esize, mpos, msize],
+                "exponent_bias": t.get_ebias(),
+                "fill_value_bits": int(np.float16(d.fillvalue).view(np.uint16)),
+                "fill_value_attribute_bits": (
+                    int(np.asarray(d.attrs["_FillValue"], dtype=np.float16).view(np.uint16))
+                    if "_FillValue" in d.attrs else None),
+                "shape": list(d.shape),
+                "value_bits": [int(v) for v in
+                               np.asarray(d[()]).astype(np.float16).view(np.uint16).ravel()],
+            }
+            if d.chunks:
+                entry["stored_chunks"] = d.id.get_num_chunks()
+            objects[nm] = entry
+        if (objects["half_le_contiguous"]["value_bits"][:24] != first
+                or objects["half_be_contiguous"]["value_bits"] != objects["half_le_contiguous"]["value_bits"]):
+            raise SystemExit("libhdf5 changed a half's bits on the way through")
+        if any(o["fields"] != [15, 10, 5, 0, 10] or o["exponent_bias"] != 15
+               for o in objects.values()):
+            raise SystemExit("libhdf5 did not store IEEE binary16")
+        oracle = {
+            "source": f"h5py {h5py.__version__} (libhdf5 {h5py.version.hdf5_version}), "
+                      f"numpy {np.__version__}, libver='latest'",
+            "note": "IEEE half-precision datasets (#2064). `value_bits` is what h5py reads "
+                    "back, each element as its 16 bits, row-major.",
+            "attributes": {
+                "half_attr": [int(v) for v in
+                              np.asarray(f.attrs["half_attr"]).view(np.uint16)],
+            },
+            "objects": objects,
+        }
+    (FIXturesDir / f"{name}.oracle.json").write_text(
+        json.dumps(oracle, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {path} ({path.stat().st_size} B) + oracle [half precision]")
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--float16"]:
+        build_float16("hdf5_float16.h5")
+        return 0
     if not FIXturesDir.is_dir():
         raise SystemExit("run from the repo root")
     build("hdf5_v1_symboltable.h5", "earliest", dense_and_chunked=False,
@@ -1444,6 +1547,8 @@ def main() -> int:
     build_phony_dims("hdf5_phony_dims.h5")
     # Fixed-point bit offset / precision / padding, and a non-IEEE float (#795).
     build_fixed_point_precision("hdf5_fixed_point_precision.h5")
+    # IEEE half precision, `<f2` and `>f2`, contiguous and chunked (#2064).
+    build_float16("hdf5_float16.h5")
     return 0
 
 

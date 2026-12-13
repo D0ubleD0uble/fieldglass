@@ -20,6 +20,10 @@
       "errors": [],
       "warnings": []
     },
+    "chunky_tiles_f16_3band_zstd_pred3": {
+      "errors": [],
+      "warnings": []
+    },
     "chunky_tiles_f32_3band_lzw_pred3": {
       "errors": [],
       "warnings": []
@@ -72,6 +76,14 @@
       "errors": [],
       "warnings": []
     },
+    "specials_le_f16_deflate_pred3": {
+      "errors": [],
+      "warnings": []
+    },
+    "strips_be_f16_lzw_pred2": {
+      "errors": [],
+      "warnings": []
+    },
     "strips_be_i64_lzw_pred2": {
       "errors": [],
       "warnings": []
@@ -92,6 +104,10 @@
       "errors": [],
       "warnings": []
     },
+    "tiles_be_f16_deflate_pred3": {
+      "errors": [],
+      "warnings": []
+    },
     "tiles_be_f32_deflate_pred3": {
       "errors": [],
       "warnings": []
@@ -101,6 +117,10 @@
       "warnings": []
     },
     "tiles_be_u64_zstd_pred2": {
+      "errors": [],
+      "warnings": []
+    },
+    "tiles_le_f16_sparse_nodata": {
       "errors": [],
       "warnings": []
     },

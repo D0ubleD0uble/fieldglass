@@ -1288,6 +1288,39 @@ as an IEEE `f32`.
 The build is reproducible (`track_times` off). `tests/hdf5_fixed_point_precision.rs`
 checks every dataset and attribute against the oracle. Part of #795.
 
+## `hdf5_float16.h5` (half precision, #2064)
+
+Built by `tools/build_hdf5_fixtures.py --float16` (`build_float16`) with h5py
+3.16.0 (libhdf5 2.0.0) and NumPy 2.4.6, `libver='latest'`. Synthetic; no
+third-party data. Four NumPy `float16` datasets, which libhdf5 stores as a
+two-byte floating-point datatype with the IEEE 754 binary16 layout (sign at
+bit 15, 5-bit exponent at bit 10, 10-bit mantissa, bias 15):
+
+| Dataset | Byte order | Layout | Fill |
+|---|---|---|---|
+| `half_le_contiguous` | little | contiguous, 8 x 16 | `_FillValue` attribute -10000 |
+| `half_be_contiguous` | big | contiguous, 8 x 16 | none |
+| `half_chunked_fill` | little | 2 x 4 chunks, gzip + shuffle, 3 of 6 written | Fill Value message and `_FillValue` -9999, stored as -10000 |
+| `half_be_chunked` | big | 2 x 3 chunks, 1 of 4 written | Fill Value message 0.5, no attribute |
+
+The two contiguous datasets hold every kind of half (signed zeros,
+subnormals, the smallest normal, the largest finite half, infinities, quiet
+and signaling NaNs with payloads) followed by every 631st bit pattern. The
+root group carries `half_attr`, an `f2` attribute of four values.
+
+`hdf5_float16.h5.oracle.json` records what h5py reads back, each element as
+its 16 bits, plus the layout fields libhdf5 reports, the stored chunk counts
+and the fill values. libhdf5 agrees with IEEE 754 for this layout, so it is
+the value oracle. The builder refuses to write the oracle if libhdf5 changes
+a half's bits or stores another layout. The build is reproducible (same
+sha256 on a rerun). `tests/hdf5_float16.rs` checks every element against a
+value worked out from the IEEE 754 definition. NetCDF defines no `nc_type`
+for a half, so the reader names it `float16` (`NcType::Float16`), as the
+GeoTIFF reader names a GDAL `Float16` band, and reads each element as the
+value it holds. netCDF-C 4.9.3 (through netCDF4-python) opens such a file,
+but gives the dataset a type it does not recognize, and leaves an `f2`
+attribute out without a word.
+
 ## Curvilinear corpus (`rtofs_tripolar_arctic.nc`, `rtofs_tripolar_fold.nc`, `mirs_swath_n21.nc`)
 
 The two-dimensional-coordinate corpus for #444, built by
