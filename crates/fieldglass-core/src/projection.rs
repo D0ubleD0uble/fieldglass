@@ -3275,7 +3275,10 @@ mod tests {
             ..band(90.0, 0, -90.0)
         };
         let why = global.row_placement_refusal().expect("over the cap");
-        assert!(why.contains("N1000000"), "{why}");
+        assert!(
+            why.contains("N1000000") && why.contains("finer than any this build places"),
+            "{why}"
+        );
         // A global grid under the cap is placed even when `lat_first` is no node.
         assert_eq!(band(80.0, 8, -80.0).row_placement_refusal(), None);
         // A run that passes the last node.
@@ -3288,6 +3291,24 @@ mod tests {
             .row_placement_refusal()
             .expect("last");
         assert!(why.contains("not at its last latitude"), "{why}");
+    }
+
+    /// A projector built on an `N` over the cap builds no table and places
+    /// nothing, however many rows the file states (a table at N = 1e6 would
+    /// take hours, so returning at all is the check).
+    #[test]
+    fn a_gaussian_projector_over_the_cap_builds_no_table() {
+        let projector = GaussianProjector::new(GaussianParams {
+            ni: 1,
+            nj: 2_000_000,
+            lat_first: 90.0,
+            lon_first: 0.0,
+            lat_last: -90.0,
+            lon_last: 0.0,
+            n_parallels: 1_000_000,
+        });
+        assert_eq!(projector.grid_point_lonlat(0, 0), None);
+        assert_eq!(projector.inverse(10.0, 0.0), None);
     }
 
     /// A projector built directly on a band that has no rows to sit on places

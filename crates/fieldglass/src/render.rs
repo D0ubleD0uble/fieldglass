@@ -2528,13 +2528,10 @@ fn has_forward_map(geometry: &GridGeometry) -> bool {
 /// the reduced families, which reach here as their regular siblings. A rotated
 /// grid's rows cross latitudes, and so do a projected grid's.
 fn rows_are_latitude_circles(geometry: &GridGeometry) -> bool {
-    match geometry {
-        // A Gaussian grid's rows come from a table of latitudes that is not
-        // built for an `N` no real grid has (#1986).
-        GridGeometry::Gaussian(p) => p.row_placement_refusal().is_none(),
-        GridGeometry::LatLon(_) | GridGeometry::Mercator(_) => true,
-        _ => false,
-    }
+    matches!(
+        geometry,
+        GridGeometry::LatLon(_) | GridGeometry::Gaussian(_) | GridGeometry::Mercator(_)
+    )
 }
 
 /// Whether the grid has two rows and two columns or more, so that a contour or

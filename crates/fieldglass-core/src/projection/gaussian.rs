@@ -720,7 +720,14 @@ impl GaussianParams {
         let rows = 2 * u64::from(self.n_parallels);
         // The cap comes first, so a global grid of a hostile `N` builds no
         // table either. A band cannot have more rows than the grid.
-        if self.n_parallels > MAX_PARALLELS || u64::from(self.nj) > rows {
+        if self.n_parallels > MAX_PARALLELS {
+            return Some(format!(
+                "the Gaussian grid cannot be placed: an N{} Gaussian grid is finer than any \
+                 this build places (up to N{MAX_PARALLELS})",
+                self.n_parallels
+            ));
+        }
+        if u64::from(self.nj) > rows {
             return Some(format!(
                 "the Gaussian grid cannot be placed: its {} rows do not fit in the {rows} \
                  Gaussian latitudes of an N{} grid",
