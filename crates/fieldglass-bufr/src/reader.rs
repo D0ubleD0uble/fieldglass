@@ -52,11 +52,14 @@ impl<S: ByteSource> BufrReader<S> {
     /// Bytes before, between and after messages, such as the WMO
     /// abbreviated headings of a GTS bulletin, are stepped over. A message
     /// is stepped over by the total length its section 0 states, when that
-    /// length ends in `7777` inside the source. When it doesn't, the message
+    /// length ends in `7777` inside the source and sections 1 to 4 fill it
+    /// exactly. When it doesn't, the message
     /// is listed with a [`Refusal`](crate::Refusal) and the scan looks for
     /// the next `BUFR` from just after this one, so one broken message
     /// doesn't hide the rest. Edition 0 and 1 state no total length, so the
-    /// scan does the same after one.
+    /// scan does the same after one. So a whole message found inside a
+    /// damaged one is listed as its own message, as eccodes lists it, while
+    /// the damaged one is refused.
     ///
     /// Every `BUFR` found is listed, readable or not. A source with none
     /// opens with no messages. The only error is one the source returns.
@@ -109,7 +112,8 @@ impl<S: ByteSource> BufrReader<S> {
         let message = self.message(index)?;
         let located =
             |e: FieldglassError| e.at(ErrorLocation::message(index).at_offset(message.offset));
-        let (identification, description) = match (&message.identification, &message.description) {
+        let descriptors = message.description.as_ref().and_then(|d| d.descriptors());
+        let (identification, descriptors) = match (&message.identification, descriptors) {
             (Some(i), Some(d)) => (i, d),
             _ => {
                 return Err(located(match message.refusal_error() {
@@ -121,7 +125,7 @@ impl<S: ByteSource> BufrReader<S> {
         let Some(version) = identification.master_table_version_used() else {
             return Err(located(master_table_refusal(identification).to_error()));
         };
-        expand::expand(&description.descriptors, version)
+        expand::expand(descriptors, version)
             .map(|(expansion, _)| expansion)
             .map_err(|refusal| located(refusal.to_error()))
     }
@@ -209,7 +213,8 @@ fn read_message<S: ByteSource + ?Sized>(
     } else {
         end.min(size)
     };
-    let problem = read_sections(source, &mut message, edition, sections_end)?;
+    let mut list = None;
+    let problem = read_sections(source, &mut message, edition, sections_end, &mut list)?;
     if !ends_in_marker {
         return Ok((message, next));
     }
@@ -219,18 +224,35 @@ fn read_message<S: ByteSource + ?Sized>(
         message.refusal = problem;
         return Ok((message, resync));
     }
+    // Only now is the descriptor list read: the message is whole, and the
+    // scan steps past it, so each byte of the list is read once.
+    if let (Some(list), Some(description)) = (list, message.description.as_mut()) {
+        let bytes = read_at(source, list.start, checked(list.len)?)?;
+        // A section of odd length past octet 7 ends in a pad octet, which
+        // edition 3 asks for to make the length even.
+        description.descriptors = Some(
+            bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&pair| Descriptor::from_bits(u16::from_be_bytes(pair)))
+                .collect(),
+        );
+    }
     message.refusal = content_refusal(&message, expanded);
     Ok((message, next))
 }
 
 /// Read sections 1 to 4 of an edition `edition` message into `message`, up
 /// to `end`, the first byte after section 4. A structure that doesn't fit is
-/// returned as the refusal; the sections read before it stay read.
+/// returned as the refusal; the sections read before it stay read. Section
+/// 3's descriptor list isn't read: its range goes in `descriptor_list`.
 fn read_sections<S: ByteSource + ?Sized>(
     source: &S,
     message: &mut Message,
     edition: u8,
     end: u64,
+    descriptor_list: &mut Option<ByteRange>,
 ) -> Result<Option<Refusal>, FieldglassError> {
     let start = message.offset + SECTION_0_LEN as u64;
     if start > end {
@@ -242,7 +264,7 @@ fn read_sections<S: ByteSource + ?Sized>(
 
     let min = SECTION_1_MIN[usize::from(edition == 4)];
     let section_1 = match section(&mut cursor, 1, min)? {
-        Ok(bytes) => bytes,
+        Ok((head, _)) => head,
         Err(refusal) => return Ok(Some(refusal)),
     };
     let identification = identification(&section_1, edition);
@@ -260,22 +282,17 @@ fn read_sections<S: ByteSource + ?Sized>(
         }
     }
 
-    let section_3 = match section(&mut cursor, 3, SECTION_3_MIN)? {
-        Ok(bytes) => bytes,
+    let (section_3, list) = match section(&mut cursor, 3, SECTION_3_MIN)? {
+        Ok(read) => read,
         Err(refusal) => return Ok(Some(refusal)),
     };
+    *descriptor_list = Some(list);
     message.description = Some(DataDescription {
         subset_count: u16::from_be_bytes([section_3[4], section_3[5]]),
         observed: section_3[6] & 0x80 != 0,
         compressed: section_3[6] & 0x40 != 0,
-        // A section of odd length past octet 7 ends in a pad octet, which
-        // edition 3 asks for to make the length even.
-        descriptors: section_3[7..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&pair| Descriptor::from_bits(u16::from_be_bytes(pair)))
-            .collect(),
+        // Read once the message is known whole: see `read_message`.
+        descriptors: None,
     });
 
     let at = cursor.position();
@@ -323,14 +340,22 @@ fn section_length<S: ByteSource + ?Sized>(
     })
 }
 
-/// The whole of a section, read as [`section_length`] allows.
+/// The first `min` bytes of a section, its fixed fields, with the cursor
+/// moved past the rest, and the range of the rest. Reading only the fixed
+/// fields keeps the scan's work per `BUFR` found independent of the lengths
+/// it states, which a crafted file can make as long as the file.
 fn section<S: ByteSource + ?Sized>(
     cursor: &mut FileCursor<'_, S>,
     number: u8,
     min: u64,
-) -> Result<Result<Vec<u8>, Refusal>, FieldglassError> {
+) -> Result<Result<(Vec<u8>, ByteRange), Refusal>, FieldglassError> {
     Ok(match section_length(cursor, number, min)? {
-        Ok(len) => Ok(cursor.take(checked(len)?)?.to_vec()),
+        Ok(len) => {
+            let head = cursor.take(checked(min)?)?.to_vec();
+            let rest = ByteRange::new(cursor.position(), len - min);
+            cursor.skip(checked(len - min)?)?;
+            Ok((head, rest))
+        }
         Err(refusal) => Err(refusal),
     })
 }
@@ -386,7 +411,7 @@ fn identification(s: &[u8], edition: u8) -> Identification {
 /// a decode.
 fn content_refusal(message: &Message, expanded: &mut Expanded) -> Option<Refusal> {
     let identification = message.identification.as_ref()?;
-    let description = message.description.as_ref()?;
+    let descriptors = message.description.as_ref()?.descriptors()?;
     let Some(version) = identification.master_table_version_used() else {
         return Some(master_table_refusal(identification));
     };
@@ -396,11 +421,11 @@ fn content_refusal(message: &Message, expanded: &mut Expanded) -> Option<Refusal
         ));
     }
     let lists = expanded.entry(version).or_default();
-    if let Some(refusal) = lists.get(description.descriptors.as_slice()) {
+    if let Some(refusal) = lists.get(descriptors) {
         return refusal.clone();
     }
-    let refusal = expand::check(&description.descriptors, version);
-    lists.insert(description.descriptors.clone(), refusal.clone());
+    let refusal = expand::check(descriptors, version);
+    lists.insert(descriptors.to_vec(), refusal.clone());
     refusal
 }
 

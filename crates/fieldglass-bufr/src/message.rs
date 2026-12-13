@@ -256,7 +256,7 @@ pub struct DataDescription {
     pub(crate) subset_count: u16,
     pub(crate) observed: bool,
     pub(crate) compressed: bool,
-    pub(crate) descriptors: Vec<Descriptor>,
+    pub(crate) descriptors: Option<Vec<Descriptor>>,
 }
 
 impl DataDescription {
@@ -280,8 +280,13 @@ impl DataDescription {
     }
 
     /// The descriptors section 3 lists, in order, before Table D expansion.
-    pub fn descriptors(&self) -> &[Descriptor] {
-        &self.descriptors
+    ///
+    /// `None` when the message is malformed: its stated length doesn't end
+    /// in `7777`, or its sections don't add up to that length. The list is
+    /// read only from a message whose sections walk cleanly to its end, so
+    /// the bytes a damaged message claims aren't read.
+    pub fn descriptors(&self) -> Option<&[Descriptor]> {
+        self.descriptors.as_deref()
     }
 }
 

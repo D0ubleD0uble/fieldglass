@@ -285,7 +285,10 @@ fn a_message_with_no_7777_keeps_what_its_sections_say() {
     assert_eq!(refusal(&m).kind(), RefusalKind::Malformed);
     assert!(refusal(&m).reason().contains("7777"));
     assert!(m.identification().is_some());
-    assert!(m.description().is_some());
+    let description = m.description().unwrap();
+    assert_eq!(description.subset_count(), 1);
+    // The list isn't read from a message that isn't whole.
+    assert_eq!(description.descriptors(), None);
 }
 
 #[test]
@@ -606,6 +609,72 @@ fn a_huge_descriptor_list_opens_in_bounded_time() {
     assert!(elapsed.as_secs() < 10, "{elapsed:?}");
 }
 
+/// About 4 MB with a `BUFR` every 40 bytes. Each one has a section 1 whose
+/// fields read and states a section, 1 or 3, that runs to the end of the
+/// file. When `ends_in_7777`, every candidate's stated length ends on the
+/// file's last four bytes, `7777`; otherwise it runs past the end.
+fn every_40_bytes_a_section_to_the_end(long_section: u8, ends_in_7777: bool) -> Vec<u8> {
+    let n = (4 << 20) / 40;
+    let total = n * 40 + 4;
+    let mut bytes = vec![0u8; total];
+    if ends_in_7777 {
+        bytes[total - 4..].copy_from_slice(b"7777");
+    }
+    let sections_end = if ends_in_7777 { total - 4 } else { total };
+    let u24 = |bytes: &mut [u8], at: usize, value: usize| {
+        bytes[at..at + 3].copy_from_slice(&(value as u32).to_be_bytes()[1..]);
+    };
+    for k in 0..n {
+        let o = k * 40;
+        bytes[o..o + 4].copy_from_slice(b"BUFR");
+        u24(
+            &mut bytes,
+            o + 4,
+            total - o + if ends_in_7777 { 0 } else { 1000 },
+        );
+        bytes[o + 7] = 4;
+        let s1 = o + 8;
+        let s1_len = if long_section == 1 {
+            sections_end - s1
+        } else {
+            22
+        };
+        u24(&mut bytes, s1, s1_len);
+        bytes[s1 + 13] = 38;
+        if long_section == 3 {
+            let s3 = s1 + 22;
+            u24(&mut bytes, s3, sections_end - s3);
+        }
+    }
+    bytes
+}
+
+/// The scan's work per candidate doesn't grow with the section lengths it
+/// states, so a file of overlapping candidates opens in time linear in its
+/// size, whether their lengths run past the end or end on its `7777`.
+#[test]
+fn overlapping_candidates_with_long_sections_open_in_linear_time() {
+    for long_section in [1, 3] {
+        for ends_in_7777 in [false, true] {
+            let bytes = every_40_bytes_a_section_to_the_end(long_section, ends_in_7777);
+            let start = Instant::now();
+            let reader = open(bytes);
+            let elapsed = start.elapsed();
+            let case = format!("section {long_section}, ends in 7777: {ends_in_7777}");
+            assert_eq!(reader.message_count(), (4 << 20) / 40, "{case}");
+            for m in reader.messages() {
+                assert_eq!(refusal(m).kind(), RefusalKind::Malformed, "{case}");
+                if let Some(description) = m.description() {
+                    assert!(description.descriptors().is_none(), "{case}");
+                }
+            }
+            // About 170 ms in a debug build, linear; reading each stated
+            // section, it was quadratic and took seconds.
+            assert!(elapsed.as_millis() < 2000, "{case}: {elapsed:?}");
+        }
+    }
+}
+
 /// Edition 3 pads section 3 to an even length; the pad is no descriptor.
 #[test]
 fn a_pad_octet_is_not_read_as_a_descriptor() {
@@ -619,7 +688,10 @@ fn a_pad_octet_is_not_read_as_a_descriptor() {
     s3[2] += 1;
     let m = only(assemble(3, &[section_1(&spec), s3, section(&[0; 9])]));
     assert_eq!(m.refusal(), None);
-    assert_eq!(m.description().unwrap().descriptors(), [d(12101), d(12103)]);
+    assert_eq!(
+        m.description().unwrap().descriptors(),
+        Some(&[d(12101), d(12103)][..])
+    );
 }
 
 /// Two messages with one descriptor list and different versions expand

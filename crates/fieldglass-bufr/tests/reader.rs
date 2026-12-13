@@ -194,6 +194,7 @@ fn check_header(name: &str, message: &Message, oracle: &Value) {
     );
     let unexpanded: Vec<u64> = description
         .descriptors()
+        .expect("a whole message has its list")
         .iter()
         .map(|d| u64::from(d.fxxyyy()))
         .collect();
