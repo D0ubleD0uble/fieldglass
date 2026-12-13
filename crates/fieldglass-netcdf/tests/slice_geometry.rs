@@ -3,17 +3,15 @@
 //! plane extraction. The committed ERSST classic fixture anchors the
 //! end-to-end view assertions; the unit cases pin the CF-conventions table.
 
+use fieldglass_core::cf::{corner_and_regularity, extract_plane, synthesize_geometry};
 use fieldglass_netcdf::array::{ArrayDescription, Attribute, Dimension};
-use fieldglass_netcdf::geometry::{
-    AxisKind, DatasetView, VarView, corner_and_regularity, detect_axis, extract_plane,
-    synthesize_geometry,
-};
+use fieldglass_netcdf::{AxisKind, DatasetView, VarView, detect_axis};
 use fieldglass_netcdf::{ClassicHeader, NcType, NetcdfBacking, NetcdfReader};
 
 const ERSST_CDF1: &[u8] = include_bytes!("fixtures/ersst_v5_187001_cdf1.nc");
 
 fn classic_header(reader: &NetcdfReader) -> &ClassicHeader {
-    match &reader.backing {
+    match reader.backing() {
         NetcdfBacking::Classic(h) => h,
         NetcdfBacking::Hdf5(_) => panic!("expected classic backing"),
     }

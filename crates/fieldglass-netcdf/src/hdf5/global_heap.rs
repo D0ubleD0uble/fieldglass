@@ -109,10 +109,11 @@ fn header_len(length_size: usize) -> usize {
     (HEADER_FIXED + length_size).next_multiple_of(8)
 }
 
+#[cfg(test)]
 /// Read the bytes of the object with `object_index` from the global-heap
 /// collection at `collection_addr`. `length_size` is the superblock's size of
 /// lengths (the width of the collection-size and object-size fields).
-pub fn read_object<S: ByteSource + ?Sized>(
+pub(crate) fn read_object<S: ByteSource + ?Sized>(
     source: &S,
     collection_addr: u64,
     object_index: u16,
@@ -402,6 +403,7 @@ impl Collections {
         }
     }
 
+    #[cfg(test)]
     /// [`read_object`], scanning each collection at most once across calls.
     pub(crate) fn read_object<S: ByteSource + ?Sized>(
         &mut self,

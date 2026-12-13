@@ -1872,12 +1872,12 @@ fn constituent_code(name: &str) -> Option<u16> {
     let name = name.trim();
     name.parse()
         .ok()
-        .or_else(|| fieldglass_grib2::tables_constituent::constituent_type_code(name))
+        .or_else(|| fieldglass_grib2::constituent_type_code(name))
 }
 
 /// A constituent for a mismatch message.
 fn constituent_prose(code: u16) -> String {
-    match fieldglass_grib2::tables_constituent::lookup_constituent_type(code) {
+    match fieldglass_grib2::lookup_constituent_type(code) {
         Some(name) => format!("{name} ({code})"),
         None => format!("constituent type {code}"),
     }
@@ -1948,10 +1948,7 @@ fn is_ecmwf(info: &MessageInfo) -> bool {
     const ECMWF: u16 = 98;
     match info.originating_centre_code {
         Some(code) => code == ECMWF,
-        None => {
-            fieldglass_grib2::tables_cct::lookup_centre(ECMWF)
-                == Some(info.originating_centre.as_str())
-        }
+        None => fieldglass_grib2::lookup_centre(ECMWF) == Some(info.originating_centre.as_str()),
     }
 }
 
@@ -3747,7 +3744,7 @@ mod tests {
         );
         // The number decides when there is one: another center's member is
         // printed as it is even under ECMWF's name.
-        let ecmwf_name = fieldglass_grib2::tables_cct::lookup_centre(98).unwrap();
+        let ecmwf_name = fieldglass_grib2::lookup_centre(98).unwrap();
         let named = |code: Option<u16>| {
             let mut message = template1(255, 3);
             message.originating_centre = ecmwf_name.to_string();

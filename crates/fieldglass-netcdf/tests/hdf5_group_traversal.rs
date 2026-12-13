@@ -5,29 +5,39 @@
 //! path (local heap + B-tree v1 + `SNOD`); the v2 fixture (`libver='v110'`)
 //! exercises the modern **dense link** path (fractal heap + B-tree v2).
 
-use fieldglass_netcdf::{ChildKind, NetcdfBacking, NetcdfReader};
+use fieldglass_netcdf::{FieldglassError, NetcdfReader};
 
 const V1_SYMBOLTABLE: &[u8] = include_bytes!("fixtures/hdf5_v1_symboltable.h5");
 const V2_LINKINFO: &[u8] = include_bytes!("fixtures/hdf5_v2_linkinfo.h5");
 
-fn child_names(bytes: &[u8]) -> Vec<(String, ChildKind, u64)> {
+/// The root group's datasets in listing (decode-index) order, checked to be
+/// every dataset the file holds: none left out as unsupported, and the decode
+/// index running out exactly past the last.
+fn dataset_names(bytes: &[u8]) -> Vec<String> {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("recognized HDF5");
-    let probe = match reader.backing {
-        NetcdfBacking::Hdf5(p) => p,
-        other => panic!("expected HDF5 backing, got {}", other.label()),
-    };
-    fieldglass_netcdf::list_root_children(bytes, &probe)
-        .expect("list root children")
-        .into_iter()
-        .map(|c| (c.name, c.kind, c.object_header_address))
-        .collect()
+    let meta = reader.hdf5_metadata().expect("metadata resolves");
+    assert!(
+        meta.unsupported.is_empty(),
+        "every dataset is described: {:?}",
+        meta.unsupported
+    );
+    let mut vars = meta.variables;
+    vars.sort_by_key(|v| v.decode_index);
+    let indices: Vec<usize> = vars.iter().map(|v| v.decode_index).collect();
+    assert_eq!(indices, (0..vars.len()).collect::<Vec<_>>());
+    match reader.decode_variable_raw(vars.len()) {
+        Err(FieldglassError::OutOfRange { index, bound }) => {
+            assert_eq!((index, bound), (vars.len(), vars.len()));
+        }
+        other => panic!("expected the listing to end at {}: {other:?}", vars.len()),
+    }
+    vars.into_iter().map(|v| v.name).collect()
 }
 
 /// v1 symbol-table layout: 9 datasets, matching `h5dump -n`.
 #[test]
 fn v1_root_children() {
-    let children = child_names(V1_SYMBOLTABLE);
-    let names: Vec<&str> = children.iter().map(|c| c.0.as_str()).collect();
+    let names = dataset_names(V1_SYMBOLTABLE);
     assert_eq!(
         names,
         vec![
@@ -42,14 +52,12 @@ fn v1_root_children() {
             "temp_i32",
         ],
     );
-    assert!(children.iter().all(|c| c.1 == ChildKind::Dataset));
 }
 
 /// v2 dense-link layout: 10 datasets, matching `h5dump -n`.
 #[test]
 fn v2_root_children() {
-    let children = child_names(V2_LINKINFO);
-    let names: Vec<&str> = children.iter().map(|c| c.0.as_str()).collect();
+    let names = dataset_names(V2_LINKINFO);
     assert_eq!(
         names,
         vec![
@@ -65,26 +73,4 @@ fn v2_root_children() {
             "temp_i32",
         ],
     );
-    assert!(children.iter().all(|c| c.1 == ChildKind::Dataset));
-}
-
-/// Every child address points at a walkable object header.
-#[test]
-fn child_addresses_are_real_object_headers() {
-    for bytes in [V1_SYMBOLTABLE, V2_LINKINFO] {
-        let reader = NetcdfReader::from_bytes(bytes.to_vec()).unwrap();
-        let probe = match reader.backing {
-            NetcdfBacking::Hdf5(p) => p,
-            _ => unreachable!(),
-        };
-        for (name, _, addr) in child_names(bytes) {
-            fieldglass_netcdf::hdf5::object_header::walk(
-                bytes,
-                addr,
-                probe.offset_size,
-                probe.length_size,
-            )
-            .unwrap_or_else(|e| panic!("child {name} @ {addr:#x} should be a real header: {e}"));
-        }
-    }
 }

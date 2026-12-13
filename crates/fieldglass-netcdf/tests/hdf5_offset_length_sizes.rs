@@ -15,9 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use fieldglass_netcdf::{
-    ChildKind, Hdf5Attribute, NetcdfBacking, NetcdfReader, list_attributes, list_root_children,
-};
+use fieldglass_netcdf::{Hdf5Attribute, NetcdfBacking, NetcdfReader};
 use serde_json::Value;
 
 const CASES: [(&[u8], &str); 2] = [
@@ -68,7 +66,7 @@ fn mismatched_sizes_list_resolve_and_decode() {
         let oracle: Value = serde_json::from_str(oracle).unwrap();
         let source = oracle["source"].as_str().unwrap();
         let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("opens");
-        let NetcdfBacking::Hdf5(probe) = &reader.backing else {
+        let NetcdfBacking::Hdf5(probe) = reader.backing() else {
             panic!("{source}: expected HDF5");
         };
         // The fixture is what it claims: an earliest-format superblock with
@@ -153,14 +151,9 @@ fn mismatched_sizes_list_resolve_and_decode() {
             user_attributes(&oracle, "/"),
             "{source}: root attributes"
         );
-        let g = list_root_children(bytes, probe)
-            .unwrap()
-            .into_iter()
-            .find(|c| c.name == "g")
-            .expect("group g");
-        assert_eq!(g.kind, ChildKind::Group, "{source}");
-        let g_attrs = list_attributes(bytes, g.object_header_address, probe).unwrap();
-        assert_eq!(as_map(&g_attrs), user_attributes(&oracle, "/g"), "{source}");
+        // The nested group `g`'s own attributes are not public output (no
+        // group attributes are), so that check lives with the attribute
+        // reader: `hdf5::attribute::tests::a_group_attribute_lists_at_mismatched_sizes`.
 
         // Pinned as well as read from the oracle, so a regenerated oracle
         // cannot quietly drop what the fixture is for.

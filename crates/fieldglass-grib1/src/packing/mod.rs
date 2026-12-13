@@ -23,13 +23,13 @@ use fieldglass_core::{FieldglassError, StoredRuns};
 
 use crate::bds::BdsHeader;
 
-pub mod complex;
-pub mod ieee;
-pub mod matrix;
-pub mod second_order;
-pub mod second_order_classic;
-pub mod simple;
-pub mod spherical;
+pub(crate) mod complex;
+pub(crate) mod ieee;
+pub(crate) mod matrix;
+pub(crate) mod second_order;
+pub(crate) mod second_order_classic;
+pub(crate) mod simple;
+pub(crate) mod spherical;
 
 /// A BDS packing decoder. Implementors take the full Binary Data Section
 /// (starting at its 3-byte length prefix), the parsed header, the PDS
@@ -42,7 +42,7 @@ pub mod spherical;
 ///
 /// `runs` is a shape rather than a count because a reduced grid has no single
 /// row width, and passing `0` for one is what left its rows un-reversed (#605).
-pub trait Grib1Packing {
+pub(crate) trait Grib1Packing {
     /// Decode the section's values, one `Option<f64>` per grid point. See the
     /// trait docs for what each argument carries.
     fn decode(
@@ -75,7 +75,7 @@ pub trait Grib1Packing {
 /// Spherical-harmonic wins over complex when both bits are set — nothing
 /// spherical decodes on this scalar path either way (see the module docs), so
 /// that precedence merely shapes the error message.
-pub fn decoder_for(header: &BdsHeader) -> Box<dyn Grib1Packing> {
+pub(crate) fn decoder_for(header: &BdsHeader) -> Box<dyn Grib1Packing> {
     if header.is_spherical_harmonic {
         return Box::new(spherical::SphericalPacking);
     }

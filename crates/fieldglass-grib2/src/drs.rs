@@ -26,7 +26,7 @@
 //! Section 5 layout + Templates 5.0 / 5.2 / 5.3 / 5.4 / 5.40 / 5.41 / 5.42 /
 //! 5.50 / 5.51 / 5.61 / 5.200 (plus local 5.40000 / 5.40010 / 5.50001 / 5.50002).
 
-use crate::section::{SectionHeader, parse_section_header};
+use crate::section::SectionHeader;
 use fieldglass_core::unpacking::{Scaling, red_scale};
 use fieldglass_core::{
     FieldglassError,
@@ -34,7 +34,7 @@ use fieldglass_core::{
 };
 
 /// Section number for the Data Representation Section.
-pub const DRS_SECTION_NUMBER: u8 = 5;
+pub(crate) const DRS_SECTION_NUMBER: u8 = 5;
 
 /// Minimum byte length of a DRS — header (5) + num_data_points (4) +
 /// template number (2). Real templates push this much higher; this is the
@@ -232,7 +232,7 @@ pub struct PngPackingTemplate {
 ///
 /// `bits_per_value == 0` is the constant-field special case: §7 is empty and
 /// every present point equals `R` (matching eccodes' `grid_ccsds` unpack,
-/// which returns the reference value verbatim — see [`super::ds`]).
+/// which returns the reference value verbatim — see the §7 decoder).
 ///
 /// [`bits_per_value`]: CcsdsPackingTemplate::bits_per_value
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -273,7 +273,7 @@ pub struct CcsdsPackingTemplate {
 ///
 /// `bits_per_value == 0` is the constant-field special case: §7 is empty and
 /// every present point equals the reference value verbatim (matching eccodes'
-/// `grid_jpeg` unpack — see [`super::ds`]).
+/// `grid_jpeg` unpack — see the §7 decoder).
 ///
 /// [`bits_per_value`]: Jpeg2000PackingTemplate::bits_per_value
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -445,7 +445,7 @@ pub struct LogPreprocessingPackingTemplate {
 /// (0,0) coefficient's real part is stored out of band as [`real_part_of_00`];
 /// every other coefficient part is simple-packed in §7 with the usual
 /// `R` / `E` / `D` transform. The decode produces coefficients (see the
-/// `spectral` module), so it does not ride [`decode_values`](crate::ds::decode_values);
+/// `spectral` module), so it does not ride the grid-point value decode;
 /// like GRIB1 spectral messages, they reach a 2-D field through the inverse
 /// spherical-harmonic transform instead
 /// ([`Grib2Reader::synthesize_spectral_global`](crate::Grib2Reader::synthesize_spectral_global)).
@@ -475,7 +475,7 @@ pub struct SpectralSimplePackingTemplate {
 /// Laplacian operator `(n·(n+1))^P` (with `P` the [`laplacian_scaling_factor`]
 /// divided by 10⁶) — flattening the steep spectral fall-off before packing.
 /// The decode produces coefficients (see the `spectral` module), so it does not
-/// ride [`decode_values`](crate::ds::decode_values); like GRIB1 spectral
+/// ride the grid-point value decode; like GRIB1 spectral
 /// messages, they reach a 2-D field through the inverse spherical-harmonic
 /// transform instead
 /// ([`Grib2Reader::synthesize_spectral_global`](crate::Grib2Reader::synthesize_spectral_global)).
@@ -554,7 +554,7 @@ pub struct RunLengthPackingTemplate {
 /// simple-packed after division by a Laplacian operator `(i²+j²)^P` (with `P`
 /// the [`laplacian_scaling_factor`] divided by 10⁶). The decode produces
 /// coefficients (see the `bifourier` module); like the spherical-harmonic
-/// templates it does not ride [`decode_values`](crate::ds::decode_values), and
+/// templates it does not ride the grid-point value decode, and
 /// there is no inverse transform to render the field yet.
 ///
 /// [`laplacian_scaling_factor`]: BiFourierPackingTemplate::laplacian_scaling_factor
@@ -601,14 +601,14 @@ pub struct BiFourierPackingTemplate {
 /// groups, and the spatial-predictor-differencing (SPD) seeds. §7 then carries
 /// — as byte-aligned blocks — the per-group widths, per-group lengths, and
 /// first-order (group reference) values, followed by the second-order packed
-/// per-point offsets (see [`super::ds`]). The value at a point is
+/// per-point offsets (see the §7 decoder). The value at a point is
 /// `(R + X · 2^E) · 10^-D`, where `X` is the SPD-reconstructed integer.
 ///
 /// 5.50001 and 5.50002 share this layout; 5.50002 adds a `secondOrderFlags`
 /// octet whose bit 7 requests boustrophedonic (alternating-row) ordering, and
 /// 5.50001 (`grid_second_order_no_boustrophedonic`) omits it. The two templates
 /// decode identically apart from that row reordering, which is undone after the
-/// grid width is known (see [`super::ds::undo_second_order_boustrophedonic`]).
+/// grid width is known (see the §7 decoder).
 ///
 /// Not `Copy`: the SPD seeds are heap-allocated.
 #[derive(Debug, Clone, PartialEq)]
@@ -630,7 +630,7 @@ pub struct SecondOrderPackingTemplate {
     pub width_of_first_order_values: u8,
     /// NG — number of groups the field is split into (octets 22–25). `0` marks
     /// a constant field: §7 carries no data and every present point equals
-    /// `R · 10^-D` (see [`super::ds`]).
+    /// `R · 10^-D` (see the §7 decoder).
     pub num_groups: u32,
     /// Number of second-order packed values in §7 (octets 26–29) — the grid
     /// point count less the `order_of_spd` SPD seeds.
@@ -867,16 +867,17 @@ impl DataRepresentationSection {
     }
 }
 
+#[cfg(test)]
 /// Parse the Data Representation Section starting at `bytes[0]`.
-pub fn parse_data_representation(
+pub(crate) fn parse_data_representation(
     bytes: &[u8],
 ) -> Result<DataRepresentationSection, FieldglassError> {
-    let header = parse_section_header(bytes)?;
+    let header = crate::section::parse_section_header(bytes)?;
     parse_data_representation_with_header(bytes, header)
 }
 
 /// Variant for callers that have already read the section header.
-pub fn parse_data_representation_with_header(
+pub(crate) fn parse_data_representation_with_header(
     bytes: &[u8],
     header: SectionHeader,
 ) -> Result<DataRepresentationSection, FieldglassError> {

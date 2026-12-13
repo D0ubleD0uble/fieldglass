@@ -143,7 +143,7 @@ const CLASS_VARIABLE_LENGTH: u8 = 9;
 /// The datatype class in the low nibble of a message's class-and-version byte,
 /// without decoding the rest. Lets the dimension-scale layer dispatch on the
 /// structural classes (reference, variable-length) that [`decode`] rejects.
-pub fn class_of(body: &[u8]) -> Result<u8, FieldglassError> {
+pub(crate) fn class_of(body: &[u8]) -> Result<u8, FieldglassError> {
     Ok(body
         .first()
         .ok_or_else(|| FieldglassError::Parse("empty datatype message".into()))?
@@ -153,7 +153,7 @@ pub fn class_of(body: &[u8]) -> Result<u8, FieldglassError> {
 /// What an HDF5 **reference** (class 7) datatype points at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum ReferenceKind {
+pub(crate) enum ReferenceKind {
     /// An object reference — the referenced object's header address.
     Object,
     /// A dataset-region reference (object address + a selection). Not decoded.
@@ -163,7 +163,7 @@ pub enum ReferenceKind {
 /// A decoded reference (class 7) datatype. `size` is the address width in bytes
 /// (the superblock's offset size); an object reference value is that many bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReferenceDatatype {
+pub(crate) struct ReferenceDatatype {
     /// What the reference points at.
     pub kind: ReferenceKind,
     /// The address width in bytes — the size of one reference value.
@@ -172,7 +172,7 @@ pub struct ReferenceDatatype {
 
 /// Decode a reference (class 7) datatype message body. The low nibble of the bit
 /// field selects object vs. dataset-region reference.
-pub fn decode_reference(body: &[u8]) -> Result<ReferenceDatatype, FieldglassError> {
+pub(crate) fn decode_reference(body: &[u8]) -> Result<ReferenceDatatype, FieldglassError> {
     if body.len() < 8 {
         return Err(FieldglassError::Parse(
             "reference datatype message too small".into(),
@@ -207,7 +207,7 @@ pub fn decode_reference(body: &[u8]) -> Result<ReferenceDatatype, FieldglassErro
 /// layer needs it: a reference base is decoded; any other class is reported by
 /// its class code so callers can reject it with a clear message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VlenBase {
+pub(crate) enum VlenBase {
     /// A reference base, decoded — what `DIMENSION_LIST` carries.
     Reference(ReferenceDatatype),
     /// Any other base, reported by its class code so the caller can reject it
@@ -218,7 +218,7 @@ pub enum VlenBase {
 /// A decoded variable-length (class 9) datatype. `is_sequence` distinguishes a
 /// vlen sequence (`H5T_VLEN_SEQUENCE`, e.g. `DIMENSION_LIST`) from a vlen string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VlenDatatype {
+pub(crate) struct VlenDatatype {
     /// `true` for `H5T_VLEN_SEQUENCE`, `false` for a vlen string.
     pub is_sequence: bool,
     /// The sequence's element type.
@@ -228,7 +228,7 @@ pub struct VlenDatatype {
 /// Decode a variable-length (class 9) datatype message body. The low nibble of
 /// the bit field is the vlen type (0 = sequence, 1 = string); the base datatype
 /// message follows the 8-byte fixed head.
-pub fn decode_vlen(body: &[u8]) -> Result<VlenDatatype, FieldglassError> {
+pub(crate) fn decode_vlen(body: &[u8]) -> Result<VlenDatatype, FieldglassError> {
     if body.len() < 8 {
         return Err(FieldglassError::Parse(
             "variable-length datatype message too small".into(),
@@ -289,7 +289,7 @@ pub(crate) fn vlen_string_as_text(body: &[u8]) -> Option<Datatype> {
 }
 
 /// Decode a datatype message body.
-pub fn decode(body: &[u8]) -> Result<Datatype, FieldglassError> {
+pub(crate) fn decode(body: &[u8]) -> Result<Datatype, FieldglassError> {
     // class-and-version (1) + class bit field (3) + size (4) = 8-byte fixed head.
     if body.len() < 8 {
         return Err(FieldglassError::Parse("datatype message too small".into()));

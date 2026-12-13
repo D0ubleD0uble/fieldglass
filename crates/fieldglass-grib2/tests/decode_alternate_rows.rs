@@ -74,8 +74,8 @@ fn boustrophedon_field_decodes_in_raster_order() {
 
     // The fixture really is scanned the way the oracle assumes, so a rebuild
     // that lost the flag would fail here rather than passing vacuously.
-    let sm = reader.messages[0]
-        .gds
+    let sm = reader.messages()[0]
+        .gds()
         .scanning_mode()
         .expect("Lambert grid states a scanning mode");
     assert_eq!(u64::from(sm), oracle["scanningMode"].as_u64().unwrap());
@@ -143,7 +143,7 @@ fn alternate_rows_with_j_consecutive_is_rejected() {
     bytes[off] |= fieldglass_grib2::SCAN_J_CONSECUTIVE;
 
     let reader = Grib2Reader::from_bytes(bytes).expect("still parses");
-    assert_eq!(reader.messages[0].gds.scanning_mode(), Some(80 | 0x20));
+    assert_eq!(reader.messages()[0].gds().scanning_mode(), Some(80 | 0x20));
     let err = reader
         .decode_message_values(0)
         .expect_err("a layout this cannot regularize must not decode");
@@ -171,15 +171,15 @@ fn a_reduced_grid_is_flipped_by_its_own_row_widths() {
 
     let plain = Grib2Reader::from_bytes(REDUCED.to_vec()).expect("fixture parses");
     let before = plain.decode_message_values(0).expect("decode succeeds");
-    let widths: Vec<usize> = plain.messages[0]
-        .gds
+    let widths: Vec<usize> = plain.messages()[0]
+        .gds()
         .points_per_row()
         .expect("the fixture is a reduced grid")
         .iter()
         .map(|&n| n as usize)
         .collect();
     assert_eq!(
-        plain.messages[0].gds.scanning_mode(),
+        plain.messages()[0].gds().scanning_mode(),
         Some(0),
         "the unpatched fixture must not already alternate its rows"
     );
@@ -195,7 +195,10 @@ fn a_reduced_grid_is_flipped_by_its_own_row_widths() {
 
     let patched = Grib2Reader::from_bytes(bytes).expect("still parses");
     assert_eq!(
-        patched.messages[0].gds.points_per_row().map(<[u32]>::len),
+        patched.messages()[0]
+            .gds()
+            .points_per_row()
+            .map(<[u32]>::len),
         Some(widths.len()),
         "patching the scan flag must not disturb the PL list"
     );
@@ -251,7 +254,7 @@ fn a_pixel_list_is_left_alone_by_both_flags() {
 
     let patched = Grib2Reader::from_bytes(bytes).expect("still parses");
     assert_eq!(
-        patched.messages[0].gds.scanning_mode(),
+        patched.messages()[0].gds().scanning_mode(),
         Some(0x30),
         "the patch must land on the scanning-mode octet, not another field"
     );

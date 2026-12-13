@@ -10,7 +10,6 @@
 
 use fieldglass_core::FieldglassError;
 use fieldglass_grib1::Grib1Reader;
-use fieldglass_grib1::bms::parse_bitmap;
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/cmc_wind_300_2010052400_p012.grib");
 
@@ -98,29 +97,6 @@ fn wrong_grib_edition_byte_skips_message() {
         0,
         "GRIB1 reader should ignore edition-2 messages"
     );
-}
-
-/// BMS regression: an empty bitmap body with `unused_trailing > 0` previously
-/// underflowed `len*8 - unused_trailing`. Must now surface as a parse error.
-#[test]
-fn bms_empty_body_with_unused_trailing_returns_parse_error() {
-    // section_len = 6 → bitmap body is empty; unused_trailing = 5 underflows
-    // the naive total_bits computation.
-    let bms = vec![0u8, 0, 6, 5, 0, 0];
-    let err = parse_bitmap(&bms, 0).expect_err("empty body + nonzero trailing must error");
-    assert!(
-        matches!(err.kind(), FieldglassError::Parse(_)),
-        "expected Parse error, got {err:?}"
-    );
-}
-
-/// BMS regression: `unused_trailing` larger than 8 × body bytes also underflows.
-#[test]
-fn bms_unused_trailing_exceeds_body_returns_parse_error() {
-    // Body = 1 byte = 8 bits; trailing = 200 makes the subtraction underflow.
-    let bms = vec![0u8, 0, 7, 200, 0, 0, 0xFF];
-    let err = parse_bitmap(&bms, 8).expect_err("oversize trailing must error");
-    assert!(matches!(err.kind(), FieldglassError::Parse(_)));
 }
 
 /// Out-of-spec GDS regression: a header that declares `ni = nj = 65535`
@@ -225,7 +201,7 @@ fn decode_grid_for_out_of_range_index_returns_error() {
     assert_eq!(index, 99, "the index the caller asked for");
     assert_eq!(
         bound,
-        reader.messages.len(),
+        reader.messages().len(),
         "the bound is what the file actually holds"
     );
 }
@@ -307,7 +283,7 @@ fn a_reduced_grid_whose_raster_exceeds_the_cap_is_refused_before_expansion() {
 
     let reader = Grib1Reader::from_bytes(splice_reduced_gds(REDUCED_GG, &widths))
         .expect("the framing is well-formed");
-    let gds = reader.messages[0].gds.as_ref().expect("a GDS");
+    let gds = reader.messages()[0].gds().expect("a GDS");
     assert_eq!(
         gds.points_per_row().map(<[u32]>::len),
         Some(ROWS as usize),

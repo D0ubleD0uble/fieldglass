@@ -20,7 +20,7 @@ fn open(bytes: &[u8]) -> NetcdfReader {
 }
 
 fn header(reader: &NetcdfReader) -> &fieldglass_netcdf::ClassicHeader {
-    match &reader.backing {
+    match reader.backing() {
         NetcdfBacking::Classic(h) => h,
         other => panic!("expected Classic backing, got {:?}", other.label()),
     }
@@ -147,13 +147,13 @@ fn ersst_cdf5_parses() {
 /// provider surfaces in the metadata view.
 #[test]
 fn version_labels_distinguish_the_three_layouts() {
-    assert_eq!(open(ERSST_CDF1).backing.label(), "NetCDF classic (CDF-1)");
+    assert_eq!(open(ERSST_CDF1).backing().label(), "NetCDF classic (CDF-1)");
     assert_eq!(
-        open(ERSST_CDF2).backing.label(),
+        open(ERSST_CDF2).backing().label(),
         "NetCDF 64-bit offset (CDF-2)"
     );
     assert_eq!(
-        open(ERSST_CDF5).backing.label(),
+        open(ERSST_CDF5).backing().label(),
         "NetCDF 64-bit data (CDF-5)"
     );
 }

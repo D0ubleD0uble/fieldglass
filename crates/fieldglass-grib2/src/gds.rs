@@ -10,7 +10,7 @@
 //! Section 3 layout + Templates 3.0 / 3.1 / 3.10 / 3.20 / 3.30 / 3.40 / 3.90.
 
 use crate::pds::scaled_value_f64;
-use crate::section::{SectionHeader, parse_section_header};
+use crate::section::SectionHeader;
 use fieldglass_core::{
     CornerPair, FieldglassError, GeostationaryParams, GridFingerprint, GridGeometry,
     LambertAzimuthalParams, LambertParams, PolarStereoParams, StoredRuns, TransverseMercatorParams,
@@ -18,10 +18,10 @@ use fieldglass_core::{
 };
 
 /// Section number for the Grid Definition Section.
-pub const GDS_SECTION_NUMBER: u8 = 3;
+pub(crate) const GDS_SECTION_NUMBER: u8 = 3;
 
 /// Sentinel value used by GRIB2 to mark a 4-byte unsigned field as "missing".
-pub const U32_MISSING: u32 = 0xFFFF_FFFF;
+pub(crate) const U32_MISSING: u32 = 0xFFFF_FFFF;
 
 /// Convert a 4-byte signed-magnitude latitude (μdegrees) → degrees.
 fn read_lat_degrees(bytes: &[u8]) -> f64 {
@@ -158,7 +158,7 @@ pub struct LatLonTemplate {
     /// ellipsoid the template's coordinates are on.
     pub shape_of_earth: u8,
     /// Points along a parallel (`Ni`), as the octets state it. A reduced
-    /// lat/lon grid codes it missing ([`U32_MISSING`]) and gives each row's
+    /// lat/lon grid codes it missing (all bits set) and gives each row's
     /// count in §3's list instead; read the grid's shape from
     /// [`GridDefinitionSection::dimensions`] and
     /// [`GridDefinitionSection::points_per_row`] rather than from here.
@@ -1513,7 +1513,7 @@ pub const SCAN_J_CONSECUTIVE: u8 = 0x20;
 /// The reversal itself is [`fieldglass_core::reverse_alternate_runs`], shared
 /// with the ragged sibling below, with GRIB1's second-order undo, and with
 /// GRIB2's own (#605) — four flags asking for one operation.
-pub fn undo_alternate_rows(values: &mut [Option<f64>], ni: usize) {
+pub(crate) fn undo_alternate_rows(values: &mut [Option<f64>], ni: usize) {
     fieldglass_core::reverse_alternate_runs(values, StoredRuns::Uniform(ni));
 }
 
@@ -1534,18 +1534,21 @@ pub fn undo_alternate_rows(values: &mut [Option<f64>], ni: usize) {
 /// [`Grib2Reader::decode_message_values`] now reverses those runs too (#605).
 ///
 /// [`Grib2Reader::decode_message_values`]: crate::Grib2Reader::decode_message_values
-pub fn undo_alternate_reduced_rows(values: &mut [Option<f64>], points_per_row: &[u32]) {
+pub(crate) fn undo_alternate_reduced_rows(values: &mut [Option<f64>], points_per_row: &[u32]) {
     fieldglass_core::reverse_alternate_runs(values, StoredRuns::Ragged(points_per_row));
 }
 
+#[cfg(test)]
 /// Parse the Grid Definition Section starting at `bytes[0]`.
-pub fn parse_grid_definition(bytes: &[u8]) -> Result<GridDefinitionSection, FieldglassError> {
-    let header = parse_section_header(bytes)?;
+pub(crate) fn parse_grid_definition(
+    bytes: &[u8],
+) -> Result<GridDefinitionSection, FieldglassError> {
+    let header = crate::section::parse_section_header(bytes)?;
     parse_grid_definition_with_header(bytes, header)
 }
 
 /// Variant for callers that have already read the section header.
-pub fn parse_grid_definition_with_header(
+pub(crate) fn parse_grid_definition_with_header(
     bytes: &[u8],
     header: SectionHeader,
 ) -> Result<GridDefinitionSection, FieldglassError> {
@@ -2949,5 +2952,78 @@ mod tests {
             !template.is_octahedral,
             "but it is not the declared Nj rows"
         );
+    }
+
+    /// A §3.12 GDS truncated inside its payload must be rejected, not read past.
+    /// §3.12 is the longest of the planar templates at 84 octets, so a producer
+    /// that writes a 3.10-sized section and calls it 3.12 is the realistic way to
+    /// arrive here.
+    #[test]
+    fn a_truncated_template_3_12_is_rejected() {
+        // Section header (length, number 3), source, point count, optional-list
+        // octets, template number 12 — then a payload one byte short of the 70
+        // the template needs.
+        let payload_len = 69usize;
+        let section_len = 14 + payload_len;
+        let mut gds = Vec::with_capacity(section_len);
+        gds.extend_from_slice(&(section_len as u32).to_be_bytes());
+        gds.push(3);
+        gds.push(0);
+        gds.extend_from_slice(&720u32.to_be_bytes());
+        gds.push(0);
+        gds.push(0);
+        gds.extend_from_slice(&12u16.to_be_bytes());
+        gds.resize(section_len, 0);
+
+        let err =
+            parse_grid_definition(&gds).expect_err("a 70-byte payload cannot fit in 69 bytes");
+        let text = format!("{err}");
+        assert!(
+            text.contains("3.12") && text.contains("70"),
+            "unexpected error: {text}"
+        );
+    }
+
+    /// A §3.140 GDS truncated inside its payload must be rejected, not read past.
+    #[test]
+    fn a_truncated_template_3_140_is_rejected() {
+        let payload_len = 49usize;
+        let section_len = 14 + payload_len;
+        let mut gds = Vec::with_capacity(section_len);
+        gds.extend_from_slice(&(section_len as u32).to_be_bytes());
+        gds.push(3);
+        gds.push(0);
+        gds.extend_from_slice(&320u32.to_be_bytes());
+        gds.push(0);
+        gds.push(0);
+        gds.extend_from_slice(&140u16.to_be_bytes());
+        gds.resize(section_len, 0);
+
+        let err =
+            parse_grid_definition(&gds).expect_err("a 50-byte payload cannot fit in 49 bytes");
+        let text = format!("{err}");
+        assert!(
+            text.contains("3.140") && text.contains("50"),
+            "unexpected error: {text}"
+        );
+    }
+
+    /// A §3.101 shorter than its 35 octets is malformed, not a grid with fewer
+    /// fields: truncating the UUID must refuse rather than read past the section.
+    #[test]
+    fn a_truncated_template_3_101_is_refused() {
+        let bytes = std::fs::read("tests/fixtures/icon_d2_t_2m.grib2").expect("fixture");
+        // Walk from past §0 to §3 (DWD writes a §2 between).
+        let mut at = 16;
+        while bytes[at + 4] != 3 {
+            at += u32::from_be_bytes(bytes[at..at + 4].try_into().expect("4")) as usize;
+        }
+        let section = &bytes[at..at + 35];
+        assert_eq!(section[..4], 35u32.to_be_bytes(), "§3.101 is 35 octets");
+        let mut short = section.to_vec();
+        short.truncate(34);
+        short[..4].copy_from_slice(&34u32.to_be_bytes());
+        assert!(parse_grid_definition(&short).is_err());
+        assert!(parse_grid_definition(section).is_ok());
     }
 }

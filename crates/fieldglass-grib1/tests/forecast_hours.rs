@@ -27,7 +27,7 @@ fn stamped(centre: u8, unit: u8, p1: u8, p2: u8, time_range: u8) -> ProductDefin
     bytes[8 + 20 - 1] = p2;
     bytes[8 + 21 - 1] = time_range;
     let reader = Grib1Reader::from_bytes(bytes).expect("reader");
-    let pds = reader.messages.first().expect("one message").pds;
+    let pds = *reader.messages().first().expect("one message").pds();
     assert_eq!(
         (pds.originating_centre, pds.time_unit, pds.time_range),
         (centre, unit, time_range),

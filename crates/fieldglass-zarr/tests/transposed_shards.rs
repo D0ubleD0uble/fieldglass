@@ -18,8 +18,8 @@ use std::path::Path;
 use fieldglass_core::array::ArraySource;
 use fieldglass_core::bytes::{MemoryObjects, PrefetchedObjects};
 use fieldglass_core::testing::Recording;
-use fieldglass_zarr::codec::{Codec, CodecChain};
 use fieldglass_zarr::{ChunkDecoder, FieldglassError, IndexLocation, StoredShape, ZarrStore};
+use fieldglass_zarr::{Codec, CodecChain};
 use serde_json::Value;
 
 const STORE: &str = "tests/fixtures/transposed_shards";
@@ -537,7 +537,7 @@ fn an_inner_grid_that_divides_only_the_transposed_shard_is_read() {
         index.extend_from_slice(&offset.to_le_bytes());
         index.extend_from_slice(&length.to_le_bytes());
     }
-    index.extend_from_slice(&fieldglass_zarr::crc32c::checksum(&index).to_le_bytes());
+    index.extend_from_slice(&crc32c(&index).to_le_bytes());
     shard.extend_from_slice(&index);
     let store = ZarrStore::open(MemoryObjects::from_iter([
         ("zarr.json".to_string(), meta.to_string().into_bytes()),
@@ -554,4 +554,23 @@ fn an_inner_grid_that_divides_only_the_transposed_shard_is_read() {
     assert_eq!(planned.len(), 1);
     assert_eq!(planned[0].inner, [0, 1]);
     assert_eq!(planned[0].range.start, 4);
+}
+
+/// CRC-32C (Castagnoli, reflected polynomial `0x82F63B78`), bit by bit: what
+/// the `crc32c` codec appends to a shard index. Written out here because the
+/// crate's own implementation is internal (#1076); a wrong checksum fails
+/// the store's check, so a mistake here cannot pass silently.
+fn crc32c(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0x82F6_3B78
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
 }

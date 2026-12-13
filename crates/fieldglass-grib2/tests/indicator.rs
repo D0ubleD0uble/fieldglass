@@ -26,12 +26,12 @@ fn parses_fixture_indicator_section() {
 fn reader_enumerates_single_message() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
     assert_eq!(reader.message_count(), 1);
-    let msg = &reader.messages[0];
-    assert_eq!(msg.message_index, 0);
-    assert_eq!(msg.byte_offset, 0);
-    assert_eq!(msg.is.edition, 2);
-    assert_eq!(msg.is.discipline, 0);
-    assert_eq!(msg.is.total_length, FIXTURE.len() as u64);
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.message_index(), 0);
+    assert_eq!(msg.byte_offset(), 0);
+    assert_eq!(msg.is().edition, 2);
+    assert_eq!(msg.is().discipline, 0);
+    assert_eq!(msg.is().total_length, FIXTURE.len() as u64);
 }
 
 #[test]
@@ -44,15 +44,15 @@ fn reader_enumerates_concatenated_blob() {
     let reader = Grib2Reader::from_bytes(blob).expect("read concatenated blob");
     assert_eq!(reader.message_count(), 2);
 
-    assert_eq!(reader.messages[0].byte_offset, 0);
-    assert_eq!(reader.messages[0].message_index, 0);
+    assert_eq!(reader.messages()[0].byte_offset(), 0);
+    assert_eq!(reader.messages()[0].message_index(), 0);
 
-    assert_eq!(reader.messages[1].byte_offset, FIXTURE.len() as u64);
-    assert_eq!(reader.messages[1].message_index, 1);
+    assert_eq!(reader.messages()[1].byte_offset(), FIXTURE.len() as u64);
+    assert_eq!(reader.messages()[1].message_index(), 1);
 
-    for msg in &reader.messages {
-        assert_eq!(msg.is.edition, 2);
-        assert_eq!(msg.is.total_length, FIXTURE.len() as u64);
+    for msg in reader.messages() {
+        assert_eq!(msg.is().edition, 2);
+        assert_eq!(msg.is().total_length, FIXTURE.len() as u64);
     }
 }
 
@@ -85,7 +85,7 @@ fn reader_skips_non_grib2_magic_runs() {
 
     let reader = Grib2Reader::from_bytes(blob).expect("read mixed blob");
     assert_eq!(reader.message_count(), 1);
-    assert_eq!(reader.messages[0].is.edition, 2);
+    assert_eq!(reader.messages()[0].is().edition, 2);
 }
 
 #[test]

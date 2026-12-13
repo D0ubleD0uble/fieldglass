@@ -196,11 +196,11 @@ fn standard_codes_still_resolve_against_the_master_set() {
 fn a_real_message_carries_its_originator_to_the_lookup() {
     const FIXTURE: &[u8] = include_bytes!("fixtures/reduced_gaussian_pressure_level.grib2");
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("read fixture");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    let originator = msg.ids.originator();
-    assert_eq!(originator.centre, msg.ids.centre);
-    assert_eq!(originator.sub_centre, msg.ids.sub_centre);
+    let originator = msg.ids().originator();
+    assert_eq!(originator.centre, msg.ids().centre);
+    assert_eq!(originator.sub_centre, msg.ids().sub_centre);
     assert_eq!(
         originator,
         Originator::new(98, 0, 0),
@@ -209,11 +209,11 @@ fn a_real_message_carries_its_originator_to_the_lookup() {
 
     // §1 is the only place the center comes from, so a message resolving its
     // own parameter must go through it.
-    let common = msg.pds.common().expect("template 4.0");
+    let common = msg.pds().common().expect("template 4.0");
     assert!(
         lookup_parameter(
             originator,
-            msg.is.discipline,
+            msg.is().discipline,
             common.parameter_category,
             common.parameter_number,
         )

@@ -41,8 +41,8 @@ fn eccodes_reference() -> Vec<f64> {
 #[test]
 fn spectral_gds_reports_the_truncation() {
     let reader = Grib1Reader::from_bytes(SPECTRAL_T63.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    let gds = msg.gds.as_ref().expect("spectral message has a GDS");
+    let msg = &reader.messages()[0];
+    let gds = msg.gds().expect("spectral message has a GDS");
     let GridDescription::SphericalHarmonic(sh) = gds else {
         panic!(
             "expected a spherical-harmonic grid, got {}",
@@ -180,7 +180,7 @@ fn packing_type_label_names_the_spectral_variant() {
 #[test]
 fn spectral_states_its_truncation_where_a_grid_states_dimensions() {
     let reader = Grib1Reader::from_bytes(SPECTRAL_SIMPLE_T63.to_vec()).expect("parse");
-    let gds = reader.messages[0].gds.as_ref().expect("spectral GDS");
+    let gds = reader.messages()[0].gds().expect("spectral GDS");
 
     assert_eq!(gds.dimensions(), None, "coefficients are not a raster");
     assert_eq!(gds.size_label().as_deref(), Some("T63"));
@@ -188,7 +188,7 @@ fn spectral_states_its_truncation_where_a_grid_states_dimensions() {
     // A gridded message answers the other way round, so a caller never has to
     // choose between two competing sizes.
     let gridded = Grib1Reader::from_bytes(ECMWF_GRIDDED.to_vec()).expect("parse");
-    let gds = gridded.messages[0].gds.as_ref().expect("GDS");
+    let gds = gridded.messages()[0].gds().expect("GDS");
     assert!(gds.dimensions().is_some());
     assert_eq!(gds.size_label(), None);
 }

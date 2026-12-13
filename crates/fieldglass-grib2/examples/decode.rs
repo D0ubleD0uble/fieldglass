@@ -37,18 +37,18 @@ fn main() -> Result<(), FieldglassError> {
         println!("{label}: {} message(s)", reader.message_count());
 
         for index in 0..reader.message_count() {
-            let msg = &reader.messages[index];
+            let msg = &reader.messages()[index];
             // `None` for the three families that are not a rectangle of values
             // at all — spherical-harmonic and bi-Fourier coefficients, HEALPix
             // pixels — which have their own entry points and would refuse the
             // scalar decode below, and also for a §3 template this build does
             // not model, whose shape is simply unknown. `size_label` is how a
             // message of the first kind states its own size (`T63`, `Nside 4`).
-            let Some((ni, nj)) = msg.gds.dimensions() else {
+            let Some((ni, nj)) = msg.gds().dimensions() else {
                 println!(
                     "  [{index}] {} ({}): no raster shape; skipping",
-                    msg.gds.template_name(),
-                    msg.gds
+                    msg.gds().template_name(),
+                    msg.gds()
                         .size_label()
                         .unwrap_or_else(|| "no size".to_string()),
                 );
@@ -62,12 +62,12 @@ fn main() -> Result<(), FieldglassError> {
             println!(
                 "  [{index}] {} / §3.{} {ni}×{nj} / §5.{}: {} stored, {} in the raster \
                  ({present} present)",
-                lookup_discipline(msg.is.discipline).map_or_else(
-                    || format!("Discipline {}", msg.is.discipline),
+                lookup_discipline(msg.is().discipline).map_or_else(
+                    || format!("Discipline {}", msg.is().discipline),
                     str::to_string
                 ),
-                msg.gds.template_number,
-                msg.drs.template_number,
+                msg.gds().template_number,
+                msg.drs().template_number,
                 stored.len(),
                 raster.len(),
             );

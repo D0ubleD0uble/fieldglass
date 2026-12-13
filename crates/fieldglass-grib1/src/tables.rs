@@ -47,7 +47,7 @@ const FIRST_LOCAL_TABLE_VERSION: u8 = 128;
 /// the same message three different ways.
 ///
 /// ```
-/// # use fieldglass_grib1::tables::unresolved_parameter;
+/// # use fieldglass_grib1::unresolved_parameter;
 /// assert_eq!(unresolved_parameter(98, 128, 210), "Parameter 98/128/210");
 /// ```
 #[must_use]

@@ -23,7 +23,7 @@ const EXTENSIBLE: &[u8] = include_bytes!("fixtures/hdf5_ea_chunk_index.h5");
 fn metadata(bytes: &[u8]) -> fieldglass_netcdf::Hdf5Metadata {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("recognized NetCDF");
     assert!(
-        matches!(&reader.backing, NetcdfBacking::Hdf5(_)),
+        matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
         "fixture must use the HDF5 backing"
     );
     reader.hdf5_metadata().expect("metadata resolves")

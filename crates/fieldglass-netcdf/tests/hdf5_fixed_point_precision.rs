@@ -14,11 +14,12 @@
 //! reads one: dataset values, the Fill Value message they fall back to, the
 //! `_FillValue` attribute that masks them, and attribute values.
 
+mod hdf5_support;
+
 use std::collections::BTreeMap;
 
-use fieldglass_netcdf::{
-    ChildKind, NetcdfBacking, NetcdfReader, list_attributes, list_root_children, root_group_address,
-};
+use fieldglass_netcdf::NetcdfReader;
+use hdf5_support::dataset_names;
 use serde_json::Value;
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/hdf5_fixed_point_precision.h5");
@@ -28,24 +29,15 @@ fn oracle() -> Value {
     serde_json::from_str(ORACLE).expect("oracle parses")
 }
 
-fn probe() -> fieldglass_netcdf::Hdf5Probe {
-    match NetcdfReader::from_bytes(FIXTURE.to_vec()).unwrap().backing {
-        NetcdfBacking::Hdf5(p) => p,
-        other => panic!("expected HDF5, got {}", other.label()),
-    }
-}
-
 /// Decode every root dataset through the reader, keyed by name.
 fn decode_all() -> BTreeMap<String, Result<Vec<Option<f64>>, String>> {
     let reader = NetcdfReader::from_bytes(FIXTURE.to_vec()).expect("recognized HDF5");
-    list_root_children(FIXTURE, &probe())
-        .expect("list children")
+    dataset_names(&reader)
         .into_iter()
-        .filter(|c| c.kind == ChildKind::Dataset)
         .enumerate()
-        .map(|(index, c)| {
+        .map(|(index, name)| {
             (
-                c.name,
+                name,
                 reader.decode_variable_raw(index).map_err(|e| e.to_string()),
             )
         })
@@ -180,9 +172,8 @@ fn a_packed_fill_value_attribute_masks_packed_data() {
 #[test]
 fn packed_attributes_decode_like_h5py() {
     let oracle = oracle();
-    let p = probe();
-    let root = root_group_address(FIXTURE, &p).unwrap();
-    let attrs = list_attributes(FIXTURE, root, &p).unwrap();
+    let reader = NetcdfReader::from_bytes(FIXTURE.to_vec()).unwrap();
+    let attrs = reader.hdf5_metadata().unwrap().global_attributes;
     for (name, want) in oracle["attributes"].as_object().unwrap() {
         let attr = attrs
             .iter()

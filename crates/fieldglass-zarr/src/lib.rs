@@ -84,38 +84,44 @@
 
 #![forbid(unsafe_code)]
 
+// The two modules still public. `fieldglass-fetchplan`'s kerchunk reader
+// decodes inline `base64:` chunks with `base64` rather than carrying a second
+// decoder (see the module's own documentation), and `blosc::decompress` is the
+// codec on its own, which `fieldglass-perf`'s codec-ceiling row measures with
+// nothing of the chain around it. Every other module is an implementation
+// detail behind the names re-exported below (#1076).
 pub mod base64;
+#[cfg(feature = "codecs")]
+pub mod blosc;
 
 // The decode half. Behind `codecs` (on by default) so a consumer that only
 // reads an array's metadata links no decompressor — see the feature's own
 // comment in Cargo.toml. `dtype` and `metadata` stay ungated: reading a
 // document is not decoding one.
 #[cfg(feature = "codecs")]
-pub mod blosc;
+mod blosclz;
 #[cfg(feature = "codecs")]
-pub mod blosclz;
+mod codec;
 #[cfg(feature = "codecs")]
-pub mod codec;
+mod crc32c;
 #[cfg(feature = "codecs")]
-pub mod crc32c;
+mod deflate;
+mod dtype;
 #[cfg(feature = "codecs")]
-pub mod deflate;
-pub mod dtype;
+mod fixedscaleoffset;
 #[cfg(feature = "codecs")]
-pub mod fixedscaleoffset;
+mod lz4;
+mod metadata;
 #[cfg(feature = "codecs")]
-pub mod lz4;
-pub mod metadata;
+mod shard;
 #[cfg(feature = "codecs")]
-pub mod shard;
-#[cfg(feature = "codecs")]
-pub mod shuffle;
+mod shuffle;
 // The store walker. Not behind `codecs`: listing what a store holds reads
 // documents only, and a region read without the feature says so rather than
 // failing to compile.
-pub mod store;
+mod store;
 #[cfg(feature = "codecs")]
-pub mod zstd;
+mod zstd;
 
 #[cfg(feature = "codecs")]
 pub use codec::{Codec, CodecChain};
@@ -143,9 +149,9 @@ pub use fieldglass_core::{LeftOut, LeftOutCause};
 // line of its own (#658).
 pub use fieldglass_core::array::{ArrayDescription, ArraySource, Group};
 pub use fieldglass_core::bytes::{ByteRange, ObjectSource};
-pub use store::ZarrStore;
 #[cfg(feature = "codecs")]
 pub use store::{InnerChunkRange, ShardIndexRange};
+pub use store::{MAX_REGION_ELEMENTS, ZarrStore};
 // Re-exported so a consumer needs no direct `fieldglass-core` line in its
 // manifest, and so cannot take one without `default-features = false` — which
 // would re-enable `render` and `fs` across the whole dependency graph (#537).
@@ -463,3 +469,16 @@ fn not_shards() -> FieldglassError {
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
+
+/// The API this crate keeps internal stays internal (#1076): each block
+/// below must fail to compile, for the reason its error code names.
+/// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
+///
+/// The codecs other than blosc are internal: a chunk decodes through
+/// `ChunkDecoder`.
+///
+/// ```compile_fail,E0603
+/// use fieldglass_zarr::zstd::decompress;
+/// ```
+#[cfg(doctest)]
+struct InternalApi;

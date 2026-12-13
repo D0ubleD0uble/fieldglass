@@ -10,7 +10,7 @@ pub struct IndicatorSection {
 }
 
 /// Parse the 8-byte Indicator Section starting at `bytes[0]`.
-pub fn parse_indicator(bytes: &[u8]) -> Result<IndicatorSection, FieldglassError> {
+pub(crate) fn parse_indicator(bytes: &[u8]) -> Result<IndicatorSection, FieldglassError> {
     if bytes.len() < 8 {
         return Err(FieldglassError::Parse(format!(
             "IS requires 8 bytes, got {}",

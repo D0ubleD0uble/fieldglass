@@ -65,7 +65,7 @@ fn the_scan_over_a_source_finds_what_the_buffer_scan_finds() {
     let recording = Recording::new(&file);
     let from_source = Grib1Reader::from_source(&recording).expect("source scan");
     assert_eq!(from_buffer.message_count(), 5);
-    assert_eq!(from_buffer.messages, from_source.messages);
+    assert_eq!(from_buffer.messages(), from_source.messages());
 }
 
 /// The scan is a chain — each message's length says where the next begins —
@@ -109,7 +109,7 @@ fn leading_garbage_costs_windows_not_bytes() {
     let recording = Recording::new(&file);
     let reader = Grib1Reader::from_source(&recording).expect("scan");
     assert_eq!(reader.message_count(), 1);
-    assert_eq!(reader.messages[0].byte_offset, 1 << 20);
+    assert_eq!(reader.messages()[0].byte_offset(), 1 << 20);
     let reads = recording.reads().len();
     assert!(reads <= 40, "{reads} reads to step over 1 MiB of garbage");
 }
@@ -130,7 +130,7 @@ fn leading_garbage_costs_windows_not_bytes() {
 /// needs the section.
 #[test]
 fn a_metadata_question_reads_the_header_prefix_and_not_the_field() {
-    const PREFIX: u64 = 18; // `fieldglass_grib1::bds::BDS_HEADER_PREFIX`
+    const PREFIX: u64 = 18; // `fieldglass_grib1::BDS_HEADER_PREFIX`
     let mut checked = 0usize;
     let mut exempt = 0usize;
     for (name, bytes) in corpus() {
@@ -139,7 +139,7 @@ fn a_metadata_question_reads_the_header_prefix_and_not_the_field() {
         let whole = Grib1Reader::from_bytes(bytes.clone()).expect("buffer scan");
 
         for i in 0..reader.message_count() {
-            let bds_len = reader.messages[i].bds_range.len;
+            let bds_len = reader.messages()[i].bds_range().len;
 
             recording.clear();
             let label = reader.packing_label(i);
@@ -178,7 +178,7 @@ fn a_metadata_question_reads_the_header_prefix_and_not_the_field() {
 /// The sections a message's decode reads: the BMS when there is one, then the
 /// BDS.
 fn plan(m: &Grib1Message) -> Vec<ByteRange> {
-    m.bms_range.into_iter().chain([m.bds_range]).collect()
+    m.bms_range().into_iter().chain([m.bds_range()]).collect()
 }
 
 /// Every decode entry point resolves the sections it reads, prefetches them in
@@ -190,7 +190,7 @@ fn a_decode_prefetches_its_sections_once_then_reads_exactly_them() {
     for (name, bytes) in corpus() {
         let recording = Recording::new(&bytes);
         let reader = Grib1Reader::from_source(&recording).expect("fixture scans");
-        for (i, m) in reader.messages.iter().enumerate() {
+        for (i, m) in reader.messages().iter().enumerate() {
             // Routing a gridded message reads the BDS header too, and is held
             // to the same rule — one batch, and it reads exactly that. What it
             // asks for is a **bounded prefix** of the BDS since #709, not the
@@ -201,13 +201,13 @@ fn a_decode_prefetches_its_sections_once_then_reads_exactly_them() {
             recording.clear();
             let kind = reader.message_kind(i);
             if matches!(kind, Grib1MessageKind::Grid | Grib1MessageKind::Matrix) {
-                let prefix = ByteRange::new(m.bds_range.start, m.bds_range.len.min(18));
+                let prefix = ByteRange::new(m.bds_range().start, m.bds_range().len.min(18));
                 // Two legal shapes, and the flag octet decides which. Without
                 // the extra-flags bit the prefix settles it — one batch of at
                 // most eighteen bytes. With it, the matrix sub-header has to be
                 // read, so the section follows in a second batch; second-order
                 // packing sets that bit too, so a `Grid` can take either path.
-                let whole = vec![vec![prefix], vec![m.bds_range]];
+                let whole = vec![vec![prefix], vec![m.bds_range()]];
                 assert!(
                     recording.prefetches() == vec![vec![prefix]] || recording.prefetches() == whole,
                     "{name}[{i}]: routing asked for {:?}",
@@ -225,16 +225,17 @@ fn a_decode_prefetches_its_sections_once_then_reads_exactly_them() {
             let (expected, ok) = match kind {
                 Grib1MessageKind::Grid => (plan(m), reader.decode_message_values(i).is_ok()),
                 Grib1MessageKind::Matrix => (plan(m), reader.decode_matrix_message(i).is_ok()),
-                Grib1MessageKind::Spectral => {
-                    (vec![m.bds_range], reader.decode_spectral_message(i).is_ok())
-                }
+                Grib1MessageKind::Spectral => (
+                    vec![m.bds_range()],
+                    reader.decode_spectral_message(i).is_ok(),
+                ),
                 Grib1MessageKind::Unsupported => continue,
             };
             if !ok {
                 continue;
             }
             decoded += 1;
-            if m.bms_range.is_some() {
+            if m.bms_range().is_some() {
                 with_bitmap += 1;
             }
             assert_eq!(
@@ -262,17 +263,37 @@ fn a_decode_prefetches_its_sections_once_then_reads_exactly_them() {
 fn one_message_decodes_from_a_source_holding_only_its_range() {
     let file = multi_message_file();
     let whole = Grib1Reader::from_bytes(file.clone()).expect("scan");
-    for (i, m) in whole.messages.iter().enumerate() {
-        let held = ByteRange::new(m.byte_offset, u64::from(m.is.total_length));
+    for (i, m) in whole.messages().iter().enumerate() {
+        let held = ByteRange::new(m.byte_offset(), u64::from(m.is().total_length));
         let source = OneRange::new(&file, held);
-        let one = Grib1Reader::from_message_at(&source, m.byte_offset)
+        let one = Grib1Reader::from_message_at(&source, m.byte_offset())
             .unwrap_or_else(|e| panic!("message {i} alone: {e}"));
         assert_eq!(one.message_count(), 1);
-        let mut expected = m.clone();
-        expected.message_index = 0;
+        let got = &one.messages()[0];
         assert_eq!(
-            one.messages[0], expected,
+            got.message_index(),
+            0,
+            "message {i}: the one message is index 0"
+        );
+        assert_eq!(
+            (got.byte_offset(), got.is(), got.pds(), got.gds()),
+            (m.byte_offset(), m.is(), m.pds(), m.gds()),
+            "message {i}: the sections are the file's"
+        );
+        assert_eq!(
+            (got.bms_range(), got.bds_range()),
+            (m.bms_range(), m.bds_range()),
             "message {i}: the offsets are still the file's"
+        );
+        assert_eq!(
+            one.number_included(0).expect("alone"),
+            whole.number_included(i).expect("whole"),
+            "message {i}"
+        );
+        assert_eq!(
+            one.ensemble_member(0).expect("alone"),
+            whole.ensemble_member(i).expect("whole"),
+            "message {i}"
         );
         match whole.message_kind(i) {
             Grib1MessageKind::Spectral => assert_eq!(
@@ -288,10 +309,10 @@ fn one_message_decodes_from_a_source_holding_only_its_range() {
     }
     // And that source really holds only the one range: the scan, which reads
     // from the start of the file, cannot run over it.
-    let m = &whole.messages[1];
+    let m = &whole.messages()[1];
     let source = OneRange::new(
         &file,
-        ByteRange::new(m.byte_offset, u64::from(m.is.total_length)),
+        ByteRange::new(m.byte_offset(), u64::from(m.is().total_length)),
     );
     assert!(Grib1Reader::from_source(&source).is_err());
 }
@@ -302,7 +323,7 @@ fn one_message_decodes_from_a_source_holding_only_its_range() {
 fn an_offset_that_is_not_a_grib1_message_is_refused_not_searched_from() {
     let file = multi_message_file();
     let whole = Grib1Reader::from_bytes(file.clone()).expect("scan");
-    let first = whole.messages[0].byte_offset;
+    let first = whole.messages()[0].byte_offset();
     assert!(Grib1Reader::from_message_at(file.as_slice(), first + 1).is_err());
     assert!(
         Grib1Reader::from_message_at(file.as_slice(), 0).is_err(),
@@ -310,7 +331,7 @@ fn an_offset_that_is_not_a_grib1_message_is_refused_not_searched_from() {
     );
     // The GRIB2 message sits just before the last GRIB1 one.
     let grib2_len = fixture("tests/other_edition/regular_latlon_surface.grib2").len();
-    let grib2_at = whole.messages[4].byte_offset - grib2_len as u64;
+    let grib2_at = whole.messages()[4].byte_offset() - grib2_len as u64;
     let err = Grib1Reader::from_message_at(file.as_slice(), grib2_at).expect_err("edition 2");
     assert!(err.to_string().contains("edition"), "{err}");
     assert!(Grib1Reader::from_message_at(file.as_slice(), file.len() as u64 + 1).is_err());
@@ -368,7 +389,7 @@ fn a_short_indicator_read_at_an_offset_is_a_short_read() {
 
     let file = multi_message_file();
     let whole = Grib1Reader::from_bytes(file.clone()).expect("scan");
-    let at = whole.messages[0].byte_offset;
+    let at = whole.messages()[0].byte_offset();
     let err = Grib1Reader::from_message_at(Short::new(file, at, 1), at)
         .map(|_| ())
         .expect_err("a truncated indicator read is no verdict");

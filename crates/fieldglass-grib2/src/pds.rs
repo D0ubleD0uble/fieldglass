@@ -19,17 +19,17 @@
 //! [`ProductTemplate::Unsupported`], with its octets, so callers still see
 //! the section header without erroring out.
 
-use crate::section::{SectionHeader, parse_section_header};
+use crate::section::SectionHeader;
 use fieldglass_core::{FieldglassError, bits::sign_magnitude_to_i64};
 
 /// Section number for the Product Definition Section.
-pub const PDS_SECTION_NUMBER: u8 = 4;
+pub(crate) const PDS_SECTION_NUMBER: u8 = 4;
 
 /// Sentinel marking a 4-byte unsigned PDS field as "missing" (all ones).
-pub const U32_MISSING: u32 = 0xFFFF_FFFF;
+pub(crate) const U32_MISSING: u32 = 0xFFFF_FFFF;
 
 /// Sentinel marking a 1-byte surface-type/code field as "missing".
-pub const U8_MISSING: u8 = 0xFF;
+pub(crate) const U8_MISSING: u8 = 0xFF;
 
 /// `scaled_value × 10^-scale_factor`, the way GRIB2 states a fixed surface,
 /// a scaled limit or a shape-of-the-Earth radius, as the `f64` nearest the
@@ -614,14 +614,17 @@ impl ProductDefinitionSection {
     }
 }
 
+#[cfg(test)]
 /// Parse the Product Definition Section starting at `bytes[0]`.
-pub fn parse_product_definition(bytes: &[u8]) -> Result<ProductDefinitionSection, FieldglassError> {
-    let header = parse_section_header(bytes)?;
+pub(crate) fn parse_product_definition(
+    bytes: &[u8],
+) -> Result<ProductDefinitionSection, FieldglassError> {
+    let header = crate::section::parse_section_header(bytes)?;
     parse_product_definition_with_header(bytes, header)
 }
 
 /// Variant for callers that have already read the section header.
-pub fn parse_product_definition_with_header(
+pub(crate) fn parse_product_definition_with_header(
     bytes: &[u8],
     header: SectionHeader,
 ) -> Result<ProductDefinitionSection, FieldglassError> {

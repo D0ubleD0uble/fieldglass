@@ -159,9 +159,8 @@ fn boustrophedonic_runs_are_meridians_under_j_consecutive() {
 
     let reader = Grib1Reader::from_bytes(bytes).expect("still parses");
     assert!(
-        reader.messages[0]
-            .gds
-            .as_ref()
+        reader.messages()[0]
+            .gds()
             .and_then(|g| g.scanning_mode())
             .expect("a lat/lon grid has a scanning mode")
             .j_consecutive

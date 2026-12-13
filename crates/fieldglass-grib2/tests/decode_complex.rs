@@ -29,9 +29,9 @@ const SAMPLES: &[(usize, f64)] = &[
 #[test]
 fn complex_section_reports_template_5_2() {
     let reader = Grib2Reader::from_bytes(COMPLEX_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 2, "DRS template 5.2");
-    assert_eq!(msg.drs.template_name(), "complex");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 2, "DRS template 5.2");
+    assert_eq!(msg.drs().template_name(), "complex");
 }
 
 #[test]

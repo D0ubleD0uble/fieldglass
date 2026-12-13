@@ -45,7 +45,7 @@ pub enum ClassicVersion {
 impl ClassicVersion {
     /// The version from the magic's fourth byte, or `None` when it names none
     /// of CDF-1, CDF-2 or CDF-5.
-    pub fn from_byte(b: u8) -> Option<Self> {
+    pub(crate) fn from_byte(b: u8) -> Option<Self> {
         match b {
             1 => Some(Self::Cdf1),
             2 => Some(Self::Cdf2),
@@ -326,8 +326,9 @@ const NC_ATTRIBUTE: u32 = 0x0C;
 
 /// Hard cap on a variable's dimensionality. Real NetCDF variables top out
 /// at a few dozen dims; anything beyond this is treated as corrupt.
-pub const MAX_VAR_DIMS: u64 = 4096;
+pub(crate) const MAX_VAR_DIMS: u64 = 4096;
 
+#[cfg(test)]
 /// The most elements `decode_variable_raw` will read for one variable of any
 /// type, guarding against a corrupt header that declares a huge shape. This
 /// bounds value decode only — header metadata (names, dims, attributes) is
@@ -343,13 +344,13 @@ pub const MAX_VAR_DIMS: u64 = 4096;
 /// slice a viewer draws. It used to say it matched the GRIB2 decode cap, and it
 /// did — but that cap was a *grid* cap that had drifted to this number, so the
 /// two agreed by accident rather than by concept (#707).
-pub const MAX_VAR_ELEMENTS: usize = fieldglass_core::MAX_VARIABLE_ELEMENTS;
+pub(crate) const MAX_VAR_ELEMENTS: usize = fieldglass_core::MAX_VARIABLE_ELEMENTS;
 
 /// Hard cap on the byte length of a single `name` field (variable, dimension,
 /// or attribute). NetCDF identifiers are short; a header claiming a multi-megabyte
 /// name is corrupt. Bounding to a constant — rather than the whole file size —
 /// keeps a small but malicious header from forcing a large allocation per name.
-pub const MAX_NAME_LEN: u64 = 1 << 20; // 1 MiB
+pub(crate) const MAX_NAME_LEN: u64 = 1 << 20; // 1 MiB
 
 /// The most bytes a classic header may span: its dimensions, attributes and
 /// variable records together (#950).
@@ -366,18 +367,20 @@ pub const MAX_NAME_LEN: u64 = 1 << 20; // 1 MiB
 /// A policy cap, not a format limit: a valid file could pass it, so passing it
 /// is [`ArrayError::ListingTooLarge`](fieldglass_core::array::ArrayError),
 /// which says the file is fine, rather than a parse error.
-pub const MAX_HEADER_BYTES: u64 = 16 << 20;
+pub(crate) const MAX_HEADER_BYTES: u64 = 16 << 20;
 
+#[cfg(test)]
 /// Parse a NetCDF classic header from the start of `bytes`. Stops walking
 /// after `var_list`; the rest of the file is variable data, which we ignore.
 ///
 /// One exception: a STREAMING file (`numrecs` with every bit set) gets its
 /// record count from the length of `bytes` (#1008), so pass the whole file.
 /// Given only the header, such a file reports 0 records.
-pub fn parse_header(bytes: &[u8]) -> Result<ClassicHeader, FieldglassError> {
+pub(crate) fn parse_header(bytes: &[u8]) -> Result<ClassicHeader, FieldglassError> {
     parse_header_from(bytes)
 }
 
+#[cfg(test)]
 /// [`parse_header`] through a [`ByteSource`]: reads the header and nothing
 /// after it (#950).
 ///
@@ -386,7 +389,7 @@ pub fn parse_header(bytes: &[u8]) -> Result<ClassicHeader, FieldglassError> {
 /// length. The variables' data, which is most of a file, is read only when a
 /// variable or a region of one is decoded. A STREAMING file's record count
 /// comes from `source.size()`, as [`parse_header`]'s does from its slice.
-pub fn parse_header_from<S: ByteSource + ?Sized>(
+pub(crate) fn parse_header_from<S: ByteSource + ?Sized>(
     source: &S,
 ) -> Result<ClassicHeader, FieldglassError> {
     walk_header(Parser::new(source)?, source)
@@ -468,7 +471,7 @@ fn streaming_record_count(header: &ClassicHeader, file_size: u64) -> u64 {
 /// declared length, and the unlimited / record dimension contributes the
 /// header's `numrecs` (0 for an empty file). Returned in declared
 /// (C / row-major) order.
-pub fn variable_shape(
+pub(crate) fn variable_shape(
     header: &ClassicHeader,
     var_index: usize,
 ) -> Result<Vec<u64>, FieldglassError> {
@@ -492,6 +495,7 @@ pub fn variable_shape(
         .collect()
 }
 
+#[cfg(test)]
 /// Decode one classic variable's values into row-major (C / on-disk order)
 /// `Vec<Option<f64>>`, mirroring the GRIB `decode_message_values` surface:
 /// `Some(v)` for a present point, `None` where the on-disk element equals the
@@ -500,7 +504,7 @@ pub fn variable_shape(
 /// `data` must be the whole file `header` was parsed from. `char` variables
 /// hold text (decoded into the attribute/header path), not numbers, and are
 /// rejected here.
-pub fn decode_variable_raw(
+pub(crate) fn decode_variable_raw(
     header: &ClassicHeader,
     data: &[u8],
     var_index: usize,
@@ -508,6 +512,7 @@ pub fn decode_variable_raw(
     decode_variable_raw_from(header, &data, var_index)
 }
 
+#[cfg(test)]
 /// The byte ranges a decode of `var_index` will read, derived from the header
 /// alone (#438).
 ///
@@ -526,7 +531,7 @@ pub fn decode_variable_raw(
 /// record `numrecs` states, up to the whole-variable budget. A caller holding
 /// the source should check the ranges against its size, as the decode does
 /// before it builds them (#1000).
-pub fn variable_plan(
+pub(crate) fn variable_plan(
     header: &ClassicHeader,
     var_index: usize,
 ) -> Result<Vec<ByteRange>, FieldglassError> {
@@ -541,7 +546,7 @@ pub fn variable_plan(
 /// the shape ADR-0005 fixes. For an in-memory source the prefetch is a no-op
 /// and each read is a slice, so the local path costs exactly what it did before
 /// the seam existed.
-pub fn decode_variable_raw_from<S: ByteSource>(
+pub(crate) fn decode_variable_raw_from<S: ByteSource>(
     header: &ClassicHeader,
     source: &S,
     var_index: usize,
@@ -725,6 +730,7 @@ fn numeric_variable(
     Ok(var)
 }
 
+#[cfg(test)]
 /// The byte ranges a decode of `region` of `var_index` will read, derived from
 /// the header alone (#939) — [`variable_plan`] for part of a variable.
 ///
@@ -738,7 +744,7 @@ fn numeric_variable(
 ///
 /// Like [`variable_plan`], the ranges are the header's claim, not checked
 /// against the file's size, which nothing here knows.
-pub fn region_plan(
+pub(crate) fn region_plan(
     header: &ClassicHeader,
     var_index: usize,
     region: &[Range<u64>],
@@ -754,7 +760,7 @@ pub fn region_plan(
 /// region's C order. A region of more than
 /// [`MAX_FIELD_POINTS`](fieldglass_core::MAX_FIELD_POINTS) elements is refused,
 /// as one field is; the variable's own size does not matter, which is the point.
-pub fn decode_region_raw_from<S: ByteSource>(
+pub(crate) fn decode_region_raw_from<S: ByteSource>(
     header: &ClassicHeader,
     source: &S,
     var_index: usize,
@@ -1016,6 +1022,7 @@ struct Parser<'a, S: ByteSource + ?Sized> {
 }
 
 impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
+    #[cfg(test)]
     fn new(source: &'a S) -> Result<Self, FieldglassError> {
         if source.size() < 4 {
             return Err(FieldglassError::Parse(
@@ -2181,5 +2188,349 @@ mod tests {
         let err = decode_variable_raw(&header, &[0u8; 31], 0).unwrap_err();
         assert!(format!("{err}").contains("exceeds source size 31"), "{err}");
         assert!(decode_variable_raw(&header, &[0u8; 32], 0).is_ok());
+    }
+
+    // NetCDF classic decodes through the `ByteSource` seam (#438, ADR-0005).
+    //
+    // ADR-0005 asks decoders to record the addresses they discover so a fetch plan
+    // can be replayed without re-traversing, and credits NetCDF classic with the
+    // *strong* form of that: every offset is in the header, so a complete plan
+    // exists before a data byte is touched.
+    //
+    // This file is where that claim is checked rather than asserted. The plan must
+    // be exactly what the decode reads — not a superset, which would make a remote
+    // transport fetch bytes nobody wants, and not a subset, which would make it
+    // miss some and fall back to a per-slab round trip.
+    //
+    // Moved here from `tests/classic_byte_source.rs` (#1076): every test compares
+    // crate-private entry points (`variable_plan`, the slice and `ByteSource`
+    // decodes over a separately parsed header), which the public reader does not
+    // expose.
+    mod byte_source {
+        use super::super::*;
+        use fieldglass_core::testing::{Fetching, Recording, Short};
+
+        /// A classic file with a record (unlimited) variable, so the multi-range plan is
+        /// exercised and not just the contiguous one.
+        const WRF: &[u8] = include_bytes!("../tests/fixtures/wrf_lambert.nc");
+        /// A classic file with only fixed variables.
+        const ERSST: &[u8] = include_bytes!("../tests/fixtures/ersst_v5_187001_cdf1.nc");
+
+        /// Every variable of both fixtures, so a plan bug in one shape cannot hide
+        /// behind the other.
+        fn each_variable(bytes: &[u8], mut check: impl FnMut(&ClassicHeader, usize)) {
+            let header = parse_header(bytes).expect("classic header");
+            assert!(
+                !header.variables.is_empty(),
+                "fixture has no variables, so this proves nothing"
+            );
+            for index in 0..header.variables.len() {
+                check(&header, index);
+            }
+        }
+
+        /// The plan is exactly what the decode reads — same ranges, same order.
+        ///
+        /// This is the property a remote transport depends on: fetch the plan, and the
+        /// decode that follows asks for nothing else.
+        #[test]
+        fn the_plan_is_exactly_what_the_decode_reads() {
+            let mut checked = 0usize;
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let Ok(plan) = variable_plan(header, index) else {
+                        return; // char/text variables have no numeric plan
+                    };
+                    let source = Recording::new(bytes);
+                    if decode_variable_raw_from(header, &source, index).is_err() {
+                        return;
+                    }
+                    assert_eq!(
+                        source.reads(),
+                        plan,
+                        "variable {index} of a {} byte file read something its plan did not name",
+                        bytes.len()
+                    );
+                    checked += 1;
+                });
+            }
+            assert!(checked > 5, "only {checked} variables were compared");
+        }
+
+        /// The whole plan is resolved in one batch, before any of it is read.
+        ///
+        /// Prefetch-then-decode is the shape ADR-0005 fixes; a decode that prefetched
+        /// per slab would be the per-read design the record rejects, and would work
+        /// locally while being one round trip per record remotely.
+        #[test]
+        fn the_whole_plan_is_prefetched_once_before_any_read() {
+            let header = parse_header(WRF).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "T2")
+                .expect("T2 is a record variable in this fixture");
+
+            let source = Recording::new(WRF);
+            decode_variable_raw_from(&header, &source, index).expect("decode");
+
+            let prefetches = source.prefetches();
+            assert_eq!(
+                prefetches.len(),
+                1,
+                "expected one batch, got {prefetches:?}"
+            );
+            assert_eq!(
+                prefetches[0],
+                variable_plan(&header, index).expect("plan"),
+                "the batch must be the whole plan"
+            );
+            assert_eq!(source.reads(), prefetches[0]);
+        }
+
+        /// Decoding the same variable twice reads the same ranges and discovers nothing
+        /// new — the header was traversed once, and the plan is replayable.
+        #[test]
+        fn a_repeated_decode_re_traverses_nothing() {
+            let header = parse_header(WRF).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "T2")
+                .expect("T2");
+
+            let first = Recording::new(WRF);
+            let a = decode_variable_raw_from(&header, &first, index).expect("decode");
+            let second = Recording::new(WRF);
+            let b = decode_variable_raw_from(&header, &second, index).expect("decode");
+
+            assert_eq!(
+                first.reads(),
+                second.reads(),
+                "the second decode read differently"
+            );
+            assert_eq!(a, b, "the second decode produced different values");
+            // And the plan itself needs no source at all: it comes from the header.
+            assert_eq!(variable_plan(&header, index).expect("plan"), first.reads());
+        }
+
+        /// A record variable really does produce one range per record, not one big one.
+        ///
+        /// Classic interleaves each record variable's per-record slab, so a decode that
+        /// asked for `[begin, begin + total)` would read its neighbors' bytes and
+        /// return them as values. That is the bug this shape exists to make impossible,
+        /// so the shape is pinned.
+        #[test]
+        fn a_record_variable_plans_one_range_per_record() {
+            let header = parse_header(WRF).expect("classic header");
+            let numrecs = header
+                .numrecs
+                .expect("the fixture has an unlimited dimension");
+            assert!(numrecs >= 1);
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "T2")
+                .expect("T2");
+
+            let plan = variable_plan(&header, index).expect("plan");
+            assert_eq!(plan.len(), numrecs as usize, "one range per record");
+
+            // The ranges are a constant stride apart and none of them overlap — the
+            // interleaving, seen from the plan.
+            if plan.len() > 1 {
+                let stride = plan[1].start - plan[0].start;
+                assert!(
+                    stride >= plan[0].len,
+                    "records overlap: stride {stride} < len {}",
+                    plan[0].len
+                );
+                for pair in plan.windows(2) {
+                    assert_eq!(
+                        pair[1].start - pair[0].start,
+                        stride,
+                        "uneven record stride"
+                    );
+                    assert_eq!(pair[1].len, pair[0].len, "uneven record length");
+                }
+            }
+        }
+
+        /// A fixed variable is one contiguous range.
+        #[test]
+        fn a_fixed_variable_plans_one_contiguous_range() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+            let plan = variable_plan(&header, index).expect("plan");
+            assert_eq!(plan.len(), 1);
+            assert_eq!(plan[0].start, header.variables[index].begin);
+        }
+
+        /// The slice entry point and the `ByteSource` one agree, for every variable of
+        /// both fixtures. That is what makes the migration invisible to callers.
+        #[test]
+        fn the_slice_and_byte_source_paths_agree() {
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let via_slice = decode_variable_raw(header, bytes, index);
+                    let via_source = decode_variable_raw_from(header, &bytes.to_vec(), index);
+                    match (via_slice, via_source) {
+                        (Ok(a), Ok(b)) => assert_eq!(a, b, "variable {index} decoded differently"),
+                        (Err(_), Err(_)) => {}
+                        (a, b) => panic!(
+                            "variable {index}: one path succeeded and the other did not: {a:?} / {b:?}"
+                        ),
+                    }
+                });
+            }
+        }
+
+        /// A source that refuses a range fails the decode rather than returning short
+        /// or partial values. A remote fetch that 404s or truncates is the realistic
+        /// version of this.
+        #[test]
+        fn a_source_that_cannot_serve_a_range_fails_the_decode() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+
+            // The file, one byte short of what the plan asks for.
+            let plan = variable_plan(&header, index).expect("plan");
+            let truncated = &ERSST[..(plan[0].end().expect("end") as usize - 1)];
+            let err = decode_variable_raw_from(&header, &truncated.to_vec(), index)
+                .expect_err("a short source must not decode");
+            assert!(
+                format!("{err}").contains("exceeds source size"),
+                "unexpected error: {err}"
+            );
+        }
+
+        /// A source shaped like the remote one that does not exist yet: it holds
+        /// nothing until `prefetch` fills a cache, and serves **owned** bytes out of
+        /// it.
+        ///
+        /// This is the test the local-only mock above cannot be. Every other source
+        /// here is backed by a slice, so every read comes back `Cow::Borrowed`, and a
+        /// decode path that had quietly assumed borrowing would pass. This one cannot
+        /// borrow: `read(&self)` cannot hand a reference out of a `RefCell` guard, so a
+        /// cache-backed implementation is *forced* to clone — which is the shape any
+        /// HTTP-range or object-store source will have, and the reason `read` returns
+        /// `Cow` rather than `&[u8]`.
+        ///
+        /// The cost that fixes in place: a remote source copies once per slab. Against
+        /// a network fetch that is nothing, and it buys the local path a plain slice.
+        /// The trait is implementable by something that owns nothing until asked, and
+        /// the decode is identical through it.
+        ///
+        /// This is the closest thing to an answer for "will the shape survive its first
+        /// remote implementation" that can be written before there is one.
+        #[test]
+        fn a_cache_backed_source_that_never_borrows_decodes_identically() {
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let expected = decode_variable_raw(header, bytes, index);
+                    let source = Fetching::new(bytes);
+                    let got = decode_variable_raw_from(header, &source, index);
+                    match (expected, got) {
+                        (Ok(a), Ok(b)) => {
+                            assert_eq!(
+                                a, b,
+                                "variable {index} decoded differently through a cache"
+                            );
+                            // One batch for the whole variable, and nothing fetched
+                            // singly afterwards: every read was a cache hit.
+                            assert_eq!(
+                                source.fetches(),
+                                1,
+                                "variable {index} went back to the origin after prefetching"
+                            );
+                        }
+                        (Err(_), Err(_)) => {}
+                        (a, b) => panic!("variable {index}: paths disagree: {a:?} / {b:?}"),
+                    }
+                });
+            }
+        }
+
+        /// `read` works without `prefetch`. The batch is advisory — a source that
+        /// ignores it must still be correct, and a decoder that forgot to call it must
+        /// still work, just slower.
+        #[test]
+        fn reads_work_without_a_prefetch() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+            let plan = variable_plan(&header, index).expect("plan");
+
+            let source = Fetching::new(ERSST);
+            // Deliberately skip the batch and read cold.
+            for range in &plan {
+                assert!(
+                    source.read(*range).is_ok(),
+                    "{range:?} failed without a prefetch"
+                );
+            }
+            assert_eq!(
+                source.fetches(),
+                plan.len(),
+                "each read should have gone to the origin"
+            );
+        }
+
+        /// A source that under-delivers is an error, not a short variable.
+        ///
+        /// `decode_slab` does not bounds-check — the range was bounded when the source
+        /// served it — so a source returning fewer bytes than asked is the one way the
+        /// seam could silently truncate a variable where the old slice path could not.
+        /// An in-memory source cannot do it; a transport with a truncated response can,
+        /// which is exactly the case that has no test until there is a transport.
+        #[test]
+        fn a_short_serving_source_is_an_error_not_a_short_variable() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+            let full = decode_variable_raw(&header, ERSST, index).expect("decode");
+            assert!(
+                !full.is_empty(),
+                "the fixture variable is empty, so this proves nothing"
+            );
+
+            let err = decode_variable_raw_from(&header, &Short::new(ERSST, 0, 4), index)
+                .expect_err("a short-serving source must not produce a variable at all");
+            assert!(
+                matches!(err, FieldglassError::ShortRead { .. }),
+                "a truncated transfer is its own error, not a malformed file: {err}"
+            );
+        }
+
+        /// The plan and the decode agree about which variables have no plan at all —
+        /// `char` (text) variables and any shape the decode rejects.
+        #[test]
+        fn the_plan_refuses_exactly_what_the_decode_refuses() {
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let plan = variable_plan(header, index);
+                    let decoded = decode_variable_raw(header, bytes, index);
+                    assert_eq!(
+                        plan.is_ok(),
+                        decoded.is_ok(),
+                        "variable {index}: plan and decode disagree about whether it is decodable"
+                    );
+                });
+            }
+        }
     }
 }

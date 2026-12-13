@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use fieldglass_core::vector_pair::{
     VectorPairing, is_placeholder_name, mentions_a_direction, pairing_of_parameter_names,
 };
-use fieldglass_grib1::tables::lookup_parameter;
+use fieldglass_grib1::lookup_parameter;
 
 const NCEP: u8 = 7;
 const ECMWF: u8 = 98;

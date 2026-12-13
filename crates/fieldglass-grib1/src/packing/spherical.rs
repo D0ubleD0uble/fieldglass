@@ -120,7 +120,7 @@ fn check_declared_size(
 /// refuses — and names the call that *does* decode it, rather than leaving the
 /// caller to guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SphericalPacking;
+pub(crate) struct SphericalPacking;
 
 impl Grib1Packing for SphericalPacking {
     fn decode(
@@ -144,7 +144,7 @@ impl Grib1Packing for SphericalPacking {
 
 /// Decode the coefficients of a spherical-harmonic BDS. `j`/`k`/`m` come from
 /// the GDS; `decimal_scale` is the PDS's `D`.
-pub fn decode_spectral(
+pub(crate) fn decode_spectral(
     bds: &[u8],
     header: &BdsHeader,
     decimal_scale: i16,

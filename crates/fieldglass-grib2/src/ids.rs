@@ -1,15 +1,15 @@
 //! GRIB2 Identification Section (§1).
 
-use crate::section::{SectionHeader, parse_section_header};
+use crate::section::SectionHeader;
 use fieldglass_core::FieldglassError;
 
 /// Section number for the Identification Section.
-pub const IDS_SECTION_NUMBER: u8 = 1;
+pub(crate) const IDS_SECTION_NUMBER: u8 = 1;
 
 /// Minimum byte length of the IDS, per WMO Manual on Codes Vol I.2
 /// (FM 92 GRIB Edition 2, Table 1). Octets 1..=21 are required; octet 22+
 /// are reserved/optional.
-pub const IDS_MIN_LEN: usize = 21;
+pub(crate) const IDS_MIN_LEN: usize = 21;
 
 /// Parsed contents of the Identification Section.
 ///
@@ -88,18 +88,19 @@ impl IdentificationSection {
     }
 }
 
+#[cfg(test)]
 /// Parse the Identification Section starting at `bytes[0]`.
 ///
 /// `bytes` must begin at the section header; the slice may extend past the
 /// section — only the declared `section_length` bytes are consumed.
-pub fn parse_identification(bytes: &[u8]) -> Result<IdentificationSection, FieldglassError> {
-    let header = parse_section_header(bytes)?;
+pub(crate) fn parse_identification(bytes: &[u8]) -> Result<IdentificationSection, FieldglassError> {
+    let header = crate::section::parse_section_header(bytes)?;
     parse_identification_with_header(bytes, header)
 }
 
 /// Variant for callers that have already read the section header — avoids
 /// re-parsing the first 5 bytes when walking the message section-by-section.
-pub fn parse_identification_with_header(
+pub(crate) fn parse_identification_with_header(
     bytes: &[u8],
     header: SectionHeader,
 ) -> Result<IdentificationSection, FieldglassError> {

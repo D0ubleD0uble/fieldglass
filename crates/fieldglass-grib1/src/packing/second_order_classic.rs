@@ -238,7 +238,7 @@ fn check_residual_bits(
 /// set. eccodes' data definition for this packing is the one second-order
 /// definition with no `data_apply_boustrophedonic` wrapper, so it ignores the
 /// bit, where this decoder used to reverse the odd rows anyway (#611).
-pub fn decode_row_by_row(
+pub(crate) fn decode_row_by_row(
     bds: &[u8],
     header: &BdsHeader,
     decimal_scale: i16,
@@ -329,7 +329,7 @@ fn row_lengths(
 /// `grid_second_order_constant_width` — an explicit secondary bitmap (P2 bits,
 /// a 1 marking each new group) plus a **single** `groupWidth` octet shared by
 /// every group. Mirrors eccodes' `DataG1SecondOrderConstantWidthPacking::unpack`.
-pub fn decode_constant_width(
+pub(crate) fn decode_constant_width(
     bds: &[u8],
     header: &BdsHeader,
     decimal_scale: i16,
@@ -408,7 +408,7 @@ pub fn decode_constant_width(
 /// `DataG1SecondOrderGeneralPacking::unpack`: each group's length is the run
 /// from its leading 1 bit up to the next one (a sentinel 1 closes the last
 /// group); a zero-width group is a run of its constant first-order value.
-pub fn decode_general(
+pub(crate) fn decode_general(
     bds: &[u8],
     header: &BdsHeader,
     decimal_scale: i16,

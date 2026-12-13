@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use fieldglass_core::array::{Attribute, AttributeValue};
-use fieldglass_netcdf::{AttributesNotRead, NetcdfReader, list_attributes, root_group_address};
+use fieldglass_netcdf::{AttributesNotRead, NetcdfReader};
 use serde_json::Value;
 
 const NETCDF4: &[u8] = include_bytes!("fixtures/netcdf4_string_attributes.nc");
@@ -178,12 +178,10 @@ fn an_nc_string_calendar_reaches_the_time_variable() {
 #[test]
 fn the_attribute_listing_returns_the_text() {
     let reader = NetcdfReader::from_bytes(NETCDF4.to_vec()).unwrap();
-    let fieldglass_netcdf::NetcdfBacking::Hdf5(probe) = &reader.backing else {
-        panic!("expected the HDF5 backing");
-    };
-    let root = root_group_address(NETCDF4, probe).unwrap();
-    let title = list_attributes(NETCDF4, root, probe)
+    let title = reader
+        .hdf5_metadata()
         .unwrap()
+        .global_attributes
         .into_iter()
         .find(|a| a.name == "title")
         .expect("title is listed");
@@ -569,23 +567,25 @@ fn fixed_list_declared_longer() -> Vec<u8> {
 /// An array of fixed-length strings with less data than its elements need
 /// is kept as its first element, the text 0.6.0 read for it, rather than
 /// dropped, and the listing names it as read in part (#1689): the view
-/// shows `fixed_list` as `"ab"`, and both `list_attributes_with_unread` and
-/// the view's report say it was read as its first element only. As built,
-/// the array reads whole and nothing is named.
+/// shows `fixed_list` as `"ab"`, and both the metadata's report and the
+/// view's say it was read as its first element only. As built, the array
+/// reads whole and nothing is named.
+///
+/// Which global attributes were read in part, by name, is not public output
+/// (`AttributesNotRead` gives the global note only), so that half lives with
+/// the lister: `hdf5::attribute::tests::a_short_fixed_list_at_the_root_is_named_read_in_part`.
 #[test]
 fn a_short_fixed_length_string_array_reads_as_its_first_element() {
-    use fieldglass_netcdf::{NetcdfBacking, list_attributes_with_unread};
     let note = "attribute \"fixed_list\" read as the first element only: the file's record \
                 of the text is damaged.";
     for (file, whole) in [(H5PY.to_vec(), true), (fixed_list_declared_longer(), false)] {
         let reader = NetcdfReader::from_bytes(file.clone()).expect("recognized NetCDF-4");
-        let NetcdfBacking::Hdf5(probe) = &reader.backing else {
-            panic!("expected the HDF5 backing");
-        };
-        let root = root_group_address(file.as_slice(), probe).unwrap();
-        let listed = list_attributes(file.as_slice(), root, probe).expect("the root lists");
-        let (with, unread) =
-            list_attributes_with_unread(file.as_slice(), root, probe).expect("the root lists");
+        let listed = reader
+            .hdf5_metadata()
+            .expect("the root lists")
+            .global_attributes;
+        let (with, unread) = reader.hdf5_metadata_with_unread().expect("the root lists");
+        let (with, unread) = (with.global_attributes, unread.global().map(str::to_owned));
         assert_eq!(with, listed);
         let fixed = listed
             .iter()
@@ -608,10 +608,7 @@ fn a_short_fixed_length_string_array_reads_as_its_first_element() {
         );
         assert_eq!(fixed.type_name(), "string", "the type is the file's");
         let unread = unread.expect("fixed_list is named");
-        assert_eq!(unread.to_string(), note);
-        assert_eq!(unread.names().collect::<Vec<_>>(), ["fixed_list"]);
-        assert_eq!(unread.read_in_part().collect::<Vec<_>>(), ["fixed_list"]);
-        assert_eq!(unread.unnamed(), 0);
+        assert_eq!(unread, note);
         assert_eq!(not_read.global(), Some(note));
     }
 }

@@ -78,7 +78,7 @@ fn triangular_value_count(t: u32) -> Result<usize, FieldglassError> {
 /// come from §3.50; only a triangular truncation (`j == k == m`) is defined for
 /// the coefficient count and traversal, so anything else is refused rather than
 /// decoded wrong.
-pub fn decode_spectral_simple(
+pub(crate) fn decode_spectral_simple(
     ds_payload: &[u8],
     t: &SpectralSimplePackingTemplate,
     j: u32,
@@ -192,7 +192,7 @@ fn read_f64_be(payload: &[u8], offset: &mut usize) -> Result<f64, FieldglassErro
 /// where `GRIBEXShBugPresent` is a constant `0` (so the GRIB1 last-row scaling
 /// quirk is deliberately absent) and the packed imaginary part of zonal
 /// wavenumber 0 is forced back to zero.
-pub fn decode_spectral_complex(
+pub(crate) fn decode_spectral_complex(
     ds_payload: &[u8],
     t: &SpectralComplexPackingTemplate,
     j: u32,
@@ -514,7 +514,7 @@ fn bifourier_count(kind: u8, ni: usize, nj: usize) -> Result<usize, FieldglassEr
 /// `ds_payload` is §7 with its header stripped; `gds` supplies the full
 /// truncation `(bif_i, bif_j)` and its shape; `number_of_values` is §5's
 /// declared count, cross-checked against the reconstructed `size_bif`.
-pub fn decode_bifourier(
+pub(crate) fn decode_bifourier(
     ds_payload: &[u8],
     t: &BiFourierPackingTemplate,
     gds: &BiFourierTemplate,

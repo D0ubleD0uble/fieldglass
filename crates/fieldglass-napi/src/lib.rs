@@ -442,20 +442,20 @@ pub struct UnsupportedVariableMeta {
 }
 
 fn dataset_meta_from(reader: &NetcdfReader) -> DatasetMeta {
-    let label = reader.backing.label().to_string();
+    let label = reader.backing().label().to_string();
     // HDF5 / NetCDF-4: resolve the dimension-scale convention (decision 0003) to
     // the same dimensions / variables / attributes the classic backing exposes.
     // Resolution is fallible (a layout outside the decoded subset); on failure we
     // fall back to the format-only view with the reason in `note`, so the file
     // still opens and the superblock still renders.
-    if let NetcdfBacking::Hdf5(probe) = &reader.backing {
+    if let NetcdfBacking::Hdf5(probe) = reader.backing() {
         let superblock = Some(probe.superblock_version as i32);
         return match reader.hdf5_metadata_with_unread() {
             Ok((meta, unread)) => hdf5_dataset_meta(label, superblock, meta, unread),
             Err(e) => hdf5_unparsed_meta(label, superblock, &e.to_string()),
         };
     }
-    match &reader.backing {
+    match reader.backing() {
         NetcdfBacking::Classic(h) => {
             let dim_names: Vec<String> = h.dimensions.iter().map(|d| d.name.clone()).collect();
             // The view resolves the record dimension to the file's record count
@@ -9041,9 +9041,9 @@ mod curvilinear_render_tests {
         // replaced would have failed on a classic file. These fixtures are
         // NetCDF-4, so say so rather than letting a swap pass quietly.
         assert!(
-            matches!(reader.backing, NetcdfBacking::Hdf5(_)),
+            matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
             "expected HDF5 backing, got {:?}",
-            reader.backing.label()
+            reader.backing().label()
         );
         let view = reader.view().expect("hdf5 metadata");
         NetcdfFile {
@@ -9520,7 +9520,7 @@ mod curvilinear_render_tests {
     fn nc_classic(bytes: &[u8]) -> NetcdfFile {
         let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("fixture parses");
         assert!(
-            matches!(reader.backing, NetcdfBacking::Classic(_)),
+            matches!(reader.backing(), NetcdfBacking::Classic(_)),
             "expected a classic backing"
         );
         let view = reader.view().expect("classic view");

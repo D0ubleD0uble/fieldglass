@@ -7,7 +7,7 @@
 //! and anchored samples; the 32-bit oracle carries f32 rounding, hence the
 //! 1e-3 tolerance). Provenance in `tests/fixtures/NOTICE.md`.
 
-use fieldglass_grib1::{Grib1Reader, parse_bds_header};
+use fieldglass_grib1::Grib1Reader;
 
 const IEEE32_FIXTURE: &[u8] = include_bytes!("fixtures/ieee32_cmc_wind.grib1");
 const IEEE64_FIXTURE: &[u8] = include_bytes!("fixtures/ieee64_cmc_wind.grib1");
@@ -34,9 +34,7 @@ fn ieee_header_reports_raw_packing_flags() {
     // grid_ieee: complexPacking=0, integerPointValues=1, additionalFlagPresent=1.
     for fixture in [IEEE32_FIXTURE, IEEE64_FIXTURE] {
         let reader = Grib1Reader::from_bytes(fixture.to_vec()).expect("fixture parses");
-        let range = reader.messages[0].bds_range;
-        let (s, e) = (range.start as usize, (range.start + range.len) as usize);
-        let bds = parse_bds_header(&fixture[s..e]).expect("BDS header parses");
+        let bds = reader.bds_header(0).expect("BDS header parses");
         assert!(!bds.is_spherical_harmonic);
         assert!(!bds.is_complex_packing);
         assert!(bds.is_integer_data, "integerPointValues flag set");
@@ -88,7 +86,7 @@ fn decode_ieee64_matches_eccodes_oracle() {
 fn ieee_precision_128bit_is_rejected() {
     let mut bytes = IEEE64_FIXTURE.to_vec();
     let reader = Grib1Reader::from_bytes(bytes.clone()).expect("fixture parses");
-    let s = reader.messages[0].bds_range.start as usize;
+    let s = reader.messages()[0].bds_range().start as usize;
     // BDS octet 12 (precision) is at byte offset 11 within the section.
     assert_eq!(bytes[s + 11], 2, "fixture is 64-bit before patch");
     bytes[s + 11] = 3;
@@ -121,7 +119,7 @@ fn an_undefined_ieee_precision_is_damage() {
     ] {
         let mut bytes = IEEE64_FIXTURE.to_vec();
         let reader = Grib1Reader::from_bytes(bytes.clone()).expect("fixture parses");
-        let s = reader.messages[0].bds_range.start as usize;
+        let s = reader.messages()[0].bds_range().start as usize;
         bytes[s + 11] = precision;
         let reader = Grib1Reader::from_bytes(bytes).expect("patched fixture parses");
         let err = reader

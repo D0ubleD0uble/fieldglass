@@ -34,8 +34,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fieldglass_grib1::tables::{lookup_level_type, lookup_time_unit};
 use fieldglass_grib1::{ProductDefinition, forecast_display, level_value_str};
+use fieldglass_grib1::{lookup_level_type, lookup_time_unit};
 use serde_json::Value;
 
 const ECCODES: &str = include_str!("fixtures/code_tables.eccodes.ref.json");
@@ -446,7 +446,7 @@ fn stamped_in(time_unit: u8, centre: u8, time_range: u8, p1: u8, p2: u8) -> Prod
     bytes[8 + 20 - 1] = p2;
     bytes[8 + 21 - 1] = time_range;
     let reader = fieldglass_grib1::Grib1Reader::from_bytes(bytes).expect("reader");
-    let pds = reader.messages.first().expect("one message").pds;
+    let pds = *reader.messages().first().expect("one message").pds();
     assert_eq!(pds.time_unit, time_unit, "the stamp reached the PDS");
     pds
 }
@@ -1213,13 +1213,13 @@ fn a_surface_field_reads_as_the_surface() {
     // wasmtime, which sees no absolute paths.
     let bytes = include_bytes!("fixtures/j_consecutive_latlon.grib1");
     let reader = fieldglass_grib1::Grib1Reader::from_bytes(bytes.to_vec()).expect("reader");
-    let msg = reader.messages.first().expect("one message");
-    assert_eq!(msg.pds.level_type, 1);
+    let msg = reader.messages().first().expect("one message");
+    assert_eq!(msg.pds().level_type, 1);
     assert_eq!(
-        fieldglass_grib1::level_type_str(&msg.pds),
+        fieldglass_grib1::level_type_str(msg.pds()),
         "Ground or water surface"
     );
-    assert_eq!(level_value_str(&msg.pds), None);
+    assert_eq!(level_value_str(msg.pds()), None);
 }
 
 #[test]

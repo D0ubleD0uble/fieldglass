@@ -23,7 +23,7 @@ use fieldglass_core::unpacking::unpack_simple;
 /// into the flattened `expected_count · (NR·NC)` matrix field. `bitmap` is the
 /// decoded §6 primary bitmap (present grid points), or `None` when every point
 /// is present.
-pub fn decode_matrix_of_values(
+pub(crate) fn decode_matrix_of_values(
     ds_payload: &[u8],
     t: &MatrixSimplePackingTemplate,
     bitmap: Option<&[bool]>,

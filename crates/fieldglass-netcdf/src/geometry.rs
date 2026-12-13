@@ -21,9 +21,7 @@ use fieldglass_core::array::{
     ArrayDescription, Attribute, AttributeValue, Dimension, Group, attribute,
 };
 
-pub use fieldglass_core::cf::{
-    AxisKind, SliceGeometry, corner_and_regularity, extract_plane, synthesize_geometry,
-};
+use fieldglass_core::cf::AxisKind;
 
 /// One attribute in core's model, from what either backing decoded.
 ///
@@ -105,7 +103,7 @@ impl VarView {
     /// or [`crate::NetcdfReader::decode_plane`] instead; this method is for a
     /// host that caches the raw decode per variable and re-slices it.
     pub fn unpack(&self, raw: &[Option<f64>]) -> Vec<Option<f64>> {
-        crate::projection::unpack_cf_data(raw, &self.array.attributes)
+        fieldglass_core::cf::resolvers::unpack_cf_data(raw, &self.array.attributes)
     }
 }
 
@@ -130,8 +128,8 @@ pub struct DatasetView {
     /// included, unlike [`DatasetView::renderable_variables`].
     pub vars: Vec<VarView>,
     /// Global (root-group) attributes. Carries the non-CF projection metadata
-    /// WRF stores at the file level (`MAP_PROJ`, `TRUELAT1`, …); see
-    /// [`crate::projection`].
+    /// WRF stores at the file level (`MAP_PROJ`, `TRUELAT1`, …), which
+    /// `fieldglass_core::cf::resolvers` reads.
     pub global_attrs: Vec<Attribute>,
     /// The datasets left out of `vars` because their datatype is outside the
     /// decoded subset, and why (#550). Always empty for a classic backing,
@@ -199,7 +197,7 @@ impl DatasetView {
     /// Build the view from resolved NetCDF-4 / HDF5 metadata (decision 0003).
     /// Dimensions and variables carry the dimension-scale names; each variable's
     /// [`VarView::decode_index`] is the metadata's own
-    /// [`crate::hdf5::dimensions::VariableInfo::decode_index`], which already
+    /// [`crate::hdf5::dimensions::Hdf5Variable::decode_index`], which already
     /// accounts for the pure-dimension datasets the classic backing never has.
     ///
     /// A numeric attribute carries the numbers the attribute reader decoded,

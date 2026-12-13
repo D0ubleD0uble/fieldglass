@@ -50,9 +50,8 @@ fn main() -> Result<(), FieldglassError> {
 
             // `Grid` is answered only for a message whose GDS resolved to a
             // gridded family, so both of these are total on this branch.
-            let gds = reader.messages[index]
-                .gds
-                .as_ref()
+            let gds = reader.messages()[index]
+                .gds()
                 .expect("a Grid message resolves a grid description");
             let (ni, nj) = gds
                 .dimensions()

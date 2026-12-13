@@ -57,7 +57,7 @@ pub struct ProductDefinition {
 
 /// Parse the Product Definition Section starting at `bytes[0]`.
 /// `bytes` should begin immediately after the Indicator Section (offset 8 in the message).
-pub fn parse_product_definition(bytes: &[u8]) -> Result<ProductDefinition, FieldglassError> {
+pub(crate) fn parse_product_definition(bytes: &[u8]) -> Result<ProductDefinition, FieldglassError> {
     if bytes.len() < 28 {
         return Err(FieldglassError::Parse(format!(
             "PDS requires at least 28 bytes, got {}",

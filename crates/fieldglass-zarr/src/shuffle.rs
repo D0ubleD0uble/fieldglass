@@ -36,7 +36,7 @@
 /// that it indexes in bounds for every input and puts every byte where this
 /// describes (#203).
 #[must_use]
-pub fn unshuffle(data: &[u8], element_size: usize) -> Vec<u8> {
+pub(crate) fn unshuffle(data: &[u8], element_size: usize) -> Vec<u8> {
     fieldglass_core::byte_shuffle::unshuffle(data, element_size)
 }
 
@@ -56,7 +56,7 @@ pub fn unshuffle(data: &[u8], element_size: usize) -> Vec<u8> {
 /// bitshuffle-decoder bug, and it is invisible on the common case where the
 /// count divides.
 #[must_use]
-pub fn unbitshuffle(data: &[u8], element_size: usize) -> Vec<u8> {
+pub(crate) fn unbitshuffle(data: &[u8], element_size: usize) -> Vec<u8> {
     let Some(count) = transposable_elements(data.len(), element_size) else {
         return data.to_vec();
     };

@@ -156,7 +156,7 @@ fn decode_for_out_of_range_index_returns_error() {
     assert_eq!(index, 99, "the index the caller asked for");
     assert_eq!(
         bound,
-        reader.messages.len(),
+        reader.messages().len(),
         "the bound is what the file actually holds"
     );
 }
@@ -176,7 +176,7 @@ fn with_section_length(base: &[u8], section_start: usize, new_len: u32) -> Vec<u
 #[test]
 fn oversized_bms_section_length_returns_parse_error() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("fixture parses");
-    let bms_start = reader.messages[0].bms_range.start as usize;
+    let bms_start = reader.messages()[0].bms_range().start as usize;
 
     let buf = with_section_length(FIXTURE, bms_start, u32::MAX);
     let Err(err) = Grib2Reader::from_bytes(buf) else {
@@ -195,7 +195,7 @@ fn oversized_bms_section_length_returns_parse_error() {
 #[test]
 fn oversized_ds_section_length_returns_parse_error() {
     let reader = Grib2Reader::from_bytes(FIXTURE.to_vec()).expect("fixture parses");
-    let ds_start = reader.messages[0].ds_range.start as usize;
+    let ds_start = reader.messages()[0].ds_range().start as usize;
 
     let buf = with_section_length(FIXTURE, ds_start, u32::MAX);
     let Err(err) = Grib2Reader::from_bytes(buf) else {
@@ -381,7 +381,7 @@ fn a_reduced_grid_whose_raster_exceeds_the_cap_is_refused_before_expansion() {
 
     let bytes = splice_reduced_gds(FIXTURE_REDUCED, &widths, stored);
     let reader = Grib2Reader::from_bytes(bytes).expect("the framing is well-formed");
-    let gds = &*reader.messages[0].gds;
+    let gds = reader.messages()[0].gds();
     assert_eq!(
         gds.points_per_row().map(<[u32]>::len),
         Some(ROWS as usize),

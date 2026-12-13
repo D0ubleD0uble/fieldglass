@@ -24,13 +24,12 @@
 //! Fieldglass dependency in your manifest.
 
 #![forbid(unsafe_code)]
-pub mod array_source;
-pub mod classic;
-pub mod geometry;
-pub mod hdf5;
-pub mod placement;
-pub mod projection;
-pub mod reader;
+mod array_source;
+mod classic;
+mod geometry;
+mod hdf5;
+mod placement;
+mod reader;
 mod region;
 
 pub use classic::{Attribute, ClassicHeader, ClassicVersion, Dimension, NcType, Variable};
@@ -53,16 +52,16 @@ pub use fieldglass_core::{LeftOut, LeftOutCause};
 // consumer needs no direct dependency on `fieldglass-core` — and cannot
 // accidentally take one without `default-features = false`, which would
 // re-enable `render` and `fs` across the whole dependency graph.
-// `ByteRange` and `ByteSource` are here because `classic::variable_plan` hands
-// ranges out and `classic::decode_variable_raw_from` takes a source back:
-// the seam is unusable from outside if its two types cannot be named.
+// `ByteSource` is what `NetcdfReader::from_source` reads through, and
+// `ByteRange` what a caller bringing its own source is asked for.
 pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
-// What `hdf5::Addressed`'s `ByteSource::identity` returns (#936).
+// What `ByteSource::identity` returns, so a caller's own source can say which
+// file it reads (#936).
 pub use fieldglass_core::SourceIdentity;
-pub use geometry::{
-    AxisKind, CurvilinearCoords, DatasetView, RenderableVariable, SliceGeometry, VarView,
-    corner_and_regularity, detect_axis, extract_plane, synthesize_geometry,
-};
+// The axis and placement types the dataset view and the reader hand back.
+pub use fieldglass_core::cf::placement::SlicePlacement;
+pub use fieldglass_core::cf::{AxisKind, SliceGeometry};
+pub use geometry::{CurvilinearCoords, DatasetView, RenderableVariable, VarView, detect_axis};
 
 /// `fieldglass-core`'s array model, which a [`DatasetView`] is made of (#684).
 ///
@@ -77,25 +76,10 @@ pub mod array {
     };
 }
 pub use array_source::{NetcdfArrays, presented_name};
-pub use hdf5::attribute::{
-    Hdf5Attribute, RawAttribute, UnreadAttributes, list_attributes, list_attributes_with_unread,
-    raw_attribute,
-};
-pub use hdf5::dataset::{DatasetShape, describe as describe_dataset};
-pub use hdf5::dataspace::Dataspace;
-pub use hdf5::datatype::{ByteOrder, Datatype, DatatypeClass};
+pub use hdf5::Hdf5Probe;
+pub use hdf5::attribute::{Hdf5Attribute, UnreadAttributes};
 pub use hdf5::dimensions::{
-    AttributesNotRead, DimensionInfo, Hdf5Metadata, UnsupportedVariable, VariableInfo,
-    resolve as resolve_hdf5_metadata,
-};
-pub use hdf5::group::{ChildKind, GroupChild, list_all_children, list_root_children};
-pub use hdf5::object_header::{HeaderMessage, ObjectHeader};
-pub use hdf5::{Hdf5Probe, root_group_address};
-pub use projection::{
-    GeostationaryGrid, WRF_EARTH_RADIUS_M, WrfLambertGrid, WrfLatLonGrid, WrfMapProj,
-    WrfMercatorGrid, WrfPolarStereoGrid, apply_scale_offset, cf_scale_offset,
-    resolve_cf_geostationary, resolve_wrf_lambert, resolve_wrf_latlon, resolve_wrf_mercator,
-    resolve_wrf_polar_stereo, unpack_cf_data, wrf_map_proj,
+    AttributesNotRead, Hdf5Dimension, Hdf5Metadata, Hdf5Variable, UnsupportedVariable,
 };
 pub use reader::{NetcdfBacking, NetcdfReader};
 
@@ -108,3 +92,29 @@ pub use reader::{NetcdfBacking, NetcdfReader};
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
+
+/// The API this crate keeps internal stays internal (#1076): each block
+/// below must fail to compile, for the reason its error code names.
+/// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
+///
+/// The backing is read through `backing()`.
+///
+/// ```compile_fail,E0616
+/// fn backing(reader: &fieldglass_netcdf::NetcdfReader) -> &fieldglass_netcdf::NetcdfBacking {
+///     &reader.backing
+/// }
+/// ```
+///
+/// The HDF5 walk is internal.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_netcdf::list_root_children;
+/// ```
+///
+/// So is the classic header parser.
+///
+/// ```compile_fail,E0603
+/// use fieldglass_netcdf::classic::parse_header;
+/// ```
+#[cfg(doctest)]
+struct InternalApi;

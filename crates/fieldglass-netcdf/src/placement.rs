@@ -12,9 +12,7 @@ use fieldglass_core::FieldglassError;
 use fieldglass_core::bytes::ByteSource;
 use fieldglass_core::projection::GridGeometry;
 
-pub use fieldglass_core::cf::placement::{
-    CfMapping, SOURCE_ONLY, SlicePlacement, classify_grid_mapping,
-};
+use fieldglass_core::cf::placement::SlicePlacement;
 
 use crate::array_source::{NetcdfArrays, presented_name};
 use crate::geometry::{DatasetView, RenderableVariable};

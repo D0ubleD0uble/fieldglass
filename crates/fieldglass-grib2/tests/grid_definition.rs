@@ -21,7 +21,7 @@ const SOUTHERN_LAMBERT_LATLON: &str = include_str!("fixtures/southern_lambert.gr
 #[test]
 fn a_southern_template_3_30_grid_geolocates_as_eccodes_does() {
     let reader = Grib2Reader::from_bytes(SOUTHERN_LAMBERT.to_vec()).expect("parse");
-    let geometry = fieldglass_core::projection::GridGeometry::from(&*reader.messages[0].gds);
+    let geometry = fieldglass_core::projection::GridGeometry::from(reader.messages()[0].gds());
     assert_eq!(geometry.kind(), "lambert");
     let oracle: serde_json::Value = serde_json::from_str(SOUTHERN_LAMBERT_LATLON).unwrap();
     let ni = u32::try_from(oracle["ni"].as_u64().unwrap()).unwrap();
@@ -55,7 +55,7 @@ fn a_band_cut_regular_gaussian_grid_geolocates_as_eccodes_does() {
         (SINGLE_ROW_GAUSSIAN, SINGLE_ROW_GAUSSIAN_LATLON, 1),
     ] {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-        let geometry = fieldglass_core::projection::GridGeometry::from(&*reader.messages[0].gds);
+        let geometry = fieldglass_core::projection::GridGeometry::from(reader.messages()[0].gds());
         assert_eq!(geometry.kind(), "gaussian");
         let oracle: serde_json::Value = serde_json::from_str(latlon).unwrap();
         let ni = u32::try_from(oracle["ni"].as_u64().unwrap()).unwrap();
@@ -83,7 +83,7 @@ const OFF_NODE_BAND_GAUSSIAN: &[u8] = include_bytes!("fixtures/off_node_band_gau
 #[test]
 fn a_gaussian_band_off_the_nodes_is_declined_not_drawn_from_the_pole() {
     let reader = Grib2Reader::from_bytes(OFF_NODE_BAND_GAUSSIAN.to_vec()).expect("parse");
-    let geometry = fieldglass_core::projection::GridGeometry::from(&*reader.messages[0].gds);
+    let geometry = fieldglass_core::projection::GridGeometry::from(reader.messages()[0].gds());
     assert_eq!(geometry.kind(), "unsupported");
     assert_eq!(geometry.declined_family(), Some("gaussian"));
 }
@@ -96,12 +96,12 @@ const LAMBERT_AZIMUTHAL: &[u8] = include_bytes!("fixtures/lambert_azimuthal_efas
 #[test]
 fn gfs_latlon_decodes_template_3_0() {
     let reader = Grib2Reader::from_bytes(GFS_LATLON.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.gds.template_number, 0);
-    assert_eq!(msg.gds.num_data_points, 144 * 73);
+    assert_eq!(msg.gds().template_number, 0);
+    assert_eq!(msg.gds().num_data_points, 144 * 73);
 
-    let t = match msg.gds.template {
+    let t = match msg.gds().template {
         GridTemplate::LatLon(t) => t,
         other => panic!("expected LatLon, got {other:?}"),
     };
@@ -115,8 +115,8 @@ fn gfs_latlon_decodes_template_3_0() {
     assert_eq!(t.di, Some(2.5));
     assert_eq!(t.dj, Some(2.5));
 
-    assert_eq!(msg.gds.dimensions(), Some((144, 73)));
-    assert_eq!(msg.gds.template_name(), "latlon");
+    assert_eq!(msg.gds().dimensions(), Some((144, 73)));
+    assert_eq!(msg.gds().template_name(), "latlon");
     assert_eq!(lookup_grid_template(0), Some("Latitude/longitude"));
     assert_eq!(
         lookup_earth_shape(t.shape_of_earth),
@@ -127,12 +127,12 @@ fn gfs_latlon_decodes_template_3_0() {
 #[test]
 fn eta_lambert_decodes_template_3_30() {
     let reader = Grib2Reader::from_bytes(ETA_LAMBERT.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.gds.template_number, 30);
-    assert_eq!(msg.gds.num_data_points, 93 * 65);
+    assert_eq!(msg.gds().template_number, 30);
+    assert_eq!(msg.gds().num_data_points, 93 * 65);
 
-    let t = match msg.gds.template {
+    let t = match msg.gds().template {
         GridTemplate::Lambert(t) => t,
         other => panic!("expected Lambert, got {other:?}"),
     };
@@ -149,8 +149,8 @@ fn eta_lambert_decodes_template_3_30() {
     assert!((t.latin1 - 25.0).abs() < 1e-9);
     assert!((t.latin2 - 25.0).abs() < 1e-9);
 
-    assert_eq!(msg.gds.dimensions(), Some((93, 65)));
-    assert_eq!(msg.gds.template_name(), "lambert");
+    assert_eq!(msg.gds().dimensions(), Some((93, 65)));
+    assert_eq!(msg.gds().template_name(), "lambert");
     assert_eq!(lookup_grid_template(30), Some("Lambert conformal"));
 
     // §3.30 states only the first grid point, so `bounds()` derives the last
@@ -164,7 +164,7 @@ fn eta_lambert_decodes_template_3_30() {
         lon_first: lo1,
         lat_last: la2,
         lon_last: lo2,
-    } = msg.gds.bounds().expect("Lambert has bounds");
+    } = msg.gds().bounds().expect("Lambert has bounds");
     assert!((la1 - 12.190).abs() < 1e-3 && (lo1 - 226.541).abs() < 1e-3);
     assert!(
         (la2 - 57.289_403_949).abs() < 1e-6 && (lo2 - (-49.385_097_250)).abs() < 1e-6,
@@ -179,15 +179,15 @@ fn eta_lambert_decodes_template_3_30() {
 #[test]
 fn ecmwf_gaussian_decodes_template_3_40_reduced() {
     let reader = Grib2Reader::from_bytes(ECMWF_GAUSSIAN.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.gds.template_number, 40);
-    assert_eq!(msg.gds.num_data_points, 6114);
+    assert_eq!(msg.gds().template_number, 40);
+    assert_eq!(msg.gds().num_data_points, 6114);
     // Reduced grid: optional list carries one entry per parallel.
-    assert_eq!(msg.gds.optional_list_octet_size, 2);
-    assert_eq!(msg.gds.optional_list_interp, 1);
+    assert_eq!(msg.gds().optional_list_octet_size, 2);
+    assert_eq!(msg.gds().optional_list_interp, 1);
 
-    let t = match msg.gds.template {
+    let t = match msg.gds().template {
         GridTemplate::Gaussian(t) => t,
         other => panic!("expected Gaussian, got {other:?}"),
     };
@@ -204,16 +204,16 @@ fn ecmwf_gaussian_decodes_template_3_40_reduced() {
     // `dimensions` reports the raster those rows expand into (#503) — 128 wide,
     // the widest row, by the 64 rows. Bounds stay what the file declares.
     assert_eq!(
-        msg.gds.points_per_row().map(<[u32]>::len),
+        msg.gds().points_per_row().map(<[u32]>::len),
         Some(64),
         "one width per row",
     );
-    assert_eq!(msg.gds.dimensions(), Some((128, 64)));
-    assert!(msg.gds.bounds().is_some());
+    assert_eq!(msg.gds().dimensions(), Some((128, 64)));
+    assert!(msg.gds().bounds().is_some());
     // eccodes calls this grid `reduced_gg` and `fieldglass_grib1` calls it
     // `reduced_gaussian`; one template number covers both variants, but the
     // message table shows this string and the two are not the same grid (#503).
-    assert_eq!(msg.gds.template_name(), "reduced_gaussian");
+    assert_eq!(msg.gds().template_name(), "reduced_gaussian");
     assert_eq!(
         lookup_grid_template(40),
         Some("Gaussian latitude/longitude")
@@ -223,12 +223,12 @@ fn ecmwf_gaussian_decodes_template_3_40_reduced() {
 #[test]
 fn rotated_latlon_decodes_template_3_1() {
     let reader = Grib2Reader::from_bytes(ROTATED_LATLON.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.gds.template_number, 1);
-    assert_eq!(msg.gds.num_data_points, 16 * 31);
+    assert_eq!(msg.gds().template_number, 1);
+    assert_eq!(msg.gds().num_data_points, 16 * 31);
 
-    let t = match msg.gds.template {
+    let t = match msg.gds().template {
         GridTemplate::RotatedLatLon(t) => t,
         other => panic!("expected RotatedLatLon, got {other:?}"),
     };
@@ -241,8 +241,8 @@ fn rotated_latlon_decodes_template_3_1() {
     assert_eq!(t.di, Some(2.0));
     assert_eq!(t.dj, Some(2.0));
 
-    assert_eq!(msg.gds.dimensions(), Some((16, 31)));
-    assert_eq!(msg.gds.template_name(), "rotated_latlon");
+    assert_eq!(msg.gds().dimensions(), Some((16, 31)));
+    assert_eq!(msg.gds().template_name(), "rotated_latlon");
     assert_eq!(lookup_grid_template(1), Some("Rotated latitude/longitude"));
     assert_eq!(
         lookup_earth_shape(t.shape_of_earth),
@@ -253,12 +253,12 @@ fn rotated_latlon_decodes_template_3_1() {
 #[test]
 fn polar_stereographic_decodes_template_3_20() {
     let reader = Grib2Reader::from_bytes(POLAR_STEREO.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.gds.template_number, 20);
-    assert_eq!(msg.gds.num_data_points, 16 * 31);
+    assert_eq!(msg.gds().template_number, 20);
+    assert_eq!(msg.gds().num_data_points, 16 * 31);
 
-    let t = match msg.gds.template {
+    let t = match msg.gds().template {
         GridTemplate::PolarStereographic(t) => t,
         other => panic!("expected PolarStereographic, got {other:?}"),
     };
@@ -269,8 +269,8 @@ fn polar_stereographic_decodes_template_3_20() {
     // Sample template carries a north-pole projection (flag bit 1 clear).
     assert!(!t.south_pole);
 
-    assert_eq!(msg.gds.dimensions(), Some((16, 31)));
-    assert_eq!(msg.gds.template_name(), "polar_stereo");
+    assert_eq!(msg.gds().dimensions(), Some((16, 31)));
+    assert_eq!(msg.gds().template_name(), "polar_stereo");
     assert_eq!(lookup_grid_template(20), Some("Polar stereographic"));
 }
 
@@ -286,14 +286,14 @@ fn polar_stereographic_decodes_template_3_20() {
 #[test]
 fn ukv_decodes_template_3_12() {
     let reader = Grib2Reader::from_bytes(TRANSVERSE_MERCATOR.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.gds.template_number, 12);
-    assert_eq!(msg.gds.num_data_points, 24 * 30);
+    assert_eq!(msg.gds().template_number, 12);
+    assert_eq!(msg.gds().num_data_points, 24 * 30);
     // 14 fixed octets + a 70-byte template payload.
-    assert_eq!(msg.gds.section_length, 84);
+    assert_eq!(msg.gds().section_length, 84);
 
-    let t = match msg.gds.template {
+    let t = match msg.gds().template {
         GridTemplate::TransverseMercator(t) => t,
         other => panic!("expected TransverseMercator, got {other:?}"),
     };
@@ -339,14 +339,14 @@ fn ukv_decodes_template_3_12() {
     assert!((t.x2_metres - 866_000.0).abs() < 1e-6);
     assert!((t.y2_metres - (-170_000.0)).abs() < 1e-6);
 
-    assert_eq!(msg.gds.dimensions(), Some((24, 30)));
-    assert_eq!(msg.gds.scanning_mode(), Some(0));
-    assert_eq!(msg.gds.template_name(), "transverse_mercator");
+    assert_eq!(msg.gds().dimensions(), Some((24, 30)));
+    assert_eq!(msg.gds().scanning_mode(), Some(0));
+    assert_eq!(msg.gds().template_name(), "transverse_mercator");
     assert_eq!(lookup_grid_template(12), Some("Transverse Mercator"));
     // §3.12 carries no corner latitudes, and substituting the projection
     // parameters would put a 400 000 m false easting in a field the message
     // table prints as a longitude. Corners come from the projector instead.
-    assert_eq!(msg.gds.bounds(), None);
+    assert_eq!(msg.gds().bounds(), None);
 }
 
 /// The §3.12 fixture's data decodes to what eccodes decodes it to, and does so
@@ -391,7 +391,7 @@ fn ukv_template_3_12_values_match_eccodes() {
 #[test]
 fn the_template_3_12_scan_walk_ends_where_the_message_says_it_does() {
     let reader = Grib2Reader::from_bytes(TRANSVERSE_MERCATOR.to_vec()).expect("parse");
-    let t = match reader.messages[0].gds.template {
+    let t = match reader.messages()[0].gds().template {
         GridTemplate::TransverseMercator(t) => t,
         other => panic!("expected TransverseMercator, got {other:?}"),
     };
@@ -444,36 +444,6 @@ fn the_template_3_12_scan_walk_ends_where_the_message_says_it_does() {
     assert!((lat - 60.374_180_125).abs() < 1e-7 && (lon - (-13.611_297_212)).abs() < 1e-7);
 }
 
-/// A §3.12 GDS truncated inside its payload must be rejected, not read past.
-/// §3.12 is the longest of the planar templates at 84 octets, so a producer
-/// that writes a 3.10-sized section and calls it 3.12 is the realistic way to
-/// arrive here.
-#[test]
-fn a_truncated_template_3_12_is_rejected() {
-    // Section header (length, number 3), source, point count, optional-list
-    // octets, template number 12 — then a payload one byte short of the 70
-    // the template needs.
-    let payload_len = 69usize;
-    let section_len = 14 + payload_len;
-    let mut gds = Vec::with_capacity(section_len);
-    gds.extend_from_slice(&(section_len as u32).to_be_bytes());
-    gds.push(3);
-    gds.push(0);
-    gds.extend_from_slice(&720u32.to_be_bytes());
-    gds.push(0);
-    gds.push(0);
-    gds.extend_from_slice(&12u16.to_be_bytes());
-    gds.resize(section_len, 0);
-
-    let err = fieldglass_grib2::parse_grid_definition(&gds)
-        .expect_err("a 70-byte payload cannot fit in 69 bytes");
-    let text = format!("{err}");
-    assert!(
-        text.contains("3.12") && text.contains("70"),
-        "unexpected error: {text}"
-    );
-}
-
 /// §3.140 — Lambert azimuthal equal-area, the template EFAS and OSI SAF use.
 ///
 /// The trap it shares with §3.12 is that `Lo1`, `standardParallel` and
@@ -485,14 +455,14 @@ fn a_truncated_template_3_12_is_rejected() {
 #[test]
 fn efas_decodes_template_3_140() {
     let reader = Grib2Reader::from_bytes(LAMBERT_AZIMUTHAL.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
+    let msg = &reader.messages()[0];
 
-    assert_eq!(msg.gds.template_number, 140);
-    assert_eq!(msg.gds.num_data_points, 20 * 16);
+    assert_eq!(msg.gds().template_number, 140);
+    assert_eq!(msg.gds().num_data_points, 20 * 16);
     // 14 fixed octets + a 50-byte template payload.
-    assert_eq!(msg.gds.section_length, 64);
+    assert_eq!(msg.gds().section_length, 64);
 
-    let t = match msg.gds.template {
+    let t = match msg.gds().template {
         GridTemplate::LambertAzimuthal(t) => t,
         other => panic!("expected LambertAzimuthal, got {other:?}"),
     };
@@ -517,9 +487,9 @@ fn efas_decodes_template_3_140() {
     assert!((t.dx_metres - 200_000.0).abs() < 1e-6);
     assert!((t.dy_metres - 200_000.0).abs() < 1e-6);
 
-    assert_eq!(msg.gds.dimensions(), Some((20, 16)));
-    assert_eq!(msg.gds.scanning_mode(), Some(64));
-    assert_eq!(msg.gds.template_name(), "lambert_azimuthal");
+    assert_eq!(msg.gds().dimensions(), Some((20, 16)));
+    assert_eq!(msg.gds().scanning_mode(), Some(64));
+    assert_eq!(msg.gds().template_name(), "lambert_azimuthal");
     assert_eq!(
         lookup_grid_template(140),
         Some("Lambert azimuthal equal area")
@@ -532,7 +502,7 @@ fn efas_decodes_template_3_140() {
 #[test]
 fn the_template_3_140_grid_geolocates_as_eccodes_does() {
     let reader = Grib2Reader::from_bytes(LAMBERT_AZIMUTHAL.to_vec()).expect("parse");
-    let t = match reader.messages[0].gds.template {
+    let t = match reader.messages()[0].gds().template {
         GridTemplate::LambertAzimuthal(t) => t,
         other => panic!("expected LambertAzimuthal, got {other:?}"),
     };
@@ -586,38 +556,14 @@ fn the_template_3_140_grid_geolocates_as_eccodes_does() {
         lon_first: lo1,
         lat_last: la2,
         lon_last: lo2,
-    } = reader.messages[0]
-        .gds
+    } = reader.messages()[0]
+        .gds()
         .bounds()
         .expect("Lambert azimuthal has bounds");
     assert!((la1 - 34.999_999_991).abs() < 1e-7 && (lo1 - (-10.0)).abs() < 1e-7);
     assert!(
         (la2 - 59.435_027_618).abs() < 1e-7 && (lo2 - 46.673_881_242).abs() < 1e-7,
         "bounds' last point ({la2}, {lo2}) should be the grid's own far corner"
-    );
-}
-
-/// A §3.140 GDS truncated inside its payload must be rejected, not read past.
-#[test]
-fn a_truncated_template_3_140_is_rejected() {
-    let payload_len = 49usize;
-    let section_len = 14 + payload_len;
-    let mut gds = Vec::with_capacity(section_len);
-    gds.extend_from_slice(&(section_len as u32).to_be_bytes());
-    gds.push(3);
-    gds.push(0);
-    gds.extend_from_slice(&320u32.to_be_bytes());
-    gds.push(0);
-    gds.push(0);
-    gds.extend_from_slice(&140u16.to_be_bytes());
-    gds.resize(section_len, 0);
-
-    let err = fieldglass_grib2::parse_grid_definition(&gds)
-        .expect_err("a 50-byte payload cannot fit in 49 bytes");
-    let text = format!("{err}");
-    assert!(
-        text.contains("3.140") && text.contains("50"),
-        "unexpected error: {text}"
     );
 }
 
@@ -654,7 +600,7 @@ fn size_label_and_dimensions_are_complements() {
     ];
     for (name, bytes) in measured {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-        let gds = &*reader.messages[0].gds;
+        let gds = reader.messages()[0].gds();
         assert!(gds.dimensions().is_some(), "{name} has dimensions");
         assert_eq!(gds.size_label(), None, "{name} needs no size label");
     }
@@ -667,7 +613,7 @@ fn size_label_and_dimensions_are_complements() {
     ];
     for (name, bytes, expected) in named_only {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-        let gds = &*reader.messages[0].gds;
+        let gds = reader.messages()[0].gds();
         assert_eq!(gds.dimensions(), None, "{name} has no Ni x Nj");
         assert_eq!(
             gds.size_label().as_deref(),
@@ -686,7 +632,7 @@ fn size_label_and_dimensions_are_complements() {
     ];
     for (name, bytes, expected, width) in named_and_shaped {
         let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-        let gds = &*reader.messages[0].gds;
+        let gds = reader.messages()[0].gds();
         assert_eq!(
             gds.dimensions(),
             Some((*width, 64)),
@@ -722,7 +668,7 @@ fn size_label_and_dimensions_are_complements() {
 #[test]
 fn a_regular_gaussian_grid_reports_dimensions_and_no_name() {
     let reader = Grib2Reader::from_bytes(REGULAR_GAUSSIAN.to_vec()).expect("parse");
-    let gds = &*reader.messages[0].gds;
+    let gds = reader.messages()[0].gds();
     let GridTemplate::Gaussian(t) = gds.template else {
         panic!("expected a Gaussian template");
     };
@@ -747,7 +693,10 @@ fn a_regular_gaussian_grid_reports_dimensions_and_no_name() {
 fn classic_and_octahedral_differ_only_in_their_row_widths() {
     let classic = Grib2Reader::from_bytes(ECMWF_GAUSSIAN.to_vec()).expect("parse");
     let octahedral = Grib2Reader::from_bytes(OCTAHEDRAL_O32.to_vec()).expect("parse");
-    let (a, b) = (&classic.messages[0].gds, &octahedral.messages[0].gds);
+    let (a, b) = (
+        &classic.messages()[0].gds(),
+        &octahedral.messages()[0].gds(),
+    );
 
     let (GridTemplate::Gaussian(ta), GridTemplate::Gaussian(tb)) = (a.template, b.template) else {
         panic!("expected two Gaussian templates");
@@ -782,14 +731,14 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
     const TINY: f64 = 1e-6;
 
     let lambert = Grib2Reader::from_bytes(ETA_LAMBERT.to_vec()).expect("parse");
-    let GridTemplate::Lambert(t) = lambert.messages[0].gds.template else {
+    let GridTemplate::Lambert(t) = lambert.messages()[0].gds().template else {
         panic!("expected Lambert");
     };
     assert!(
         t.last_point().is_some(),
         "the real Eta grid places its corner"
     );
-    let collapsed = fieldglass_grib2::gds::LambertTemplate {
+    let collapsed = fieldglass_grib2::LambertTemplate {
         earth_radius_m: TINY,
         ..t
     };
@@ -804,11 +753,11 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
     // so there is a cell for the Earth to be smaller than, and check both
     // radii against that one grid.
     let polar = Grib2Reader::from_bytes(POLAR_STEREO.to_vec()).expect("parse");
-    let GridTemplate::PolarStereographic(t) = polar.messages[0].gds.template else {
+    let GridTemplate::PolarStereographic(t) = polar.messages()[0].gds().template else {
         panic!("expected PolarStereographic");
     };
     assert_eq!((t.dx_metres, t.dy_metres), (0.0, 0.0));
-    let spaced = fieldglass_grib2::gds::PolarStereographicTemplate {
+    let spaced = fieldglass_grib2::PolarStereographicTemplate {
         dx_metres: 12_700.0,
         dy_metres: 12_700.0,
         ..t
@@ -817,7 +766,7 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
         spaced.last_point().is_some(),
         "a §3.20 grid on its declared Earth places its corner"
     );
-    let collapsed = fieldglass_grib2::gds::PolarStereographicTemplate {
+    let collapsed = fieldglass_grib2::PolarStereographicTemplate {
         earth_radius_m: TINY,
         ..spaced
     };
@@ -830,7 +779,7 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
     // is `2·R·k₀` ≈ 149 km, so the projector alone still answers, but `core`
     // measures the cell against the declared Earth and places nothing, so the
     // section derives no corner either.
-    let banded = fieldglass_grib2::gds::PolarStereographicTemplate {
+    let banded = fieldglass_grib2::PolarStereographicTemplate {
         earth_radius_m: 80_000.0,
         dx_metres: 100_000.0,
         dy_metres: 100_000.0,
@@ -858,7 +807,7 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
         None,
         "§3.20 derived a corner for a grid core does not place"
     );
-    let control = fieldglass_grib2::gds::PolarStereographicTemplate {
+    let control = fieldglass_grib2::PolarStereographicTemplate {
         earth_radius_m: 120_000.0,
         ..banded
     };
@@ -871,14 +820,14 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
     assert_eq!(t.last_point(), None, "§3.20 with Dx = Dy = 0");
 
     let ukv = Grib2Reader::from_bytes(TRANSVERSE_MERCATOR.to_vec()).expect("parse");
-    let GridTemplate::TransverseMercator(t) = ukv.messages[0].gds.template else {
+    let GridTemplate::TransverseMercator(t) = ukv.messages()[0].gds().template else {
         panic!("expected TransverseMercator");
     };
     assert!(
         TransverseMercatorProjector::new(t.projection_params()).is_well_defined(),
         "the real UKV grid is usable"
     );
-    let collapsed = fieldglass_grib2::gds::TransverseMercatorTemplate {
+    let collapsed = fieldglass_grib2::TransverseMercatorTemplate {
         earth_major_m: TINY,
         earth_minor_m: TINY,
         ..t
@@ -895,14 +844,14 @@ fn an_earth_smaller_than_a_grid_cell_places_no_point_in_any_planar_template() {
     );
 
     let efas = Grib2Reader::from_bytes(LAMBERT_AZIMUTHAL.to_vec()).expect("parse");
-    let GridTemplate::LambertAzimuthal(t) = efas.messages[0].gds.template else {
+    let GridTemplate::LambertAzimuthal(t) = efas.messages()[0].gds().template else {
         panic!("expected LambertAzimuthal");
     };
     assert!(
         t.last_point().is_some(),
         "the real EFAS grid places its corner"
     );
-    let collapsed = fieldglass_grib2::gds::LambertAzimuthalTemplate {
+    let collapsed = fieldglass_grib2::LambertAzimuthalTemplate {
         earth_major_m: TINY,
         earth_minor_m: TINY,
         ..t
@@ -944,7 +893,7 @@ fn rotated_with_angle(angle: f32) -> Grib2Reader {
 fn a_huge_angle_of_rotation_places_as_its_remainder() {
     for angle in [1e30_f32, f32::MAX, -1e30, 1e10] {
         let reader = rotated_with_angle(angle);
-        let huge = fieldglass_core::GridGeometry::from(&*reader.messages[0].gds);
+        let huge = fieldglass_core::GridGeometry::from(reader.messages()[0].gds());
         let fieldglass_core::GridGeometry::RotatedLatLon(p) = &huge else {
             panic!("{angle}: expected a rotated geometry");
         };

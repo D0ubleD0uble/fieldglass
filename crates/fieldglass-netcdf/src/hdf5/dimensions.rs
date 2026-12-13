@@ -81,7 +81,7 @@ const HIDDEN_ATTRIBUTES: &[&str] = &[
 
 /// One resolved NetCDF-4 dimension.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DimensionInfo {
+pub struct Hdf5Dimension {
     /// The dimension's name, path-qualified when it lives in a nested group.
     pub name: String,
     /// The dimension's length — for the unlimited axis, its current extent.
@@ -94,7 +94,7 @@ pub struct DimensionInfo {
 /// variable. Pure dimensions (placeholder scales with no values) are *not*
 /// variables and appear only in [`Hdf5Metadata::dimensions`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct VariableInfo {
+pub struct Hdf5Variable {
     /// The variable's name, path-qualified when it lives in a nested group.
     pub name: String,
     /// The variable's element type, mapped onto the classic vocabulary.
@@ -154,18 +154,18 @@ pub struct UnsupportedVariable {
 /// `variables` is sorted by name and **excludes** pure dimensions (placeholder
 /// scales with no coordinate values). This is a different index space from
 /// [`crate::NetcdfReader::decode_variable_raw`], which indexes *all* datasets
-/// across the file, pure dimensions included; each [`VariableInfo`] therefore
-/// carries its own [`VariableInfo::decode_index`], and the render path must use
+/// across the file, pure dimensions included; each [`Hdf5Variable`] therefore
+/// carries its own [`Hdf5Variable::decode_index`], and the render path must use
 /// that rather than the variable's position in this list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hdf5Metadata {
     /// Every dimension in the file, pure dimensions included.
-    pub dimensions: Vec<DimensionInfo>,
+    pub dimensions: Vec<Hdf5Dimension>,
     /// The root group's user attributes.
     pub global_attributes: Vec<Hdf5Attribute>,
     /// Every variable in the file, sorted by name and excluding pure
     /// dimensions — see the type doc for why the index space differs.
-    pub variables: Vec<VariableInfo>,
+    pub variables: Vec<Hdf5Variable>,
     /// The datasets that were skipped because their datatype is outside the
     /// decoded subset, in the order they were met. Empty for a file every
     /// dataset of which resolved. A host should surface these: the file's
@@ -348,6 +348,7 @@ struct DatasetInfo {
     dimension_list: Option<attribute::RawAttribute>,
 }
 
+#[cfg(test)]
 /// Resolve the root group's dimensions, variables, and global attributes.
 ///
 /// A dataset whose datatype is outside the decoded subset (compound, enum,
@@ -367,7 +368,7 @@ struct DatasetInfo {
 /// this drops that report. Any other
 /// failure still propagates: a file that does not parse is a different thing
 /// from a file carrying a type this build does not implement.
-pub fn resolve<S: ByteSource + ?Sized>(
+pub(crate) fn resolve<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<Hdf5Metadata, FieldglassError> {
@@ -378,7 +379,7 @@ pub fn resolve<S: ByteSource + ?Sized>(
 /// describes: the global attributes that did not fit or were damaged, and
 /// each variable's lost attributes (#1604, #1681). The same walk, so
 /// asking costs nothing more.
-pub fn resolve_with_unread<S: ByteSource + ?Sized>(
+pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<(Hdf5Metadata, AttributesNotRead), FieldglassError> {
@@ -628,7 +629,7 @@ pub fn resolve_with_unread<S: ByteSource + ?Sized>(
         if let Some(note) = note {
             not_read.insert(d.name.clone(), note, names);
         }
-        variables.push(VariableInfo {
+        variables.push(Hdf5Variable {
             name: d.name.clone(),
             nc_type: d.nc_type,
             dimensions: dims,
@@ -755,8 +756,8 @@ impl DatasetInfo {
 fn build_dimensions(
     datasets: &[Option<DatasetInfo>],
     phony: &PhonyDimensions,
-) -> Vec<DimensionInfo> {
-    let mut scales: Vec<(i64, DimensionInfo)> = datasets
+) -> Vec<Hdf5Dimension> {
+    let mut scales: Vec<(i64, Hdf5Dimension)> = datasets
         .iter()
         .flatten()
         .filter_map(|d| d.scale.as_ref())
@@ -766,7 +767,7 @@ fn build_dimensions(
                 // Sort key only, and `discovery` counts dimension scales
                 // already held in memory, so the narrowing cannot wrap.
                 s.dimid.unwrap_or(discovery as i64),
-                DimensionInfo {
+                Hdf5Dimension {
                     name: s.name.clone(),
                     length: s.length,
                     is_unlimited: s.is_unlimited,
@@ -777,8 +778,8 @@ fn build_dimensions(
     scales.sort_by_key(|(dimid, _)| *dimid);
     // Declared dimensions first: a `_Netcdf4Dimid` orders only its own writer's
     // dimensions, and says nothing about where an invented one belongs.
-    let mut dimensions: Vec<DimensionInfo> = scales.into_iter().map(|(_, dim)| dim).collect();
-    dimensions.extend(phony.dimensions().into_iter().map(|d| DimensionInfo {
+    let mut dimensions: Vec<Hdf5Dimension> = scales.into_iter().map(|(_, dim)| dim).collect();
+    dimensions.extend(phony.dimensions().into_iter().map(|d| Hdf5Dimension {
         name: d.name,
         length: d.length,
         is_unlimited: d.unlimited,

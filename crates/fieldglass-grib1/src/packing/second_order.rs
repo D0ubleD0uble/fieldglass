@@ -70,7 +70,7 @@ use crate::bds::BdsHeader;
 /// = 0`, `secondaryBitmapPresent = 0`, `generalExtended2ordr = 1`. Variants
 /// outside that envelope are routed back as
 /// `FieldglassError::UnsupportedSection` from the caller.
-pub fn decode(
+pub(crate) fn decode(
     bds: &[u8],
     header: &BdsHeader,
     decimal_scale: i16,

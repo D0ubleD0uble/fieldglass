@@ -466,8 +466,9 @@ fn the_gefs_aerosol_record_reads_its_parameter_constituent_and_surface() {
     let bytes = std::fs::read("tests/fixtures/gefs_chem_0p25_pmtc_sfc.grib2").expect("fixture");
 
     let reader = fieldglass_grib2::Grib2Reader::from_bytes(bytes.clone()).expect("parses");
-    let fieldglass_grib2::ProductTemplate::Constituent(t) = &reader.messages[0].pds.template else {
-        panic!("4.48 is read: {:?}", reader.messages[0].pds.template);
+    let fieldglass_grib2::ProductTemplate::Constituent(t) = &reader.messages()[0].pds().template
+    else {
+        panic!("4.48 is read: {:?}", reader.messages()[0].pds().template);
     };
     assert_eq!(t.number, 48);
     assert_eq!(
@@ -490,7 +491,7 @@ fn the_gefs_aerosol_record_reads_its_parameter_constituent_and_surface() {
     assert_eq!(t.common.first_surface.surface_type, 1);
     assert_eq!(t.common.second_surface.surface_type, 255);
     assert_eq!(
-        fieldglass_grib2::tables_constituent::lookup_constituent_type(t.constituent_type),
+        fieldglass_grib2::lookup_constituent_type(t.constituent_type),
         Some("Dust dry")
     );
 

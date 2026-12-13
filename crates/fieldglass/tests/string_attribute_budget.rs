@@ -31,10 +31,7 @@
 
 use fieldglass::Session;
 use fieldglass_core::array::{ArrayError, AttributeValue, attribute};
-use fieldglass_netcdf::{
-    AttributesNotRead, FieldglassError, NetcdfBacking, NetcdfReader, UnreadAttributes,
-    list_all_children, list_attributes, list_attributes_with_unread,
-};
+use fieldglass_netcdf::{AttributesNotRead, FieldglassError, NetcdfReader};
 
 const STRINGS: &[u8] =
     include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc");
@@ -680,99 +677,6 @@ fn every_name_past_the_notes_eight_is_given() {
         note.contains("and 4 more") && !note.contains("note_11"),
         "{note}"
     );
-}
-
-/// The object header address of the dataset `name` in `file`.
-fn object_address(file: &[u8], probe: &fieldglass_netcdf::Hdf5Probe, name: &str) -> u64 {
-    list_all_children(file, probe)
-        .unwrap()
-        .into_iter()
-        .find(|c| c.name == name)
-        .unwrap_or_else(|| panic!("{name}"))
-        .object_header_address
-}
-
-/// The attributes of `name` as `list_attributes` returns them, as `(name,
-/// length of value)` so a failure does not print 15 MiB of notes, and the
-/// note `list_attributes_with_unread` gives beside the same list.
-fn listed_alone(file: &[u8], name: &str) -> (Vec<(String, usize)>, Option<UnreadAttributes>) {
-    let reader = reader(file.to_vec());
-    let NetcdfBacking::Hdf5(probe) = &reader.backing else {
-        panic!("expected the HDF5 backing");
-    };
-    let address = object_address(file, probe, name);
-    let short = |attrs: Vec<fieldglass_netcdf::Hdf5Attribute>| -> Vec<(String, usize)> {
-        attrs.into_iter().map(|a| (a.name, a.value.len())).collect()
-    };
-    let listed = list_attributes(file, address, probe)
-        .map(short)
-        .unwrap_or_else(|err| panic!("{name} lists: {err}"));
-    let (with, note) = list_attributes_with_unread(file, address, probe)
-        .unwrap_or_else(|err| panic!("{name} lists with its note: {err}"));
-    assert_eq!(short(with), listed, "the same list either way");
-    (listed, note)
-}
-
-/// An object listed by itself returns the attributes that fit the budget
-/// and skips the rest, as 0.6.0 skipped what it could not read (#1689);
-/// `list_attributes_with_unread` names the ones skipped, and why.
-#[test]
-fn an_attribute_listing_past_the_budget_returns_what_fit() {
-    let file = variables_past_the_budget();
-    let (listed, note) = listed_alone(&file, "tense");
-    // Ten of the twelve 1.5 MiB notes fit in 16 MiB, read in the order the
-    // dense storage holds them, so the two that do not are not the last by
-    // name.
-    let notes: Vec<&str> = listed
-        .iter()
-        .filter(|(_, len)| *len == 3 << 19)
-        .map(|(name, _)| name.as_str())
-        .collect();
-    assert_eq!(notes.len(), 10, "{listed:?}");
-    assert!(!notes.contains(&"note_08") && !notes.contains(&"note_10"));
-    let note = note.expect("the two cut are named");
-    assert_eq!(
-        note.to_string(),
-        format!(
-            "attributes \"note_08\", \"note_10\" not read: {}",
-            past_the_text_budget()
-        )
-    );
-    assert_eq!(note.names().collect::<Vec<_>>(), ["note_08", "note_10"]);
-    assert_eq!(note.read_in_part().count(), 0);
-    assert_eq!(note.unnamed(), 0);
-    // Listed by itself, `time` has the budget to itself, and its 1.5 MiB
-    // `calendar` fits.
-    let (time, note) = listed_alone(&file, "time");
-    assert!(
-        time.contains(&("calendar".to_string(), 3 << 19)),
-        "{time:?}"
-    );
-    assert_eq!(note, None);
-}
-
-/// An object some of whose strings name a damaged global-heap entry lists
-/// the rest, and `list_attributes_with_unread` names the ones lost as
-/// damaged (#1689).
-#[test]
-fn an_attribute_listing_with_damaged_text_returns_the_rest() {
-    let (listed, note) = listed_alone(&calendar_index_repeated(), "time");
-    let names: Vec<&str> = listed.iter().map(|(n, _)| n.as_str()).collect();
-    assert!(names.contains(&"units"), "{names:?}");
-    assert!(!names.contains(&"calendar"), "{names:?}");
-    assert!(!names.contains(&"standard_name"), "{names:?}");
-    let note = note.expect("the two lost are named");
-    assert_eq!(
-        note.to_string(),
-        "attributes \"calendar\", \"standard_name\" not read: the file's record of the \
-         text is damaged."
-    );
-    assert_eq!(
-        note.names().collect::<Vec<_>>(),
-        ["calendar", "standard_name"]
-    );
-    let (_, note) = listed_alone(STRINGS, "time");
-    assert_eq!(note, None, "the fixture as built reads whole");
 }
 
 /// Global attributes past the budget do not refuse the file: it opens with
