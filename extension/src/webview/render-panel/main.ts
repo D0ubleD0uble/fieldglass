@@ -10,6 +10,7 @@
 /* eslint-disable security/detect-object-injection */
 
 import { readPageData } from "../page-data";
+import { Channels, firstId } from "./channels";
 import {
   applyReprojectable,
   axisDecimals,
@@ -2291,8 +2292,7 @@ function handleGridReady(msg: GridReadyMessage) {
   if (!sameScene) {
     // The old probe readout referred to the previous field; clear it,
     // and drop a reply still on its way for it (#1146), as a line reply.
-    probeSeq += 1;
-    lineSeq += 1;
+    channels.invalidate('scene');
     const probeEl = document.getElementById('probe');
     if (probeEl) probeEl.textContent = '';
     // And the line through the probed cell, for the same reason (#172) —
@@ -2341,9 +2341,8 @@ function handleGridError(msg: GridErrorMessage) {
   stopAnimation();
   // As a drawn render: only the answer to the last request ends what
   // a gesture is waiting for.
-  const latest = !msg || typeof msg.seq !== 'number' || msg.seq >= renderSeq;
+  const latest = channels.render.accept(msg);
   if (latest) {
-    answeredSeq = renderSeq;
     clearGesturePreview();
     // A refused range has its own export message (rangeRefused), and does
     // not clear an earlier failure: the picture is still the old one.
@@ -2445,16 +2444,16 @@ function handleGridError(msg: GridErrorMessage) {
   }
 }
 
-// Each render request carries an id, and the field it asks for is kept
-// under it until the host's answer (which echoes the id) comes back. A
-// refusal is said of the field its request named, not of whatever is
-// chosen by the time it arrives (#1186). An answer with no id the page
-// knows (the host refusing on its own) is taken to be about the field
-// chosen now.
-let renderSeq = 0;
-// The id of the last request answered, drawn or refused: less than
-// renderSeq while the render last asked for is on its way.
-let answeredSeq = 0;
+// Every request the page sends carries an id from its kind's channel,
+// which the host echoes in the answer (#1810, channels.ts). Each kind
+// takes only the answer to its latest request, and invalidate drops
+// what was asked about a picture no longer on screen.
+//
+// A render request keeps the field it asks for under its id until the
+// answer comes back. A refusal is said of the field its request named,
+// not of whatever is chosen by the time it arrives (#1186). An answer
+// with no id the page knows (the host refusing on its own) is taken to
+// be about the field chosen now.
 //
 // The picture it asks for is kept with it too (sceneKey), so a drawn
 // answer can tell whether it changed anything but the window or the
@@ -2463,36 +2462,29 @@ let answeredSeq = 0;
 // And the request itself (its options, and the slice and Compare it
 // named), so a picture that stays on screen under a later refusal can
 // be asked for again when the page is loaded again (#1427).
-const askedKeys = new Map<number, Asked>();
+const channels = new Channels<Asked>(firstId());
 function newAsk(options: PageOptions, rider: Rider, field?: string) {
-  const seq = ++renderSeq;
   const asked = field === undefined ? fieldKey() : field;
-  askedKeys.set(seq, {
+  return channels.render.ask({
     field: asked,
     scene: sceneKey(options, asked),
     request: { options, rider: JSON.parse(JSON.stringify(rider || {})) },
   });
-  if (askedKeys.size > 64) askedKeys.delete(askedKeys.keys().next().value!);
-  return seq;
 }
 function takeAskedKey(msg: { seq?: number }) {
-  if (msg && typeof msg.seq === 'number' && askedKeys.has(msg.seq)) {
-    const key = askedKeys.get(msg.seq)!.field;
-    askedKeys.delete(msg.seq);
-    return key;
-  }
-  return fieldKey();
+  const asked = channels.render.take(msg);
+  return asked ? asked.field : fieldKey();
 }
 // The scene asked for by the request msg answers, or null for an
 // answer to no request the page knows (the host drawing on its own).
 function askedScene(msg: { seq?: number }) {
-  const asked = msg && typeof msg.seq === 'number' ? askedKeys.get(msg.seq) : undefined;
+  const asked = channels.render.record(msg);
   return asked ? asked.scene : null;
 }
 // The request msg answers, with the field it named, or null for an
 // answer to no request the page knows.
 function askedRequest(msg: { seq?: number }): DrawnRequest | null {
-  const asked = msg && typeof msg.seq === 'number' ? askedKeys.get(msg.seq) : undefined;
+  const asked = channels.render.record(msg);
   return asked ? Object.assign({ field: asked.field }, asked.request) : null;
 }
 function postRerender(forPlayback?: boolean | Event) {
@@ -2595,7 +2587,7 @@ function showRangeRefusal(refusal: RangeRefusal | null, message?: string, askedK
   // words: drop them rather than say it a third time. The next drawn
   // image asks for them again (its contour key has moved).
   if (rangeRefused) {
-    contourSeq += 1;
+    channels.contour.cancel();
     lastContour = null;
     lastContourKey = null;
     setContourStatus('');
@@ -2739,12 +2731,8 @@ function clearDrawn() {
   lastVectors = null;
   vectorRowArmed = false;
   reserveVectorRow();
-  // Replies in flight were asked of the file this one replaces.
-  vectorSeq += 1;
-  overlaySeq += 1;
-  contourSeq += 1;
-  probeSeq += 1;
-  lineSeq += 1;
+  // Replies in flight were asked about the picture that goes.
+  channels.invalidate('cleared');
   lastContourKey = null;
   // The overlay on screen went with the picture, so the key it was
   // drawn under is spent: a pick that lands on the same variable
@@ -2818,8 +2806,7 @@ function syncKeptPicture() {
 // in-flight request and re-arm the overlay key so the next render
 // retries the overlay instead of leaving it permanently blank.
 function handleOverlayError(msg: OverlayErrorReply) {
-  if (msg.seq !== overlaySeq) return; // stale: a newer request superseded it
-  overlayAsked = 0;
+  if (!channels.overlay.accept(msg)) return; // stale: a newer request superseded it
   lastOverlayKey = null;
   // Canceled (#1060): not a failure. The lines on screen stay, and the
   // next render asks again.
@@ -2833,12 +2820,12 @@ function handleOverlayError(msg: OverlayErrorReply) {
 // redraw on resize without another round-trip. Cleared when all layers
 // are toggled off.
 let lastOverlay: OverlayReadyReply | null = null;
-// Monotonic request id: a reply for an older projection is ignored so
-// it can't be drawn against a newer raster (transient misalignment when
+// A reply for an older projection is ignored (channels.overlay) so it
+// can't be drawn against a newer raster (transient misalignment when
 // switching projections quickly).
-let overlaySeq = 0;
+//
 // Contour isolines (#238) are value-derived, so they carry their own
-// projected runs and request counter, re-fetched on any render (the
+// projected runs and request channel, re-fetched on any render (the
 // field, range, projection, or interval can all move them).
 let lastContour: ContourReadyReply|null = null;
 // The last contour request failed (an interval past the level cap, a
@@ -2855,19 +2842,9 @@ let lastVectors: VectorArrows | null = null;
 // arrows on screen, kept through a render that asks again (#1309).
 let vectorRowWidth = -1;
 let vectorRowArmed = false;
-let vectorSeq = 0;
-let contourSeq = 0;
-// The request each line layer is waiting on, 0 once it is answered.
-// A request that a newer one (or a clear) replaced no longer counts:
-// see linesPending (#1379).
-let overlayAsked = 0;
-let contourAsked = 0;
-let vectorAsked = 0;
-// The point probe's request id (#1146), bumped by each click and each
-// render, and the same for the line plot's two requests (a cell's line
-// and a zonal mean draw into one plot, so they share one id).
-let probeSeq = 0;
-let lineSeq = 0;
+// The point probe's answers are dropped on each click and each new
+// picture (#1146), and so are the line plot's: a cell's line and a
+// zonal mean draw into one plot, so they share one channel.
 // Whether the range on the fields now is one Rust refused (#1155):
 // contours are not asked for over it.
 let rangeRefused = false;
@@ -3106,16 +3083,14 @@ function requestOverlay() {
   const state = overlayState();
   if (!OVERLAY_LAYERS.some((l) => state[l.flag])) {
     // A reply still in flight was asked for the field this one replaced.
-    overlaySeq += 1;
+    channels.overlay.cancel();
     releaseLineRoom('overlay-status');
     clearOverlay();
     return;
   }
-  overlaySeq += 1;
-  overlayAsked = overlaySeq;
   vscode.postMessage(Object.assign({
     type: 'overlayRequest',
-    seq: overlaySeq,
+    seq: channels.overlay.ask(),
     options: currentOptions(),
     graticuleSpacing: Math.min(90, Math.max(5,
       Number((document.getElementById('graticule-spacing') || {}).value) || 30)),
@@ -3125,8 +3100,7 @@ function requestOverlay() {
 function handleOverlayReady(msg: OverlayReadyReply) {
   // Drop a stale reply (an earlier projection) so it can't be drawn
   // against the current raster.
-  if (msg.seq !== overlaySeq) return;
-  overlayAsked = 0;
+  if (!channels.overlay.accept(msg)) return;
   lastOverlay = msg;
   drawOverlay();
 }
@@ -3240,7 +3214,7 @@ function requestVectors() {
     lastVectors = null;
     vectorRowArmed = false;
     // A reply still in flight was asked for arrows no longer wanted.
-    vectorSeq += 1;
+    channels.vector.cancel();
     // No arrows, so no key for them (#871), and nothing to say about
     // their pair (#1049).
     const scale = document.getElementById('vector-scale');
@@ -3256,7 +3230,7 @@ function requestVectors() {
   }
   const v = Number((document.getElementById('vector-field-v') || {}).value);
   if (!Number.isFinite(v)) {
-    vectorSeq += 1;
+    channels.vector.cancel();
     clearVectorPairNote();
     setVectorStatus('');
     releaseLineRoom('vector-status');
@@ -3267,11 +3241,9 @@ function requestVectors() {
   // is not about it. A refusal is re-reported when the reply lands.
   setVectorStatus('');
   const spacing = Number((document.getElementById('vector-spacing') || {}).value);
-  vectorSeq += 1;
-  vectorAsked = vectorSeq;
   vscode.postMessage({
     type: 'vectorRequest',
-    seq: vectorSeq,
+    seq: channels.vector.ask(),
     messageIndexV: v,
     spacing: Number.isFinite(spacing) && spacing >= 1 ? Math.round(spacing) : undefined,
     gridRelative: UV_GRID_RELATIVE,
@@ -3281,8 +3253,7 @@ function requestVectors() {
 
 function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?: true }) {
   // An answer to a request that has since been superseded is dropped.
-  if (msg.seq !== vectorSeq) return;
-  vectorAsked = 0;
+  if (!channels.vector.accept(msg)) return;
   // Canceled (#1060): not a refusal; the arrows on screen stay, and
   // the next render asks again (the arrows are asked with the
   // overlay, when its key moves).
@@ -3337,7 +3308,7 @@ function requestContours() {
   setContourStatus('');
   if (!lastPayload || !contoursEnabled() || rangeRefused) {
     // As for the overlay: a reply in flight is for the field replaced.
-    contourSeq += 1;
+    channels.contour.cancel();
     lastContour = null;
     lastContourKey = null;
     contourFailed = false;
@@ -3348,12 +3319,10 @@ function requestContours() {
   // Record the state these runs correspond to, so handleGridReady can
   // skip the re-fetch when a later render doesn't move any of it (#336).
   lastContourKey = contourKey();
-  contourSeq += 1;
-  contourAsked = contourSeq;
   const iv = Number((document.getElementById('contour-interval') || {}).value);
   vscode.postMessage(Object.assign({
     type: 'contourRequest',
-    seq: contourSeq,
+    seq: channels.contour.ask(),
     options: currentOptions(),
     // A positive interval overrides the automatic levels; blank = auto.
     interval: Number.isFinite(iv) && iv > 0 ? iv : undefined,
@@ -3364,8 +3333,7 @@ function requestContours() {
 }
 
 function handleContourReady(msg: ContourReadyReply) {
-  if (msg.seq !== contourSeq) return; // stale: a newer request superseded it
-  contourAsked = 0;
+  if (!channels.contour.accept(msg)) return; // stale: a newer request superseded it
   lastContour = msg;
   contourFailed = false;
   drawOverlay();
@@ -3376,8 +3344,7 @@ function handleContourReady(msg: ContourReadyReply) {
 // grids aren't wired); surface why and drop them rather than
 // dead-ending.
 function handleContourError(msg: ContourErrorReply) {
-  if (msg.seq !== contourSeq) return;
-  contourAsked = 0;
+  if (!channels.contour.accept(msg)) return;
   // Canceled (#1060): not a failure, so the key does not say none
   // were drawn; the isolines on screen stay, and the next render asks
   // again, whatever it moved.
@@ -3678,9 +3645,8 @@ function flushPendingZoom() {
 // the gesture's window; an older one, with a gesture's render still on
 // its way, is moved to where it sits in that window.
 function settleGesturePreview(payload: { seq?: number } | null) {
-  const latest = !payload || typeof payload.seq !== 'number' || payload.seq >= renderSeq;
+  const latest = channels.render.accept(payload);
   if (latest) {
-    answeredSeq = renderSeq;
     gestureWindow = null;
     gestureView = null;
     windowAwaited = false;
@@ -3755,7 +3721,7 @@ function onWheel(ev: WheelEvent) {
   // target held while the picker is put away (#1099) never holds it:
   // no lat/lon map is coming from that.
   const drawn = drawnMapWindow();
-  const coming = !drawn && heldProjection === null && answeredSeq < renderSeq &&
+  const coming = !drawn && heldProjection === null && channels.render.pending() &&
     warpsLatLon(requestedProjection()) && !warpsLatLon(drawnProjection());
   if (!drawn && !coming) return;
   const at = imageFraction(ev.clientX, ev.clientY);
@@ -3876,12 +3842,12 @@ function requestProbe(clientX: number, clientY: number) {
   // combined field, not field A (#329). The slice and the rider are
   // the image's on screen, not the pickers' (#1145).
   vscode.postMessage(Object.assign(
-    { type: 'probeRequest', seq: ++probeSeq, px: px, py: py, options: currentOptions() },
+    { type: 'probeRequest', seq: channels.probe.ask(), px: px, py: py, options: currentOptions() },
     drawnSliceFields(), drawnCompareRequest()));
 }
 
 function handleProbeResult(msg: ProbeResultReply) {
-  if (msg.seq !== probeSeq) return; // stale: an older click or render
+  if (!channels.probe.accept(msg)) return; // stale: an older click or render
   const el = document.getElementById('probe');
   if (!el) return;
   const r = msg.result;
@@ -4030,7 +3996,7 @@ function requestLine() {
   lineOf = compareOpLabel(rider);
   vscode.postMessage(Object.assign({
     type: 'lineRequest',
-    seq: ++lineSeq,
+    seq: channels.line.ask(),
     alongDim: Number(sel.value),
     gridI: lineCell.gridI,
     gridJ: lineCell.gridJ,
@@ -4079,7 +4045,7 @@ function setAxisPickerHidden(hidden: boolean) {
 }
 
 function handleLineResult(msg: LineResultReply) {
-  if (msg.seq !== lineSeq) return;
+  if (!channels.line.accept(msg)) return;
   if (!lineCell) return;
   const alongDim = Number(document.getElementById('line-axis')!.value);
   const spec = drawnSpec();
@@ -4113,7 +4079,7 @@ function requestZonal() {
   // included (#1208).
   const rider = drawnCompareRequest();
   lineOf = compareOpLabel(rider);
-  vscode.postMessage(Object.assign({ type: 'zonalRequest', seq: ++lineSeq }, drawnSliceFields(), rider));
+  vscode.postMessage(Object.assign({ type: 'zonalRequest', seq: channels.line.ask() }, drawnSliceFields(), rider));
 }
 
 {
@@ -4147,7 +4113,7 @@ function zonalReplacesLine() {
 }
 
 function handleZonalResult(msg: ZonalResultReply) {
-  if (msg.seq !== lineSeq) return;
+  if (!channels.line.accept(msg)) return;
   if (!zonalOn()) return;
   // Canceled (#1060): the plot on screen stays.
   if (msg.canceled) return;
@@ -4665,12 +4631,9 @@ let exportWait: ReturnType<typeof setTimeout> | null = null;
 // for its coastlines, contours and arrows only after its picture
 // arrives, so the picture is not what the PNG shows until they have
 // answered too (#1379). A layer that is off asks nothing, and one that
-// fails answers with an error, so neither holds the export.
-function linesPending() {
-  return (overlayAsked !== 0 && overlayAsked === overlaySeq) ||
-    (contourAsked !== 0 && contourAsked === contourSeq) ||
-    (vectorAsked !== 0 && vectorAsked === vectorSeq);
-}
+// fails answers with an error, so neither holds the export
+// (channels.drawing).
+//
 // While the picture or its lines are being drawn, the busy line says so
 // and offers Cancel (#1060). The drawing runs off the extension host's
 // thread, so the page and every other extension stay responsive, and
@@ -4679,8 +4642,8 @@ function linesPending() {
 function syncBusy() {
   const busy = document.getElementById('busy');
   if (!busy) return;
-  const drawing = answeredSeq < renderSeq;
-  const on = drawing || linesPending();
+  const drawing = channels.render.pending();
+  const on = drawing || channels.linesPending();
   const was = !busy.hidden;
   busy.hidden = !on;
   const text = document.getElementById('busy-text');
@@ -4696,7 +4659,7 @@ function cancelWork() {
   if (cancel) cancel.disabled = true;
 }
 function exportAnswered() {
-  if (exportWait === null || answeredSeq < renderSeq || linesPending()) return;
+  if (exportWait === null || channels.drawing()) return;
   clearTimeout(exportWait);
   exportWait = null;
   exportPng();
@@ -4707,7 +4670,7 @@ function exportPng() {
     setExportStatus(pickBeforeExport('a PNG'));
     return;
   }
-  if (answeredSeq < renderSeq || linesPending()) {
+  if (channels.drawing()) {
     if (exportWait === null) {
       setExportStatus('Waiting for the picture to finish drawing before exporting a PNG…');
       exportWait = setTimeout(() => {
@@ -5268,7 +5231,7 @@ function rangeFieldValues() {
 // it, whose answer the page may be hidden before.
 function keptToSave() {
   return drawnRequest !== null
-    && (pictureKept || (lastPayload !== null && answeredSeq < renderSeq));
+    && (pictureKept || (lastPayload !== null && channels.render.pending()));
 }
 
 // The picture a refusal left on screen when the page was last saved
@@ -5977,7 +5940,7 @@ window.addEventListener('message', (event) => {
       delete kept.focusAfterPick;
       vscode.setState(kept);
     }
-    const latest = typeof msg.seq !== 'number' || msg.seq >= renderSeq;
+    const latest = channels.render.isLatest(msg);
     handleGridError(msg);
     // The answer to the last request refused or failed: the picture
     // still on screen is an earlier request's, which a page loaded

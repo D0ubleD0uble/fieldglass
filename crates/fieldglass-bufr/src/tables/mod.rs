@@ -1,7 +1,8 @@
 //! Tables B, C and D, and the code and flag tables.
 //!
-//! Descriptors are written as their `FXXYYY` number, as the WMO tables and
-//! eccodes key them: `12101` is 0 12 101 and `301001` is 3 01 001.
+//! Every lookup takes a [`Descriptor`], which converts to and from the
+//! `FXXYYY` number the WMO tables and eccodes key entries by: `12101` is
+//! 0 12 101 and `301001` is 3 01 001.
 //!
 //! # Master table versions
 //!
@@ -40,6 +41,10 @@ mod tables_wmo;
 
 #[cfg(feature = "code-tables")]
 mod tables_code_flag;
+
+pub use crate::descriptor::Descriptor;
+#[cfg(feature = "wmo-tables")]
+use crate::descriptor::d;
 
 /// The master table version the lookups read a message with when it names
 /// `named`.
@@ -106,7 +111,7 @@ pub enum ValueKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Element {
-    descriptor: u32,
+    descriptor: Descriptor,
     kind: ValueKind,
     scale: i8,
     reference: i32,
@@ -117,8 +122,8 @@ pub struct Element {
 
 #[cfg(feature = "wmo-tables")]
 impl Element {
-    /// The descriptor, as its `FXXYYY` number.
-    pub fn descriptor(&self) -> u32 {
+    /// The descriptor.
+    pub fn descriptor(&self) -> Descriptor {
         self.descriptor
     }
 
@@ -166,7 +171,7 @@ const fn e(
     unit: &'static str,
 ) -> Element {
     Element {
-        descriptor,
+        descriptor: d(descriptor),
         kind,
         scale,
         reference,
@@ -184,7 +189,7 @@ const fn e(
 /// no longer has and that version didn't have either. A version the tables
 /// weren't built from reads as [`master_table_version_used`] gives.
 #[cfg(feature = "wmo-tables")]
-pub fn element(descriptor: u32, master_table_version: u8) -> Option<&'static Element> {
+pub fn element(descriptor: Descriptor, master_table_version: u8) -> Option<&'static Element> {
     // Versions 2 to 30 come from eccodes' copies, 31 on from the WMO's. Each
     // file is sorted by descriptor, and no two ranges overlap.
     for older in [tables_eccodes::OLDER_ELEMENTS, tables_wmo::OLDER_ELEMENTS] {
@@ -213,7 +218,8 @@ pub fn element(descriptor: u32, master_table_version: u8) -> Option<&'static Ele
 /// latest defines the sequence. A version the tables weren't built from
 /// reads as [`master_table_version_used`] gives.
 #[cfg(feature = "wmo-tables")]
-pub fn sequence(descriptor: u32, master_table_version: u8) -> Option<&'static [u32]> {
+pub fn sequence(descriptor: Descriptor, master_table_version: u8) -> Option<&'static [Descriptor]> {
+    let descriptor = descriptor.fxxyyy();
     for older in [tables_eccodes::OLDER_SEQUENCES, tables_wmo::OLDER_SEQUENCES] {
         let start = older.partition_point(|(_, _, d, _)| *d < descriptor);
         for (first, last, d, members) in &older[start..] {
@@ -279,8 +285,8 @@ pub fn operators() -> &'static [Operator] {
 /// (2 01 YYY). `None` for a descriptor that isn't `F` = 2, and for an
 /// operator Table C doesn't list.
 #[cfg(feature = "wmo-tables")]
-pub fn operator(descriptor: u32) -> Option<&'static Operator> {
-    if descriptor / 100_000 != 2 {
+pub fn operator(descriptor: Descriptor) -> Option<&'static Operator> {
+    if descriptor.f() != 2 {
         return None;
     }
     find_operator(tables_wmo::OPERATORS, descriptor)
@@ -290,12 +296,11 @@ pub fn operator(descriptor: u32) -> Option<&'static Operator> {
 /// that has both kinds of row for one `XX`. Table C at v47 has none (the
 /// generator fails if a release does), so the shipped list can't show it.
 #[cfg(feature = "wmo-tables")]
-fn find_operator(all: &[Operator], descriptor: u32) -> Option<&Operator> {
-    let x = (descriptor / 1000) % 100;
-    let y = descriptor % 1000;
+fn find_operator(all: &[Operator], descriptor: Descriptor) -> Option<&Operator> {
+    let (x, y) = (descriptor.x(), u16::from(descriptor.y()));
     all.iter()
-        .find(|op| u32::from(op.x) == x && op.y.map(u32::from) == Some(y))
-        .or_else(|| all.iter().find(|op| u32::from(op.x) == x && op.y.is_none()))
+        .find(|op| op.x == x && op.y == Some(y))
+        .or_else(|| all.iter().find(|op| op.x == x && op.y.is_none()))
 }
 
 /// Which values a code or flag table entry is for.
@@ -377,14 +382,14 @@ const fn c(figure: Figure, name: &'static str, qualifiers: &'static [&'static st
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct CodeTable {
-    descriptor: u32,
+    descriptor: Descriptor,
     entries: &'static [CodeEntry],
 }
 
 #[cfg(feature = "code-tables")]
 impl CodeTable {
     /// The element the table is for.
-    pub fn descriptor(&self) -> u32 {
+    pub fn descriptor(&self) -> Descriptor {
         self.descriptor
     }
 
@@ -414,9 +419,9 @@ impl CodeTable {
 /// the originating centers (0 01 033, Common Code Table C-1), the satellites
 /// (0 01 007), and the like.
 #[cfg(feature = "code-tables")]
-pub fn code_table(descriptor: u32) -> Option<CodeTable> {
+pub fn code_table(descriptor: Descriptor) -> Option<CodeTable> {
     let all = tables_code_flag::CODE_TABLES;
-    all.binary_search_by_key(&descriptor, |(d, _)| *d)
+    all.binary_search_by_key(&descriptor.fxxyyy(), |(d, _)| *d)
         .ok()
         .map(|i| CodeTable {
             descriptor,
@@ -476,7 +481,7 @@ mod tests {
             op(5, Some(7), "seven"),
             op(6, Some(1), "six one"),
         ];
-        let name = |d| find_operator(&rows, d).map(|o| o.name);
+        let name = |n| find_operator(&rows, d(n)).map(|o| o.name);
         assert_eq!(name(205_007), Some("seven"));
         assert_eq!(name(205_008), Some("any"));
         assert_eq!(name(206_001), Some("six one"));
