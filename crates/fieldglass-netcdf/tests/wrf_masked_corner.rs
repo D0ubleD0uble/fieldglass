@@ -56,7 +56,7 @@ fn a_masked_wrf_corner_is_refused_naming_the_coordinate_in_double_quotes() {
     let err = slice_placement(&source, &name, y, x).expect_err("a masked origin places nothing");
     assert!(
         err.to_string()
-            .contains("coordinate \"XLAT\" has no value at flat index 0"),
+            .contains("coordinate \"XLAT\" has no value at its first point"),
         "{err}"
     );
 }

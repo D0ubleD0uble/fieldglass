@@ -281,6 +281,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
+| `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 
 ---
 
@@ -899,6 +900,28 @@ EOF
 
 ---
 
+## 11. GRIB1 ensemble members show which member they are (#1793)
+
+`F: crates/fieldglass/tests/fixtures/uv_members.grib1`, five wind messages
+built from GRIB1 ensemble members: `#0` to `#2` from ECMWF's local definition
+1 (`10u` member 1, `10v` member 1, `10v` member 7), and `#3` and `#4` from
+NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
+
+- [ ] **The list shows each member.** Open the file with *Open With…*,
+      *Fieldglass Viewer*. The list has a member column reading `1`, `1`,
+      `7`, `1` and `5`, top to bottom. Failure looks like no member column,
+      as 0.6 showed for every GRIB1 file, or a `—` in any row.
+- [ ] **Two members' arrows say so.** Render `#0` and turn on Arrows with
+      `#2` as the V component. The arrows draw, with a note that says
+      `U is member 1 and V member 7.` Pick `#1` as the V component instead:
+      the note goes. Failure looks like no note for `#2`, or a note for `#1`.
+- [ ] **An analysis shows no member.** Open
+      `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1`, an
+      ECMWF analysis that eccodes reads `number` 0 from. Its list has no
+      member column. Failure looks like a member column reading `0`.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -911,6 +934,13 @@ EOF
   in `crates/fieldglass/tests/non_finite_geometry.rs` holds the text and the
   `unsupported` code at render, probe, overlay, contours, arrows, long CSV and
   warp, for each of the four reduced arms and the N32 ending at 354.375°.
+- **#1659, names in refusals quoted as typed.** The wording reaches the
+  extension only for a name that is not plain ASCII, which no fixture of a
+  manual pass has. `quoted_writes_a_decomposed_name_as_typed` in
+  `crates/fieldglass-core/src/error.rs`,
+  `an_array_asked_for_by_a_decomposed_name_is_quoted_as_typed` in
+  `crates/fieldglass-zarr/src/store.rs` and the NFD check in
+  `crates/fieldglass-wasm/tests/node/zarr.mjs` hold it.
 - **#1171, the `not_fetched` code.** Only a store opened in the browser
   package from objects a page fetched can be short of keys; the extension
   opens a whole folder, which answers every key. `tests/structured_errors.rs`

@@ -35,6 +35,7 @@ use crate::array::{
     LeftOutCause, attribute,
 };
 use crate::bytes::checked_usize;
+use crate::error::quoted;
 
 /// The horizontal axis a coordinate array represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -685,12 +686,18 @@ fn undrawable_left_out(entry: &Entry<'_>, rule: Undrawable) -> LeftOut {
                 ElementType::Other(dtype) => dtype.clone(),
                 other => format!("{other:?}"),
             };
-            let why = format!("its element type {dtype:?} is not one a decode turns into numbers");
+            let why = format!(
+                "its element type {dtype} is not one a decode turns into numbers",
+                dtype = quoted(&dtype)
+            );
             (LeftOutCause::UnsupportedDtype { dtype }, why)
         }
         Undrawable::Coordinate => (
             LeftOutCause::Coordinate,
-            format!("a coordinate: the values along the {:?} axis", entry.name),
+            format!(
+                "a coordinate: the values along the {} axis",
+                quoted(&entry.name)
+            ),
         ),
         Undrawable::CoordinatePlane => (
             LeftOutCause::Coordinate,

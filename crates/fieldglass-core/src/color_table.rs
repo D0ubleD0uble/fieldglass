@@ -38,6 +38,7 @@
 //! CMYK), transparency (`r/g/b@50`), pattern fills, categorical tables (one
 //! key and one color per line), and slices that run backwards or leave a gap.
 
+use crate::error::quoted;
 use std::fmt;
 
 use crate::color_names::COLOR_NAMES;
@@ -185,7 +186,10 @@ fn read_comment(comment: &str, line: usize, table: &mut ColorTable) -> Result<()
             if !model.eq_ignore_ascii_case("rgb") {
                 return Err(CptError::at(
                     line,
-                    format!("color model {value:?} is not supported; only RGB tables are"),
+                    format!(
+                        "color model {value} is not supported; only RGB tables are",
+                        value = quoted(value)
+                    ),
                 ));
             }
         }
@@ -196,7 +200,10 @@ fn read_comment(comment: &str, line: usize, table: &mut ColorTable) -> Result<()
             let Some(bounds) = bounds else {
                 return Err(CptError::at(
                     line,
-                    format!("RANGE {value:?} is not two numbers as low/high"),
+                    format!(
+                        "RANGE {value} is not two numbers as low/high",
+                        value = quoted(value)
+                    ),
                 ));
             };
             table.range = Some(bounds);
@@ -230,7 +237,12 @@ fn parse_slice(fields: &[&str], line: usize) -> Result<Slice, CptError> {
         }
     };
     let z = |field: &str| {
-        number(field).ok_or_else(|| CptError::at(line, format!("{field:?} is not a number")))
+        number(field).ok_or_else(|| {
+            CptError::at(
+                line,
+                format!("{field} is not a number", field = quoted(field)),
+            )
+        })
     };
     let slice = Slice {
         z0: z(fields[0])?,
@@ -260,7 +272,10 @@ fn parse_color(fields: &[&str], line: usize) -> Result<[f64; 3], CptError> {
                 .ok_or_else(|| {
                     CptError::at(
                         line,
-                        format!("{part:?} is not a color channel from 0 to 255"),
+                        format!(
+                            "{part} is not a color channel from 0 to 255",
+                            part = quoted(part)
+                        ),
                     )
                 })?;
         }
@@ -271,7 +286,7 @@ fn parse_color(fields: &[&str], line: usize) -> Result<[f64; 3], CptError> {
         [field] => parse_color_field(field, line, channels),
         _ => Err(CptError::at(
             line,
-            format!("expected a color, found {:?}", fields.join(" ")),
+            format!("expected a color, found {}", quoted(&fields.join(" "))),
         )),
     }
 }
@@ -284,7 +299,10 @@ fn parse_color_field(
     if field.contains('@') {
         return Err(CptError::at(
             line,
-            format!("{field:?} sets a transparency, which is not supported"),
+            format!(
+                "{field} sets a transparency, which is not supported",
+                field = quoted(field)
+            ),
         ));
     }
     if let Some(hex) = field.strip_prefix('#') {
@@ -292,7 +310,7 @@ fn parse_color_field(
         if !valid {
             return Err(CptError::at(
                 line,
-                format!("{field:?} is not a #rrggbb color"),
+                format!("{field} is not a #rrggbb color", field = quoted(field)),
             ));
         }
         let channel = |at: usize| f64::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap_or(0));
@@ -306,7 +324,10 @@ fn parse_color_field(
     if dashes.len() == 3 && dashes.iter().all(|d| number(d).is_some()) {
         return Err(CptError::at(
             line,
-            format!("{field:?} is an h-s-v color, and only RGB tables are supported"),
+            format!(
+                "{field} is an h-s-v color, and only RGB tables are supported",
+                field = quoted(field)
+            ),
         ));
     }
     if number(field).is_some() {
@@ -316,14 +337,25 @@ fn parse_color_field(
     if field.starts_with(['p', 'P']) && field[1..].starts_with(|c: char| c.is_ascii_digit()) {
         return Err(CptError::at(
             line,
-            format!("{field:?} is a pattern fill, which is not supported"),
+            format!(
+                "{field} is a pattern fill, which is not supported",
+                field = quoted(field)
+            ),
         ));
     }
     let folded = field.to_ascii_lowercase();
     COLOR_NAMES
         .binary_search_by(|(name, _)| (*name).cmp(folded.as_str()))
         .map(|at| COLOR_NAMES[at].1.map(f64::from))
-        .map_err(|_| CptError::at(line, format!("{field:?} is not a color name GMT knows")))
+        .map_err(|_| {
+            CptError::at(
+                line,
+                format!(
+                    "{field} is not a color name GMT knows",
+                    field = quoted(field)
+                ),
+            )
+        })
 }
 
 /// A finite number, or `None`.
