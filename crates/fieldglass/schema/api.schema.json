@@ -889,7 +889,7 @@
       ]
     },
     "ErrorLocation": {
-      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::ErrorLocation`].",
+      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::FieldglassErrorLocation`].",
       "properties": {
         "byteOffset": {
           "description": "Where the failing part starts, within the bytes the reader was given:\nthe section's first byte when [`section`](Self::section) is known,\nelse the message's. For a reader opened on one message it counts from\nthat message's start, not the file's.",

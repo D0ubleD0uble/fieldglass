@@ -942,7 +942,7 @@ export type ApiError =
  * the section and its byte offset, and for a data section the template it
  * unpacks; a session reading arrays knows the variable. The same fields say
  * where a validator's finding is (#2003). Built from the reader's
- * `ErrorLocation`.
+ * `FieldglassErrorLocation`.
  */
 export interface ErrorLocation {
   /**
