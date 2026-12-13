@@ -348,25 +348,11 @@ fn an_accumulation_is_at_the_hour_it_ends() {
 /// message is at `0` here, where eccodes puts it at P1.
 #[test]
 fn a_grib1_period_runs_from_p1_to_p2() {
-    let messages = grib1_messages(UV1);
-    let patched: Vec<Vec<u8>> = [
-        (0, 0, 6, 4),
-        (1, 6, 0, 1),
-        (2, 6, 12, 3),
-        (3, 6, 6, 4),
-        (4, 0, 12, 2),
-        (5, 6, 24, 5),
-    ]
-    .iter()
-    .map(|&(i, p1, p2, time_range)| {
-        let mut message = messages[i].to_vec();
-        // PDS octets 19, 20 and 21, after the 8-octet indicator section.
-        message[8 + 18..8 + 21].copy_from_slice(&[p1, p2, time_range]);
-        message
-    })
-    .collect();
-    let session = Session::open(patched.concat()).expect("the patched messages open");
+    let session = Session::open(grib1_periods()).expect("the patched messages open");
     let step = |condition: KeyCondition| found(&session, &MessageFilter::new().step(condition));
+    // `-0` is the number 0, at either end of a period too.
+    assert_eq!(step(one_of(&["-0"])), step(one_of(&["0"])));
+    assert_eq!(step(one_of(&["-0-6", "-0.0-12"])), [0, 4]);
     assert_eq!(
         step(one_of(&["0"])),
         [1],
@@ -435,6 +421,29 @@ fn a_statistic_over_runs_is_at_its_forecast_time() {
     }
     let from_zero_months = rewrite(MONTHLY_ACCUMS, &[(18, 1, 3)]);
     assert_eq!(step(&from_zero_months, &["6"]), [0]);
+}
+
+/// Six messages of `uv_mismatch.grib1` with P1, P2 and the time-range
+/// indicator (PDS octets 19-21) rewritten, as `a_grib1_period_runs_from_p1_to_p2`
+/// describes: periods 0-6, an analysis, 6-12, 6-6, 0-12 and 6-24.
+fn grib1_periods() -> Vec<u8> {
+    let messages = grib1_messages(UV1);
+    [
+        (0, 0, 6, 4),
+        (1, 6, 0, 1),
+        (2, 6, 12, 3),
+        (3, 6, 6, 4),
+        (4, 0, 12, 2),
+        (5, 6, 24, 5),
+    ]
+    .iter()
+    .flat_map(|&(i, p1, p2, time_range)| {
+        let mut message = messages[i].to_vec();
+        // PDS octets 19, 20 and 21, after the 8-octet indicator section.
+        message[8 + 18..8 + 21].copy_from_slice(&[p1, p2, time_range]);
+        message
+    })
+    .collect()
 }
 
 /// The messages of a GRIB1 file, each by the length its indicator section
@@ -693,4 +702,42 @@ fn a_long_stream_is_filtered_in_linear_time() {
     // Generous: about 0.1 s in a debug build here. A quadratic scan of 16,000
     // messages would take minutes.
     assert!(took < std::time::Duration::from_secs(30), "{took:?}");
+}
+
+/// A long list of values costs each message a lookup, not a pass over the
+/// list (#1071 review: a million values over 16,000 messages took 78 s). Here
+/// 16,200 messages, most with a period, against 600,000 values on each of two
+/// keys, a third each text, numbers and periods. Testing every value against
+/// every message is billions of comparisons, tens of seconds in a debug build
+/// for any one of the three kinds; looked up in sets it is about two seconds
+/// here, most of it reading the values.
+#[test]
+fn a_long_list_of_values_is_looked_up_not_scanned() {
+    let copies = 2_700;
+    let session = Session::open(grib1_periods().repeat(copies)).expect("opens");
+    let many = |extra: &str| -> Vec<String> {
+        (0..600_000)
+            .map(|i| match i % 3 {
+                0 => format!("{i}.5"),
+                1 => format!("name{i}"),
+                _ => format!("{}-{}", i + 100, i + 101),
+            })
+            .chain([extra.to_string()])
+            .collect()
+    };
+    let filter = MessageFilter::new()
+        .level(KeyCondition::one_of(many("850.0")))
+        .step(KeyCondition::none_of(many("6")));
+    let started = std::time::Instant::now();
+    let kept = found(&session, &filter);
+    let took = started.elapsed();
+    // Level 850 and a step other than 6: the 6-12h and 0-12h periods, the
+    // third and fifth message of each copy.
+    assert_eq!(kept.len(), 2 * copies);
+    assert!(
+        kept.iter().all(|i| i % 6 == 2 || i % 6 == 4),
+        "{:?}",
+        &kept[..4]
+    );
+    assert!(took < std::time::Duration::from_secs(8), "{took:?}");
 }

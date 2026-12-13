@@ -1407,11 +1407,11 @@ fn p1_to_hours(time_unit: u8, p: i32) -> Option<i32> {
 /// no fixed length (month, year, decade, normal, century) or is not a code
 /// Table 4 names. `p` is an `i32`, so the product fits an `i64`.
 fn unit_seconds(time_unit: u8, p: i32) -> Option<i64> {
-    time_unit_seconds(time_unit).map(|per| i64::from(p) * per)
+    time_range_unit_seconds(time_unit).map(|per| i64::from(p) * per)
 }
 
-/// The length of one GRIB1 time unit (ON388 Table 4, PDS octet 18) in
-/// seconds, or `None` for a unit with no fixed length (month, year, decade,
+/// The length of one GRIB1 time-range unit (ON388 Table 4, PDS octet 18, the
+/// unit of P1 and P2) in seconds, or `None` for a unit with no fixed length (month, year, decade,
 /// normal, century) or a code the table does not name, 255 included.
 ///
 /// The GRIB1 counterpart of `fieldglass_grib2::time_range_unit_seconds`, and
@@ -1419,13 +1419,13 @@ fn unit_seconds(time_unit: u8, p: i32) -> Option<i64> {
 /// second in GRIB2, and a second is 254.
 ///
 /// ```
-/// use fieldglass_grib1::time_unit_seconds;
-/// assert_eq!(time_unit_seconds(1), Some(3_600));
-/// assert_eq!(time_unit_seconds(13), Some(900));
-/// assert_eq!(time_unit_seconds(3), None);
+/// use fieldglass_grib1::time_range_unit_seconds;
+/// assert_eq!(time_range_unit_seconds(1), Some(3_600));
+/// assert_eq!(time_range_unit_seconds(13), Some(900));
+/// assert_eq!(time_range_unit_seconds(3), None);
 /// ```
 #[must_use]
-pub fn time_unit_seconds(time_unit: u8) -> Option<i64> {
+pub fn time_range_unit_seconds(time_unit: u8) -> Option<i64> {
     Some(match time_unit {
         0 => 60,
         1 => 3_600,

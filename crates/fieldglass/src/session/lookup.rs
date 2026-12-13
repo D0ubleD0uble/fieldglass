@@ -13,6 +13,8 @@
 //! ensemble's members can differ in nothing a filter reads. A variable name
 //! that could mean more than one variable is refused with the candidates.
 
+use std::collections::HashSet;
+
 use super::{Session, wrong_addressing};
 use crate::api::{Addressing, MessageFingerprint, MessageInfo, VariableInfo};
 use crate::error::Error;
@@ -223,49 +225,72 @@ impl CompiledFilter<'_> {
     }
 }
 
-/// One condition, with its values read.
+/// One condition, with its values read into sets: a message's key is then
+/// looked up once in each, so a long list of values costs the same for every
+/// message as a short one.
+///
+/// A key equals the condition's values when it equals any one of them, and
+/// it equals a value as text, as a number, as a period, or as `missing`
+/// ([`KeyCondition`]). Those are four independent tests, so the union of
+/// four sets answers what testing each value in turn would.
 struct Compiled<'f> {
     /// `noneOf` rather than `oneOf`.
     negated: bool,
-    values: Vec<Value<'f>>,
+    /// Every value, as text.
+    texts: HashSet<&'f str>,
+    /// Some value is `missing`, `MISSING` or `Missing`.
+    missing: bool,
+    /// The values that read as numbers, by [`number_bits`].
+    numbers: HashSet<u64>,
+    /// The values that read as periods `a-b`, each end by [`number_bits`].
+    periods: HashSet<(u64, u64)>,
 }
 
 impl<'f> Compiled<'f> {
     fn new(condition: &'f KeyCondition) -> Self {
+        let values = condition.values();
         Self {
             negated: matches!(condition, KeyCondition::NoneOf(_)),
-            values: condition.values().iter().map(|v| Value::new(v)).collect(),
+            texts: values.iter().map(String::as_str).collect(),
+            missing: values
+                .iter()
+                .any(|v| matches!(v.as_str(), "missing" | "MISSING" | "Missing")),
+            numbers: values
+                .iter()
+                .filter_map(|v| number(v))
+                .map(number_bits)
+                .collect(),
+            periods: values
+                .iter()
+                .filter_map(|v| period(v))
+                .map(|(start, end)| (number_bits(start), number_bits(end)))
+                .collect(),
         }
     }
 
     /// Whether `key` meets this condition.
     fn holds(&self, key: &Key<'_>) -> bool {
-        self.values.iter().any(|v| key.equals(v)) != self.negated
+        self.equals(key) != self.negated
+    }
+
+    /// Whether `key` equals one of the values.
+    fn equals(&self, key: &Key<'_>) -> bool {
+        (!key.stated && self.missing)
+            || key.text.is_some_and(|text| self.texts.contains(text))
+            || key
+                .number
+                .is_some_and(|n| self.numbers.contains(&number_bits(n)))
+            || key.period.is_some_and(|(start, end)| {
+                self.periods
+                    .contains(&(number_bits(start), number_bits(end)))
+            })
     }
 }
 
-/// One value of a condition, read every way [`KeyCondition`] compares it.
-struct Value<'f> {
-    text: &'f str,
-    /// `missing`, `MISSING` or `Missing`.
-    missing: bool,
-    /// The value as a number, when the whole of it reads as one.
-    number: Option<f64>,
-    /// The value as a period `a-b`, when it reads as one. No text reads as
-    /// both a number and a period: the only `-` a number holds after its
-    /// first character is an exponent's, and `1e` is not a number.
-    period: Option<(f64, f64)>,
-}
-
-impl<'f> Value<'f> {
-    fn new(text: &'f str) -> Self {
-        Self {
-            text,
-            missing: matches!(text, "missing" | "MISSING" | "Missing"),
-            number: number(text),
-            period: period(text),
-        }
-    }
+/// A finite number as a set key: its bits, with `-0` read as `0`, so two
+/// numbers have one key exactly when `==` holds between them.
+fn number_bits(n: f64) -> u64 {
+    (n + 0.0).to_bits()
 }
 
 /// One condition of a [`MessageFilter`]: the key's value is one of these, or
@@ -349,23 +374,6 @@ impl<'a> Key<'a> {
             period: None,
             stated: text.is_some(),
         }
-    }
-
-    /// Whether this key's value is `value`, under [`KeyCondition`]'s rules.
-    // `==` on finite numbers: `number` refuses NaN and the infinities, and a
-    // step's hours come from integer counts, so neither side can be one.
-    #[allow(clippy::float_cmp)]
-    fn equals(&self, value: &Value<'_>) -> bool {
-        if !self.stated && value.missing {
-            return true;
-        }
-        if self.text == Some(value.text) {
-            return true;
-        }
-        if let (Some(have), Some(want)) = (self.number, value.number) {
-            return have == want;
-        }
-        matches!((self.period, value.period), (Some(have), Some(want)) if have == want)
     }
 }
 
@@ -491,7 +499,7 @@ fn hours_between(
 /// without the `grib1` feature, so without it nothing asks.
 fn grib1_unit_seconds(unit: u8) -> Option<i64> {
     #[cfg(feature = "grib1")]
-    return fieldglass_grib1::time_unit_seconds(unit);
+    return fieldglass_grib1::time_range_unit_seconds(unit);
     #[cfg(not(feature = "grib1"))]
     {
         let _ = unit;
