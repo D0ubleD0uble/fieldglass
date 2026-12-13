@@ -183,7 +183,10 @@ fn a_host_can_project_from_the_placement_alone() {
             .map(|(&present, value)| (present == 1).then_some(value))
             .collect();
 
-        let options = fieldglass::render::RenderOptions::new("equirectangular", "nearest");
+        let options = fieldglass::render::RenderOptions::new(
+            fieldglass::Projection::Equirectangular,
+            fieldglass::Resampling::Nearest,
+        );
         let projected = session
             .project(&placed.source(), &values, &options)
             .unwrap_or_else(|e| panic!("{name}: projecting from the placement: {e:?}"));
@@ -241,7 +244,10 @@ fn a_field_alone_is_enough_to_project() {
             .map(|(&present, value)| (present == 1).then_some(value))
             .collect();
 
-        let options = fieldglass::render::RenderOptions::new("equirectangular", "nearest");
+        let options = fieldglass::render::RenderOptions::new(
+            fieldglass::Projection::Equirectangular,
+            fieldglass::Resampling::Nearest,
+        );
         let projected = session
             .project(&source, &values, &options)
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));

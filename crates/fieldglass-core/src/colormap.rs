@@ -66,37 +66,9 @@ impl ColormapKind {
     }
 }
 
-/// How a value maps onto its `[0, 1]` colormap position: `Linear` spreads the
-/// range evenly, `Log10` spreads `log10(value)` evenly so quantities spanning
-/// orders of magnitude (precipitation, AOD, chlorophyll) get resolvable color
-/// across their whole range. Under `Log10` a non-positive value has no
-/// logarithm and paints as missing (see [`scale_position`]).
-///
-/// `#[non_exhaustive]`, so a later release can add a scale without a breaking
-/// change. A caller that transforms values itself, as a shader host does,
-/// calls [`ScaleMode::transform`] rather than matching on the mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[non_exhaustive]
-pub enum ScaleMode {
-    /// Color position is the value's position in the range.
-    #[default]
-    Linear,
-    /// Color position is `log10(value)`'s position in the range; a
-    /// non-positive value paints as missing.
-    Log10,
-}
+pub use crate::scale_mode::ScaleMode;
 
 impl ScaleMode {
-    /// Stable lowercase tag for the napi / UI layer — the wire value.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            ScaleMode::Linear => "linear",
-            ScaleMode::Log10 => "log10",
-        }
-    }
-
     /// `v` in the space this scale interpolates over, or `None` when it has no
     /// place there: a non-finite value under any scale, and under
     /// [`ScaleMode::Log10`] a non-positive one, which has no logarithm.
@@ -108,20 +80,6 @@ impl ScaleMode {
     /// fixed breaks.
     pub fn transform(self, v: f64) -> Option<f64> {
         transformed(v, self)
-    }
-
-    /// Whether this scale places a value by its logarithm. Under one, a value
-    /// at or below zero has no place, and a range centered on a value is
-    /// symmetric in the logarithm, whatever its base.
-    ///
-    /// What a color-range rule asks of a scale, so a scale a later release
-    /// adds is answered here rather than taken as linear by a comparison with
-    /// [`ScaleMode::Log10`].
-    pub fn is_logarithmic(self) -> bool {
-        match self {
-            ScaleMode::Linear => false,
-            ScaleMode::Log10 => true,
-        }
     }
 }
 

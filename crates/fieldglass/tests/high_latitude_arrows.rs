@@ -71,7 +71,10 @@ fn across_the_pole() -> (Vec<Option<f64>>, Vec<Option<f64>>) {
 }
 
 fn options(projection: &str, center_lat: Option<f64>) -> RenderOptions {
-    let mut o = RenderOptions::new(projection, "nearest");
+    let mut o = RenderOptions::new(
+        projection.parse().expect("a projection"),
+        fieldglass::Resampling::Nearest,
+    );
     o.width = Some(720);
     o.height = Some(360);
     o.center_lat = center_lat;

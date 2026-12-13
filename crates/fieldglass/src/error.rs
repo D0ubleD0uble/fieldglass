@@ -568,6 +568,14 @@ impl std::error::Error for Error {
     }
 }
 
+/// A string option no vocabulary holds is an [`Error::InvalidOption`], worded
+/// with the nearest name when there is one (#1075).
+impl From<fieldglass_core::UnknownName> for Error {
+    fn from(e: fieldglass_core::UnknownName) -> Self {
+        Self::invalid_option(e.to_string())
+    }
+}
+
 impl From<FieldglassError> for Error {
     fn from(e: FieldglassError) -> Self {
         // The place is lifted out into `location`, and the error behind it is

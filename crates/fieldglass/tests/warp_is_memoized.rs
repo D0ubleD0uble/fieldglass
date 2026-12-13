@@ -72,7 +72,10 @@ fn on<'a>(field: &'a Field, geometry: &'a GridGeometry) -> Source<'a> {
 }
 
 fn options(projection: &str) -> RenderOptions {
-    RenderOptions::new(projection, "nearest")
+    RenderOptions::new(
+        projection.parse().expect("a projection"),
+        fieldglass::Resampling::Nearest,
+    )
 }
 
 /// `memo.project` answers what `render::project` answers, to the bit.
@@ -109,14 +112,14 @@ fn assert_projects_as_fresh(
 fn color_changes(projection: &str) -> Vec<RenderOptions> {
     let mut out = Vec::new();
     let mut o = options(projection);
-    o.colormap = Some("turbo".into());
+    o = o.with_colormap(fieldglass::ColormapChoice::Named("turbo".into()));
     out.push(o.clone());
     o.reverse_colormap = Some(true);
     out.push(o.clone());
-    o.scale_mode = Some("log10".into());
+    o.scale_mode = fieldglass::ScaleMode::Log10;
     o.range_min = Some(0.01);
     out.push(o.clone());
-    o.scale_mode = None;
+    o.scale_mode = fieldglass::ScaleMode::Linear;
     o.range_min = Some(0.1);
     o.range_max = Some(0.6);
     out.push(o.clone());
@@ -213,7 +216,7 @@ fn what_the_warp_depends_on_makes_a_new_plan() {
     // A lookup grid samples nearest whatever is asked, so asking for bilinear
     // is the same warp, and is served from the same plan.
     let mut bilinear = window.clone();
-    bilinear.resampling = "bilinear".into();
+    bilinear.resampling = fieldglass::Resampling::Bilinear;
     assert_projects_as_fresh(&memo, &geometry, field, &bilinear);
     assert_eq!(
         memo.plans_made(),
@@ -263,14 +266,14 @@ fn bilinear_on_a_grid_that_blends_makes_a_new_plan() {
     let memo = WarpMemo::new();
     let mut o = options("equirectangular");
     assert_projects_as_fresh(&memo, &geometry, &field, &o);
-    o.resampling = "bilinear".into();
+    o.resampling = fieldglass::Resampling::Bilinear;
     assert_projects_as_fresh(&memo, &geometry, &field, &o);
     assert_eq!(
         memo.plans_made(),
         2,
         "a blend reads other cells than nearest"
     );
-    o.colormap = Some("plasma".into());
+    o = o.with_colormap(fieldglass::ColormapChoice::Named("plasma".into()));
     assert_projects_as_fresh(&memo, &geometry, &field, &o);
     assert_eq!(
         memo.plans_made(),
@@ -515,13 +518,13 @@ fn a_new_orthographic_center_latitude_or_polar_hemisphere_makes_a_new_plan() {
     expect_new_plan(&ortho, "a new center latitude alone");
 
     let mut polar = options("polar_stereographic");
-    polar.projection_preset = Some("north".into());
+    polar.projection_preset = Some("north".parse().expect("a preset"));
     expect_new_plan(&polar, "a polar target");
-    polar.projection_preset = Some("south".into());
+    polar.projection_preset = Some("south".parse().expect("a preset"));
     expect_new_plan(&polar, "the other pole alone");
 
     // And a color change on the last one is free.
-    polar.colormap = Some("turbo".into());
+    polar = polar.with_colormap(fieldglass::ColormapChoice::Named("turbo".into()));
     assert_projects_as_fresh(&memo, &geometry, field, &polar);
     assert_eq!(memo.plans_made(), made, "a color change plans nothing");
 }
@@ -588,7 +591,7 @@ fn a_probe_with_no_draw_builds_the_target_once() {
         assert_probes_as_fresh(&memo, &geometry, other, &o);
     }
     let mut flipped = o.clone();
-    flipped.flip_y = true;
+    flipped.orientation = fieldglass::Orientation::Flipped;
     assert_probes_as_fresh(&memo, &geometry, field, &flipped);
     assert_eq!(memo.targets_built(), 1);
 
@@ -625,9 +628,9 @@ fn what_the_warp_depends_on_builds_a_new_probe_target() {
     ortho.center_lat = Some(60.0);
     expect_new_target(&ortho, "a new center latitude alone");
     let mut polar = options("polar_stereographic");
-    polar.projection_preset = Some("north".into());
+    polar.projection_preset = Some("north".parse().expect("a preset"));
     expect_new_target(&polar, "a polar target");
-    polar.projection_preset = Some("south".into());
+    polar.projection_preset = Some("south".parse().expect("a preset"));
     expect_new_target(&polar, "the other pole alone");
     let mut window = options("equirectangular");
     window.bounds_lat_min = Some(60.0);
@@ -641,7 +644,7 @@ fn what_the_warp_depends_on_builds_a_new_probe_target() {
 
     // A lookup grid samples nearest whatever is asked: the same key.
     let mut bilinear = window.clone();
-    bilinear.resampling = "bilinear".into();
+    bilinear.resampling = fieldglass::Resampling::Bilinear;
     assert_probes_as_fresh(&memo, &geometry, field, &bilinear);
     assert_eq!(memo.targets_built(), built, "bilinear on a lookup grid");
 
@@ -673,7 +676,7 @@ fn another_grid_or_a_blend_builds_a_new_probe_target() {
         );
     }
     assert_eq!(memo.targets_built(), 2, "another grid builds again");
-    o.resampling = "bilinear".into();
+    o.resampling = fieldglass::Resampling::Bilinear;
     assert_probes_as_fresh(
         &memo,
         &Arc::new(lambert.georef.geometry.clone()),

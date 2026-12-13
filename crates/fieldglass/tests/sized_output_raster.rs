@@ -53,7 +53,10 @@ impl Subject {
 
 /// The CONUS window, optionally at a named size.
 fn conus(size: Option<(u32, u32)>) -> RenderOptions {
-    let mut o = RenderOptions::new("equirectangular", "bilinear");
+    let mut o = RenderOptions::new(
+        fieldglass::Projection::Equirectangular,
+        fieldglass::Resampling::Bilinear,
+    );
     let (lat_min, lat_max, lon_min, lon_max) = CONUS;
     o.bounds_lat_min = Some(lat_min);
     o.bounds_lat_max = Some(lat_max);
@@ -313,7 +316,10 @@ fn an_unnamed_size_renders_exactly_as_before() {
 fn the_source_view_ignores_a_named_size() {
     let gfs = subject(GFS);
     for size in [None, Some(SIZE)] {
-        let mut o = RenderOptions::new("source", "nearest");
+        let mut o = RenderOptions::new(
+            fieldglass::Projection::Source,
+            fieldglass::Resampling::Nearest,
+        );
         if let Some((width, height)) = size {
             o.width = Some(width);
             o.height = Some(height);
@@ -334,7 +340,7 @@ fn the_values_only_warp_takes_a_named_size() {
     let gfs = subject(GFS);
     let (lat_min, lat_max, lon_min, lon_max) = CONUS;
 
-    let mut options = fieldglass::WarpOptions::new(true);
+    let mut options = fieldglass::WarpOptions::new(fieldglass::Resampling::Bilinear);
     options.bounds = Some([lat_min, lat_max, lon_min, lon_max]);
     let plain = Session::open(std::fs::read(GFS).expect("reads"))
         .expect("opens")
@@ -380,7 +386,7 @@ fn a_half_stated_size_is_refused_by_both_option_types() {
             .expect_err("render refuses {width:?} × {height:?}");
         assert_eq!(err.code(), "invalid_option");
 
-        let mut warp = fieldglass::WarpOptions::new(true);
+        let mut warp = fieldglass::WarpOptions::new(fieldglass::Resampling::Bilinear);
         warp.width = width;
         warp.height = height;
         let err = Session::open(std::fs::read(GFS).expect("reads"))

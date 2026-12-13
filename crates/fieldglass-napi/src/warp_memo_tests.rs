@@ -872,7 +872,7 @@ fn a_probe_of_a_curvilinear_slice_reads_the_kept_plan() {
     }
     // Flipped, and asking for a blend the grid cannot do.
     assert_probes_as_uncached(fresh, &targets[0], || RenderOptions {
-        flip_y: true,
+        orientation: Some("flipped".into()),
         resampling: "bilinear".into(),
         ..opts("equirectangular")
     });
@@ -1035,7 +1035,7 @@ fn a_probe_only_session_on_a_curvilinear_slice_builds_one_target() {
         assert_probe_only_session_builds_one_target(fresh, &targets[0], || opts(projection));
     }
     assert_probe_only_session_builds_one_target(fresh, &targets[0], || RenderOptions {
-        flip_y: true,
+        orientation: Some("flipped".into()),
         resampling: "bilinear".into(),
         ..opts("equirectangular")
     });
@@ -1224,7 +1224,7 @@ fn overlays_of_a_curvilinear_slice_build_one_target() {
             fresh,
             &targets[0],
             || RenderOptions {
-                flip_y: true,
+                orientation: Some("flipped".into()),
                 resampling: "bilinear".into(),
                 ..opts("equirectangular")
             },

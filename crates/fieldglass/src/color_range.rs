@@ -118,8 +118,9 @@ pub fn full_field_extremes(
 /// before any warp — `Field::stats`, or `min_max_ignoring_mask` over the
 /// values a host decoded; `None` when no cell is present. `min`, `max` and
 /// `center` are the caller's, each `None` when not given. `log10` is whether
-/// the scale is logarithmic: what `ScaleMode::is_logarithmic` answers, named
-/// rather than linked because `ScaleMode` is behind `render` and this is not.
+/// the scale is logarithmic: what [`ScaleMode::is_logarithmic`] answers.
+///
+/// [`ScaleMode::is_logarithmic`]: fieldglass_core::ScaleMode::is_logarithmic
 ///
 /// The returned range has its counts at zero: the painter fills them, in the
 /// pass that colors the cells (`ColorRange::counted`, behind `render`).
@@ -382,23 +383,6 @@ pub fn color_range(
         present: 0,
         total: 0,
     })
-}
-
-/// Whether a scale name asks for log10: `None` and `"linear"` do not, and any
-/// other name is refused.
-///
-/// The one scale parser (#880 item 5). Here rather than in `render` because
-/// contours take a scale too (it decides what range they may be spaced over)
-/// and are behind `analysis` alone.
-pub(crate) fn scale_is_log10(name: Option<&str>) -> Result<bool, Error> {
-    match name {
-        None | Some("linear") => Ok(false),
-        Some("log10") => Ok(true),
-        Some(other) => Err(Error::invalid_option(format!(
-            "unknown scale mode {other} (expected \"linear\" or \"log10\")",
-            other = fieldglass_core::quoted(other)
-        ))),
-    }
 }
 
 /// The fewest significant figures the extension's color bar writes an end

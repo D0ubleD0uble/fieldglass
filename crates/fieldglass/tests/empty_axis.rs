@@ -124,7 +124,11 @@ fn painting_a_field_with_no_cells_is_refused() {
     field.values = Values::F64(Vec::new());
     field.mask.clear();
     let err = session
-        .render(&field, &PaletteOptions::default(), false)
+        .render(
+            &field,
+            &PaletteOptions::default(),
+            fieldglass::Orientation::NorthUp,
+        )
         .expect_err("no cells");
     assert_eq!(err.code(), "unsupported", "{err}");
     assert_eq!(

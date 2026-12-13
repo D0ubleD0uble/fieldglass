@@ -31,7 +31,7 @@ fn range(min: Option<f64>, max: Option<f64>) -> PaletteOptions {
 
 fn log10(min: Option<f64>, max: Option<f64>) -> PaletteOptions {
     let mut o = range(min, max);
-    o.scale = Some("log10".to_string());
+    o.scale = fieldglass::ScaleMode::Log10;
     o
 }
 
@@ -61,7 +61,9 @@ fn an_empty_field_paints_transparent_with_no_range() {
         .expect("aligned");
     assert_eq!(empty.stats.valid_count, 0);
     for options in [range(None, None), log10(None, None)] {
-        let raster = session.render(&empty, &options, false).expect("renders");
+        let raster = session
+            .render(&empty, &options, fieldglass::Orientation::NorthUp)
+            .expect("renders");
         assert!(raster.rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 0));
         assert_eq!((raster.range.used_min, raster.range.used_max), (None, None));
         assert_eq!(raster.range.range_source, RangeSource::Auto);
@@ -81,7 +83,11 @@ fn one_manual_end_takes_the_other_from_the_data() {
     let (session, field) = gfs();
     let (lo, hi) = stats(&field);
     let raster = session
-        .render(&field, &range(Some(76711.0), None), false)
+        .render(
+            &field,
+            &range(Some(76711.0), None),
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("renders");
     assert_eq!(raster.range.used(), Some((76711.0, hi)));
     assert_eq!(raster.range.range_source, RangeSource::ManualMin);
@@ -90,7 +96,11 @@ fn one_manual_end_takes_the_other_from_the_data() {
         .expect("palette");
     assert_eq!((palette.t0, palette.t1), (lo, 60000.0));
 
-    let (message, refusal) = refused(session.render(&field, &range(Some(100000.0), None), false));
+    let (message, refusal) = refused(session.render(
+        &field,
+        &range(Some(100000.0), None),
+        fieldglass::Orientation::NorthUp,
+    ));
     // The data's end as the color bar writes it (#1053): four figures, or
     // the whole part in full where it has more (#1432).
     assert_eq!(hi, 99919.6);
@@ -119,7 +129,11 @@ fn an_inverted_or_zero_width_manual_range_is_refused() {
         );
         assert!(message.contains(&format!("minimum {lo}")), "{message}");
         assert!(message.contains(&format!("maximum {hi}")), "{message}");
-        refused(session.render(&field, &range(Some(lo), Some(hi)), false));
+        refused(session.render(
+            &field,
+            &range(Some(lo), Some(hi)),
+            fieldglass::Orientation::NorthUp,
+        ));
     }
 }
 
@@ -158,23 +172,30 @@ fn a_non_finite_end_or_a_log10_floor_at_zero_is_refused() {
 fn both_option_types_word_a_misspelling_the_same_way() {
     let (session, field) = gfs();
     let mut palette = PaletteOptions::default();
-    palette.colormap = Some("viridiss".to_string());
+    palette = palette.with_colormap(fieldglass::ColormapChoice::Named("viridiss".into()));
     let from_palette = session.palette(&field, &palette).unwrap_err();
     let mut render = fieldglass::RenderOptions::default();
-    render.colormap = Some("viridiss".to_string());
+    render = render.with_colormap(fieldglass::ColormapChoice::Named("viridiss".into()));
     let from_render = fieldglass::ResolvedOptions::parse(&render).unwrap_err();
     assert_eq!(from_palette.message(), from_render.message());
     assert!(from_palette.range_refusal().is_none());
 
-    let mut palette = PaletteOptions::default();
-    palette.scale = Some("log2".to_string());
-    let mut render = fieldglass::RenderOptions::default();
-    render.scale_mode = Some("log2".to_string());
-    assert_eq!(
-        session.palette(&field, &palette).unwrap_err().message(),
-        fieldglass::ResolvedOptions::parse(&render)
-            .unwrap_err()
-            .message()
+    // A scale is typed (#1075), so an unknown one is refused as either
+    // option type is read, in the same words.
+    let palette = serde_json::from_value::<PaletteOptions>(serde_json::json!({
+        "scale": "log2"
+    }))
+    .unwrap_err();
+    let render = serde_json::from_value::<fieldglass::RenderOptions>(serde_json::json!({
+        "projection": "source",
+        "resampling": "nearest",
+        "scaleMode": "log2"
+    }))
+    .unwrap_err();
+    assert_eq!(palette.to_string(), render.to_string());
+    assert!(
+        palette.to_string().contains("did you mean \"log10\"?"),
+        "{palette}"
     );
 }
 
@@ -185,7 +206,7 @@ fn both_option_types_word_a_misspelling_the_same_way() {
 fn the_range_is_the_whole_fields_and_contours_share_it() {
     let (session, field) = gfs();
     let (lo, hi) = stats(&field);
-    let mut window = WarpOptions::new(false);
+    let mut window = WarpOptions::new(fieldglass::Resampling::Nearest);
     window.bounds = Some([30.0, 60.0, -10.0, 30.0]);
     let warped = session.warp(&field, &window).expect("warps");
     let in_window = fieldglass::min_max_ignoring_mask(
@@ -255,7 +276,11 @@ fn the_range_result_counts_the_cells_it_clamps() {
     let (session, field) = gfs();
     let (lo, hi) = (60000.0, 90000.0);
     let raster = session
-        .render(&field, &range(Some(lo), Some(hi)), false)
+        .render(
+            &field,
+            &range(Some(lo), Some(hi)),
+            fieldglass::Orientation::NorthUp,
+        )
         .expect("renders");
     let values = field.values.to_f64();
     let present: Vec<f64> = values
@@ -289,7 +314,9 @@ fn a_center_centers_the_range() {
     let (lo, hi) = stats(&field);
     let mut o = range(None, None);
     o.center = Some(80000.0);
-    let raster = session.render(&field, &o, false).expect("renders");
+    let raster = session
+        .render(&field, &o, fieldglass::Orientation::NorthUp)
+        .expect("renders");
     let reach = (80000.0 - lo).max(hi - 80000.0);
     assert_eq!(
         raster.range.used(),
@@ -315,12 +342,14 @@ fn a_palette_reports_the_range_render_paints_over() {
         ("log10", log10(Some(60000.0), None)),
         ("centered", centered),
     ] {
-        let raster = session.render(&field, &o, false).expect("renders");
+        let raster = session
+            .render(&field, &o, fieldglass::Orientation::NorthUp)
+            .expect("renders");
         let r = session.palette_range(&field, &o).expect("a range");
         assert_eq!(r, raster.range, "{label}");
         let p = session.palette(&field, &o).expect("a palette");
         let (lo, hi) = r.used().expect("a range to paint over");
-        let (t0, t1) = if o.scale.as_deref() == Some("log10") {
+        let (t0, t1) = if o.scale == fieldglass::ScaleMode::Log10 {
             (lo.log10(), hi.log10())
         } else {
             (lo, hi)
@@ -376,7 +405,12 @@ fn a_display_palette_reports_the_range_render_display_paints_over() {
         .expect("a coarse field");
     for o in [range(None, None), range(Some(270.0), Some(300.0))] {
         let raster = session
-            .render_display(&coarse, Some(&full.stats), &o, false)
+            .render_display(
+                &coarse,
+                Some(&full.stats),
+                &o,
+                fieldglass::Orientation::NorthUp,
+            )
             .expect("renders");
         let r = session
             .palette_display_range(&coarse, Some(&full.stats), &o)

@@ -122,7 +122,7 @@ suite("One handle for every container (#1073)", () => {
     // A sliceIndices of the wrong length.
     assert.strictEqual(codeOf(() => netcdf.decodeSlice(at(sst.index, [0, 0]))), "invalid_option");
     assert.strictEqual(
-      codeOf(() => netcdf.renderGrid(at(sst.index, [0]), { projection: "source", resampling: "nearest", flipY: false })),
+      codeOf(() => netcdf.renderGrid(at(sst.index, [0]), { projection: "source", resampling: "nearest", orientation: "north_up" })),
       "invalid_option",
     );
     // A color table that does not parse.
@@ -139,7 +139,7 @@ suite("One handle for every container (#1073)", () => {
     assert.strictEqual(codeOf(() => netcdf.message(0)), "wrong_addressing");
     assert.strictEqual(codeOf(() => grib.decodeSlice(slice)), "wrong_addressing");
     assert.strictEqual(
-      codeOf(() => grib.renderGrid(slice, { projection: "source", resampling: "nearest", flipY: false })),
+      codeOf(() => grib.renderGrid(slice, { projection: "source", resampling: "nearest", orientation: "north_up" })),
       "wrong_addressing",
     );
     // The listings answer empty for a message stream rather than refusing.
@@ -223,7 +223,7 @@ suite("One handle for every container (#1073)", () => {
 
     const csv = grib.exportCsv(0, "matrix");
     assert.ok(csv instanceof Uint8Array && !Buffer.isBuffer(csv), "CSV is a Uint8Array");
-    const raster = grib.renderGrid(0, { projection: "source", resampling: "nearest", flipY: false });
+    const raster = grib.renderGrid(0, { projection: "source", resampling: "nearest", orientation: "north_up" });
     assert.ok(raster.rgba instanceof Uint8Array && !Buffer.isBuffer(raster.rgba), "rgba is a Uint8Array");
 
     const netcdf = native.open(fixture("ersst_v5_187001_cdf1.nc"));
@@ -259,7 +259,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const slice = {
       variable: sst.index,
@@ -389,7 +389,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const slice = {
       variable: sst.index,
@@ -453,7 +453,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const netcdf = native.open(fixture("ersst_v5_187001_cdf1.nc"));
     const sst = netcdf.variables()[0];
@@ -504,7 +504,7 @@ suite("One handle for every container (#1073)", () => {
     const render: RenderOptions = {
       projection: "source",
       resampling: "nearest",
-      flipY: false,
+      orientation: "north_up",
     };
     const slice = {
       variable: sst.index,

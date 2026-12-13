@@ -235,7 +235,7 @@ function assertWithinPage(d: Layout, what: string): void {
 async function assertClicksHit(d: Drawn, what: string): Promise<void> {
   const cols = d.grid.width as number;
   const rows = d.grid.height as number;
-  const flip = d.grid.options?.flipY === true;
+  const flip = d.grid.options?.orientation === "flipped";
   const slackX = d.width / cols < 4 ? 1 : 0;
   const slackY = d.height / rows < 4 ? 1 : 0;
   // Cell centers: the first and last of each axis, and one between.

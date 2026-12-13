@@ -74,7 +74,10 @@ fn solid_rotation() -> (Vec<Option<f64>>, Vec<Option<f64>>) {
 }
 
 fn options(projection: &str) -> RenderOptions {
-    let mut o = RenderOptions::new(projection, "nearest");
+    let mut o = RenderOptions::new(
+        projection.parse().expect("a projection"),
+        fieldglass::Resampling::Nearest,
+    );
     o.width = Some(400);
     o.height = Some(300);
     o
@@ -262,7 +265,10 @@ fn grid_relative_and_earth_relative_part_company_on_a_lambert_grid() {
     let (u, v) = (vec![Some(0.0); cells], vec![Some(10.0); cells]);
     // The source projection paints grid point (i, j) at pixel (i, j), so "along
     // the grid's columns" is exactly "straight up the raster" there.
-    let options = RenderOptions::new("source", "nearest");
+    let options = RenderOptions::new(
+        fieldglass::Projection::Source,
+        fieldglass::Resampling::Nearest,
+    );
     let mut grid_relative = VectorOptions::new();
     grid_relative.grid_relative = true;
     grid_relative.spacing = Some(6);
@@ -413,7 +419,11 @@ fn every_view() -> Vec<(String, RenderOptions)> {
     ] {
         for flip_y in [false, true] {
             let mut o = options(projection);
-            o.flip_y = flip_y;
+            o.orientation = if flip_y {
+                fieldglass::Orientation::Flipped
+            } else {
+                fieldglass::Orientation::NorthUp
+            };
             views.push((format!("{projection}, flip_y {flip_y}"), o));
         }
     }
@@ -816,10 +826,16 @@ fn the_key_is_the_longest_arrow_on_the_gfs_fixture() {
     ] {
         views.push((
             projection.to_string(),
-            RenderOptions::new(projection, "nearest"),
+            RenderOptions::new(
+                projection.parse().expect("a projection"),
+                fieldglass::Resampling::Nearest,
+            ),
         ));
     }
-    let mut south = RenderOptions::new("polar_stereographic", "nearest");
+    let mut south = RenderOptions::new(
+        fieldglass::Projection::PolarStereographic,
+        fieldglass::Resampling::Nearest,
+    );
     south.center_lat = Some(-90.0);
     views.push(("south polar stereographic".to_string(), south));
     for (what, o) in views {
@@ -866,7 +882,10 @@ fn a_deep_zoom_holds_a_full_length_arrow_to_a_quarter_of_the_map() {
     let source = field.source();
     for projection in ["equirectangular", "web_mercator"] {
         // 0.01° across, centered on the sampled cell at (0°, 180°).
-        let mut o = RenderOptions::new(projection, "nearest");
+        let mut o = RenderOptions::new(
+            projection.parse().expect("a projection"),
+            fieldglass::Resampling::Nearest,
+        );
         o.width = Some(720);
         o.height = Some(365);
         o.bounds_lat_min = Some(-0.0025);
@@ -961,7 +980,10 @@ fn a_whole_map_arrow_on_the_gfs_fixture_is_about_a_twelfth_of_the_map() {
         "robinson",
         "equal_earth",
     ] {
-        let o = RenderOptions::new(projection, "nearest");
+        let o = RenderOptions::new(
+            projection.parse().expect("a projection"),
+            fieldglass::Resampling::Nearest,
+        );
         let arrows = vector_polylines(
             &source,
             &values,

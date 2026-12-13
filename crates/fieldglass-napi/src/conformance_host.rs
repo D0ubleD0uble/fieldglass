@@ -210,7 +210,7 @@ fn render_options(args: &Args) -> RenderOptions {
         center_lat: None,
         center_lon: None,
         resampling: "nearest".to_string(),
-        flip_y: args.flip_y.unwrap_or(false),
+        orientation: Some(args.orientation.unwrap_or_default().as_str().to_string()),
         range_min: args.range_min,
         range_max: args.range_max,
         range_center: None,
@@ -221,7 +221,7 @@ fn render_options(args: &Args) -> RenderOptions {
         colormap: args.colormap.clone(),
         colormap_table: args.colormap_table.clone(),
         reverse_colormap: args.reversed,
-        scale_mode: args.scale.clone(),
+        scale_mode: args.scale.map(|s| s.as_str().to_string()),
         width: None,
         height: None,
     }

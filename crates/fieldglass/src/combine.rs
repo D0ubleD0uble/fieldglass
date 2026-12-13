@@ -77,43 +77,14 @@ pub fn combine_ops() -> Vec<CombineOpInfo> {
 /// Here rather than in each host, because "unknown combine op" is exactly the
 /// kind of message two bindings word differently and then answer differently
 /// (#342). The list in the message is built from [`CombineOp::ALL`], so an op
-/// added to the enum appears in the refusal as well as in [`combine_ops`].
+/// added to the enum appears in the refusal as well as in [`combine_ops`], and
+/// a tag one slip from an op names it (#1075).
 ///
 /// # Errors
 ///
 /// [`Error::InvalidOption`] for a tag [`CombineOp::from_wire`] does not know.
 pub fn op_from_wire(tag: &str) -> Result<CombineOp, Error> {
-    CombineOp::from_wire(tag).ok_or_else(|| {
-        Error::invalid_option(format!(
-            "unknown combine op {tag} (expected {})",
-            known_tags(),
-            tag = fieldglass_core::quoted(tag)
-        ))
-    })
-}
-
-/// `"a", "b", "c", or "d"` over every tag in [`CombineOp::ALL`].
-///
-/// Punctuated by position rather than by a slice pattern on purpose: a
-/// `split_last` form needs an empty arm and a one-element arm that
-/// `[CombineOp; 5]` can never reach, and an arm no test can reach is an arm
-/// nobody can say is right.
-fn known_tags() -> String {
-    let n = CombineOp::ALL.len();
-    CombineOp::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, op)| {
-            let separator = if i == 0 {
-                ""
-            } else if i + 1 == n {
-                ", or "
-            } else {
-                ", "
-            };
-            format!("{separator}{}", fieldglass_core::quoted(op.as_str()))
-        })
-        .collect()
+    tag.parse().map_err(Error::from)
 }
 
 /// Combine two aligned rasters into the engine's own cell shape.
@@ -516,6 +487,12 @@ mod tests {
              CombineOp::ALL so it cannot fall behind the enum"
         );
         assert!(op_from_wire("").is_err());
+        let e = op_from_wire("mena").expect_err("a slip");
+        assert!(
+            e.message()
+                .starts_with("unknown combine op \"mena\"; did you mean \"mean\"? (expected"),
+            "{e}"
+        );
     }
 
     /// The gate accepts what aligns and names what does not — one case per

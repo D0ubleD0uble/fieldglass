@@ -113,7 +113,7 @@ for (const [what, options] of [['reduction: 0', { reduction: 0 }], ['no options'
 }
 
 // --- drawing ------------------------------------------------------------------
-const painted = handle.renderDisplay(coarse, stats, { colormap: 'viridis' }, false);
+const painted = handle.renderDisplay(coarse, stats, { colormap: 'viridis' }, 'north_up');
 const { rgba } = painted;
 equal('renderDisplay paints the coarse raster', [rgba.length, painted.width, painted.height], [
   coarse.ni() * coarse.nj() * 4,
@@ -143,8 +143,8 @@ equal('counted over the coarse cells', [painted.range.total, painted.range.prese
 equal('the overshoot is counted above', painted.range.above > 0, true);
 
 // One window at one size, for both fields: they cover the same ground.
-const window = handle.warp(full, { bilinear: false }).bounds;
-const box = { bilinear: true, bounds: window, width: 200, height: 150 };
+const window = handle.warp(full, { resampling: 'nearest' }).bounds;
+const box = { resampling: 'bilinear', bounds: window, width: 200, height: 150 };
 const fullWarp = handle.warp(full, box);
 const coarseWarp = handle.warpDisplay(coarse, box);
 equal('warpDisplay hands back the raster asked for', [coarseWarp.width, coarseWarp.height, coarseWarp.bounds], [200, 150, fullWarp.bounds]);
@@ -152,6 +152,49 @@ equal('as typed arrays', [coarseWarp.values.constructor.name, coarseWarp.mask.co
 const present = (m) => m.reduce((n, v) => n + v, 0);
 const lost = Math.abs(present(fullWarp.mask) - present(coarseWarp.mask)) / present(fullWarp.mask);
 equal('and covers the ground the full field covers', lost < 0.02, true);
+
+// --- typed options (#1075) ------------------------------------------------------
+// A name no choice holds throws with the nearest, and the forms the names
+// replaced throw rather than read as a default.
+const refusal = (call) => {
+  const e = thrown(call);
+  return e && [e.code, e.message];
+};
+const drawn = handle.renderDisplay(coarse, stats, {}, 'north_up');
+const turned = handle.renderDisplay(coarse, stats, {}, 'flipped');
+const rowBytes = drawn.width * 4;
+equal(
+  'a flipped render is the north-up one turned over',
+  Array.from(turned.rgba.slice(0, rowBytes)),
+  Array.from(drawn.rgba.slice(drawn.rgba.length - rowBytes)),
+);
+equal('a left-out orientation is north up', Array.from(handle.renderDisplay(coarse, stats, {}).rgba), Array.from(drawn.rgba));
+equal('the flipY boolean is refused', refusal(() => handle.renderDisplay(coarse, stats, {}, true))?.[0], 'invalid_option');
+equal(
+  'an orientation one slip away is named',
+  refusal(() => handle.renderDisplay(coarse, stats, {}, 'north-up')),
+  ['invalid_option', 'unknown orientation "north-up"; did you mean "north_up"? (expected "north_up" or "flipped")'],
+);
+equal(
+  'the bilinear key the warp no longer takes is refused',
+  refusal(() => handle.warp(full, { bilinear: false }))?.[0],
+  'invalid_option',
+);
+equal(
+  'a resampling one slip away is named',
+  /did you mean "bilinear"\?/.test(refusal(() => handle.warp(full, { resampling: 'bilnear' }))?.[1] ?? ''),
+  true,
+);
+equal(
+  'a scale one slip away is named',
+  /did you mean "log10"\?/.test(refusal(() => handle.palette(full, { scale: 'log' }))?.[1] ?? ''),
+  true,
+);
+equal(
+  'a combine op one slip away is named',
+  /did you mean "mean"\?/.test(refusal(() => handle.combine(full, full, 'mena'))?.[1] ?? ''),
+  true,
+);
 
 // --- refusals -----------------------------------------------------------------
 equal(
@@ -162,18 +205,18 @@ equal(
 for (const bad of [[0, 1], 'stats', 3]) {
   equal(
     `stats ${JSON.stringify(bad)} are invalid_option`,
-    thrown(() => handle.renderDisplay(coarse, bad, {}, false))?.code,
+    thrown(() => handle.renderDisplay(coarse, bad, {}, 'north_up'))?.code,
     'invalid_option',
   );
 }
 equal(
   'stats that are not a Stats object are invalid_option',
-  thrown(() => handle.renderDisplay(coarse, { min: 'cold' }, {}, false))?.code,
+  thrown(() => handle.renderDisplay(coarse, { min: 'cold' }, {}, 'north_up'))?.code,
   'invalid_option',
 );
 equal(
   'both ends manual needs no stats',
-  handle.renderDisplay(coarse, null, { min: 270, max: 320 }, false).rgba.length,
+  handle.renderDisplay(coarse, null, { min: 270, max: 320 }, 'north_up').rgba.length,
   coarse.ni() * coarse.nj() * 4,
 );
 const simple = wasm.open(new Uint8Array(readFileSync(SIMPLE)));
@@ -212,7 +255,7 @@ for (const [what, make] of [
     ['decodeDisplay', (bad) => handle.decodeDisplay(0, bad)],
     ['warp', (bad) => handle.warp(full, bad)],
     ['palette', (bad) => handle.palette(full, bad)],
-    ['renderDisplay stats', (bad) => handle.renderDisplay(coarse, bad, {}, false)],
+    ['renderDisplay stats', (bad) => handle.renderDisplay(coarse, bad, {}, 'north_up')],
   ]) {
     const e = thrown(() => read(make()));
     equal(`${call} refuses ${what}`, [e?.code, String(e?.message).includes('it is not an object')], ['invalid_option', true]);
@@ -232,7 +275,7 @@ for (const [what, make] of [
     ['decodeDisplay', (bad) => handle.decodeDisplay(0, bad)],
     ['warp', (bad) => handle.warp(full, bad)],
     ['palette', (bad) => handle.palette(full, bad)],
-    ['renderDisplay stats', (bad) => handle.renderDisplay(coarse, bad, {}, false)],
+    ['renderDisplay stats', (bad) => handle.renderDisplay(coarse, bad, {}, 'north_up')],
   ]) {
     const e = thrown(() => read(make()));
     equal(`${call} refuses ${what}`, [e?.code, String(e?.message).includes('it is not an object')], ['invalid_option', true]);
@@ -249,7 +292,7 @@ equal(
 );
 equal(
   'renderDisplay refuses a full field',
-  thrown(() => handle.renderDisplay(full, stats, {}, false)) !== null,
+  thrown(() => handle.renderDisplay(full, stats, {}, 'north_up')) !== null,
   true,
 );
 
@@ -260,7 +303,7 @@ coarse.close();
 equal('a closed display field refuses ni()', /closed/.test(thrown(() => coarse.ni())?.message ?? ''), true);
 equal(
   'and refuses to be drawn',
-  /closed/.test(thrown(() => handle.renderDisplay(coarse, stats, {}, false))?.message ?? ''),
+  /closed/.test(thrown(() => handle.renderDisplay(coarse, stats, {}, 'north_up'))?.message ?? ''),
   true,
 );
 coarse.free();

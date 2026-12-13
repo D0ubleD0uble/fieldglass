@@ -161,7 +161,7 @@ async function render(
   slice: { variableIndex: number; yDim: number; xDim: number; sliceIndices: number[] },
   projection: string,
 ): Promise<GridReadyMessage> {
-  const reply = await panel.ask({ type: "rerenderRequest", projection, resampling: "nearest", flipY: false, slice });
+  const reply = await panel.ask({ type: "rerenderRequest", projection, resampling: "nearest", orientation: "north_up", slice });
   assert.strictEqual(
     reply.type,
     "gridReady",
@@ -357,7 +357,7 @@ suite("Slice panel projection picker", () => {
     assert.strictEqual(picker.noteHidden, false);
 
     // The first paint: lat_bnds, source only.
-    const first = (await panel.ask({ type: "ready", projection: "source", resampling: "nearest", flipY: false, slice: latBndsSlice })) as GridReadyMessage;
+    const first = (await panel.ask({ type: "ready", projection: "source", resampling: "nearest", orientation: "north_up", slice: latBndsSlice })) as GridReadyMessage;
     assert.strictEqual(first.type, "gridReady");
     assert.deepStrictEqual(first.sliceGrid, { label: "source", reprojectable: false, placed: false, supports: NONE, unavailable: UNPLACED_SLICE });
     assert.strictEqual(picker.take(first), false);
@@ -418,7 +418,7 @@ suite("Slice panel projection picker", () => {
     const picker = new Picker(panel.html());
     assert.strictEqual(picker.noteHidden, true);
 
-    const first = (await panel.ask({ type: "ready", projection: "source", resampling: "nearest", flipY: false })) as GridReadyMessage;
+    const first = (await panel.ask({ type: "ready", projection: "source", resampling: "nearest", orientation: "north_up" })) as GridReadyMessage;
     assert.strictEqual(first.type, "gridReady");
     assert.deepStrictEqual(first.sliceGrid, { label: "latlon", reprojectable: true, placed: true, supports: LATLON, unavailable: [] });
     const variableIndex = first.messageIndex;

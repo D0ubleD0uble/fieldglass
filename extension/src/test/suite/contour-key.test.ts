@@ -157,7 +157,7 @@ function assertIntervalIsTheAutomaticOne(file: string, target: GridTarget, inter
   const options = {
     projection: "equirectangular" as const,
     resampling: "nearest" as const,
-    flipY: false,
+    orientation: "north_up" as const,
     width: drawn.width,
     height: drawn.height,
   };

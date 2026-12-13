@@ -391,7 +391,9 @@ impl Prepared {
             }
             (Op::Warp, State::Field(boxed)) => {
                 let (session, field) = *boxed;
-                let warped = session.warp(&field, &WarpOptions::new(true)).expect("warp");
+                let warped = session
+                    .warp(&field, &WarpOptions::new(fieldglass::Resampling::Bilinear))
+                    .expect("warp");
                 done!(warped.values.len() as u64, (session, field, warped))
             }
             (Op::Palette, State::Field(boxed)) => {
@@ -399,14 +401,18 @@ impl Prepared {
                 // What `Handle.palette` calls: the palette and the range it
                 // spans, with the field counted against it (#1196).
                 let palette = session
-                    .palette_with_range(&field, &PaletteOptions::new(None, None))
+                    .palette_with_range(&field, &PaletteOptions::default())
                     .expect("palette");
                 done!(0, (session, field, palette))
             }
             (Op::Render, State::Field(boxed)) => {
                 let (session, field) = *boxed;
                 let raster = session
-                    .render(&field, &PaletteOptions::new(None, None), false)
+                    .render(
+                        &field,
+                        &PaletteOptions::default(),
+                        fieldglass::Orientation::NorthUp,
+                    )
                     .expect("render");
                 done!(raster.rgba.len() as u64 / 4, (session, field, raster))
             }

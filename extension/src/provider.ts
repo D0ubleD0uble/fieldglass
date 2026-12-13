@@ -2734,7 +2734,7 @@ export interface GridReadyMessage {
   projectionSummary: string;
   /** The options this render was drawn with, after the provider's own
    *  fallback to the source view. The panel reads the image's geometry from
-   *  it (#1114): `flipY` for which way up the rows are, and `projection`,
+   *  it (#1114): `orientation` for which way up the rows are, and `projection`,
    *  `projectionPreset`, `centerLat`, `centerLon` and the `bounds*` edges for
    *  where its pixels fall. The rails, the probe, the overlays and the zoom
    *  and pan gestures follow the image drawn, not the controls, which a
@@ -3007,8 +3007,8 @@ const PROJECTIONS: ReadonlyArray<RenderOptions["projection"]> = [
  * silently snaps to its default (`source` / `nearest`) rather than
  * round-tripping a value `ResolvedOptions::parse` would reject with an error
  * popup. `projectionPreset`, the free-form `centerLat`/`centerLon`, and the
- * manual lat/lon extent pass through untouched — native validates them and
- * falls back to its own defaults on a partial/inverted box or unknown preset.
+ * manual lat/lon extent pass through untouched — native validates them, falls
+ * back to its own defaults on a partial/inverted box, and refuses an unknown preset.
  *
  * Pinned by `render.test.ts`: every projection the picker offers must survive
  * this clamp. The original two-value clamp here (source/equirectangular) was
@@ -3194,7 +3194,7 @@ export function resolveRerenderOptions(m: Partial<RenderOptions>): RenderOptions
     centerLat: m.centerLat,
     centerLon: m.centerLon,
     resampling,
-    flipY: !!m.flipY,
+    orientation: m.orientation === "flipped" ? "flipped" : "north_up",
     rangeMin: typedRangeEnd(m.rangeMin),
     rangeMax: typedRangeEnd(m.rangeMax),
     boundsLatMin: m.boundsLatMin,

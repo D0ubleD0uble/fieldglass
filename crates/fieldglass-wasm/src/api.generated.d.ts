@@ -413,10 +413,11 @@ export interface ContourOptions {
    */
   min?: number | null;
   /**
-   * `"linear"` (default) or `"log10"`. The levels stay evenly spaced; the
-   * scale decides which ranges are refused, as it does for a render.
+   * Linear or log10, linear when left out or `null`. The levels stay evenly
+   * spaced; the scale decides which ranges are refused, as it does for a
+   * render.
    */
-  scale?: string | null;
+  scale?: ScaleMode | null;
 }
 
 /**
@@ -1243,7 +1244,8 @@ export type Identification =
  * the half pixel a line sits up and left of the cells it separates.
  *
  * Rows follow `render`. When `render` flips the rows (the field's
- * `georef().scan.jPositive` differs from the `flipY` passed to `render`), row
+ * `georef().scan.jPositive` is true and the orientation passed to `render`
+ * is `"north_up"`, or it is false and the orientation `"flipped"`), row
  * `j` is pixel row `nj - 1 - j`, so the vertex is drawn at
  * `y = nj - j - 0.5`; `x` is never flipped. `nj` is the field's row count.
  * On a global west-to-east grid the tracer also crosses the seam, so `i`
@@ -2365,6 +2367,25 @@ export interface MessageProbe {
 }
 
 /**
+ * Which way up a render paints its rows (#1075).
+ *
+ * Composes with the field's own row order rather than replacing it: a grid
+ * stored south to north is turned over for `NorthUp` like
+ * any other. This is what the `flip_y: bool` it replaces meant, `false` being
+ * north up.
+ */
+export type Orientation =
+  /**
+   * North at the top: the first row of the raster is the northernmost,
+   * whichever way the field stores its rows. The default.
+   */
+  | "north_up"
+  /**
+   * The north-up raster turned over, top to bottom.
+   */
+  | "flipped";
+
+/**
  * What a present cell outside a `ColorRange` paints as.
  */
 export type OutOfRange =
@@ -2393,8 +2414,8 @@ export interface PaletteOptions {
   colormap?: string | null;
   /**
    * A colormap given as its 768-byte lookup table instead of by name, as
-   * `RenderOptions::colormap_table`
-   * describes, and refused on the same terms.
+   * `ColormapChoice::Table` describes, and
+   * refused on the same terms. Naming a `colormap` as well is refused.
    */
   colormapTable?: number[] | null;
   /**
@@ -2412,9 +2433,9 @@ export interface PaletteOptions {
    */
   reversed?: boolean;
   /**
-   * `"linear"` (default) or `"log10"`.
+   * Linear or log10. Left out or `null`, linear.
    */
-  scale?: string | null;
+  scale?: ScaleMode | null;
 }
 
 /**
@@ -2551,6 +2572,95 @@ export interface Probe {
 }
 
 /**
+ * Which target a render paints into (#1075).
+ *
+ * A host sends the `as_str` name; any other name is refused
+ * with the nearest one suggested. `#[non_exhaustive]`, so a later release can
+ * add a target.
+ */
+export type Projection =
+  /**
+   * The grid as stored, one pixel per point, nothing resampled.
+   */
+  | "source"
+  /**
+   * Rows linear in latitude, over a latitude and longitude window.
+   */
+  | "equirectangular"
+  /**
+   * Rows linear in Mercator y, over a latitude and longitude window.
+   */
+  | "web_mercator"
+  /**
+   * The globe seen from space, centered on
+   * `center_lat` and
+   * `center_lon`, or an orthographic
+   * `ProjectionPreset`.
+   */
+  | "orthographic"
+  /**
+   * A pole at the center, the hemisphere a polar `ProjectionPreset`
+   * names, with `center_lon` toward the
+   * bottom edge.
+   */
+  | "polar_stereographic"
+  /**
+   * The whole world, equal-area, centered on
+   * `center_lon`.
+   */
+  | "mollweide"
+  /**
+   * The whole world, Robinson's compromise, centered as Mollweide is.
+   */
+  | "robinson"
+  /**
+   * The whole world, equal-area Equal Earth, centered as Mollweide is.
+   */
+  | "equal_earth";
+
+/**
+ * A named view for the two targets that take one (#1075):
+ * `Projection::Orthographic` reads the six centers, and
+ * `Projection::PolarStereographic` the two hemispheres.
+ *
+ * A preset of the other target's kind is refused rather than read as that
+ * target's default. `#[non_exhaustive]`, so a later release can add one.
+ */
+export type ProjectionPreset =
+  /**
+   * Orthographic, centered on 0°N 0°E: the default.
+   */
+  | "atlantic"
+  /**
+   * Orthographic, centered on 0°N 90°E.
+   */
+  | "indian"
+  /**
+   * Orthographic, centered on 0°N 180°E.
+   */
+  | "pacific"
+  /**
+   * Orthographic, centered on 0°N 270°E.
+   */
+  | "americas"
+  /**
+   * Orthographic, centered on the North Pole.
+   */
+  | "north_pole"
+  /**
+   * Orthographic, centered on the South Pole.
+   */
+  | "south_pole"
+  /**
+   * Polar stereographic, north aspect: the default.
+   */
+  | "north"
+  /**
+   * Polar stereographic, south aspect.
+   */
+  | "south";
+
+/**
  * The option a `RangeRefusal` is about.
  */
 export type RangeEnd =
@@ -2685,32 +2795,26 @@ export interface Raster {
 /**
  * How a field should be projected and painted.
  *
- * The loose strings are deliberate and are the host's wire shape: a picker
- * sends `"equirectangular"`, not an enum discriminant. `ResolvedOptions` is
- * where they become a closed vocabulary, and an unrecognized one is an error
- * there rather than a silent fallback — a typo should say so instead of
- * painting the wrong thing.
+ * Every choice is typed (#1075): a `Projection`, a `ProjectionPreset`, a
+ * `Resampling`, an `Orientation`, a `ScaleMode` and a
+ * `ColormapChoice`. A JavaScript host sends their names as strings, and a
+ * name that is not one is refused with the nearest suggested, never read as a
+ * default.
  *
- * `#[non_exhaustive]`, like every other option struct here, so start from
- * `Default` and assign the fields the call needs.
+ * `#[non_exhaustive]`, like every other option struct here: build one with
+ * `new` and the `with_*` setters.
  */
 export interface RenderOptions {
   /**
-   * Which target to paint into: `"source"`, `"equirectangular"`,
-   * `"web_mercator"`, `"orthographic"`, `"polar_stereographic"`,
-   * `"mollweide"`, `"robinson"` or `"equal_earth"`.
+   * Which target to paint into.
    */
-  projection: string;
+  projection: Projection;
   /**
-   * `"nearest"` or `"bilinear"`. A grid that is a list of cell centers
-   * downgrades to nearest whatever this says, since its index-adjacent cells
-   * need not be spatially adjacent.
+   * Nearest or bilinear. A grid that is a list of cell centers downgrades
+   * to nearest whatever this says, since its index-adjacent cells need not
+   * be spatially adjacent.
    */
-  resampling: string;
-  /**
-   * Paint row 0 at the bottom rather than the top.
-   */
-  flipY: boolean;
+  resampling: Resampling;
   /**
    * North edge of the manual window — see
    * `bounds_lat_min`.
@@ -2799,18 +2903,20 @@ export interface RenderOptions {
    */
   height?: number | null;
   /**
-   * Preset selector for the parameterized targets. `"orthographic"` reads a
-   * center preset (`"atlantic"` (0°N 0°E, default), `"indian"` (0°N 90°E),
-   * `"pacific"` (0°N 180°E), `"americas"` (0°N 270°E), `"north_pole"`,
-   * `"south_pole"`); `"polar_stereographic"` reads a hemisphere preset
-   * (`"north"` (default), `"south"`). Ignored by the lat/lon-box targets.
-   * `None`/unknown falls back to the default.
+   * Which way up the rows are painted. Left out or `null`, north up.
+   */
+  orientation?: Orientation | null;
+  /**
+   * A named view for the targets that take one: an orthographic center or
+   * a polar hemisphere. Ignored by the other targets, and refused for the
+   * one of those two it does not belong to. `None` is that target's
+   * default, the Atlantic view or the north aspect.
    *
    * Superseded by `center_lat` /
    * `center_lon` when those are supplied: the free-form
    * center wins, the preset is only the fallback.
    */
-  projectionPreset?: string | null;
+  projectionPreset?: ProjectionPreset | null;
   /**
    * A value to center the ramp on, for a diverging map: the range is made
    * symmetric about it. Validated like the two ends.
@@ -2831,16 +2937,46 @@ export interface RenderOptions {
    */
   reverseColormap?: boolean | null;
   /**
-   * `"linear"` (default) or `"log10"`. `None` is linear; anything else is an
-   * error, matching the colormap field.
+   * Linear or log10. Left out or `null`, linear.
    */
-  scaleMode?: string | null;
+  scaleMode?: ScaleMode | null;
   /**
    * Output raster columns for the lat/lon-box targets (#465). `None` keeps
    * the sizing described on `height`.
    */
   width?: number | null;
 }
+
+/**
+ * `core`'s `Resampling` as a schema consumer sees it, restated for the
+ * reason `ScaleModeSchema` is.
+ */
+export type Resampling =
+  /**
+   * Take the nearest source cell's value unchanged.
+   */
+  | "nearest"
+  /**
+   * Blend the four surrounding cells. A grid that is a list of cell
+   * centers is drawn nearest whatever this says.
+   */
+  | "bilinear";
+
+/**
+ * `core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive
+ * `JsonSchema`, so the names are restated here, and
+ * `the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.
+ */
+export type ScaleMode =
+  /**
+   * Color position is the value's position in the range.
+   */
+  | "linear"
+  /**
+   * Color position is `log10(value)`'s position in the range; a
+   * non-positive value paints as missing.
+   */
+  | "log10";
 
 /**
  * Which slice of a variable a host asks for: the variable, its two image axes,
@@ -3412,11 +3548,6 @@ export interface Vertical {
  */
 export interface WarpOptions {
   /**
-   * Bilinear when true, nearest otherwise. A grid that is a list of cell
-   * centers downgrades to nearest whatever this says.
-   */
-  bilinear?: boolean;
-  /**
    * Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the
    * source grid's own extent.
    */
@@ -3433,6 +3564,15 @@ export interface WarpOptions {
    * allocated.
    */
   height?: number | null;
+  /**
+   * Nearest or bilinear, bilinear when left out or `null`. A grid that is
+   * a list of cell centers downgrades to nearest whatever this says.
+   *
+   * It replaced the `bilinear` boolean (#1075), and an unknown key is
+   * refused, so a caller still sending `bilinear: false` hears about it
+   * rather than getting a bilinear warp.
+   */
+  resampling?: Resampling | null;
   /**
    * Output raster columns. `None` keeps the source grid's `ni` (#465).
    */

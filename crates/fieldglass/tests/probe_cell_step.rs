@@ -30,7 +30,8 @@ fn steps(path: &str, cells: &[(u32, u32)]) -> Vec<f64> {
     let source = field.source();
     let options = RenderOptions::default();
     assert_eq!(
-        options.projection, "source",
+        options.projection,
+        fieldglass::Projection::Source,
         "the default view is the source"
     );
     cells

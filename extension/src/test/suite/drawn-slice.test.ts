@@ -103,7 +103,7 @@ async function airSection(): Promise<Section> {
     const from = panel.sent.length;
     await panel.drive([{ id: "slice-y", value: 0 }, { id: "slice-x", value: 1 }]);
     await panel.waitSent(
-      (m) => m.type === "gridReady" && m.width === 3 && m.height === LEVELS.length && m.options.flipY === true,
+      (m) => m.type === "gridReady" && m.width === 3 && m.height === LEVELS.length && m.options.orientation === "flipped",
       from,
       "the level × latitude section",
     );
