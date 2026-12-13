@@ -682,7 +682,7 @@ for (const entry of suite.cases) {
 // its exact count, so a case that stops reaching this binding is noticed.
 for (const [op, want] of [
   ['messageListing', 16],
-  ['vectorMismatch', 38],
+  ['vectorMismatch', 41],
 ]) {
   if ((reached.get(op) ?? 0) !== want) {
     failures += 1;
