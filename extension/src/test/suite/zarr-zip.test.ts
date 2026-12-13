@@ -62,16 +62,6 @@ async function openZip(name: string): Promise<{ panel: RealPanel; close: () => P
   };
 }
 
-/** Draw `name` from the list beside the map, and wait for it. */
-async function draw(panel: RealPanel, name: string): Promise<void> {
-  const row = (inventoryOf(panel.html())?.rows ?? []).find((r) => r.name === name);
-  assert.ok(row && row.draws !== null, `the list offers ${name} to draw`);
-  const from = panel.sent.length;
-  await panel.drive([{ selector: `#inventory button.inv-draw[data-variable-index="${row.draws}"]`, click: true }]);
-  const answer = await panel.waitSent((m) => m && (m.type === "gridReady" || m.type === "gridError"), from, `${name} drawn`);
-  assert.strictEqual(answer.type, "gridReady", `${name} draws: ${answer.error ?? ""}`);
-}
-
 /** The probe's value at the middle of cell `i`, row `j` of `temp`. */
 async function valueAt(panel: RealPanel, i: number, j: number): Promise<number | null> {
   const from = panel.sent.length;
@@ -135,14 +125,23 @@ suite("A zipped Zarr store in the editor (#2066)", function () {
     let zipList: ReturnType<typeof inventoryOf>;
     const fromZip: Array<number | null> = [];
     try {
-      // Two variables, so the editor opens on its list with nothing drawn.
+      // `temp` is the store's one variable with a map (`sub/inner` is a
+      // line of four values), so the editor opens drawing it, as it opens a
+      // NetCDF file of one variable.
+      const first = await zipped.panel.waitSent(
+        (m) => m && (m.type === "gridReady" || m.type === "gridError"),
+        0,
+        "the editor's first answer",
+      );
+      assert.strictEqual(first.type, "gridReady", `drawn on open: ${first.error ?? ""}`);
+      assert.strictEqual(first.titleLine, "temp (K)", "the field drawn is temp");
+      assert.deepStrictEqual([first.width, first.height], [TEMP.ni, TEMP.nj]);
       const opened = await zipped.panel.drive([]);
-      assert.ok(opened.inventory?.shown, "the list is on screen");
+      assert.ok(opened.inventory?.shown, "the list is beside the map");
       assert.strictEqual(opened.inventory.label, "Zarr");
-      assert.ok(!zipped.panel.sent.some(isType("gridReady")), "nothing is drawn until a pick");
+      assert.deepStrictEqual(opened.inventory.rows.filter((r) => r.current).map((r) => r.name), ["temp"]);
       zipList = inventoryOf(zipped.panel.html());
 
-      await draw(zipped.panel, "temp");
       const state = await zipped.panel.drive([]);
       assert.ok(zipped.panel.html().includes("Zarr slice"), "the map is captioned as a Zarr store's");
       assert.deepStrictEqual(state.pageErrors, []);

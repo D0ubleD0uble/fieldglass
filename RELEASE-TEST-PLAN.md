@@ -1152,11 +1152,12 @@ editor for the file, and how the pages look.
 left out) and `sub/inner`.
 
 - [ ] **It opens by double-click.** Open the file from the Explorer. It opens
-      in the Fieldglass Viewer without *Open With*, on its list: `temp` and
-      `sub/inner` with Draw buttons, under a `Zarr` label. Failure looks
-      like VS Code's binary-file warning, or a page with only a badge.
-- [ ] **It draws as the store does.** Draw `temp`. The map is captioned as a
-      Zarr slice, and its cells match those of
+      in the Fieldglass Viewer without *Open With*, drawing `temp`, its one
+      array with a map, with the list beside it under a `Zarr` label naming
+      `temp` and `sub/inner`. Failure looks like VS Code's binary-file
+      warning, or a page with only a badge.
+- [ ] **It draws as the store does.** The map is captioned as a Zarr slice,
+      and its cells match those of
       `crates/fieldglass-zarr/tests/fixtures/stores/v3_nested` opened with
       *Fieldglass: Open Zarr Store* and drawn the same way, including the
       blank cells where chunks were left out. Failure looks like a refusal, an
