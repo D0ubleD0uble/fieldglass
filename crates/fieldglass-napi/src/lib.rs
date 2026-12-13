@@ -973,7 +973,7 @@ impl From<fieldglass::SpectralTruncation> for SpectralTruncation {
 /// graticule / user-shape polylines mapped into the warped raster's pixel
 /// space, ready for the webview to stroke on its overlay canvas.
 ///
-/// `xy` is flat `[x0, y0, x1, y1, …]` in output pixel coordinates (post-flipY,
+/// `xy` is flat `[x0, y0, x1, y1, …]` in output pixel coordinates (after the orientation,
 /// identical to the rendered raster); `seg_lengths` gives the vertex count of
 /// each visible run after clipping/splitting, so
 /// `seg_lengths.iter().sum::<u32>() * 2 == xy.len()`. May be empty when no run
