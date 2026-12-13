@@ -43,9 +43,9 @@ use napi::bindgen_prelude::{
     Float64ArraySlice, FromNapiValue, Function, Object, Uint8Array, Uint32ArraySlice, Unknown,
 };
 
-/// Open a GRIB1, GRIB2, NetCDF or GeoTIFF file from its bytes. The format is
-/// detected from the bytes; `detectBytes` answers the same question without
-/// opening.
+/// Open a GRIB1, GRIB2, NetCDF or GeoTIFF file, or a Zarr store zipped into
+/// one file (`.zarr.zip`, #2066), from its bytes. The format is detected from
+/// the bytes; `detectBytes` answers the same question without opening.
 ///
 /// The bytes are copied; the caller may reuse its buffer at once.
 #[napi]
@@ -354,6 +354,10 @@ impl Handle {
             fieldglass::Format::GeoTiff => Inner::Zarr(ZarrStore::from_session(
                 fieldglass::Session::open(bytes).into_refusal()?,
             )),
+            // A zipped Zarr store (#2066): a store, so the store's handle.
+            fieldglass::Format::Zip => Inner::Zarr(ZarrStore::from_session(
+                fieldglass::Session::open(bytes).into_refusal()?,
+            )),
             // Asked of the session so the refusal is the one every host gives
             // for the same bytes, with its `unsupported_format` code.
             _ => {
@@ -441,6 +445,16 @@ impl Handle {
             Inner::Grib2(h) => h.stream.warps.targets_built(),
             Inner::Netcdf(open) => open.file.warps.targets_built(),
             Inner::Zarr(h) => h.warps.targets_built(),
+        }
+    }
+
+    /// The store a store's handle holds, for a test that compares it with
+    /// another; panics on any other container.
+    #[cfg(test)]
+    pub(crate) fn zarr_store(&self) -> &ZarrStore {
+        match self.inner.as_ref().expect("an open handle") {
+            Inner::Zarr(h) => h,
+            _ => panic!("not a Zarr handle"),
         }
     }
 

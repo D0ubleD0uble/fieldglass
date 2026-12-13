@@ -284,6 +284,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 | `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5` | 14 |
+| `F: crates/fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip`, `stores/v3_nested`; any `.docx` | 16 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 17 |
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
 
@@ -1139,6 +1140,39 @@ suite's `icon_attached` subject, and the render panel by
       temperature near the colors around it. Contours and Arrows read "not
       available". Failure looks like a refusal, a single row of colors, or a
       field off the coast of Africa (latitudes and longitudes swapped).
+
+## 16. A zipped Zarr store opens in the editor (#2066)
+
+That the archive reads as its unzipped store does, value by value, is held by
+`crates/fieldglass-zarr/tests/zipped_stores.rs` and
+`extension/src/test/suite/zarr-zip.test.ts`, which also holds the page of a
+ZIP archive with no store in it. What no test sees is that VS Code offers the
+editor for the file, and how the pages look.
+
+**`F: crates/fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip`.** The
+`v3_nested` store zipped by zarr-python, with `temp` (5 by 7, some chunks
+left out) and `sub/inner`.
+
+- [ ] **It opens by double-click.** Open the file from the Explorer. It opens
+      in the Fieldglass Viewer without *Open With*, drawing `temp`, its one
+      array with a map, with the list beside it under a `Zarr` label naming
+      `temp` and `sub/inner`. Failure looks like VS Code's binary-file
+      warning, or a page with only a badge.
+- [ ] **It draws as the store does.** The map is captioned as a Zarr slice,
+      and its cells match those of
+      `crates/fieldglass-zarr/tests/fixtures/stores/v3_nested` opened with
+      *Fieldglass: Open Zarr Store* and drawn the same way, including the
+      blank cells where chunks were left out. Failure looks like a refusal, an
+      all-blank map, or cells that differ.
+
+**Any `.docx` or `.xlsx` file** (a ZIP archive with no store in it).
+
+- [ ] **It is refused on the page.** Open it with *Open With…*, *Fieldglass
+      Viewer*. The page has a ZIP badge in the warning color, says Fieldglass
+      can't read a Zarr store from this ZIP archive, gives the reason, and
+      shows the first 32 bytes, starting `50 4b 03 04`. No error
+      notification appears. Failure looks like an `Unknown` or `Zarr` badge
+      with nothing under it, or a notification.
 
 ---
 

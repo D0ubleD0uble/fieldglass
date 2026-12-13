@@ -1028,6 +1028,11 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
             "`{called}` opens one GRIB message, and these bytes are BUFR, which this build \
              has no reader for"
         ),
+        CoreFormat::Zip => format!(
+            "`{called}` opens one GRIB message, and these bytes are a ZIP archive, which is read \
+             as a zipped Zarr store rather than as messages; call `Session::open_source` with \
+             the whole file instead"
+        ),
         // A GRIB edition this build was compiled without, or a format core
         // learns to detect later.
         other => format!("`{called}` found {other:?}; this build has no reader for it"),
@@ -1061,8 +1066,9 @@ fn wrong_addressing(mode: Addressing, called: &str, instead: &str) -> Error {
 ///
 /// NetCDF's own type names (`short`, `float`, `double`, `ubyte`, …), which is
 /// what a NetCDF variable reported before #704 and so what a host already shows.
-/// A Zarr array of the same type reports the same name; a width NetCDF has no
-/// name for (a Zarr `float16`) is spelled from its kind and width.
+/// A Zarr array of the same type reports the same name; a width the classic
+/// NetCDF types have no name for is spelled from its kind and width, so a
+/// half is `float16` from a GeoTIFF, an HDF5 file or, once read, a Zarr store.
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn dtype_name(element_type: &ElementType) -> String {
     match element_type {
@@ -2836,6 +2842,12 @@ impl Session {
     /// The format is detected from the bytes, never from a name: ADR-0005 hands
     /// the host's fetched buffer straight in, and a range-fetched GRIB message
     /// has no filename to guess from.
+    ///
+    /// A ZIP archive is read as a zipped Zarr store (`.zarr.zip`, #2066),
+    /// behind the `zarr` feature, and the session is then a Zarr store's:
+    /// [`SourceFormat::Zarr`], addressed by variables. The store may sit at
+    /// the archive's root, as zarr-python's `ZipStore` writes it, or in one
+    /// folder, as zipping a `.zarr` folder leaves it.
     pub fn open(bytes: Vec<u8>) -> Result<Self, Error> {
         Self::from_detected(detect_from_bytes(&bytes), Box::new(bytes))
     }
@@ -2915,6 +2927,25 @@ impl Session {
                     detail: "BUFR; this build has no BUFR reader".to_string(),
                 });
             }
+            // A Zarr store zipped into one file (#2066), read entry by entry
+            // through the archive's central directory. A store zipped inside
+            // its folder names a root array after the folder, as a directory
+            // host names it after the directory (#1468).
+            #[cfg(feature = "zarr")]
+            CoreFormat::Zip => {
+                let objects = fieldglass_zarr::ZipObjects::new(source)?;
+                let root_name = objects.root_folder().unwrap_or_default().to_string();
+                let store = fieldglass_zarr::ZarrStore::open_named(objects, &root_name)?;
+                Reader::Arrays(Box::new(Arrays::new(Box::new(store), SourceFormat::Zarr)))
+            }
+            #[cfg(not(feature = "zarr"))]
+            CoreFormat::Zip => {
+                return Err(Error::UnsupportedFormat {
+                    detail: "a ZIP archive, which this build reads only as a zipped Zarr \
+                             store, and it was compiled without the `zarr` feature"
+                        .to_string(),
+                });
+            }
             CoreFormat::Unknown => {
                 return Err(Error::UnsupportedFormat {
                     detail: "the bytes match no container this build knows".to_string(),
@@ -2972,13 +3003,17 @@ impl Session {
     ///
     /// A Zarr store is keyed rather than ranged and
     /// has `Session::open_store` — named rather than linked, because that one
-    /// is behind the `zarr` feature and this is not.
+    /// is behind the `zarr` feature and this is not. A store zipped into one
+    /// file is a file, and with the `zarr` feature it opens here as it does
+    /// in [`Session::open`] (#2066): opening reads the archive's central
+    /// directory and the store's metadata entries, and a slice reads the
+    /// entries of the chunks it covers.
     ///
     /// # Errors
     ///
     /// A source whose leading bytes match no container this build opens, and
-    /// any failure of the source, of the scan, or of the NetCDF header and
-    /// metadata walk.
+    /// any failure of the source, of the scan, of the NetCDF header and
+    /// metadata walk, or of a zipped store's central directory and walk.
     ///
     /// [ADR-0006]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0006-one-umbrella-crate-and-host-bindings-over-it.md
     #[cfg(any(

@@ -138,6 +138,10 @@ const FORMAT_LABELS: Record<string, string> = {
   grib2: "GRIB Edition 2",
   netcdf: "NetCDF",
   geotiff: "GeoTIFF",
+  zarr: "Zarr",
+  // Not a token `detectBytes` gives: the page's name for a ZIP archive that
+  // held no Zarr store (#2066), badged as a file Fieldglass can't read.
+  zip: "ZIP",
   unknown: "Unknown",
 };
 
@@ -182,14 +186,15 @@ export function unreadableReason(cause: LeftOutCause): string {
     : "can't be read in this build";
 }
 
-/** A file the editor draws by variables (a NetCDF or HDF5 file, or a
- *  GeoTIFF, #1980), by the format token `detectBytes` gave it: its
+/** A file the editor draws by variables (a NetCDF or HDF5 file, a
+ *  GeoTIFF, #1980, or a Zarr store zipped into one file, #2066), by the format token `detectBytes` gave it: its
  *  container's name, which the caption and the list open with, and what to
  *  call it when it does not open. `undefined` for a GRIB file, which is drawn
  *  by messages, and for anything Fieldglass does not read. */
 export function sliceFile(format: string): { container: string; opening: string } | undefined {
   if (format === "netcdf") return { container: "NetCDF", opening: "NetCDF or HDF5 file" };
   if (format === "geotiff") return { container: "GeoTIFF", opening: "GeoTIFF file" };
+  if (format === "zarr") return { container: "Zarr", opening: "zipped Zarr store" };
   return undefined;
 }
 
@@ -632,6 +637,10 @@ export class FieldglassEditorProvider
   // `trackPanel`). A GeoTIFF's handle is kept here too (#1980): it is drawn
   // by variables, through the same slice panels.
   private readonly _netcdfHandlesByDoc = new HeldHandles<Handle>(this.leases);
+  // Why a ZIP archive's bytes held no Zarr store this build could open
+  // (#2066), by document: shown on the editor's page rather than as a
+  // notification, since any ZIP (a .docx, a .jar) is detected as one.
+  private readonly _zipRefusals = new Map<string, string>();
   /** Zarr store handles, keyed by the store directory's URI (#659).
    *
    * Not by document, because a store has none: a custom editor cannot bind to a
@@ -773,13 +782,14 @@ export class FieldglassEditorProvider
     let dataset: DatasetMeta | undefined;
     // A GeoTIFF with nothing to draw (imagery, or an image this build can't
     // read) has no description of its own, so its page is its list, each
-    // image saying why it can't be drawn (#1980).
+    // image saying why it can't be drawn (#1980). So has a zipped Zarr store
+    // whose arrays this build can't read (#2066).
     let contents: Inventory | undefined;
-    if (native && ncHandle && format === "geotiff") {
+    if (native && ncHandle && (format === "geotiff" || format === "zarr")) {
       try {
-        contents = sliceInventory(ncHandle, listVariablesOf(ncHandle), undefined, "GeoTIFF");
+        contents = sliceInventory(ncHandle, listVariablesOf(ncHandle), undefined, sliceFileOf(ncHandle).container);
       } catch (err) {
-        console.error("[Fieldglass] listing the GeoTIFF failed:", err);
+        console.error("[Fieldglass] listing the file failed:", err);
         // Left undefined: the page says there is nothing to list.
       }
     }
@@ -792,7 +802,11 @@ export class FieldglassEditorProvider
         // nothing-listed status line with the format badge intact.
       }
     }
-    const headerBytes = format === "unknown" ? header : undefined;
+    // A ZIP archive that held no Zarr store this build reads is shown as an
+    // unreadable file is, with its first bytes, and the reason (#2066).
+    const zipRefusal = format === "zarr" && !ncHandle ? this._zipRefusals.get(document.uri.toString()) : undefined;
+    const pageFormat = zipRefusal === undefined ? format : "zip";
+    const headerBytes = pageFormat === "unknown" || pageFormat === "zip" ? header : undefined;
     // Editing wiring (set_p1, undo/redo, save, webview script + input) is kept
     // intact for when general PDS field editing lands, but disabled at the
     // entry point so users see a coherent read-only viewer instead of a
@@ -803,7 +817,7 @@ export class FieldglassEditorProvider
     this._editorPages.set(panel, page);
     panel.webview.html = renderHtml(
       panel.webview,
-      format,
+      pageFormat,
       document.uri.fsPath,
       messages,
       dataset,
@@ -811,6 +825,7 @@ export class FieldglassEditorProvider
       editable,
       page,
       contents,
+      zipRefusal,
     );
   }
 
@@ -2013,6 +2028,7 @@ export class FieldglassEditorProvider
           this._editorDocs.delete(key);
           this._handlesByDoc.delete(key);
           this._netcdfHandlesByDoc.delete(key);
+          this._zipRefusals.delete(key);
         }
       }
     });
@@ -2046,6 +2062,7 @@ export class FieldglassEditorProvider
     this._reverts.set(key, (this._reverts.get(key) ?? 0) + 1);
     this._handlesByDoc.delete(key);
     this._netcdfHandlesByDoc.delete(key);
+    this._zipRefusals.delete(key);
     // The render panels drawing the old file, before an editor's metadata
     // page becomes the map of the new one (#1055): that map is drawn from
     // the new file already.
@@ -2174,10 +2191,16 @@ export class FieldglassEditorProvider
       const handle = native.open(document.bytes);
       this.offThread.register(handle, { bytes: document.bytes });
       this._netcdfHandlesByDoc.set(key, handle);
+      this._zipRefusals.delete(key);
       return handle;
     } catch (err) {
+      const format = native.detectBytes(document.bytes);
+      if (format === "zarr") {
+        this._zipRefusals.set(key, errorText(err));
+        return undefined;
+      }
       // The NetCDF reader opens HDF5 files too, and either may be the one.
-      const what = sliceFile(native.detectBytes(document.bytes))?.opening ?? "file";
+      const what = sliceFile(format)?.opening ?? "file";
       void reportProblem("error", couldNotOpen(what, sourceName(document.uri), document.uri.fsPath, err));
       return undefined;
     }
@@ -4768,13 +4791,16 @@ export function renderHtml(
   // The list of a file that has no description of its own, a GeoTIFF with
   // nothing to draw (#1980), as the editor's sidebar would show it.
   contents?: Inventory,
+  // Why a ZIP archive (format `zip`) held no Zarr store this build reads
+  // (#2066).
+  zipRefusal?: string,
 ): string {
   // FORMAT_LABELS is a closed Record<string, string>; `format` originates
   // from native detect_bytes which returns one of a fixed set of tokens.
   // eslint-disable-next-line security/detect-object-injection
   const label = FORMAT_LABELS[format] ?? "Unknown";
   const filename = path.basename(filePath);
-  const isKnown = format !== "unknown";
+  const isKnown = format !== "unknown" && format !== "zip";
   const cspNonce = nonce();
 
   let bodyContent = "";
@@ -4874,7 +4900,11 @@ export function renderHtml(
     const ascii = Array.from(headerBytes)
       .map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : "."))
       .join("");
-    bodyContent = `
+    const refusal = format === "zip"
+      ? `<div class="status">Fieldglass can't read a Zarr store from this ZIP archive.</div>`
+        + (zipRefusal ? `<div class="status">${escapeHtml(zipRefusal)}</div>` : "")
+      : "";
+    bodyContent = `${refusal}
     <div class="header-dump">
       <div class="dump-label">First ${headerBytes.length} bytes</div>
       <code class="hex">${hex}</code>

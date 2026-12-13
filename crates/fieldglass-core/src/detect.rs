@@ -19,6 +19,9 @@
 //!   georeferencing.
 //! - BUFR starts with the four letters `BUFR`, and its eighth byte is the
 //!   edition. This release takes editions 0 to 4 as BUFR.
+//! - A ZIP archive starts with a local file header, `PK\x03\x04`, or, when
+//!   it holds nothing, with its end of central directory record,
+//!   `PK\x05\x06`.
 //!
 //! In this release every signature but HDF5's is looked for at byte 0 only,
 //! so a GRIB or BUFR message behind leading bytes, such as a WMO abbreviated
@@ -35,8 +38,9 @@
 //! and falls back to the file extension when they don't match. Without a file
 //! system, as in a browser, call `detect_from_bytes` on bytes you fetched.
 //!
-//! Zarr isn't detected here. A Zarr store is a folder of objects, not one file
-//! with a signature.
+//! A Zarr store isn't detected here. It is a folder of objects, not one file
+//! with a signature. Zipped into one file, it is a [`Format::Zip`], which
+//! says only that the bytes are a ZIP archive.
 
 #[cfg(feature = "fs")]
 use std::fs::File;
@@ -123,12 +127,16 @@ pub enum Format {
     /// WMO FM 94 BUFR. In this release, editions 0 to 4 are detected; the
     /// reader decides which editions it reads.
     Bufr,
+    /// A ZIP archive (PKWARE APPNOTE), told by the signature it starts with.
+    /// What it holds is the reader's question: a Zarr store zipped into one
+    /// file, `.zarr.zip`, is one (#2066).
+    Zip,
 }
 
 /// Detect format from the first bytes of a file.
 /// Returns `Unknown` if the bytes don't match any known magic sequence.
 ///
-/// In this release GRIB, BUFR, TIFF and classic NetCDF are told by their first
+/// In this release GRIB, BUFR, TIFF, ZIP and classic NetCDF are told by their first
 /// eight bytes. An HDF5 file may put its signature after a userblock, as far as
 /// [`DETECT_WINDOW`] in, so a prefix shorter than that misses one that does.
 ///
@@ -168,6 +176,12 @@ pub fn detect_from_bytes(bytes: &[u8]) -> Format {
         Some(b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+")
     ) {
         return Format::GeoTiff;
+    }
+    // ZIP: a local file header, which an archive that holds an entry starts
+    // with, or the end of central directory record of one that holds none
+    // (APPNOTE 4.3.7 and 4.3.16).
+    if matches!(bytes.get(..4), Some(b"PK\x03\x04" | b"PK\x05\x06")) {
+        return Format::Zip;
     }
     // NetCDF-4 / HDF5: "\x89HDF\r\n\x1a\n", at byte 0 or after a userblock.
     // A slice cannot fail to read, so the error arm is unreachable.
@@ -223,12 +237,25 @@ fn detect_format_from_extension(file_path: &str) -> Format {
     if lower.ends_with(".bufr") {
         return Format::Bufr;
     }
+    if lower.ends_with(".zip") {
+        return Format::Zip;
+    }
     Format::Unknown
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An archive with entries, and an empty one, by their first four bytes;
+    /// a `PK` followed by anything else is not an archive's start.
+    #[test]
+    fn a_zip_archive_is_told_by_its_signature() {
+        assert_eq!(detect_from_bytes(b"PK\x03\x04\x14\0\0\0"), Format::Zip);
+        assert_eq!(detect_from_bytes(b"PK\x05\x06\0\0\0\0"), Format::Zip);
+        assert_eq!(detect_from_bytes(b"PK\x01\x02\0\0\0\0"), Format::Unknown);
+        assert_eq!(detect_from_bytes(b"PK\x03"), Format::Unknown);
+    }
 
     #[test]
     fn grib_edition_selects_the_format() {
@@ -523,6 +550,14 @@ mod fs_tests {
         // The bytes still win over the name.
         let file = temp_file(".tif", b"BUFR\0\0\xe7\x04");
         assert_eq!(detect_format(path_of(&file)), Format::Bufr);
+    }
+
+    #[test]
+    fn a_zip_extension_is_a_fallback_too() {
+        assert_eq!(
+            detect_format("/nonexistent/fieldglass/store.zarr.ZIP"),
+            Format::Zip
+        );
     }
 
     #[test]
