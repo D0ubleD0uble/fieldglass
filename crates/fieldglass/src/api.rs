@@ -200,7 +200,8 @@ api_type! {
             /// spells it (`"bz2"`); an HDF5 filter's name in the library for
             /// a predefined one (`"scaleoffset"`), its short name in The HDF
             /// Group's registry for a registered one (`"BZIP2"`, `"LZ4"`), or
-            /// `"filter <id>"`. For showing; not a key into any table.
+            /// `"filter <id>"`; a TIFF compression's name (`"LZMA"`), or
+            /// `"compression <code>"`. For showing; not a key into any table.
             codec: String,
         },
     }

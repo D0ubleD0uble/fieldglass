@@ -184,3 +184,45 @@ fn an_internal_mask_and_an_alpha_mask_the_field() {
         assert_eq!(field.stats.valid_count, cells - masked);
     }
 }
+
+/// A raster this build can't read is listed all the same, marked
+/// `unreadable` with the refusal a read gives (#1136), as every source marks
+/// one. `mask_g4` stores its internal mask in CCITT Group 4, which GDAL
+/// reads and this crate does not decode, so the cause names that codec. A
+/// raster that reads carries no mark.
+#[test]
+fn a_geotiff_raster_this_build_cannot_read_is_listed_unreadable() {
+    let g4 = include_bytes!("../../fieldglass-geotiff/tests/fixtures/masks/mask_g4.tif");
+    let session = Session::open(g4.to_vec()).expect("a GeoTIFF opens");
+    let vars = session.variables();
+    assert_eq!(vars.len(), 1, "{vars:?}");
+    let unreadable = vars[0].unreadable.as_ref().expect("marked unreadable");
+    assert_eq!(
+        serde_json::to_value(&unreadable.cause).unwrap(),
+        serde_json::json!({ "code": "unsupported_codec", "codec": "CCITT Group 4" })
+    );
+    assert!(
+        unreadable.reason.contains("compression 4 (CCITT Group 4)"),
+        "{}",
+        unreadable.reason
+    );
+    let read = session
+        .decode_slice(vars[0].index, 1, 2, &[0, 0, 0], &DecodeOptions::default())
+        .expect_err("a read is refused")
+        .message();
+    // The reason is the crate's refusal, located in the file; a read gives
+    // the same refusal at the same place, with the variable added to the
+    // location.
+    let (refusal, at) = unreadable
+        .reason
+        .split_once(" (at ")
+        .expect("the reason is located");
+    assert!(read.contains(refusal), "{read}");
+    assert!(
+        read.ends_with(&format!("(at variable \"band_data\", {at}")),
+        "{read} vs {at}"
+    );
+
+    let readable = Session::open(SCALED.to_vec()).expect("opens");
+    assert!(readable.variables().iter().all(|v| v.unreadable.is_none()));
+}

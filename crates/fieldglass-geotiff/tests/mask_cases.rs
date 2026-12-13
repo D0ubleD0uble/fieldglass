@@ -132,7 +132,8 @@ fn a_mask_this_build_cant_decompress_lists_its_image_as_undecodable() {
 /// A CCITT Group 4 mask, which GDAL reads (every cell masked) and this
 /// crate does not decode: the image is listed as undecodable with the
 /// mask's refusal, which every physical read gives, rather than offered
-/// and then refused. Its raw samples still read.
+/// and then refused, and the mask's compression is named as a codec this
+/// build does not decode (#1136). Its raw samples still read.
 #[test]
 fn a_mask_in_a_compression_not_decoded_lists_its_image_as_undecodable() {
     let case = case!("mask_g4");
@@ -141,7 +142,12 @@ fn a_mask_in_a_compression_not_decoded_lists_its_image_as_undecodable() {
     let listed = arrays.undecodable();
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0].name, BAND_DATA);
-    assert_eq!(listed[0].cause, LeftOutCause::Unsupported);
+    assert_eq!(
+        listed[0].cause,
+        LeftOutCause::UnsupportedCodec {
+            codec: "CCITT Group 4".to_owned()
+        }
+    );
     assert!(
         listed[0].reason.contains("compression 4 (CCITT Group 4)"),
         "{}",

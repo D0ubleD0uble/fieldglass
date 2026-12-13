@@ -93,13 +93,8 @@ fn plan(mask: &Ifd) -> Result<Plan, FieldglassError> {
     }
     let samples = u64::from(mask.samples_per_pixel()).max(1);
     let planar = mask.planar_configuration() == 2 && samples > 1;
-    let codec = Codec::from_code(mask.compression()).ok_or_else(|| {
-        let code = mask.compression();
-        unsupported(match codec::unsupported_name(code) {
-            Some(name) => format!("compression {code} ({name}) is not decoded"),
-            None => format!("compression {code} is not one this crate knows"),
-        })
-    })?;
+    let codec = Codec::from_code(mask.compression())
+        .ok_or_else(|| crate::decode::unsupported_compression(mask.compression()))?;
     // libtiff differences only 8-, 16-, 32- and 64-bit samples, and a mask
     // is at most 8 bits.
     let predictor = mask.predictor();

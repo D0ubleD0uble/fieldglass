@@ -312,7 +312,7 @@ fn malformed(message: String) -> FieldglassError {
 }
 
 /// The refusal of compression `code`, which this crate doesn't decode.
-fn unsupported_compression(code: u16) -> FieldglassError {
+pub(crate) fn unsupported_compression(code: u16) -> FieldglassError {
     unsupported(match codec::unsupported_name(code) {
         Some(name) => format!("compression {code} ({name}) is not decoded"),
         None => format!("compression {code} is not one this crate knows"),

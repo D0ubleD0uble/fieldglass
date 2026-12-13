@@ -1737,7 +1737,7 @@
               "type": "string"
             },
             "codec": {
-              "description": "The codec's name: a Zarr codec's id or name as the document\nspells it (`\"bz2\"`); an HDF5 filter's name in the library for\na predefined one (`\"scaleoffset\"`), its short name in The HDF\nGroup's registry for a registered one (`\"BZIP2\"`, `\"LZ4\"`), or\n`\"filter <id>\"`. For showing; not a key into any table.",
+              "description": "The codec's name: a Zarr codec's id or name as the document\nspells it (`\"bz2\"`); an HDF5 filter's name in the library for\na predefined one (`\"scaleoffset\"`), its short name in The HDF\nGroup's registry for a registered one (`\"BZIP2\"`, `\"LZ4\"`), or\n`\"filter <id>\"`; a TIFF compression's name (`\"LZMA\"`), or\n`\"compression <code>\"`. For showing; not a key into any table.",
               "type": "string"
             }
           },

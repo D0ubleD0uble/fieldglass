@@ -648,20 +648,26 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
     /// [`LeftOutCause::UnsupportedCodec`], naming it (#1136). An image whose
     /// internal mask this crate can't read (a compression it does not decode,
     /// or a predictor or sample size it does not read) is listed with the
-    /// mask's refusal, which every physical read of it gives.
+    /// mask's refusal, which every physical read of it gives, and a mask's
+    /// compression is named the same way.
     fn undecodable(&self) -> Vec<LeftOut> {
         self.images
             .iter()
             .filter_map(|image| {
                 let ifd = self.tiff.ifds().get(image.ifd)?;
+                // The IFD that refused, the image's or its mask's, so a codec
+                // is named from the one stored in it.
                 let mask = || {
                     let mask = self.tiff.ifds().get(image.mask?)?;
-                    crate::mask::refusal(mask)
+                    crate::mask::refusal(mask).map(|refusal| (mask, refusal))
                 };
-                let refusal = ifd.decode_refusal().or_else(mask)?;
+                let (refused, refusal) = ifd
+                    .decode_refusal()
+                    .map(|refusal| (ifd, refusal))
+                    .or_else(mask)?;
                 let cause = if ifd.sample_type().is_none() {
                     LeftOutCause::UnsupportedDtype { dtype: dtype(ifd) }
-                } else if let Some(codec) = crate::decode::refused_compression(ifd, &refusal) {
+                } else if let Some(codec) = crate::decode::refused_compression(refused, &refusal) {
                     LeftOutCause::UnsupportedCodec { codec }
                 } else if matches!(refusal.kind(), FieldglassError::Parse(_)) {
                     LeftOutCause::UnreadableMetadata
