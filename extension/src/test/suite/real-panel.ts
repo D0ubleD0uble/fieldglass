@@ -1779,8 +1779,8 @@ export interface RealPanel {
  *  came. So "the next answer" may be a stale one, and "one answer per
  *  request" may never come; wait for the answer whose `seq` is the last
  *  request's. `from` is `marked(panel)` taken before the requests: a page
- *  loaded again counts `seq` from 1 again, so only what came after it is
- *  looked at. */
+ *  loaded again numbers its requests afresh (#1810), so only what came after
+ *  it is looked at. */
 export async function answerToRender(
   panel: RealPanel,
   from: Mark,
