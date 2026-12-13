@@ -30,6 +30,7 @@ It needs, and fails without:
 | all | The Rust release pinned in `crates/fieldglass-perf/rust-toolchain.toml` |
 | instructions | Valgrind (Linux) and `cargo install gungraun-runner --version 0.19.4 --locked` |
 | wasm | Node.js, the `wasm32-unknown-unknown` target for the pinned release, and what `crates/fieldglass-wasm/build.sh` needs (the matching `wasm-bindgen` CLI and binaryen) |
+| fuel | The `wasm32-unknown-unknown` target for the pinned release, and `wasm-opt` from the binaryen release `.github/workflows/perf.yml` pins. Wasmtime is a pinned dependency of the harness and is built with it |
 | report, real data | network access once, for `tools/fetch_perf_data.py` |
 
 A missing prerequisite stops the run and names what to install. It never skips a
@@ -39,7 +40,7 @@ tier: a gate that passes because Valgrind was absent has measured nothing.
 
 `crates/fieldglass-perf` is a nested workspace with its own `Cargo.lock`, like
 the `fuzz/` crates and `crates/fieldglass-verify`. Its heavy tooling — dhat,
-Gungraun, the codecs linked on their own — stays out of the root workspace
+Gungraun, Wasmtime, the codecs linked on their own — stays out of the root workspace
 graph, out of `cargo deny`, and out of every published crate: `cargo tree` for
 each published crate is the same with it as without it. It is not in
 `crates/fieldglass-verify`, although that crate is the other half of
@@ -56,6 +57,7 @@ Only a deterministic metric may gate a pull request.
 | Gate | Allocation count, peak heap | dhat's testing profiler around the operation alone | exact |
 | Gate | Instructions, estimated cycles | Gungraun on Callgrind, cache geometry fixed | 2%, or 40,000 for small operations |
 | Gate | wasm linear-memory high-water mark | `memory.buffer.byteLength` after preparing and running the operation, one Node process per scenario | one 64 KiB page |
+| Gate | wasm fuel per decoding operation | Wasmtime's fuel meter around the operation alone, in a wasm32 build of the harness ([Fuel](#fuel)) | 2% |
 | Report | Wall time, native and wasm (baseline and `+simd128`) | `report` binary, `wasm/measure.mjs` | printed |
 | Report | Ratio to a reference tool | `report.py`: eccodes, netCDF4, h5py, zarr-python | printed |
 | Report | Real data: requests, bytes and time on the remote path | the pinned ERA5 manifest | printed |
@@ -72,6 +74,10 @@ and wasm memory depend on the generated code, so all of these can move with the
 compiler, which is why the harness pins one Rust release (see
 [Re-recording](#re-recording)). Instruction counts also wander a little from
 run to run, hence their tolerance, and wasm memory is allowed one 64 KiB page.
+Wasm fuel counts the wasm instructions a module runs, so for one build of the
+module it is exact. A rebuild elsewhere can produce slightly different bytes and
+move a row by a few tenths of a percent, and the compiler, binaryen and Wasmtime
+are pinned so that nothing larger moves it.
 
 Each scenario is **prepared** first and **measured** second: the input is read,
 the session opened and anything the operation takes as given (a render starts
@@ -595,6 +601,174 @@ the same bytes. What is left once the codec's ceiling is taken out.
 | `zarr-v3-zstd-S` | 6,255,061 | 3,980,402 | 36% |
 <!-- perf-gate:bounds:end -->
 
+## Fuel
+
+The instruction tier counts what the native build runs. The fuel tier counts
+what the wasm build runs, for every operation that decodes values: each
+decode, slice, scrub and codec row. It runs the scenario in
+[Wasmtime](https://docs.wasmtime.dev/) with fuel metering on. Wasmtime charges
+one unit of fuel for most wasm instructions and none for the few that do no
+work of their own, such as `nop`, `drop`, `block` and `loop`, so the same
+module on the same input uses the same fuel every time, however busy the
+machine is. The `fuel` binary runs every scenario twice, each in a fresh
+instance, and fails if the two counts differ. That proves the count is exact
+for the module it ran, and no more: a rebuild of the module is a different
+module (see **Pinned**).
+
+**Which module.** The published `@fieldglass/wasm` module can't run in
+Wasmtime as it is: its exports take JavaScript values through wasm-bindgen,
+and it imports wasm-bindgen's glue. So the tier meters
+`crates/fieldglass-perf/src/bin/fuel_guest.rs` instead. That is this harness's
+own scenarios, built for the same `wasm32-unknown-unknown` target under a
+`fuel` profile that copies the shipped `wasm-release` profile setting for
+setting (`opt-level = "z"`, LTO, one codegen unit, `panic = "abort"`), then put
+through the same `wasm-opt -Oz` from the same pinned binaryen. The decoders in
+it are the same source, compiled the same way. What differs:
+
+- **The compiler.** The guest is built with the harness's pinned Rust, like the
+  wasm memory tier's bundles. The published module is built with the release
+  `ci.yml` and `release.yml` pin, which can be newer.
+- **What surrounds the decoders.** The guest carries the harness (the corpus
+  reader, the codec-alone rows, Zarr stores) and no wasm-bindgen glue. The
+  published module carries the glue and the rest of the JavaScript API. LTO
+  inlines across whatever is linked, so a decoder can be inlined differently in
+  the two.
+- **Size**, as a rough measure of how far apart the two are, measured when the
+  tier was added (#1922): the guest is
+  1,993,404 bytes after `wasm-opt -Oz`. The published default entry is
+  2,145,036 bytes, and the `full` entry, which also has Zarr stores, is
+  2,768,020 (the wasm README's bundle table, 0.6.2's build).
+
+`wasm-opt -Oz` on its own moved the fuel rows by −3% to +7% when the tier was
+added, which is why the guest goes through it too.
+
+**Only the operation.** The guest prepares the scenario with the same
+`Prepared::new` the other tiers use, calls the host's `mark`, runs the
+operation, and calls `mark` again. The row is the fuel between the two marks.
+Instantiating the module, reading the corpus and preparing are all outside it.
+The guest is served a `corpus.json` that lists only its own input, so what it
+allocated and freed before the operation does not depend on the rest of the
+corpus (#1774).
+
+**Pinned.** Fuel follows the module's bytes and what Wasmtime charges per
+instruction. The bytes follow the Rust release (`rust-toolchain.toml`), the
+dependencies (`Cargo.lock`) and binaryen (the `BINARYEN_VERSION` the workflows
+pin; `run.sh` refuses another). Those pins do not make the bytes identical
+everywhere. Source paths are remapped so the checkout's path is not compiled
+in, but a guest built at another path in review came out 242 bytes larger
+with a different code section, and 14 of the 79 rows moved, by up to +0.245%
+(about one unit of fuel per cell on the GRIB2 decodes). So a count is exact for
+one build and can move by a few tenths of a percent with the build
+environment. What Wasmtime charges is
+Wasmtime's choice, with no promise that it stays the same between releases, so
+the `wasmtime` crate is pinned exactly in `crates/fieldglass-perf/Cargo.toml`.
+Bumping it is a re-record with the bump named as the reason, like a toolchain
+bump.
+
+**Tolerance: 2%, either way, with no floor.** Fuel does not wander from run to
+run, and between build environments it has moved by at most 0.245%, so most of
+the tolerance is not there for noise. It sets how big a change has to be before
+the pull request must re-record. 2% matches the instruction tier, so a decoder
+change the native count lets through is let through here too, and one it stops
+is stopped here. The instruction tier's 40,000 floor is for glibc's allocator
+jumping by a fixed amount depending on what preparation left behind. The guest
+starts every scenario in a fresh instance with the same allocator history, so
+nothing here needs it.
+
+The ratio column compares the two counts, not two speeds: a wasm instruction
+and an x86-64 instruction are different units, and Wasmtime compiles the wasm
+to machine code before it runs. A ratio that moves says the two builds
+diverged. The wasm README's decode table shows a few of these rows; it is not
+gated, and release prep re-renders it from this table with
+`FIELDGLASS_PERF_FUEL=readme FIELDGLASS_PERF_DOC=docs/performance.md
+FIELDGLASS_PERF_README=crates/fieldglass-wasm/README.md cargo run --release
+--manifest-path crates/fieldglass-perf/Cargo.toml --bin fuel`, so a change that
+moves a count does not also rewrite a README that ships to npm.
+
+<!-- perf-fuel:table:begin — regenerate with crates/fieldglass-perf/run.sh --write -->
+| Scenario | Fuel | Instructions | Fuel per instruction |
+|---|---:|---:|---:|
+| `grib1-second-order-L/decode` | 32,320,022 | 12,012,853 | 2.69 |
+| `grib1-second-order-S/decode` | 8,497,939 | 3,214,831 | 2.64 |
+| `grib1-simple-L/decode` | 27,972,739 | 12,537,186 | 2.23 |
+| `grib1-simple-S/decode` | 7,045,955 | 3,159,341 | 2.23 |
+| `grib1-spectral-complex-L/decode` | 1,448,599,447 | 253,221,618 | 5.72 |
+| `grib1-spectral-complex-S/decode` | 708,149,713 | 122,217,776 | 5.79 |
+| `grib1-spectral-simple-L/decode` | 1,448,098,130 | 252,974,075 | 5.72 |
+| `grib1-spectral-simple-S/decode` | 707,940,930 | 122,118,272 | 5.80 |
+| `grib2-5.0-L/decode` | 27,908,512 | 12,538,050 | 2.23 |
+| `grib2-5.0-S/decode` | 7,030,495 | 3,160,216 | 2.22 |
+| `grib2-5.200-S/decode` | 120,190 | 44,791 | 2.68 |
+| `grib2-5.3-L/decode` | 36,354,515 | 14,738,700 | 2.47 |
+| `grib2-5.3-S/decode` | 9,469,094 | 3,874,440 | 2.44 |
+| `grib2-5.40-L/decode` | 87,028,596 | 30,606,733 | 2.84 |
+| `grib2-5.40-L/codec` | 71,758,168 | 25,116,761 | 2.86 |
+| `grib2-5.40-S/decode` | 27,625,214 | 10,583,529 | 2.61 |
+| `grib2-5.40-S/codec` | 23,769,467 | 9,192,886 | 2.59 |
+| `grib2-5.41-L/decode` | 42,218,126 | 11,411,763 | 3.70 |
+| `grib2-5.41-L/codec` | 24,019,433 | 5,496,304 | 4.37 |
+| `grib2-5.41-S/decode` | 11,027,377 | 3,051,235 | 3.61 |
+| `grib2-5.41-S/codec` | 6,437,892 | 1,545,713 | 4.16 |
+| `grib2-5.42-L/decode` | 26,565,883 | 9,742,453 | 2.73 |
+| `grib2-5.42-L/codec` | 14,862,875 | 5,071,861 | 2.93 |
+| `grib2-5.42-S/decode` | 6,729,102 | 2,464,228 | 2.73 |
+| `grib2-5.42-S/codec` | 3,773,121 | 1,286,549 | 2.93 |
+| `netcdf-classic-D/slice` | 4,551,580 | 1,734,765 | 2.62 |
+| `netcdf-classic-D/scrub` | 35,613,023 | 13,539,822 | 2.63 |
+| `netcdf-classic-L/slice` | 17,656,104 | 6,706,847 | 2.63 |
+| `netcdf-classic-L/scrub` | 139,887,388 | 53,081,136 | 2.64 |
+| `netcdf-classic-S/slice` | 4,551,580 | 1,734,765 | 2.62 |
+| `netcdf-classic-S/scrub` | 35,613,023 | 13,539,822 | 2.63 |
+| `netcdf4-szip-D/slice` | 17,247,438 | 6,584,459 | 2.62 |
+| `netcdf4-szip-D/scrub` | 134,924,765 | 51,808,007 | 2.60 |
+| `netcdf4-szip-D/codec` | 11,008,048 | 4,231,177 | 2.60 |
+| `netcdf4-szip-L/slice` | 64,951,483 | 24,382,671 | 2.66 |
+| `netcdf4-szip-L/scrub` | 516,431,652 | 197,179,114 | 2.62 |
+| `netcdf4-szip-L/codec` | 41,927,743 | 16,044,534 | 2.61 |
+| `netcdf4-szip-S/slice` | 17,170,832 | 6,552,676 | 2.62 |
+| `netcdf4-szip-S/scrub` | 134,826,709 | 51,768,832 | 2.60 |
+| `netcdf4-szip-S/codec` | 11,008,048 | 4,231,177 | 2.60 |
+| `netcdf4-zlib-D/slice` | 16,467,229 | 4,752,279 | 3.47 |
+| `netcdf4-zlib-D/scrub` | 128,617,921 | 36,640,262 | 3.51 |
+| `netcdf4-zlib-D/codec` | 6,303,243 | 1,118,929 | 5.63 |
+| `netcdf4-zlib-L/slice` | 57,824,488 | 16,876,883 | 3.43 |
+| `netcdf4-zlib-L/scrub` | 459,113,625 | 135,158,076 | 3.40 |
+| `netcdf4-zlib-L/codec` | 23,354,396 | 4,043,108 | 5.78 |
+| `netcdf4-zlib-S/slice` | 16,390,260 | 4,719,801 | 3.47 |
+| `netcdf4-zlib-S/scrub` | 128,522,404 | 36,599,931 | 3.51 |
+| `netcdf4-zlib-S/codec` | 6,303,243 | 1,118,929 | 5.63 |
+| `netcdf4-zlib-span-D/slice` | 43,520,205 | 10,371,730 | 4.20 |
+| `netcdf4-zlib-span-D/scrub` | 127,874,873 | 36,153,290 | 3.54 |
+| `netcdf4-zlib-span-L/slice` | 142,379,079 | 35,856,205 | 3.97 |
+| `netcdf4-zlib-span-L/scrub` | 444,210,808 | 131,884,111 | 3.37 |
+| `netcdf4-zlib-span-S/slice` | 43,498,735 | 10,363,359 | 4.20 |
+| `netcdf4-zlib-span-S/scrub` | 127,847,236 | 36,143,544 | 3.54 |
+| `zarr-v2-blosc-D/slice` | 12,968,685 | 4,102,629 | 3.16 |
+| `zarr-v2-blosc-D/scrub` | 101,892,861 | 32,140,975 | 3.17 |
+| `zarr-v2-blosc-D/codec` | 4,847,829 | 1,437,389 | 3.37 |
+| `zarr-v2-blosc-L/slice` | 50,755,407 | 15,951,453 | 3.18 |
+| `zarr-v2-blosc-L/scrub` | 402,302,712 | 126,308,260 | 3.19 |
+| `zarr-v2-blosc-L/codec` | 19,416,965 | 5,727,400 | 3.39 |
+| `zarr-v2-blosc-S/slice` | 12,968,358 | 4,100,969 | 3.16 |
+| `zarr-v2-blosc-S/scrub` | 101,891,766 | 32,140,148 | 3.17 |
+| `zarr-v2-blosc-S/codec` | 4,847,388 | 1,437,389 | 3.37 |
+| `zarr-v3-sharded-D/slice` | 46,208,502 | 20,102,878 | 2.30 |
+| `zarr-v3-sharded-D/scrub` | 364,207,334 | 159,040,604 | 2.29 |
+| `zarr-v3-sharded-L/slice` | 185,105,338 | 81,974,726 | 2.26 |
+| `zarr-v3-sharded-L/scrub` | 1,495,187,047 | 678,968,433 | 2.20 |
+| `zarr-v3-sharded-S/slice` | 46,208,301 | 20,106,123 | 2.30 |
+| `zarr-v3-sharded-S/scrub` | 364,206,064 | 159,025,808 | 2.29 |
+| `zarr-v3-zstd-D/slice` | 20,319,452 | 6,254,804 | 3.25 |
+| `zarr-v3-zstd-D/scrub` | 157,702,429 | 48,496,123 | 3.25 |
+| `zarr-v3-zstd-D/codec` | 13,481,658 | 3,980,402 | 3.39 |
+| `zarr-v3-zstd-L/slice` | 76,983,914 | 23,689,830 | 3.25 |
+| `zarr-v3-zstd-L/scrub` | 610,496,487 | 190,774,042 | 3.20 |
+| `zarr-v3-zstd-L/codec` | 52,174,530 | 15,812,691 | 3.30 |
+| `zarr-v3-zstd-S/slice` | 20,319,206 | 6,255,061 | 3.25 |
+| `zarr-v3-zstd-S/scrub` | 157,699,176 | 48,492,747 | 3.25 |
+| `zarr-v3-zstd-S/codec` | 13,484,934 | 3,980,402 | 3.39 |
+<!-- perf-fuel:table:end -->
+
 ## Re-recording
 
 A gated number that moves by more than its tolerance fails the `Performance`
@@ -652,6 +826,12 @@ first.
   state changes, and the `measure` binary does not trim.
 - **wasm memory** is allowed one 64 KiB page either way, the unit linear memory
   grows in.
+- **Fuel** is allowed 2% either way, for the reasons in [Fuel](#fuel). `--write`
+  re-records its table after the instruction table, because it shows
+  instruction counts beside fuel, and the gate fails when the table is not what
+  the recorded counts render to. Like the instruction table, it is recorded
+  from CI's run. The wasm README's decode table is left alone until release
+  prep.
 - **The corpus digest** changes when a generator or a pinned writer does. Every
   number may then move with it, and the checker says so before listing them.
 
