@@ -313,15 +313,13 @@ crate::vocabulary::with_setters!(WarpOptions {
 pub struct PaletteOptions {
     /// A colormap name `core` knows. Unknown names are an error rather than a
     /// silent fallback: a host that misspells one should hear about it.
-    // Not `pub`, with `colormap_table`, so a Rust caller names one
-    // `ColormapChoice` through `with_colormap` and cannot send both (#1075).
     #[serde(default)]
-    pub(crate) colormap: Option<String>,
+    pub colormap: Option<String>,
     /// A colormap given as its 768-byte lookup table instead of by name, as
     /// [`ColormapChoice::Table`](crate::ColormapChoice::Table) describes, and
     /// refused on the same terms. Naming a `colormap` as well is refused.
     #[serde(default)]
-    pub(crate) colormap_table: Option<Vec<u8>>,
+    pub colormap_table: Option<Vec<u8>>,
     /// Walk the colormap high-to-low. Applied after `colormap` is resolved,
     /// so a reversed unknown name is still an error.
     #[serde(default)]

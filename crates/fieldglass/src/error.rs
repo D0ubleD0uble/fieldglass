@@ -633,6 +633,7 @@ impl std::error::Error for Error {
 
 /// A string option no vocabulary holds is an [`Error::InvalidOption`], worded
 /// with the nearest name when there is one (#1075).
+#[cfg(any(feature = "render", feature = "analysis"))]
 impl From<fieldglass_core::UnknownName> for Error {
     fn from(e: fieldglass_core::UnknownName) -> Self {
         Self::invalid_option(e.to_string())

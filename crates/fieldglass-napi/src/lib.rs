@@ -4433,11 +4433,9 @@ fn engine_options(o: &RenderOptions) -> Result<fieldglass::RenderOptions, fieldg
     engine.bounds_lat_max = o.bounds_lat_max;
     engine.bounds_lon_min = o.bounds_lon_min;
     engine.bounds_lon_max = o.bounds_lon_max;
-    if let Some(choice) =
-        fieldglass::ColormapChoice::from_parts(o.colormap.clone(), o.colormap_table.clone())?
-    {
-        engine = engine.with_colormap(choice);
-    }
+    // Both at once is refused when the options resolve, in the engine's words.
+    engine.colormap = o.colormap.clone();
+    engine.colormap_table = o.colormap_table.clone();
     engine.reverse_colormap = o.reverse_colormap;
     engine.scale_mode = named(o.scale_mode.as_deref())?.unwrap_or_default();
     engine.width = o.width;

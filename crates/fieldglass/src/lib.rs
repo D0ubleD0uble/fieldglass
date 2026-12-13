@@ -367,6 +367,7 @@ pub use fieldglass_core::ScaleMode;
 /// The refusal of a string option that names nothing, with the nearest name
 /// suggested (#1075). A host reads it as the
 /// [`Error::InvalidOption`] it converts to.
+#[cfg(any(feature = "render", feature = "analysis"))]
 pub use fieldglass_core::UnknownName;
 pub use fieldglass_core::bytes::ByteRange;
 pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, PrefetchedObjects};

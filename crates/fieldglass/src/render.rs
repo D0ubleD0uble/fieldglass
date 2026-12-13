@@ -210,8 +210,10 @@ impl Orientation {
 ///
 /// What [`RenderOptions::with_colormap`] and
 /// [`PaletteOptions::with_colormap`](crate::PaletteOptions::with_colormap)
-/// take, so a Rust caller cannot name both. A JavaScript host sends the two as
-/// the `colormap` and `colormapTable` keys, and naming both there is refused.
+/// take. The setter sets the `colormap` or `colormap_table` field and clears
+/// the other, so it never leaves both. A JavaScript host sends the two as the
+/// `colormap` and `colormapTable` keys; naming both there, or setting both
+/// fields in Rust, is refused when the options are used.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -341,9 +343,7 @@ pub struct RenderOptions {
     pub bounds_lon_max: Option<f64>,
     /// A colormap name `core` knows. `None` is the default map. An unknown name
     /// is an error rather than a silent fallback.
-    // Not `pub`, with `colormap_table`, so a Rust caller names one
-    // `ColormapChoice` through `with_colormap` and cannot send both (#1075).
-    pub(crate) colormap: Option<String>,
+    pub colormap: Option<String>,
     /// A colormap given as its lookup table instead of by name: 768 bytes, 256
     /// RGB entries from the low end of the ramp to the high end. This is how an
     /// imported color table reaches the painter — a host parses the file once
@@ -352,7 +352,7 @@ pub struct RenderOptions {
     ///
     /// Naming a [`colormap`](Self::colormap) as well is an error rather than a
     /// guess at which one was meant, and so is a table of any other length.
-    pub(crate) colormap_table: Option<Vec<u8>>,
+    pub colormap_table: Option<Vec<u8>>,
     /// Walk the colormap high-to-low. `None` is `false`.
     pub reverse_colormap: Option<bool>,
     /// Linear or log10. Left out or `null`, linear.
