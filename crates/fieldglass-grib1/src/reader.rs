@@ -47,6 +47,9 @@ pub struct Grib1Message {
     /// kept on the message so it follows the message wherever a caller moves
     /// it in [`Grib1Reader::messages`].
     number_included: u16,
+    /// The ensemble member the center's PDS extension names, read while the
+    /// scan holds the PDS, as `number_included` is (#1793).
+    ensemble_member: Option<u8>,
 }
 
 /// A decoded matrix-of-values field (`grid_simple_matrix` with
@@ -254,8 +257,10 @@ impl<S: ByteSource> Grib1Reader<S> {
     /// That is where a center extends the PDS with its own definitions: ECMWF's
     /// local definitions from octet 41 (local definition 1 carries the MARS
     /// class, type, stream, experiment and ensemble member), NCEP's ensemble
-    /// extension from octet 41. [`ProductDefinition`] does not parse them, so
-    /// a caller that must tell two such messages apart compares these octets.
+    /// extension from octet 41. [`ProductDefinition`] does not parse them, and
+    /// the reader reads only the ensemble member from them
+    /// ([`Grib1Reader::ensemble_member`]), so a caller that must tell two such
+    /// messages apart compares these octets.
     ///
     /// Metadata only: it prefetches and reads the extension and nothing else.
     ///
@@ -295,6 +300,48 @@ impl<S: ByteSource> Grib1Reader<S> {
             FieldglassError::Parse(format!("no message at index {message_index}"))
         })?;
         Ok(msg.number_included)
+    }
+
+    /// The ensemble member one message names in its center's PDS extension, or
+    /// `None` when it names none that this reads (#1793). FM 92 GRIB1 has no
+    /// octet for it, so it is read from the two extensions that carry one:
+    ///
+    /// - ECMWF's local definitions, for center 98 or sub-center 98 (the local
+    ///   definition number is octet 41). Where the definition carries a
+    ///   perturbation number (eccodes `number`, from octet 50) and an ensemble
+    ///   size above 0, the number is the member, as eccodes 2.39.0 and later
+    ///   (ECC-1954) map the message to GRIB2 template 4.1 or 4.11. Each is read
+    ///   at the octets its definition gives it. The exceptions: definitions 15,
+    ///   18, 26, 30 and 218 are a member at any ensemble size, as eccodes maps
+    ///   them; 13 (wave spectra), 19 (the extreme forecast index and shift of
+    ///   tails, whose number is a quantile) and 192 (several definitions in
+    ///   one) have `None`; the ensemble mean (`em`) or standard deviation
+    ///   (`es`, MARS type at octet 43) has `None` in every definition; and a
+    ///   two-octet number above 255 has `None`, since the member is a `u8`.
+    ///   The control is member 0. An analysis or a deterministic forecast
+    ///   written with local definition 1 has `None`, though eccodes reads its
+    ///   `number` as 0.
+    /// - NCEP's ensemble extension, for center 7 with octet 41 set to 1
+    ///   (ensemble), as ON388 Appendix C and eccodes read it: 0 for a control
+    ///   forecast (type 1, octet 42), and the identification number (octet 43)
+    ///   for a negatively or positively perturbed one (types 2 and 3), the
+    ///   perturbation number NCEP's GRIB1 to GRIB2 converter (cnvgrib)
+    ///   writes. A cluster or the whole ensemble (types 4 and 5) has `None`.
+    ///   A pair's negative and positive perturbation, `n1` and `p1`, have one
+    ///   number.
+    ///
+    /// Every other message, from another center, with a local definition that
+    /// carries no member, or with a PDS of 28 to 40 octets, has `None`. The
+    /// scan records the member while it reads the PDS, so this reads nothing.
+    ///
+    /// # Errors
+    ///
+    /// An index out of range.
+    pub fn ensemble_member(&self, message_index: usize) -> Result<Option<u8>, FieldglassError> {
+        let msg = self.messages.get(message_index).ok_or_else(|| {
+            FieldglassError::Parse(format!("no message at index {message_index}"))
+        })?;
+        Ok(msg.ensemble_member)
     }
 
     /// One message's BDS header, from a bounded prefix of the section.
@@ -1137,6 +1184,8 @@ fn read_sections<S: ByteSource + ?Sized>(
             ));
         }
     };
+    // The prefix is the whole declared section, so the extension is in it.
+    let ensemble_member = crate::pds::ensemble_member(&pds, pds_bytes);
     cursor.skip(pds.section_len as usize)?;
 
     // GDS immediately follows the PDS when the has_gds flag is set.
@@ -1200,6 +1249,7 @@ fn read_sections<S: ByteSource + ?Sized>(
         bms_range,
         bds_range: ByteRange::new(bds_start, bds_end - bds_start),
         number_included,
+        ensemble_member,
     };
     Ok(message)
 }

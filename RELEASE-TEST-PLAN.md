@@ -281,7 +281,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/cf_projected_mappings.nc` | 7 |
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
-| `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 11 |
+| `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
+| `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
 
 ---
 
@@ -900,7 +901,29 @@ EOF
 
 ---
 
-## 11. An ICON field says where its positions are (#1985)
+## 11. GRIB1 ensemble members show which member they are (#1793)
+
+`F: crates/fieldglass/tests/fixtures/uv_members.grib1`, five wind messages
+built from GRIB1 ensemble members: `#0` to `#2` from ECMWF's local definition
+1 (`10u` member 1, `10v` member 1, `10v` member 7), and `#3` and `#4` from
+NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
+
+- [ ] **The list shows each member.** Open the file with *Open With…*,
+      *Fieldglass Viewer*. The list has a member column reading `1`, `1`,
+      `7`, `1` and `5`, top to bottom. Failure looks like no member column,
+      as 0.6 showed for every GRIB1 file, or a `—` in any row.
+- [ ] **Two members' arrows say so.** Render `#0` and turn on Arrows with
+      `#2` as the V component. The arrows draw, with a note that says
+      `U is member 1 and V member 7.` Pick `#1` as the V component instead:
+      the note goes. Failure looks like no note for `#2`, or a note for `#1`.
+- [ ] **An analysis shows no member.** Open
+      `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1`, an
+      ECMWF analysis that eccodes reads `number` 0 from. Its list has no
+      member column. Failure looks like a member column reading `0`.
+
+---
+
+## 12. An ICON field says where its positions are (#1985)
 
 The template, the values and the `grid_unresolved` placement are held by
 `crates/fieldglass-grib2/tests/unstructured_grid.rs`, the eccodes snapshots of
@@ -926,7 +949,7 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
 
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
-  ICON work belongs to; neither changes what a user sees beyond section 11.
+  ICON work belongs to; neither changes what a user sees beyond section 12.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this

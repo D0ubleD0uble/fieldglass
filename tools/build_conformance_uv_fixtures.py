@@ -51,6 +51,19 @@ member, as u and v, with its perturbation number (§4 octet 36) rewritten:
     1  v, member 1
     2  v, member 7
 
+`uv_members.grib1` is the same for GRIB1, which writes the member in a
+center's PDS extension (#1793). Messages 0 to 2 are the ECMWF local
+definition 1 member of `ensemble_member_ecmwf.grib1` (pf, number 7 of 50),
+with its perturbation number (PDS octet 50) rewritten; 3 and 4 are NCEP
+ensemble members of `ensemble_member_ncep.grib1`, p1 and p5 (type 3,
+identification number 1 and 5, PDS octets 42-43), as table 2's UGRD and VGRD:
+
+    0  u, ECMWF member 1
+    1  v, ECMWF member 1
+    2  v, ECMWF member 7
+    3  u, NCEP member 1 (p1)
+    4  v, NCEP member 5 (p5)
+
 `uv_derived.grib2` is for a derived forecast (#1794), the product of a whole
 ensemble that templates 4.2 and 4.12 carry (Code Table 4.7, §4 octet 35),
 against a member and against another derived forecast. The 4.2 messages are
@@ -80,6 +93,8 @@ GFS = ROOT / "crates/fieldglass-grib2/tests/fixtures/gfs_c255_latlon.grib2"
 ECMWF = ROOT / "crates/fieldglass-grib1/tests/fixtures/j_consecutive_latlon.grib1"
 MEMBER = ROOT / "crates/fieldglass-grib2/tests/fixtures/ensemble_member_4_1.grib2"
 DERIVED = ROOT / "crates/fieldglass-grib2/tests/fixtures/derived_max_4_12.grib2"
+ECMWF_MEMBERS = ROOT / "crates/fieldglass-grib1/tests/fixtures/ensemble_member_ecmwf.grib1"
+NCEP_MEMBERS = ROOT / "crates/fieldglass-grib1/tests/fixtures/ensemble_member_ncep.grib1"
 
 # A missing surface: the type, scale factor and value octets all ones.
 MISSING = (255, None, None)
@@ -161,6 +176,26 @@ def grib1_at(source: bytes, parameter: int, level: tuple[int, int], p1: int) -> 
     return bytes(msg)
 
 
+def grib1_messages(file: bytes) -> list[bytes]:
+    """The messages of a GRIB1 file, by each one's total length (IS octets 5-7)."""
+    out, at = [], 0
+    while at < len(file):
+        assert file[at : at + 4] == b"GRIB" and file[at + 7] == 1, "GRIB1"
+        length = int.from_bytes(file[at + 4 : at + 7], "big")
+        out.append(file[at : at + length])
+        at += length
+    return out
+
+
+def grib1_member(source: bytes, parameter: int, member: int) -> bytes:
+    """The ECMWF local definition 1 member `source` as `parameter`, with its
+    perturbation number (PDS octet 50) set to `member`."""
+    msg = bytearray(grib1_as(source, parameter))
+    assert msg[8 + 4] == 98 and msg[8 + 40] == 1, "ECMWF, local definition 1"
+    msg[8 + 49] = member
+    return bytes(msg)
+
+
 def grib2_member(source: bytes, number: int, member: int) -> bytes:
     """The template 4.1 `source` as discipline-0 category-2 parameter
     `number`, member `member` (§4 octet 36)."""
@@ -228,6 +263,19 @@ def main() -> None:
     member = MEMBER.read_bytes()
     (OUT / "uv_members.grib2").write_bytes(
         grib2_member(member, 2, 1) + grib2_member(member, 3, 1) + grib2_member(member, 3, 7)
+    )
+    # ECMWF table 128's 10u and 10v, from pf 7 of 50; NCEP table 2's UGRD
+    # (33) and VGRD (34), from p1 and p5.
+    ecmwf_pf = grib1_messages(ECMWF_MEMBERS.read_bytes())[0]
+    assert ecmwf_pf[8 + 49] == 7 and ecmwf_pf[8 + 50] == 50
+    ncep = grib1_messages(NCEP_MEMBERS.read_bytes())
+    assert [m[8 + 41 : 8 + 43] for m in ncep[3:5]] == [bytes([3, 1]), bytes([3, 5])]
+    (OUT / "uv_members.grib1").write_bytes(
+        grib1_member(ecmwf_pf, 165, 1)
+        + grib1_member(ecmwf_pf, 166, 1)
+        + grib1_member(ecmwf_pf, 166, 7)
+        + grib1_as(ncep[3], 33)
+        + grib1_as(ncep[4], 34)
     )
     # The 4.12 source is one ensemble with the member: 20 members, the same
     # grid and reference time.
