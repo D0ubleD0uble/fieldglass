@@ -409,7 +409,7 @@
       "type": "object"
     },
     "ComponentFrame": {
-      "description": "Which way a vector's two components run (#1075): east and north, or along\nthe grid's own axes.\n\nGRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3\nbit 5), which [`MessageInfo::component_frame`] reads. What\n[`component_frame`] and the `render::VectorOptions::component_frame` field\ntake in place of the `grid_relative` booleans they took before. A\nJavaScript host sends it by name.",
+      "description": "Which way a vector's two components run (#1075): east and north, or along\nthe grid's own axes.\n\nGRIB states it per message (GRIB1 GDS octet 17 bit 5, GRIB2 Flag Table 3.3\nbit 5), which\n[`MessageInfo::component_frame`](crate::MessageInfo::component_frame) reads. What\n[`component_frame`] and the `render::VectorOptions::component_frame` field\ntake in place of the `grid_relative` booleans they took before. A\nJavaScript host sends it by name.",
       "oneOf": [
         {
           "const": "earth_relative",
