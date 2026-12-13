@@ -1222,7 +1222,6 @@ suite("render-panel HTML", () => {
         undefined,
         false,
       );
-      assert.strictEqual(html.includes('class="render-btn"'), renders, `${name}: Render button`);
       assert.strictEqual(html.includes("Render not available"), !renders, `${name}: unrenderable note`);
     }
   });
@@ -1299,8 +1298,7 @@ suite("render-panel HTML", () => {
       undefined,
       false,
     );
-    assert.ok(!html.includes('class="render-btn"'), "no Render button for an unmodeled template");
-    assert.ok(html.includes("Render not available"), "the unrenderable note instead");
+    assert.ok(html.includes("Render not available"), "the unrenderable note");
   });
 
   test("an unplaceable grid renders but offers no map target (#776)", () => {
@@ -2263,12 +2261,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       meta,
       undefined,
       false,
-      listVariables(native, handle),
     );
-    assert.ok(!html.includes("Render packed<"), "no Render for packed");
-    for (const name of ["field", "skipped", "unwritten"]) {
-      assert.ok(html.includes(`Render ${name}<`), `${name} keeps its Render`);
-    }
     assert.ok(html.includes("<td>packed</td>"), "packed is in the not-decoded table");
 
     // The handle names the same two, and no picker of the render panel (the

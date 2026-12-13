@@ -44,7 +44,57 @@ export interface PanelPageData {
   unavailable: UnavailableGroup[];
   /** The messages a GRIB panel offers while one is to be picked (#959). */
   pickMessages: CompareFieldOption[] | null;
+  /** Whether this is the editor's own page, with the file's contents in a
+   *  sidebar beside the map (#1055). */
+  viewer: boolean;
+  /** The view a panel opened with "Open in New Panel" starts from: the
+   *  editor page's saved state. `null` for any other page (#1055). */
+  seed: object | null;
+  /** The GRIB message drawn, `null` for a slice panel and while one is to be
+   *  picked. The editor moves between messages in place (#1055), so the page
+   *  keeps it from then on. */
+  messageIndex: number | null;
+  /** Whether a GRIB message in the file can be the drawn one's V component:
+   *  another message on its grid (#1856). */
+  vOffered: boolean;
 }
+
+/** What the Vectors row says of a message whose u/v run along its grid's axes
+ *  (#241). */
+export const GRID_RELATIVE_NOTE = "This file states its components along the grid's axes; they are rotated to true north.";
+
+/** What a GRIB editor's render answer carries of the message it drew when the
+ *  page asked for another from its list (#1055): what the page was written
+ *  with for its first message, which the page then takes in place. */
+export interface PickedMessage {
+  index: number;
+  subBase: string;
+  uvRelativeToGrid: boolean;
+  /** The grid's answers, as a slice panel's render carries them. */
+  grid: {
+    label: string | null;
+    reprojectable: boolean;
+    placed: boolean;
+    supports: GridSupport;
+    unavailable: UnavailableGroup[];
+  };
+  /** The message the V component starts on (#1843), `null` for none. */
+  vPartner: number | null;
+  /** Whether any message can be its V component (#1856). */
+  vOffered: boolean;
+}
+
+/** The tooltip of the editor's list toggle, open and closed (#1055). */
+export const INVENTORY_HIDE_TITLE = "Hide the list of fields";
+export const INVENTORY_SHOW_TITLE = "Show the list of fields";
+
+/** The tooltip of the editor's "Open in New Panel" (#1055). */
+export const OPEN_IN_NEW_PANEL_TITLE =
+  "Open this field in a panel of its own, beside the editor, to keep it while you look at another";
+
+/** The status while the editor waits for a field to be picked from its list
+ *  (#1055): a file of many fields opens with nothing drawn. */
+export const PICK_FROM_LIST = "Pick a field from the list to draw it.";
 
 /** The heading of a GRIB panel whose message is gone from its changed file,
  *  while it waits for one to be picked (#959). */
@@ -105,6 +155,9 @@ export interface ControlFacts {
   graticule: boolean;
   contours: boolean;
   arrows: boolean;
+  /** The GRIB message drawn has no other message on its grid to be its V
+   *  component (#1856), which an editor moving between messages meets (#1055). */
+  noVComponent?: boolean;
   /** Compare has an operation picked. */
   compare: boolean;
   /** The variable drawn has an axis to plot a line along (#1037). */
@@ -194,7 +247,7 @@ export function controlStates(f: ControlFacts): Record<string, ControlState> {
   put("contour-layer", ruledOut("contours"));
   put("contour-interval-label", !f.contours);
   put("contours-only-label", !f.contours);
-  put("vector-fieldset", ruledOut("arrows"));
+  put("vector-fieldset", ruledOut("arrows") || f.noVComponent === true);
   put("vector-field-v-label", !f.arrows);
   put("vector-spacing-label", !f.arrows);
   put("vector-note", !f.arrows);

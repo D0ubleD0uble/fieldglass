@@ -323,6 +323,40 @@ export interface PageState {
   /** Overlay pixels near the Contours color: 0 when no isoline is on screen
    *  (or Contours is off). */
   contourInk: number;
+  /** The editor's list of the file's contents (#1055), `null` on a page
+   *  without one. */
+  inventory: InventoryState | null;
+}
+
+/** The editor's list as the page shows it (#1055). */
+export interface InventoryState {
+  /** Whether the list's body is on screen (it can be put away). */
+  shown: boolean;
+  /** The line naming what the file is. */
+  label: string;
+  box: Box;
+  sections: Array<{ id: string; title: string; open: boolean; chips: string[] }>;
+  rows: Array<{
+    section: string | null;
+    name: string;
+    meta: string;
+    /** The row's button, `null` for a row that can't be drawn. `message` and
+     *  `variable` are the index it draws. */
+    button: { tag: string; type: string; message: string | null; variable: string | null } | null;
+    /** Marked as the field drawn (`aria-current`). */
+    current: boolean;
+    /** Why it can't be drawn, `null` for a row that can be. */
+    reason: string | null;
+    /** Its details, as label and value pairs. */
+    details: Array<[string, string]>;
+  }>;
+  /** The row with the keyboard focus, as its message index or `v` and its
+   *  variable index, `null` when the focus is elsewhere. */
+  focusedRow: string | null;
+  /** The editor's Open in New Panel button. */
+  openNewPanel: { shown: boolean; text: string; title: string } | null;
+  /** A drawable row's computed cursor. */
+  cursor: string | null;
 }
 
 /** The arrow key as an export drew it, in the PNG's own pixels. */
@@ -1186,6 +1220,49 @@ const DRIVER = `
         contourKeyOverflows: !!byId('contour-key')
           && Array.from(byId('contour-key').children).some((c) => c.scrollWidth > byId('contour-key').clientWidth + 1),
         contourInk: contourInk(),
+        inventory: inventory(),
+      };
+    }
+    // The editor's list of the file's contents (#1055), \`null\` on a page
+    // without one.
+    function squish(t) { return String(t).replace(/\\s+/g, ' ').trim(); }
+    function inventory() {
+      const inv = byId('inventory');
+      if (!inv) return null;
+      const body = byId('inventory-body');
+      const open = byId('open-new-panel');
+      return {
+        shown: !!body && body.getClientRects().length > 0,
+        label: (inv.querySelector('.inv-label') || {}).textContent || '',
+        box: boxOf(inv),
+        sections: Array.from(inv.querySelectorAll('details.inv-section')).map((d) => ({
+          id: d.dataset.section,
+          title: d.querySelector('.inv-title').textContent,
+          open: d.open,
+          chips: Array.from(d.querySelectorAll('.inv-chips li')).map((li) => li.textContent),
+        })),
+        rows: Array.from(inv.querySelectorAll('.inv-row')).map((row) => {
+          const b = row.querySelector('button.inv-draw');
+          const section = row.closest('details.inv-section');
+          const reason = row.querySelector('.inv-reason');
+          return {
+            section: section ? section.dataset.section : null,
+            name: squish((row.querySelector('.inv-name') || {}).textContent || ''),
+            meta: squish((row.querySelector('.inv-meta') || {}).textContent || ''),
+            button: b ? { tag: b.tagName.toLowerCase(), type: b.type, message: b.dataset.messageIndex ?? null, variable: b.dataset.variableIndex ?? null } : null,
+            current: !!b && b.getAttribute('aria-current') === 'true',
+            reason: reason ? squish(reason.textContent) : null,
+            details: Array.from(row.querySelectorAll('.inv-details dt')).map((dt) => [dt.textContent, squish(dt.nextElementSibling.textContent)]),
+          };
+        }),
+        focusedRow: document.activeElement && document.activeElement.classList.contains('inv-draw')
+          ? (document.activeElement.dataset.messageIndex ?? 'v' + document.activeElement.dataset.variableIndex)
+          : null,
+        openNewPanel: open ? { shown: open.getClientRects().length > 0, text: open.textContent, title: open.title } : null,
+        cursor: (() => {
+          const b = inv.querySelector('button.inv-draw');
+          return b ? getComputedStyle(b).cursor : null;
+        })(),
       };
     }
     // The text of an element as the browser broke it into lines: each character
@@ -1845,7 +1922,14 @@ export function interceptHtml(webview: vscode.Webview, edit: (html: string) => s
  *  panel with the driver on its page and both directions recorded. An `open`
  *  that returns a promise is a click on a real page, whose message reaches the
  *  provider later: the panel is waited for. */
-export async function openReal(p: FieldglassEditorProvider, open: () => void | Promise<void>): Promise<RealPanel> {
+export async function openReal(
+  p: FieldglassEditorProvider,
+  open: () => void | Promise<void> | Thenable<unknown>,
+  // Where the panel comes from: one the provider creates (a render panel, or
+  // a Zarr store's page), or the editor VS Code opens on a file, whose page
+  // is the map with the file's contents beside it (#1055).
+  from: "panel" | "editor" = "panel",
+): Promise<RealPanel> {
   const received: Msg[] = [];
   const sent: Msg[] = [];
   let made: vscode.WebviewPanel | undefined;
@@ -1854,9 +1938,8 @@ export async function openReal(p: FieldglassEditorProvider, open: () => void | P
   const held: Msg[] = [];
   let deliver: ((m: Msg) => Thenable<boolean>) | undefined;
   const origCreate = vscode.window.createWebviewPanel;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (vscode.window as any).createWebviewPanel = (...args: Parameters<typeof origCreate>) => {
-    const panel = origCreate.apply(vscode.window, args);
+  const origResolve = p.resolveCustomEditor;
+  const instrument = (panel: vscode.WebviewPanel): vscode.WebviewPanel => {
     const webview = panel.webview;
     // The provider writes the page through `html`; the driver goes in on the way.
     interceptHtml(webview, withDriver, () => {
@@ -1881,6 +1964,17 @@ export async function openReal(p: FieldglassEditorProvider, open: () => void | P
     made = panel;
     return panel;
   };
+  if (from === "editor") {
+    p.resolveCustomEditor = (document, panel) => {
+      // Only the first: a render panel the editor opens is not this one.
+      if (!made) instrument(panel);
+      return origResolve.call(p, document, panel);
+    };
+  } else {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (vscode.window as any).createWebviewPanel = (...args: Parameters<typeof origCreate>) =>
+      instrument(origCreate.apply(vscode.window, args));
+  }
   try {
     const opening = open();
     if (opening) {
@@ -1889,6 +1983,7 @@ export async function openReal(p: FieldglassEditorProvider, open: () => void | P
     }
   } finally {
     vscode.window.createWebviewPanel = origCreate;
+    p.resolveCustomEditor = origResolve;
   }
   const panel = made;
   assert.ok(panel, "a render panel was created");
@@ -2062,11 +2157,54 @@ export interface Editor {
   options(): vscode.WebviewOptions;
   /** Every message the provider has posted to the editor page. */
   sent: Msg[];
+  /** Post the `ready` the editor's page posts each time it is written. A
+   *  map page (#1055) asks for its field again with it, and moves to the
+   *  document's handle, as a render panel's page does; this stand-in page
+   *  runs no script, so a test says when. */
+  asksAgain(): void;
   /** The document the editor is open on. */
   document: FieldglassDocument;
   /** Close the editor tab, which drops the document's reader handle once no
    *  editor on it is left. */
   close(): void;
+}
+
+/** A render panel of its own on `variable` of the Zarr store at `store` (its
+ *  first listed variable when not given), with the driver on its page, as a
+ *  user opens one: Open Zarr Store, a pick from the store's list, then Open
+ *  in New Panel. The store's page is closed once the panel is open, so the
+ *  panel has the window to itself (#1055). */
+export async function openStorePanel(p: FieldglassEditorProvider, store: vscode.Uri, variable?: string): Promise<RealPanel> {
+  const page = await openStore(p, store, variable);
+  try {
+    await page.waitSent(isType("gridReady"), 0, "the store's first render");
+    return await openReal(p, () => page.drive([{ id: "open-new-panel", click: true }]).then(() => undefined));
+  } finally {
+    page.dispose();
+  }
+}
+
+/** Open the Zarr store at `store` as Open Zarr Store does, with the driver on
+ *  its page, and draw `variable` (the store's first listed variable when not
+ *  given) from the page's list as a user would. A store of one variable opens
+ *  drawn; one of more opens on its list and draws nothing until a pick
+ *  (#1055). */
+export async function openStore(p: FieldglassEditorProvider, store: vscode.Uri, variable?: string): Promise<RealPanel> {
+  const panel = await openReal(p, () => p.openZarrStore(store));
+  const first = await panel.waitSent((m) => m && (m.type === "gridReady" || m.type === "gridError"), 0, "the store's first answer");
+  if (first.type === "gridError" && first.choose === true) {
+    // Read from the page, not the reader: the packaged smoke test loads this
+    // file beside the package, and nothing here may load the checkout's
+    // modules (#1869). The variables are numbered in the store's order, so
+    // the first listed is the lowest number a row draws.
+    const rows = (inventoryOf(panel.html())?.rows ?? []).filter((r) => r.draws !== null);
+    const index = variable === undefined
+      ? rows.reduce<number | undefined>((least, r) => (least === undefined || r.draws! < least ? r.draws! : least), undefined)
+      : rows.find((r) => r.name === variable)?.draws ?? undefined;
+    assert.ok(index !== undefined, `the store lists ${variable ?? "a variable"}`);
+    await panel.drive([{ selector: `#inventory button.inv-draw[data-variable-index="${index}"]`, click: true }]);
+  }
+  return panel;
 }
 
 /** Open `file` in the editor. */
@@ -2076,7 +2214,9 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
     {} as vscode.CustomDocumentOpenContext,
     new vscode.CancellationTokenSource().token,
   )) as FieldglassDocument;
-  let handler: ((m: object) => void) | undefined;
+  // Every listener the provider registers hears each message, as on a real
+  // webview: the editor's own and, on a map page (#1055), its render panel's.
+  const handlers: Array<(m: object) => void> = [];
   const sent: Msg[] = [];
   const onDispose: Array<() => void> = [];
   const editor = {
@@ -2086,7 +2226,7 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
       cspSource: "vscode-webview:",
       asWebviewUri,
       onDidReceiveMessage: (cb: (m: object) => void) => {
-        handler = cb;
+        handlers.push(cb);
         return { dispose: () => undefined };
       },
       postMessage: (m: Msg) => {
@@ -2102,10 +2242,21 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
     dispose: () => undefined,
   };
   await p.resolveCustomEditor(doc, editor as unknown as vscode.WebviewPanel);
-  assert.ok(handler, "the editor registers a message handler");
-  const send = handler;
+  assert.ok(handlers.length > 0, "the editor registers a message handler");
+  const send = (m: object) => { for (const h of handlers) h(m); };
   return {
-    send: (m) => send({ page: pageNumberOf(editor.webview.html), ...m }),
+    send: (m) => {
+      // A render panel of its own for a message or a variable, as Open in
+      // New Panel opens one. The file page's Render buttons that asked for
+      // it are gone (#1055), and the tests that drive a panel open one so.
+      const named = m as { type?: string; messageIndex?: number; variableIndex?: number };
+      if (named.type === "decodeGrid" || named.type === "renderVariable") {
+        openFieldPanel(p, doc, named);
+        return;
+      }
+      send({ page: pageNumberOf(editor.webview.html), ...m });
+    },
+    asksAgain: () => send({ page: pageNumberOf(editor.webview.html), type: "ready", seq: 1 }),
     html: () => editor.webview.html,
     options: () => editor.webview.options,
     sent,
@@ -2114,6 +2265,83 @@ export async function openEditor(p: FieldglassEditorProvider, file: string): Pro
       for (const cb of onDispose.splice(0)) cb();
     },
   };
+}
+
+/** Open a render panel of its own on the document's message
+ *  (`decodeGrid`) or variable (`renderVariable`), through the provider's own
+ *  openers. A message that can't be drawn opens nothing. */
+function openFieldPanel(
+  p: FieldglassEditorProvider,
+  doc: FieldglassDocument,
+  m: { type?: string; messageIndex?: number; variableIndex?: number },
+): void {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const opener = p as any;
+  if (m.type === "renderVariable") {
+    opener.openNetcdfRenderPanel(doc, m.variableIndex);
+    return;
+  }
+  const handle = opener._handlesByDoc.get(doc.uri.toString());
+  const index = m.messageIndex;
+  if (!handle || typeof index !== "number" || index < 0 || index >= handle.count()) return;
+  const meta = handle.messageListing(index);
+  if (meta.placement === "placed" || meta.placement === "unplaceable") opener.openRenderPanel(doc, meta, handle);
+}
+
+/** HTML text as a reader sees it: tags dropped, entities read, whitespace
+ *  collapsed. */
+function readText(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The editor's list of a file's contents (#1055), read from the page's
+ *  HTML: each section's dimension chips, and each row's name, its line under
+ *  the name, the index its button draws (`null` for a row that can't be
+ *  drawn), and the reason one can't be. `null` when the page has no list. */
+export function inventoryOf(html: string): {
+  label: string;
+  sections: Array<{ id: string; chips: string[] }>;
+  rows: Array<{ section: string; name: string; meta: string; draws: number | null; reason: string | null }>;
+} | null {
+  if (!html.includes('id="inventory"')) return null;
+  const label = /<div class="inv-label">([\s\S]*?)<\/div>/.exec(html);
+  const sections: Array<{ id: string; chips: string[] }> = [];
+  const rows: Array<{ section: string; name: string; meta: string; draws: number | null; reason: string | null }> = [];
+  const parts = html.split('<details class="inv-section" data-section="').slice(1);
+  for (const part of parts) {
+    const id = part.slice(0, part.indexOf('"'));
+    const chips = /<ul class="inv-chips">([\s\S]*?)<\/ul>/.exec(part);
+    sections.push({ id, chips: chips ? [...chips[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => readText(m[1])) : [] });
+    for (const m of part.matchAll(/<li class="inv-row[^"]*">([\s\S]*?)<\/li>/g)) {
+      const row = m[1];
+      const name = /<span class="inv-name">([\s\S]*?)<\/span>/.exec(row);
+      const meta = /<span class="inv-meta">([\s\S]*?)<\/span><\/(?:button|div)>/.exec(row);
+      const draws = /<button type="button" class="inv-draw" data-(?:message|variable)-index="(\d+)"/.exec(row);
+      const reason = /<div class="inv-reason">([\s\S]*?)<\/div>/.exec(row);
+      rows.push({
+        section: id,
+        name: name ? readText(name[1]) : "",
+        meta: meta ? readText(meta[1]) : "",
+        draws: draws ? Number(draws[1]) : null,
+        reason: reason ? readText(reason[1]) : null,
+      });
+    }
+  }
+  return { label: label ? readText(label[1]) : "", sections, rows };
+}
+
+/** The text a reader sees in the row named `name` of the editor's list
+ *  (#1055), details included: tags dropped, entities read, whitespace
+ *  collapsed. `undefined` when the page lists no such row. */
+export function inventoryRowText(html: string, name: string): string | undefined {
+  const named = `<span class="inv-name">${name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>`;
+  const at = html.indexOf(named);
+  if (at < 0) return undefined;
+  return readText(html.slice(html.lastIndexOf("<li", at), html.indexOf("</li>", at)));
 }
 
 /** The number the provider wrote the page `html` with, which the page sends
