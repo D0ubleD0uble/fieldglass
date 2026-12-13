@@ -1693,7 +1693,7 @@ fn read_message_at<S: ByteSource + ?Sized>(
 /// arrived.
 ///
 /// A failure carries the message's index and offset, and for a section the
-/// section's number and offset, as an [`FieldglassErrorLocation`] (#1072). A failure in
+/// section's number and offset, as a [`FieldglassErrorLocation`] (#1072). A failure in
 /// a repeated field names that field's entry and its place in the message
 /// (#1840).
 fn read_message<S: ByteSource + ?Sized>(

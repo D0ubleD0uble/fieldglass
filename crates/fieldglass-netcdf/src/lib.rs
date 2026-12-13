@@ -56,7 +56,7 @@ pub use fieldglass_core::{LeftOut, LeftOutCause};
 // `ByteRange` and `ByteSource` are here because `classic::variable_plan` hands
 // ranges out and `classic::decode_variable_raw_from` takes a source back:
 // the seam is unusable from outside if its two types cannot be named.
-pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
+pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 // What `hdf5::Addressed`'s `ByteSource::identity` returns (#936).
 pub use fieldglass_core::SourceIdentity;
 pub use geometry::{
