@@ -15,9 +15,11 @@ NESTED centers come from the newer `eccodes` PyPI wheel, which supports both.
 Each `.coords.json` records which produced it. This is the same rule
 `NOTICE.md` already applies where the pin predates a fix.
 
-`longitudeOfFirstGridPoint` must be 45000000 (45 deg). The GRIB2 sample carries
-0, and 2.34.1 accepts that silently while 2.48 rejects the message outright —
-so it is set explicitly rather than left to the sample.
+`longitudeOfFirstGridPoint` is set to 45000000 (45 deg), the standard grid's
+value. The GRIB2 sample carries 0, which 2.34.1 places as if it were 45 while
+2.48 rejects the message outright, so it is set explicitly rather than left to
+the sample. A grid turned from 45 has its own fixtures and healpy oracle:
+`tools/build_grib2_healpix_rotated_fixtures.py`.
 
 Usage:  python3 tools/build_grib2_healpix_fixtures.py
 Needs:  the `eccodes` PyPI wheel (encoding + NESTED oracle) and eccodes 2.34.1
@@ -45,7 +47,7 @@ COORDS = ROOT / "crates/fieldglass-core/tests/fixtures/healpix"
 CASES = [(2, "ring"), (2, "nested"), (4, "ring"), (4, "nested")]
 ORDERING_CODE = {"ring": 0, "nested": 1}
 
-# HEALPix fixes this; see the module docstring.
+# The standard grid's value; see the module docstring.
 LON_FIRST_MICRO_DEG = 45_000_000
 
 
