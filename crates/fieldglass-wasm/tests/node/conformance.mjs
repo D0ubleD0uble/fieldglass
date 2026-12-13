@@ -696,7 +696,7 @@ for (const entry of suite.cases) {
 for (const [op, want] of [
   ['messageListing', 18],
   ['vectorMismatch', 41],
-  ['findMessages', 20],
+  ['findMessages', 29],
   ['variable', 10],
 ]) {
   if ((reached.get(op) ?? 0) !== want) {
@@ -739,6 +739,35 @@ if (missingCodes.length) {
         console.error(
           `FAIL spectral_simple_t63.grib1: ${key} is ${key in object ? String(object[key]) : 'missing'}, not a present null (#574)`,
         );
+      }
+    }
+  } finally {
+    handle.free();
+  }
+}
+
+// The `MessageFilter` keys 0.7.0 renamed (#2053) are refused naming their
+// replacement, as the Node addon refuses them. The suite's filters are typed,
+// so a key the type no longer has is asked here.
+{
+  const handle = wasm.open(
+    new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass/tests/fixtures/message_filter.grib2'))),
+  );
+  try {
+    for (const [old, now] of [
+      ['shortName', 'abbreviation'],
+      ['levelType', 'typeOfLevel'],
+    ]) {
+      let thrown;
+      try {
+        handle.findMessages({ [old]: { oneOf: ['TMP'] } });
+      } catch (e) {
+        thrown = e;
+      }
+      const want = `the option "${old}" was replaced by "${now}" and is no longer read`;
+      if (thrown?.code !== 'invalid_option' || !String(thrown?.message).includes(want)) {
+        failures += 1;
+        console.error(`FAIL findMessages({ ${old} }): ${thrown?.code} ${thrown?.message}`);
       }
     }
   } finally {

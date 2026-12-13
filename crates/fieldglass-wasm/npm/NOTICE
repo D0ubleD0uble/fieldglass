@@ -404,6 +404,10 @@ their own terms:
     parameter tables are generated from the definitions shipped with ecCodes
     (https://github.com/ecmwf/eccodes), © ECMWF, licensed under the Apache
     License, Version 2.0. ecCodes' NOTICE is below.
+  * The typeOfLevel names a message filter compares are generated from the
+    definitions shipped with ecCodes (https://github.com/ecmwf/eccodes),
+    © ECMWF, licensed under the Apache License, Version 2.0. ecCodes' NOTICE
+    is below.
   * In the `full/` entry, the MARS short names the fetch planner checks are
     generated from ecCodes' definitions (https://github.com/ecmwf/eccodes),
     © ECMWF, licensed under the Apache License, Version 2.0. ecCodes' NOTICE is

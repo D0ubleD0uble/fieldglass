@@ -223,7 +223,7 @@ suite("One handle for every container (#1073)", () => {
       refusal(() =>
         netcdf.decodeLineCombined({ a: line, b: line, op: "a_minus_b", readB: "hold" } as unknown as CombinedLines),
       ),
-      /^unknown readB "hold"; did you mean "held"\?/,
+      /^unknown B-operand read "hold"; did you mean "held"\?/,
     );
     assert.ok(netcdf.decodeLineCombined({ a: line, b: line, op: "a_minus_b", readB: "along" }).mask.length > 0);
     grib.close();
