@@ -210,7 +210,7 @@ fn grid_relative_components_agree_with_earth_relative_on_a_latlon_grid() {
     )
     .expect("arrows");
     let mut grid_relative = VectorOptions::new();
-    grid_relative.grid_relative = true;
+    grid_relative.component_frame = fieldglass::ComponentFrame::GridRelative;
     let grid = one_grid(
         &source(&geometry, "latlon"),
         &u,
@@ -270,10 +270,10 @@ fn grid_relative_and_earth_relative_part_company_on_a_lambert_grid() {
         fieldglass::Resampling::Nearest,
     );
     let mut grid_relative = VectorOptions::new();
-    grid_relative.grid_relative = true;
+    grid_relative.component_frame = fieldglass::ComponentFrame::GridRelative;
     grid_relative.spacing = Some(6);
     let mut earth_relative = grid_relative.clone();
-    earth_relative.grid_relative = false;
+    earth_relative.component_frame = fieldglass::ComponentFrame::EarthRelative;
 
     let source = source(&geometry, "lambert");
     let grid = shafts(&one_grid(&source, &u, &v, &options, &grid_relative).expect("arrows"));

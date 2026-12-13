@@ -718,7 +718,9 @@ fn assert_refused_with(
         ),
         (
             "long CSV",
-            session.field_csv(&source, &cells, "long").map(|_| ()),
+            session
+                .field_csv(&source, &cells, fieldglass::CsvFormat::Long)
+                .map(|_| ()),
             "its points have no coordinates; export as the Matrix format instead",
         ),
         (
@@ -754,7 +756,7 @@ fn assert_refused_with(
         .unwrap_or_else(|e| panic!("{what}: the source projection: {e}"));
     assert_eq!((painted.width, painted.height), (field.ni, field.nj));
     session
-        .field_csv(&source, &cells, "matrix")
+        .field_csv(&source, &cells, fieldglass::CsvFormat::Matrix)
         .unwrap_or_else(|e| panic!("{what}: the matrix CSV: {e}"));
 }
 

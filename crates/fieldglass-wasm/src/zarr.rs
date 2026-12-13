@@ -35,7 +35,7 @@ use js_sys::{Map, Object, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use crate::{Handle, WasmField, from_js, object_brand, strict, throw, to_js};
+use crate::{Handle, WasmField, object_brand, strict, strict_options, throw, to_js};
 
 /// Open a Zarr store from the objects a page has fetched for it.
 ///
@@ -405,7 +405,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
     ) -> Result<WasmField, JsValue> {
         let request: WindowRequest = strict(request, "window request")?;
-        let options: DecodeOptions = from_js(options)?;
+        let options: DecodeOptions = strict_options(options)?;
         let field = self
             .session()?
             .decode_window(&request, &options)

@@ -1396,7 +1396,7 @@ impl MessageStream {
     }
 
     /// The frame a u/v pair's components are in, for `project_vectors` (#805):
-    /// along the grid's axes (`true`) or east and north.
+    /// along the grid's axes or east and north.
     ///
     /// Each message states its own (GRIB1 GDS octet 17, GRIB2 Flag Table 3.3,
     /// bit 5); `fieldglass::component_frame` refuses a pair whose two differ
@@ -1405,10 +1405,10 @@ impl MessageStream {
         &self,
         u: u32,
         v: u32,
-        requested: Option<bool>,
-    ) -> Result<bool, RenderError> {
-        let stated = |i: u32| -> Result<Option<bool>, RenderError> {
-            Ok(self.session.message(i).into_refusal()?.uv_relative_to_grid)
+        requested: Option<fieldglass::ComponentFrame>,
+    ) -> Result<fieldglass::ComponentFrame, RenderError> {
+        let stated = |i: u32| -> Result<Option<fieldglass::ComponentFrame>, RenderError> {
+            Ok(self.session.message(i).into_refusal()?.component_frame())
         };
         fieldglass::component_frame(stated(u)?, stated(v)?, requested).into_refusal()
     }
@@ -1528,7 +1528,7 @@ impl MessageStream {
     /// under the `#` line `fieldglass::render::label_csv` writes when the map
     /// is band-limited (#637), so an export is never silently smoother than
     /// the file. An unlabeled export is byte-identical to before.
-    fn csv(&self, index: u32, format: &str) -> Result<String, RenderError> {
+    fn csv(&self, index: u32, format: fieldglass::CsvFormat) -> Result<String, RenderError> {
         let (raw, placed) = self.resolved(index)?;
         let csv = field_csv(&raw, &placed, format)?;
         Ok(fieldglass::render::label_csv(
@@ -1638,9 +1638,12 @@ fn display_decode_options(
 ) -> Result<fieldglass::DisplayDecodeOptions, RenderError> {
     Ok(match handle::object_or_absent(options, "options object")? {
         None => fieldglass::DisplayDecodeOptions::default(),
-        Some(v) => serde_json::from_value(v).map_err(|e| {
-            fieldglass::Error::invalid_option(format!("could not read the options object: {e}"))
-        })?,
+        Some(v) => {
+            handle::refuse_unknown_keys(&v, handle::DISPLAY_DECODE_OPTIONS_FIELDS)?;
+            serde_json::from_value(v).map_err(|e| {
+                fieldglass::Error::invalid_option(format!("could not read the options object: {e}"))
+            })?
+        }
     })
 }
 
@@ -1789,8 +1792,12 @@ impl<B> GribFile<B> {
     /// an error that names every family in it — the authoritative list, read
     /// out of the table the gate itself consults, so it cannot drift from what
     /// is actually accepted (#470).
-    pub fn export_csv(&self, message_index: u32, format: String) -> Result<Vec<u8>, RenderError> {
-        self.stream.csv(message_index, &format).map(csv_buffer)
+    pub fn export_csv(
+        &self,
+        message_index: u32,
+        format: fieldglass::CsvFormat,
+    ) -> Result<Vec<u8>, RenderError> {
+        self.stream.csv(message_index, format).map(csv_buffer)
     }
 
     /// Each row's mean over longitude, against latitude (#240) — see
@@ -1888,8 +1895,8 @@ impl<B> GribFile<B> {
     /// The two messages are paired cell by cell, so a pair that is not on the
     /// same grid is refused, in the words a refused combine uses (#793), and so
     /// is a pair whose two messages state different component frames (#805).
-    /// `gridRelative` overrides the frame the pair states; left out, the pair's
-    /// own is used.
+    /// `component_frame` overrides the frame the pair states; left out, the
+    /// pair's own is used.
     ///
     /// Two messages that are not a u/v pair at all (wind speed with wind
     /// direction) are drawn, and `pairing` says so (#1049).
@@ -1899,7 +1906,7 @@ impl<B> GribFile<B> {
         message_index_v: u32,
         options: RenderOptions,
         spacing: Option<u32>,
-        grid_relative: Option<bool>,
+        component_frame: Option<fieldglass::ComponentFrame>,
     ) -> Result<ProjectedVectors, RenderError> {
         // Arrows are drawn over the map on screen, not in place of it, so
         // they leave a combined map's pin alone.
@@ -1907,9 +1914,9 @@ impl<B> GribFile<B> {
         let (v, placed_v) = self.stream.resolved_kept(message_index_v)?;
         // Two grids are the more basic mismatch, so they are named first.
         fieldglass::aligned(&placed_u.source(), &placed_v.source()).into_refusal()?;
-        let grid_relative =
+        let component_frame =
             self.stream
-                .component_frame(message_index_u, message_index_v, grid_relative)?;
+                .component_frame(message_index_u, message_index_v, component_frame)?;
         let pairing = self
             .stream
             .session
@@ -1921,7 +1928,7 @@ impl<B> GribFile<B> {
             (&placed_v, v.as_ref()),
             &options,
             spacing,
-            grid_relative,
+            component_frame,
         )
         .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing))
     }
@@ -2622,7 +2629,7 @@ impl NetcdfFile {
         &self,
         a: &fieldglass::LineRequest,
         b: &fieldglass::LineRequest,
-        hold_b: bool,
+        read_b: fieldglass::ReadB,
         op: &str,
         options: &fieldglass::DecodeOptions,
     ) -> Result<LineResult, RenderError> {
@@ -2637,7 +2644,7 @@ impl NetcdfFile {
             (name_a, &a.slice_indices),
             (name_b, &b.slice_indices),
             a.along_dim,
-            hold_b,
+            read_b,
             op,
             options,
         )?
@@ -2820,13 +2827,13 @@ impl NetcdfFile {
         y_dim: u32,
         x_dim: u32,
         slice_indices: Vec<u32>,
-        format: String,
+        format: fieldglass::CsvFormat,
     ) -> Result<Vec<u8>, RenderError> {
         let var = self.renderable(variable_index)?;
         let (y, x) = (y_dim as usize, x_dim as usize);
         let plane = self.slice_plane(&var, y, x, &slice_indices)?;
         let placed = self.slice_placed(&var, y, x)?;
-        field_csv(&plane, &placed, &format).map(csv_buffer)
+        field_csv(&plane, &placed, format).map(csv_buffer)
     }
 
     /// The handle's `renderGrid` for two slices combined. The refusal is the engine's, so
@@ -3810,14 +3817,14 @@ impl ZarrStore {
         &self,
         a: &fieldglass::LineRequest,
         b: &fieldglass::LineRequest,
-        hold_b: bool,
+        read_b: fieldglass::ReadB,
         op: &str,
         options: &fieldglass::DecodeOptions,
     ) -> Result<LineResult, RenderError> {
         let op = fieldglass::op_from_wire(op)?;
         Ok(self
             .session
-            .decode_line_combined(a, b, hold_b, op, options)?
+            .decode_line_combined(a, b, read_b, op, options)?
             .into())
     }
 
@@ -3930,12 +3937,12 @@ impl ZarrStore {
         y_dim: u32,
         x_dim: u32,
         slice_indices: Vec<u32>,
-        format: String,
+        format: fieldglass::CsvFormat,
     ) -> Result<Vec<u8>, RenderError> {
         let slice = self.slice(variable_index, y_dim, x_dim, &slice_indices)?;
         let text = self
             .session
-            .field_csv(&slice.placed.source(), &slice.values, &format)
+            .field_csv(&slice.placed.source(), &slice.values, format)
             .into_refusal()?;
         Ok(text.into_bytes())
     }
@@ -4649,10 +4656,14 @@ fn zonal_mean_of(
 }
 
 /// Format a decoded field as CSV — `fieldglass::render::field_csv`, over this
-/// host's placement. The `"long"` (`lat,lon,value`) format needs per-point
-/// coordinates and so inherits that function's family gate; `"matrix"` needs
+/// host's placement. The long (`lat,lon,value`) format needs per-point
+/// coordinates and so inherits that function's family gate; the matrix needs
 /// none and works for any grid with declared dimensions.
-fn field_csv(values: &[Option<f64>], placed: &Placed, format: &str) -> Result<String, RenderError> {
+fn field_csv(
+    values: &[Option<f64>],
+    placed: &Placed,
+    format: fieldglass::CsvFormat,
+) -> Result<String, RenderError> {
     fieldglass::render::field_csv(&placed.source(), values, format).into_refusal()
 }
 
@@ -4679,8 +4690,8 @@ fn project_contours_impl(
 /// `u` and `v` each come with their own placement, and
 /// `fieldglass::render::vector_polylines` refuses a pair that does not line up
 /// cell for cell, in the words a refused combine uses (#793). The arrows are
-/// drawn on `u`'s placement. `grid_relative` says both components run along the
-/// grid's own axes rather than east and north, which is what GRIB's resolution
+/// drawn on `u`'s placement. `component_frame` says whether both components
+/// run along the grid's own axes rather than east and north, which is what GRIB's resolution
 /// flag reports and what HRRR and NAM set: the handles resolve it, and refuse a
 /// pair that states two different frames, in `MessageStream::component_frame`
 /// (#805).
@@ -4690,12 +4701,12 @@ fn project_vectors_impl(
     (placed_v, v): (&Placed, &[Option<f64>]),
     options: &RenderOptions,
     spacing: Option<u32>,
-    grid_relative: bool,
+    component_frame: fieldglass::ComponentFrame,
 ) -> Result<fieldglass::render::VectorArrows, RenderError> {
     let engine = engine_options(options)?;
-    let mut vectors = fieldglass::render::VectorOptions::new();
+    let mut vectors =
+        fieldglass::render::VectorOptions::new().with_component_frame(component_frame);
     vectors.spacing = spacing;
-    vectors.grid_relative = grid_relative;
     warps
         .vector_polylines(
             &placed_u.geometry,
@@ -6496,7 +6507,7 @@ mod netcdf_slice_tests {
         let h = grib2_handle(SPECTRAL_T63);
 
         let csv = h
-            .export_csv(0, "matrix".to_string())
+            .export_csv(0, fieldglass::CsvFormat::Matrix)
             .expect("spectral CSV export");
         assert!(!csv.is_empty(), "spectral CSV has content");
 
@@ -6594,14 +6605,14 @@ mod netcdf_slice_tests {
             "grib1",
             &g1.info(0).expect("message 0"),
             g1.probe(0, opts("source"), 240, 89).expect("probe"),
-            g1.export_csv(0, "long".to_string()).expect("csv"),
+            g1.export_csv(0, fieldglass::CsvFormat::Long).expect("csv"),
         );
         let g2 = grib2_handle(SPECTRAL_T383);
         check(
             "grib2",
             &g2.info(0).expect("message 0"),
             g2.probe(0, opts("source"), 240, 89).expect("probe"),
-            g2.export_csv(0, "long".to_string()).expect("csv"),
+            g2.export_csv(0, fieldglass::CsvFormat::Long).expect("csv"),
         );
     }
 
@@ -6621,7 +6632,7 @@ mod netcdf_slice_tests {
             (p.full_detail_value, p.full_detail_truncation),
             (None, None)
         );
-        let csv = h.export_csv(0, "long".to_string()).expect("csv");
+        let csv = h.export_csv(0, fieldglass::CsvFormat::Long).expect("csv");
         assert!(csv.starts_with(b"lat,lon,value\n"));
     }
 
@@ -7701,7 +7712,7 @@ mod netcdf_slice_tests {
         let idx = t2.variable_index as u32;
 
         let csv = handle
-            .export_csv(idx, 1, 2, indices.clone(), "long".to_string())
+            .export_csv(idx, 1, 2, indices.clone(), fieldglass::CsvFormat::Long)
             .expect("a WRF Lambert slice exports the long format");
         let csv = std::str::from_utf8(&csv).expect("CSV is UTF-8");
         let rows: Vec<&str> = csv.trim_end_matches('\n').split('\n').skip(1).collect();
@@ -8118,7 +8129,7 @@ mod planar_geolocation_tests {
         assert_eq!(placed.family, "lambert");
 
         let csv = handle
-            .export_csv(0, "long".to_string())
+            .export_csv(0, fieldglass::CsvFormat::Long)
             .expect("long CSV now exports for a Lambert grid");
         let csv = std::str::from_utf8(&csv).expect("CSV is UTF-8");
         let lines: Vec<&str> = csv.trim_end_matches('\n').split('\n').collect();
@@ -8465,7 +8476,7 @@ mod planar_geolocation_tests {
             "{}",
             err.reason()
         );
-        assert!(field_csv(&values, &shapeless, "long").is_err());
+        assert!(field_csv(&values, &shapeless, fieldglass::CsvFormat::Long).is_err());
         // Its source view still paints the array as stored.
         assert!(
             render_from_source(&shapeless.source(), &values, &render_options("source")).is_ok()
@@ -8522,7 +8533,7 @@ mod planar_geolocation_tests {
                 "{family}: the refusal should name the radius, got: {}",
                 err.reason()
             );
-            let err = field_csv(&values, &tiny, "long")
+            let err = field_csv(&values, &tiny, fieldglass::CsvFormat::Long)
                 .err()
                 .unwrap_or_else(|| panic!("{family}: the long CSV still exported coordinates"));
             assert!(
@@ -8736,7 +8747,7 @@ mod planar_geolocation_tests {
                 "{family}: the refusal should name the radius, got: {}",
                 err.reason()
             );
-            let err = field_csv(values, &broken, "long")
+            let err = field_csv(values, &broken, fieldglass::CsvFormat::Long)
                 .err()
                 .unwrap_or_else(|| panic!("{family}: the long CSV accepted a {radius} m Earth"));
             assert!(
@@ -9006,9 +9017,9 @@ mod reduced_grid_render_tests {
             ),
         ] {
             let csv = if label.starts_with("grib1") {
-                grib1_handle(bytes).export_csv(0, "long".to_string())
+                grib1_handle(bytes).export_csv(0, fieldglass::CsvFormat::Long)
             } else {
-                grib2_handle(bytes).export_csv(0, "long".to_string())
+                grib2_handle(bytes).export_csv(0, fieldglass::CsvFormat::Long)
             }
             .unwrap_or_else(|e| panic!("{label}: long CSV exports: {e}"));
             let rows = std::str::from_utf8(&csv).expect("UTF-8").lines().count() - 1;
@@ -9283,7 +9294,7 @@ mod curvilinear_render_tests {
                 (cols as u32, rows as u32),
                 "{label}"
             );
-            let csv = field_csv(&plane, &placed, "long")
+            let csv = field_csv(&plane, &placed, fieldglass::CsvFormat::Long)
                 .unwrap_or_else(|e| panic!("{label}: long CSV needs a forward map: {e}"));
             let csv_rows: Vec<&str> = csv.lines().skip(1).collect();
             assert_eq!(csv_rows.len(), rows * cols, "{label}: one row per cell");
@@ -9947,7 +9958,10 @@ mod message_wire_tests {
                     "{path} = {value}: {}",
                     refused.reason()
                 );
-                let csv = handle.stream.csv(0, "matrix").expect("exports");
+                let csv = handle
+                    .stream
+                    .csv(0, fieldglass::CsvFormat::Matrix)
+                    .expect("exports");
                 assert_eq!(
                     csv.lines().count(),
                     nj as usize,
@@ -10670,7 +10684,11 @@ mod component_frame_tests {
     #[test]
     fn a_pair_whose_component_frames_differ_is_refused() {
         let h = Grib2File::from_vec(frames(HRRR, lambert_flags_octet(HRRR))).expect("opens");
-        for explicit in [None, Some(true), Some(false)] {
+        for explicit in [
+            None,
+            Some(fieldglass::ComponentFrame::GridRelative),
+            Some(fieldglass::ComponentFrame::EarthRelative),
+        ] {
             assert_frame_refusal(h.project_vectors(0, 1, opts("source"), Some(8), explicit));
             assert_frame_refusal(h.project_vectors(1, 0, opts("source"), Some(8), explicit));
         }
@@ -10743,10 +10761,22 @@ mod component_frame_tests {
             .project_vectors(0, 2, opts("source"), Some(8), None)
             .unwrap();
         let grid = h
-            .project_vectors(0, 2, opts("source"), Some(8), Some(true))
+            .project_vectors(
+                0,
+                2,
+                opts("source"),
+                Some(8),
+                Some(fieldglass::ComponentFrame::GridRelative),
+            )
             .unwrap();
         let earth = h
-            .project_vectors(0, 2, opts("source"), Some(8), Some(false))
+            .project_vectors(
+                0,
+                2,
+                opts("source"),
+                Some(8),
+                Some(fieldglass::ComponentFrame::EarthRelative),
+            )
             .unwrap();
         assert!(
             derived.xy.to_vec() == grid.xy.to_vec(),

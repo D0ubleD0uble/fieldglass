@@ -553,7 +553,7 @@ fn assert_support_agrees(session: &fieldglass::Session, field: &fieldglass::Fiel
             arrows.as_ref().err(),
         );
     }
-    let long = session.field_csv(&source, &values, "long");
+    let long = session.field_csv(&source, &values, fieldglass::CsvFormat::Long);
     assert_eq!(
         supports.long_csv,
         long.is_ok(),
@@ -800,7 +800,7 @@ fn assert_refusals_name_the_family(
     .expect_err("a space view takes no arrows")
     .message();
     let long = session
-        .field_csv(&source, &values, "long")
+        .field_csv(&source, &values, fieldglass::CsvFormat::Long)
         .expect_err("a space view takes no long CSV")
         .message();
     for (op, message) in [
