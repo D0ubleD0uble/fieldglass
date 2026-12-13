@@ -38753,8 +38753,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": null,
           "step": null
         },
@@ -38772,7 +38772,7 @@
       ]
     },
     {
-      "id": "uv_mismatch_grib1/find_messages/short_name",
+      "id": "uv_mismatch_grib1/find_messages/abbreviation",
       "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
       "op": "findMessages",
       "args": {
@@ -38807,12 +38807,12 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": {
+          "abbreviation": {
             "oneOf": [
               "10v"
             ]
           },
-          "levelType": null,
+          "typeOfLevel": null,
           "level": null,
           "step": null
         },
@@ -38864,12 +38864,12 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": {
+          "abbreviation": {
             "oneOf": [
               "10v"
             ]
           },
-          "levelType": null,
+          "typeOfLevel": null,
           "level": {
             "oneOf": [
               "850",
@@ -38923,8 +38923,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": {
             "noneOf": [
               "850",
@@ -38977,8 +38977,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": {
             "oneOf": [
               "850"
@@ -39032,8 +39032,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": {
             "oneOf": [
               "missing"
@@ -39085,12 +39085,13 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": {
             "oneOf": [
               "10.0",
-              "0.30"
+              "0.30",
+              "850"
             ]
           },
           "step": null
@@ -39100,7 +39101,9 @@
       "expect": [
         0,
         1,
+        2,
         3,
+        4,
         5,
         6,
         7,
@@ -39145,14 +39148,14 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": {
+          "abbreviation": {
             "oneOf": [
               "VGRD"
             ]
           },
-          "levelType": {
+          "typeOfLevel": {
             "oneOf": [
-              "Specified height above ground (m)"
+              "heightAboveGround"
             ]
           },
           "level": {
@@ -39171,12 +39174,11 @@
       "expect": [
         1,
         5,
-        11,
-        13
+        11
       ]
     },
     {
-      "id": "uv_mismatch_grib2/find_messages/named_surface_and_step_text",
+      "id": "uv_mismatch_grib2/find_messages/type_of_level_and_step_in_hours",
       "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib2",
       "op": "findMessages",
       "args": {
@@ -39211,13 +39213,13 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
-          "level": {
+          "abbreviation": null,
+          "typeOfLevel": {
             "oneOf": [
-              "Ground or water surface"
+              "surface"
             ]
           },
+          "level": null,
           "step": {
             "oneOf": [
               "+204h"
@@ -39266,12 +39268,12 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": {
+          "abbreviation": {
             "oneOf": [
               "ugrd"
             ]
           },
-          "levelType": null,
+          "typeOfLevel": null,
           "level": null,
           "step": null
         },
@@ -39315,12 +39317,12 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": {
+          "abbreviation": {
             "oneOf": [
               "VGRD"
             ]
           },
-          "levelType": null,
+          "typeOfLevel": null,
           "level": {
             "oneOf": [
               "2"
@@ -39371,12 +39373,12 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": {
+          "abbreviation": {
             "oneOf": [
               "VGRD"
             ]
           },
-          "levelType": null,
+          "typeOfLevel": null,
           "level": null,
           "step": {
             "oneOf": [
@@ -39429,8 +39431,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": null,
           "step": {
             "oneOf": [
@@ -39480,8 +39482,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": null,
           "step": {
             "oneOf": [
@@ -39529,8 +39531,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": null,
           "step": {
             "oneOf": [
@@ -39580,8 +39582,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": null,
           "step": {
             "oneOf": [
@@ -39631,8 +39633,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": null,
           "step": {
             "oneOf": [
@@ -39681,10 +39683,10 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": {
+          "abbreviation": {
             "oneOf": []
           },
-          "levelType": null,
+          "typeOfLevel": null,
           "level": null,
           "step": null
         },
@@ -39733,14 +39735,497 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": {
             "noneOf": [
               "10",
               ""
             ]
           },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "message_filter_grib2/find_messages/sub_hour_step",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "0.5",
+              "45m"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        1,
+        2,
+        14
+      ]
+    },
+    {
+      "id": "message_filter_grib2/find_messages/isobaric_in_hpa",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": {
+            "oneOf": [
+              "isobaricInhPa"
+            ]
+          },
+          "level": {
+            "oneOf": [
+              "925"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        4,
+        13
+      ]
+    },
+    {
+      "id": "message_filter_grib2/find_messages/isobaric_in_pa",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": {
+            "oneOf": [
+              "isobaricInPa"
+            ]
+          },
+          "level": null,
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        5
+      ]
+    },
+    {
+      "id": "message_filter_grib2/find_messages/center_local_name",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": {
+            "oneOf": [
+              "atmosphereSingleLayer",
+              "unknown"
+            ]
+          },
+          "level": null,
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        11,
+        12
+      ]
+    },
+    {
+      "id": "message_filter_grib1/find_messages/layer_by_its_top",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": {
+            "oneOf": [
+              "depthBelowLandLayer"
+            ]
+          },
+          "level": {
+            "oneOf": [
+              "10"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        4
+      ]
+    },
+    {
+      "id": "message_filter_grib1/find_messages/sub_hour_step",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "30m"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "error/find_messages/level_not_a_number",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": null,
+          "level": {
+            "oneOf": [
+              "Mean sea level"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/find_messages/step_not_a_step",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "6hr"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/find_messages/unknown_type_of_level",
+      "fixture": "fieldglass/tests/fixtures/message_filter.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "abbreviation": null,
+          "typeOfLevel": {
+            "oneOf": [
+              "isobaricInHpa"
+            ]
+          },
+          "level": null,
           "step": null
         },
         "name": null
@@ -39788,8 +40273,8 @@
         "decodeOptions": null,
         "closed": null,
         "filter": {
-          "shortName": null,
-          "levelType": null,
+          "abbreviation": null,
+          "typeOfLevel": null,
           "level": null,
           "step": null
         },

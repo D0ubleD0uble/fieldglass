@@ -1,0 +1,338 @@
+{
+  "eccodes": "ecCodes Version 2.34.1",
+  "grib2": {
+    "messages": [
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": "15m",
+        "stepRange": "15m"
+      },
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": "30m",
+        "stepRange": "30m"
+      },
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": "45m",
+        "stepRange": "45m"
+      },
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": "1",
+        "stepRange": "1"
+      },
+      {
+        "typeOfLevel": "isobaricInhPa",
+        "level": "925",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "isobaricInPa",
+        "level": "50",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "isobaricInhPa",
+        "level": "10",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "sigma",
+        "level": "1",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "potentialVorticity",
+        "level": "2000",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "depthBelowLandLayer",
+        "level": "0",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "heightAboveGround",
+        "level": "2",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "atmosphereSingleLayer",
+        "level": "0",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "unknown",
+        "level": "0",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "isobaricInhPa",
+        "level": "925",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": "45m",
+        "stepRange": "15m-45m"
+      }
+    ],
+    "kept": {
+      "step=1": [
+        3
+      ],
+      "step=0": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "step=0.5": [],
+      "step=15m": [
+        0
+      ],
+      "step=30m": [
+        1
+      ],
+      "step=30": [
+        1
+      ],
+      "step=45m": [
+        2,
+        14
+      ],
+      "step=15m/45m": [
+        0,
+        2,
+        14
+      ],
+      "stepRange=15m-45m": [
+        14
+      ],
+      "level=925": [
+        4,
+        13
+      ],
+      "level=92500": [],
+      "level=50": [
+        5
+      ],
+      "level=10": [
+        6
+      ],
+      "level=10.5": [],
+      "level=0.995": [],
+      "level=1": [
+        7
+      ],
+      "level=2000": [
+        8
+      ],
+      "level=2": [
+        10
+      ],
+      "level=0.1": [
+        9
+      ],
+      "level=0": [
+        0,
+        1,
+        2,
+        3,
+        9,
+        11,
+        12,
+        14
+      ],
+      "typeOfLevel=isobaricInhPa": [
+        4,
+        6,
+        13
+      ],
+      "typeOfLevel=isobaricInPa": [
+        5
+      ],
+      "typeOfLevel=sigma": [
+        7
+      ],
+      "typeOfLevel=potentialVorticity": [
+        8
+      ],
+      "typeOfLevel=depthBelowLandLayer": [
+        9
+      ],
+      "typeOfLevel=heightAboveGround": [
+        10
+      ],
+      "typeOfLevel=atmosphereSingleLayer": [
+        11
+      ],
+      "typeOfLevel=unknown": [
+        12
+      ],
+      "typeOfLevel=surface": [
+        0,
+        1,
+        2,
+        3,
+        14
+      ],
+      "typeOfLevel=isobaricInPa,level=50": [
+        5
+      ],
+      "typeOfLevel=isobaricInhPa,level=925": [
+        4,
+        13
+      ]
+    }
+  },
+  "grib1": {
+    "messages": [
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": null,
+        "stepRange": null
+      },
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": null,
+        "stepRange": null
+      },
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": "1",
+        "stepRange": "1"
+      },
+      {
+        "typeOfLevel": "depthBelowLandLayer",
+        "level": "0",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "depthBelowLandLayer",
+        "level": "10",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "sigma",
+        "level": "9950",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "isobaricInhPa",
+        "level": "850",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "surface",
+        "level": "0",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "isobaricInPa",
+        "level": "5000",
+        "step": "0",
+        "stepRange": "0"
+      },
+      {
+        "typeOfLevel": "synSat",
+        "level": "0",
+        "step": "0",
+        "stepRange": "0"
+      }
+    ],
+    "kept": {
+      "step=1": [
+        2
+      ],
+      "step=0": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "step=30m": [],
+      "step=60m": [],
+      "level=0": [
+        0,
+        1,
+        2,
+        3,
+        7,
+        9
+      ],
+      "level=10": [
+        4
+      ],
+      "level=40": [],
+      "level=9950": [
+        5
+      ],
+      "level=0.995": [],
+      "level=850": [
+        6
+      ],
+      "level=5000": [
+        8
+      ],
+      "typeOfLevel=depthBelowLandLayer": [
+        3,
+        4
+      ],
+      "typeOfLevel=sigma": [
+        5
+      ],
+      "typeOfLevel=isobaricInhPa": [
+        6
+      ],
+      "typeOfLevel=isobaricInPa": [
+        8
+      ],
+      "typeOfLevel=surface": [
+        0,
+        1,
+        2,
+        7
+      ],
+      "typeOfLevel=synSat": [
+        9
+      ],
+      "typeOfLevel=unknown": []
+    }
+  }
+}

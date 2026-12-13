@@ -623,7 +623,7 @@ fn this_host_agrees_with_the_conformance_suite() {
         ("AxisValues", 20),
         ("MessageListing", 18),
         ("VectorMismatch", 41),
-        ("FindMessages", 20),
+        ("FindMessages", 29),
         ("Variable", 10),
     ] {
         assert_eq!(

@@ -849,6 +849,10 @@ impl RequestType for MessageFilter {
     }
 }
 
+/// The keys a `MessageFilter` reads, refused by name past these, as the
+/// browser module refuses them: a renamed key names its replacement.
+const MESSAGE_FILTER_FIELDS: &[&str] = &["abbreviation", "typeOfLevel", "level", "step"];
+
 /// One field of a target: a message index, or a slice object read strictly.
 fn grid_field(value: serde_json::Value) -> Result<GridField, RenderError> {
     match value {
@@ -1163,17 +1167,19 @@ impl Handle {
     /// The index of every message `filter` keeps, in file order: a `grib_ls
     /// -w` where-clause as data, the API's `MessageFilter`, as the browser
     /// module's `findMessages(filter)` takes it (#1071). `filter` is `{
-    /// shortName?, levelType?, level?, step? }`, each `{ oneOf: [...] }` or `{
-    /// noneOf: [...] }`; an unknown key throws `invalid_option`.
+    /// abbreviation?, typeOfLevel?, level?, step? }`, each `{ oneOf: [...] }`
+    /// or `{ noneOf: [...] }`; an unknown key throws `invalid_option`, and so
+    /// do the keys 0.7.0 renamed, `shortName` and `levelType`, naming their
+    /// replacements.
     ///
-    /// Values are compared with what `message(i)` reports, not with eccodes'
-    /// keys: a GRIB2 `level` is as the message states it (`92500` for 925 hPa,
-    /// in pascals, where GRIB1 states `850` in hectopascals), and a GRIB2
-    /// `shortName` is wgrib2's for every center (`TMP`, not `t` or `2t`). A
-    /// numeric `step` is the hour a statistic's period ends, as `grib_ls -w`
-    /// reads it, and `a-b` is the period. A `levelType`, a `level` that names a
-    /// surface, and a `step` compared as text are display wording, which can
-    /// change in any release.
+    /// `typeOfLevel` and `level` are eccodes' (#2053): `isobaricInhPa` and
+    /// `925` for 92500 Pa, as `grib_ls -w` reads them. `abbreviation` is what
+    /// `message(i)` reports, wgrib2's for a GRIB2 message from every center
+    /// (`TMP`, not `t` or `2t`). A numeric `step` is the hours to where the
+    /// message ends, exactly (`0.5` or `30m` for 30 minutes), and `a-b` is a
+    /// statistic's period. Any other `step`, a `level` that is not a number
+    /// and a `typeOfLevel` eccodes never gives throw `invalid_option`;
+    /// `missing` never does.
     ///
     /// Every message it keeps, never one picked from several: members of an
     /// ensemble, or a field and its probability, can match alike. Empty when
@@ -1648,6 +1654,7 @@ impl Handle {
 
     /// See `find_messages_for_js`.
     pub(crate) fn find_messages(&self, filter: serde_json::Value) -> Result<Vec<u32>, RenderError> {
+        refuse_unknown_keys(&filter, MESSAGE_FILTER_FIELDS)?;
         let filter: MessageFilter = read_request(filter, "filter")?;
         match self.inner()? {
             Inner::Grib1(h) => Ok(h.stream.session.find_messages(&filter)?),
@@ -3077,6 +3084,42 @@ mod tests {
         );
     }
 
+    /// The `MessageFilter` keys 0.7.0 renamed (#2053) are refused naming their
+    /// replacement, as the browser module refuses them, a slip in a key is
+    /// answered with the nearest, and the new keys are read.
+    #[test]
+    fn a_filter_refuses_the_keys_it_renamed() {
+        let handle = Handle::from_vec(
+            include_bytes!("../../fieldglass/tests/fixtures/message_filter.grib2").to_vec(),
+        )
+        .expect("opens");
+        for (bad, want) in [
+            (
+                json!({ "shortName": { "oneOf": ["TMP"] } }),
+                "the option \"shortName\" was replaced by \"abbreviation\" and is no longer read",
+            ),
+            (
+                json!({ "levelType": { "oneOf": ["surface"] } }),
+                "the option \"levelType\" was replaced by \"typeOfLevel\" and is no longer read",
+            ),
+            (
+                json!({ "typeOfLevels": { "oneOf": ["surface"] } }),
+                "unknown option \"typeOfLevels\"; did you mean \"typeOfLevel\"?",
+            ),
+        ] {
+            let e = handle.find_messages(bad.clone()).expect_err("refused");
+            assert_eq!(code(&e), Some("invalid_option"), "{bad}: {e}");
+            assert!(e.to_string().contains(want), "{bad}: {e}");
+        }
+        let kept = handle
+            .find_messages(json!({
+                "typeOfLevel": { "oneOf": ["isobaricInhPa"] },
+                "level": { "oneOf": ["925"] },
+            }))
+            .expect("a filter");
+        assert_eq!(kept, [4, 13]);
+    }
+
     #[test]
     fn a_combined_line_reads_strictly() {
         let (handle, sst, ssta) = ersst();
@@ -3106,7 +3149,7 @@ mod tests {
             ),
             (
                 json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readB": "hold" }),
-                "unknown readB \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
+                "unknown B-operand read \"hold\"; did you mean \"held\"? (expected \"along\" or \"held\")",
             ),
             (
                 json!({ "a": line(sst, 3), "b": line(ssta, 3), "op": "a_minus_b", "readb": "held" }),

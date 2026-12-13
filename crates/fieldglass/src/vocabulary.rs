@@ -11,11 +11,14 @@
 /// Give an option enum of this crate its wire names: `ALL`, `as_str`, and
 /// `FromStr` refusing any other name with an `UnknownName`.
 ///
-/// The enum derives `Serialize`, `Deserialize` and `JsonSchema` itself, with
-/// `rename_all = "snake_case"`, and `every_option_name_round_trips` holds
-/// those names to the ones given here. A field of an option struct is read
-/// through [`named`] and its siblings rather than the derive, so a host's typo
-/// is answered with the nearest name.
+/// An enum that is a field of a wire type derives `Serialize`, `Deserialize`
+/// and `JsonSchema` itself, with `rename_all = "snake_case"`, and
+/// `every_option_name_round_trips` holds those names to the ones given here.
+/// A field of an option struct is read through [`named`] and its siblings
+/// rather than the derive, so a host's typo is answered with the nearest
+/// name. `ReadB` and `CsvFormat` are not fields of a wire type: a host passes
+/// each as a string of its own, read through `FromStr` alone, so they derive
+/// none of the three.
 ///
 /// `ALL` and `as_str` are on every build; `FromStr` needs `render` or
 /// `analysis`, the features that carry `UnknownName`.
@@ -130,7 +133,7 @@ where
 }
 
 /// As [`named_or_default`], for a key that has to be given.
-#[cfg(any(feature = "render", feature = "analysis"))]
+#[cfg(feature = "render")]
 pub(crate) fn named<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -171,7 +174,7 @@ fn or_null(schema: schemars::Schema) -> schemars::Schema {
 #[cfg(all(feature = "schema", any(feature = "render", feature = "analysis")))]
 #[derive(schemars::JsonSchema)]
 #[schemars(rename = "ScaleMode")]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 #[allow(dead_code)] // Only its schema is read.
 enum ScaleModeSchema {
     /// Color position is the value's position in the range.
@@ -186,7 +189,7 @@ enum ScaleModeSchema {
 #[cfg(all(feature = "schema", feature = "render"))]
 #[derive(schemars::JsonSchema)]
 #[schemars(rename = "Resampling")]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 #[allow(dead_code)] // Only its schema is read.
 enum ResamplingSchema {
     /// Take the nearest source cell's value unchanged.

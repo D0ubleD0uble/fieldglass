@@ -1225,6 +1225,12 @@ the floating-point predictor; the sea is no-data.
   them on committed fixtures against what `grib_ls -w` keeps, and the
   conformance suite's `find_messages` and `variable` cases replay them through
   the napi addon and the browser package.
+- **#2053, the filter's `typeOfLevel`, `level` and `step` follow eccodes.**
+  API only, as #1071 is. `level_type_of_level_and_step_keep_what_grib_ls_keeps`
+  in `tests/find_by_name.rs` replays the `grib_ls -w` clauses recorded on the
+  committed `message_filter` fixtures, the `typeOfLevel` table is checked
+  against eccodes for every surface type, and the conformance suite's
+  `message_filter` cases replay them through both hosts.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
