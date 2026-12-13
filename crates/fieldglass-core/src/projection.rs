@@ -926,6 +926,17 @@ pub fn normalize_lon(lon: f64) -> f64 {
     (lon + 180.0).rem_euclid(360.0) - 180.0
 }
 
+/// The longitude step of a row of `ni` columns running `lon_first` to
+/// `lon_last` eastward. A one-column grid has no step to take and places its
+/// one column at `lon_first`, so the step is `0` there (#1986).
+fn lon_step(lon_first: f64, lon_last: f64, ni: u32) -> f64 {
+    if ni < 2 {
+        0.0
+    } else {
+        latlon::eastward_lon_span(lon_first, lon_last) / (ni as f64 - 1.0)
+    }
+}
+
 /// Position along an axis of `n` evenly spaced points running `first` → `last`.
 ///
 /// The endpoints are returned *exactly*, not as `first + (n-1)·step`: the
@@ -3037,9 +3048,21 @@ mod tests {
         );
         // Anchor: the first point is the grid's own first corner, by definition.
         assert_eq!(latlon_point(&p, 0, 0), Some((90.0, 0.0)));
-        // A degenerate grid has no step to walk and must not divide by zero.
-        let degenerate = LatLonParams { ni: 1, ..p };
-        assert!(latlon_point(&degenerate, 0, 0).is_none());
+        // A one-column grid has no step to walk: it sits at `lon_first`, and
+        // its rows run between the corners as ever. A one-row grid sits at
+        // `lat_first` (#1986). Neither divides by zero.
+        let column = LatLonParams { ni: 1, ..p };
+        assert_eq!(latlon_point(&column, 0, 0), Some((90.0, 0.0)));
+        assert_eq!(latlon_point(&column, 0, p.nj - 1), Some((-90.0, 0.0)));
+        let row = LatLonParams { nj: 1, ..p };
+        assert_eq!(latlon_point(&row, 0, 0), Some((90.0, 0.0)));
+        let (lat, lon) = latlon_point(&row, p.ni - 1, 0).expect("last column");
+        assert!(
+            near(lat, 90.0, 1e-12) && near(lon, 359.0, 1e-9),
+            "{lat} {lon}"
+        );
+        // A grid with no points places none.
+        assert!(latlon_point(&LatLonParams { ni: 0, ..p }, 0, 0).is_none());
     }
 
     #[test]
@@ -3111,8 +3134,20 @@ mod tests {
             mercator_point(&p, 0, p.nj - 1).map(|c| c.0),
             Some(p.lat_last)
         );
-        // Degenerate dimensions have no step to walk, as in the inverse.
-        assert!(mercator_point(&MercatorParams { nj: 1, ..p }, 0, 0).is_none());
+        // A one-row grid sits at the declared first latitude, and a one-column
+        // grid at the first longitude (#1986).
+        let row = MercatorParams { nj: 1, ..p };
+        assert_eq!(mercator_point(&row, 0, 0), Some((p.lat_first, p.lon_first)));
+        assert_eq!(
+            mercator_point(&row, p.ni - 1, 0).map(|c| c.1),
+            Some(p.lon_last)
+        );
+        let column = MercatorParams { ni: 1, ..p };
+        assert_eq!(
+            mercator_point(&column, 0, p.nj - 1),
+            Some((p.lat_last, p.lon_first))
+        );
+        assert!(mercator_point(&MercatorParams { nj: 0, ..p }, 0, 0).is_none());
     }
 
     #[test]
@@ -3151,6 +3186,157 @@ mod tests {
         let d0 = roots[1] - roots[0];
         let d3 = roots[4] - roots[3];
         assert!((d0 - d3).abs() > 1e-3, "roots should not be uniform");
+    }
+
+    /// A regular Gaussian grid cut to a band of latitude, or to one row, is
+    /// placed on the nodes `lat_first` names, not from the pole (#1986). The
+    /// forward and the inverse map agree, in either scan direction.
+    #[test]
+    fn a_band_cut_gaussian_grid_is_placed_on_its_own_nodes() {
+        let roots = gaussian_latitudes(4);
+        // Rows 2..5 of the eight nodes, north to south and south to north.
+        for (first, last, want) in [
+            (roots[2], roots[4], [roots[2], roots[3], roots[4]]),
+            (roots[4], roots[2], [roots[4], roots[3], roots[2]]),
+        ] {
+            let p = GaussianParams {
+                ni: 8,
+                nj: 3,
+                lat_first: first,
+                lon_first: 0.0,
+                lat_last: last,
+                lon_last: 315.0,
+                n_parallels: 4,
+            };
+            let proj = GaussianProjector::new(p);
+            for (j, lat) in want.iter().enumerate() {
+                let (got, _) = proj.grid_point_lonlat(0, j as u32).expect("on grid");
+                assert!(near(got, *lat, 1e-12), "row {j}: {got} vs {lat}");
+            }
+            assert_round_trips(
+                p.ni,
+                p.nj,
+                |i, j| proj.grid_point_lonlat(i, j),
+                |lat, lon| proj.inverse(lat, lon),
+                1e-9,
+                "band-cut gaussian",
+            );
+        }
+        // A single row sits on the node `lat_first` names.
+        let one = GaussianProjector::new(GaussianParams {
+            ni: 12,
+            nj: 1,
+            lat_first: roots[5],
+            lon_first: 0.0,
+            lat_last: roots[5],
+            lon_last: 330.0,
+            n_parallels: 4,
+        });
+        let (lat, lon) = one.grid_point_lonlat(11, 0).expect("on grid");
+        assert!(
+            near(lat, roots[5], 1e-12) && near(lon, 330.0, 1e-9),
+            "{lat} {lon}"
+        );
+    }
+
+    /// A band of a regular Gaussian grid that has no rows to sit on is
+    /// refused rather than drawn from the pole (#1986), as eccodes refuses it.
+    #[test]
+    fn a_gaussian_band_with_no_rows_to_sit_on_is_refused() {
+        let roots = gaussian_latitudes(4);
+        let band = |lat_first: f64, nj: u32, lat_last: f64| GaussianParams {
+            ni: 8,
+            nj,
+            lat_first,
+            lon_first: 0.0,
+            lat_last,
+            lon_last: 315.0,
+            n_parallels: 4,
+        };
+        // Placeable: a band on the nodes, and any global grid (`nj == 2N`).
+        assert_eq!(band(roots[2], 3, roots[4]).row_placement_refusal(), None);
+        assert_eq!(band(roots[5], 1, roots[5]).row_placement_refusal(), None);
+        assert_eq!(band(78.0, 8, -78.0).row_placement_refusal(), None);
+        // A first latitude that is no node names no row, and the reason names
+        // the latitude and N.
+        let why = band(30.0, 3, 10.0)
+            .row_placement_refusal()
+            .expect("off node");
+        assert!(
+            why.contains("30°") && why.contains("N4") && why.contains("is not one of"),
+            "{why}"
+        );
+        // A hostile `N` or row count costs nothing and cannot overflow.
+        let mut hostile = band(roots[2], 3, roots[4]);
+        hostile.n_parallels = u32::MAX;
+        assert!(hostile.row_placement_refusal().is_some());
+        hostile.nj = u32::MAX;
+        assert!(hostile.row_placement_refusal().is_some());
+        // A global grid of an `N` over the cap is refused too, and no table of
+        // latitudes is built for it (the table at N = 1e6 would take hours, so
+        // finishing at all is the check).
+        let global = GaussianParams {
+            ni: 1,
+            nj: 2_000_000,
+            n_parallels: 1_000_000,
+            ..band(90.0, 0, -90.0)
+        };
+        let why = global.row_placement_refusal().expect("over the cap");
+        assert!(
+            why.contains("N1000000") && why.contains("finer than any this build places"),
+            "{why}"
+        );
+        // A global grid under the cap is placed even when `lat_first` is no node.
+        assert_eq!(band(80.0, 8, -80.0).row_placement_refusal(), None);
+        // A run that passes the last node.
+        let why = band(roots[6], 3, roots[7])
+            .row_placement_refusal()
+            .expect("past");
+        assert!(why.contains("run past") && why.contains("N4"), "{why}");
+        // A run whose last row is not the stated last latitude.
+        let why = band(roots[2], 3, roots[5])
+            .row_placement_refusal()
+            .expect("last");
+        assert!(why.contains("not at its last latitude"), "{why}");
+    }
+
+    /// A projector built on an `N` over the cap builds no table and places
+    /// nothing, however many rows the file states (a table at N = 1e6 would
+    /// take hours, so returning at all is the check).
+    #[test]
+    fn a_gaussian_projector_over_the_cap_builds_no_table() {
+        let projector = GaussianProjector::new(GaussianParams {
+            ni: 1,
+            nj: 2_000_000,
+            lat_first: 90.0,
+            lon_first: 0.0,
+            lat_last: -90.0,
+            lon_last: 0.0,
+            n_parallels: 1_000_000,
+        });
+        assert_eq!(projector.grid_point_lonlat(0, 0), None);
+        assert_eq!(projector.inverse(10.0, 0.0), None);
+    }
+
+    /// A projector built directly on a band that has no rows to sit on places
+    /// nothing, rather than drawing the band from the pole (#1986).
+    #[test]
+    fn a_gaussian_band_with_no_rows_places_nothing() {
+        let params = GaussianParams {
+            ni: 8,
+            nj: 3,
+            lat_first: 30.0,
+            lon_first: 0.0,
+            lat_last: 10.0,
+            lon_last: 315.0,
+            n_parallels: 8,
+        };
+        let projector = GaussianProjector::new(params);
+        for j in 0..3 {
+            assert_eq!(projector.grid_point_lonlat(0, j), None);
+        }
+        assert_eq!(projector.inverse(20.0, 10.0), None);
+        assert_eq!(projector.inverse(81.0, 10.0), None);
     }
 
     #[test]

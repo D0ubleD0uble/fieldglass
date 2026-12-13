@@ -4909,8 +4909,9 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for a grid with no position on a map (its
-    /// `supports.contours` is `false`), in the words the Node addon's contours
+    /// [`Error::Unsupported`] for a grid with no position on a map, or with a
+    /// single row or column to join (its `supports.contours` is `false` for
+    /// either), in the words the Node addon's contours
     /// refuse it with, and asked before anything else. Then the range refusal
     /// [`contours`](Self::contours) gives.
     #[cfg(feature = "analysis")]

@@ -37,6 +37,56 @@ fn a_southern_template_3_30_grid_geolocates_as_eccodes_does() {
         );
     }
 }
+const BAND_CUT_GAUSSIAN: &[u8] = include_bytes!("fixtures/band_cut_gaussian_n8.grib2");
+const BAND_CUT_GAUSSIAN_LATLON: &str =
+    include_str!("fixtures/band_cut_gaussian_n8.grib2.latlon.json");
+const SINGLE_ROW_GAUSSIAN: &[u8] = include_bytes!("fixtures/single_row_gaussian_n8.grib2");
+const SINGLE_ROW_GAUSSIAN_LATLON: &str =
+    include_str!("fixtures/single_row_gaussian_n8.grib2.latlon.json");
+
+/// A regular Gaussian grid cut to a band of rows, or to one row, is placed on
+/// the Gauss-Legendre nodes its first latitude names, where eccodes' `gaussian`
+/// iterator puts every point (#1986). Placed from the pole it put the band's
+/// rows 3 nodes too far north, and a single row on the outermost node.
+#[test]
+fn a_band_cut_regular_gaussian_grid_geolocates_as_eccodes_does() {
+    for (bytes, latlon, nj) in [
+        (BAND_CUT_GAUSSIAN, BAND_CUT_GAUSSIAN_LATLON, 5),
+        (SINGLE_ROW_GAUSSIAN, SINGLE_ROW_GAUSSIAN_LATLON, 1),
+    ] {
+        let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
+        let geometry = fieldglass_core::projection::GridGeometry::from(&*reader.messages[0].gds);
+        assert_eq!(geometry.kind(), "gaussian");
+        let oracle: serde_json::Value = serde_json::from_str(latlon).unwrap();
+        let ni = u32::try_from(oracle["ni"].as_u64().unwrap()).unwrap();
+        assert_eq!(oracle["nj"].as_u64(), Some(nj));
+        let points = oracle["points_lat_lon"].as_array().unwrap();
+        assert_eq!(points.len(), (ni as usize) * (nj as usize));
+        for (k, point) in (0u32..).zip(points) {
+            let (i, j) = (k % ni, k / ni);
+            let (lat, lon) = (point[0].as_f64().unwrap(), point[1].as_f64().unwrap());
+            let (got_lat, got_lon) = geometry.forward(i, j).expect("on the grid");
+            assert!(
+                (got_lat - lat).abs() < 1e-6 && (got_lon - lon).abs() < 1e-8,
+                "nj={nj}: ({i}, {j}) placed at ({got_lat}, {got_lon}), eccodes says ({lat}, {lon})"
+            );
+        }
+    }
+}
+
+const OFF_NODE_BAND_GAUSSIAN: &[u8] = include_bytes!("fixtures/off_node_band_gaussian_n8.grib2");
+
+/// A band of a regular Gaussian grid whose first latitude is no Gaussian
+/// latitude has no rows to sit on. eccodes refuses it (`Failed to find index
+/// for latitude=30`), so it is declined under its family's name rather than
+/// drawn from the pole (#1986).
+#[test]
+fn a_gaussian_band_off_the_nodes_is_declined_not_drawn_from_the_pole() {
+    let reader = Grib2Reader::from_bytes(OFF_NODE_BAND_GAUSSIAN.to_vec()).expect("parse");
+    let geometry = fieldglass_core::projection::GridGeometry::from(&*reader.messages[0].gds);
+    assert_eq!(geometry.kind(), "unsupported");
+    assert_eq!(geometry.declined_family(), Some("gaussian"));
+}
 const ECMWF_GAUSSIAN: &[u8] = include_bytes!("fixtures/reduced_gaussian_pressure_level.grib2");
 const ROTATED_LATLON: &[u8] = include_bytes!("fixtures/rotated_latlon_surface.grib2");
 const POLAR_STEREO: &[u8] = include_bytes!("fixtures/polar_stereographic_surface.grib2");
