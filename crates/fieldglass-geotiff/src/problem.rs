@@ -70,7 +70,8 @@ impl fmt::Display for Problem {
 pub enum Action {
     /// The tag's value could not be read: it runs past the end of the file,
     /// or has a type that can't hold what the tag means. Or it does not
-    /// apply: a `Predictor` on an uncompressed or PackBits image. The entry
+    /// apply: a `Predictor` under a compression libtiff runs no predictor
+    /// with, such as an uncompressed or PackBits image. The entry
     /// is still in [`Ifd::entries`](crate::Ifd::entries); the field that
     /// reads the tag says what it would without the tag (`None`, or 1 for
     /// the predictor). GDAL ignores the tag too.
@@ -89,4 +90,11 @@ pub enum Action {
     /// bound: the space the file has after its header and this IFD, split
     /// between the planes and cut at the end of the file.
     ByteCountsComputed,
+    /// The tag's value has a fault GDAL reads past, and it was read as GDAL
+    /// reads it. In `GDAL_METADATA`: an end tag whose name differs from its
+    /// start tag's only in case, an attribute value with no quotes, or text
+    /// outside the root element (skipped). In `GDAL_NODATA` on an integer
+    /// band: a value with a fraction, which masks both the value rounded and
+    /// the value truncated.
+    TagRepaired,
 }
