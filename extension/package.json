@@ -124,20 +124,20 @@
     "commands": [
       {
         "command": "fieldglass.openZarrStore",
-        "title": "Open Zarr Store…",
+        "title": "Open Zarr Store\u2026",
         "category": "Fieldglass"
       },
       {
         "command": "fieldglass.importColorTable",
-        "title": "Import Color Table…",
+        "title": "Import Color Table\u2026",
         "category": "Fieldglass"
       }
     ]
   },
   "scripts": {
     "compile": "tsc -p ./ && npm run bundle",
-    "bundle": "esbuild render-panel=src/webview/render-panel/main.ts editor=src/webview/editor/main.ts --bundle --format=iife --platform=browser --target=es2020 --outdir=out/webview --log-level=warning",
-    "watch": "tsc -watch -p ./",
+    "bundle": "node scripts/bundle.cjs",
+    "watch": "node scripts/watch.cjs",
     "lint": "eslint .",
     "pretest": "npm run compile",
     "test": "node ./out/test/runTest.js",
