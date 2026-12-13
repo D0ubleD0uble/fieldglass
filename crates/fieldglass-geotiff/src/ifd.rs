@@ -220,6 +220,9 @@ pub enum SampleType {
     F32,
     /// IEEE 754 double precision.
     F64,
+    /// IEEE 754 half precision, GDAL's `Float16`. Decoded samples are `f32`
+    /// ([`Samples::F16`](crate::Samples::F16)), which holds every half exactly.
+    F16,
 }
 
 /// Whether an image is cut into strips or tiles, and their size.
@@ -581,7 +584,7 @@ impl Ifd {
 
     /// The type every sample shares, or `None` when samples differ, or the
     /// combination of bits and format is not one of [`SampleType`]'s (one-bit
-    /// masks, 12-bit or 16-bit floating point, complex numbers, an unknown
+    /// masks, 12-bit or 24-bit floating point, complex numbers, an unknown
     /// format).
     #[must_use]
     pub fn sample_type(&self) -> Option<SampleType> {
@@ -596,6 +599,7 @@ impl Ifd {
             (2, 16) => SampleType::I16,
             (2, 32) => SampleType::I32,
             (2, 64) => SampleType::I64,
+            (3, 16) => SampleType::F16,
             (3, 32) => SampleType::F32,
             (3, 64) => SampleType::F64,
             _ => return None,

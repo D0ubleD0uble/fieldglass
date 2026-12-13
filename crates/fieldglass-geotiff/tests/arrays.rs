@@ -181,6 +181,244 @@ fn a_float32_no_data_is_the_value_the_band_holds() {
     }
 }
 
+/// A `Float16` band (#2064): its element type is a 16-bit float, its values
+/// are GDAL's to the bit, and its no-data -9999, which no half equals, masks
+/// -10000, the nearest half, which GDAL stored over the sea. That repair is
+/// listed. GDAL 3.12's own mask band compares against -9999 in single
+/// precision and hides none of those cells (see `Ifd::nodata`).
+#[test]
+// Its fixture is compressed.
+#[cfg(feature = "codecs")]
+fn a_float16_band_masks_the_half_its_no_data_rounds_to() {
+    let tif: &[u8] = include_bytes!("fixtures/tiles_be_f16_deflate_pred3.tif");
+    let values = json(include_str!(
+        "fixtures/tiles_be_f16_deflate_pred3.values.ref.json"
+    ));
+    let gdal_info = json(include_str!(
+        "fixtures/tiles_be_f16_deflate_pred3.gdal.ref.json"
+    ));
+    assert_eq!(gdal_info["bands"][0]["type"], "Float16");
+    assert_eq!(gdal_info["bands"][0]["noDataValue"], -9999.0);
+    let arrays = open(tif);
+    assert_eq!(
+        arrays.group().arrays[0].element_type,
+        ElementType::Float(16)
+    );
+    let ifd = arrays.ifd(BAND_DATA).unwrap();
+    assert_eq!(ifd.gdal_nodata(), Some("-9999"));
+    assert_eq!(ifd.nodata(), Some(SampleValue::F16(-10_000.0)));
+    let attributes = &arrays.group().arrays[0].attributes;
+    assert_eq!(
+        attribute(attributes, "_FillValue").and_then(AttributeValue::number),
+        Some(-10_000.0)
+    );
+    // GDAL's samples are half bit patterns; 0xf0e2 is -10000.
+    let level = &values["levels"][0];
+    assert_eq!(level["type"], "float16");
+    let bits: Vec<u64> = level["bands"][0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
+    let raw = arrays.read_region(BAND_DATA, &whole(&arrays)).unwrap();
+    let physical = arrays
+        .read_region_physical(BAND_DATA, &whole(&arrays))
+        .unwrap();
+    let mut sea = 0;
+    for (cell, ((&gdal, raw), physical)) in bits.iter().zip(&raw).zip(&physical).enumerate() {
+        if gdal == 0xf0e2 {
+            sea += 1;
+            assert_eq!(*raw, Some(-10_000.0), "cell {cell}");
+            assert_eq!(*physical, None, "cell {cell}");
+        } else {
+            // Rainfall in millimeters, at most a few hundred, which halves hold.
+            let value = raw.unwrap();
+            assert!((0.0..2048.0).contains(&value), "cell {cell}: {value}");
+            assert_eq!(*physical, Some(value), "cell {cell}");
+        }
+    }
+    assert_eq!(sea, 1068, "the crop's sea");
+    let tiff = Tiff::read(tif).unwrap();
+    let said: Vec<_> = tiff
+        .problems()
+        .iter()
+        .filter(|p| p.tag() == Some(42113))
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].action(), Action::TagRepaired);
+    assert!(
+        said[0].message().contains("\"-9999\"")
+            && said[0].message().contains("-10000 (the nearest half"),
+        "{}",
+        said[0].message()
+    );
+}
+
+/// A half-precision no-data that a half holds is not listed as repaired,
+/// and one past the largest half rounds as IEEE 754 rounds, to the largest
+/// half below 65520 and to an infinity from there.
+#[test]
+fn a_float16_no_data_a_half_holds_is_not_repaired() {
+    let read = |nodata: &str| {
+        let mut entries = vec![
+            e(256, LONG, &[1]),
+            e(257, LONG, &[1]),
+            e(258, SHORT, &[16]),
+            e(339, SHORT, &[3]),
+            e(273, LONG, &[0]),
+            e(279, LONG, &[0]),
+        ];
+        entries.push(text(42113, nodata));
+        build(CLASSIC_LE, &[entries]).bytes
+    };
+    for (nodata, value, repaired) in [
+        ("-10000", -10_000.0, false),
+        ("0.5", 0.5, false),
+        ("-9999", -10_000.0, true),
+        ("0.1", 0.099_975_585_937_5, true),
+        ("65519", 65504.0, true),
+        ("65520", f64::INFINITY, true),
+        ("-inf", f64::NEG_INFINITY, false),
+    ] {
+        let bytes = read(nodata);
+        let tiff = Tiff::read(&bytes).unwrap();
+        assert_eq!(
+            tiff.ifds()[0].nodata().map(SampleValue::to_f64),
+            Some(value),
+            "{nodata}"
+        );
+        let said = tiff
+            .problems()
+            .iter()
+            .filter(|p| p.tag() == Some(42113))
+            .count();
+        assert_eq!(said, usize::from(repaired), "{nodata}");
+    }
+    let nan = Tiff::read(&read("nan")[..]).unwrap();
+    assert!(matches!(nan.ifds()[0].nodata(), Some(SampleValue::F16(v)) if v.is_nan()));
+    assert!(nan.problems().iter().all(|p| p.tag() != Some(42113)));
+}
+
+/// Where GDAL and IEEE 754 part ways on halves, from the recorded evidence
+/// (`fixtures/divergence/`, both pinned GDALs). GDAL 3.12.2 and 3.12.3 turn
+/// every double strictly between 65504 and 65520, of either sign, into an
+/// infinity, in written data (`gdal_translate`, `WriteArray`) and in an
+/// unwritten block's fill alike; IEEE 754 rounds each to ±65504, and so does
+/// the crate. Everywhere else in the 51200 floats scanned they agree.
+///
+/// So on the GDAL-written file with no-data 65519 the crate reads each
+/// written infinity as GDAL does, but masks 65504, where GDAL reads its
+/// unwritten block as an infinity; the infinities GDAL wrote are not masked.
+/// And GDAL's mask band on a `Float16` band with no-data -9999 hides none of
+/// the 1068 cells holding -10000, while its statistics leave them out.
+#[test]
+fn gdal_writes_an_infinity_where_ieee_rounds_to_the_largest_half() {
+    use fieldglass_core::bits::f64_to_half;
+    let tif: &[u8] = include_bytes!("fixtures/divergence/f16_gdal_overflow.tif");
+    let evidence = json(include_str!(
+        "fixtures/divergence/f16_gdal_overflow.gdal_evidence.ref.json"
+    ));
+    let versions = evidence["by_gdal_version"].as_object().unwrap();
+    assert_eq!(
+        versions.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["3.12.2", "3.12.3"]
+    );
+    for (version, report) in versions {
+        let scan = &report["float32_scan"];
+        assert_eq!(scan["count"], 51200, "{version}");
+        for how in ["gdal_translate", "WriteArray"] {
+            let s = &scan[how];
+            // Every float32 strictly between 65504 and 65520 (2^-8 apart),
+            // and nothing else.
+            assert_eq!(s["differ"], 4095, "{version} {how}");
+            let (min, max) = (s["min"].as_f64().unwrap(), s["max"].as_f64().unwrap());
+            assert_eq!((min, max), (65504.0 + 1.0 / 256.0, 65520.0 - 1.0 / 256.0));
+            assert_eq!(
+                s["gdal_bits"],
+                serde_json::json!([0x7c00]),
+                "{version} {how}"
+            );
+            assert_eq!(
+                s["ieee_bits"],
+                serde_json::json!([0x7bff]),
+                "{version} {how}"
+            );
+            // The crate rounds as IEEE does.
+            assert_eq!((f64_to_half(min), f64_to_half(max)), (0x7bff, 0x7bff));
+        }
+        let mask = &report["mask_band"];
+        assert_eq!(mask["cells_holding_0xf0e2"], 1068, "{version}");
+        assert_eq!(mask["cells_the_mask_hides"], 0, "{version}");
+        assert_eq!(mask["statistics_min_max"][0], 225.5, "{version}");
+        let fixture = &report["overflow_fixture"];
+        assert_eq!(fixture["nodata"], 65519.0, "{version}");
+        assert_eq!(
+            fixture["unwritten_block_bits"],
+            serde_json::json!([0x7c00]),
+            "{version}"
+        );
+    }
+    let written: Vec<f64> = evidence["overflow_values"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let gdal_row: Vec<u16> = versions["3.12.2"]["overflow_fixture"]["row0_bits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| u16::try_from(v.as_u64().unwrap()).unwrap())
+        .collect();
+    for (&value, &gdal) in written.iter().zip(&gdal_row) {
+        let between = value.abs() > 65504.0 && value.abs() < 65520.0;
+        let ieee = f64_to_half(value);
+        if between {
+            assert_eq!((gdal & 0x7fff, ieee & 0x7fff), (0x7c00, 0x7bff), "{value}");
+        } else {
+            assert_eq!(gdal, ieee, "{value}");
+        }
+    }
+
+    let arrays = open(tif);
+    let ifd = arrays.ifd(BAND_DATA).unwrap();
+    assert_eq!(ifd.nodata(), Some(SampleValue::F16(65504.0)));
+    let raw = arrays.read_region(BAND_DATA, &whole(&arrays)).unwrap();
+    let physical = arrays
+        .read_region_physical(BAND_DATA, &whole(&arrays))
+        .unwrap();
+    // Row 0, the left block: what GDAL wrote, read as GDAL reads it.
+    for (x, &gdal) in gdal_row.iter().enumerate() {
+        let want = f64::from(fieldglass_core::bits::half_to_f32(gdal));
+        assert_eq!(raw[x], Some(want), "x {x}");
+    }
+    // 65505 to 65519.996 were written as infinity: not the no-data, kept.
+    assert_eq!(physical[4], Some(f64::INFINITY), "65519 as GDAL wrote it");
+    // 65504 was written as itself, so it is masked with the unwritten block.
+    assert_eq!(physical[0], None);
+    // The right block was never written: GDAL reads infinity, the crate the
+    // no-data as IEEE rounds it, and masks it.
+    for y in 0..16 {
+        for x in 16..32 {
+            assert_eq!(raw[y * 32 + x], Some(65504.0), "{x},{y}");
+            assert_eq!(physical[y * 32 + x], None, "{x},{y}");
+        }
+    }
+    let tiff = Tiff::read(tif).unwrap();
+    let said: Vec<_> = tiff
+        .problems()
+        .iter()
+        .filter(|p| p.tag() == Some(42113))
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].message().contains("\"65519\"") && said[0].message().contains("65504 (the nearest"),
+        "{}",
+        said[0].message()
+    );
+}
+
 #[test]
 fn a_no_data_written_as_its_type_cannot_hold_it_masks_its_cast_and_gdals() {
     // An Int16 band with -9999.5 and a Float32 band with -9999.9, as

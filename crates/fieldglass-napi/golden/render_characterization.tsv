@@ -1920,6 +1920,23 @@ netcdf/hdf5_fletcher32.h5#plain_deflate	combine/a_minus_b/render/source/nearest	
 netcdf/hdf5_fletcher32.h5#plain_deflate	meta	family=source ni=8 nj=8 reprojectable=false supports=none	4081b3e3327b64fb
 netcdf/hdf5_fletcher32.h5#plain_deflate	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_fletcher32.h5#plain_deflate	render/source/nearest	ok w=8 h=8 opaque=64	1ad2ce3f8a709449
+netcdf/hdf5_float16.h5	file	parsed=true fields=4	fc2e3c9795c3162b
+netcdf/hdf5_float16.h5#half_be_chunked	combine/a_minus_b/render/source/nearest	ok w=6 h=4 opaque=23	d695efed571549ad
+netcdf/hdf5_float16.h5#half_be_chunked	meta	family=source ni=6 nj=4 reprojectable=false supports=none	34657def8d1f16c3
+netcdf/hdf5_float16.h5#half_be_chunked	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_float16.h5#half_be_chunked	render/source/nearest	ok w=6 h=4 opaque=23	729d301fdd8933c2
+netcdf/hdf5_float16.h5#half_be_contiguous	combine/a_minus_b/render/source/nearest	ok w=16 h=8 opaque=119	6249c1368ddddf7a
+netcdf/hdf5_float16.h5#half_be_contiguous	meta	family=source ni=16 nj=8 reprojectable=false supports=none	e332cdcecadf6b55
+netcdf/hdf5_float16.h5#half_be_contiguous	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_float16.h5#half_be_contiguous	render/source/nearest	ok w=16 h=8 opaque=119	f18784dd4f1f4a43
+netcdf/hdf5_float16.h5#half_chunked_fill	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=24	0ab82fe6c357eede
+netcdf/hdf5_float16.h5#half_chunked_fill	meta	family=source ni=8 nj=6 reprojectable=false supports=none	b9baa93f62fba057
+netcdf/hdf5_float16.h5#half_chunked_fill	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_float16.h5#half_chunked_fill	render/source/nearest	ok w=8 h=6 opaque=24	98b9aa4ae295d0c4
+netcdf/hdf5_float16.h5#half_le_contiguous	combine/a_minus_b/render/source/nearest	ok w=16 h=8 opaque=118	39b84aadc293fced
+netcdf/hdf5_float16.h5#half_le_contiguous	meta	family=source ni=16 nj=8 reprojectable=false supports=none	e332cdcecadf6b55
+netcdf/hdf5_float16.h5#half_le_contiguous	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/hdf5_float16.h5#half_le_contiguous	render/source/nearest	ok w=16 h=8 opaque=118	3b48197843e6391b
 netcdf/hdf5_hard_linked_dense_attributes.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_huge_link_name.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_huge_only_heaps.h5	file	parsed=true fields=1	fc2e3f9795c31b44

@@ -23,6 +23,7 @@
 use std::ops::Range;
 
 use fieldglass_core::array::{ArrayError, ChunkGrid, copy_block, field_element_count};
+use fieldglass_core::bits::{f64_to_half, half_to_f32};
 use fieldglass_core::byte_shuffle::unshuffle;
 use fieldglass_core::bytes::read_exact;
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
@@ -74,6 +75,10 @@ pub enum Samples {
     F32(Vec<f32>),
     /// IEEE 754 double precision.
     F64(Vec<f64>),
+    /// IEEE 754 half precision, each widened to the `f32` it equals: every
+    /// half is a float, so nothing is rounded, and infinities and NaNs stay
+    /// what they are.
+    F16(Vec<f32>),
 }
 
 impl Samples {
@@ -91,6 +96,7 @@ impl Samples {
             Self::I64(_) => SampleType::I64,
             Self::F32(_) => SampleType::F32,
             Self::F64(_) => SampleType::F64,
+            Self::F16(_) => SampleType::F16,
         }
     }
 
@@ -106,7 +112,7 @@ impl Samples {
             Self::I16(v) => v.len(),
             Self::I32(v) => v.len(),
             Self::I64(v) => v.len(),
-            Self::F32(v) => v.len(),
+            Self::F32(v) | Self::F16(v) => v.len(),
             Self::F64(v) => v.len(),
         }
     }
@@ -143,6 +149,8 @@ pub enum SampleValue {
     F32(f32),
     /// IEEE 754 double precision.
     F64(f64),
+    /// IEEE 754 half precision, widened to the `f32` it equals.
+    F16(f32),
 }
 
 impl SampleValue {
@@ -160,6 +168,7 @@ impl SampleValue {
             Self::I64(_) => SampleType::I64,
             Self::F32(_) => SampleType::F32,
             Self::F64(_) => SampleType::F64,
+            Self::F16(_) => SampleType::F16,
         }
     }
 
@@ -180,7 +189,7 @@ impl SampleValue {
             Self::I32(v) => f64::from(v),
             #[expect(clippy::cast_precision_loss, reason = "documented: rounds past 2^53")]
             Self::I64(v) => v as f64,
-            Self::F32(v) => f64::from(v),
+            Self::F32(v) | Self::F16(v) => f64::from(v),
             Self::F64(v) => v,
         }
     }
@@ -389,7 +398,7 @@ impl Plan {
         let sample = ifd.sample_type().ok_or_else(|| {
             unsupported(format!(
                 "samples of {:?} bits with sample format {:?} are not decoded; this crate \
-                 decodes 8-, 16-, 32- and 64-bit integers and 32- and 64-bit floating point, \
+                 decodes 8-, 16-, 32- and 64-bit integers and 16-, 32- and 64-bit floating point, \
                  the same for every sample",
                 ifd.bits_per_sample(),
                 ifd.sample_format()
@@ -400,7 +409,7 @@ impl Plan {
         let predictor = ifd.predictor();
         match predictor {
             1 | 2 => {}
-            3 if matches!(sample, SampleType::F32 | SampleType::F64) => {}
+            3 if matches!(sample, SampleType::F16 | SampleType::F32 | SampleType::F64) => {}
             3 => {
                 return Err(malformed(format!(
                     "the floating-point predictor (3) is for floating-point samples, and \
@@ -651,7 +660,7 @@ fn in_block(err: FieldglassError, index: usize) -> FieldglassError {
 fn sample_bytes(sample: SampleType) -> usize {
     match sample {
         SampleType::U8 | SampleType::I8 => 1,
-        SampleType::U16 | SampleType::I16 => 2,
+        SampleType::U16 | SampleType::I16 | SampleType::F16 => 2,
         SampleType::U32 | SampleType::I32 | SampleType::F32 => 4,
         SampleType::U64 | SampleType::I64 | SampleType::F64 => 8,
     }
@@ -742,6 +751,26 @@ integer_sample!(i32, I32, nodata_i32);
 integer_sample!(i64, I64, nodata_i64);
 float_sample!(f32, u32, F32);
 float_sample!(f64, u64, F64);
+
+/// A half-precision sample, as its bits until the block is decoded: the
+/// predictors work on the bits, and [`Sample::wrap`] widens each to `f32`.
+#[derive(Clone, Copy, Default)]
+struct Half(u16);
+
+impl Sample for Half {
+    fn read(bytes: &[u8], big_endian: bool) -> Self {
+        Self(<u16 as Sample>::read(bytes, big_endian))
+    }
+    fn add_bits(self, other: Self) -> Self {
+        Self(self.0.wrapping_add(other.0))
+    }
+    fn from_nodata(text: &str) -> Self {
+        Self(f64_to_half(cpl_atof_m(text)))
+    }
+    fn wrap(values: Vec<Self>) -> Samples {
+        Samples::F16(values.into_iter().map(|h| half_to_f32(h.0)).collect())
+    }
+}
 
 /// A number in text as GDAL 3.12's `CPLAtofM` reads it (`cpl_strtod.cpp`),
 /// the parser behind `GDAL_NODATA` on a band that is not a 64-bit integer
@@ -906,6 +935,7 @@ macro_rules! by_type {
             SampleType::I64 => $f($($arg),*).map(<i64 as Sample>::wrap),
             SampleType::F32 => $f($($arg),*).map(<f32 as Sample>::wrap),
             SampleType::F64 => $f($($arg),*).map(<f64 as Sample>::wrap),
+            SampleType::F16 => $f($($arg),*).map(<Half as Sample>::wrap),
         }
     };
 }
@@ -1000,8 +1030,8 @@ impl Ifd {
     ///
     /// Imagery is refused by decision (#1975): photometric interpretation
     /// other than black- or white-is-zero, JPEG compression, or a color map.
-    /// So are samples that are not 8-, 16-, 32- or 64-bit integers or 32- or
-    /// 64-bit floating point (a one-bit mask among them), a compression
+    /// So are samples that are not 8-, 16-, 32- or 64-bit integers or 16-,
+    /// 32- or 64-bit floating point (a one-bit mask among them), a compression
     /// this crate does not decode, and, in a build without the `codecs`
     /// feature, any compression at all. Each is
     /// [`FieldglassError::UnsupportedSection`]. A sample format, a
@@ -1020,17 +1050,31 @@ impl Ifd {
     /// The no-data value, `GDAL_NODATA` cast to the sample type as GDAL
     /// casts it: an integer rounded half away from zero, NaN to 0; a 64-bit
     /// integer read as an integer, all 64 bits; a double narrowed to `f32`
-    /// as a cast narrows it, past its range to an infinity. A float32 band
-    /// whose tag says `-9999.9` gives `-9999.900390625`, and an `Int16` band
-    /// whose tag says `-9999.5` gives -10000. The text is read as GDAL reads
-    /// it (`CPLAtofM`): a comma before any point is the decimal mark, and
-    /// `1.#QNAN` is NaN.
+    /// as a cast narrows it, past its range to an infinity; a double rounded
+    /// to half precision for a `Float16` band, to the nearest half, ties to
+    /// even, from 65520 up to an infinity, as IEEE 754 rounds. A
+    /// float32 band whose tag says
+    /// `-9999.9` gives `-9999.900390625`, a `Float16` band whose tag says
+    /// `-9999` gives -10000, and an `Int16` band whose tag says `-9999.5`
+    /// gives -10000. The text is read as GDAL reads it (`CPLAtofM`): a comma
+    /// before any point is the decimal mark, and `1.#QNAN` is NaN.
     ///
     /// It is the value a writer that fills with this no-data value stores,
-    /// so it is what to compare samples against. On an integer band whose
+    /// so it is what to compare samples against. For a `Float16` band that
+    /// holds for a writer that rounds as IEEE 754 does. GDAL 3.12 does, except
+    /// for a double strictly between 65504 and 65520 of either sign, which it
+    /// writes as an infinity, in data and in an unwritten block alike; IEEE
+    /// rounds it to ±65504. On such a band with no-data 65519 this masks
+    /// 65504, and GDAL's cells hold an infinity, which is not masked (the
+    /// crate's `tests/fixtures/NOTICE.md`, "Known divergences"). On an integer band whose
     /// text has a fraction, GDAL's mask band compares against the text
     /// truncated instead (-9999 for `-9999.5`), and [`GeoTiffArrays`]
-    /// masks that value as well, as `missing_value`.
+    /// masks that value as well, as `missing_value`. On a `Float16` band,
+    /// GDAL 3.12's mask band compares in single precision against the text
+    /// as a float, which no half equals when the text is not a half (-9999),
+    /// so it hides nothing there, not even an unwritten block GDAL itself
+    /// fills with -10000; GDAL's statistics leave those cells out, as this
+    /// does.
     ///
     /// [`GeoTiffArrays`]: crate::GeoTiffArrays
     ///
@@ -1087,6 +1131,7 @@ impl Ifd {
             SampleType::I16 => SampleValue::I16(v as i16),
             SampleType::I32 => SampleValue::I32(v as i32),
             SampleType::F32 => SampleValue::F32(v as f32),
+            SampleType::F16 => SampleValue::F16(half_to_f32(f64_to_half(v))),
             _ => SampleValue::F64(v),
         };
         if range.is_none() {
