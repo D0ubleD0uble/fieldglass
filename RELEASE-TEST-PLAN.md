@@ -284,6 +284,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
 | `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5` | 14 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 17 |
 
 ---
 
@@ -1137,6 +1138,33 @@ suite's `icon_attached` subject, and the render panel by
       temperature near the colors around it. Contours and Arrows read "not
       available". Failure looks like a refusal, a single row of colors, or a
       field off the coast of Africa (latitudes and longitudes swapped).
+
+---
+
+## 17. An HDF5 half-precision variable is drawn (#2064)
+
+The values, both byte orders, the chunked fill and the `_FillValue` mask are
+held by `crates/fieldglass-netcdf/tests/hdf5_float16.rs` against h5py, and
+the drawn map's hashes by the napi characterization golden. The GeoTIFF half
+of #2064 has no manual check: the extension doesn't open GeoTIFF files yet,
+and `crates/fieldglass-geotiff/tests/decode.rs` and `arrays.rs` hold its
+values against GDAL. What no test sees is the extension listing the file.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5`.** Four
+`float16` datasets on invented axes, so each is drawn in its own grid.
+
+- [ ] **Every variable is listed and draws.** Open it with *Open With…*,
+      *Fieldglass Viewer*. The list holds `half_le_contiguous`,
+      `half_be_contiguous`, `half_chunked_fill` and `half_be_chunked`, each
+      with a Draw button, and nothing under what could not be read. Failure
+      looks like any of them listed as unreadable with `<f2` or `>f2`.
+- [ ] **Unwritten chunks show as the fill.** Draw `half_chunked_fill`. Its
+      top two rows hold values, its middle two rows and the right half of
+      the bottom two are blank (masked), and the probe on the top row's
+      second cell reads about 0.3333. Draw `half_be_chunked`: every cell but
+      the top-left 2 x 3 block probes 0.5, and none is blank. Failure looks
+      like a blank `half_be_chunked` cell, or a value of -10000 in
+      `half_chunked_fill`.
 
 ---
 

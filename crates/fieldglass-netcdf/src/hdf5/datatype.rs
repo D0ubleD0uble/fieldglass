@@ -23,7 +23,8 @@
 //! applied, and every numeric read (dataset values, the fill value they fall
 //! back to, attribute values) goes through it. A floating-point type describes
 //! its sign, exponent and mantissa fields the same way; only the IEEE 754
-//! binary32 / binary64 layouts are decoded, and any other layout is refused
+//! binary16 / binary32 / binary64 layouts are decoded (a binary16 one as the
+//! `NC_FLOAT` it equals, #2064), and any other layout is refused
 //! with [`FieldglassError::UnsupportedSection`] rather than read as IEEE.
 //!
 //! Reference: HDF5 file format specification version 3, "Datatype Message"
@@ -34,6 +35,7 @@ use super::object_header::read_uint_le;
 use crate::classic::NcType;
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::LeftOutCause;
+use fieldglass_core::bits::{half_to_f32, half_to_f64};
 
 /// Byte order of a numeric datatype.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,7 +321,10 @@ pub(crate) fn decode(body: &[u8]) -> Result<Datatype, FieldglassError> {
         CLASS_FLOATING_POINT => {
             let byte_order = numeric_byte_order(bit_field);
             let nc_type = match size {
-                4 => NcType::Float,
+                // IEEE half precision, numpy's `f2`. NetCDF has no 16-bit
+                // float type; every half is a float, so it reads as
+                // `NC_FLOAT`, each element widened exactly (#2064).
+                2 | 4 => NcType::Float,
                 8 => NcType::Double,
                 other => {
                     return Err(FieldglassError::UnsupportedSection(format!(
@@ -335,7 +340,7 @@ pub(crate) fn decode(body: &[u8]) -> Result<Datatype, FieldglassError> {
                 byte_order: Some(byte_order),
                 nc_type,
                 bit_offset: 0,
-                // `size` is 4 or 8 here, so this cannot truncate.
+                // `size` is 2, 4 or 8 here, so this cannot truncate.
                 bit_precision: (size * 8) as u16,
                 variable_length: false,
                 first_element_only: false,
@@ -391,7 +396,8 @@ fn fixed_point_bits(body: &[u8], size: u32) -> Result<(u16, u16), FieldglassErro
     Ok((offset, precision))
 }
 
-/// Refuse a floating-point layout other than IEEE 754 binary32 / binary64.
+/// Refuse a floating-point layout other than IEEE 754 binary16 / binary32 /
+/// binary64.
 ///
 /// The message spells out the whole layout: byte order (bit 0, with bit 6 for
 /// VAX order), mantissa normalization (bits 4-5) and sign position (bits 8-15)
@@ -414,6 +420,7 @@ fn check_ieee_layout(body: &[u8], bit_field: u32, size: u32) -> Result<(), Field
         ));
     }
     let (sign, e_loc, e_size, m_size, bias) = match size {
+        2 => (15, 10, 5, 10, 15),
         4 => (31, 23, 8, 23, 127),
         _ => (63, 52, 11, 52, 1023),
     };
@@ -555,7 +562,9 @@ pub(crate) fn unsupported_cause(body: &[u8]) -> Option<LeftOutCause> {
     let class = class_of(body).ok()?;
     let bits = read_uint_le(body, 4, 4).ok()?.saturating_mul(8);
     let dtype = match class {
-        CLASS_FLOATING_POINT if matches!(bits, 32 | 64) => "non-IEEE floating-point".to_string(),
+        CLASS_FLOATING_POINT if matches!(bits, 16 | 32 | 64) => {
+            "non-IEEE floating-point".to_string()
+        }
         CLASS_FLOATING_POINT => format!("{bits}-bit floating-point"),
         CLASS_FIXED_POINT => format!("{bits}-bit fixed-point"),
         CLASS_VARIABLE_LENGTH if decode_vlen(body).is_ok_and(|v| !v.is_sequence) => {
@@ -568,14 +577,30 @@ pub(crate) fn unsupported_cause(body: &[u8]) -> Option<LeftOutCause> {
 
 impl Datatype {
     /// The number of bytes one element is read from: the width of `nc_type`,
-    /// or `None` for text.
+    /// or 2 for a half-precision float, which is read as an `NC_FLOAT`; `None`
+    /// for text.
     ///
-    /// It is `nc_type` that decides how many bytes to take: [`Self::size`] is
-    /// not consulted. `decode` derives `nc_type` from `size`, so the two agree
-    /// for any datatype the parser produces — but a length check against
-    /// `size` would not have bounded a read sized by `nc_type` if they ever
-    /// came apart.
+    /// It is `nc_type` (and [`Self::is_half`]) that decides how many bytes to
+    /// take: [`Self::size`] is not consulted. `decode` derives `nc_type` from
+    /// `size`, so the two agree for any datatype the parser produces — but a
+    /// length check against `size` would not have bounded a read sized by
+    /// `nc_type` if they ever came apart.
     fn read_width(&self) -> Option<usize> {
+        if self.is_half() {
+            return Some(2);
+        }
+        self.value_width()
+    }
+
+    /// Whether this is an IEEE half-precision float (numpy's `f2`), stored in
+    /// two bytes and read as the `NC_FLOAT` it equals (#2064).
+    pub(crate) fn is_half(&self) -> bool {
+        self.class == DatatypeClass::FloatingPoint && self.size == 2
+    }
+
+    /// The width of `nc_type`, which [`Self::element_bits`] fills: the form
+    /// every element takes once read. `None` for text.
+    fn value_width(&self) -> Option<usize> {
         Some(match self.nc_type {
             NcType::Char => return None,
             NcType::Byte | NcType::UByte => 1,
@@ -597,6 +622,8 @@ impl Datatype {
     /// The result is the value as a two's-complement `i64` (signed) or a `u64`
     /// (unsigned). For a floating-point type it is the IEEE bit pattern,
     /// unchanged; [`decode`] refuses any float layout for which that is wrong.
+    /// A half-precision float is the bit pattern of the `f32` it equals, so it
+    /// reads as the `NC_FLOAT` its `nc_type` says.
     ///
     /// `None` for the string class, when `bytes` is shorter than an element,
     /// or for a fixed-point struct whose offset and precision do not describe
@@ -616,6 +643,9 @@ impl Datatype {
             buf[..width].copy_from_slice(src);
             u64::from_le_bytes(buf)
         };
+        if self.is_half() {
+            return Some(u64::from(half_to_f32(raw as u16).to_bits()));
+        }
         if self.class != DatatypeClass::FixedPoint {
             return Some(raw);
         }
@@ -688,6 +718,9 @@ impl Datatype {
                 }
             }};
         }
+        if self.is_half() {
+            return Some(half_to_f64(read!(u16)));
+        }
         Some(match self.nc_type {
             NcType::Byte => (*bytes.first()? as i8) as f64,
             NcType::UByte => *bytes.first()? as f64,
@@ -707,15 +740,17 @@ impl Datatype {
     /// big-endian elements of `nc_type`'s width that hold just the value: the
     /// form the classic decoders read. Each element goes through
     /// [`Self::element_bits`], so a fixed-point value is shifted, masked and
-    /// sign-extended to fill its container. `None` for the string class or
-    /// when `raw` ends in a partial element.
+    /// sign-extended to fill its container, and a half-precision float becomes
+    /// the four-byte float it equals. `None` for the string class or when
+    /// `raw` ends in a partial element.
     pub(crate) fn to_classic_bytes(&self, raw: &[u8]) -> Option<Vec<u8>> {
-        let width = self.read_width()?;
-        if !raw.len().is_multiple_of(width) {
+        let stored = self.read_width()?;
+        let width = self.value_width()?;
+        if !raw.len().is_multiple_of(stored) {
             return None;
         }
-        let mut out = Vec::with_capacity(raw.len());
-        for element in raw.chunks_exact(width) {
+        let mut out = Vec::with_capacity(raw.len() / stored * width);
+        for element in raw.chunks_exact(stored) {
             let bits = self.element_bits(element)?;
             out.extend_from_slice(&bits.to_be_bytes()[8 - width..]);
         }
@@ -761,6 +796,7 @@ mod tests {
     fn datatype(class: u8, bit_field: u32, size: u32) -> Vec<u8> {
         let bit_field = match (class, size) {
             // A float's sign position and normalization live in the bit field.
+            (CLASS_FLOATING_POINT, 2) => bit_field | (15 << 8) | 0x20,
             (CLASS_FLOATING_POINT, 4) => bit_field | (31 << 8) | 0x20,
             (CLASS_FLOATING_POINT, 8) => bit_field | (63 << 8) | 0x20,
             _ => bit_field,
@@ -776,6 +812,7 @@ mod tests {
             }
             CLASS_FLOATING_POINT => {
                 let (e_loc, e_size, m_size, bias): (u8, u8, u8, u32) = match size {
+                    2 => (10, 5, 10, 15),
                     4 => (23, 8, 23, 127),
                     _ => (52, 11, 52, 1023),
                 };
@@ -859,6 +896,7 @@ mod tests {
                 (CLASS_FIXED_POINT, 0x00, 4),
                 (CLASS_FIXED_POINT, 0x08, 8),
                 (CLASS_FIXED_POINT, 0x00, 8),
+                (CLASS_FLOATING_POINT, 0x00, 2),
                 (CLASS_FLOATING_POINT, 0x00, 4),
                 (CLASS_FLOATING_POINT, 0x00, 8),
             ] {
@@ -1005,6 +1043,57 @@ mod tests {
         assert_eq!(dt.nc_type, NcType::UByte);
     }
 
+    /// An IEEE half (numpy's `f2`) reads as the `NC_FLOAT` it equals, in
+    /// either byte order, through every reader: a dataset element, its
+    /// element bits, and the classic bytes an attribute is rendered from.
+    #[test]
+    fn a_half_reads_as_the_float_it_equals() {
+        for (order, one, tiny, neg_inf) in [
+            (0x00, [0x00, 0x3c], [0x01, 0x00], [0x00, 0xfc]),
+            (0x01, [0x3c, 0x00], [0x00, 0x01], [0xfc, 0x00]),
+        ] {
+            let dt = decode(&datatype(CLASS_FLOATING_POINT, order, 2)).unwrap();
+            assert_eq!(
+                (dt.nc_type, dt.size, dt.bit_precision),
+                (NcType::Float, 2, 16)
+            );
+            assert!(dt.is_half() && !dt.is_packed());
+            assert_eq!(dt.read_element_f64(&one), Some(1.0));
+            assert_eq!(dt.read_element_f64(&tiny), Some(2f64.powi(-24)));
+            assert_eq!(dt.read_element_f64(&neg_inf), Some(f64::NEG_INFINITY));
+            assert_eq!(dt.element_bits(&one), Some(u64::from(1f32.to_bits())));
+            let raw = [one, tiny].concat();
+            assert_eq!(
+                dt.to_classic_bytes(&raw).unwrap(),
+                [1f32.to_be_bytes(), 2f32.powi(-24).to_be_bytes()].concat()
+            );
+            assert_eq!(dt.to_classic_bytes(&raw[..3]), None);
+        }
+    }
+
+    /// A 16-bit float of another layout, such as bfloat16 (8-bit exponent,
+    /// 7-bit mantissa, bias 127), is refused in words, not read as a half.
+    #[test]
+    fn a_16_bit_float_that_is_not_a_half_is_refused() {
+        let mut body = datatype(CLASS_FLOATING_POINT, 0, 2);
+        body[12..16].copy_from_slice(&[7, 8, 0, 7]);
+        body[16..20].copy_from_slice(&127u32.to_le_bytes());
+        match decode(&body).unwrap_err() {
+            FieldglassError::UnsupportedSection(text) => assert_eq!(
+                text,
+                "HDF5 floating-point datatype with a non-IEEE layout: a 16-bit float, with an \
+                 exponent of 8 bits, a mantissa of 7 bits and exponent bias 127"
+            ),
+            other => panic!("{other}"),
+        }
+        assert_eq!(
+            unsupported_cause(&body),
+            Some(LeftOutCause::UnsupportedDtype {
+                dtype: "non-IEEE floating-point".to_string()
+            })
+        );
+    }
+
     #[test]
     fn decodes_float_and_double() {
         assert_eq!(
@@ -1120,7 +1209,7 @@ mod tests {
     #[test]
     fn rejects_unsupported_numeric_widths_as_unsupported() {
         assert!(matches!(
-            decode(&datatype(CLASS_FLOATING_POINT, 0x00, 2)).unwrap_err(),
+            decode(&datatype(CLASS_FLOATING_POINT, 0x00, 1)).unwrap_err(),
             FieldglassError::UnsupportedSection(_)
         ));
         assert!(matches!(
@@ -1139,8 +1228,8 @@ mod tests {
             })
         };
         assert_eq!(
-            unsupported_cause(&datatype(CLASS_FLOATING_POINT, 0x00, 2)),
-            dtype("16-bit floating-point")
+            unsupported_cause(&datatype(CLASS_FLOATING_POINT, 0x00, 1)),
+            dtype("8-bit floating-point")
         );
         assert_eq!(
             unsupported_cause(&datatype(CLASS_FIXED_POINT, 0x08, 3)),
