@@ -1446,10 +1446,29 @@ fn format_half(bits: u16) -> String {
         0
     };
     for digits in whole..5 {
-        if let Ok(shorter) = format!("{value:.digits$e}").parse::<f64>()
-            && f64_to_half(shorter) == bits
-        {
-            return format_float(shorter);
+        // The nearest decimal of `digits + 1` significant digits, then its
+        // neighbors in the last digit: at a power of two the gap below a half
+        // is half the gap above, so the nearest can miss where the next one
+        // up reads back (0.015625 is 0.01563).
+        let nearest = format!("{:.digits$e}", value.abs());
+        let Some((mantissa, exponent)) = nearest.split_once('e') else {
+            continue;
+        };
+        let (Ok(mantissa), Ok(exponent)) = (
+            mantissa.replace('.', "").parse::<u64>(),
+            exponent.parse::<i32>(),
+        ) else {
+            continue;
+        };
+        let sign = if value.is_sign_negative() { "-" } else { "" };
+        let scale = exponent - digits as i32;
+        for candidate in [Some(mantissa), mantissa.checked_sub(1), Some(mantissa + 1)] {
+            if let Some(m) = candidate
+                && let Ok(shorter) = format!("{sign}{m}e{scale}").parse::<f64>()
+                && f64_to_half(shorter) == bits
+            {
+                return format_float(shorter);
+            }
         }
     }
     format_float(value)
@@ -1667,6 +1686,8 @@ mod tests {
         ] {
             assert_eq!(format_half(bits), text, "{bits:#06x}");
         }
+        assert_eq!(format_half(0x2400), "0.01563");
+        assert_eq!(format_half(0xa400), "-0.01563");
         for bits in (0..0x7c00u16).chain(0x8000..0xfc00) {
             let text = format_half(bits);
             let back = f64_to_half(text.parse().unwrap());
@@ -1674,6 +1695,62 @@ mod tests {
                 back == bits || (bits == 0x8000 && back == 0),
                 "{bits:#06x} {text}"
             );
+            // As few significant digits as any decimal that reads back as the
+            // half (what NumPy prints), found here by search, not by
+            // `format_half`; but never fewer than the integer part has.
+            let value = f64::from(half_to_f32(bits));
+            let whole = if value.abs() >= 1.0 {
+                value.abs().log10().floor() as usize + 1
+            } else {
+                1
+            };
+            assert_eq!(
+                significant_digits(&text),
+                shortest_digits(bits).max(whole),
+                "{bits:#06x} {text}"
+            );
+        }
+    }
+
+    /// The fewest significant digits of a decimal that rounds to the half
+    /// `bits`, by trying every mantissa of each length near the value.
+    fn shortest_digits(bits: u16) -> usize {
+        let value = f64::from(half_to_f32(bits)).abs();
+        if value == 0.0 {
+            return 1;
+        }
+        let sign = if bits & 0x8000 != 0 { "-" } else { "" };
+        let top = value.log10().floor() as i32;
+        (1..=5)
+            .find(|&k| {
+                // Both decades the value might be written in: a mantissa of
+                // `k` digits times a power of ten, two either side of it.
+                [top, top + 1].into_iter().any(|e| {
+                    let scale = e - k as i32 + 1;
+                    let middle = (value / 10f64.powi(scale)).round() as i64;
+                    (middle - 2..=middle + 2).any(|m| {
+                        m > 0
+                            && m < 10i64.pow(k as u32)
+                            && format!("{sign}{m}e{scale}")
+                                .parse::<f64>()
+                                .is_ok_and(|d| f64_to_half(d) == bits)
+                    })
+                })
+            })
+            .expect("five digits name every half")
+    }
+
+    /// The significant digits a plain decimal (no exponent) is written with:
+    /// leading zeros dropped; an integer keeps its trailing zeros.
+    fn significant_digits(text: &str) -> usize {
+        let digits = text.trim_start_matches('-');
+        if digits == "0" {
+            return 1;
+        }
+        match digits.split_once('.') {
+            Some(("0", frac)) => frac.trim_start_matches('0').len(),
+            Some((int, frac)) => int.len() + frac.len(),
+            None => digits.len(),
         }
     }
 
