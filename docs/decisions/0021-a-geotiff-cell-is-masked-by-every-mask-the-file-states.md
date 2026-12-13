@@ -1,8 +1,8 @@
 # 0021 — A GeoTIFF cell is masked by every mask the file states
 
-**Status:** Proposed (2026-12-12), #1980. The two departures from GDAL below
-are the orchestrator's calls on the review of the GeoTIFF session PR,
-pending the owner's acknowledgement.
+**Status:** Accepted (owner, 2026-12-13), all four decisions. #1980. Written
+2026-12-12; the two departures from GDAL below were first the
+orchestrator's calls on the review of the GeoTIFF session PR.
 
 ## Context
 
