@@ -26,7 +26,7 @@ use crate::tag;
 /// libtiff stops at 1,048,576. The bound is on work and memory: past it a
 /// chain is a fuzzer's, not a writer's. An IFD past it ends the chain
 /// ([`Action::ChainEnded`]).
-pub const MAX_IFDS: usize = 65_536;
+pub(crate) const MAX_IFDS: usize = 65_536;
 
 /// The most entries one BigTIFF IFD may hold. Classic TIFF stores the count in
 /// 16 bits, so this is its natural limit too; libtiff refuses a larger BigTIFF
@@ -339,7 +339,7 @@ impl Shape {
 /// This crate keeps every offset and byte count in memory, 16 bytes a block,
 /// so 2^24 blocks hold it to 256 MiB however large a remote file says it is.
 /// An IFD with more is refused, wherever it is in the chain.
-pub const MAX_BLOCKS: u64 = 1 << 24;
+pub(crate) const MAX_BLOCKS: u64 = 1 << 24;
 
 /// The tags that hold an address array.
 const ARRAY_TAGS: [u16; 4] = [

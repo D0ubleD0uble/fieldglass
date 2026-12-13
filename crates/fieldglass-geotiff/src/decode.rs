@@ -41,7 +41,7 @@ use crate::parse::ifd_location;
 /// that comes before this limit, so only a block of 64-bit samples reaches
 /// this one, as [`ArrayError::ChunkTooLarge`]. GDAL's own COGs use tiles of
 /// 512 x 512, 2 MiB of `f64`.
-pub const MAX_BLOCK_BYTES: u64 = 256 << 20;
+pub(crate) const MAX_BLOCK_BYTES: u64 = 256 << 20;
 
 /// The most bytes a compressed block may be stored as: twice
 /// [`MAX_BLOCK_BYTES`]. No codec here stores a block at more than about one
@@ -1039,8 +1039,8 @@ impl Ifd {
     /// the floating-point predictor on integers, is
     /// [`FieldglassError::Parse`], checked before the rest. A block of more samples than one field
     /// may hold is [`ArrayError::FieldTooLarge`], and one of more than
-    /// [`MAX_BLOCK_BYTES`] bytes [`ArrayError::ChunkTooLarge`], checked in
-    /// that order (see [`MAX_BLOCK_BYTES`]); both are
+    /// 256 MiB [`ArrayError::ChunkTooLarge`], checked in that order (see the
+    /// [crate docs](crate#decoding-samples)); both are
     /// [`FieldglassError::Array`].
     #[must_use]
     pub fn decode_refusal(&self) -> Option<FieldglassError> {
@@ -1197,7 +1197,7 @@ impl Ifd {
     ///
     /// As [`decode_block`](Self::decode_block), and also
     /// [`ArrayError::StoredChunkTooLarge`] for a compressed block stored as
-    /// more than twice [`MAX_BLOCK_BYTES`], before it is read, and whatever
+    /// more than twice 256 MiB, before it is read, and whatever
     /// the source returns.
     pub fn read_block<S: ByteSource + ?Sized>(
         &self,

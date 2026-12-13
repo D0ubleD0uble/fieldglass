@@ -20,7 +20,8 @@ use fieldglass_core::bytes::read_exact;
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
 
 use crate::codec::{self, Codec};
-use crate::{Block, BlockLayout, Ifd, MAX_BLOCK_BYTES};
+use crate::decode::MAX_BLOCK_BYTES;
+use crate::{Block, BlockLayout, Ifd};
 
 fn unsupported(message: String) -> FieldglassError {
     FieldglassError::UnsupportedSection(format!("TIFF: mask: {message}"))

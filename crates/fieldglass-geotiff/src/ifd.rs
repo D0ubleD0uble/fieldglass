@@ -71,7 +71,7 @@ pub enum FieldType {
 impl FieldType {
     /// The type a code names.
     #[must_use]
-    pub fn from_code(code: u16) -> Self {
+    pub(crate) fn from_code(code: u16) -> Self {
         match code {
             1 => Self::Byte,
             2 => Self::Ascii,
@@ -171,7 +171,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// The tag number; [`tag`](crate::tag) names the ones this crate reads.
+    /// The tag number, such as 256 for `ImageWidth`.
     #[must_use]
     pub fn tag(&self) -> u16 {
         self.tag
