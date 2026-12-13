@@ -5,11 +5,16 @@ use std::path::{Path, PathBuf};
 use fieldglass_core::bytes::MemoryObjects;
 use serde_json::Value;
 
+/// How a corpus reads one of its files. [`std::fs::read`] natively; the fuel
+/// guest, which has no file system, asks the host instead.
+pub type ReadFile = fn(&Path) -> std::io::Result<Vec<u8>>;
+
 /// A generated corpus directory and its `corpus.json`.
 #[derive(Debug)]
 pub struct Corpus {
     dir: PathBuf,
     doc: Value,
+    read: ReadFile,
 }
 
 impl Corpus {
@@ -21,25 +26,49 @@ impl Corpus {
     /// is an error rather than an empty catalog: a harness that measured
     /// nothing must not report that nothing regressed.
     pub fn open(dir: &Path) -> Result<Self, String> {
+        Self::open_with(dir, |path| std::fs::read(path))
+    }
+
+    /// [`open`](Self::open), reading every file through `read`.
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open).
+    pub fn open_with(dir: &Path, read: ReadFile) -> Result<Self, String> {
         let index = dir.join("corpus.json");
-        let text = std::fs::read_to_string(&index).map_err(|e| {
+        let text = read(&index).map_err(|e| {
             format!(
                 "no corpus at {}: {e}\n  generate one with: python3 crates/fieldglass-perf/corpus/generate.py {}",
                 index.display(),
                 dir.display()
             )
         })?;
+        Self::from_index(dir, &text, read)
+    }
+
+    /// The corpus at `dir` whose `corpus.json` holds `index`, reading every
+    /// other file through `read`.
+    ///
+    /// # Errors
+    ///
+    /// When `index` does not parse or lists no inputs.
+    pub fn from_index(dir: &Path, index: &[u8], read: ReadFile) -> Result<Self, String> {
+        let index_path = dir.join("corpus.json");
         let doc: Value =
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", index.display()))?;
+            serde_json::from_slice(index).map_err(|e| format!("{}: {e}", index_path.display()))?;
         if doc["inputs"]
             .as_object()
             .is_none_or(|inputs| inputs.is_empty())
         {
-            return Err(format!("{}: the corpus lists no inputs", index.display()));
+            return Err(format!(
+                "{}: the corpus lists no inputs",
+                index_path.display()
+            ));
         }
         Ok(Self {
             dir: dir.to_path_buf(),
             doc,
+            read,
         })
     }
 
@@ -52,6 +81,25 @@ impl Corpus {
         let dir = std::env::var_os("FIELDGLASS_PERF_CORPUS")
             .ok_or("FIELDGLASS_PERF_CORPUS is not set; run crates/fieldglass-perf/run.sh")?;
         Self::open(Path::new(&dir))
+    }
+
+    /// This corpus's `corpus.json` with every input but `name` left out: what
+    /// the fuel host serves its guest, so the guest's catalog holds only the
+    /// scenarios on `name`, in the order this corpus's catalog has them.
+    ///
+    /// # Panics
+    ///
+    /// When the corpus has no input `name`.
+    pub fn index_for(&self, name: &str) -> Vec<u8> {
+        let mut inputs = serde_json::Map::new();
+        inputs.insert(name.to_string(), self.input(name).clone());
+        let doc = serde_json::json!({ "digest": self.digest(), "inputs": inputs });
+        serde_json::to_vec(&doc).expect("a JSON value serializes")
+    }
+
+    /// The directory the corpus was opened from.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// The SHA-256 over every generated file, as the generator printed it.
@@ -110,7 +158,7 @@ impl Corpus {
         let path = self
             .dir
             .join(self.input(name)["file"].as_str().unwrap_or_default());
-        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        (self.read)(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
     /// A store input's objects, keyed as the store names them.
@@ -121,7 +169,7 @@ impl Corpus {
         let mut objects = MemoryObjects::new();
         for (key, _) in self.object_sizes(name) {
             let path = root.join(&key);
-            let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let bytes = (self.read)(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             objects.insert(key, bytes);
         }
         objects
@@ -201,7 +249,7 @@ impl Corpus {
         let root = self
             .dir
             .join(self.input(name)["dir"].as_str().unwrap_or_default());
-        std::fs::read(root.join(&keys[0])).expect("a listed object is readable")
+        (self.read)(&root.join(&keys[0])).expect("a listed object is readable")
     }
 
     /// `[bits per sample, block size, reference sample interval, GRIB2 flags]`.
