@@ -40,7 +40,7 @@ suite("An ICON field with its coordinates in the file is drawn (#420)", () => {
     assert.ok(text.length < 10_000, `a message's info is small, not ${text.length} bytes`);
   });
 
-  test("the field lists as placed, offers Render, and renders", async () => {
+  test("the field lists as placed, can be picked, and renders", async () => {
     const p = await provider();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-420-"));
     const file = path.join(dir, "icon_d2_with_grid.grib2");
@@ -54,7 +54,11 @@ suite("An ICON field with its coordinates in the file is drawn (#420)", () => {
         !editor.html().includes("can't open alongside this one"),
         "no message says its positions are missing",
       );
-      assert.ok(editor.html().includes('class="render-btn"'), "the table offers Render");
+      assert.match(
+        editor.html(),
+        /<button type="button" class="inv-draw" data-message-index="2"/,
+        "the list offers the field as a drawable row",
+      );
       const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 2 }));
       try {
         await panel.waitSent(isType("gridReady"), 0, "the ICON field's render");
