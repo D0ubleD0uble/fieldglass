@@ -9,8 +9,8 @@
 // checkout or from an earlier install can stand in for a file the package
 // lacks.
 //
-// The compiled smoke test and its helper are copied into the package for the
-// run, and removed after. VS Code gives each extension its own `vscode` API
+// The compiled smoke test and its helpers, listed in `smoke-files.ts`, are
+// copied into the package for the run, and removed after. VS Code gives each extension its own `vscode` API
 // object, chosen by the path of the file that asks for it, and the test
 // replaces calls on that object (the webview it records, the folder dialog it
 // answers). A test file outside the package would get a different object, and
@@ -22,10 +22,8 @@ import * as os from "os";
 import * as path from "path";
 import { runTests } from "@vscode/test-electron";
 
+import { SMOKE_FILES } from "./smoke-files";
 import { checkCacheOutside, downloadVSCodeWithRetry } from "./vscode-download";
-
-/** The compiled files the smoke test needs, from `out/test/suite/`. */
-const SMOKE_FILES = ["packaged-smoke.test.js", "real-panel.js"];
 
 /** Where in the package they are copied for the run. */
 const SMOKE_DIR = path.join("out", "test", "packaged-smoke");
