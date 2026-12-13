@@ -34,6 +34,8 @@ import {
   displayUnits,
   DRAWER_HIDE_TITLE,
   DRAWER_SHOW_TITLE,
+  INVENTORY_HIDE_TITLE,
+  INVENTORY_SHOW_TITLE,
   exportCanvasWidth,
   exportColumnHeight,
   exportLabelBoxes,
@@ -319,6 +321,17 @@ interface SavedState {
   sliceName?: string;
   drawer?: DrawerState;
   focusAfterPick?: boolean;
+  inventory?: InventoryState;
+}
+
+/** The editor's list of the file's contents (#1055) as saved: shown or put
+ *  away, the sections closed, how far it is scrolled, and the row to give
+ *  the focus back to once the page is written again for a pick from it. */
+interface InventoryState {
+  open: boolean;
+  closed: string[];
+  scroll: number;
+  focus?: string;
 }
 /** Arrows drawn for a u/v pair (#241): a `vectorResult` that is not a
  *  refusal. */
@@ -381,6 +394,11 @@ const vscode = {
   getState: () => api.getState() as SavedState | undefined,
   setState: (state: unknown) => api.setState(state),
 };
+// A panel opened from the editor with "Open in New Panel" starts from the
+// view the editor saved (#1055), until it saves one of its own. The page
+// restores it as it restores its own: each value only where it fits a
+// control here.
+if (DATA.seed && !api.getState()) api.setState(DATA.seed);
 
 // The most-recently-received rendered grid. We only re-render
 // when the user changes a picker that affects the Rust output
@@ -545,7 +563,9 @@ function controlFacts() {
     nothingDrawn: nothing,
     noPicture: !lastPayload && (nothing || mountAnswered),
     awaitingPick: !!SLICE && awaitingPick,
-    messagesOffered: messagesOffered,
+    // The editor picks a message from its list, not from a second picker
+    // (#1055).
+    messagesOffered: messagesOffered && !DATA.viewer,
     projection: (el('picker-projection') || {} as { value?: string }).value || 'source',
     rangeManual: manual('range-mode'),
     boundsManual: manual('bounds-mode'),
@@ -1433,13 +1453,13 @@ function setAwaitingPick(on: boolean) {
   // hands the focus to its button rather than drop it on the page.
   const drawerBody = document.getElementById('drawer-body');
   const focusIn = !!drawerBody && drawerBody.contains(document.activeElement);
-  pickShown = on;
+  pickShown = on && !DATA.viewer;
   applyDrawer();
   if (focusIn && drawerBody!.hidden) {
     const toggle = document.getElementById('drawer-toggle');
     if (toggle) toggle.focus();
   }
-  if (on && !was) {
+  if (on && !was && !DATA.viewer) {
     const picker = document.getElementById(SLICE ? 'slice-variable' : 'message-pick');
     if (picker && picker.getClientRects().length > 0) picker.focus();
   }
@@ -2347,7 +2367,7 @@ function handleGridError(msg: GridErrorMessage) {
     // A refused range has its own export message (rangeRefused), and does
     // not clear an earlier failure: the picture is still the old one.
     // A field with no cells is not a failure either (#1425).
-    if (msg.nothingToDraw === true) lastRenderFailed = false;
+    if (msg.nothingToDraw === true || msg.choose === true) lastRenderFailed = false;
     else if (!msg.rangeRefusal) lastRenderFailed = true;
     drawnNoCells = msg.nothingToDraw === true;
   }
@@ -2365,7 +2385,7 @@ function handleGridError(msg: GridErrorMessage) {
   setStatus(msg.rangeRefusal
     ? 'Color range not drawn: see the range fields'
     : msg.canceled === true ? (lastPayload ? 'Canceled. The picture is the one drawn before.' : 'Canceled. Nothing is drawn.')
-    : msg.nothingToDraw === true ? err : 'Error: ' + err);
+    : msg.nothingToDraw === true || msg.choose === true ? err : 'Error: ' + err);
   applySliceAnswer(msg.sliceGrid, msg.handleGone === true);
   // A panel whose file cannot be read names no field either (#1350),
   // and shows none: a picture left on screen would be one the heading
@@ -2656,6 +2676,7 @@ function setNothingDrawn(on: boolean) {
 function syncNothingDrawn() {
   const focused = document.activeElement;
   applyUnavailable(unavailable);
+  syncOpenInNewPanel();
   // The browser may already have dropped it to the body; focus that
   // applyUnavailable moved elsewhere stays there.
   const now = document.activeElement;
@@ -4919,6 +4940,162 @@ function saveDrawer() {
   vscode.setState(Object.assign({}, s, { drawer: drawerState }));
 }
 
+// --- The editor's list of the file's contents (#1055) ------------------
+// The editor's own page has the file's messages, or its dimensions,
+// coordinates, variables and attributes, in a list beside the map. A
+// row that can be drawn is a button: a GRIB message picked from it is
+// drawn by the provider writing the page again for it, and the controls
+// come back from the saved state as they do for any page written again;
+// a variable is picked as the Variable picker picks it, in place. Up and
+// Down move between the rows, Home and End to the first and last.
+let inventoryState: InventoryState | null = DATA.viewer ? readInventoryState(vscode.getState()) : null;
+
+function readInventoryState(s: SavedState | undefined): InventoryState {
+  const d = (s && s.inventory) || {} as Partial<InventoryState>;
+  return {
+    open: d.open !== false,
+    closed: Array.isArray(d.closed) ? d.closed.filter((id: unknown) => typeof id === 'string') : [],
+    scroll: typeof d.scroll === 'number' && Number.isFinite(d.scroll) ? d.scroll : 0,
+    focus: typeof d.focus === 'string' ? d.focus : undefined,
+  };
+}
+
+function saveInventory() {
+  if (!inventoryState) return;
+  const s = vscode.getState() || {};
+  vscode.setState(Object.assign({}, s, { inventory: inventoryState }));
+}
+
+// The row buttons a user can reach now: not those in a closed section.
+function inventoryRows() {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>('#inventory button.inv-draw'))
+    .filter((b) => b.getClientRects().length > 0);
+}
+
+// A slice page draws a variable picked from its own Variable picker as
+// well as from the list, so the list marks the one drawn after each
+// render. A GRIB page is written again for each message, marked.
+function syncInventoryCurrent(variableIndex: number | null) {
+  if (!SLICE) return;
+  document.querySelectorAll<HTMLButtonElement>('#inventory button.inv-draw').forEach((b) => {
+    const on = variableIndex !== null && b.dataset.variableIndex === String(variableIndex);
+    if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    const row = b.closest('.inv-row');
+    if (row) row.classList.toggle('inv-current', on);
+  });
+}
+
+function drawFromList(btn: HTMLButtonElement) {
+  if (btn.dataset.messageIndex != null) {
+    const index = Number(btn.dataset.messageIndex);
+    if (!Number.isInteger(index) || index < 0) return;
+    // The message drawn already: nothing to ask for.
+    if (btn.getAttribute('aria-current') === 'true' && !namesNoField()) return;
+    // The new page gives the focus back to this row, and restores the
+    // controls from what is saved now.
+    if (inventoryState) {
+      inventoryState.focus = document.activeElement === btn ? 'message:' + index : undefined;
+    }
+    snapshotState();
+    vscode.postMessage({ type: 'pickMessage', messageIndex: index });
+    setStatus('Rendering…');
+    return;
+  }
+  const varSel = document.getElementById('slice-variable');
+  const index = btn.dataset.variableIndex;
+  if (!varSel || index == null) return;
+  if (!awaitingPick && varSel.value === index && lastPayload) return;
+  if (!Array.from(varSel.options).some((o) => o.value === index)) return;
+  varSel.value = index;
+  varSel.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function setupInventory() {
+  const inv = document.getElementById('inventory');
+  const body = document.getElementById('inventory-body');
+  const toggle = document.getElementById('inventory-toggle');
+  if (!inv || !body || !toggle || !inventoryState) return;
+  const state = inventoryState;
+  const applyOpen = (open: boolean) => {
+    body.hidden = !open;
+    inv.classList.toggle('closed', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.title = open ? INVENTORY_HIDE_TITLE : INVENTORY_SHOW_TITLE;
+  };
+  applyOpen(state.open);
+  toggle.addEventListener('click', () => {
+    state.open = body.hidden === true;
+    applyOpen(state.open);
+    saveInventory();
+  });
+  inv.querySelectorAll<HTMLDetailsElement>('details.inv-section').forEach((d) => {
+    if (d.dataset.section && state.closed.includes(d.dataset.section)) d.open = false;
+    d.addEventListener('toggle', () => {
+      const id = d.dataset.section;
+      if (!id) return;
+      state.closed = state.closed.filter((c) => c !== id).concat(d.open ? [] : [id]);
+      saveInventory();
+    });
+  });
+  inv.addEventListener('click', (ev) => {
+    const btn = ev.target instanceof Element ? ev.target.closest<HTMLButtonElement>('button.inv-draw') : null;
+    if (btn) drawFromList(btn);
+  });
+  inv.addEventListener('keydown', (ev) => {
+    const at = ev.target instanceof HTMLButtonElement && ev.target.classList.contains('inv-draw') ? ev.target : null;
+    if (!at || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(ev.key)) return;
+    const rows = inventoryRows();
+    const k = rows.indexOf(at);
+    if (k < 0 || rows.length === 0) return;
+    const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? rows.length - 1
+      : Math.min(rows.length - 1, Math.max(0, k + (ev.key === 'ArrowDown' ? 1 : -1)));
+    ev.preventDefault();
+    rows[next].focus();
+  });
+  // Where the list was scrolled to, for a page written again; then the
+  // row drawn, if that left it out of sight.
+  inv.scrollTop = state.scroll;
+  let saving: ReturnType<typeof setTimeout> | 0 = 0;
+  inv.addEventListener('scroll', () => {
+    state.scroll = inv.scrollTop;
+    if (!saving) saving = setTimeout(() => { saving = 0; saveInventory(); }, 150);
+  }, { passive: true });
+  const current = inv.querySelector<HTMLElement>('button.inv-draw[aria-current="true"]');
+  if (current) current.scrollIntoView({ block: 'nearest' });
+  // The row a pick was made from, on the page written for it.
+  if (state.focus) {
+    const [kind, index] = state.focus.split(':');
+    state.focus = undefined;
+    saveInventory();
+    const row = inv.querySelector<HTMLButtonElement>('button.inv-draw[data-' + (kind === 'message' ? 'message' : 'variable') + '-index="' + escapeAttr(index || '') + '"]');
+    if (row) row.focus();
+  }
+  // Open in New Panel: the field drawn, in a panel of its own, starting
+  // from this view (#1055). The page's own marks (a kept picture, the
+  // list's state, a paused frame) are this page's and stay here.
+  const open = document.getElementById('open-new-panel');
+  if (open) {
+    open.addEventListener('click', () => {
+      snapshotState();
+      const seed = Object.assign({}, vscode.getState() || {});
+      for (const k of ['kept', 'inventory', 'focusAfterPick', 'pausedRange', 'pausedPage'] as const) delete seed[k];
+      vscode.postMessage({
+        type: 'openInNewPanel',
+        seed,
+        variableIndex: SLICE && sliceState ? sliceState.variableIndex : undefined,
+      });
+    });
+  }
+  syncOpenInNewPanel();
+}
+
+// Offered while a field is drawn, or asked for: not while the page waits
+// for a pick or its file cannot be read.
+function syncOpenInNewPanel() {
+  const open = document.getElementById('open-new-panel');
+  if (open) open.hidden = namesNoField();
+}
+
 // The section an element is in, by its saved id, or null.
 function sectionOf(el: Element | null) {
   const section = el && el.closest ? el.closest<HTMLElement>('.drawer-section') : null;
@@ -5181,6 +5358,8 @@ function snapshotState() {
         : undefined,
     // The controls drawer (#1054), which saveDrawer also keeps.
     drawer: drawerState,
+    // The editor's list (#1055), which saveInventory also keeps.
+    inventory: inventoryState || undefined,
     // Only while a pick is on its way, so a page written for any
     // other reason finds no such key.
     ...(pickFocusPending ? { focusAfterPick: true } : {}),
@@ -5920,6 +6099,7 @@ window.addEventListener('message', (event) => {
   if (!msg || typeof msg.type !== 'string') return;
   if (msg.type === 'gridReady') {
     handleGridReady(msg);
+    if (msg.slice) syncInventoryCurrent(msg.slice.variableIndex);
     // The controls' render follows a kept picture's (afterKeptReady),
     // and until it answers that picture is still the one to keep.
     const following = keptReady !== null && msg.seq === keptReady.seq;
@@ -5984,6 +6164,7 @@ const keptAtLoad = keptPicture();
 const droppedPicks = restoreState();
 attachControls();
 setupDrawer();
+setupInventory();
 // Picked from a drawer shown only for the pick, now put away again:
 // the focus goes to the drawer's button, not the page. With the
 // drawer open it goes back to the picker.

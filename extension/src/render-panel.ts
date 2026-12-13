@@ -11,6 +11,7 @@
 import * as vscode from "vscode";
 
 import { escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags } from "./html";
+import { INVENTORY_CSS } from "./inventory";
 import type { PickerColormap } from "./color-tables";
 import type {
   CombineOpInfo,
@@ -26,6 +27,7 @@ import {
   displayUnits,
   DRAWER_HIDE_TITLE,
   MAP_PROJECTIONS,
+  OPEN_IN_NEW_PANEL_TITLE,
   NO_MESSAGE_HEADING,
   NO_VARIABLE_HEADING,
   type PanelPageData,
@@ -91,6 +93,18 @@ export interface SlicePanelData {
    *  and none is picked yet (#839): the page is written with no variable's
    *  heading, as a GRIB panel is with no message's (#1230). */
   picking?: boolean;
+}
+
+/** What a render panel's page is written with beyond its field (#1055). */
+export interface PanelExtra {
+  /** The editor's own page: the sidebar listing the file's contents
+   *  (`inventoryHtml`), written beside the map. Absent for a panel opened
+   *  on its own. */
+  inventory?: string;
+  /** The view a panel opened with "Open in New Panel" starts from: what
+   *  the editor's page last saved of its controls. Read only by a page
+   *  that has saved nothing of its own yet. */
+  seed?: object;
 }
 
 /** Said over a picture left on screen by a render that failed or was refused
@@ -835,6 +849,9 @@ export function renderImagePanelHtml(
   // The number the page sends back on every message, so the provider can tell
   // it from a page it has since replaced (#1202). See `PanelHandleGate`.
   page = 0,
+  // The editor's own page (#1055): the file's contents beside the map; or
+  // the view a panel opened from it starts from.
+  extra: PanelExtra = {},
 ): string {
   const source: PanelSource = { kind: slice ? "variable" : "message", name: sourceName };
   const cspNonce = nonce();
@@ -919,8 +936,11 @@ export function renderImagePanelHtml(
     supports,
     unavailable,
     pickMessages: pickMessages ?? null,
+    viewer: extra.inventory !== undefined,
+    seed: extra.seed ?? null,
   };
   const script = pageScriptTags(webview, cspNonce, "render-panel", data);
+  const viewer = extra.inventory !== undefined;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1539,10 +1559,11 @@ export function renderImagePanelHtml(
     .transport-icon { display: block; flex: 0 0 auto; width: 1.2em; height: 1.2em; }
     #anim-play .icon-pause, #anim-play.playing .icon-play { display: none; }
     #anim-play.playing .icon-pause { display: block; }
+${viewer ? INVENTORY_CSS : ""}
   </style>
 </head>
 <body>
-<div class="panel-layout" id="panel-layout">
+${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.inventory}\n` : ""}<div class="panel-layout" id="panel-layout">
 <div class="panel-grid">
 <main class="map-pane" id="map-pane">
   <header class="panel-header" id="panel-header">
@@ -1601,7 +1622,7 @@ ${slice ? `    <label class="plot-toggle" id="line-control"><input type="checkbo
 </main>
 <aside class="drawer" id="drawer" aria-label="Controls">
   <div class="drawer-head">
-    <button type="button" id="drawer-toggle" aria-expanded="true" aria-controls="drawer-body" title="${DRAWER_HIDE_TITLE}">Controls</button>
+${viewer ? `    <button type="button" id="open-new-panel" title="${escapeHtml(OPEN_IN_NEW_PANEL_TITLE)}">Open in New Panel</button>\n` : ""}    <button type="button" id="drawer-toggle" aria-expanded="true" aria-controls="drawer-body" title="${DRAWER_HIDE_TITLE}">Controls</button>
   </div>
   <div class="toolbar" id="drawer-body" role="toolbar" aria-label="Render settings">
     <div class="toolbar-row" id="export-row">
@@ -1762,6 +1783,7 @@ ${DRAWER_SECTION_CLOSE}` : ""}
 </aside>
 </div>
 </div>
+${viewer ? "</div></div>" : ""}
   ${script}
 </body>
 </html>`;

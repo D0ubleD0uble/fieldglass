@@ -909,17 +909,18 @@ built from GRIB1 ensemble members: `#0` to `#2` from ECMWF's local definition
 NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
 
 - [ ] **The list shows each member.** Open the file with *Open With…*,
-      *Fieldglass Viewer*. The list has a member column reading `1`, `1`,
-      `7`, `1` and `5`, top to bottom. Failure looks like no member column,
-      as 0.6 showed for every GRIB1 file, or a `—` in any row.
+      *Fieldglass Viewer*. The rows of the list beside the map (#1055) end
+      `member 1`, `member 1`, `member 7`, `member 1` and `member 5`, top to
+      bottom. Failure looks like a row with no member, as 0.6 showed for
+      every GRIB1 file.
 - [ ] **Two members' arrows say so.** Render `#0` and turn on Arrows with
       `#2` as the V component. The arrows draw, with a note that says
       `U is member 1 and V member 7.` Pick `#1` as the V component instead:
       the note goes. Failure looks like no note for `#2`, or a note for `#1`.
 - [ ] **An analysis shows no member.** Open
       `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1`, an
-      ECMWF analysis that eccodes reads `number` 0 from. Its list has no
-      member column. Failure looks like a member column reading `0`.
+      ECMWF analysis that eccodes reads `number` 0 from. Its row names no
+      member. Failure looks like `member 0`.
 
 ---
 
@@ -940,6 +941,69 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
       reads that the grid's cell positions are in a separate file, which
       Fieldglass can't open alongside this one yet. Failure looks like
       `this message can't be drawn`, a Render button, or an error.
+
+---
+
+## 13. A file opens as one tab, with its fields listed beside the map (#1055)
+
+Which page opens, what a pick keeps, the keyboard and Open in New Panel are
+held by `extension/src/test/suite/one-editor.test.ts`; the list's markup by
+`extension/src/test/suite/inventory.test.ts`. What no test judges is how the
+page reads and feels. Open each file with *Open With…*, *Fieldglass Viewer*.
+
+**`F: crates/fieldglass-grib1/tests/fixtures/ensemble_member_ecmwf.grib1`.**
+31 messages.
+
+- [ ] **Many fields open on the list.** One tab opens, the list at the left
+      and `Pick a field from the list to draw it.` where the map goes. No
+      second tab or panel opens. Failure looks like a second tab, a map drawn
+      before a pick, or a separate metadata page.
+- [ ] **A pick draws in place and keeps the view.** Click a row: it draws in
+      the same tab and the row is marked. Set Mollweide, a colormap and
+      Coastlines, zoom in, then click another row. The new field draws with
+      the same projection, colormap, overlays and zoom, and the range
+      refills on Auto. Set the range to Manual and pick again: the range
+      stays. Failure looks like any setting reset, or the page reloading.
+- [ ] **The keyboard works.** Tab into the list. Up and Down, Home and End
+      move between rows; Enter draws the row and the focus stays on it.
+      Failure looks like the focus jumping to the top of the page.
+- [ ] **Details and the list's toggle.** A row's *Details* opens its keys.
+      *‹ Contents* hides the list and the map takes the width. It stays
+      hidden after a reload and comes back when clicked. Failure looks like
+      the list back after a reload, or the map not widening.
+- [ ] **Narrow.** Drag the editor narrow (or split it): the list moves above
+      the map and the map keeps the full width. Failure looks like the map
+      squeezed to a sliver beside the list.
+- [ ] **Open in New Panel.** With a row drawn, *Open in New Panel* opens the
+      field in a panel of its own with the same view, and no list. Failure
+      looks like a blank panel or a reset view.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/complex_regular_latlon.grib2`.**
+One message.
+
+- [ ] **One field opens drawn.** The map is drawn at once, the list beside
+      it with its one row marked. Failure looks like the list waiting for a
+      pick.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/bifourier_ellipse_ieee32.grib2`.**
+One bi-Fourier message, which Fieldglass can't draw yet.
+
+- [ ] **A file with nothing to draw keeps its metadata page.** Its one
+      message can't be drawn, so the metadata page opens and says why.
+      Failure looks like an empty map page.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/oisst_avhrr_v2.nc`** and the
+Zarr store **`F: crates/fieldglass-zarr/tests/fixtures/stores/cf_v2`**
+(*Fieldglass: Open Zarr Store*).
+
+- [ ] **The xarray-style list.** Dimensions show as `name: size` chips;
+      Coordinates and Data variables are separate sections; a coordinate's
+      row says it can't be drawn because it is a coordinate. Clicking a data
+      variable draws it in place. The store's tab is named `cf_v2`. Failure
+      looks like a coordinate offered as drawable, or a pick opening a
+      second tab.
+- [ ] **known:** a NetCDF or Zarr page waiting for a pick also shows an
+      empty Variable picker in the controls. Record it; it doesn't block.
 
 ---
 

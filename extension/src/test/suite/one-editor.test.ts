@@ -1,0 +1,493 @@
+// One editor per file (#1055): the file's contents in a list beside the map.
+//
+// A file Fieldglass can draw opens as one tab: its messages, or its
+// dimensions, coordinates, variables and attributes, in a list on the left,
+// and the map of the field picked from it on the right. A file of one
+// drawable field opens drawn; a file of many opens on the list with nothing
+// decoded (the owner's decision on #1055, carrying #1526). A click on a row
+// draws its field in the same tab and keeps the view (#1524), rows are
+// buttons a keyboard reaches, and one that cannot be drawn says why (#1525).
+// "Open in New Panel" keeps the separate render panel, for pinning or
+// comparing.
+//
+// Every test opens the real editor through VS Code (`vscode.openWith`) and
+// drives its real page through the driver in `real-panel.ts`.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+
+import type { FieldglassEditorProvider } from "../../provider";
+import { NO_MESSAGE_HEADING, NO_VARIABLE_HEADING, PICK_FROM_LIST } from "../../render-panel";
+import {
+  classicNetcdf,
+  extensionPath,
+  isType,
+  type Msg,
+  openReal,
+  provider,
+  type RealPanel,
+} from "./real-panel";
+
+const CRATES = path.join(extensionPath(), "..", "crates");
+const drawnOrRefused = (m: Msg) => m && (m.type === "gridReady" || m.type === "gridError");
+const MANUAL = { selector: 'input[name="range-mode"][value="manual"]', checked: true };
+
+/** The extension's one-message GRIB2 fixture as parameter `number`, with its
+ *  §5 reference value set to `reference`, so each copy has its own range. */
+function field(number: number, reference: number): Buffer {
+  const bytes = fs.readFileSync(path.join(extensionPath(), "src", "test", "fixtures", "regular_latlon_surface.grib2"));
+  let at = 16;
+  while (at + 5 <= bytes.length && bytes.toString("latin1", at, at + 4) !== "7777") {
+    if (bytes[at + 4] === 4) bytes[at + 10] = number;
+    if (bytes[at + 4] === 5) bytes.writeFloatBE(reference, at + 11);
+    at += bytes.readUInt32BE(at);
+  }
+  return bytes;
+}
+
+/** A Bi-Fourier message, which has no raster and can't be drawn. */
+function bifourier(): Buffer {
+  return fs.readFileSync(path.join(CRATES, "fieldglass-grib2", "tests", "fixtures", "bifourier_ellipse_ieee32.grib2"));
+}
+
+/** Every tab open, as `custom:<viewType>` for a custom editor and `webview`
+ *  for a webview panel. */
+function tabKinds(): string[] {
+  return vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => {
+    if (t.input instanceof vscode.TabInputCustom) return `custom:${t.input.viewType}`;
+    if (t.input instanceof vscode.TabInputWebview) return "webview";
+    return "other";
+  });
+}
+
+/** Count the provider's renders, by the off-thread call that draws one. */
+function countRenders(p: FieldglassEditorProvider): { count: () => number; restore: () => void } {
+  const off = p.offThread;
+  const run = off.run.bind(off);
+  let n = 0;
+  off.run = ((handle, method, args, signal) => {
+    if (method === "renderGrid") n += 1;
+    return run(handle, method, args, signal);
+  }) as typeof off.run;
+  return { count: () => n, restore: () => (off.run = run) };
+}
+
+interface Opened {
+  panel: RealPanel;
+  file: string;
+  dir: string;
+  close: () => Promise<void>;
+}
+
+/** Open `bytes`, written to a file named `name`, in the editor, as VS Code
+ *  opens it, with the driver on its page. */
+async function openFile(p: FieldglassEditorProvider, name: string, bytes: Buffer): Promise<Opened> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1055-"));
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, bytes);
+  const panel = await openReal(
+    p,
+    () => vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(file), "fieldglass.viewer"),
+    "editor",
+  );
+  return {
+    panel,
+    file,
+    dir,
+    close: async () => {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Click the list's row for message `index` and wait for its answer. */
+async function pickMessage(panel: RealPanel, index: number): Promise<Msg> {
+  const from = panel.sent.length;
+  await panel.drive([{ selector: `#inventory button.inv-draw[data-message-index="${index}"]`, click: true }]);
+  return panel.waitSent(drawnOrRefused, from, `message ${index} drawn`);
+}
+
+suite("One editor per file: the list beside the map (#1055)", function () {
+  this.timeout(120_000);
+
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("a GRIB file of one drawable field opens on its map, in one tab, with its list beside it", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "one.grib2", Buffer.concat([field(0, 270), bifourier()]));
+    try {
+      const first = await opened.panel.waitSent(drawnOrRefused, 0, "the first answer");
+      assert.strictEqual(first.type, "gridReady", `drawn on open: ${first.error ?? ""}`);
+      assert.strictEqual(first.messageIndex, 0);
+      const state = await opened.panel.drive([]);
+      const inv = state.inventory;
+      assert.ok(inv, "the editor's page has the list");
+      assert.ok(inv.shown, "the list is on screen");
+      assert.match(inv.label, /^GRIB Edition 2 · 2 messages$/);
+      assert.deepStrictEqual(inv.sections.map((s) => s.id), ["messages"]);
+      assert.strictEqual(inv.rows.length, 2);
+      // The drawable message is a button, marked as the field drawn.
+      assert.deepStrictEqual(inv.rows[0].button, { tag: "button", type: "button", message: "0", variable: null });
+      assert.strictEqual(inv.rows[0].current, true);
+      assert.strictEqual(inv.cursor, "pointer", "a row looks clickable (#1525)");
+      // The Bi-Fourier message says why it can't be drawn, in its row (#1525).
+      assert.strictEqual(inv.rows[1].button, null);
+      assert.strictEqual(inv.rows[1].reason, "Can't be drawn: Bi-Fourier synthesis isn't supported, so these coefficients can't be drawn.");
+      // Every column of the old message table is in a message's details.
+      assert.deepStrictEqual(
+        inv.rows[0].details.map(([k]) => k),
+        ["Parameter", "Short name", "Units", "Level", "Level type", "Reference time", "Forecast", "Grid", "Size", "Bounds (lat,lon)", "Packing", "Center"],
+      );
+      // One tab: the editor. No render panel was opened beside it.
+      assert.deepStrictEqual(tabKinds(), ["custom:fieldglass.viewer"]);
+      assert.ok(inv.openNewPanel?.shown, "Open in New Panel is offered while a field is drawn");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a GRIB file of many fields opens on its list, and decodes nothing until one is picked", async () => {
+    const p = await provider();
+    const renders = countRenders(p);
+    const opened = await openFile(p, "many.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900)]));
+    try {
+      const first = await opened.panel.waitSent(drawnOrRefused, 0, "the first answer");
+      assert.strictEqual(first.type, "gridError");
+      assert.strictEqual(first.choose, true, "asked for a pick, not failed");
+      assert.strictEqual(first.error, PICK_FROM_LIST);
+      // Long enough for a render the page asked for to have started.
+      await opened.panel.pageTimer(500);
+      assert.strictEqual(renders.count(), 0, "nothing decoded on open");
+      let state = await opened.panel.drive([]);
+      assert.strictEqual(state.title, NO_MESSAGE_HEADING);
+      assert.strictEqual(state.status, PICK_FROM_LIST, "a plain status, not an error");
+      assert.ok(state.inventory, "the list is there");
+      assert.deepStrictEqual(state.inventory.rows.map((r) => r.current), [false, false, false]);
+      assert.strictEqual(state.inventory.openNewPanel?.shown, false, "nothing to open in a new panel");
+
+      const drawn = await pickMessage(opened.panel, 1);
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      assert.strictEqual(drawn.messageIndex, 1);
+      assert.strictEqual(renders.count(), 1, "one render, of the message picked");
+      state = await opened.panel.drive([]);
+      assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [false, true, false]);
+      assert.notStrictEqual(state.title, NO_MESSAGE_HEADING);
+      assert.deepStrictEqual(tabKinds(), ["custom:fieldglass.viewer"], "drawn in the editor's own tab");
+    } finally {
+      renders.restore();
+      await opened.close();
+    }
+  });
+
+  test("picking another message keeps the view; an Auto range refills and a Manual one stays (#1524)", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "view.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900)]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      await pickMessage(panel, 0);
+      let from = panel.sent.length;
+      await panel.drive([
+        { id: "picker-projection", value: "equirectangular" },
+        { id: "picker-colormap", value: "plasma" },
+        { id: "overlay-coastlines", checked: true },
+        { id: "overlay-contours", checked: true },
+      ]);
+      await panel.waitSent(isType("gridReady"), from, "the view drawn");
+      from = panel.sent.length;
+      await panel.drive([{ id: "zoom-in", click: true }]);
+      const zoomed = await panel.waitSent(isType("gridReady"), from, "zoomed in");
+      const kept = ["picker-projection", "picker-colormap", "overlay-coastlines", "overlay-contours", "radio:bounds-mode",
+        "bounds-lat-min", "bounds-lat-max", "bounds-lon-min", "bounds-lon-max"];
+      const pick = (c: Record<string, string | boolean>) => Object.fromEntries(kept.map((k) => [k, c[k]]));
+      const before = pick(await panel.controls());
+      assert.strictEqual(before["radio:bounds-mode"], "manual", "the zoom is a window of its own");
+
+      const second = await pickMessage(panel, 2);
+      assert.strictEqual(second.type, "gridReady", `${second.error ?? ""}`);
+      assert.strictEqual(second.messageIndex, 2);
+      assert.deepStrictEqual(pick(await panel.controls()), before, "projection, colormap, overlays, contours and zoom kept");
+      assert.deepStrictEqual(
+        [second.options.latMin, second.options.latMax, second.options.lonMin, second.options.lonMax],
+        [zoomed.options.latMin, zoomed.options.latMax, zoomed.options.lonMin, zoomed.options.lonMax],
+        "drawn in the same window",
+      );
+      // The range is on Auto, so its ends are the new field's.
+      let state = await panel.drive([]);
+      assert.ok(second.usedMin > 800, `the second field's own range: ${second.usedMin}`);
+      assert.ok(
+        Math.abs(Number(state.rangeFields[0]) - second.usedMin) < 0.01 && Math.abs(Number(state.rangeFields[1]) - second.usedMax) < 0.01,
+        `the ends refilled: ${state.rangeFields}`,
+      );
+
+      // A Manual range the user typed stays for the next message.
+      from = panel.sent.length;
+      await panel.drive([MANUAL, { id: "range-min", value: 850 }, { id: "range-max", value: 990 }]);
+      await panel.waitSent(isType("gridReady"), from, "the typed range drawn");
+      const third = await pickMessage(panel, 1);
+      assert.strictEqual(third.type, "gridReady", `${third.error ?? ""}`);
+      assert.deepStrictEqual([third.options.rangeMin, third.options.rangeMax], [850, 990]);
+      state = await panel.drive([]);
+      assert.deepStrictEqual(state.rangeFields, ["850", "990"]);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("the list works from the keyboard: arrows move between rows, and the focus stays on the row picked", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "keys.grib2", Buffer.concat([field(0, 270), bifourier(), field(2, 5)]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      const row = (i: number) => `#inventory button.inv-draw[data-message-index="${i}"]`;
+      let state = await panel.drive([{ selector: row(0), focus: true }, { selector: row(0), key: "ArrowDown" }]);
+      // The Bi-Fourier row has no button, so Down goes on to message 2.
+      assert.strictEqual(state.inventory?.focusedRow, "2");
+      state = await panel.drive([{ selector: row(2), key: "Home" }]);
+      assert.strictEqual(state.inventory?.focusedRow, "0");
+      state = await panel.drive([{ selector: row(0), key: "End" }]);
+      assert.strictEqual(state.inventory?.focusedRow, "2");
+      // A row is a button, so Enter or Space presses it; a press here is a
+      // click with the focus on it. The page written for the pick gives the
+      // focus back to the row.
+      const from = panel.sent.length;
+      await panel.drive([{ selector: row(2), click: true }]);
+      const drawn = await panel.waitSent(drawnOrRefused, from, "message 2 drawn");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      state = await panel.drive([]);
+      assert.strictEqual(state.inventory?.focusedRow, "2", "the focus is back on the row picked");
+      assert.strictEqual(state.inventory?.rows[2].current, true);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("the list is left of the map, and above it in a narrow editor, where the map keeps the width", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "narrow.grib2", Buffer.concat([field(0, 270), field(2, 5)]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      await pickMessage(panel, 0);
+      let state = await panel.drive([]);
+      let inv = state.inventory?.box;
+      let map = state.layout.renderArea;
+      assert.ok(inv && map, "the list and the map are on screen");
+      assert.ok(inv.right <= map.left, `the list is left of the map: ${JSON.stringify({ inv, map })}`);
+
+      // A narrow editor, as a user drags its edge.
+      state = await panel.drive([{ id: "body", width: "480px" }]);
+      inv = state.inventory?.box;
+      map = state.layout.renderArea;
+      assert.ok(inv && map, "the list and the map are on screen");
+      assert.ok(inv.bottom <= map.top, `the list is above the map: ${JSON.stringify({ inv, map })}`);
+      assert.ok(inv.right - inv.left <= 480 + 1, `the list fits the width: ${JSON.stringify(inv)}`);
+      assert.ok(map.right - map.left >= 400, `the map keeps the width: ${JSON.stringify(map)}`);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("Open in New Panel opens the field drawn in a panel of its own, from the editor's view", async () => {
+    const p = await provider();
+    const opened = await openFile(p, "pin.grib2", Buffer.concat([field(0, 270), field(2, 5)]));
+    const { panel } = opened;
+    try {
+      await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      await pickMessage(panel, 1);
+      const from = panel.sent.length;
+      await panel.drive([
+        { id: "picker-projection", value: "mollweide" },
+        { id: "picker-colormap", value: "plasma" },
+        { id: "overlay-coastlines", checked: true },
+      ]);
+      await panel.waitSent(isType("gridReady"), from, "the view drawn");
+      const pinned = await openReal(p, () => panel.drive([{ id: "open-new-panel", click: true }]).then(() => undefined));
+      try {
+        const drawn = await pinned.waitSent(drawnOrRefused, 0, "the new panel's render");
+        assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+        assert.strictEqual(drawn.messageIndex, 1, "the message the editor draws");
+        assert.strictEqual(drawn.options.projection, "mollweide", "the editor's view");
+        const controls = await pinned.controls();
+        assert.strictEqual(controls["picker-colormap"], "plasma");
+        assert.strictEqual(controls["overlay-coastlines"], true);
+        const state = await pinned.drive([]);
+        assert.strictEqual(state.inventory, null, "a panel of its own has no list");
+        assert.match(pinned.title(), /^msg 1 .* — pin\.grib2$|msg 1/);
+        assert.deepStrictEqual(tabKinds().sort(), ["custom:fieldglass.viewer", "webview"]);
+        // The editor goes on drawing on its own.
+        const back = await pickMessage(panel, 0);
+        assert.strictEqual(back.type, "gridReady");
+        assert.strictEqual(pinned.sent.filter(isType("gridReady")).length, 1, "the pinned panel is not moved");
+      } finally {
+        pinned.dispose();
+      }
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a NetCDF file of many variables opens on an xarray-style list; a pick draws in place", async () => {
+    const p = await provider();
+    const bytes = classicNetcdf(
+      [["lat", 3], ["lon", 4]],
+      [
+        { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: [-10, 0, 10] },
+        { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: [0, 90, 180, 270] },
+        { name: "t", dims: ["lat", "lon"], attrs: { units: "K", long_name: "temperature" }, values: Array.from({ length: 12 }, (_, k) => 270 + k) },
+        { name: "q", dims: ["lat", "lon"], attrs: { units: "kg kg-1" }, values: Array.from({ length: 12 }, (_, k) => k / 100) },
+      ],
+    );
+    const renders = countRenders(p);
+    const opened = await openFile(p, "two.nc", bytes);
+    const { panel } = opened;
+    try {
+      const first = await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      assert.strictEqual(first.type, "gridError");
+      assert.strictEqual(first.choose, true);
+      assert.strictEqual(first.error, PICK_FROM_LIST);
+      await panel.pageTimer(500);
+      assert.strictEqual(renders.count(), 0, "nothing decoded on open");
+      let state = await panel.drive([]);
+      assert.strictEqual(state.title, NO_VARIABLE_HEADING);
+      assert.strictEqual(state.status, PICK_FROM_LIST);
+      const inv = state.inventory;
+      assert.ok(inv);
+      assert.deepStrictEqual(inv.sections.map((s) => s.title), ["Dimensions", "Coordinates", "Data variables"]);
+      assert.deepStrictEqual(inv.sections[0].chips, ["lat: 3", "lon: 4"]);
+      const named = (n: string) => inv.rows.find((r) => r.name === n)!;
+      assert.deepStrictEqual(inv.rows.map((r) => [r.section, r.name]), [
+        ["coordinates", "lat"], ["coordinates", "lon"], ["variables", "t"], ["variables", "q"],
+      ]);
+      assert.ok(named("t").button && named("q").button, "each variable is a button");
+      assert.strictEqual(named("lat").button, null, "a 1-D coordinate can't be drawn");
+      assert.ok(named("lat").reason, "and says why");
+      assert.match(named("t").meta, /\(lat, lon\)/);
+      assert.ok(named("t").details.some(([k, v]) => k === "long_name" && v === "temperature"), "its attributes are in its details");
+
+      const from = panel.sent.length;
+      await panel.drive([{ selector: `#inventory button.inv-draw[data-variable-index="${named("q").button!.variable}"]`, click: true }]);
+      const drawn = await panel.waitSent(drawnOrRefused, from, "q drawn");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      assert.strictEqual(String(drawn.slice.variableIndex), named("q").button!.variable);
+      state = await panel.drive([]);
+      assert.strictEqual(state.sliceVariable, "q", "the Variable picker follows");
+      assert.deepStrictEqual(state.inventory?.rows.filter((r) => r.current).map((r) => r.name), ["q"]);
+      // The drawer's Variable picker draws in place too, and the list follows.
+      const again = panel.sent.length;
+      await panel.drive([{ id: "slice-variable", value: named("t").button!.variable! }]);
+      await panel.waitSent(isType("gridReady"), again, "t drawn");
+      state = await panel.drive([]);
+      assert.deepStrictEqual(state.inventory?.rows.filter((r) => r.current).map((r) => r.name), ["t"]);
+      assert.deepStrictEqual(tabKinds(), ["custom:fieldglass.viewer"]);
+    } finally {
+      renders.restore();
+      await opened.close();
+    }
+  });
+
+  test("a NetCDF file of one variable opens drawn", async () => {
+    const p = await provider();
+    const bytes = classicNetcdf(
+      [["y", 2], ["x", 3]],
+      [{ name: "z", dims: ["y", "x"], attrs: { units: "m" }, values: [1, 2, 3, 4, 5, 6] }],
+    );
+    const opened = await openFile(p, "one.nc", bytes);
+    try {
+      const first = await opened.panel.waitSent(drawnOrRefused, 0, "the first answer");
+      assert.strictEqual(first.type, "gridReady", `${first.error ?? ""}`);
+      const state = await opened.panel.drive([]);
+      assert.deepStrictEqual(state.inventory?.rows.filter((r) => r.current).map((r) => r.name), ["z"]);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  test("a Zarr store's page has the same list, and opens on it when it holds many variables", async () => {
+    const p = await provider();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1055-"));
+    const store = path.join(dir, "two.zarr");
+    fs.mkdirSync(store);
+    fs.writeFileSync(path.join(store, ".zgroup"), JSON.stringify({ zarr_format: 2 }));
+    const array = (name: string, dims: string[], shape: number[], values: number[]) => {
+      const at = path.join(store, name);
+      fs.mkdirSync(at);
+      fs.writeFileSync(path.join(at, ".zarray"), JSON.stringify({
+        zarr_format: 2, shape, chunks: shape, dtype: "<f4", compressor: null, fill_value: null, order: "C", filters: null,
+      }));
+      fs.writeFileSync(path.join(at, ".zattrs"), JSON.stringify({ _ARRAY_DIMENSIONS: dims }));
+      const bytes = Buffer.alloc(values.length * 4);
+      values.forEach((v, i) => bytes.writeFloatLE(v, i * 4));
+      fs.writeFileSync(path.join(at, shape.map(() => "0").join(".")), bytes);
+    };
+    array("lat", ["lat"], [3], [-10, 0, 10]);
+    array("lon", ["lon"], [4], [0, 90, 180, 270]);
+    array("a", ["lat", "lon"], [3, 4], Array.from({ length: 12 }, (_, k) => k));
+    array("b", ["lat", "lon"], [3, 4], Array.from({ length: 12 }, (_, k) => 100 - k));
+    const renders = countRenders(p);
+    const panel = await openReal(p, () => p.openZarrStore(vscode.Uri.file(store)));
+    try {
+      const first = await panel.waitSent(drawnOrRefused, 0, "the first answer");
+      assert.strictEqual(first.choose, true, `${first.error ?? ""}`);
+      assert.strictEqual(renders.count(), 0, "nothing decoded on open");
+      assert.strictEqual(panel.title(), "two.zarr", "the tab names the store");
+      let state = await panel.drive([]);
+      const inv = state.inventory;
+      assert.ok(inv);
+      assert.deepStrictEqual(inv.sections.map((s) => s.id), ["dimensions", "coordinates", "variables"]);
+      const b = inv.rows.find((r) => r.name === "b")!;
+      const from = panel.sent.length;
+      await panel.drive([{ selector: `#inventory button.inv-draw[data-variable-index="${b.button!.variable}"]`, click: true }]);
+      const drawn = await panel.waitSent(drawnOrRefused, from, "b drawn");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      state = await panel.drive([]);
+      assert.deepStrictEqual(state.inventory?.rows.filter((r) => r.current).map((r) => r.name), ["b"]);
+      assert.strictEqual(panel.title(), "two.zarr", "the tab still names the store");
+
+      // The store has no editor, and its page answers Open in New Panel
+      // itself: b, in a panel of its own, named for it.
+      const pinned = await openReal(p, () => panel.drive([{ id: "open-new-panel", click: true }]).then(() => undefined));
+      try {
+        const own = await pinned.waitSent(drawnOrRefused, 0, "the new panel's render");
+        assert.strictEqual(own.type, "gridReady", `${own.error ?? ""}`);
+        assert.strictEqual(String(own.slice.variableIndex), b.button!.variable);
+        assert.strictEqual(pinned.title(), "b · two.zarr");
+        assert.strictEqual((await pinned.drive([])).inventory, null, "a panel of its own has no list");
+      } finally {
+        pinned.dispose();
+      }
+    } finally {
+      renders.restore();
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a file with nothing to draw keeps the metadata page", async () => {
+    const p = await provider();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1055-"));
+    const file = path.join(dir, "flat.grib2");
+    fs.writeFileSync(file, bifourier());
+    let html = "";
+    const orig = p.resolveCustomEditor;
+    p.resolveCustomEditor = async (document, webviewPanel) => {
+      await orig.call(p, document, webviewPanel);
+      html = webviewPanel.webview.html;
+    };
+    try {
+      await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(file), "fieldglass.viewer");
+      assert.match(html, /<table>/, "the message table");
+      assert.doesNotMatch(html, /id="inventory"/);
+    } finally {
+      p.resolveCustomEditor = orig;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -44,7 +44,25 @@ export interface PanelPageData {
   unavailable: UnavailableGroup[];
   /** The messages a GRIB panel offers while one is to be picked (#959). */
   pickMessages: CompareFieldOption[] | null;
+  /** Whether this is the editor's own page, with the file's contents in a
+   *  sidebar beside the map (#1055). */
+  viewer: boolean;
+  /** The view a panel opened with "Open in New Panel" starts from: the
+   *  editor page's saved state. `null` for any other page (#1055). */
+  seed: object | null;
 }
+
+/** The tooltip of the editor's list toggle, open and closed (#1055). */
+export const INVENTORY_HIDE_TITLE = "Hide the list of fields";
+export const INVENTORY_SHOW_TITLE = "Show the list of fields";
+
+/** The tooltip of the editor's "Open in New Panel" (#1055). */
+export const OPEN_IN_NEW_PANEL_TITLE =
+  "Open this field in a panel of its own, beside the editor, to keep it while you look at another";
+
+/** The status while the editor waits for a field to be picked from its list
+ *  (#1055): a file of many fields opens with nothing drawn. */
+export const PICK_FROM_LIST = "Pick a field from the list to draw it.";
 
 /** The heading of a GRIB panel whose message is gone from its changed file,
  *  while it waits for one to be picked (#959). */

@@ -12,6 +12,17 @@ import {
 } from "./color-tables";
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags } from "./html";
+import {
+  ATTR_FULL_LIMIT,
+  cutAtCharacter,
+  formatByteSize,
+  inventoryHtml,
+  type Inventory,
+  type InventoryRow,
+  type InventorySection,
+} from "./inventory";
+// The value helpers the file page and the editor's list share, tested from here.
+export { ATTR_FULL_LIMIT, cutAtCharacter, formatByteSize } from "./inventory";
 import { type EditorPageData, refreshedP1Value } from "./webview/editor/shared";
 // The P1 box's refresh, which the file page runs, is tested from here.
 export { refreshedP1Value } from "./webview/editor/shared";
@@ -62,6 +73,7 @@ import {
   memberLabel,
   NO_LONG_CSV_NOTE,
   NO_SUPPORT,
+  PICK_FROM_LIST,
   UNPLACED_LONG_CSV_NOTE,
   offersOverlays,
   renderImagePanelHtml,
@@ -251,6 +263,14 @@ interface RenderVariableMessage {
   variableIndex: number;
 }
 
+/** The editor's map page asks for the field it draws in a panel of its own
+ *  (#1055): its view as it saved it, and a slice page's variable. */
+interface OpenInNewPanelMessage {
+  type: "openInNewPanel";
+  seed?: unknown;
+  variableIndex?: unknown;
+}
+
 /** A message from the editor page, with the number the page was written
  *  under (#1217). Untrusted, as everything from a webview is. */
 type WebviewMessage = (
@@ -258,7 +278,29 @@ type WebviewMessage = (
   | ReadyMessage
   | DecodeGridMessage
   | RenderVariableMessage
+  | OpenInNewPanelMessage
 ) & { page?: unknown };
+
+/** The most of a page's saved view a panel opened from it is written with,
+ *  as JSON text (#1055). A page saves a few kilobytes; anything past this
+ *  did not come from it, and the panel opens on its defaults instead. */
+export const MAX_SEED_LENGTH = 65_536;
+
+/** A page's saved view, as a new panel's page reads it back (#1055): a plain
+ *  object of no more than {@link MAX_SEED_LENGTH} characters of JSON, else
+ *  nothing. It comes from a webview, so it is checked here and again by the
+ *  page that reads it, which takes each value only where it fits a control. */
+export function seedOf(seed: unknown): object | undefined {
+  if (typeof seed !== "object" || seed === null || Array.isArray(seed)) return undefined;
+  let text: string;
+  try {
+    text = JSON.stringify(seed);
+  } catch {
+    return undefined;
+  }
+  if (text.length > MAX_SEED_LENGTH) return undefined;
+  return JSON.parse(text) as object;
+}
 
 /** How a PNG export ended. The panel shows "Exporting PNG…" the moment it
  *  hands the image over, and only this side knows what happened next, so the
@@ -298,6 +340,20 @@ interface SlicePanelSubject {
   /** The document the panel draws from, which a revert writes the panel
    *  again for (#1217). A Zarr store is not a document. */
   document?: vscode.Uri;
+  /** Open variable `variableIndex` of the same file or store in a render
+   *  panel of its own, starting from `seed`: the editor's "Open in New
+   *  Panel" (#1055). Absent for a panel that is not the editor. */
+  openBeside?(variableIndex: number, seed?: object): void;
+}
+
+/** What the editor holds of the field its own page draws (#1055). */
+interface ViewerField {
+  /** The number the page is written with now, which its messages carry. */
+  page(): number;
+  /** Open the field the page draws in a render panel of its own, starting
+   *  from `seed`, the view the page saved. A slice page names its variable
+   *  (`variableIndex`); a GRIB page's message is the one the provider drew. */
+  openInNewPanel(seed: object | undefined, variableIndex?: unknown): void;
 }
 
 export class FieldglassEditorProvider
@@ -399,8 +455,12 @@ export class FieldglassEditorProvider
         // closed below, leaves nothing behind (#1060).
         this.offThread.register(handle, { store: storeUri.fsPath });
         this._zarrHandlesByStore.set(storeUri.toString(), handle);
-        this.openZarrRenderPanel(storeUri, variables[0].index);
+        // The store's page, with its contents beside the map (#1055). One
+        // variable is drawn at once; with more, none is decoded until one is
+        // picked from the list.
+        this.openZarrRenderPanel(storeUri, variables.length === 1 ? variables[0].index : null, { viewer: true });
         return;
+
       }
       // A store that opened but holds nothing drawable. `leftOut` and
       // `undrawable` say why for each of its arrays (#1129), and
@@ -556,8 +616,14 @@ export class FieldglassEditorProvider
     panel.webview.onDidReceiveMessage((msg: WebviewMessage) => {
       // From a page this panel has written over since (#1217). Its row and
       // variable numbers are the old file's, so serving it would open whatever
-      // the new file holds at that number.
-      if (!msg || msg.page !== this._editorPages.get(panel)) return;
+      // the new file holds at that number. The editor's own map page numbers
+      // itself as a render panel's does (#1055).
+      const viewer = this._viewers.get(panel);
+      if (!msg || msg.page !== (viewer ? viewer.page() : this._editorPages.get(panel))) return;
+      if (viewer) {
+        this.handleViewerMessage(document, viewer, msg);
+        return;
+      }
       this.handleWebviewMessage(document, panel, msg);
     });
   }
@@ -566,10 +632,92 @@ export class FieldglassEditorProvider
    *  back on every message (#1217), as a render panel's page does (#1202). */
   private readonly _editorPages = new WeakMap<vscode.WebviewPanel, number>();
 
+  /** The editors whose page is the map with the file's contents beside it
+   *  (#1055), and what each draws. An editor not here shows the file's
+   *  metadata page: a file with nothing to draw. */
+  private readonly _viewers = new Map<vscode.WebviewPanel, ViewerField>();
+
+  /** A message from the editor's map page that only the editor answers: the
+   *  page's render requests are its render panel's (`servePanel`). */
+  private handleViewerMessage(
+    document: FieldglassDocument,
+    viewer: ViewerField,
+    msg: WebviewMessage,
+  ): void {
+    switch (msg.type) {
+      // "Open in New Panel" is the map page's own (`answerOpenInNewPanel`),
+      // as a Zarr store's page, which has no editor, sends it too.
+      // A message or variable named by number, opened in a panel of its own,
+      // as the metadata page's Render buttons ask. Nothing is posted back:
+      // the map page reads every `gridError` as its own render's answer.
+      case "decodeGrid": {
+        const handle = this._handlesByDoc.get(document.uri.toString());
+        if (!handle || !isNonNegativeInt(msg.messageIndex) || msg.messageIndex >= handle.count()) return;
+        const meta = handle.messageListing(msg.messageIndex);
+        if (messageIsRenderable(meta)) this.openRenderPanel(document, meta, handle);
+        return;
+      }
+      case "renderVariable":
+        if (!isNonNegativeInt(msg.variableIndex)) return;
+        this.openNetcdfRenderPanel(document, msg.variableIndex);
+        return;
+    }
+  }
+
+  /** Whether `document` has a field to draw, and if so make `panel`, its
+   *  editor, the map with the file's contents beside it (#1055). A file of
+   *  one drawable field opens on its map. One of many opens on the list
+   *  with nothing decoded: its first field is an arbitrary producer's
+   *  choice, and drawing it would cost a decode on every open. */
+  private openViewer(
+    document: FieldglassDocument,
+    panel: vscode.WebviewPanel,
+    format: string,
+    // The document's handles, opened once by the caller, so a file that does
+    // not open is reported once.
+    handle: Handle | undefined,
+    ncHandle: Handle | undefined,
+  ): ViewerField | undefined {
+    const native = loadNative();
+    if (!native) return undefined;
+    let field: ViewerField | undefined;
+    if (format === "grib1" || format === "grib2") {
+      const drawable = handle ? listMessages(handle).filter(messageIsRenderable) : [];
+      if (!handle || drawable.length === 0) return undefined;
+      field = this.serveGribPanel(document, panel, handle, {
+        shown: drawable.length === 1 ? drawable[0] : null,
+        viewer: true,
+      });
+    } else if (format === "netcdf") {
+      let variables: VariableInfo[] = [];
+      try {
+        variables = ncHandle ? listVariables(native, ncHandle) : [];
+      } catch (err) {
+        console.error("[Fieldglass] Handle.variables failed:", err);
+      }
+      if (variables.length === 0) return undefined;
+      field = this.openNetcdfRenderPanel(
+        document,
+        variables.length === 1 ? variables[0].index : null,
+        undefined,
+        panel,
+      );
+    }
+    if (!field) return undefined;
+    this._viewers.set(panel, field);
+    panel.onDidDispose(() => this._viewers.delete(panel));
+    return field;
+  }
+
   /** Write `panel`'s editor page from the document's bytes as they are now,
    *  under a number of its own. Reads through the document's cached handles,
-   *  opening them when there are none. */
+   *  opening them when there are none. The first write of a file with a
+   *  field to draw makes the editor its map (#1055); after that, the map
+   *  page is written again by its render panel's own builder, which a revert
+   *  runs (`reloadDocument`), so this only opens the file's handles again. */
   private writeEditorPage(document: FieldglassDocument, panel: vscode.WebviewPanel): void {
+    const viewing = this._viewers.has(panel);
+    const fresh = !viewing && !this._editorPages.has(panel);
     const native = loadNative();
     const header = document.bytes.slice(0, 32);
     // The whole buffer, not `header`: an HDF5 file may put its signature after
@@ -578,14 +726,16 @@ export class FieldglassEditorProvider
     const format = native ? native.detectBytes(document.bytes) : "unknown";
 
     const handle = native ? this.openOrReuseHandle(document, format) : undefined;
+    // One reader for the whole open. The handle is retained for rendering
+    // anyway, and it answers for the metadata too, so the file is parsed and
+    // copied once (#411).
+    const ncHandle = native && format === "netcdf" ? this.openOrReuseNetcdfHandle(document) : undefined;
+    if (viewing) return;
+    if (fresh && this.openViewer(document, panel, format, handle, ncHandle)) return;
     const messages = handle ? listMessages(handle) : undefined;
     let dataset: DatasetMeta | undefined;
     let netcdfVariables: VariableInfo[] | undefined;
     if (native && format === "netcdf") {
-      // One reader for the whole open. The handle is retained for rendering
-      // anyway, and it answers for the metadata too, so the file is parsed and
-      // copied once (#411).
-      const ncHandle = this.openOrReuseNetcdfHandle(document);
       try {
         dataset = ncHandle?.metadata();
       } catch (err) {
@@ -1078,40 +1228,61 @@ export class FieldglassEditorProvider
     document: FieldglassDocument,
     meta: MessageListing,
     handle: Handle,
+    // The view to start from: the editor's, for "Open in New Panel" (#1055).
+    seed?: object,
   ): void {
+    const panel = vscode.window.createWebviewPanel(
+      "fieldglass.render",
+      gribTabTitle(meta, sourceName(document.uri)),
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] }
+    );
+    this.serveGribPanel(document, panel, handle, { shown: meta, seed });
+  }
+
+  /** Draw GRIB messages of `document` in `panel`: a render panel of its own,
+   *  or the editor's own page (#1055), which lists the file's messages beside
+   *  the map (`viewer`) and draws whichever is picked from the list, in place.
+   *  `shown` is the message drawn first; `null` opens on the list with
+   *  nothing decoded, for a file of many fields. Resolves to what the editor
+   *  needs of it. */
+  private serveGribPanel(
+    document: FieldglassDocument,
+    panel: vscode.WebviewPanel,
+    handle: Handle,
+    opts: { shown: MessageListing | null; viewer?: boolean; seed?: object },
+  ): ViewerField {
     // Its file, for the worker thread that draws it (#1060). The document's
     // own handle is registered already; a handle opened by a caller is not.
     this.offThread.register(handle, { bytes: document.bytes });
     const key = document.uri.toString();
     const docHandle = () => this._handlesByDoc.get(key);
+    const viewer = opts.viewer === true;
+    // The messages the page's numbers refer to: the file as it was when the
+    // page was written.
+    let listed: MessageListing[] = listMessages(handle);
     // The message the panel draws. A file that changes under the panel can
-    // hold it at another index, or not at all (#959), so this moves.
-    let shown = meta;
+    // hold it at another index, or not at all (#959), so this moves. While
+    // none is chosen yet (`choosing`), the page is written from the first
+    // message, under no message's heading.
+    let shown = opts.shown ?? listed[0];
+    // Set while the editor waits for a message to be picked from its list:
+    // it opened on a file of many fields and draws none until one is (#1055).
+    let choosing = opts.shown === null;
     // The tab names the message and the file (#1038). The panel keeps the
     // name of the file it was opened on: it draws from that document.
     const source = sourceName(document.uri);
-    // The abbreviation comes from a decoded (untrusted) file. VS Code renders
-    // panel titles as plain text, so there's no XSS, but strip control
-    // characters and cap the length so a hostile file can't garble the tab.
-    const titleOf = (m: MessageListing): string => {
-      const abbr = cleanTitlePart(m.abbreviation);
-      return composeTabTitle(`msg ${m.index}` + (abbr ? ` ${abbr}` : ""), source);
+    const titleOf = (m: MessageListing): string => gribTabTitle(m, source);
+    // The editor's tab is the file's, and names it whatever is drawn.
+    const setTitle = (title: string): void => {
+      if (!viewer && panel.title !== title) panel.title = title;
     };
-    const panel = vscode.window.createWebviewPanel(
-      "fieldglass.render",
-      titleOf(meta),
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
-      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] }
-    );
     // Every message in the file is a candidate "field B" for a difference map
     // (#239) and a V component (#241); the pickers only appear when there are
     // at least two. Each carries its identity, so a page written again for a
     // changed file finds its Field B by it (#959).
     const fieldsOf = (messages: MessageListing[]): CompareFieldOption[] =>
       messages.map((m) => ({ index: m.index, label: gribFieldLabel(m), key: messageKey(m) }));
-    // The messages the page's numbers refer to: the file as it was when the
-    // page was written.
-    let listed: MessageListing[] = listMessages(handle);
     let compareFields: CompareFieldOption[] | undefined = fieldsOf(listed);
     // Set while the panel's message is not exactly once in its changed file:
     // the new file's messages, to pick one from (#959). Declared before the
@@ -1148,9 +1319,22 @@ export class FieldglassEditorProvider
         }),
         // Written while no message is chosen (an imported colormap rebuilds
         // every panel): the page opens on the picker, never on the old heading.
-        picking ?? undefined,
+        // So is the editor's page of a file of many fields, until one is
+        // picked from its list (#1055).
+        picking ?? (choosing ? compareFields : undefined),
         source,
         gate.page,
+        {
+          // The file's messages beside the map, the one drawn marked, read
+          // from the file the page's numbers refer to (#1055).
+          inventory: viewer
+            ? inventoryHtml(
+              gribInventory(listed),
+              picking || choosing ? null : { kind: "message", index: shown.index },
+            )
+            : undefined,
+          seed: opts.seed,
+        },
       );
     };
     this.trackRenderPanel(panel, write, gate, "grib", document.uri);
@@ -1159,18 +1343,30 @@ export class FieldglassEditorProvider
 
     // The refusal while no message is chosen, or `null` when one is.
     const refuse = (ask: { seq?: number } = {}): GridErrorMessage | null => {
-      if (!picking) return null;
+      if (!picking && !choosing) return null;
       // With no file to read, the old file's messages are not offered: the
       // panel says it has no file, as paint does (#1350, #1508). It offers
       // the new file's once one opens (#1448).
       if (!gate.handle) {
-        panel.title = composeTabTitle(NOTHING_DRAWN_TAB, source);
+        setTitle(composeTabTitle(NOTHING_DRAWN_TAB, source));
         return {
           type: "gridError",
           ...ask,
           messageIndex: shown.index,
           error: FILE_UNREADABLE,
           handleGone: true,
+        };
+      }
+      // The editor of a file of many fields has decoded nothing, and asks
+      // for a pick from its list (#1055).
+      if (!picking) {
+        return {
+          type: "gridError",
+          ...ask,
+          messageIndex: shown.index,
+          error: PICK_FROM_LIST,
+          pickMessages: compareFields,
+          choose: true,
         };
       }
       return {
@@ -1187,6 +1383,16 @@ export class FieldglassEditorProvider
       // written from (an editor closed and opened again, say). The page's
       // numbers still mean what they did, so the request is served.
       const again = picking ? undefined : next.find((m) => m.index === shown.index);
+      // Nothing picked yet, the editor's list is written again from the
+      // changed file, still waiting for a pick (#1055).
+      if (choosing && !(again && sameMessages(listed, next))) {
+        listed = next;
+        shown = next[0] ?? shown;
+        compareFields = fieldsOf(next);
+        gate.rewrite(current);
+        write();
+        return false;
+      }
       if (again && sameMessages(listed, next)) {
         listed = next;
         shown = again;
@@ -1199,16 +1405,24 @@ export class FieldglassEditorProvider
       const found = picking ? [] : next.filter((m) => messageKey(m) === wanted);
       if (found.length === 1) {
         shown = found[0];
-        panel.title = titleOf(shown);
+        setTitle(titleOf(shown));
         gate.rewrite(current);
         write();
         return false;
       }
       picking = compareFields;
+      // The editor's list is the new file's from now on: its page is written
+      // again, waiting for a pick, and its ready is answered with the
+      // refusal (#1055).
+      if (viewer) {
+        gate.rewrite(current);
+        write();
+        return false;
+      }
       // A render still running for the old message would name it again.
       gate.supersede();
       // The tab no longer names the message either.
-      panel.title = composeTabTitle("pick a message", source);
+      setTitle(composeTabTitle("pick a message", source));
       gate.keep(current);
       const refused = refuse(ask);
       if (refused) post(refused);
@@ -1217,26 +1431,34 @@ export class FieldglassEditorProvider
     // The user picked one of the new file's messages. The index is the one the
     // refusal listed, in the file the gate holds: it has already checked that
     // the file has not changed again since, and the editor may have closed.
+    // In the editor, a message is picked from its list at any time (#1055).
     // `null` when the page is written again for it, or no pick is awaited.
     const pick = (index: unknown): GridErrorMessage | null => {
       const current = gate.handle;
-      if (!picking) return null;
+      if (!picking && !choosing && !viewer) return null;
       // A pick with no file to read from is answered, not dropped: the page
       // waits on "Rendering…" for an answer (#1508). So is one of a message
       // the refusal did not list, with the list again.
-      if (!current || !isNonNegativeInt(index) || index >= current.count()) return refuse();
+      // The editor's list is picked from with a message drawn as well, and a
+      // pick with no file to read is told so then too.
+      if (!current) {
+        return refuse() ?? { type: "gridError", messageIndex: shown.index, error: FILE_UNREADABLE, handleGone: true };
+      }
+      if (!isNonNegativeInt(index) || index >= current.count()) return refuse();
       const m = current.messageListing(index);
       if (!messageIsRenderable(m)) {
+        const offered = picking ?? (choosing ? compareFields : undefined);
         return {
           type: "gridError",
           messageIndex: index,
           error: unrenderableReason(m),
-          pickMessages: picking,
+          ...(offered ? { pickMessages: offered } : {}),
         };
       }
       shown = m;
       picking = null;
-      panel.title = titleOf(shown);
+      choosing = false;
+      setTitle(titleOf(shown));
       gate.rewrite(current);
       write();
       return null;
@@ -1254,7 +1476,7 @@ export class FieldglassEditorProvider
       if (!reader) {
         // The page heads itself "Nothing drawn" on this answer (#1350), and
         // the tab says the same rather than name the message (#1388).
-        panel.title = composeTabTitle(NOTHING_DRAWN_TAB, source);
+        setTitle(composeTabTitle(NOTHING_DRAWN_TAB, source));
         return {
           type: "gridError",
           messageIndex: drawn.index,
@@ -1277,7 +1499,7 @@ export class FieldglassEditorProvider
         signal.throwIfAborted();
         // Named again once the file can be read (#1388).
         const title = titleOf(drawn);
-        if (panel.title !== title) panel.title = title;
+        setTitle(title);
         return {
           ...buildGridReadyMessage(rendered, drawn, options, { kind: "message", name: source }),
           ...ask,
@@ -1292,7 +1514,7 @@ export class FieldglassEditorProvider
         // paint after the file is read again can fail, and the tab and the
         // heading said "nothing drawn" while the file could not be read.
         const title = titleOf(drawn);
-        if (panel.title !== title) panel.title = title;
+        setTitle(title);
         return {
           type: "gridError",
           messageIndex: drawn.index,
@@ -1371,7 +1593,7 @@ export class FieldglassEditorProvider
         refuse(seqOf(req)) ??
         paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal),
       // Every other request would read a message nobody chose.
-      withheld: () => (picking ? MESSAGE_GONE : null),
+      withheld: () => (picking ? MESSAGE_GONE : choosing ? PICK_FROM_LIST : null),
       // A difference map's contours, probe and zonal mean are the combined
       // field's, not field A's (#329, #1208).
       field: (req) => ({
@@ -1385,7 +1607,8 @@ export class FieldglassEditorProvider
       // which until then only the message table could export. Nothing while
       // no message is chosen.
       exportCsv: (req) => {
-        if (picking || req.type !== "exportCsv") return;
+        if (picking || choosing || req.type !== "exportCsv") return;
+
         // From the message's own file, which the panel holds (#1338).
         this._csvExport = this.handleExportCsv(document, shown.index, req.fieldA === true, () => gate.handle);
       },
@@ -1395,6 +1618,29 @@ export class FieldglassEditorProvider
       sub.dispose();
       gate.dispose();
     });
+    const field: ViewerField = {
+      page: () => gate.page,
+      // The message drawn, from the file the page holds, in a panel of its
+      // own. Nothing while none is drawn: the button is not offered then.
+      openInNewPanel: (seed) => {
+        const reader = gate.handle;
+        if (picking || choosing || !reader) return;
+        this.openRenderPanel(document, shown, reader, seed);
+      },
+    };
+    if (viewer) this.answerOpenInNewPanel(panel, field);
+    return field;
+  }
+
+  /** Answer the "Open in New Panel" of `panel`, a page with a list of its
+   *  source's contents (#1055), for the panel's life. A message from a page
+   *  written over since is dropped: its numbers are the old page's. */
+  private answerOpenInNewPanel(panel: vscode.WebviewPanel, field: ViewerField): void {
+    const sub = panel.webview.onDidReceiveMessage((msg: WebviewMessage) => {
+      if (!msg || msg.type !== "openInNewPanel" || msg.page !== field.page()) return;
+      field.openInNewPanel(seedOf(msg.seed), msg.variableIndex);
+    });
+    panel.onDidDispose(() => sub.dispose());
   }
 
   /** Public for tests; webview message handler also calls into this.
@@ -1677,14 +1923,19 @@ export class FieldglassEditorProvider
    * plane via `handle.renderGrid(slice, …)`, and the picker (variable / axis / index
    * controls) flows its {@link SliceSpec} back on each `rerenderRequest`.
    */
-  /** Open the slice panel for a NetCDF document. */
+  /** Open the slice panel for a NetCDF document: a render panel of its own,
+   *  or, with `into`, the editor's own page (#1055), which lists the file's
+   *  contents beside the map and opens on `variableIndex`, or on the list
+   *  with nothing decoded when that is `null`. */
   private openNetcdfRenderPanel(
     document: FieldglassDocument,
-    variableIndex: number,
-  ): void {
+    variableIndex: number | null,
+    seed?: object,
+    into?: vscode.WebviewPanel,
+  ): ViewerField | undefined {
     const handle = this.openOrReuseNetcdfHandle(document);
-    if (!handle) return;
-    this.openSliceRenderPanel(
+    if (!handle) return undefined;
+    return this.openSliceRenderPanel(
       {
         // Re-fetched rather than captured: a revert or a reopen gives the
         // document a new handle, which the panel's gate moves to. The panel
@@ -1696,10 +1947,12 @@ export class FieldglassEditorProvider
         noun: "file",
         source: sourceName(document.uri),
         document: document.uri,
+        openBeside: into ? (v, s) => this.openNetcdfRenderPanel(document, v, s) : undefined,
       },
       handle,
       variableIndex,
-    );
+      { panel: into, viewer: into !== undefined, seed },
+    )?.field;
   }
 
   /** Open the slice panel for a Zarr store directory (#659).
@@ -1707,7 +1960,14 @@ export class FieldglassEditorProvider
    * A store has no `FieldglassDocument` — a custom editor cannot bind to a
    * directory, which is why this arrives from a command instead — so the subject
    * is keyed by the store's path. */
-  public openZarrRenderPanel(storeUri: vscode.Uri, variableIndex: number): void {
+  public openZarrRenderPanel(
+    storeUri: vscode.Uri,
+    variableIndex: number | null,
+    // The store's own page (#1055): its contents beside the map, as a file's
+    // editor has. A store has no editor of its own, so this is the panel the
+    // command opens. `seed`: the view a panel opened from it starts from.
+    opts: { viewer?: boolean; seed?: object } = {},
+  ): void {
     const key = storeUri.toString();
     const handle = this._zarrHandlesByStore.get(key);
     if (!handle) return;
@@ -1718,6 +1978,7 @@ export class FieldglassEditorProvider
     };
     let panel: vscode.WebviewPanel | undefined;
     try {
+      const viewer = opts.viewer === true;
       panel = this.openSliceRenderPanel(
         {
           handle: () => this._zarrHandlesByStore.get(key),
@@ -1727,10 +1988,17 @@ export class FieldglassEditorProvider
           container: "Zarr",
           noun: "store",
           source: sourceName(storeUri),
+          openBeside: viewer ? (v, s) => this.openZarrRenderPanel(storeUri, v, { seed: s }) : undefined,
         },
         handle,
         variableIndex,
-      );
+        {
+          // The store's page opens in the active group, as an editor does.
+          column: viewer ? vscode.ViewColumn.Active : undefined,
+          viewer,
+          seed: opts.seed,
+        },
+      )?.panel;
     } catch (err) {
       unused();
       throw err;
@@ -1762,8 +2030,13 @@ export class FieldglassEditorProvider
   private openSliceRenderPanel(
     subject: SlicePanelSubject,
     handle: Handle,
-    variableIndex: number,
-  ): vscode.WebviewPanel | undefined {
+    // `null`: the editor of a file of many variables, which opens on its list
+    // with nothing decoded until one is picked (#1055).
+    variableIndex: number | null,
+    // `panel`: the editor's own, which draws beside the file's contents
+    // (`viewer`). `seed`: the view to start from (#1055).
+    opts: { panel?: vscode.WebviewPanel; column?: vscode.ViewColumn; viewer?: boolean; seed?: object } = {},
+  ): { panel: vscode.WebviewPanel; field: ViewerField } | undefined {
     let variables = listVariablesOf(handle);
     let initialVar =
       variables.find((v) => v.index === variableIndex) ?? variables[0];
@@ -1806,6 +2079,17 @@ export class FieldglassEditorProvider
         return cache.get(key) ?? null;
       };
     };
+    // A file's own description of itself, for the editor's list: a NetCDF or
+    // HDF5 file has one, a Zarr store (no document) does not (#1055).
+    const datasetOf = (h: Handle): DatasetMeta | undefined => {
+      if (!subject.document) return undefined;
+      try {
+        return h.metadata();
+      } catch (err) {
+        console.error("[Fieldglass] Handle.metadata failed:", err);
+        return undefined;
+      }
+    };
     const openedGrid = gridOf(handle, initial);
     // What a rebuilt panel is written from. The slice drawn last rather than the
     // one the panel opened on: a rebuild restores the picker's saved selection,
@@ -1816,12 +2100,19 @@ export class FieldglassEditorProvider
     // render drew.
     const titleOf = (v: VariableInfo): string =>
       composeTabTitle(cleanTitlePart(v.name) || "variable", subject.source);
-    const panel = vscode.window.createWebviewPanel(
+    const viewer = opts.viewer === true;
+    const panel = opts.panel ?? vscode.window.createWebviewPanel(
       "fieldglass.render",
-      titleOf(initialVar),
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
+      viewer ? cleanTitlePart(subject.source) || subject.container : titleOf(initialVar),
+      { viewColumn: opts.column ?? vscode.ViewColumn.Beside, preserveFocus: false },
       { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] },
     );
+    // The editor's tab is the file's, and names it whatever is drawn.
+    const setTitle = (title: string): void => {
+      if (!viewer && panel.title !== title) panel.title = title;
+    };
+    // The handle the page's list and numbers were read from.
+    let listedFrom = handle;
     let slice: SlicePanelData = { variables, initial };
     // The handle the page's variable list was read from. A changed file's
     // variables can be others, or the same ones numbered differently, so the
@@ -1836,7 +2127,10 @@ export class FieldglassEditorProvider
     // hidden asks with its `ready`, and is answered with this rather than
     // with the new file's first variable (#1237). Declared before the first
     // write, which reads it.
-    let refusal: string | null = null;
+    let refusal: string | null = variableIndex === null ? PICK_FROM_LIST : null;
+    // Set while the editor waits for its first variable to be picked from its
+    // list (#1055): the refusal then asks for a pick, and is no failure.
+    let choosing = variableIndex === null;
     // While a pick is awaited, the variable the panel last drew, by name. The
     // page's own slice is then the new file's first variable, which nobody
     // picked, so a further change to the file looks for this one instead, as
@@ -1857,6 +2151,17 @@ export class FieldglassEditorProvider
         undefined,
         subject.source,
         gate.page,
+        {
+          // The file's contents beside the map, the variable drawn marked
+          // (#1055). The page marks the one it draws from then on.
+          inventory: viewer
+            ? inventoryHtml(
+              sliceInventory(listedFrom, variables, datasetOf(listedFrom), subject.container),
+              refusal !== null ? null : { kind: "variable", index: shown.meta.index },
+            )
+            : undefined,
+          seed: opts.seed,
+        },
       );
     };
     this.trackRenderPanel(panel, write, gate, "slice", subject.document);
@@ -1875,6 +2180,20 @@ export class FieldglassEditorProvider
         : (variables.find((v) => v.index === asked?.variableIndex) ?? initialVar).name;
       lost = null;
       const next = listVariablesOf(current);
+      listedFrom = current;
+      // Nothing picked yet: the editor's list is written again from the
+      // changed file, still waiting for a pick (#1055).
+      if (choosing && !picked && next[0]) {
+        variables = next;
+        initialVar = next[0];
+        initial = defaultSliceSpec(next[0]);
+        slice = { variables, initial };
+        const grid = gridOf(current, initial);
+        shown = { meta: sliceField(next[0], grid), grid };
+        gate.rewrite(current);
+        write();
+        return;
+      }
       const same = next.find((v) => v.name === name);
       const opened = same ?? next[0];
       if (!opened) {
@@ -1889,7 +2208,7 @@ export class FieldglassEditorProvider
         gate.supersede();
         refusal = `The ${subject.container} ${subject.noun} no longer has a variable to draw.`;
         lost = name;
-        panel.title = composeTabTitle("pick a variable", subject.source);
+        setTitle(composeTabTitle("pick a variable", subject.source));
         post({
           type: "gridError",
           messageIndex: asked?.variableIndex ?? initial.variableIndex,
@@ -1911,7 +2230,7 @@ export class FieldglassEditorProvider
       // The tab names no variable either while one is to be picked, as a GRIB
       // panel's names no message (#1230). The render of the picked one
       // renames it.
-      panel.title = same ? titleOf(opened) : composeTabTitle("pick a variable", subject.source);
+      setTitle(same ? titleOf(opened) : composeTabTitle("pick a variable", subject.source));
       gate.rewrite(current);
       write();
     };
@@ -1935,7 +2254,7 @@ export class FieldglassEditorProvider
         // With no handle nothing is placed, so the picker and the Overlay row
         // stop offering what only a placed slice takes (#839). The page heads
         // itself "Nothing drawn" (#1350), and the tab says the same (#1388).
-        panel.title = composeTabTitle(NOTHING_DRAWN_TAB, subject.source);
+        setTitle(composeTabTitle(NOTHING_DRAWN_TAB, subject.source));
         return {
           type: "gridError",
           messageIndex: spec.variableIndex,
@@ -1965,7 +2284,7 @@ export class FieldglassEditorProvider
         // Every animation frame renders, and the tab is renamed only when the
         // variable changed.
         const title = titleOf(renderedVar(spec));
-        if (panel.title !== title) panel.title = title;
+        setTitle(title);
         // The slice drawn, in the PNG name as in the subtitle (#1112).
         const held = heldSliceParts(
           renderedVar(spec).dims.map((d) => d.name),
@@ -2000,7 +2319,7 @@ export class FieldglassEditorProvider
         // before, which was no longer the one picked.
         shown = { meta: sliceField(renderedVar(spec), grid), grid };
         const title = titleOf(renderedVar(spec));
-        if (panel.title !== title) panel.title = title;
+        setTitle(title);
         // The answers go with the error too. The picker has moved onto this
         // slice, and a failed render must not leave it, or the Overlay row, on
         // the previous slice's answer (#839).
@@ -2109,6 +2428,7 @@ export class FieldglassEditorProvider
             sliceGrid: sliceAnswer(reader ? gridOf(reader, spec) : null),
             pickVariable: true,
             ...(reader ? {} : { handleGone: true }),
+            ...(reader && choosing ? { choose: true as const } : {}),
           };
         }
         // The page asks for no render while it waits for a pick, so the next
@@ -2116,7 +2436,9 @@ export class FieldglassEditorProvider
         if (req.type === "rerenderRequest") {
           refusal = null;
           lost = null;
+          choosing = false;
         }
+
         // `ready` carries the webview's (state-restored) selections and slice,
         // exactly like a rerenderRequest, so a remount repaints what the user
         // had; a fresh panel sends its defaults.
@@ -2161,7 +2483,19 @@ export class FieldglassEditorProvider
       sub.dispose();
       gate.dispose();
     });
-    return panel;
+    const field: ViewerField = {
+      page: () => gate.page,
+      // The variable the page names, which it draws, in a panel of its own
+      // (#1055). Nothing while a pick is awaited, or for a variable the
+      // file does not hold: the number is the page's, not the provider's.
+      openInNewPanel: (seed, asked) => {
+        if (refusal !== null || !gate.handle || !isNonNegativeInt(asked)) return;
+        if (!variables.some((v) => v.index === asked)) return;
+        subject.openBeside?.(asked, seed);
+      },
+    };
+    if (opts.viewer) this.answerOpenInNewPanel(panel, field);
+    return { panel, field };
   }
 
   /** Answer a render panel's page for the panel's life (#1808): every request
@@ -2885,6 +3219,11 @@ export interface GridErrorMessage {
   /** The user canceled the render (#1060). Not a failure: the picture on
    *  screen stays, and `error` says so without the "render failed" prefix. */
   canceled?: true;
+  /** The editor opened on a file of many fields, and none has been picked
+   *  from its list yet (#1055). Not a failure: nothing was decoded, and
+   *  `error` asks for a pick, which the page shows as a plain status. Sent
+   *  with `pickMessages` or `pickVariable`. */
+  choose?: true;
 }
 
 /** The API error `code` the addon put on a thrown error (#1155), or `null`
@@ -3492,35 +3831,6 @@ export function describeProjection(meta: Pick<MessageListing, "sizeLabel" | "gri
   return `${type} ${dims} (grid coordinates)`;
 }
 
-/** The most of one attribute value the page holds, in UTF-16 code units (what
- *  `String.length` counts). Opening a long value shows this much and then a
- *  note of the full size (#1572). NetCDF-4 string attributes can total 16 MiB
- *  a file, and a 9 MiB value in the page made it slow to open and scroll.
- *  16 KiB is far above the 5,600-character `history` of the committed fixture
- *  (#1232) and above any real CF `history` or `comment`, so those still open
- *  whole, and a page full of values this size stays small. */
-export const ATTR_FULL_LIMIT = 16_384;
-
-/** `s` cut to at most `limit` UTF-16 code units, never between the two halves
- *  of a surrogate pair. Cut before escaping: a cut after it could land inside
- *  an entity such as `&amp;`. */
-export function cutAtCharacter(s: string, limit: number): string {
-  if (s.length <= limit) return s;
-  let end = limit;
-  const last = s.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1; // a high half with its low half cut off
-  return s.slice(0, end);
-}
-
-/** A byte count as a person reads it: `16.0 KiB`, `9.0 MiB`. */
-export function formatByteSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  // Pick the unit after rounding, so 1,048,575 bytes reads 1.0 MiB, not 1024.0 KiB.
-  const kib = (bytes / 1024).toFixed(1);
-  if (Number(kib) < 1024) return `${kib} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-}
-
 function renderDatasetBody(
   d: DatasetMeta,
   netcdfVariables?: VariableInfo[],
@@ -3801,6 +4111,193 @@ function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid">): s
  *  file, and in no format's for any other (#1053). */
 export function nothingListed(format: string): string {
   return format === "grib1" || format === "grib2" ? "No messages found." : "Nothing to list in this file.";
+}
+
+/** A GRIB render panel's tab (#1038): the message's number and short name,
+ *  and the file. The short name comes from a decoded (untrusted) file. VS
+ *  Code renders panel titles as plain text, so there's no XSS, but control
+ *  characters are stripped and the length capped so a hostile file can't
+ *  garble the tab. */
+function gribTabTitle(m: MessageListing, source: string): string {
+  const abbr = cleanTitlePart(m.abbreviation);
+  return composeTabTitle(`msg ${m.index}` + (abbr ? ` ${abbr}` : ""), source);
+}
+
+/** A message's level as one phrase: the value and the surface
+ *  (`500 (hPa) Isobaric level`), or the surface alone where the value says
+ *  nothing more, as the render panel's subtitle reads it. */
+function levelPhrase(m: Pick<MessageListing, "level" | "levelType">): string | null {
+  return m.level && m.level !== m.levelType
+    ? [m.level, m.levelType].filter((s) => !!s).join(" ")
+    : m.levelType;
+}
+
+/** The editor's list of a GRIB file (#1055): every message in file order,
+ *  each that can be drawn as a button, each that cannot with its reason
+ *  (#1525). A message's details hold every column of the message table the
+ *  editor showed before, so nothing it showed is lost. */
+export function gribInventory(messages: MessageListing[]): Inventory {
+  const native = loadNative();
+  const corner = (v: number | null | undefined) => (v != null ? formatCorner(v) : "—");
+  const rows: InventoryRow[] = messages.map((m) => {
+    const corners = m.grid?.corners;
+    const named = m.abbreviation ?? m.parameter;
+    const details: Array<[string, string]> = [
+      ["Parameter", m.parameter ?? "—"],
+      ["Short name", m.abbreviation ?? "—"],
+      ["Units", m.units ?? "—"],
+      ["Level", m.level ?? "—"],
+      ["Level type", m.levelType ?? "—"],
+      ["Reference time", m.referenceTime],
+      ["Forecast", m.forecast ?? "—"],
+    ];
+    if (m.ensembleMember != null) details.push(["Member", String(m.ensembleMember)]);
+    if (m.derivedForecast != null) details.push(["Derived", m.derivedForecast]);
+    details.push(
+      ["Grid", m.grid?.label ?? "—"],
+      ["Size", messageSize(m, "—")],
+      ["Bounds (lat,lon)", corners != null
+        ? `${corner(corners[0])},${corner(corners[1])} → ${corner(corners[2])},${corner(corners[3])}`
+        : "—"],
+      ["Packing", packingCell(m.packing, native)],
+      ["Center", formatCenterCell(m)],
+    );
+    return {
+      target: messageIsRenderable(m) ? { kind: "message", index: m.index } : null,
+      name: `#${m.index}` + (named ? ` ${named}` : ""),
+      meta: [
+        m.abbreviation && m.parameter ? m.parameter : null,
+        levelPhrase(m),
+        m.forecast,
+        memberLabel(m),
+        derivedLabel(m),
+      ].filter((s) => !!s).join(" · "),
+      reason: messageIsRenderable(m) ? null : unrenderableReason(m),
+      details,
+    };
+  });
+  const edition = messages[0]?.identification.edition;
+  const count = messages.length === 1 ? "1 message" : `${messages.length} messages`;
+  return {
+    // `edition` is the API's closed union, "grib1" or "grib2".
+    // eslint-disable-next-line security/detect-object-injection
+    label: `${(edition && FORMAT_LABELS[edition]) || "GRIB"} · ${count}`,
+    note: null,
+    sections: [{ id: "messages", title: "Messages", rows }],
+  };
+}
+
+/** The editor's list of a NetCDF or HDF5 file, or a Zarr store (#1055), laid
+ *  out as xarray shows a dataset: Dimensions, Coordinates, Data variables
+ *  and Attributes, with the arrays the reader left out after the variables.
+ *  `dataset` is a file's own description, which a store does not have; its
+ *  list is read off the handle alone, without attributes. `drawable` is the
+ *  variables a slice can be drawn from ({@link listVariables}), each a
+ *  button. Every other array says why it can't be drawn: the reader's own
+ *  reason (`undrawable`, `undecodable`, `leftOut`). */
+export function sliceInventory(
+  handle: Handle,
+  drawable: VariableInfo[],
+  dataset: DatasetMeta | undefined,
+  container: string,
+): Inventory {
+  const read = <T,>(f: () => T[]): T[] => {
+    try {
+      return f();
+    } catch (err) {
+      console.error("[Fieldglass] listing the contents failed:", err);
+      return [];
+    }
+  };
+  const dims = dataset?.dimensions.map((d) => ({ name: d.name, length: d.length, record: d.isRecord }))
+    ?? read(() => handle.dimensions()).map((d) => ({ name: d.name, length: d.length, record: false }));
+  const dimNames = new Set(dims.map((d) => d.name));
+  const byName = new Map(drawable.map((v) => [v.name, v]));
+  const reasons = new Map<string, string>();
+  for (const u of read(() => handle.undrawable())) reasons.set(u.name, u.reason);
+  // A variable a read cannot decode is still listed, and its read's refusal
+  // is why it can't be drawn (#1855).
+  for (const u of read(() => handle.undecodable())) reasons.set(u.name, u.reason);
+  const metas = new Map((dataset?.variables ?? []).map((v) => [v.name, v]));
+  // The file's own order where it has one, else the handle's.
+  const names = dataset
+    ? dataset.variables.map((v) => v.name)
+    : [...drawable.map((v) => v.name), ...read(() => handle.undrawable()).map((u) => u.name)];
+  const seen = new Set<string>();
+  const coordinates: InventoryRow[] = [];
+  const variables: InventoryRow[] = [];
+  for (const name of names) {
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const info = byName.get(name);
+    const meta = metas.get(name);
+    const dimList = meta?.dimensions ?? info?.dims.map((d) => d.name) ?? [];
+    const type = meta?.ncType ?? info?.dtype ?? null;
+    const units = meta?.units ?? info?.units ?? null;
+    const details: Array<[string, string]> = [];
+    if (units) details.push(["Units", units]);
+    for (const a of meta?.attributes ?? []) details.push([a.name, a.value]);
+    const row: InventoryRow = {
+      target: info ? { kind: "variable", index: info.index } : null,
+      name,
+      meta: [
+        dimList.length > 0 ? `(${dimList.join(", ")})` : null,
+        type,
+        units,
+      ].filter((s) => !!s).join(" "),
+      reason: info ? null : reasons.get(name) ?? "this array can't be drawn.",
+      details,
+      note: noteLine(meta?.attributesNotRead ?? null),
+    };
+    // A coordinate variable is named for its dimension, as CF and xarray
+    // take it; it is listed under Coordinates even where it can be drawn.
+    (dimNames.has(name) ? coordinates : variables).push(row);
+  }
+  // What the reader left out (#709, #550), each with why, and the variables a
+  // NetCDF-4 file holds in a type it does not decode, which only the file's
+  // description names.
+  const notRead: InventoryRow[] = [];
+  const leftOut = [
+    ...read(() => handle.leftOut()),
+    ...(dataset?.unsupportedVariables ?? []),
+  ];
+  for (const u of leftOut) {
+    if (seen.has(u.name)) continue;
+    seen.add(u.name);
+    notRead.push({ target: null, name: u.name, meta: "", reason: u.reason, details: [] });
+  }
+  const sections: InventorySection[] = [];
+  if (dims.length > 0) {
+    sections.push({
+      id: "dimensions",
+      title: "Dimensions",
+      rows: [],
+      chips: dims.map((d) => `${d.name}: ${d.length}${d.record ? " (unlimited)" : ""}`),
+    });
+  }
+  if (coordinates.length > 0) sections.push({ id: "coordinates", title: "Coordinates", rows: coordinates });
+  sections.push({ id: "variables", title: "Data variables", rows: variables });
+  if (notRead.length > 0) sections.push({ id: "not-read", title: "Not read", rows: notRead });
+  if (dataset && (dataset.globalAttributes.length > 0 || dataset.globalAttributesNotRead)) {
+    sections.push({
+      id: "attributes",
+      title: "Attributes",
+      rows: dataset.globalAttributes.map((a) => ({
+        target: null,
+        name: a.name,
+        meta: a.value,
+        reason: null,
+        details: [],
+      })),
+      note: noteLine(dataset.globalAttributesNotRead),
+    });
+  }
+  const label = dataset?.backingLabel ?? container;
+  return {
+    label,
+    note: dataset && !dataset.fullyParsed ? dataset.note : null,
+    sections,
+  };
 }
 
 /** Exported for tests: the P1 edit path is dormant (`editable` is false at the
