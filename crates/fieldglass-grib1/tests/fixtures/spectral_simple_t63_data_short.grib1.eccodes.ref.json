@@ -1,0 +1,117 @@
+{
+  "messages": [
+    {
+      "editionNumber": 1,
+      "table2Version": 128,
+      "centre": 98,
+      "subCentre": 0,
+      "generatingProcessIdentifier": 128,
+      "indicatorOfParameter": 130,
+      "indicatorOfTypeOfLevel": 1,
+      "level": 2,
+      "timeRangeIndicator": 0,
+      "dataDate": 20070424,
+      "dataTime": 1200,
+      "decimalScaleFactor": 0,
+      "GDSPresent": 1,
+      "bitmapPresent": 0,
+      "gridType": "sh",
+      "Nj": 0,
+      "numberOfDataPoints": 4160,
+      "J": 63,
+      "K": 63,
+      "M": 63,
+      "packingType": "spectral_simple",
+      "sphericalHarmonics": 1,
+      "complexPacking": 0,
+      "integerPointValues": 0,
+      "additionalFlagPresent": 0,
+      "bitsPerValue": 16,
+      "binaryScaleFactor": -12,
+      "referenceValue": -11.9582
+    }
+  ],
+  "values": [
+    {
+      "count": 4156,
+      "numberOfMissing": null,
+      "minimum": null,
+      "maximum": null,
+      "average": 0,
+      "sample": [
+        [
+          0,
+          289.097
+        ],
+        [
+          259,
+          -0.464346
+        ],
+        [
+          518,
+          -0.157705
+        ],
+        [
+          777,
+          -0.0654202
+        ],
+        [
+          1036,
+          -0.0080471
+        ],
+        [
+          1295,
+          -0.00194359
+        ],
+        [
+          1554,
+          0.0354099
+        ],
+        [
+          1813,
+          -0.0226955
+        ],
+        [
+          2072,
+          -0.00755882
+        ],
+        [
+          2331,
+          0.000497818
+        ],
+        [
+          2590,
+          0.00123024
+        ],
+        [
+          2849,
+          -0.0214748
+        ],
+        [
+          3108,
+          0.0246677
+        ],
+        [
+          3367,
+          0.0254002
+        ],
+        [
+          3626,
+          0.00538063
+        ],
+        [
+          3885,
+          -0.00340843
+        ],
+        [
+          4144,
+          -0.00780296
+        ],
+        [
+          4155,
+          -0.00414085
+        ]
+      ]
+    }
+  ]
+}

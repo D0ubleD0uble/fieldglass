@@ -870,6 +870,18 @@ const NO_ECCODES_SNAPSHOT: &[(&str, &str)] = &[
          cross-checked against eccodes' decode of each field's standalone message in \
          `multi_field.rs`.",
     ),
+    (
+        "spectral_complex_t63_values_100.grib2",
+        "§5 numberOfValues edited to 100 against a T63 truncation's 4160 (#2062): eccodes \
+         2.34.1 aborts on it, \"assertion failed: `*len >= i'\". The value oracle is the \
+         source fixture's decode, which `spectral_counts.rs` holds this one to.",
+    ),
+    (
+        "spectral_complex_t63_values_9999.grib2",
+        "§5 numberOfValues edited to 9999 against a T63 truncation's 4160 (#2062): eccodes \
+         2.34.1 aborts on it, \"assertion failed: `size2 == size'\". The value oracle is the \
+         source fixture's decode, which `spectral_counts.rs` holds this one to.",
+    ),
 ];
 
 /// Every committed GRIB2 fixture is cross-checked against eccodes.
@@ -995,6 +1007,19 @@ const NO_VALUE_CHECK: &[(&str, &str)] = &[
     (
         "ccsds_flags46_12bit.grib2",
         "eccodes 2.34.1 fails this 5.42 message (`ccsdsFlags = 46`, PAD_RSI + PP + 3BYTE + MSB) with AEC_DATA_ERROR, and its snapshot records all zeros, while the field is the source fixture's. fieldglass clears PAD_RSI before decoding (ADR-0012 decision 5). The value oracle is the source fixture's eccodes values, copied to `<fixture>_expected.json` and checked in `decode_ccsds.rs` (#756, #762); see NOTICE.md.",
+    ),
+    (
+        "spectral_complex_t63_data_short.grib2",
+        "§7 cut eight octets short of what its T63 truncation needs (#2062). eccodes \
+         2.34.1 reads past the section's end and reports the source fixture's average; \
+         fieldglass refuses a §7 too short for its truncation rather than read past it. \
+         The refusal is checked in `spectral_counts.rs`; see NOTICE.md.",
+    ),
+    (
+        "spectral_simple_t63_data_short.grib2",
+        "§7 cut eight octets short of what its T63 truncation needs (#2062). eccodes \
+         2.34.1 errors \"Data section size mismatch\" and its snapshot holds no values; \
+         fieldglass refuses it too. The refusal is checked in `spectral_counts.rs`.",
     ),
     (
         "matrix_reshape_16x31.grib2",

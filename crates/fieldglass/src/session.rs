@@ -5901,6 +5901,7 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         packing: reader.packing_label(index).map(str::to_string),
         size_label: msg.gds().and_then(|g| g.size_label()),
         truncation: reader.synthesis_truncation(index).map(Into::into),
+        counts_disagree: reader.spectral_counts_disagree(index),
         // From ECMWF's or NCEP's PDS extension, which the scan read (#1793).
         // The identity still compares the extension's octets whole (#994).
         ensemble_member: reader.ensemble_member(index).ok().flatten(),
@@ -6451,6 +6452,7 @@ fn grib2_message(
         supports,
         size_label: msg.gds().size_label(),
         truncation: reader.synthesis_truncation(index).map(Into::into),
+        counts_disagree: reader.spectral_counts_disagree(index),
         // What the identity's `ensemble_member` is read from, so the two agree.
         ensemble_member: msg.pds().ensemble_member().map(|(_, member)| member),
         // And the identity's `derived_forecast`, worded (#1850).

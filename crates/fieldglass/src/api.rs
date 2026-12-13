@@ -1502,6 +1502,31 @@ api_type! {
         /// message list can show it before anything is decoded. `None` for
         /// everything else.
         pub truncation: Option<SpectralTruncation>,
+        /// Set when a spectral message disagrees with its own truncation and
+        /// is read by the truncation anyway (#2062): which of its counts
+        /// differ from what the truncation holds, or how many octets its data
+        /// section carries past the last value the truncation reads. A host
+        /// shows it beside the message, as the file is damaged and its map is
+        /// the reading the truncation gives. `None` for a message whose counts
+        /// agree, and for every message that is not spherical-harmonic.
+        ///
+        /// A GRIB2 message states the count of a truncation `T`,
+        /// `(T+1)(T+2)`, as §3's number of data points and §5's number of
+        /// values, and template 5.51 states its unpacked subset's count, `TS`.
+        /// A GRIB1 message states none, so only its data section's length is
+        /// held to the truncation. A message whose data section is too short
+        /// for its truncation is not noted here, whatever its counts say:
+        /// decoding it is refused, and the refusal says why. Read from the section
+        /// headers, so a message list can show it before anything is decoded.
+        /// The reader's prose, for showing; it may be reworded.
+        ///
+        /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+        /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
+        /// the way in, and the declarations make it optional, as with
+        /// [`originating_centre_code`](Self::originating_centre_code).
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
+        pub counts_disagree: Option<String>,
         /// Which member of an ensemble the message is: the perturbation number
         /// of GRIB2 templates 4.1 and 4.11 (§4 octet 36) and of the chemistry
         /// and aerosol members 4.41, 4.43, 4.45 and 4.47 (#1395). Two members
@@ -1739,6 +1764,8 @@ api_type! {
         pub size_label: Option<String>,
         /// As [`MessageInfo::truncation`].
         pub truncation: Option<SpectralTruncation>,
+        /// As [`MessageInfo::counts_disagree`]. Added in 0.7.0.
+        pub counts_disagree: Option<String>,
         /// As [`MessageInfo::ensemble_member`].
         pub ensemble_member: Option<u8>,
         /// As [`MessageInfo::derived_forecast`]. Added in 0.6.2.
@@ -2691,6 +2718,7 @@ impl From<MessageInfo> for MessageListing {
             supports,
             size_label,
             truncation,
+            counts_disagree,
             ensemble_member,
             derived_forecast,
             forecast_hours,
@@ -2722,6 +2750,7 @@ impl From<MessageInfo> for MessageListing {
             supports,
             size_label,
             truncation,
+            counts_disagree,
             ensemble_member,
             derived_forecast,
             forecast_hours,
