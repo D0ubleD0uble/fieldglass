@@ -498,6 +498,13 @@ const SUBJECTS: &[(&str, &str)] = &[
     // red on this subject alone. RING ordering; the NESTED fixtures differ only
     // in a permutation the reader undoes.
     ("healpix", "healpix_n4_ring.grib2"),
+    // DWD's ICON-D2 2 m temperature on §3.101 (#1985): a grid that names
+    // itself and carries no coordinates, with none attached. Its placement is
+    // `grid_unresolved`, its values decode as one row of 542,040 cells under a
+    // §6 bitmap, and every operation that needs a position refuses it. A host
+    // that mapped the new placement onto `unsupported`, or that tried to
+    // place the row as a raster, is red on this subject alone.
+    ("icon", "icon_d2_t_2m.grib2"),
 ];
 
 /// GRIB1 subjects, kept separate because the fixture directory differs.
@@ -3024,7 +3031,7 @@ mod tests {
         let listings = recorded_of(&suite, Op::MessageListing);
         assert_eq!(
             listings.len(),
-            16,
+            17,
             "a listing per GRIB subject, the band-limited spectral one, two derived forecasts \
              (#1850), and two refusals"
         );

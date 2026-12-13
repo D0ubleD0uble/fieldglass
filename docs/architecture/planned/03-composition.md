@@ -33,11 +33,12 @@ provisional ones.
 classDiagram
     direction LR
     class UnstructuredTemplate {
-        <<planned #1985>>
-        +u8 shape_of_the_earth
+        <<shipped #1985>>
+        +u8 shape_of_earth
         +u32 number_of_grid_used
         +u8 number_of_grid_in_reference
         +bytes16 uuid_of_h_grid
+        +u32 number_of_points
     }
     GridTemplate --> UnstructuredTemplate
     class Session {
@@ -51,7 +52,7 @@ classDiagram
         Unplaceable
         Unsupported
         PredefinedUnresolved
-        GridUnresolved planned #1985
+        GridUnresolved shipped #1985
     }
     Session ..> SpatialIndex : builds from matched CLAT and CLON
     Session ..> Placement : grid_unresolved until coordinates match

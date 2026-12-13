@@ -282,6 +282,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib2/tests/fixtures/southern_lambert.grib2` | 7 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `B: samples/0.6.0/calendars.nc` | 10 |
 | `F: crates/fieldglass/tests/fixtures/uv_members.grib1`, `crates/fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1` | 11 |
+| `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
 
 ---
 
@@ -922,6 +923,26 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
 
 ---
 
+## 12. An ICON field says where its positions are (#1985)
+
+The template, the values and the `grid_unresolved` placement are held by
+`crates/fieldglass-grib2/tests/unstructured_grid.rs`, the eccodes snapshots of
+the three ICON fixtures and `crates/fieldglass/tests/placement.rs`; the
+reason's wording by `extension/src/test/suite/unrenderable.test.ts`. What no
+test sees is the panel around it.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2`.** DWD's
+ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
+
+- [ ] **The message lists, and the panel says why it isn't drawn.** Open it
+      with *Open With…*, *Fieldglass Viewer*. Message `#0` is listed as `TMP`.
+      In place of the Render button the panel
+      reads that the grid's cell positions are in a separate file, which
+      Fieldglass can't open alongside this one yet. Failure looks like
+      `this message can't be drawn`, a Render button, or an error.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -931,6 +952,9 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
   them on committed fixtures against what `grib_ls -w` keeps, and the
   conformance suite's `find_messages` and `variable` cases replay them through
   the napi addon and the browser package.
+- **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
+  host handles a placement value it doesn't know, and #1984 is the epic the
+  ICON work belongs to; neither changes what a user sees beyond section 12.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this
@@ -955,6 +979,14 @@ NCEP's ensemble extension (UGRD `p1`, VGRD `p5`).
   (`location`, `help`, `cause`) are covered by
   `extension/src/test/suite/structured-errors.test.ts` and the browser
   conformance run.
+- **#1809, the page scripts as bundled modules.** Nothing a user sees is
+  meant to change, and every other section of this plan opens the render
+  panel or the file page, so it runs the bundled scripts from the installed
+  `.vsix`. A missing or broken bundle shows there as a panel that never
+  draws. The whole Electron suite runs both pages' scripts, and
+  `extension/src/test/suite/page-scripts.test.ts` holds the CSP, the one
+  nonce'd script per page, the JSON data block and the `localResourceRoots`.
+  The packaged smoke test opens a render panel from the built `.vsix`.
 - **#1974, `Format` detects TIFF and BUFR.** Nothing reads either yet, and
   the addon's `detectBytes` still answers `unknown` for both, so the extension
   shows a TIFF or BUFR file's first bytes as it did before. The detection rules

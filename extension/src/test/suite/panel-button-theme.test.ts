@@ -173,7 +173,7 @@ suite("Render panel buttons follow the theme (#1118)", function () {
         if (m && m.type === "test:buttons") reads.splice(0).forEach((r) => r(m));
       });
       const page = html(panel.webview);
-      const nonce = /<script nonce="([^"]+)">/.exec(page)?.[1];
+      const nonce = /<script nonce="([^"]+)"/.exec(page)?.[1];
       assert.ok(nonce, "the dump page has a nonce'd script");
       // The page's script asks for the VS Code API once; hand the same one
       // to the reader.

@@ -28,6 +28,7 @@ import type { FieldglassApi } from "../../extension";
 import { loadNative } from "../../native";
 import { resolveRerenderOptions } from "../../provider";
 import { renderImagePanelHtml, type PanelField } from "../../render-panel";
+import { asWebviewUri, fakeWebview } from "./fake-webview";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -126,7 +127,7 @@ suite("Imported color tables", () => {
     const native = loadNative();
     assert.ok(native, "native binding required");
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       { grid: { label: "latlon" }, reprojectable: true } as unknown as PanelField,
       "summary",
       [...native.colormaps(), ...importedPickerColormaps()],
@@ -168,6 +169,7 @@ suite("Imported color tables", () => {
       webview: {
         html: "",
         cspSource: "vscode-webview:",
+        asWebviewUri,
         onDidReceiveMessage: () => ({ dispose: () => undefined }),
         postMessage: () => Promise.resolve(true),
       },

@@ -123,8 +123,8 @@ pub use fieldglass_core::{
 pub use gds::{
     GDS_SECTION_NUMBER, GaussianTemplate, GridDefinitionSection, GridTemplate, LambertTemplate,
     LatLonTemplate, SCAN_ALTERNATE_ROWS, SCAN_J_CONSECUTIVE, SpaceViewTemplate,
-    SphericalHarmonicTemplate, parse_grid_definition, undo_alternate_reduced_rows,
-    undo_alternate_rows,
+    SphericalHarmonicTemplate, UnstructuredTemplate, parse_grid_definition,
+    undo_alternate_reduced_rows, undo_alternate_rows,
 };
 pub use ids::{IDS_MIN_LEN, IDS_SECTION_NUMBER, IdentificationSection, parse_identification};
 pub use is::{
@@ -137,7 +137,9 @@ pub use pds::{
     StatisticalProcessing, Template40, Template48, Template411, TimeRangeSpec, TypedInterval,
     parse_product_definition, scaled_value_f64,
 };
-pub use reader::{Grib2Message, Grib2Reader, MatrixField, MessagePrefix};
+pub use reader::{
+    CoordinateAxis, Grib2Message, Grib2Reader, MatrixField, MessagePrefix, UnstructuredCoordinate,
+};
 pub use reduced_resolution::{DecodeOptions, ReducedRaster};
 pub use section::{SECTION_HEADER_LEN, SectionHeader, parse_section_header};
 pub use spectral::{SpectralCoefficients, decode_spectral_complex, decode_spectral_simple};

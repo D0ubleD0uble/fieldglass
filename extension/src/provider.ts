@@ -11,7 +11,10 @@ import {
   type PickerColormap,
 } from "./color-tables";
 import { HandleLeases, HeldHandles } from "./handle-leases";
-import { escapeHtml, FOCUS_RING_CSS, nonce } from "./html";
+import { escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags } from "./html";
+import { type EditorPageData, refreshedP1Value } from "./webview/editor/shared";
+// The P1 box's refresh, which the file page runs, is tested from here.
+export { refreshedP1Value } from "./webview/editor/shared";
 import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from "./problems";
 import {
   loadNative,
@@ -542,10 +545,11 @@ export class FieldglassEditorProvider
     // Scripts must be enabled so the webview can request and paint a 2-D
     // render of a message's decoded grid. The CSP set in renderHtml is the
     // security boundary — see the comment there for the policy itself.
-    // `localResourceRoots: []` makes the no-external-resources boundary
-    // explicit: the CSP (`default-src 'none'`) already blocks loads, and this
-    // ensures nothing can be served from disk even if the CSP is later relaxed.
-    panel.webview.options = { enableScripts: true, localResourceRoots: [] };
+    // `localResourceRoots` holds only the folder of the pages' bundled
+    // scripts (#1809): the CSP (`default-src 'none'`) blocks every other load,
+    // and this ensures nothing else can be served from disk even if the CSP
+    // is later relaxed.
+    panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] };
     this.writeEditorPage(document, panel);
     this.redrawRenderPanelsOnOpen(document);
 
@@ -1097,7 +1101,7 @@ export class FieldglassEditorProvider
       "fieldglass.render",
       titleOf(meta),
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
-      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [] }
+      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] }
     );
     // Every message in the file is a candidate "field B" for a difference map
     // (#239) and a V component (#241); the pickers only appear when there are
@@ -1816,7 +1820,7 @@ export class FieldglassEditorProvider
       "fieldglass.render",
       titleOf(initialVar),
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
-      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [] },
+      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] },
     );
     let slice: SlicePanelData = { variables, initial };
     // The handle the page's variable list was read from. A changed file's
@@ -3724,29 +3728,6 @@ function renderDatasetBody(
  *  bi-Fourier one, which has no raster at all, is `"no_raster"`. A template
  *  this build does not model (`"unsupported"`) is not offered either: nothing
  *  decodes it. This used to be a list of family names here. */
-/** What the dormant P1 edit box shows after an edit re-lists the file: the
- *  raw octet the edit writes, or `null` to leave the box alone where a
- *  one-octet edit means nothing. Never `forecastHours`, which is normalized:
- *  under a 3-hourly unit it reads 12 for a P1 of 4, and saving the refreshed
- *  box untouched tripled the lead. Serialized into the table's script
- *  (`refreshedP1Value.toString()`), so it must not reference anything outside
- *  itself. */
-export function refreshedP1Value(m: Pick<MessageListing, "identification">): string | null {
-  const id = m.identification;
-  switch (id.edition) {
-    case "grib1":
-      return id.p1Octet != null ? String(id.p1Octet) : null;
-    case "grib2":
-      // Edition 2 has no P1 octet (#773).
-      return null;
-    default: {
-      const unreachable: never = id;
-      void unreachable;
-      return null;
-    }
-  }
-}
-
 /** The Packing cell: the binding's friendly label for the identifier, the
  *  identifier itself without a binding, and "unknown" — the word the library
  *  used to send in band — where the data section's header could not be read
@@ -3779,6 +3760,11 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid">
       return unsupportedGridReason(m.grid?.label);
     case "predefined_unresolved":
       return "the message names a predefined grid that Fieldglass doesn't have.";
+    case "grid_unresolved":
+      // A GRIB2 §3.101 grid, such as ICON's, names its grid and leaves the
+      // cell positions to other files (DWD's CLAT and CLON). Choosing them
+      // is #1987.
+      return "the grid's cell positions are in a separate file, which Fieldglass can't open alongside this one yet.";
     case "no_raster": {
       const grid = m.grid;
       if (grid == null) return "the message states no grid.";
@@ -3959,8 +3945,9 @@ export function renderHtml(
 
   // Webview Content-Security-Policy. The CSP IS the security boundary that
   // makes enabling scripts safe: it blocks every loader except the webview's
-  // own origin and a per-document nonce for our single inline script. No
-  // 'unsafe-inline' on script-src, no 'unsafe-eval' anywhere. Image sources
+  // own origin and a per-document nonce for the page's one script, the
+  // bundled `out/webview/editor.js` (#1809). No 'unsafe-inline' on
+  // script-src, no 'unsafe-eval' anywhere. Image sources
   // include `blob:` and `data:` because the canvas-painted render may be
   // exported via `toDataURL()` for save-image affordances later, and `data:`
   // covers small inline tile previews. `style-src` keeps `'unsafe-inline'`
@@ -3972,186 +3959,7 @@ export function renderHtml(
     `img-src ${webview.cspSource} blob: data:`,
   ].join("; ");
 
-  const script = `
-    <script nonce="${cspNonce}">
-      (function () {
-        const vscode = acquireVsCodeApi();
-        // Every message carries the page's number. A revert writes the page
-        // again, and what the old page sent names rows of the old file, so the
-        // provider drops it (#1217).
-        const PAGE = ${JSON.stringify(page)};
-        function post(m) { vscode.postMessage(Object.assign({}, m, { page: PAGE })); }
-        const editable = ${editable ? "true" : "false"};
-        ${refreshedP1Value.toString()}
-
-        // One status line for every message's Render (#1628).
-        function setStatus(text) {
-          const el = document.getElementById('grib-render-status');
-          if (el) el.textContent = text;
-        }
-
-        // What stays at the top as the page scrolls: the GRIB hint and status
-        // (#1628), and each table's column headers while that table passes
-        // under them (#1716).
-        //
-        // A table sits in a box that scrolls sideways, and position: sticky
-        // sticks to the nearest box that scrolls, so a header row inside it
-        // would still scroll away with the page. The headers that stay are a
-        // copy instead, fixed to the window outside that box. It follows the
-        // table: the same column widths, the same sideways scroll, and it
-        // slides up and away with the table's last row. Screen readers read
-        // the table's own headers, so the copy is hidden from them.
-        (function stickToTop() {
-          const head = document.querySelector('.table-head');
-          const tables = [];
-          document.querySelectorAll('.table-scroll').forEach((wrap) => {
-            const table = wrap.querySelector(':scope > table');
-            if (!table || !table.tHead) return;
-            const box = document.createElement('div');
-            box.className = 'stuck-cols';
-            box.setAttribute('aria-hidden', 'true');
-            box.hidden = true;
-            const copy = document.createElement('table');
-            copy.appendChild(table.tHead.cloneNode(true));
-            box.appendChild(copy);
-            document.body.appendChild(box);
-            tables.push({ wrap, table, box, copy });
-          });
-          if (!head && tables.length === 0) return;
-
-          function place() {
-            // Where what stays at the top ends: under the head, or the
-            // window's top on a page without one.
-            const line = head ? head.getBoundingClientRect().bottom : 0;
-            // Every measurement first, then every move, so a page of several
-            // tables lays out once per scroll rather than once per table.
-            const at = tables.map((t) => ({
-              cols: t.table.tHead.getBoundingClientRect(),
-              all: t.table.getBoundingClientRect(),
-              wrap: t.wrap.getBoundingClientRect(),
-              width: t.wrap.clientWidth,
-              scrolled: t.wrap.scrollLeft,
-            }));
-            tables.forEach((t, k) => {
-              const m = at[k];
-              const under = m.cols.top < line && m.all.bottom > line;
-              t.box.hidden = !under;
-              if (!under) return;
-              t.box.style.top = Math.min(line, m.all.bottom - m.cols.height) + 'px';
-              t.box.style.left = m.wrap.left + 'px';
-              t.box.style.width = m.width + 'px';
-              t.copy.style.transform = 'translateX(' + (-m.scrolled) + 'px)';
-            });
-          }
-
-          function size() {
-            let tallest = 0;
-            for (const t of tables) {
-              const real = t.table.tHead.rows[0].cells;
-              const mine = t.copy.tHead.rows[0].cells;
-              t.copy.style.width = t.table.getBoundingClientRect().width + 'px';
-              for (let k = 0; k < real.length && k < mine.length; k++) {
-                mine[k].style.width = real[k].getBoundingClientRect().width + 'px';
-              }
-              tallest = Math.max(tallest, t.table.tHead.getBoundingClientRect().height);
-            }
-            // A control Tab moves to must not land under what stays at the
-            // top (WCAG 2.4.11), so the page's scroll padding is its height:
-            // the head, which wraps on a narrow editor, and the tallest
-            // header row. 4px more: the focus ring is a 2px outline offset
-            // 1px (FOCUS_RING_CSS), so it reaches 3px above the control, and
-            // without the extra its top line would be drawn under the
-            // headers.
-            const pad = (head ? head.offsetHeight : 0) + tallest + 4;
-            document.documentElement.style.scrollPaddingTop = pad + 'px';
-            place();
-          }
-
-          size();
-          window.addEventListener('scroll', place, { passive: true });
-          for (const t of tables) t.wrap.addEventListener('scroll', place, { passive: true });
-          if (typeof ResizeObserver === 'function') {
-            const watch = new ResizeObserver(size);
-            if (head) watch.observe(head);
-            for (const t of tables) {
-              watch.observe(t.wrap);
-              watch.observe(t.table);
-            }
-          }
-          window.addEventListener('resize', size);
-        })();
-
-        function attach() {
-          document.querySelectorAll('button.render-btn').forEach((el) => {
-            el.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              const idx = Number(el.getAttribute('data-message-index'));
-              if (!Number.isFinite(idx)) return;
-              setStatus('Decoding message ' + idx + '…');
-              post({ type: 'decodeGrid', messageIndex: idx });
-            });
-          });
-          // NetCDF: open the slice-picker render panel for a variable.
-          document.querySelectorAll('button.netcdf-render-btn').forEach((el) => {
-            el.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              const idx = Number(el.getAttribute('data-variable-index'));
-              if (!Number.isFinite(idx)) return;
-              const s = document.getElementById('netcdf-render-status');
-              if (s) s.textContent = 'Opening render…';
-              post({ type: 'renderVariable', variableIndex: idx });
-            });
-          });
-          if (editable) {
-            // Forecast-period inputs send an edit on commit (Enter / blur).
-            document.querySelectorAll('input.p1-input').forEach((el) => {
-              el.addEventListener('change', () => {
-                const idx = Number(el.getAttribute('data-message-index'));
-                const v = Number(el.value);
-                if (!Number.isFinite(v) || v < 0 || v > 255 || !Number.isInteger(v)) {
-                  return;
-                }
-                post({ type: 'edit-p1', messageIndex: idx, value: v });
-              });
-            });
-          }
-        }
-
-        window.addEventListener('message', (event) => {
-          const msg = event.data;
-          if (!msg || typeof msg.type !== 'string') return;
-          // An answer to a request an earlier page sent (#1219): its row and
-          // variable numbers are the old file's.
-          if (msg.page !== PAGE) return;
-          if (msg.type === 'renderOpened') {
-            if (typeof msg.variableIndex === 'number') {
-              const s = document.getElementById('netcdf-render-status');
-              if (s) s.textContent = 'Opened render in a new tab.';
-            } else {
-              setStatus('Opened render of message ' + msg.messageIndex + ' in a new tab.');
-            }
-            return;
-          }
-          if (msg.type === 'gridError') {
-            setStatus('Render of message ' + msg.messageIndex + ' failed: ' + msg.error);
-            return;
-          }
-          if (editable && msg.type === 'update' && Array.isArray(msg.messages)) {
-            for (const m of msg.messages) {
-              const el = document.querySelector('input.p1-input[data-message-index="' + m.index + '"]');
-              const p1 = refreshedP1Value(m);
-              if (el && document.activeElement !== el && p1 != null) {
-                el.value = p1;
-              }
-            }
-          }
-        });
-
-        attach();
-        post({ type: 'ready' });
-      })();
-    </script>
-  `;
+  const script = pageScriptTags(webview, cspNonce, "editor", { page, editable } satisfies EditorPageData);
 
   return `<!DOCTYPE html>
 <html lang="en">
