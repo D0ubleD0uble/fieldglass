@@ -439,6 +439,10 @@ terms:
     parameter tables are generated from the definitions shipped with ecCodes
     (https://github.com/ecmwf/eccodes), © ECMWF, licensed under the Apache
     License, Version 2.0. ecCodes' NOTICE is below.
+  * The typeOfLevel names a message filter compares are generated from the
+    definitions shipped with ecCodes (https://github.com/ecmwf/eccodes),
+    © ECMWF, licensed under the Apache License, Version 2.0. ecCodes' NOTICE
+    is below.
 
 The grayscale colormap is a plain black-to-white ramp made here. The NCEP local
 GRIB2 parameter names, and the short names of the WMO parameters, come from
