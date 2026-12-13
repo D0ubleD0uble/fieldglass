@@ -694,9 +694,6 @@ const CP437_HIGH: [char; 128] = [
     '≡', '±', '≥', '≤', '⌠', '⌡', '÷', '≈', '°', '∙', '·', '√', 'ⁿ', '²', '■', '\u{a0}',
 ];
 
-/// The folder the store sits in (see the module documentation), with its
-/// trailing `/`, or empty when the store is at the archive's root or no one
-/// folder holds it.
 /// Whether `name` is one of the files macOS adds to what it zips: a
 /// resource fork under `__MACOSX/`, or a folder's `.DS_Store`.
 fn added_by_macos(name: &str) -> bool {
@@ -704,10 +701,14 @@ fn added_by_macos(name: &str) -> bool {
 }
 
 /// Whether the archive's names separate folders with `\` rather than
-/// `/`: some do and none has a `/`. An archive with both is refused.
+/// `/`: some do and none has a `/`, leaving out what macOS adds. An archive
+/// with both is refused.
 fn backslash_separated(records: &[Record]) -> Result<bool, FieldglassError> {
-    let slash = records.iter().any(|r| r.name.contains('/'));
-    let backslash = records.iter().find(|r| r.name.contains('\\'));
+    // What macOS adds is left out before the names are judged: a junk name
+    // with a backslash says nothing about how the store's names are written.
+    let named = || records.iter().filter(|r| !added_by_macos(&r.name));
+    let slash = named().any(|r| r.name.contains('/'));
+    let backslash = named().find(|r| r.name.contains('\\'));
     match (slash, backslash) {
         (true, Some(r)) => Err(FieldglassError::Parse(format!(
             "ZIP entry {} separates its folders with a backslash, and other entries with a \
@@ -719,6 +720,9 @@ fn backslash_separated(records: &[Record]) -> Result<bool, FieldglassError> {
     }
 }
 
+/// The folder the store sits in (see the module documentation), with its
+/// trailing `/`, or empty when the store is at the archive's root or no one
+/// folder holds it.
 fn store_folder(entries: &BTreeMap<String, Entry>) -> String {
     // A marker at the root has no slash, so it is never under one folder,
     // and the archive stays rooted at its root.
@@ -1270,6 +1274,21 @@ mod tests {
         // And a store zipped inside its folder that way is rooted there.
         let zip = build(&[stored("air.zarr\\.zgroup", b"{}")]).open().unwrap();
         assert_eq!(zip.root_folder(), Some("air.zarr"));
+    }
+
+    /// A resource fork whose name holds a backslash is macOS's, so it does
+    /// not make the store's `/` names look mixed.
+    #[test]
+    fn a_backslash_under_macosx_does_not_refuse_the_store() {
+        let zip = build(&[
+            stored("air.zarr/.zgroup", b"{}"),
+            stored("air.zarr/t/0.0", b"c"),
+            stored("__MACOSX/air.zarr/._odd\\name", b"\0\x05\x16\x07"),
+        ])
+        .open()
+        .unwrap();
+        assert_eq!(zip.root_folder(), Some("air.zarr"));
+        assert_eq!(zip.list("").unwrap(), [".zgroup", "t/0.0"]);
     }
 
     #[test]
