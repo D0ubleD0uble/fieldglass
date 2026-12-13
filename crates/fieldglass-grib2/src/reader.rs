@@ -1391,7 +1391,12 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// HEALPix, whose grid comes from its `Nside`. §3.61/62/63 bi-Fourier is
     /// rasterless too and is deliberately **not** here: recovering its grid
     /// needs an inverse bi-Fourier transform this build does not have, so it
-    /// stays a refusal rather than becoming a wrong picture.
+    /// stays a refusal rather than becoming a wrong picture. For the same
+    /// reason a HEALPix message whose template places its pixels some way this
+    /// build does not (a missing `Lo`, a grid point position other than the
+    /// pixel centers, or a scanning mode other than 0) answers `None` too, and
+    /// [`synthesize_message_global`](Self::synthesize_message_global) refuses
+    /// it (#2061).
     ///
     /// Cheap on purpose: it reads §3 and decodes nothing, so a host with a
     /// geometry-only path (an overlay projection, a message list) can ask where
@@ -1402,6 +1407,9 @@ impl<S: ByteSource> Grib2Reader<S> {
             Synthesis::Spectral(truncation) => {
                 fieldglass_core::sht::spectral_render_grid(truncation)
             }
+            // A grid that cannot be placed lands nowhere, so no grid is
+            // answered for it, and `synthesize_message_global` refuses it.
+            Synthesis::Healpix(t) if t.placement_refusal().is_some() => return None,
             Synthesis::Healpix(t) => fieldglass_core::healpix::healpix_render_grid(t.nside),
         })
     }
@@ -1505,9 +1513,21 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// HEALPix one. A message that is not a synthesis family cannot fail here
     /// at all: it answers `Ok(None)` before anything is decoded.
     ///
-    /// The pixel-count mismatch [`fieldglass_core::healpix::resample_to_global`]
-    /// can report is **not** reachable through this call, and is reported
-    /// rather than unwrapped only so the arm is total:
+    /// A HEALPix message is refused before anything is decoded when its
+    /// template places the pixels some way this build does not: `Lo` coded
+    /// missing, or a reserved or missing grid point position or scanning-mode
+    /// bit, is [`FieldglassError::Parse`]; a defined grid point position other
+    /// than 4 or a defined scanning-mode bit is
+    /// [`FieldglassError::UnsupportedSection`]. The error names the value.
+    /// [`synthesis_grid`](Self::synthesis_grid) answers `None` for the same
+    /// messages, so no grid is declared for a field that is never produced.
+    ///
+    /// The pixel-count mismatch
+    /// [`fieldglass_core::healpix::resample_to_global_rotated`] can report is
+    /// **not** reachable through this call, and is reported rather than
+    /// unwrapped only so the arm is total. Its other refusal, a longitude that
+    /// is not finite, cannot arise either: `lon_first` is four octets over a
+    /// million. As for the count:
     /// [`decode_message_values`](Self::decode_message_values) already
     /// cross-checks `12·Nside²` against §3's own point count, and §3.150 parsing
     /// refuses `Nside = 0` and a non-power-of-two `Nside` under NESTED.
@@ -1528,15 +1548,25 @@ impl<S: ByteSource> Grib2Reader<S> {
                 (grid, values.into_iter().map(Some).collect())
             }
             Synthesis::Healpix(t) => {
+                if let Some(refusal) = t.placement_refusal() {
+                    return Err(refusal);
+                }
                 let pixels = self.decode_message_values(message_index)?;
-                fieldglass_core::healpix::resample_to_global(t.nside, t.nested, &pixels)
-                    .ok_or_else(|| {
-                        FieldglassError::Parse(format!(
-                            "HEALPix field has {} values, not the 12*{}^2 its geometry declares",
-                            pixels.len(),
-                            t.nside
-                        ))
-                    })?
+                // Turned by the stated `lon_first`: §3.150 octets 36-39 place
+                // the grid, and 45 is only the usual value (#2061).
+                fieldglass_core::healpix::resample_to_global_rotated(
+                    t.nside,
+                    t.nested,
+                    t.lon_first,
+                    &pixels,
+                )
+                .ok_or_else(|| {
+                    FieldglassError::Parse(format!(
+                        "HEALPix field has {} values, not the 12*{}^2 its geometry declares",
+                        pixels.len(),
+                        t.nside
+                    ))
+                })?
             }
         };
         // Two derivations of the same grid: this one from the transform or the
