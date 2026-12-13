@@ -94,7 +94,7 @@ classDiagram
     GridGeometry --> GeostationaryParams
     GridGeometry --> Lookup : #437
     GridGeometry --> Spectral : truncation
-    GridGeometry --> Healpix : Nside
+    GridGeometry --> Healpix : Nside, ordering, Lo
     GridGeometry --> Unsupported : label
 
     class Lookup {
@@ -128,8 +128,9 @@ different truncations land on the same raster and really do combine, while two
 HEALPix fields at different `Nside` don't. But it isn't the size the file
 states, and a message view that reported only the synthesized raster would be
 describing Fieldglass rather than the data. So the native size should survive
-beside it, in two planned variants: a `Healpix` carrying `Nside`, and a
-`Spectral` carrying its truncation. `GridDefinition::size_label` reads those
+beside it, in two planned variants: a `Healpix` carrying `Nside`, its ordering and
+`Lo` (the longitude that turns the grid, #2061), and a `Spectral` carrying its
+truncation. `GridDefinition::size_label` reads those
 numbers today. Deriving `Georef` from the variants is untracked.
 
 The grid also limits what a spectral field can show. 720 × 361 carries
