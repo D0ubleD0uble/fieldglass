@@ -1197,8 +1197,8 @@ impl Ifd {
     ///
     /// As [`decode_block`](Self::decode_block), and also
     /// [`ArrayError::StoredChunkTooLarge`] for a compressed block stored as
-    /// more than twice 256 MiB, before it is read, and whatever
-    /// the source returns.
+    /// more than 512 MiB, twice what a block may decode to, before it is
+    /// read, and whatever the source returns.
     pub fn read_block<S: ByteSource + ?Sized>(
         &self,
         source: &S,

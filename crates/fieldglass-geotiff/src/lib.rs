@@ -78,9 +78,9 @@
 //!   it: the `GDAL_NODATA` value, or 0.
 //!
 //! Each block decodes to at most what it holds (a tile, or a strip of
-//! `rows_per_strip` rows), and no block may hold more than 256 MiB. A stream that decodes to more, or to less than its
-//! block needs, is refused, so a few bytes can't ask for a great deal of
-//! memory.
+//! `rows_per_strip` rows), and no block may hold more than 256 MiB. A
+//! stream that decodes to more, or to less than its block needs, is
+//! refused, so a few bytes can't ask for a great deal of memory.
 //!
 //! Imagery is not decoded (owner decision on #1975): an RGB, palette, YCbCr
 //! or other color image, or a JPEG-compressed one, is refused with that
@@ -138,8 +138,8 @@
 //!   `GDAL_METADATA`, any tag this crate doesn't read) whose value runs past
 //!   the end of the file or has the wrong type is ignored, and its entry kept;
 //! - a next-IFD offset after the first IFD that leads to an IFD that can't
-//!   be read, to one already read (a loop), or past the 65,536th ends the
-//!   chain at the IFD that holds it;
+//!   be read, to one already read (a loop), or to one past the 65,536th
+//!   ends the chain at the IFD that holds it;
 //! - missing byte counts for one strip or tile per plane are computed, as
 //!   libtiff computes them, and so is the count of an image's one strip when
 //!   libtiff judges the stored one wrong: 0, or, uncompressed, past the end
@@ -217,8 +217,9 @@ pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErro
 // itself, so a caller can call its methods, the group and array descriptions
 // it lists, what it leaves out and why, each band's unpacking, and the
 // placement of a slice and its scan, with `SOURCE_ONLY`, the label of one
-// drawn in its own raster. `ArrayError` is the payload of `FieldglassError::Array`, which
-// the decode returns for a block or region too large or out of range.
+// drawn in its own raster. `ArrayError` is the payload of
+// `FieldglassError::Array`, which the decode returns for a block or region
+// too large or out of range.
 pub use fieldglass_core::Scan;
 pub use fieldglass_core::array::{
     ArrayDescription, ArrayError, ArraySource, CfUnpacking, Group, LeftOut, LeftOutCause,
