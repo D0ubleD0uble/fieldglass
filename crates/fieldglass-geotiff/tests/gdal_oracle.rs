@@ -1,4 +1,4 @@
-//! The structure this crate reads, checked against GDAL 3.12.2 on twenty-two
+//! The structure this crate reads, checked against GDAL 3.12.2 on twenty-five
 //! `gdal_translate` layouts of one real CHIRPS crop (`tests/fixtures/`, built
 //! by `tools/build_geotiff_fixtures.py`; provenance in `NOTICE.md`).
 //!
@@ -10,6 +10,8 @@
 //!
 //! The fixtures are embedded with `include_bytes!`, so the suite runs under
 //! `wasm32-wasip1`, which can't open an absolute path.
+
+mod common;
 
 use fieldglass_geotiff::{
     Block, BlockLayout, ByteOrder, Ifd, SampleType, Tiff, TiffVariant, ValueLocation,
@@ -58,6 +60,10 @@ const FIXTURES: &[Fixture] = &[
     fixture!("planar_strips_be_f64_3band_deflate_pred3"),
     fixture!("chunky_tiles_be_i32_3band_deflate_pred2"),
     fixture!("cog_f32_zstd22"),
+    // Added for the array source (#1980).
+    fixture!("nodata_frac_f32"),
+    fixture!("nodata_nan_f32"),
+    fixture!("scaled_i16_3band"),
 ];
 
 fn read(fixture: &Fixture) -> Tiff {
@@ -173,11 +179,24 @@ fn structure_matches_gdalinfo() {
                 .unwrap_or_default();
             assert_eq!(gdal_overviews, overview_sizes, "{what}: overviews");
 
-            // No-data: GDAL's number, our text.
+            // No-data: GDAL's number, our text, and our value in the band's
+            // type. GDAL reports a Float32 band's no-data rounded for
+            // display (-9999.9 for -9999.900390625) and NaN as text.
             match (&band["noDataValue"], base.gdal_nodata()) {
                 (Value::Null, None) => {}
+                (Value::String(nan), Some(ours)) if nan == "NaN" => {
+                    assert!(ours.parse::<f64>().unwrap().is_nan(), "{what}: nodata");
+                    assert!(base.nodata().unwrap().to_f64().is_nan(), "{what}: nodata");
+                }
                 (gdal, Some(ours)) => {
-                    assert_eq!(gdal.as_f64(), ours.parse::<f64>().ok(), "{what}: nodata");
+                    let gdal = gdal.as_f64().unwrap();
+                    let ours_value = base.nodata().unwrap().to_f64();
+                    if base.sample_type() == Some(SampleType::F32) {
+                        assert_eq!(f64::from(gdal as f32), ours_value, "{what}: nodata");
+                    } else {
+                        assert_eq!(Some(gdal), ours.parse::<f64>().ok(), "{what}: nodata");
+                        assert_eq!(gdal, ours_value, "{what}: nodata");
+                    }
                 }
                 (gdal, None) => panic!("{what}: GDAL has no-data {gdal} and we have none"),
             }
@@ -490,4 +509,100 @@ fn every_committed_fixture_is_compared() {
     let mut listed: Vec<&str> = FIXTURES.iter().map(|f| f.name).collect();
     listed.sort_unstable();
     assert_eq!(on_disk, listed);
+}
+
+/// Headers before data, against GDAL's COG validator
+/// (`cog_layout.ref.json`). It finds nothing wrong with the layout of every
+/// fixture but one, and those have their headers first. The one is
+/// `tiles_le_f32_mask_overviews`, whose overviews `gdaladdo` appended after
+/// the full-resolution data: the validator reports that data out of order,
+/// and its overview IFDs come after it, so its headers are not first. A
+/// file laid out data first is not either (#1980).
+#[test]
+fn headers_come_before_data_where_gdals_validator_finds_the_layout_sound() {
+    let layout: Value = serde_json::from_str(include_str!("fixtures/cog_layout.ref.json")).unwrap();
+    let checked = layout["fixtures"].as_object().unwrap();
+    let mut out_of_order = Vec::new();
+    for f in FIXTURES {
+        let report = &checked[f.name];
+        let sound = report["errors"].as_array().unwrap().is_empty();
+        let tiff = Tiff::read(f.tif).unwrap();
+        assert_eq!(tiff.headers_before_data(), sound, "{}: {report}", f.name);
+        if !sound {
+            out_of_order.push(f.name);
+        }
+    }
+    assert_eq!(checked.len(), FIXTURES.len());
+    assert_eq!(out_of_order, ["tiles_le_f32_mask_overviews"]);
+
+    // The test builder lays the data area before every IFD.
+    let s = common::CLASSIC_LE;
+    let data_first = common::build(s, &[common::strip_image(s, 4, 1, 4)]);
+    assert!(!Tiff::read(&data_first.bytes).unwrap().headers_before_data());
+}
+
+/// A classic little-endian 2 x 2 image in two strips, its IFD at byte 8 and
+/// everything else laid out in `order`: `"counts"` (the strip byte-count
+/// array), `"offsets"` (the strip offset array) and `"data"` (both strips).
+/// Each array is two LONGs, so it is stored out of line.
+fn laid_out(order: &[&str]) -> Vec<u8> {
+    let entries: u64 = 6;
+    let ifd_end = 8 + 2 + entries * 12 + 4;
+    let mut at = ifd_end;
+    let mut place = std::collections::HashMap::new();
+    for part in order {
+        place.insert(*part, at);
+        at += 8;
+    }
+    let (counts, offsets, data) = (place["counts"], place["offsets"], place["data"]);
+    let long = |v: u64| u32::try_from(v).unwrap().to_le_bytes();
+    let mut bytes = b"II\x2a\x00".to_vec();
+    bytes.extend_from_slice(&long(8));
+    bytes.extend_from_slice(&u16::try_from(entries).unwrap().to_le_bytes());
+    let mut entry = |tag: u16, kind: u16, count: u32, value: u64| {
+        bytes.extend_from_slice(&tag.to_le_bytes());
+        bytes.extend_from_slice(&kind.to_le_bytes());
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.extend_from_slice(&long(value));
+    };
+    entry(256, 4, 1, 2);
+    entry(257, 4, 1, 2);
+    entry(258, 3, 1, 8);
+    entry(273, 4, 2, offsets);
+    entry(278, 4, 1, 1);
+    entry(279, 4, 2, counts);
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.resize(usize::try_from(at).unwrap(), 0);
+    let mut put = |where_: u64, values: [u64; 2]| {
+        for (i, v) in values.into_iter().enumerate() {
+            let start = usize::try_from(where_).unwrap() + 4 * i;
+            bytes[start..start + 4].copy_from_slice(&long(v));
+        }
+    };
+    put(offsets, [data, data + 2]);
+    put(counts, [2, 2]);
+    bytes
+}
+
+/// Every header byte counts, the out-of-line values among them: a block
+/// address array or byte-count array stored after the first block makes a
+/// file whose IFD comes first still not headers-first (#1980).
+#[test]
+fn an_out_of_line_value_after_the_data_is_a_header_after_it() {
+    let read = |order: &[&str]| Tiff::read(&laid_out(order)).unwrap();
+    let first = read(&["counts", "offsets", "data"]);
+    assert_eq!(
+        first.ifds()[0]
+            .read_region(
+                &laid_out(&["counts", "offsets", "data"])[..],
+                &[0..1, 0..2, 0..2]
+            )
+            .unwrap()
+            .len(),
+        4
+    );
+    assert!(first.headers_before_data());
+    for order in [["counts", "data", "offsets"], ["offsets", "data", "counts"]] {
+        assert!(!read(&order).headers_before_data(), "{order:?}");
+    }
 }

@@ -28,7 +28,7 @@ use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex, detect_from
 use fieldglass_core::{LonLatBox, Resampling, SourceGrid, TargetRaster, colormap::Palette, warp};
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
 use fieldglass_core::{
-    array::{ArraySource, AttributeValue, CfUnpacking, ElementType, attribute},
+    array::{ArraySource, AttributeValue, ElementType, attribute},
     cf::{
         AxisKind, RenderableArray, axis_by_name_alone, curvilinear_pair, renderable_arrays,
         slice_placement_with_absent, values_out_of_range,
@@ -1079,11 +1079,12 @@ fn whole_numbers(source: &dyn ArraySource, array: &RenderableArray) -> bool {
     ) {
         return false;
     }
-    let attributes = source
-        .array(&array.name)
-        .map(|d| d.attributes.as_slice())
-        .unwrap_or_default();
-    let unpacking = CfUnpacking::from_attributes(attributes);
+    // The rule over the whole array: a container whose parts unpack by
+    // different rules gives none, and then not every value is whole.
+    let whole: Vec<std::ops::Range<u64>> = array.dims.iter().map(|d| 0..d.length).collect();
+    let Some(unpacking) = source.unpacking(&array.name, &whole) else {
+        return false;
+    };
     let whole = |v: f64| v.is_finite() && v.fract() == 0.0;
     whole(unpacking.scale()) && whole(unpacking.offset())
 }
@@ -1361,7 +1362,7 @@ fn single_value(source: &dyn ArraySource, name: &str) -> Option<f64> {
         _ => return None,
     };
     let raw = source.read_region(name, &region).ok()?;
-    let physical = CfUnpacking::from_attributes(&array.attributes).apply_owned(raw);
+    let physical = source.unpacking(name, &region)?.apply_owned(raw);
     match physical.as_slice() {
         [Some(value)] if value.is_finite() => Some(*value),
         _ => None,
@@ -1622,12 +1623,7 @@ fn cell_through(
         .find(|v| v.name == array)
         .ok_or_else(|| no_such_array(array, vars.len()))?;
     let region = line_region(var, along_dim as usize, indices, false)?;
-    let raw = source.read_region(&var.name, &region)?;
-    let attributes = source
-        .array(&var.name)
-        .map(|d| d.attributes.as_slice())
-        .unwrap_or_default();
-    let mut physical = CfUnpacking::from_attributes(attributes).apply_owned(raw);
+    let mut physical = read_physical(source, &var.name, &region)?;
     // A non-finite value is not a value, as `pack_values` treats it on a line.
     Ok(physical.pop().flatten().filter(|v| v.is_finite()))
 }
@@ -1665,12 +1661,7 @@ pub fn line_through(
     let region = line_region(var, along, indices, true)?;
     // A region with every axis but one a single index comes back as
     // exactly the points on the line, in index order.
-    let raw = source.read_region(&var.name, &region)?;
-    let attributes = source
-        .array(&var.name)
-        .map(|d| d.attributes.as_slice())
-        .unwrap_or_default();
-    let physical = CfUnpacking::from_attributes(attributes).apply_owned(raw);
+    let physical = read_physical(source, &var.name, &region)?;
     let (values, mask, stats) = pack_values(&physical, options);
     let dimension = var.dims[along].name.clone();
     let coordinates = axis_coordinates(source, &dimension, var.dims[along].length);
@@ -1884,7 +1875,9 @@ fn axis_coordinates(source: &dyn ArraySource, dimension: &str, length: u64) -> O
     let raw = source
         .read_region(dimension, std::slice::from_ref(&whole))
         .ok()?;
-    let physical = CfUnpacking::from_attributes(&array.attributes).apply_owned(raw);
+    let physical = source
+        .unpacking(dimension, std::slice::from_ref(&whole))?
+        .apply_owned(raw);
     physical
         .into_iter()
         .map(|v| v.filter(|x| x.is_finite()))
@@ -2635,8 +2628,8 @@ fn short_number(v: f64, digits: usize) -> String {
     }
 }
 
-/// One 2-D plane of an array, raw, as `nj` rows (along `y`) of `ni` values
-/// (along `x`).
+/// One 2-D plane of an array, in physical units ([`physical_region`]), as
+/// `nj` rows (along `y`) of `ni` values (along `x`).
 ///
 /// Read as one region — the full extent of the two horizontal axes, one index
 /// of every other — so a container that fetches by chunk fetches only the
@@ -2645,7 +2638,7 @@ fn short_number(v: f64, digits: usize) -> String {
 /// `fieldglass_core::cf::read_plane`'s, the one implementation the NetCDF
 /// reader's own plane read shares.
 #[cfg(any(feature = "netcdf", feature = "zarr"))]
-fn read_plane(
+fn read_plane_physical(
     source: &dyn ArraySource,
     var: &fieldglass_core::cf::RenderableArray,
     y: usize,
@@ -2658,8 +2651,35 @@ fn read_plane(
         y,
         x,
         fixed,
-        |region| source.read_region(&var.name, region),
+        |region| physical_region(source, &var.name, region),
     )?)
+}
+
+/// One region of `array` in physical units: the rule
+/// [`ArraySource::unpacking`] gives for the axes the region holds, applied
+/// once, or, where the values it spans follow different rules (a GeoTIFF's
+/// bands), [`ArraySource::read_region_physical`], which applies each its own
+/// (#1980).
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+fn physical_region(
+    source: &dyn ArraySource,
+    array: &str,
+    region: &[std::ops::Range<u64>],
+) -> Result<Vec<Option<f64>>, fieldglass_core::FieldglassError> {
+    match source.unpacking(array, region) {
+        Some(rule) => Ok(rule.apply_owned(source.read_region(array, region)?)),
+        None => source.read_region_physical(array, region),
+    }
+}
+
+/// [`physical_region`], in this crate's error.
+#[cfg(any(feature = "netcdf", feature = "zarr"))]
+fn read_physical(
+    source: &dyn ArraySource,
+    array: &str,
+    region: &[std::ops::Range<u64>],
+) -> Result<Vec<Option<f64>>, Error> {
+    Ok(physical_region(source, array, region)?)
 }
 
 impl Session {
@@ -3842,18 +3862,13 @@ impl Session {
                 let (y, x) = (y_dim as usize, x_dim as usize);
                 check_slice_request(&var.name, &var.dims, y, x, slice_indices)?;
                 let fixed: Vec<usize> = slice_indices.iter().map(|&i| i as usize).collect();
-                let plane = read_plane(source, var, y, x, &fixed)?;
                 // The CF mask-and-scale, from the array's own attributes, so a
                 // packed `int16` arrives in physical units the way a GRIB field
                 // does. Once: a second `scale_factor` / `add_offset` pass
                 // computes `(raw·s + o)·s + o`, which for the committed CF
                 // fixture turns 250 K into 265.625 K. Every number is finite and
                 // plausible, so nothing downstream can tell.
-                let attributes = source
-                    .array(&var.name)
-                    .map(|d| d.attributes.as_slice())
-                    .unwrap_or_default();
-                let values = CfUnpacking::from_attributes(attributes).apply_owned(plane);
+                let values = read_plane_physical(source, var, y, x, &fixed)?;
                 let placement = a.placement(var, y, x)?;
                 let ni = u32::try_from(var.dims[x].length).unwrap_or(u32::MAX);
                 let nj = u32::try_from(var.dims[y].length).unwrap_or(u32::MAX);

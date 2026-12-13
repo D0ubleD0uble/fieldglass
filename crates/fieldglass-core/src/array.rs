@@ -1321,6 +1321,59 @@ pub trait ArraySource {
         false
     }
 
+    /// Where the 2-D slice of `array` on axes `(y_dim, x_dim)` sits, when
+    /// the container states it itself rather than through CF attributes
+    /// and coordinate arrays (#1980).
+    ///
+    /// `None` by default, which is the honest answer for a container whose
+    /// placement is read from its attributes and coordinates: NetCDF and
+    /// Zarr. A container that answers `Some` for a slice has
+    /// [`crate::cf::slice_placement`] and
+    /// [`crate::cf::slice_placement_with_absent`] return that answer
+    /// unchanged, with no CF rule consulted and no coordinate read, once the
+    /// array and the two axes have been checked. `None` for a slice leaves
+    /// the CF precedence to place it. A GeoTIFF answers for its image's
+    /// `(y, x)` axes from its own tags; `Some(Err(_))` is how it refuses a
+    /// placement its tags state wrongly. `y_dim` and `x_dim` are positions
+    /// in the array's own axes, as `slice_placement` takes them.
+    fn stated_placement(
+        &self,
+        array: &str,
+        y_dim: usize,
+        x_dim: usize,
+    ) -> Option<Result<crate::cf::SlicePlacement, crate::FieldglassError>> {
+        let _ = (array, y_dim, x_dim);
+        None
+    }
+
+    /// The CF mask-and-scale that turns the stored values of `array` over
+    /// `region` into physical ones (#1980). `region` is the one a
+    /// [`read_region`](Self::read_region) of those values takes: a range
+    /// per axis, in the array's declared order.
+    ///
+    /// Every value a read of `region` returns follows the rule this gives.
+    /// `None` when the container holds no array `array`, or when no one
+    /// rule does: the values the region covers follow different rules, as
+    /// a GeoTIFF's bands may each state their own scale and offset, so a
+    /// region of one band has a rule and a region across two bands that
+    /// differ has none. A caller given `None` for an array the container
+    /// holds reads through
+    /// [`read_region_physical`](Self::read_region_physical), which applies
+    /// each value its own rule. A container may also answer `None` for a
+    /// region that is not one of the array (an axis missing or out of
+    /// range), which a read of it refuses anyway.
+    ///
+    /// The default is [`CfUnpacking::from_attributes`] over the array's own
+    /// attributes, whatever `region` is, and is `None` only for an array the
+    /// container does not hold. A container that overrides this to answer
+    /// `None` for a region of an array it holds overrides
+    /// `read_region_physical` too.
+    fn unpacking(&self, array: &str, region: &[Range<u64>]) -> Option<CfUnpacking> {
+        let _ = region;
+        self.array(array)
+            .map(|description| CfUnpacking::from_attributes(&description.attributes))
+    }
+
     /// One array's description, by its path-qualified name.
     ///
     /// The default descends the tree through [`Group::array_qualified`] and
@@ -1335,18 +1388,35 @@ pub trait ArraySource {
 
     /// [`read_region`](Self::read_region) with the array's CF mask-and-scale
     /// applied — see [`CfUnpacking`] for the rule and the order it runs in.
+    ///
+    /// The default takes the rule for the region from
+    /// [`unpacking`](Self::unpacking).
+    ///
+    /// # Errors
+    ///
+    /// What `read_region` returns, and [`FieldglassError::Parse`](crate::FieldglassError::Parse)
+    /// for an array the container does not hold when `read_region` has not
+    /// already refused it. The default also refuses,
+    /// as [`FieldglassError::UnsupportedSection`](crate::FieldglassError::UnsupportedSection),
+    /// a region `unpacking` gives no one rule for, which a container that
+    /// answers so overrides this to read.
     fn read_region_physical(
         &self,
         array: &str,
         region: &[Range<u64>],
     ) -> Result<Vec<Option<f64>>, crate::FieldglassError> {
         let raw = self.read_region(array, region)?;
-        let rule = self
-            .array(array)
-            .map(|description| CfUnpacking::from_attributes(&description.attributes))
-            .ok_or_else(|| {
-                crate::FieldglassError::Parse(format!("this container holds no array {array:?}"))
-            })?;
+        if self.array(array).is_none() {
+            return Err(crate::FieldglassError::Parse(format!(
+                "this container holds no array {array:?}"
+            )));
+        }
+        let rule = self.unpacking(array, region).ok_or_else(|| {
+            crate::FieldglassError::UnsupportedSection(format!(
+                "no one scale and offset applies across this region of {array:?}; read it in \
+                 parts"
+            ))
+        })?;
         Ok(rule.apply_owned(raw))
     }
 }
