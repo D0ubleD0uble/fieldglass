@@ -349,11 +349,11 @@ fn a_wrf_origin_that_is_not_finite_is_refused_like_a_masked_one() {
     assert_refused(
         &wrf(f64::NAN),
         "t",
-        &["coordinate \"XLAT\" is NaN at flat index 0"],
+        &["coordinate \"XLAT\" is NaN at its first point"],
     );
     assert_refused(
         &wrf(f64::INFINITY),
         "t",
-        &["coordinate \"XLAT\" is inf at flat index 0"],
+        &["coordinate \"XLAT\" is inf at its first point"],
     );
 }

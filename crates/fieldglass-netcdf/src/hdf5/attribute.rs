@@ -27,6 +27,7 @@ use crate::classic;
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::{ArrayError, UnreadAttributeNames};
 use fieldglass_core::bytes::ByteSource;
+use fieldglass_core::quoted;
 
 const MSG_ATTRIBUTE: u16 = 0x000C;
 const MSG_ATTRIBUTE_INFO: u16 = 0x0015;
@@ -508,7 +509,7 @@ impl std::fmt::Display for UnreadCut {
             .names
             .iter()
             .take(NAMED_UNREAD)
-            .map(|n| format!("{n:?}"))
+            .map(|n| quoted(n))
             .collect();
         let total = self.names.len() + self.unnamed;
         let more = total - shown.len();

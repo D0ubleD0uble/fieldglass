@@ -359,5 +359,10 @@ pub use fieldglass_core::color_table::{ColorTable, CptError, parse_cpt};
 /// rather than implementing a second color path (ADR-0006 decision 3).
 #[cfg(feature = "render")]
 pub use fieldglass_core::colormap::{Colormap, PALETTE_LUT_LEN, Palette, ScaleMode, colormaps};
+// Not advertised API: it exists so the napi and wasm hosts, which depend only
+// on this crate, quote a name the way the engine does (#1659). Its output is
+// wording for a message, not a format.
+#[doc(hidden)]
+pub use fieldglass_core::quoted;
 #[cfg(feature = "render")]
 pub use shader::{GLSL, shader_index, shader_mask, shader_values};

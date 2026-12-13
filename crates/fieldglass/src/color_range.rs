@@ -395,7 +395,8 @@ pub(crate) fn scale_is_log10(name: Option<&str>) -> Result<bool, Error> {
         None | Some("linear") => Ok(false),
         Some("log10") => Ok(true),
         Some(other) => Err(Error::invalid_option(format!(
-            "unknown scale mode {other:?} (expected \"linear\" or \"log10\")"
+            "unknown scale mode {other} (expected \"linear\" or \"log10\")",
+            other = fieldglass_core::quoted(other)
         ))),
     }
 }
