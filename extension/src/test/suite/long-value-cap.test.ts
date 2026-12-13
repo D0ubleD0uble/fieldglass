@@ -9,11 +9,11 @@
 // the reason in Variables not decoded.
 
 import * as assert from "assert";
-import type * as vscode from "vscode";
 
 import { escapeHtml } from "../../html";
 import type { DatasetMeta } from "../../native";
 import { ATTR_FULL_LIMIT, cutAtCharacter, formatByteSize, renderHtml } from "../../provider";
+import { fakeWebview } from "./fake-webview";
 
 function dataset(over: Partial<DatasetMeta>): DatasetMeta {
   return {
@@ -24,7 +24,7 @@ function dataset(over: Partial<DatasetMeta>): DatasetMeta {
 }
 
 function page(d: DatasetMeta): string {
-  return renderHtml({ cspSource: "" } as unknown as vscode.Webview, "netcdf", "x.nc", undefined, d, undefined, false);
+  return renderHtml(fakeWebview(), "netcdf", "x.nc", undefined, d, undefined, false);
 }
 
 /** The `<div class="long-value-full">` bodies on the page, as written. */

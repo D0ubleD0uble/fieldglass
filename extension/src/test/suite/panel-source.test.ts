@@ -35,6 +35,7 @@ import {
   type RealPanel,
   waitUntil,
 } from "./real-panel";
+import { fakeWebview } from "./fake-webview";
 
 const ZARR_FIXTURES = () => path.join(extensionPath(), "..", "crates", "fieldglass-zarr", "tests", "fixtures");
 
@@ -289,7 +290,7 @@ suite("A render panel names its file or store (#1038)", function () {
       grid: null,
     };
     const html = renderImagePanelHtml(
-      { cspSource: "" } as unknown as vscode.Webview,
+      fakeWebview(),
       meta,
       "summary",
       [],
