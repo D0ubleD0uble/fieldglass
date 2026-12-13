@@ -1321,3 +1321,28 @@ eccodes 2.34.1, which decodes a 3.101 message's values and reports no
 latitude or longitude for it. `grib_dump -j` writes the temperature's masked
 cells as eccodes' `missingValue` (9999) rather than `null`, so the script
 reads 9999 as masked when its count is exactly `numberOfMissing`.
+
+## `spd1_mvm1_seed_missing.grib2`, `spd2_mvm1_seeds_missing.grib2`, `spd2_bitmap_leading_masked.grib2` (#2067)
+
+Template 5.3 (complex packing with spatial differencing) where the points that
+would hold the differencing seeds are missing. The seeds go on the first
+`order` points that carry a value, so a missing leading point must not take one.
+Each is 20 × 10 = 200 points on a regular lat/lon grid, a synthetic smooth
+field, 12 bits per value:
+
+| Fixture | Order | Missing |
+|---|---|---|
+| `spd1_mvm1_seed_missing.grib2` | 1 | management 1; indexes 0 and 57 |
+| `spd2_mvm1_seeds_missing.grib2` | 2 | management 1; indexes 0, 1 and 133 |
+| `spd2_bitmap_leading_masked.grib2` | 2 | §6 bitmap; indexes 0, 1, 2 and 90 |
+
+Built by `tools/build_grib2_spd_missing_seed_fixtures.py` with the `eccodes`
+PyPI wheel (**2.48.0**), whose encoder writes management 1 itself when the
+values hold the `missingValue`. The value oracle is `<name>_expected.json`:
+every decoded value from the wheel (`null` for a missing point), compared point
+by point in `tests/decode_complex_missing.rs`. The wheel, not the pinned 2.34.1,
+because eccodes fixed bugs in this area after the pin (ECC-1926 in 2.39 and
+ECC-2191 in 2.48). The pinned 2.34.1 CLI decodes all three to the same values
+at every point (the builder checks and records it in each file's `source`), so
+there is no known divergence. The `.eccodes.ref.json` metadata snapshots stay on
+the pin. eccodes and its samples are released under the Apache 2.0 license.
