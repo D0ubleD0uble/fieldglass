@@ -4,10 +4,12 @@
     "absolute": 1e-9
   },
   "errorCodes": [
+    "ambiguous_variable",
     "closed",
     "decode",
     "invalid_option",
     "no_such_message",
+    "no_such_variable",
     "not_fetched",
     "short_read",
     "unsupported",
@@ -48,7 +50,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -89,7 +93,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -239,7 +245,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -360,7 +368,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -481,7 +491,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -602,7 +614,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -677,7 +691,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -757,7 +773,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -832,7 +850,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -912,7 +932,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -987,7 +1009,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -1068,7 +1092,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -1149,7 +1175,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -1249,7 +1277,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -1349,7 +1379,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 0.0,
@@ -1392,7 +1424,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -1429,7 +1463,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -1466,7 +1502,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -1503,7 +1541,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 8,
@@ -1582,7 +1622,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -1642,7 +1684,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -1763,7 +1807,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -1884,7 +1930,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -2005,7 +2053,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -2126,7 +2176,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -2247,7 +2299,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -2288,7 +2342,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -2438,7 +2494,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -2559,7 +2617,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -2680,7 +2740,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -2801,7 +2863,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -2876,7 +2940,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -2956,7 +3022,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -3031,7 +3099,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -3111,7 +3181,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -3186,7 +3258,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -3267,7 +3341,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -3348,7 +3424,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 64,
@@ -3448,7 +3526,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 64,
@@ -3548,7 +3628,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 0.0,
@@ -3591,7 +3673,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 92.44444444444444,
@@ -3634,7 +3718,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -3671,7 +3757,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -3708,7 +3796,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 0,
@@ -3755,7 +3845,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -3810,7 +3902,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -3931,7 +4025,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -4052,7 +4148,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -4173,7 +4271,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -4294,7 +4394,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -4415,7 +4517,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -4456,7 +4560,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -4671,7 +4777,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -4857,7 +4965,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -5043,7 +5153,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -5229,7 +5341,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -5304,7 +5418,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -5384,7 +5500,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -5459,7 +5577,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -5539,7 +5659,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -5614,7 +5736,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -5695,7 +5819,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -5776,7 +5902,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 64,
@@ -5876,7 +6004,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 64,
@@ -5976,7 +6106,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 0.0,
@@ -6019,7 +6151,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 92.44444444444444,
@@ -6062,7 +6196,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -6099,7 +6235,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -6136,7 +6274,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 8,
@@ -6215,7 +6355,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -6275,7 +6417,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -6461,7 +6605,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -6647,7 +6793,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -6833,7 +6981,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -7019,7 +7169,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -7205,7 +7357,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -7246,7 +7400,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "MSLET",
@@ -7396,7 +7552,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -7517,7 +7675,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -7638,7 +7798,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -7759,7 +7921,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -7834,7 +7998,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -7914,7 +8080,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -7989,7 +8157,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -8069,7 +8239,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -8144,7 +8316,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -8225,7 +8399,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -8306,7 +8482,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 65,
@@ -8406,7 +8584,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 65,
@@ -8506,7 +8686,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -8543,7 +8725,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 46.83247311335374,
@@ -8586,7 +8770,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -8623,7 +8809,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -8660,7 +8848,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 11,
@@ -8748,7 +8938,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -8803,7 +8995,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -8924,7 +9118,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -9045,7 +9241,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -9166,7 +9364,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -9287,7 +9487,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -9408,7 +9610,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -9449,7 +9653,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -9599,7 +9805,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -9720,7 +9928,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -9841,7 +10051,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -9962,7 +10174,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -10037,7 +10251,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -10117,7 +10333,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -10192,7 +10410,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -10272,7 +10492,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -10347,7 +10569,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -10428,7 +10652,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -10509,7 +10735,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 30,
@@ -10609,7 +10837,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 30,
@@ -10709,7 +10939,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -10746,7 +10978,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -10783,7 +11017,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -10820,7 +11056,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -10857,7 +11095,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 10,
@@ -10942,7 +11182,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -11002,7 +11244,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -11123,7 +11367,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -11244,7 +11490,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -11365,7 +11613,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -11486,7 +11736,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -11607,7 +11859,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -11648,7 +11902,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -11798,7 +12054,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -11919,7 +12177,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -12040,7 +12300,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -12161,7 +12423,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -12236,7 +12500,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -12316,7 +12582,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -12391,7 +12659,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -12471,7 +12741,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -12546,7 +12818,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -12627,7 +12901,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -12708,7 +12984,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -12808,7 +13086,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -12908,7 +13188,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -12945,7 +13227,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -12982,7 +13266,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -13019,7 +13305,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -13056,7 +13344,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 0,
@@ -13103,7 +13393,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -13158,7 +13450,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -13279,7 +13573,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -13400,7 +13696,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -13521,7 +13819,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -13642,7 +13942,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -13763,7 +14065,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -13804,7 +14108,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -13938,7 +14244,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -14043,7 +14351,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -14148,7 +14458,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -14253,7 +14565,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -14295,7 +14609,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -14342,7 +14658,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -14384,7 +14702,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -14431,7 +14751,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -14473,7 +14795,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -14554,7 +14878,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -14635,7 +14961,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -14735,7 +15063,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -14835,7 +15165,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -14872,7 +15204,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -14909,7 +15243,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -14946,7 +15282,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -14983,7 +15321,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 0,
@@ -15030,7 +15370,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -15081,7 +15423,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -15186,7 +15530,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -15291,7 +15637,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -15396,7 +15744,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -15501,7 +15851,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -15606,7 +15958,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -15647,7 +16001,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -15778,7 +16134,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -15899,7 +16257,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -16020,7 +16380,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -16141,7 +16503,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -16216,7 +16580,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -16296,7 +16662,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -16371,7 +16739,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -16451,7 +16821,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -16526,7 +16898,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -16607,7 +16981,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -16688,7 +17064,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 361,
@@ -16788,7 +17166,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 361,
@@ -16888,7 +17268,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 0.0,
@@ -16931,7 +17313,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 520.0,
@@ -16974,7 +17358,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 20.0,
@@ -17017,7 +17403,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 380.0,
@@ -17060,7 +17448,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 8,
@@ -17139,7 +17529,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -17199,7 +17591,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -17320,7 +17714,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -17441,7 +17837,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -17562,7 +17960,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -17683,7 +18083,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -17804,7 +18206,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -17845,7 +18249,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -17976,7 +18382,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -18097,7 +18505,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -18218,7 +18628,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -18339,7 +18751,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -18414,7 +18828,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -18494,7 +18910,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -18569,7 +18987,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -18649,7 +19069,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -18724,7 +19146,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -18805,7 +19229,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -18886,7 +19312,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 14,
@@ -18986,7 +19414,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 14,
@@ -19086,7 +19516,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 0.0,
@@ -19129,7 +19561,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 18.77777777777778,
@@ -19172,7 +19606,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 0.7222222222222223,
@@ -19215,7 +19651,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 13.722222222222223,
@@ -19258,7 +19696,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 9,
@@ -19340,7 +19780,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -19395,7 +19837,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -19516,7 +19960,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -19637,7 +20083,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -19758,7 +20206,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -19879,7 +20329,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -20000,7 +20452,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -20041,7 +20495,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -20175,7 +20631,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -20280,7 +20738,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -20385,7 +20845,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -20490,7 +20952,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -20532,7 +20996,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -20579,7 +21045,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -20621,7 +21089,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -20668,7 +21138,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -20710,7 +21182,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -20791,7 +21265,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -20872,7 +21348,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -20914,7 +21392,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -20956,7 +21436,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -20993,7 +21475,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -21030,7 +21514,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -21067,7 +21553,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -21104,7 +21592,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -21150,7 +21640,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -21192,7 +21684,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -21297,7 +21791,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -21402,7 +21898,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -21507,7 +22005,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -21612,7 +22112,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -21717,7 +22219,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -21758,7 +22262,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "2t",
@@ -21896,7 +22402,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -22017,7 +22525,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -22138,7 +22648,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -22259,7 +22771,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -22334,7 +22848,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -22414,7 +22930,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -22489,7 +23007,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -22569,7 +23089,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -22644,7 +23166,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -22725,7 +23249,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -22806,7 +23332,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 5,
@@ -22906,7 +23434,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 5,
@@ -23006,7 +23536,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -23043,7 +23575,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -23080,7 +23614,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -23117,7 +23653,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -23154,7 +23692,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 9,
@@ -23236,7 +23776,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -23291,7 +23833,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -23412,7 +23956,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -23533,7 +24079,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -23654,7 +24202,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -23775,7 +24325,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -23896,7 +24448,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "messages",
@@ -23937,7 +24491,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "WIND",
@@ -24075,7 +24631,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -24196,7 +24754,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -24317,7 +24877,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -24438,7 +25000,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -24513,7 +25077,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -24593,7 +25159,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -24668,7 +25236,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -24748,7 +25318,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -24823,7 +25395,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -24904,7 +25478,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -24985,7 +25561,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 95,
@@ -25085,7 +25663,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 95,
@@ -25185,7 +25765,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -25222,7 +25804,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "i": 65.22455255090016,
@@ -25265,7 +25849,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -25302,7 +25888,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -25339,7 +25927,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 7,
@@ -25415,7 +26005,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "levelCount": 3,
@@ -25470,7 +26062,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -25591,7 +26185,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -25712,7 +26308,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -25833,7 +26431,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -25954,7 +26554,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -26075,7 +26677,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "variables",
@@ -26116,7 +26720,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -26222,7 +26828,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -26276,7 +26884,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": []
     },
@@ -26313,7 +26923,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -26384,7 +26996,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -26510,7 +27124,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -26753,7 +27369,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -26879,7 +27497,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -27122,7 +27742,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": "360_day",
@@ -27191,7 +27813,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -27256,7 +27880,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "addressing": "variables",
@@ -27297,7 +27923,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -27403,7 +28031,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -27457,7 +28087,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": []
     },
@@ -27494,7 +28126,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -27565,7 +28199,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -27691,7 +28327,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -27820,7 +28458,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -27946,7 +28586,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -28075,7 +28717,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -28144,7 +28788,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -28209,7 +28855,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": "360_day",
@@ -28260,7 +28908,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -28312,7 +28962,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -28449,7 +29101,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -28677,7 +29331,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -28728,7 +29384,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -28780,7 +29438,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -28860,7 +29520,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -28940,7 +29602,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": "standard",
@@ -28990,7 +29654,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -29040,7 +29706,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -29091,7 +29759,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": "360",
@@ -29141,7 +29811,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": "1, 2",
@@ -29191,7 +29863,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "calendar": null,
@@ -29241,7 +29915,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -29390,7 +30066,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -29539,7 +30217,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -29688,7 +30368,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "MSLET",
@@ -29837,7 +30519,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -29986,7 +30670,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -30135,7 +30821,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -30268,7 +30956,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -30398,7 +31088,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -30528,7 +31220,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -30661,7 +31355,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "2t",
@@ -30798,7 +31494,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "WIND",
@@ -30935,7 +31633,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -31068,7 +31768,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "VGRD",
@@ -31217,7 +31919,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "VGRD",
@@ -31366,7 +32070,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -31408,7 +32114,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -31450,7 +32158,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31493,7 +32203,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31539,7 +32251,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31585,7 +32299,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31634,7 +32350,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31677,7 +32395,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31726,7 +32446,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31772,7 +32494,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31818,7 +32542,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31864,7 +32590,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31907,7 +32635,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31950,7 +32680,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -31996,7 +32728,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32042,7 +32776,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -32084,7 +32820,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32127,7 +32865,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32173,7 +32913,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32219,7 +32961,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32268,7 +33012,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32314,7 +33060,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32360,7 +33108,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32403,7 +33153,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -32445,7 +33197,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32491,7 +33245,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -32533,7 +33289,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32576,7 +33334,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32619,7 +33379,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32662,7 +33424,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32705,7 +33469,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32751,7 +33517,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32794,7 +33562,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32840,7 +33610,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -32886,7 +33658,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "10v",
@@ -33024,7 +33798,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "VGRD",
@@ -33162,7 +33938,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -33205,7 +33983,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": [
@@ -33251,7 +34031,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": [
@@ -33297,7 +34079,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -33340,7 +34124,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -33386,7 +34172,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": [
@@ -33435,7 +34223,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -33481,7 +34271,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "derivedForecast": null,
@@ -33524,11 +34316,1650 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
           "code": "no_such_message",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "uv_mismatch_grib1/find_messages/every",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib1/find_messages/short_name",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": {
+            "oneOf": [
+              "10v"
+            ]
+          },
+          "levelType": null,
+          "level": null,
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib1/find_messages/two_levels",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": {
+            "oneOf": [
+              "10v"
+            ]
+          },
+          "levelType": null,
+          "level": {
+            "oneOf": [
+              "850",
+              "10"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib1/find_messages/none_of_two_levels",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": {
+            "noneOf": [
+              "850",
+              "10"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib1/find_messages/level_not_step",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": {
+            "oneOf": [
+              "850"
+            ]
+          },
+          "step": {
+            "noneOf": [
+              "6"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        2
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib1/find_messages/level_missing",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": {
+            "oneOf": [
+              "missing"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib2/find_messages/level_as_a_number",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": {
+            "oneOf": [
+              "10.0",
+              "0.30"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        0,
+        1,
+        3,
+        5,
+        6,
+        7,
+        8,
+        12,
+        13
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib2/find_messages/every_key",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": {
+            "oneOf": [
+              "VGRD"
+            ]
+          },
+          "levelType": {
+            "oneOf": [
+              "Specified height above ground (m)"
+            ]
+          },
+          "level": {
+            "noneOf": [
+              "0.3"
+            ]
+          },
+          "step": {
+            "oneOf": [
+              "204"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        1,
+        5,
+        11,
+        13
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib2/find_messages/named_surface_and_step_text",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": {
+            "oneOf": [
+              "Ground or water surface"
+            ]
+          },
+          "step": {
+            "oneOf": [
+              "+204h"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        9
+      ]
+    },
+    {
+      "id": "uv_mismatch_grib2/find_messages/nothing",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": {
+            "oneOf": [
+              "ugrd"
+            ]
+          },
+          "levelType": null,
+          "level": null,
+          "step": null
+        },
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "uv_members_grib2/find_messages/two_members",
+      "fixture": "fieldglass/tests/fixtures/uv_members.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": {
+            "oneOf": [
+              "VGRD"
+            ]
+          },
+          "levelType": null,
+          "level": {
+            "oneOf": [
+              "2"
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "uv_derived_grib2/find_messages/member_and_derived",
+      "fixture": "fieldglass/tests/fixtures/uv_derived.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": {
+            "oneOf": [
+              "VGRD"
+            ]
+          },
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "+0h"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "id": "nbm_apcp/find_messages/step_at_the_end",
+      "fixture": "fieldglass/tests/fixtures/nbm_core_co_apcp.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "1"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        0
+      ]
+    },
+    {
+      "id": "nbm_apcp/find_messages/step_not_at_the_start",
+      "fixture": "fieldglass/tests/fixtures/nbm_core_co_apcp.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "0"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "tpg100/find_messages/step_at_the_end",
+      "fixture": "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "36"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        0
+      ]
+    },
+    {
+      "id": "tpg100/find_messages/step_range",
+      "fixture": "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "12-36"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": [
+        0
+      ]
+    },
+    {
+      "id": "tpg100/find_messages/step_not_at_the_start",
+      "fixture": "fieldglass/tests/fixtures/ecmwf_ifs_0p25_tpg100.grib2",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": {
+            "oneOf": [
+              "12",
+              "0-36"
+            ]
+          }
+        },
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "error/find_messages/no_values",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": {
+            "oneOf": []
+          },
+          "levelType": null,
+          "level": null,
+          "step": null
+        },
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/find_messages/empty_value",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": {
+            "noneOf": [
+              "10",
+              ""
+            ]
+          },
+          "step": null
+        },
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/find_messages/wrong_addressing",
+      "fixture": "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc",
+      "op": "findMessages",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": {
+          "shortName": null,
+          "levelType": null,
+          "level": null,
+          "step": null
+        },
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "wrong_addressing",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "same_name/variable/whole_name",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "forecast/t2m"
+      },
+      "expect": {
+        "attributesNotRead": null,
+        "coordinatesNotWritten": null,
+        "defaultXDim": 1,
+        "defaultYDim": 0,
+        "detectedTimeDim": null,
+        "detectedXDim": 1,
+        "detectedYDim": 0,
+        "dims": [
+          {
+            "length": 3,
+            "name": "lat"
+          },
+          {
+            "length": 4,
+            "name": "lon"
+          }
+        ],
+        "dtype": "float",
+        "index": 2,
+        "name": "forecast/t2m",
+        "notPlaced": null,
+        "placedByName": null,
+        "units": "K",
+        "wholeNumbers": false
+      }
+    },
+    {
+      "id": "same_name/variable/leading_slash",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "/analysis/t2m"
+      },
+      "expect": {
+        "attributesNotRead": null,
+        "coordinatesNotWritten": null,
+        "defaultXDim": 1,
+        "defaultYDim": 0,
+        "detectedTimeDim": null,
+        "detectedXDim": 1,
+        "detectedYDim": 0,
+        "dims": [
+          {
+            "length": 3,
+            "name": "lat"
+          },
+          {
+            "length": 4,
+            "name": "lon"
+          }
+        ],
+        "dtype": "float",
+        "index": 0,
+        "name": "analysis/t2m",
+        "notPlaced": null,
+        "placedByName": null,
+        "units": "K",
+        "wholeNumbers": false
+      }
+    },
+    {
+      "id": "same_name/variable/root_and_nested",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "msl"
+      },
+      "expect": {
+        "attributesNotRead": null,
+        "coordinatesNotWritten": null,
+        "defaultXDim": 1,
+        "defaultYDim": 0,
+        "detectedTimeDim": null,
+        "detectedXDim": 1,
+        "detectedYDim": 0,
+        "dims": [
+          {
+            "length": 3,
+            "name": "lat"
+          },
+          {
+            "length": 4,
+            "name": "lon"
+          }
+        ],
+        "dtype": "float",
+        "index": 3,
+        "name": "msl",
+        "notPlaced": null,
+        "placedByName": null,
+        "units": "Pa",
+        "wholeNumbers": false
+      }
+    },
+    {
+      "id": "same_name/variable/from_the_root",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "/msl"
+      },
+      "expect": {
+        "attributesNotRead": null,
+        "coordinatesNotWritten": null,
+        "defaultXDim": 1,
+        "defaultYDim": 0,
+        "detectedTimeDim": null,
+        "detectedXDim": 1,
+        "detectedYDim": 0,
+        "dims": [
+          {
+            "length": 3,
+            "name": "lat"
+          },
+          {
+            "length": 4,
+            "name": "lon"
+          }
+        ],
+        "dtype": "float",
+        "index": 3,
+        "name": "msl",
+        "notPlaced": null,
+        "placedByName": null,
+        "units": "Pa",
+        "wholeNumbers": false
+      }
+    },
+    {
+      "id": "error/variable/ambiguous",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "t2m"
+      },
+      "expect": {
+        "error": {
+          "candidates": [
+            "analysis/t2m",
+            "forecast/t2m"
+          ],
+          "code": "ambiguous_variable",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/variable/not_at_the_root",
+      "fixture": "fieldglass/tests/fixtures/netcdf4_same_name_in_groups.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "/t2m"
+      },
+      "expect": {
+        "error": {
+          "code": "no_such_variable",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "grouped/variable/end_of_a_path",
+      "fixture": "fieldglass-netcdf/tests/fixtures/netcdf4_grouped.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "surface_altitude"
+      },
+      "expect": {
+        "attributesNotRead": null,
+        "coordinatesNotWritten": null,
+        "defaultXDim": 1,
+        "defaultYDim": 0,
+        "detectedTimeDim": null,
+        "detectedXDim": null,
+        "detectedYDim": null,
+        "dims": [
+          {
+            "length": 3,
+            "name": "PRODUCT/scanline"
+          },
+          {
+            "length": 4,
+            "name": "PRODUCT/ground_pixel"
+          }
+        ],
+        "dtype": "float",
+        "index": 0,
+        "name": "PRODUCT/SUPPORT_DATA/surface_altitude",
+        "notPlaced": null,
+        "placedByName": null,
+        "units": "m",
+        "wholeNumbers": false
+      }
+    },
+    {
+      "id": "ersst/variable/root",
+      "fixture": "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "sst"
+      },
+      "expect": {
+        "attributesNotRead": null,
+        "coordinatesNotWritten": null,
+        "defaultXDim": 3,
+        "defaultYDim": 2,
+        "detectedTimeDim": 0,
+        "detectedXDim": 3,
+        "detectedYDim": 2,
+        "dims": [
+          {
+            "length": 1,
+            "name": "time"
+          },
+          {
+            "length": 1,
+            "name": "lev"
+          },
+          {
+            "length": 89,
+            "name": "lat"
+          },
+          {
+            "length": 180,
+            "name": "lon"
+          }
+        ],
+        "dtype": "float",
+        "index": 0,
+        "name": "sst",
+        "notPlaced": null,
+        "placedByName": null,
+        "units": "degree_C",
+        "wholeNumbers": false
+      }
+    },
+    {
+      "id": "error/variable/no_such_variable",
+      "fixture": "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "SST"
+      },
+      "expect": {
+        "error": {
+          "code": "no_such_variable",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "error/variable/wrong_addressing",
+      "fixture": "fieldglass/tests/fixtures/uv_mismatch.grib1",
+      "op": "variable",
+      "args": {
+        "index": 0,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "bilinear": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "flipY": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": "10v"
+      },
+      "expect": {
+        "error": {
+          "code": "wrong_addressing",
           "hasMessage": true
         }
       }
@@ -33566,7 +35997,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "TMP",
@@ -33700,7 +36133,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -33824,7 +36259,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": {
@@ -33874,7 +36311,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "truncation": {
@@ -33917,7 +36356,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "truncation": {
@@ -33960,7 +36401,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "fullDetail": null,
@@ -34004,7 +36447,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": null
     },
@@ -34041,7 +36486,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -34141,7 +36588,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -34222,7 +36671,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -34322,7 +36773,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -34403,7 +36856,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -34503,7 +36958,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -34584,7 +37041,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -34684,7 +37143,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -34765,7 +37226,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -34865,7 +37328,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -35715,7 +38180,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -36565,7 +39032,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 31,
@@ -36665,7 +39134,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -36782,7 +39253,9 @@
         "reduction": 0,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -36899,7 +39372,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "height": 169,
@@ -36999,7 +39474,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "bounds": [
@@ -37074,7 +39551,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -37155,7 +39634,9 @@
         "reduction": 1,
         "fullStats": false,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "lutLen": 1024,
@@ -37236,7 +39717,9 @@
         "reduction": 1,
         "fullStats": false,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37278,7 +39761,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37320,7 +39805,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -37437,7 +39924,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -37554,7 +40043,9 @@
         "reduction": 1,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37596,7 +40087,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37638,7 +40131,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37680,7 +40175,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37722,7 +40219,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37764,7 +40263,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -37808,7 +40309,9 @@
         "decodeOptions": {
           "dtype": "f16"
         },
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -38619,7 +41122,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -38661,7 +41166,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -38703,7 +41210,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -38745,7 +41254,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -38790,7 +41301,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -38832,7 +41345,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -38886,7 +41401,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -38939,7 +41456,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": []
     },
@@ -38976,7 +41495,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": []
     },
@@ -39013,7 +41534,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -39059,7 +41582,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": []
     },
@@ -39096,7 +41621,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -39146,7 +41673,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "recognized"
     },
@@ -39183,7 +41712,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "swapped"
     },
@@ -39220,7 +41751,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "not_a_pair"
     },
@@ -39257,7 +41790,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "not_a_pair"
     },
@@ -39294,7 +41829,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "not_a_pair"
     },
@@ -39331,7 +41868,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -39373,7 +41912,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -39415,7 +41956,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "recognized"
     },
@@ -39452,7 +41995,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "swapped"
     },
@@ -39489,7 +42034,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "not_a_pair"
     },
@@ -39526,7 +42073,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "not_a_pair"
     },
@@ -39563,7 +42112,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "not_a_pair"
     },
@@ -39600,7 +42151,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -39642,7 +42195,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -39684,7 +42239,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": "not_a_pair"
     },
@@ -39721,7 +42278,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -39763,7 +42322,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "2t",
@@ -39901,7 +42462,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": "2t",
@@ -40039,7 +42602,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "abbreviation": null,
@@ -40192,7 +42757,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -40297,7 +42864,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -40468,7 +43037,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -40513,7 +43084,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -40558,7 +43131,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -40603,7 +43178,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f32",
@@ -40727,7 +43304,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -40769,7 +43348,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -40871,7 +43452,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": "standard",
@@ -40939,7 +43522,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -41003,7 +43588,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -41135,7 +43722,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": "360",
@@ -41203,7 +43792,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": "1, 2",
@@ -41271,7 +43862,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "coordinateCalendar": null,
@@ -41335,7 +43928,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": [
         {
@@ -41402,7 +43997,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "dtype": "f64",
@@ -41515,7 +44112,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41562,7 +44161,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41609,7 +44210,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41654,7 +44257,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41701,7 +44306,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41748,7 +44355,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41793,7 +44402,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41838,7 +44449,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41885,7 +44498,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41932,7 +44547,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": null
+        "closed": null,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -41974,7 +44591,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": true
+        "closed": true,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
@@ -42016,7 +44635,9 @@
         "reduction": null,
         "fullStats": null,
         "decodeOptions": null,
-        "closed": true
+        "closed": true,
+        "filter": null,
+        "name": null
       },
       "expect": {
         "error": {
