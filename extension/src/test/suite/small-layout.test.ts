@@ -50,7 +50,7 @@ async function onPage<T>(file: string, width: string, body: string): Promise<T> 
         done();
       }
     });
-    const page = renderHtml(panel.webview, "netcdf", file, undefined, meta, undefined, false, undefined);
+    const page = renderHtml(panel.webview, "netcdf", file, undefined, meta, undefined, false);
     const nonce = /<script nonce="([^"]+)"/.exec(page)?.[1];
     assert.ok(nonce, "the page has a nonce'd script");
     const memo = `<script nonce="${nonce}">(function(){const a=window.acquireVsCodeApi;let api;window.acquireVsCodeApi=()=>api||(api=a());})();</script>`;

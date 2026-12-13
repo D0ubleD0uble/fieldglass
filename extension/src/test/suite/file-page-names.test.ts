@@ -4,31 +4,19 @@
 // #704 dropped the `/` from the names the panel and the page's Render buttons
 // read, but the page's tables came from the dataset metadata, which still
 // spelled the HDF5 path, so one file showed two spellings of each name. This
-// opens the committed grouped file in the real editor and reads every table on
-// the page it wrote.
+// opens the committed grouped file in the real editor and reads the list of
+// its contents the editor wrote beside the map (#1055).
 
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 
 import { loadNative } from "../../native";
-import { extensionPath, openEditor, provider } from "./real-panel";
+import { extensionPath, inventoryOf, openEditor, provider } from "./real-panel";
 
 const GROUPED = path.join(
   extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures", "netcdf4_grouped.nc",
 );
-
-/** The rows of the table under the `<h2>` titled `title`, each as its cells'
- *  text. */
-function tableRows(html: string, title: string): string[][] {
-  const at = html.indexOf(`<h2>${title}</h2>`);
-  assert.ok(at >= 0, `the page has a ${title} table`);
-  const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(html.slice(at));
-  assert.ok(body, `the ${title} table has a body`);
-  return [...body[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((row) =>
-    [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((cell) => cell[1].trim()),
-  );
-}
 
 suite("The NetCDF file page names group members as the panel does (#1231)", function () {
   this.timeout(60_000);
@@ -47,35 +35,47 @@ suite("The NetCDF file page names group members as the panel does (#1231)", func
     const p = await provider();
     const editor = await openEditor(p, GROUPED);
     try {
+      // The file can be drawn, so the editor lists its contents beside the
+      // map (#1055): each row a variable, its line under the name its
+      // dimensions, and the Dimensions a line of `name: length`.
       const html = editor.html();
-      const buttons = [...html.matchAll(/class="netcdf-render-btn"[^>]*>Render ([^<]*)</g)].map((m) => m[1]);
-      assert.deepStrictEqual(buttons.sort(), panel.map((v) => v.name).sort(), "a Render button per variable");
-
-      const variables = tableRows(html, "Variables");
-      const named = new Map(variables.map((cells) => [cells[0], cells[3]]));
+      const inv = inventoryOf(html);
+      assert.ok(inv, "the editor lists the file's contents");
+      const buttons = inv.rows.filter((r) => r.draws !== null);
+      assert.deepStrictEqual(
+        buttons.map((r) => r.draws).sort(),
+        panel.map((v) => v.index).sort(),
+        "a button per variable the panel draws",
+      );
+      const named = new Map(inv.rows.filter((r) => r.section === "variables" || r.section === "coordinates")
+        .map((r) => [r.name, /^\(([^)]*)\)/.exec(r.meta)?.[1] ?? ""]));
       assert.deepStrictEqual(
         [...named.keys()].sort(),
         [...panel.map((v) => v.name), "time"].sort(),
-        "the Variables table names each variable as its Render button does",
+        "the list names each variable as the panel does",
       );
-      // Each variable's Dimensions column lists the axes the panel steps through.
+      for (const r of buttons) {
+        assert.strictEqual(r.name, panel.find((v) => v.index === r.draws)?.name, "a row names what its button draws");
+      }
+      // Each variable's line lists the axes the panel steps through.
       for (const v of panel) {
         assert.strictEqual(
           named.get(v.name),
           v.dims.map((d) => d.name).join(", "),
-          `${v.name}'s Dimensions column`,
+          `${v.name}'s dimensions`,
         );
       }
 
-      const dimensions = tableRows(html, "Dimensions").map((cells) => cells[0]);
+      const dimensions = inv.sections.find((s) => s.id === "dimensions")?.chips.map((c) => c.split(": ")[0]) ?? [];
       assert.deepStrictEqual(
         dimensions,
         ["time", "PRODUCT/scanline", "PRODUCT/ground_pixel"],
-        "the Dimensions table names a group's dimensions as the panel's axes do",
+        "the Dimensions name a group's dimensions as the panel's axes do",
       );
 
-      // Nothing anywhere in the tables spells the HDF5 path.
-      assert.ok(!/<td[^>]*>\/PRODUCT/.test(html), "no cell starts with `/PRODUCT`");
+      // Nothing in the list spells the HDF5 path.
+      assert.ok(!inv.rows.some((r) => r.name.startsWith("/") || r.meta.includes("/PRODUCT")), "no name starts with `/PRODUCT`");
+      assert.ok(!dimensions.some((d) => d.startsWith("/")), "nor any dimension");
     } finally {
       editor.close();
     }

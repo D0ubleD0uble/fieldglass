@@ -18,7 +18,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 
-import { extensionPath, isType, type Msg, openEditor, openReal, provider, type RealPanel } from "./real-panel";
+import { extensionPath, isType, type Msg, openReal, provider, type RealPanel } from "./real-panel";
 
 /** The unzipped package's `extension/` folder, set by `runPackagedTest.ts`;
  *  unset in the ordinary suite. */
@@ -49,14 +49,19 @@ const FILES: Array<{ format: string; file: () => string; mapLayers?: boolean }> 
 
 const ZARR_STORE = () => fixture("..", "crates", "fieldglass-zarr", "tests", "fixtures", "stores", "cf_v2");
 
-/** The first Render button the editor's page shows, as the message its click
- *  sends: a GRIB message's `decodeGrid` or a NetCDF variable's `renderVariable`. */
-function firstRender(html: string): Msg {
-  const grib = /class="render-btn" data-message-index="(\d+)"/.exec(html);
-  if (grib) return { type: "decodeGrid", messageIndex: Number(grib[1]) };
-  const netcdf = /class="netcdf-render-btn" data-variable-index="(\d+)"/.exec(html);
-  if (netcdf) return { type: "renderVariable", variableIndex: Number(netcdf[1]) };
-  assert.fail("the editor's page offers no Render button");
+/** Draw a field on `panel`, a page the editor or Open Zarr Store wrote, as a
+ *  user does: a file of one field opens drawn, and one of more opens on the
+ *  list of its contents, where a click on the first row that can be drawn
+ *  draws it (#1055). */
+async function drawFirst(panel: RealPanel, what: string): Promise<void> {
+  const first = await panel.waitSent(
+    (m: Msg) => m && (m.type === "gridReady" || m.type === "gridError"),
+    0,
+    `${what}: the first answer`,
+  );
+  if (first.type === "gridReady") return;
+  assert.strictEqual(first.choose, true, `${what}: refused: ${first.error}`);
+  await panel.drive([{ selector: "#inventory button.inv-draw", click: true }]);
 }
 
 /** The panel received a picture and its page painted it, with no page error. */
@@ -114,19 +119,20 @@ suite("The packaged extension opens and draws every format (#1869)", function ()
   }
 
   for (const { format, file, mapLayers } of FILES) {
-    test(`${format}: the first Render draws`, async () => {
+    test(`${format}: the editor draws a field`, async () => {
       const p = await provider();
-      const editor = await openEditor(p, file());
+      // The editor VS Code opens on the file, as a double-click does.
+      const panel = await openReal(
+        p,
+        () => vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(file()), "fieldglass.viewer"),
+        "editor",
+      );
       try {
-        const panel = await openReal(p, () => editor.send(firstRender(editor.html())));
-        try {
-          await assertDrawn(panel, format);
-          if (mapLayers) await assertMapLayers(panel, format);
-        } finally {
-          panel.dispose();
-        }
+        await drawFirst(panel, format);
+        await assertDrawn(panel, format);
+        if (mapLayers) await assertMapLayers(panel, format);
       } finally {
-        editor.close();
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       }
     });
   }
@@ -143,6 +149,7 @@ suite("The packaged extension opens and draws every format (#1869)", function ()
         await vscode.commands.executeCommand("fieldglass.openZarrStore");
       });
       try {
+        await drawFirst(panel, "Zarr");
         await assertDrawn(panel, "Zarr");
       } finally {
         panel.dispose();

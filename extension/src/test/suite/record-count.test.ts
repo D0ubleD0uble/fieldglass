@@ -3,7 +3,8 @@
 //
 // Since #1014 the napi `DimensionMeta.length` carries the resolved record count,
 // but the page printed only `unlimited` for a record dimension. This opens the
-// committed classic files in the real editor and reads the table it wrote.
+// committed classic files in the real editor and reads the dimensions it
+// wrote, in the list beside the map or on the metadata page (#1055).
 
 import * as assert from "assert";
 import * as path from "path";
@@ -12,8 +13,19 @@ import { extensionPath, openEditor, provider } from "./real-panel";
 
 const FIXTURES = path.join(extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures");
 
-/** The Dimensions table's rows, each as its cells' text. */
+/** The Dimensions table's rows, each as its cells' text: name, length and
+ *  kind. A file the editor can draw lists its dimensions beside the map, as
+ *  `name: length` (#1055), read here into the same cells. */
 function dimensionRows(html: string): string[][] {
+  const listed = html.indexOf('data-section="dimensions"');
+  if (listed >= 0) {
+    const chips = /<ul class="inv-chips">([\s\S]*?)<\/ul>/.exec(html.slice(listed));
+    assert.ok(chips, "the Dimensions have a list");
+    return [...chips[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((item) => {
+      const [name, length] = item[1].split(": ");
+      return [name, length, length.endsWith("(unlimited)") ? "record" : "fixed"];
+    });
+  }
   const at = html.indexOf("<h2>Dimensions</h2>");
   assert.ok(at >= 0, "the page has a Dimensions table");
   const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(html.slice(at));

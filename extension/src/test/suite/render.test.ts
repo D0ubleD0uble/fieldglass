@@ -36,6 +36,7 @@ import {
   lineIndices,
   listVariables,
   readable,
+  sliceInventory,
   refreshedP1Value,
   resolveGribCompare,
   resolveInterval,
@@ -44,6 +45,7 @@ import {
   type GridReadyMessage,
 } from "../../provider";
 import { loadNative, type MessageListing, type RenderOptions } from "../../native";
+import { inventoryHtml } from "../../inventory";
 import {
   buildGraticule,
   flattenLonLatLines,
@@ -1223,7 +1225,6 @@ suite("render-panel HTML", () => {
         undefined,
         false,
       );
-      assert.strictEqual(html.includes('class="render-btn"'), renders, `${name}: Render button`);
       assert.strictEqual(html.includes("Render not available"), !renders, `${name}: unrenderable note`);
     }
   });
@@ -1300,8 +1301,7 @@ suite("render-panel HTML", () => {
       undefined,
       false,
     );
-    assert.ok(!html.includes('class="render-btn"'), "no Render button for an unmodeled template");
-    assert.ok(html.includes("Render not available"), "the unrenderable note instead");
+    assert.ok(html.includes("Render not available"), "the unrenderable note");
   });
 
   test("an unplaceable grid renders but offers no map target (#776)", () => {
@@ -2264,12 +2264,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       meta,
       undefined,
       false,
-      listVariables(native, handle),
     );
-    assert.ok(!html.includes("Render packed<"), "no Render for packed");
-    for (const name of ["field", "skipped", "unwritten"]) {
-      assert.ok(html.includes(`Render ${name}<`), `${name} keeps its Render`);
-    }
     assert.ok(html.includes("<td>packed</td>"), "packed is in the not-decoded table");
 
     // The handle names the same two. The render panel's picker lists packed,
@@ -2293,6 +2288,36 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     const drawn = handle.decodeSlice({ ...slice, sliceIndices: [0, 0] });
     assert.deepStrictEqual([drawn.ni, drawn.nj], [6, 4], "and decodes");
     assert.match(field.notPlaced ?? "", /"x" cannot be decoded/, "and says why it is not placed");
+
+    // The editor's list beside the map shows packed, but its row has no Draw
+    // button: a click would start a render that fails. It says which filter,
+    // with the read's refusal as the tooltip (#1136).
+    const inventory = sliceInventory(handle, listed, meta, "file");
+    const rows = inventory.sections.flatMap((s) => s.rows);
+    const row = rows.find((r) => r.name === "packed");
+    assert.ok(row, "the list has packed");
+    assert.strictEqual(row.target, null, "packed has no target");
+    assert.strictEqual(row.reason, "can't be read in this build: scaleoffset");
+    assert.match(row.reasonTitle ?? "", /HDF5 filter id 6/);
+    assert.ok(rows.find((r) => r.name === "field")?.target, "field still draws");
+    // Read off the handle alone, as a Zarr store's list is, packed is one of
+    // the variables rather than of the file's undecoded ones: the same.
+    const bare = sliceInventory(handle, listed, undefined, "store").sections.flatMap((s) => s.rows);
+    const bareRow = bare.find((r) => r.name === "packed");
+    assert.ok(bareRow, "the bare list has packed");
+    assert.strictEqual(bareRow.target, null, "with no target there either");
+    assert.strictEqual(bareRow.reason, "can't be read in this build: scaleoffset");
+    assert.match(bareRow.reasonTitle ?? "", /HDF5 filter id 6/);
+    const listHtml = inventoryHtml(inventory, null);
+    assert.ok(
+      !new RegExp(`class="inv-draw" data-variable-index="${packed.index}"`).test(listHtml),
+      "no button.inv-draw for packed",
+    );
+    assert.match(listHtml, new RegExp(`class="inv-draw" data-variable-index="${field.index}"`), "field has one");
+    assert.match(
+      listHtml,
+      /<div class="inv-reason" title="[^"]*HDF5 filter id 6[^"]*">Can't be drawn: can&#39;t be read in this build: scaleoffset<\/div>/,
+    );
     handle.close();
   });
 

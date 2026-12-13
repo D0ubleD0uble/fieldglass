@@ -93,7 +93,7 @@ by `tools/build_grib2_healpix_fixtures.py`; canonical copy:
 Here for the same reason the spectral fixtures are: a grid-less message must
 open in the editor without crashing (the #288 class, where a napi `Option` field
 JS sees as `undefined` reaches an `undefined.toFixed()`), and — unlike
-bi-Fourier — must offer a Render button, because #443 resamples it onto a
+bi-Fourier — must be drawable from the list, because #443 resamples it onto a
 lat/lon grid at decode.
 
 ## `spectral_simple_t383.grib2`
