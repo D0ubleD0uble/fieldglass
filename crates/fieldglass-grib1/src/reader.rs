@@ -1329,9 +1329,33 @@ pub fn forecast_hours_with_number_included(
 
 /// The hours, with N when the caller has it.
 fn forecast_hours_for(pds: &ProductDefinition, number_included: Option<u16>) -> Option<i32> {
+    forecast_seconds_for(pds, number_included).map(fieldglass_core::lead_time::lead_hours)
+}
+
+/// [`forecast_hours`] in seconds, exactly: the same start, read by the same
+/// rules, and `None` in the same cases, without rounding to the hour (#2053).
+/// A 30-minute lead (Table 4 unit 0, P1 = 30) is 1800 here and 1 hour in
+/// [`forecast_hours`].
+#[must_use]
+pub fn forecast_seconds(pds: &ProductDefinition) -> Option<i64> {
+    forecast_seconds_for(pds, None)
+}
+
+/// [`forecast_seconds`], given N, as [`forecast_hours_with_number_included`]
+/// takes it.
+#[must_use]
+pub fn forecast_seconds_with_number_included(
+    pds: &ProductDefinition,
+    number_included: u16,
+) -> Option<i64> {
+    forecast_seconds_for(pds, Some(number_included))
+}
+
+/// The seconds, with N when the caller has it.
+fn forecast_seconds_for(pds: &ProductDefinition, number_included: Option<u16>) -> Option<i64> {
     describe_time_range(pds, UnnamedUnits::Read, number_included)?;
     match start_offset(pds) {
-        Some(p) => p1_to_hours(pds.time_unit, p),
+        Some(p) => p1_to_seconds(pds.time_unit, p),
         None => Some(0),
     }
 }
@@ -1380,10 +1404,10 @@ fn forecast_p1(pds: &ProductDefinition) -> i32 {
     }
 }
 
-/// Convert a GRIB1 unit/value pair to whole hours, or `None` for a nonzero
-/// value when the unit has no fixed length in hours (month, year, decade,
-/// normal, century) or is not a code this table knows. 0 is 0 hours in those
-/// units, by [`fieldglass_core::lead_time::offset_hours`]. `None` for any
+/// Convert a GRIB1 unit/value pair to seconds, exactly, or `None` for a
+/// nonzero value when the unit has no fixed length (month, year, decade,
+/// normal, century) or is not a code this table knows. 0 is 0 seconds in
+/// those units, as [`fieldglass_core::lead_time::offset_hours`] reads it. `None` for any
 /// value in unit 255, which Table 4 does not name and both editions read as
 /// missing ([`fieldglass_core::lead_time::MISSING_TIME_UNIT`], #1595).
 ///
@@ -1394,15 +1418,23 @@ fn forecast_p1(pds: &ProductDefinition) -> i32 {
 /// P1 = 8) as `+0h` and a 2-hour lead expressed in seconds (unit 254,
 /// P1 = 7200) as `+7200h`.
 ///
-/// Everything convertible goes through seconds so the sub-hourly units are
-/// exact, and the result rounds by the rule both editions share,
+/// [`forecast_hours`] rounds the seconds by the rule both editions share,
 /// [`fieldglass_core::lead_time::lead_hours`]: to the nearest hour, so 90
-/// minutes is 2 rather than 1.
-fn p1_to_hours(time_unit: u8, p: i32) -> Option<i32> {
+/// minutes is 2 rather than 1. [`forecast_seconds`] keeps them.
+fn p1_to_seconds(time_unit: u8, p: i32) -> Option<i64> {
     if time_unit == fieldglass_core::lead_time::MISSING_TIME_UNIT {
         return None;
     }
-    fieldglass_core::lead_time::offset_hours(i64::from(p), unit_seconds(time_unit, 1))
+    match p {
+        0 => Some(0),
+        _ => unit_seconds(time_unit, p),
+    }
+}
+
+/// [`p1_to_seconds`] rounded to the hour, as [`forecast_hours`] reads it.
+#[cfg(test)]
+fn p1_to_hours(time_unit: u8, p: i32) -> Option<i32> {
+    p1_to_seconds(time_unit, p).map(fieldglass_core::lead_time::lead_hours)
 }
 
 /// A GRIB1 unit/value pair in seconds, exactly, or `None` when the unit has
