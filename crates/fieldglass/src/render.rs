@@ -2585,8 +2585,25 @@ fn zonal_mean_takes(geometry: &GridGeometry) -> bool {
     let Some((_, nj)) = geometry.dims() else {
         return false;
     };
-    let place = geometry.forward_at();
-    (0..nj as usize).all(|j| row_latitude(&place, j).is_some())
+    // The rows of these families are placed by a function of the row index
+    // that is monotonic in it (or, for Gaussian, by a table that
+    // `row_placement_refusal` has vetted), so the first and last row having a
+    // latitude is every row having one. Asked through the placement functions
+    // themselves, not `forward_at`, which boxes a closure and builds a
+    // Gaussian projector's table: this runs on every `Georef` a session builds
+    // (#1986).
+    let end_rows = |place: &dyn Fn(u32, u32) -> Option<(f64, f64)>| {
+        nj >= 1
+            && row_latitude(place, 0).is_some()
+            && row_latitude(place, nj as usize - 1).is_some()
+    };
+    match geometry {
+        GridGeometry::LatLon(p) => end_rows(&|i, j| fieldglass_core::latlon_point(p, i, j)),
+        GridGeometry::Mercator(p) => end_rows(&|i, j| fieldglass_core::mercator_point(p, i, j)),
+        GridGeometry::Gaussian(p) => nj >= 1 && p.row_placement_refusal().is_none(),
+        // `rows_are_latitude_circles` is true for no other family.
+        _ => false,
+    }
 }
 
 impl crate::api::GridSupport {
@@ -6758,6 +6775,11 @@ mod planar_geolocation_tests {
     /// rests on the pairs asserted last.
     #[test]
     fn grid_support_is_whether_the_operation_gives_something_for_every_family() {
+        // The Lambert and polar representatives read the format crates'
+        // fixtures, which a packaged crate does not carry.
+        if crate::test_fixtures::outside_workspace() {
+            return;
+        }
         let mut full: Vec<(String, GridGeometry)> = GEOLOCATABLE_GRIDS
             .iter()
             .map(|(key, _)| ((*key).to_string(), representative(key)))
