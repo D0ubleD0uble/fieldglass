@@ -30,6 +30,7 @@
     "grib2",
     "netcdf",
     "zarr",
+    "geotiff",
     "meteorology",
     "weather",
     "forecast"
@@ -111,6 +112,19 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "fieldglass.viewer.tiff",
+        "displayName": "Fieldglass Viewer",
+        "selector": [
+          {
+            "filenamePattern": "*.tif"
+          },
+          {
+            "filenamePattern": "*.tiff"
+          }
+        ],
+        "priority": "option"
       },
       {
         "viewType": "fieldglass.viewer.any",
