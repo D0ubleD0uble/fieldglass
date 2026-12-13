@@ -261,6 +261,11 @@ EDITIONS: tuple[Edition, ...] = (
                 # applies the 255, then fails "Geoiterator: numberOfPoints !=
                 # size(values)" (#1840).
                 "multi_field_bitmap_254_after_none.grib2",
+                # §5 numberOfValues edited to disagree with the T63 truncation
+                # (#2062): eccodes 2.34.1 aborts on both, "assertion failed:
+                # `*len >= i'" (100) and "`size2 == size'" (9999).
+                "spectral_complex_t63_values_100.grib2",
+                "spectral_complex_t63_values_9999.grib2",
             }
         ),
     ),

@@ -325,6 +325,16 @@ grib1/spectral_complex_t63.grib1#00	combine/a_minus_b/render/source/nearest	ok w
 grib1/spectral_complex_t63.grib1#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
 grib1/spectral_complex_t63.grib1#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	62feab959b20b719
 grib1/spectral_complex_t63.grib1#00	render/source/nearest	ok w=720 h=361 opaque=259920	30616427795fa10d
+grib1/spectral_complex_t63_data_long.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
+grib1/spectral_complex_t63_data_long.grib1#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib1/spectral_complex_t63_data_long.grib1#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib1/spectral_complex_t63_data_long.grib1#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	62feab959b20b719
+grib1/spectral_complex_t63_data_long.grib1#00	render/source/nearest	ok w=720 h=361 opaque=259920	30616427795fa10d
+grib1/spectral_complex_t63_data_short.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
+grib1/spectral_complex_t63_data_short.grib1#00	combine/a_minus_b/render/source/nearest	err: parse error: spectral truncation T=# needs # bits but the data section holds only # (at message #, section #, byte #)	4802c8969f63106b
+grib1/spectral_complex_t63_data_short.grib1#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib1/spectral_complex_t63_data_short.grib1#00	render/equirectangular/nearest	err: parse error: spectral truncation T=# needs # bits but the data section holds only # (at message #, section #, byte #)	4802c8969f63106b
+grib1/spectral_complex_t63_data_short.grib1#00	render/source/nearest	err: parse error: spectral truncation T=# needs # bits but the data section holds only # (at message #, section #, byte #)	4802c8969f63106b
 grib1/spectral_simple_t383.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
 grib1/spectral_simple_t383.grib1#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
 grib1/spectral_simple_t383.grib1#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear shown=T359 of T383	91fa95eae0765ef5
@@ -394,6 +404,16 @@ grib1/spectral_simple_t63.grib1#00	render/source/nearest	ok w=720 h=361 opaque=2
 grib1/spectral_simple_t63.grib1#00	render/source/nearest+flip_y	ok w=720 h=361 opaque=259920	3593948d249198ea
 grib1/spectral_simple_t63.grib1#00	render/web_mercator/bilinear	ok w=720 h=361 opaque=259920	77fa77f93b8c4384
 grib1/spectral_simple_t63.grib1#00	render/web_mercator/nearest	ok w=720 h=361 opaque=259920	e19eff25a318eb83
+grib1/spectral_simple_t63_data_long.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
+grib1/spectral_simple_t63_data_long.grib1#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib1/spectral_simple_t63_data_long.grib1#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib1/spectral_simple_t63_data_long.grib1#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	2cfe1764f8573aac
+grib1/spectral_simple_t63_data_long.grib1#00	render/source/nearest	ok w=720 h=361 opaque=259920	1bb1f09c98726132
+grib1/spectral_simple_t63_data_short.grib1	file	parsed=true fields=1	fc2e3f9795c31b44
+grib1/spectral_simple_t63_data_short.grib1#00	combine/a_minus_b/render/source/nearest	err: parse error: spectral truncation T=# needs # bits but the data section holds only # (at message #, section #, byte #)	d9a11d78265d3eb0
+grib1/spectral_simple_t63_data_short.grib1#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib1/spectral_simple_t63_data_short.grib1#00	render/equirectangular/nearest	err: parse error: spectral truncation T=# needs # bits but the data section holds only # (at message #, section #, byte #)	d9a11d78265d3eb0
+grib1/spectral_simple_t63_data_short.grib1#00	render/source/nearest	err: parse error: spectral truncation T=# needs # bits but the data section holds only # (at message #, section #, byte #)	d9a11d78265d3eb0
 grib2/alternate_row_lambert.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/alternate_row_lambert.grib2#00	combine/a_minus_b/render/source/nearest	ok w=6 h=5 opaque=30	2da570419e1becd0
 grib2/alternate_row_lambert.grib2#00	meta	family=lambert ni=6 nj=5 reprojectable=true supports=contours,vectors,long_csv,bilinear	c983eb5c915f4c6f
@@ -1436,6 +1456,36 @@ grib2/spectral_complex_t63.grib2#00	combine/a_minus_b/render/source/nearest	ok w
 grib2/spectral_complex_t63.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
 grib2/spectral_complex_t63.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	1384da6a85959978
 grib2/spectral_complex_t63.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	b3c9e57758b5af76
+grib2/spectral_complex_t63_data_long.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_complex_t63_data_long.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib2/spectral_complex_t63_data_long.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_complex_t63_data_long.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	1384da6a85959978
+grib2/spectral_complex_t63_data_long.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	b3c9e57758b5af76
+grib2/spectral_complex_t63_data_short.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_complex_t63_data_short.grib2#00	combine/a_minus_b/render/source/nearest	err: parse error: spectral_complex truncation T=#/KS=# needs # bits but §# holds only # (at message #, section #, template #.#, byte #)	62dbed8bd4b61567
+grib2/spectral_complex_t63_data_short.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_complex_t63_data_short.grib2#00	render/equirectangular/nearest	err: parse error: spectral_complex truncation T=#/KS=# needs # bits but §# holds only # (at message #, section #, template #.#, byte #)	62dbed8bd4b61567
+grib2/spectral_complex_t63_data_short.grib2#00	render/source/nearest	err: parse error: spectral_complex truncation T=#/KS=# needs # bits but §# holds only # (at message #, section #, template #.#, byte #)	62dbed8bd4b61567
+grib2/spectral_complex_t63_points_100.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_complex_t63_points_100.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib2/spectral_complex_t63_points_100.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_complex_t63_points_100.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	1384da6a85959978
+grib2/spectral_complex_t63_points_100.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	b3c9e57758b5af76
+grib2/spectral_complex_t63_ts_100.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_complex_t63_ts_100.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib2/spectral_complex_t63_ts_100.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_complex_t63_ts_100.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	1384da6a85959978
+grib2/spectral_complex_t63_ts_100.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	b3c9e57758b5af76
+grib2/spectral_complex_t63_values_100.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_complex_t63_values_100.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib2/spectral_complex_t63_values_100.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_complex_t63_values_100.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	1384da6a85959978
+grib2/spectral_complex_t63_values_100.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	b3c9e57758b5af76
+grib2/spectral_complex_t63_values_9999.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_complex_t63_values_9999.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib2/spectral_complex_t63_values_9999.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_complex_t63_values_9999.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	1384da6a85959978
+grib2/spectral_complex_t63_values_9999.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	b3c9e57758b5af76
 grib2/spectral_simple_t383.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/spectral_simple_t383.grib2#00	combine/a_minus_b/contours/source/auto	ok runs=0 points=0	f7bb42cf778c232e
 grib2/spectral_simple_t383.grib2#00	combine/a_minus_b/probe/equirectangular/359,180	hit cell=359,180 geo=yes value=yes full=T383	8ba3c986b6895d44
@@ -1505,6 +1555,21 @@ grib2/spectral_simple_t63.grib2#00	combine/a_minus_b/render/source/nearest	ok w=
 grib2/spectral_simple_t63.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
 grib2/spectral_simple_t63.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	b1494845ea8b8ed7
 grib2/spectral_simple_t63.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	1566721493c924b7
+grib2/spectral_simple_t63_data_long.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_simple_t63_data_long.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib2/spectral_simple_t63_data_long.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_simple_t63_data_long.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	b1494845ea8b8ed7
+grib2/spectral_simple_t63_data_long.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	1566721493c924b7
+grib2/spectral_simple_t63_data_short.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_simple_t63_data_short.grib2#00	combine/a_minus_b/render/source/nearest	err: parse error: spectral_simple truncation T=# needs # bits but §# holds only # (at message #, section #, template #.#, byte #)	3e0d1763ab15ee0e
+grib2/spectral_simple_t63_data_short.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_simple_t63_data_short.grib2#00	render/equirectangular/nearest	err: parse error: spectral_simple truncation T=# needs # bits but §# holds only # (at message #, section #, template #.#, byte #)	3e0d1763ab15ee0e
+grib2/spectral_simple_t63_data_short.grib2#00	render/source/nearest	err: parse error: spectral_simple truncation T=# needs # bits but §# holds only # (at message #, section #, template #.#, byte #)	3e0d1763ab15ee0e
+grib2/spectral_simple_t63_values_100.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spectral_simple_t63_values_100.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
+grib2/spectral_simple_t63_values_100.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear	4a148e620ac79573
+grib2/spectral_simple_t63_values_100.grib2#00	render/equirectangular/nearest	ok w=720 h=361 opaque=259920	b1494845ea8b8ed7
+grib2/spectral_simple_t63_values_100.grib2#00	render/source/nearest	ok w=720 h=361 opaque=259920	1566721493c924b7
 grib2/transverse_mercator_ukv.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/contours/source/auto	ok runs=0 points=0	f7bb42cf778c232e
 grib2/transverse_mercator_ukv.grib2#00	combine/a_minus_b/probe/equirectangular/359,180	hit cell=14,7 geo=yes value=yes	5c6f8e5a3d9a275b

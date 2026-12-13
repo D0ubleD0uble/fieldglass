@@ -2657,6 +2657,7 @@ mod tests {
             supports: crate::api::GridSupport::default(),
             size_label: None,
             truncation: None,
+            counts_disagree: None,
             ensemble_member: None,
             derived_forecast: None,
             // Identification `verify_message` does not read.
