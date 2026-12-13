@@ -285,6 +285,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2` | 12 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_scale_offset_listing.h5` | 14 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 17 |
+| `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
 
 ---
 
@@ -1141,14 +1142,14 @@ suite's `icon_attached` subject, and the render panel by
 
 ---
 
-## 17. An HDF5 half-precision variable is drawn (#2064)
+## 17. 16-bit floats are drawn, HDF5 and GeoTIFF (#2064)
 
-The values, both byte orders, the chunked fill and the `_FillValue` mask are
-held by `crates/fieldglass-netcdf/tests/hdf5_float16.rs` against h5py, and
-the drawn map's hashes by the napi characterization golden. The GeoTIFF half
-of #2064 has no manual check: the extension doesn't open GeoTIFF files yet,
-and `crates/fieldglass-geotiff/tests/decode.rs` and `arrays.rs` hold its
-values against GDAL. What no test sees is the extension listing the file.
+The HDF5 values, both byte orders, the chunked fill and the `_FillValue` mask
+are held by `crates/fieldglass-netcdf/tests/hdf5_float16.rs` against h5py,
+and the drawn map's hashes by the napi characterization golden. The GeoTIFF
+values are held against GDAL by `crates/fieldglass-geotiff/tests/decode.rs`,
+and the no-data rounding and its listing by `arrays.rs`. What no test sees is
+the extension listing and drawing the files.
 
 **`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5`.** Four
 `float16` datasets on invented axes, so each is drawn in its own grid.
@@ -1165,6 +1166,19 @@ values against GDAL. What no test sees is the extension listing the file.
       the top-left 2 x 3 block probes 0.5, and none is blank. Failure looks
       like a blank `half_be_chunked` cell, or a value of -10000 in
       `half_chunked_fill`.
+
+**`F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`.**
+The 64 x 48 CHIRPS crop of January 2020 rainfall, stored as `Float16` with
+the floating-point predictor; the sea is no-data.
+
+- [ ] **The band draws, with the sea blank.** Open it with *Open With…*,
+      *Fieldglass Viewer*, and draw `band_data`. Land shows rainfall in
+      millimeters, the sea is blank, and the probe over the sea reads no
+      value. Open `strips_le_f32.tif` from the same folder beside it: the
+      two maps look the same, and a probe on one land cell reads the same
+      to about three significant figures. Failure looks like a refusal
+      naming `Float16`, a sea of -10000, or noise where the land should be
+      (the predictor undone wrong).
 
 ---
 
