@@ -19,84 +19,139 @@ use super::{Session, wrong_addressing};
 use crate::api::{Addressing, MessageFingerprint, MessageInfo, VariableInfo};
 use crate::error::Error;
 
+// The names of both editions are read whatever the build, since a filter
+// refuses a name neither gives; the rules of an edition the build leaves out
+// are never asked.
+#[cfg_attr(
+    not(all(feature = "grib1", feature = "grib2")),
+    allow(
+        dead_code,
+        reason = "an edition the build leaves out never asks its rules"
+    )
+)]
+mod type_of_level;
+
 /// Which messages [`Session::find_messages`] keeps: a `grib_ls -w`
 /// where-clause, as data (#1071).
 ///
 /// Each key set is one condition, and a message is kept when it meets every
-/// one, as `grib_ls -w shortName=t,level=500` keeps a message that is both. A
-/// key left `None` keeps every message. A filter with no key set keeps them
-/// all, as `grib_ls` without `-w` lists them all.
-///
-/// The keys are read from what [`Session::message`] reports, not from
-/// eccodes' keys of the same name, so a value is written as a message list
-/// shows it, which is not always eccodes' value:
-///
-/// * a GRIB2 `level` is as the message states it, in the surface's SI unit:
-///   `92500` for the 925 hPa isobaric surface, which GRIB2 states in pascals,
-///   where eccodes' `level` is `925`. GRIB1 states an isobaric level in
-///   hectopascals, so there it is `850`;
-/// * a GRIB2 `short_name` is [`MessageInfo::abbreviation`], which is wgrib2's
-///   name for every center: `TMP`, where eccodes says `t` or `2t`.
+/// one, as `grib_ls -w typeOfLevel=isobaricInhPa,level=500` keeps a message
+/// that is both. A key left `None` keeps every message. A filter with no key
+/// set keeps them all, as `grib_ls` without `-w` lists them all.
 ///
 /// | key | compared with |
 /// |---|---|
-/// | `short_name` | [`MessageInfo::abbreviation`] |
-/// | `level_type` | [`MessageInfo::level_type`] |
-/// | `level` | [`MessageInfo::level`] |
+/// | `abbreviation` | [`MessageInfo::abbreviation`] |
+/// | `type_of_level` | eccodes' `typeOfLevel` name for the surface |
+/// | `level` | eccodes' `level`: the first surface's value, in eccodes' units |
 /// | `step` | the hours to the end of the message's period for a number, the period for `a-b`, [`MessageInfo::forecast`] for any other text |
 ///
-/// Text that a table or the display wording supplies can change in any
-/// release: a `level_type` such as `Isobaric surface (Pa)`, a `level` that
-/// names a surface such as `Mean sea level`, and a `step` compared with
-/// [`MessageInfo::forecast`]. A filter meant to work across versions names a
-/// short name, a level by its number and a step by its hours.
+/// `type_of_level` and `level` are eccodes' keys, worked out from the
+/// message's own codes, so `typeOfLevel=isobaricInhPa,level=925` keeps here
+/// what it keeps in `grib_ls -w`. `abbreviation` is not eccodes'
+/// `shortName`: it is the name a message list shows, wgrib2's for a GRIB2
+/// message from any center (`TMP`, where eccodes says `t` or `2t`).
+///
+/// A `step` compared with [`MessageInfo::forecast`] compares display wording,
+/// which can change in any release, so a filter meant to work across versions
+/// names a step by its hours.
 ///
 /// How one value is compared is [`KeyCondition`]'s.
 ///
 /// **On the wire** it is a camelCase object, each key optional and an unknown
-/// one refused: a misspelt `shortname` dropped silently would keep every
-/// message. `{ "shortName": { "oneOf": ["VGRD"] }, "level": { "noneOf":
-/// ["10"] } }` is `grib_ls -w shortName=VGRD,level!=10`.
+/// one refused: a misspelt `abreviation` dropped silently would keep every
+/// message. `{ "abbreviation": { "oneOf": ["VGRD"] }, "level": { "noneOf":
+/// ["10"] } }` is `grib_ls -w shortName=VGRD,level!=10` where the two names
+/// agree. Before 0.7.0 the keys `shortName` and `levelType` were read; both
+/// are refused now, naming `abbreviation` and `typeOfLevel`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct MessageFilter {
-    /// The parameter's short name, compared with
+    /// The parameter's abbreviation, compared with
     /// [`MessageInfo::abbreviation`]: `2t`, `TMP`, `WEASD`. A GRIB2 message's
     /// is wgrib2's for every center, so ECMWF's 2 m temperature is `TMP`.
     #[serde(default)]
-    pub short_name: Option<KeyCondition>,
-    /// The level's surface type, compared with [`MessageInfo::level_type`]:
-    /// `Isobaric surface (Pa)`, `Ground or water surface`. This is table
-    /// wording, which can change in any release.
+    pub abbreviation: Option<KeyCondition>,
+    /// The surface, by the name eccodes' `typeOfLevel` gives it:
+    /// `isobaricInhPa`, `surface`, `heightAboveGround`, `depthBelowLandLayer`.
+    ///
+    /// The name comes from eccodes' own definitions (2.34.1), the center's
+    /// local names included, by eccodes' rule, so a message has the name
+    /// `grib_ls -p typeOfLevel` prints: NCEP's GRIB2 surface 200 is
+    /// `atmosphereSingleLayer`, and a surface no table names is `unknown`. A
+    /// GRIB2 isobaric surface below 1 hPa is `isobaricInPa`, as in eccodes. A
+    /// GRIB2 message whose product template the reader does not parse states
+    /// no surface, and only `missing` keeps it.
+    ///
+    /// A name eccodes does not give in either edition is refused as
+    /// `invalid_option`, with the nearest name when one is near, rather than
+    /// keeping nothing.
     #[serde(default)]
-    pub level_type: Option<KeyCondition>,
-    /// The level, compared with [`MessageInfo::level`]: `92500` (a GRIB2
-    /// isobaric level, in pascals), `850` (a GRIB1 one, in hectopascals), `2`,
-    /// or the name of a surface such as `Mean sea level`, which is table
-    /// wording and can change in any release.
+    pub type_of_level: Option<KeyCondition>,
+    /// The level, as eccodes' `level` reads it: the first surface's value, so
+    /// a layer is compared by its first surface (GRIB1 PDS octet 11), in
+    /// eccodes' units for the surface.
+    ///
+    /// * An isobaric level is in hectopascals: `925` for GRIB2's 92500 Pa,
+    ///   and `850` for GRIB1's type 100. A GRIB2 isobaric surface below
+    ///   1 hPa is in pascals, as eccodes gives it with `typeOfLevel`
+    ///   `isobaricInPa`; GRIB1's type 210 is in pascals too.
+    /// * A GRIB2 potential vorticity surface is in 10⁻⁹ K m² kg⁻¹ s⁻¹, as
+    ///   GRIB1's type 117 is: `2000` for 2 PVU. Data from TIGGE (§1
+    ///   production status 4 or 5) is in PVU, as eccodes reads it.
+    /// * Any other GRIB2 surface is its scaled value times 10 to the minus
+    ///   its scale factor, in the unit Code Table 4.5 gives: `0.995` for a
+    ///   sigma level written 9950 with scale factor 4, `0.1` for a depth of
+    ///   0.1 m.
+    /// * Any other GRIB1 level is PDS octets 11-12 as one number, unscaled, as
+    ///   eccodes reads it: `9950` for sigma 0.995 (type 107). A layer is its
+    ///   first octet: `10` finds the 10–40 cm layer of type 112, and `40`
+    ///   finds neither.
+    ///
+    /// The layers are the ones FM 92 Code Table 3 lays out as two octets,
+    /// which are eccodes' too, and NCEP's type 236 (ON388 Table 3).
+    ///
+    /// Each value is a number, or `missing` for a message that states no
+    /// level: a GRIB1 type whose octets FM 92 gives no meaning (a surface, a
+    /// whole column), a GRIB2 surface whose value is coded missing, or a
+    /// product template the reader does not parse. Any other text is refused
+    /// as `invalid_option`: a surface is named with `type_of_level`.
+    ///
+    /// The number is exact, where eccodes 2.34.1 rounds: it reads a GRIB2
+    /// isobaric level in whole hectopascals, so 1050 Pa is `10` there and
+    /// `10.5` here, and `grib_ls -w level=0.995` misses a sigma level written
+    /// 9950 with scale factor 4, which it works out as 0.9949999999999999.
     #[serde(default)]
     pub level: Option<KeyCondition>,
     /// The step, as `grib_ls -w step=` reads it. A number is the hours to the
-    /// end of what the message describes: the forecast hour of a field at an
-    /// instant, and the end of a statistic's period, so `6` keeps a `0–6h`
-    /// accumulation and not a `6–12h` one. `a-b` is eccodes' `stepRange`, the
-    /// period from hour `a` to hour `b` exactly, so `0-6` keeps the `0–6h`
-    /// accumulation alone. Any other text is compared with
-    /// [`MessageInfo::forecast`], whose wording is for display and can change
-    /// in any release, so a filter kept across versions names the hours.
+    /// end of what the message describes: the forecast time of a field at an
+    /// instant, exactly in the unit the message states it in, so `0.5` is a
+    /// 30-minute lead; and the end of a statistic's period, so `6` keeps a
+    /// `0–6h` accumulation and not a `6–12h` one. A number may end in `h`,
+    /// `m` or `s` for hours, minutes or seconds, as eccodes writes a step:
+    /// `30m` is `0.5`. `a-b` is eccodes' `stepRange`, the period from `a` to
+    /// `b` exactly, so `0-6` keeps the `0–6h` accumulation alone and
+    /// `15m-45m` an accumulation over those minutes. Any other text is
+    /// compared with [`MessageInfo::forecast`], whose wording is for display
+    /// and can change in any release, so a filter kept across versions names
+    /// the hours.
+    ///
+    /// eccodes 2.34.1 reads a number without a unit in the message's own
+    /// unit, so its `step=30` keeps a 30-minute lead; here it is 30 hours.
     ///
     /// The period is the one eccodes' `endStep` reads. For GRIB2 it is the
     /// time range of templates 4.8 to 4.12 within one run (Code Table 4.11
     /// type 2); a statistic over successive runs at one forecast time, type
     /// 1, has its step at that forecast time. For GRIB1 it is P1 to P2 of
     /// time-range indicators 2 to 5. Every other GRIB1 indicator has its step
-    /// where [`MessageInfo::forecast_hours`] puts it, so an analysis
-    /// (indicator 1) is at `0` whatever P1 holds, as FM 92 Code Table 5
-    /// defines it. A period whose end has no length in hours, a month for
-    /// instance, has no number, where eccodes counts a month as 30 days.
+    /// where [`MessageInfo::forecast_hours`] puts it, before that rounds it
+    /// to the hour, so an analysis (indicator 1) is at `0` whatever P1 holds,
+    /// as FM 92 Code Table 5 defines it. A period whose end has no length in
+    /// hours, a month for instance, has no number, where eccodes counts a
+    /// month as 30 days.
     ///
     /// `a-b` is the period this reads, which can differ from eccodes'
     /// `stepRange` text: for a month of 6-hour accumulations, whose `endStep`
@@ -107,24 +162,25 @@ pub struct MessageFilter {
 
 impl MessageFilter {
     /// A filter with no key set, which keeps every message. Set the keys with
-    /// [`short_name`](Self::short_name), [`level_type`](Self::level_type),
-    /// [`level`](Self::level) and [`step`](Self::step).
+    /// [`abbreviation`](Self::abbreviation),
+    /// [`type_of_level`](Self::type_of_level), [`level`](Self::level) and
+    /// [`step`](Self::step).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// This filter, with its `short_name` condition set.
+    /// This filter, with its `abbreviation` condition set.
     #[must_use]
-    pub fn short_name(mut self, condition: KeyCondition) -> Self {
-        self.short_name = Some(condition);
+    pub fn abbreviation(mut self, condition: KeyCondition) -> Self {
+        self.abbreviation = Some(condition);
         self
     }
 
-    /// This filter, with its `level_type` condition set.
+    /// This filter, with its `type_of_level` condition set.
     #[must_use]
-    pub fn level_type(mut self, condition: KeyCondition) -> Self {
-        self.level_type = Some(condition);
+    pub fn type_of_level(mut self, condition: KeyCondition) -> Self {
+        self.type_of_level = Some(condition);
         self
     }
 
@@ -145,8 +201,8 @@ impl MessageFilter {
     /// The conditions that are set, with the wire name of each key.
     fn conditions(&self) -> impl Iterator<Item = (&'static str, &KeyCondition)> {
         [
-            ("shortName", self.short_name.as_ref()),
-            ("levelType", self.level_type.as_ref()),
+            ("abbreviation", self.abbreviation.as_ref()),
+            ("typeOfLevel", self.type_of_level.as_ref()),
             ("level", self.level.as_ref()),
             ("step", self.step.as_ref()),
         ]
@@ -156,7 +212,10 @@ impl MessageFilter {
 
     /// Refuse a condition that lists no value, or an empty one, as
     /// `grib_ls -w` refuses `level=`: no message states an empty value, so
-    /// the condition could only ever keep nothing or keep everything.
+    /// the condition could only ever keep nothing or keep everything. Refuse
+    /// too a value its key never has: a `level` that is not a number and a
+    /// `typeOfLevel` that eccodes never gives, which would keep nothing
+    /// without saying why.
     fn check(&self) -> Result<(), Error> {
         for (key, condition) in self.conditions() {
             let values = condition.values();
@@ -172,16 +231,38 @@ impl MessageFilter {
                 )));
             }
         }
+        if let Some(condition) = &self.level
+            && let Some(text) = condition
+                .values()
+                .iter()
+                .find(|v| number(v).is_none() && !is_missing(v))
+        {
+            return Err(Error::invalid_option(format!(
+                "the filter's `level` value {:?} is not a number; name a surface with \
+                 `typeOfLevel`",
+                shown(text)
+            )));
+        }
+        if let Some(condition) = &self.type_of_level
+            && let Some(text) = condition.values().iter().find(|v| {
+                type_of_level::NAMES.binary_search(&v.as_str()).is_err() && !is_missing(v)
+            })
+        {
+            return Err(unknown_type_of_level(text));
+        }
         Ok(())
     }
 
     /// The filter with every value read once, to test many messages with.
     fn compile(&self) -> CompiledFilter<'_> {
         CompiledFilter {
-            short_name: self.short_name.as_ref().map(Compiled::new),
-            level_type: self.level_type.as_ref().map(Compiled::new),
-            level: self.level.as_ref().map(Compiled::new),
-            step: self.step.as_ref().map(Compiled::new),
+            abbreviation: self.abbreviation.as_ref().map(|c| Compiled::new(c, number)),
+            type_of_level: self
+                .type_of_level
+                .as_ref()
+                .map(|c| Compiled::new(c, number)),
+            level: self.level.as_ref().map(|c| Compiled::new(c, number)),
+            step: self.step.as_ref().map(|c| Compiled::new(c, step_value)),
         }
     }
 }
@@ -190,24 +271,25 @@ impl MessageFilter {
 /// period and missing word, worked out once per filter rather than once per
 /// message.
 struct CompiledFilter<'f> {
-    short_name: Option<Compiled<'f>>,
-    level_type: Option<Compiled<'f>>,
+    abbreviation: Option<Compiled<'f>>,
+    type_of_level: Option<Compiled<'f>>,
     level: Option<Compiled<'f>>,
     step: Option<Compiled<'f>>,
 }
 
 impl CompiledFilter<'_> {
-    /// Whether `message` meets every condition that is set.
-    fn keeps(&self, message: &MessageInfo) -> bool {
-        let short_name = Key::text(message.abbreviation.as_deref());
-        let level_type = Key::text(message.level_type.as_deref());
+    /// Whether `message`, whose codes `facts` reads, meets every condition
+    /// that is set.
+    fn keeps(&self, message: &MessageInfo, facts: &Facts) -> bool {
+        let abbreviation = Key::text(message.abbreviation.as_deref());
+        let type_of_level = Key::text(facts.type_of_level);
         let level = Key {
-            text: message.level.as_deref(),
-            number: message.level.as_deref().and_then(number),
+            text: None,
+            number: facts.level,
             period: None,
-            stated: message.level.is_some(),
+            stated: facts.level.is_some(),
         };
-        let (end, period) = step_hours(message);
+        let (end, period) = step_hours(message, facts.lead_seconds);
         let step = Key {
             text: message.forecast.as_deref(),
             number: end,
@@ -215,8 +297,8 @@ impl CompiledFilter<'_> {
             stated: message.forecast_hours.is_some(),
         };
         [
-            (&self.short_name, short_name),
-            (&self.level_type, level_type),
+            (&self.abbreviation, abbreviation),
+            (&self.type_of_level, type_of_level),
             (&self.level, level),
             (&self.step, step),
         ]
@@ -247,22 +329,21 @@ struct Compiled<'f> {
 }
 
 impl<'f> Compiled<'f> {
-    fn new(condition: &'f KeyCondition) -> Self {
+    /// `condition` read, each value's number by `read`.
+    fn new(condition: &'f KeyCondition, read: fn(&str) -> Option<f64>) -> Self {
         let values = condition.values();
         Self {
             negated: matches!(condition, KeyCondition::NoneOf(_)),
             texts: values.iter().map(String::as_str).collect(),
-            missing: values
-                .iter()
-                .any(|v| matches!(v.as_str(), "missing" | "MISSING" | "Missing")),
+            missing: values.iter().any(|v| is_missing(v)),
             numbers: values
                 .iter()
-                .filter_map(|v| number(v))
+                .filter_map(|v| read(v))
                 .map(number_bits)
                 .collect(),
             periods: values
                 .iter()
-                .filter_map(|v| period(v))
+                .filter_map(|v| period(v, read))
                 .map(|(start, end)| (number_bits(start), number_bits(end)))
                 .collect(),
         }
@@ -287,6 +368,36 @@ impl<'f> Compiled<'f> {
     }
 }
 
+/// The refusal of a `typeOfLevel` eccodes never gives, with the nearest name
+/// when one is near. A build without `render` or `analysis` has no
+/// vocabulary refusal to word it with, and names the name alone.
+fn unknown_type_of_level(text: &str) -> Error {
+    #[cfg(any(feature = "render", feature = "analysis"))]
+    return Error::invalid_option(
+        fieldglass_core::UnknownName::new("typeOfLevel", text, type_of_level::NAMES).to_string(),
+    );
+    #[cfg(not(any(feature = "render", feature = "analysis")))]
+    Error::invalid_option(format!(
+        "unknown typeOfLevel {:?}: eccodes gives no surface that name",
+        shown(text)
+    ))
+}
+
+/// `text` as a refusal repeats it: its first 64 characters, and `…` when it
+/// is longer, so a megabyte sent as a value is not a megabyte of message.
+fn shown(text: &str) -> std::borrow::Cow<'_, str> {
+    match text.char_indices().nth(64) {
+        Some((at, _)) => format!("{}…", &text[..at]).into(),
+        None => text.into(),
+    }
+}
+
+/// `missing`, `MISSING` or `Missing`, the word for a key a message does not
+/// state.
+fn is_missing(value: &str) -> bool {
+    matches!(value, "missing" | "MISSING" | "Missing")
+}
+
 /// A finite number as a set key: its bits, with `-0` read as `0`, so two
 /// numbers have one key exactly when `==` holds between them.
 fn number_bits(n: f64) -> u64 {
@@ -299,23 +410,26 @@ fn number_bits(n: f64) -> u64 {
 /// `grib_ls -w` writes the two as `key=a/b` and `key!=a/b`. A value is
 /// compared the way `grib_ls` compares it:
 ///
-/// * as text, exactly, case and all;
+/// * as text, exactly, case and all, for `abbreviation`, `type_of_level`
+///   and a `step` that is not a number;
 /// * as a number when it reads as one and the key has a number, so `10.0`
 ///   is the level `10` and `6` the step of a message 6 hours out. An integer,
-///   a decimal or an exponent reads as a number; `inf` and `NaN` do not;
+///   a decimal or an exponent reads as a number; `inf` and `NaN` do not. A
+///   `step` may end in `h`, `m` or `s`;
 /// * for `step` alone, as a period when it reads as two numbers joined by
 ///   `-`, as eccodes' `stepRange` is written: `0-6` is the period from hour 0
 ///   to hour 6. A field at an instant has no period, and neither has a
 ///   period that starts where it ends, which eccodes writes as one number;
 /// * `missing` (or `MISSING`, or `Missing`) is also a message that states no
-///   value for the key: [`MessageInfo`]'s field is `null`. For `step` that is
-///   [`MessageInfo::forecast_hours`]. It is still text as well, so `Missing`
-///   keeps a level type a table names `Missing`, as eccodes'
-///   `typeOfFirstFixedSurface=missing` keeps a surface coded 255.
+///   value for the key: for `abbreviation` and `step`, [`MessageInfo`]'s
+///   field is `null` ([`MessageInfo::forecast_hours`] for `step`), and for
+///   `type_of_level` and `level`, the message has no surface or no value
+///   for it ([`MessageFilter::level`] says which).
 ///
 /// A message that states no value for a key never equals a value, so `oneOf`
 /// does not keep it and `noneOf` does. eccodes 2.34.1 differs there for a key
-/// it computes as a number: it reads a key it cannot get as 0.
+/// it computes as a number: it reads a key it cannot get as 0, and a GRIB1
+/// surface's level octets, or a GRIB2 surface coded missing, as the level 0.
 ///
 /// **On the wire** it is an object of one key, `{ "oneOf": [...] }` or
 /// `{ "noneOf": [...] }`. Every value is text, numbers included, as on the
@@ -354,7 +468,7 @@ impl KeyCondition {
 
 /// What one message states for one key.
 struct Key<'a> {
-    /// The key as text, as [`MessageInfo`] words it.
+    /// The key as text.
     text: Option<&'a str>,
     /// The key as a number, when it has one.
     number: Option<f64>,
@@ -385,20 +499,189 @@ fn number(text: &str) -> Option<f64> {
     text.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
-/// `text` as a period `a-b` of two numbers, as eccodes writes `stepRange`.
-/// The `-` that joins them is the first one after the first character, so
-/// the start may be negative.
-fn period(text: &str) -> Option<(f64, f64)> {
+/// A step value in hours: a number of hours, or a number followed by `h`,
+/// `m` or `s`, as eccodes writes a step (`15m`). Worked out as seconds over
+/// 3600, as a message's step is, so `20m` equals a 20-minute lead exactly.
+fn step_value(text: &str) -> Option<f64> {
+    if let Some(hours) = number(text) {
+        return Some(hours);
+    }
+    let (count, unit) = text.split_at(text.len().checked_sub(1)?);
+    let seconds = match unit {
+        "h" => 3_600.0,
+        "m" => 60.0,
+        "s" => 1.0,
+        _ => return None,
+    };
+    // `1e3m` would read too, as eccodes' `strtol` would not; the number is
+    // the same either way.
+    Some(number(count)? * seconds / 3_600.0)
+}
+
+/// `text` as a period `a-b` of two values `read` reads, as eccodes writes
+/// `stepRange`. The `-` that joins them is the first one after the first
+/// character, so the start may be negative.
+fn period(text: &str, read: fn(&str) -> Option<f64>) -> Option<(f64, f64)> {
     let at = text.get(1..)?.find('-')? + 1;
-    Some((number(&text[..at])?, number(&text[at + 1..])?))
+    Some((read(&text[..at])?, read(&text[at + 1..])?))
+}
+
+/// What a filter reads of a message beyond its [`MessageInfo`]: the codes
+/// eccodes' `typeOfLevel`, `level` and an instant's step are worked out from,
+/// which the message list only words for display.
+#[derive(Debug, Default)]
+struct Facts {
+    /// eccodes' `typeOfLevel`; `None` with no surface.
+    type_of_level: Option<&'static str>,
+    /// eccodes' `level`, exactly; `None` when no level is stated.
+    level: Option<f64>,
+    /// The seconds from the reference time to where the message starts, as
+    /// [`MessageInfo::forecast_hours`] places it, before it rounds them.
+    lead_seconds: Option<i64>,
+}
+
+/// [`Facts`] of a GRIB1 message.
+#[cfg(feature = "grib1")]
+fn grib1_facts(reader: &fieldglass_grib1::Grib1Reader<super::Bytes>, index: usize) -> Facts {
+    let pds = &reader.messages[index].pds;
+    let lead_seconds = match reader.number_included(index).ok() {
+        Some(n) => fieldglass_grib1::forecast_seconds_with_number_included(pds, n),
+        None => fieldglass_grib1::forecast_seconds(pds),
+    };
+    let layer = grib1_layer(pds.level_type, pds.originating_centre);
+    // eccodes' `level`, and whether it is coded missing (all ones).
+    let level = if layer {
+        Some(u16::from(pds.level_value_1)).filter(|&top| top != 0xFF)
+    } else {
+        Some(u16::from(pds.level_value_1) << 8 | u16::from(pds.level_value_2))
+            .filter(|&level| level != 0xFFFF)
+    };
+    let surface = type_of_level::Grib1Surface {
+        centre: pds.originating_centre,
+        level_type: pds.level_type,
+        level,
+    };
+    Facts {
+        type_of_level: Some(type_of_level::grib1(&surface)),
+        // A type whose octets FM 92 gives no meaning states no level, as the
+        // message list shows none.
+        level: level
+            .filter(|_| fieldglass_grib1::level_value_str(pds).is_some())
+            .map(f64::from),
+        lead_seconds,
+    }
+}
+
+/// Whether GRIB1 level type `code` is a layer, its PDS octets 11 and 12 two
+/// bounds: the layers of FM 92 Code Table 3, which eccodes'
+/// `grib1/section.1.def` lists, and NCEP's 236 (ON388 Table 3), a layer
+/// between two depths below the ocean surface that eccodes reads as one
+/// number.
+#[cfg(feature = "grib1")]
+fn grib1_layer(code: u8, centre: u8) -> bool {
+    matches!(
+        code,
+        101 | 104 | 106 | 108 | 110 | 112 | 114 | 116 | 120 | 121 | 128 | 141
+    ) || (centre == 7 && code == 236)
+}
+
+/// [`Facts`] of a GRIB2 field.
+#[cfg(feature = "grib2")]
+fn grib2_facts(message: &fieldglass_grib2::Grib2Message) -> Facts {
+    let Some(common) = message.pds.common() else {
+        return Facts::default();
+    };
+    let code = |s: &fieldglass_grib2::FixedSurface| type_of_level::SurfaceCode {
+        surface_type: s.surface_type,
+        scale_factor: s.scale_factor,
+        scaled_value: s.scaled_value,
+    };
+    let first = code(&common.first_surface);
+    let pressure_in_pascals = first.surface_type == 100 && below_one_hectopascal(&first);
+    let surface = type_of_level::Grib2Surface {
+        centre: message.ids.centre,
+        first,
+        second: code(&common.second_surface),
+        pressure_in_pascals,
+        coordinate_values: message.pds.num_coordinate_values,
+    };
+    let unit = common.forecast_time_unit;
+    let lead_seconds = match common.forecast_time {
+        _ if unit == fieldglass_core::lead_time::MISSING_TIME_UNIT => None,
+        0 => Some(0),
+        time => {
+            fieldglass_grib2::time_range_unit_seconds(unit).and_then(|per| time.checked_mul(per))
+        }
+    };
+    Facts {
+        type_of_level: Some(type_of_level::grib2(&surface)),
+        level: grib2_level(
+            &first,
+            pressure_in_pascals,
+            matches!(message.ids.production_status, 4 | 5),
+        ),
+        lead_seconds,
+    }
+}
+
+/// Whether an isobaric surface's stated value is below 1 hPa, which eccodes
+/// gives in pascals. `G2Level.cc` switches to pascals when the whole
+/// hectopascals are 0 and the scale factor, once applied, is 0: so never for
+/// a value or a scale factor coded missing, and for a value of 0 only with a
+/// scale factor of 0.
+#[cfg(feature = "grib2")]
+fn below_one_hectopascal(first: &type_of_level::SurfaceCode) -> bool {
+    match (first.scale_factor, first.scaled_value) {
+        (None, _) | (_, None) => false,
+        (Some(scale), Some(0)) => scale == 0,
+        (Some(scale), Some(value)) => {
+            level_number(value, i32::from(scale)).is_some_and(|pascals| pascals.abs() < 100.0)
+        }
+    }
+}
+
+/// eccodes' `level` of a GRIB2 first surface, exactly: `None` for a surface
+/// coded missing (type 255) or a value coded missing.
+#[cfg(feature = "grib2")]
+fn grib2_level(first: &type_of_level::SurfaceCode, in_pascals: bool, tigge: bool) -> Option<f64> {
+    if first.surface_type == 255 {
+        return None;
+    }
+    let value = first.scaled_value?;
+    // A scale factor coded missing leaves the value as written, in eccodes.
+    let mut exponent = i32::from(first.scale_factor.unwrap_or(0));
+    match first.surface_type {
+        // Pascals to hectopascals.
+        100 if !in_pascals => exponent += 2,
+        // SI units to 10^-9 K m2 kg-1 s-1 (GRIB-637), or to PVU for TIGGE,
+        // which eccodes does only with a scale factor to change.
+        109 if first.scale_factor.is_some() => exponent -= if tigge { 6 } else { 9 },
+        _ => {}
+    }
+    level_number(value, exponent)
+}
+
+/// `value` times 10 to the `-exponent`, correctly rounded: written as
+/// `<value>e<-exponent>` and read, as a value written in decimal is read, so
+/// `9950` with exponent 4 is the same number as the text `0.995`.
+#[cfg(feature = "grib2")]
+fn level_number(value: i64, exponent: i32) -> Option<f64> {
+    number(&format!("{value}e{}", -exponent))
 }
 
 /// A message's step as `step` compares it: the hours to its end, and the
 /// period it covers, `None` for a field at an instant. The rule is eccodes'
-/// `endStep`, described at [`MessageFilter::step`].
-fn step_hours(message: &MessageInfo) -> (Option<f64>, Option<(f64, f64)>) {
+/// `endStep`, described at [`MessageFilter::step`]; an instant is
+/// `lead_seconds` in hours.
+fn step_hours(
+    message: &MessageInfo,
+    lead_seconds: Option<i64>,
+) -> (Option<f64>, Option<(f64, f64)>) {
     match statistical_period(&message.fingerprint) {
-        Period::Instant => (message.forecast_hours.map(f64::from), None),
+        // Exact for any lead a message states: a count of 32 bits of a unit no
+        // longer than a day is far inside 2^53 seconds.
+        #[allow(clippy::cast_precision_loss)]
+        Period::Instant => (lead_seconds.map(|s| s as f64 / 3_600.0), None),
         Period::NoHours => (None, None),
         Period::Hours(start, end) => (Some(end), (start != end).then_some((start, end))),
     }
@@ -597,11 +880,30 @@ impl Session {
         let filter = filter.compile();
         let mut kept = Vec::new();
         for index in 0..self.count() {
-            if filter.keeps(&self.message_called(index, "find_messages")?) {
+            let message = self.message_called(index, "find_messages")?;
+            if filter.keeps(&message, &self.filter_facts(index)) {
                 kept.push(index);
             }
         }
         Ok(kept)
+    }
+
+    /// [`Facts`] of message `index`, which [`Session::message_called`] has
+    /// range-checked.
+    fn filter_facts(&self, index: u32) -> Facts {
+        let i = index as usize;
+        match &self.reader {
+            #[cfg(feature = "grib1")]
+            super::Reader::Grib1(r) => grib1_facts(r, i),
+            #[cfg(feature = "grib2")]
+            super::Reader::Grib2(r) => grib2_facts(&r.messages[i]),
+            // A variable dataset has no messages to filter.
+            #[allow(unreachable_patterns)]
+            _ => {
+                let _ = i;
+                Facts::default()
+            }
+        }
     }
 
     /// The variable called `name`, as [`Session::variables`] lists it (#1071).
@@ -640,13 +942,14 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{number, period};
+    use super::{number, period, step_value};
 
     /// A period is two numbers joined by the first `-` after the first
     /// character, so a start before the reference time reads; nothing that
     /// reads as a number also reads as a period.
     #[test]
     fn a_period_is_two_numbers_and_may_start_negative() {
+        let period = |text| period(text, number);
         assert_eq!(period("0-6"), Some((0.0, 6.0)));
         assert_eq!(period("-6-0"), Some((-6.0, 0.0)));
         assert_eq!(period("1.5-3"), Some((1.5, 3.0)));
@@ -657,5 +960,22 @@ mod tests {
         for text in ["6", "-6", "1e-5", "6.0"] {
             assert!(number(text).is_some(), "{text}");
         }
+    }
+
+    /// A step may end in a unit, as eccodes writes one; the hours are
+    /// seconds over 3600, as a message's step is.
+    #[test]
+    fn a_step_may_end_in_a_unit() {
+        assert_eq!(step_value("6"), Some(6.0));
+        assert_eq!(step_value("6h"), Some(6.0));
+        assert_eq!(step_value("30m"), Some(0.5));
+        assert_eq!(step_value("20m"), Some(1_200.0 / 3_600.0));
+        assert_eq!(step_value("90s"), Some(0.025));
+        assert_eq!(step_value("-15m"), Some(-0.25));
+        for text in ["", "m", "6d", "6 m", "6hm", "NaNm", "infh"] {
+            assert_eq!(step_value(text), None, "{text:?}");
+        }
+        assert_eq!(period("15m-45m", step_value), Some((0.25, 0.75)));
+        assert_eq!(period("0-6h", step_value), Some((0.0, 6.0)));
     }
 }

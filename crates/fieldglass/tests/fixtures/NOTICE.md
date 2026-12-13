@@ -446,6 +446,53 @@ of every message are the sources' (270.467, 311.099, 291.585), so the
 shortened §4 leaves the data sections where they were. 8,356 bytes, SHA-256
 `d205cb1b383692f4a569ef741d44b98e61c2f0e98a88ac800c7d67836098e3f5`.
 
+## Built filter fixtures
+
+### `message_filter.grib2`, `message_filter.grib1`
+
+Not real products. Built by `tools/build_message_filter_fixtures.py` (rerun it
+to regenerate; it needs the pinned eccodes 2.34.1 tools on PATH) for
+`MessageFilter`'s `level`, `typeOfLevel` and `step` (#2053): each message is
+`j_consecutive_latlon.grib2` or `.grib1` (built, see the GRIB2 and GRIB1
+`NOTICE.md`; ECMWF, 8 x 5) with its level, forecast time or center rewritten
+by `grib_set`. The values are the base message's.
+
+| file | messages |
+|---|---|
+| `message_filter.grib2` | 0-3 leads of 15, 30, 45 and 60 minutes (Code Table 4.4 unit 0); 4 isobaric 92500 Pa; 5 isobaric 50 Pa; 6 isobaric 1050 Pa; 7 sigma (104) 9950 x 10^-4; 8 potential vorticity (109) 2 x 10^-6; 9 depths below land (106) 0.1 to 0.4 m; 10 2 m above ground; 11 NCEP surface type 200; 12 ECMWF surface type 200; 13 isobaric 925 x 10^2 Pa; 14 an accumulation (4.8) from 15 to 45 minutes |
+| `message_filter.grib1` | 0 P1 30 in minutes (Table 4 unit 0); 1 P1 2 in quarter hours (13); 2 P1 60 in minutes; 3 and 4 depths below land (112), 0-10 and 10-40 cm; 5 sigma (107) 9950; 6 isobaric (100) 850; 7 ground surface (1); 8 isobaric in pascals (210) 5000; 9 DWD level type 222 |
+
+`message_filter.eccodes.ref.json` is the oracle: what `grib_ls -w` keeps for
+each clause the builder lists, and each message's `typeOfLevel`, `level`,
+`step` and `stepRange`, all from eccodes 2.34.1.
+`level_type_of_level_and_step_keep_what_grib_ls_keeps` in
+`tests/find_by_name.rs` replays every clause. Where the two differ, the test
+lists the clause with the reason; these are known divergences:
+
+- eccodes reads a GRIB2 isobaric level in whole hectopascals, truncating:
+  1050 Pa is `level` 10 there. Code Table 4.5 states pascals and 1050 Pa is
+  10.5 hPa, so `level=10.5` keeps message 6 here and `level=10` does not.
+- eccodes applies a GRIB2 scale factor by dividing by 10 once per unit of
+  scale, so sigma 9950 x 10^-4 is 0.9949999999999999 and `level=0.995` keeps
+  nothing; its long `level` rounds it to 1. Here the value is the decimal
+  number §4 states, the scaled value times 10 to the minus the scale factor:
+  0.995.
+- eccodes reads a key it cannot get as 0: a GRIB2 value coded missing, a GRIB1
+  ground surface's octets (FM 92 Code Table 3 gives them no meaning), and the
+  GRIB1 steps of messages 0 and 1, which it cannot express in hours ("unable
+  to represent the step in h"). Here they state no level, or a step of 0.5
+  hours, and `missing` keeps a key not stated.
+- eccodes reads a step without a unit in the message's own unit, so
+  `step=30` keeps the 30-minute message. Here a step without a unit is hours.
+
+`type_of_level.eccodes.ref.json` is the oracle for `typeOfLevel` alone, written
+by `tools/gen_type_of_level.py --oracle`: the name eccodes 2.34.1 gives
+`j_consecutive_latlon.grib2` with every first-surface type 0-255, alone and as
+a layer, at ECMWF and NCEP, and `j_consecutive_latlon.grib1` with every level
+type at ECMWF, NCEP, DWD, JMA, SMHI, Met Eireann and UKMO. The unit test in
+`src/session/lookup/type_of_level.rs` checks the generated table's answer for
+all 2,816.
+
 ## Built lead-time fixtures
 
 ### `lead_hours.grib1`

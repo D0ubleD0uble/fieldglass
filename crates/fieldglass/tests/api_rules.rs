@@ -917,7 +917,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<MessageFilter>(
         "MessageFilter",
-        r#"{"shortName":{"oneOf":["2t","10u"]},"levelType":null,"level":{"noneOf":["850"]},"step":{"oneOf":["6"]}}"#,
+        r#"{"abbreviation":{"oneOf":["2t","10u"]},"typeOfLevel":null,"level":{"noneOf":["850"]},"step":{"oneOf":["6"]}}"#,
     );
     round_trip::<KeyCondition>("KeyCondition", r#"{"noneOf":["missing"]}"#);
     round_trip::<WarpOptions>(

@@ -81,26 +81,26 @@ fn a_filter_keeps_what_grib_ls_keeps() {
     let cases: [(&str, MessageFilter, &[u32]); 9] = [
         (
             "shortName=10v",
-            MessageFilter::new().short_name(one_of(&["10v"])),
+            MessageFilter::new().abbreviation(one_of(&["10v"])),
             &[2, 3, 4, 5, 6, 7, 8],
         ),
         (
             "shortName=10v,level=850",
             MessageFilter::new()
-                .short_name(one_of(&["10v"]))
+                .abbreviation(one_of(&["10v"]))
                 .level(one_of(&["850"])),
             &[3, 5],
         ),
         (
             "shortName=10v,level=850/10",
             MessageFilter::new()
-                .short_name(one_of(&["10v"]))
+                .abbreviation(one_of(&["10v"]))
                 .level(one_of(&["850", "10"])),
             &[2, 3, 4, 5],
         ),
         (
             "shortName!=10v",
-            MessageFilter::new().short_name(none_of(&["10v"])),
+            MessageFilter::new().abbreviation(none_of(&["10v"])),
             &[1],
         ),
         (
@@ -111,7 +111,7 @@ fn a_filter_keeps_what_grib_ls_keeps() {
         (
             "shortName=10v,step=6",
             MessageFilter::new()
-                .short_name(one_of(&["10v"]))
+                .abbreviation(one_of(&["10v"]))
                 .step(one_of(&["6"])),
             &[4, 5],
         ),
@@ -125,7 +125,7 @@ fn a_filter_keeps_what_grib_ls_keeps() {
         (
             "shortName=10u/10v,level!=10",
             MessageFilter::new()
-                .short_name(one_of(&["10u", "10v"]))
+                .abbreviation(one_of(&["10u", "10v"]))
                 .level(none_of(&["10"])),
             &[3, 5, 6, 7, 8],
         ),
@@ -140,63 +140,82 @@ fn a_filter_keeps_what_grib_ls_keeps() {
 
 /// Every key, and each way a value is compared, on GRIB2: text exactly, a
 /// number numerically, and `missing` as the key stated as `null`.
+///
+/// `typeOfLevel` and `level` as eccodes 2.34.1 reads them on the same file
+/// (`grib_ls -p count,typeOfLevel,level uv_mismatch.grib2`, from 0 here):
+///
+/// ```text
+/// 0 1 3 5 6   heightAboveGround  10     2 4   isobaricInhPa  850
+/// 7 8         heightAboveGround  0.3, which eccodes rounds to 0
+/// 9           surface 0          10    unknown (surface type 255), 0
+/// 11          heightAboveGround, value coded missing, which eccodes reads as 0
+/// 12 13       unknown (a layer from 10 m to the ground), 10
+/// ```
 #[test]
 fn each_key_compares_text_numbers_and_missing() {
     let session = open(&[UV2]);
-    // `level` as GRIB2 states it: pascals for an isobaric surface, so 85000
-    // and not eccodes' 850.
+    // `level` in eccodes' units: hectopascals for an isobaric surface,
+    // which GRIB2 states in pascals.
     let level = |values: &[&str]| found(&session, &MessageFilter::new().level(one_of(values)));
-    assert_eq!(level(&["85000"]), [2, 4]);
-    assert_eq!(level(&["850"]), [] as [u32; 0]);
+    assert_eq!(level(&["850"]), [2, 4]);
+    assert_eq!(level(&["85000"]), [] as [u32; 0]);
     // A number is compared as a number: `10.0` and `1e1` are the level `10`,
-    // and `0.30` the level `0.3`.
+    // and `0.30` the level `0.3`, which messages 7 and 8 write as 3 x 10^-1
+    // and 30 x 10^-2.
     assert_eq!(level(&["10"]), [0, 1, 3, 5, 6, 12, 13]);
     assert_eq!(level(&["10.0"]), level(&["10"]));
     assert_eq!(level(&["1e1"]), level(&["10"]));
     assert_eq!(level(&["0.30"]), [7, 8]);
-    // A surface that names a place is its name, as text.
-    assert_eq!(level(&["Ground or water surface"]), [9]);
-    assert_eq!(level(&["ground or water surface"]), [] as [u32; 0]);
-    // `missing`: the message states no level (a surface coded missing).
-    assert_eq!(level(&["missing"]), [10]);
-    assert_eq!(level(&["MISSING"]), [10]);
-    assert_eq!(level(&["Missing"]), [10]);
-    assert_eq!(level(&["mIssing"]), [] as [u32; 0]);
-    // `NaN` and `inf` read as no number, so they are text, which no level is.
-    assert_eq!(level(&["NaN"]), [] as [u32; 0]);
-    assert_eq!(level(&["inf"]), [] as [u32; 0]);
+    // A ground surface that states 0 is at 0.
+    assert_eq!(level(&["0"]), [9]);
+    // `missing`: the message states no level, a surface coded missing (10)
+    // or a value coded missing (11).
+    assert_eq!(level(&["missing"]), [10, 11]);
+    assert_eq!(level(&["MISSING"]), [10, 11]);
+    assert_eq!(level(&["Missing"]), [10, 11]);
 
-    let level_type =
-        |values: &[&str]| found(&session, &MessageFilter::new().level_type(one_of(values)));
-    assert_eq!(level_type(&["Isobaric surface (Pa)"]), [2, 4]);
-    // Code Table 4.5 names 255 `Missing`: the text, which is also eccodes'
-    // `missing` for a surface coded 255.
-    assert_eq!(level_type(&["Missing"]), [10]);
+    let type_of_level = |values: &[&str]| {
+        found(
+            &session,
+            &MessageFilter::new().type_of_level(one_of(values)),
+        )
+    };
+    assert_eq!(type_of_level(&["isobaricInhPa"]), [2, 4]);
+    assert_eq!(type_of_level(&["surface"]), [9]);
+    assert_eq!(
+        type_of_level(&["heightAboveGround"]),
+        [0, 1, 3, 5, 6, 7, 8, 11]
+    );
+    // eccodes names no layer from a height to the ground, nor a surface
+    // coded missing.
+    assert_eq!(type_of_level(&["unknown"]), [10, 12, 13]);
+    // Every message here has a surface to name.
+    assert_eq!(type_of_level(&["missing"]), [] as [u32; 0]);
 
     let step = |values: &[&str]| found(&session, &MessageFilter::new().step(one_of(values)));
     assert_eq!(step(&["210"]), [3, 4]);
     assert_eq!(step(&["198", "210"]), [3, 4, 6]);
     assert_eq!(step(&["210.0"]), [3, 4]);
+    assert_eq!(step(&["210h"]), [3, 4]);
     // Text is the forecast as a message list words it.
     assert_eq!(step(&["+198h"]), [6]);
     assert_eq!(step(&["missing"]), [] as [u32; 0]);
 
-    let short_name =
-        |values: &[&str]| found(&session, &MessageFilter::new().short_name(one_of(values)));
-    assert_eq!(short_name(&["UGRD"]), [0, 7, 12]);
+    let abbreviation =
+        |values: &[&str]| found(&session, &MessageFilter::new().abbreviation(one_of(values)));
+    assert_eq!(abbreviation(&["UGRD"]), [0, 7, 12]);
     // Exactly, case and all, as eccodes compares a string key.
-    assert_eq!(short_name(&["ugrd"]), [] as [u32; 0]);
-    assert_eq!(short_name(&["missing"]), [] as [u32; 0]);
+    assert_eq!(abbreviation(&["ugrd"]), [] as [u32; 0]);
+    assert_eq!(abbreviation(&["missing"]), [] as [u32; 0]);
 
     // Every condition at once, and a `noneOf` beside a `oneOf`.
     let all = MessageFilter::new()
-        .short_name(one_of(&["VGRD"]))
-        .level_type(one_of(&["Specified height above ground (m)"]))
+        .abbreviation(one_of(&["VGRD"]))
+        .type_of_level(one_of(&["heightAboveGround"]))
         .level(none_of(&["0.3"]))
         .step(one_of(&["204"]));
-    // 11 states no height, so its level is its surface's name, which is not
-    // 0.3.
-    assert_eq!(found(&session, &all), [1, 5, 11, 13]);
+    // 11 states no height, so its level is not 0.3.
+    assert_eq!(found(&session, &all), [1, 5, 11]);
 }
 
 /// A message that states no value for a key never equals a value: `oneOf`
@@ -247,7 +266,7 @@ fn one_name_and_level_under_four_step_texts_are_four_messages() {
         ["0–3h min", "0–3h max", "0–6h max", "6–12h min"].map(|t| Some(t.to_string()))
     );
     let name_and_level = MessageFilter::new()
-        .short_name(one_of(&["TMP"]))
+        .abbreviation(one_of(&["TMP"]))
         .level(one_of(&["2"]));
     assert_eq!(found(&session, &name_and_level), [0, 1, 2, 3]);
     // A number is where each period ends, and `a-b` the period, as
@@ -467,7 +486,7 @@ fn grib1_messages(bytes: &[u8]) -> Vec<&[u8]> {
 fn fields_a_filter_cannot_tell_apart_are_all_kept() {
     let session = open(&[MEMBERS]);
     let filter = MessageFilter::new()
-        .short_name(one_of(&["VGRD"]))
+        .abbreviation(one_of(&["VGRD"]))
         .level(one_of(&["2"]))
         .step(one_of(&["0"]));
     assert_eq!(found(&session, &filter), [1, 2]);
@@ -480,7 +499,7 @@ fn fields_a_filter_cannot_tell_apart_are_all_kept() {
     // An ensemble's member and its derived products (#1850) likewise.
     let session = open(&[DERIVED]);
     let at_analysis = MessageFilter::new()
-        .short_name(one_of(&["VGRD"]))
+        .abbreviation(one_of(&["VGRD"]))
         .level(one_of(&["2"]))
         .step(one_of(&["+0h"]));
     assert_eq!(found(&session, &at_analysis), [1, 2, 3, 4]);
@@ -493,8 +512,8 @@ fn fields_a_filter_cannot_tell_apart_are_all_kept() {
 fn a_field_and_its_probability_are_both_kept() {
     let session = open(&[APCP, APCP_PROB]);
     let filter = MessageFilter::new()
-        .short_name(one_of(&["APCP"]))
-        .level_type(one_of(&["Ground or water surface"]))
+        .abbreviation(one_of(&["APCP"]))
+        .type_of_level(one_of(&["surface"]))
         .step(one_of(&["0–1h accum"]));
     assert_eq!(found(&session, &filter), [0, 1]);
     // They are two fields: their identities differ.
@@ -508,10 +527,10 @@ fn a_field_and_its_probability_are_both_kept() {
 fn a_condition_with_nothing_to_compare_is_refused() {
     let session = open(&[UV1]);
     for filter in [
-        MessageFilter::new().short_name(one_of(&[])),
+        MessageFilter::new().abbreviation(one_of(&[])),
         MessageFilter::new().level(none_of(&[])),
         MessageFilter::new().step(one_of(&["6", ""])),
-        MessageFilter::new().level_type(none_of(&[""])),
+        MessageFilter::new().type_of_level(none_of(&[""])),
     ] {
         let err = session.find_messages(&filter).expect_err("refused");
         assert_eq!(err.code(), "invalid_option", "{filter:?}: {err}");
@@ -523,18 +542,51 @@ fn a_condition_with_nothing_to_compare_is_refused() {
     assert!(err.to_string().contains("`level`"), "{err}");
 }
 
+/// A value its key never has is refused rather than keeping nothing: a
+/// `level` that is not a number, which is how a surface was named before
+/// `typeOfLevel` (#2053), and a `typeOfLevel` eccodes never gives, with the
+/// name it is nearest to.
+#[test]
+fn a_value_no_message_can_have_is_refused() {
+    let session = open(&[UV2]);
+    for text in ["Mean sea level", "NaN", "inf", "10 hPa", "mIssing"] {
+        let err = session
+            .find_messages(&MessageFilter::new().level(none_of(&["10", text])))
+            .expect_err("not a number");
+        assert_eq!(err.code(), "invalid_option", "{text}: {err}");
+        assert!(err.to_string().contains("`typeOfLevel`"), "{err}");
+    }
+    let err = session
+        .find_messages(&MessageFilter::new().type_of_level(one_of(&["surface", "isobaricInHpa"])))
+        .expect_err("not a name eccodes gives");
+    assert_eq!(err.code(), "invalid_option");
+    assert!(
+        err.to_string()
+            .starts_with("unknown typeOfLevel \"isobaricInHpa\"; did you mean \"isobaricInhPa\"?"),
+        "{err}"
+    );
+    // A name only one center's table gives is still a name, and so is
+    // `missing`.
+    for name in ["atmosphereSingleLayer", "synSat", "unknown", "missing"] {
+        let filter = MessageFilter::new().type_of_level(one_of(&[name]));
+        assert!(session.find_messages(&filter).is_ok(), "{name}");
+    }
+}
+
 /// On the wire: camelCase keys, a condition of one key, and an unknown or
 /// misspelt key refused rather than dropped, which would keep every message.
 #[test]
 fn the_filter_reads_from_json_strictly() {
     let filter: MessageFilter = serde_json::from_str(
-        r#"{"shortName":{"oneOf":["10v"]},"level":{"noneOf":["10"]},"step":{"oneOf":["0"]}}"#,
+        r#"{"abbreviation":{"oneOf":["10v"]},"typeOfLevel":{"oneOf":["surface"]},
+            "level":{"noneOf":["10"]},"step":{"oneOf":["0"]}}"#,
     )
     .expect("a filter");
     assert_eq!(
         filter,
         MessageFilter::new()
-            .short_name(one_of(&["10v"]))
+            .abbreviation(one_of(&["10v"]))
+            .type_of_level(one_of(&["surface"]))
             .level(none_of(&["10"]))
             .step(one_of(&["0"]))
     );
@@ -543,11 +595,14 @@ fn the_filter_reads_from_json_strictly() {
         MessageFilter::new()
     );
     for refused in [
-        r#"{"shortname":{"oneOf":["10v"]}}"#,
-        r#"{"shortName":{"oneof":["10v"]}}"#,
-        r#"{"shortName":{"oneOf":["10v"],"noneOf":["10u"]}}"#,
-        r#"{"shortName":["10v"]}"#,
-        r#"{"shortName":{"oneOf":[10]}}"#,
+        r#"{"abreviation":{"oneOf":["10v"]}}"#,
+        r#"{"abbreviation":{"oneof":["10v"]}}"#,
+        r#"{"abbreviation":{"oneOf":["10v"],"noneOf":["10u"]}}"#,
+        r#"{"abbreviation":["10v"]}"#,
+        r#"{"abbreviation":{"oneOf":[10]}}"#,
+        // The keys 0.7.0 renamed (#2053).
+        r#"{"shortName":{"oneOf":["10v"]}}"#,
+        r#"{"levelType":{"oneOf":["Isobaric surface (Pa)"]}}"#,
     ] {
         assert!(
             serde_json::from_str::<MessageFilter>(refused).is_err(),
@@ -693,7 +748,7 @@ fn a_long_stream_is_filtered_in_linear_time() {
     let copies = 2_000;
     let session = Session::open(UV1.repeat(copies)).expect("opens");
     let filter = MessageFilter::new()
-        .short_name(one_of(&["10v"]))
+        .abbreviation(one_of(&["10v"]))
         .level(one_of(&["850", "10"]));
     let started = std::time::Instant::now();
     let kept = found(&session, &filter);
@@ -725,8 +780,12 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
             .chain([extra.to_string()])
             .collect()
     };
+    // A level is a number or `missing` (#2053), so its list is numbers alone.
+    let levels = (0..600_000)
+        .map(|i| format!("{i}.5"))
+        .chain(["850.0".to_string()]);
     let filter = MessageFilter::new()
-        .level(KeyCondition::one_of(many("850.0")))
+        .level(KeyCondition::one_of(levels))
         .step(KeyCondition::none_of(many("6")));
     let started = std::time::Instant::now();
     let kept = found(&session, &filter);
@@ -740,4 +799,166 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
         &kept[..4]
     );
     assert!(took < std::time::Duration::from_secs(8), "{took:?}");
+}
+
+const FILTER1: &[u8] = include_bytes!("fixtures/message_filter.grib1");
+const FILTER2: &[u8] = include_bytes!("fixtures/message_filter.grib2");
+const FILTER_ORACLE: &str = include_str!("fixtures/message_filter.eccodes.ref.json");
+
+/// A `grib_ls -w` clause as a filter: `key=a/b` and `key!=a/b`, joined by
+/// `,`, with eccodes' `stepRange` read by `step`.
+fn clause(text: &str) -> MessageFilter {
+    let mut filter = MessageFilter::new();
+    for part in text.split(',') {
+        let (key, values, negated) = match part.split_once("!=") {
+            Some((key, values)) => (key, values, true),
+            None => {
+                let (key, values) = part.split_once('=').expect("key=value");
+                (key, values, false)
+            }
+        };
+        let values: Vec<&str> = values.split('/').collect();
+        let condition = if negated {
+            none_of(&values)
+        } else {
+            one_of(&values)
+        };
+        filter = match key {
+            "typeOfLevel" => filter.type_of_level(condition),
+            "level" => filter.level(condition),
+            "step" | "stepRange" => filter.step(condition),
+            other => panic!("no clause key {other}"),
+        };
+    }
+    filter
+}
+
+/// `level`, `typeOfLevel` and a sub-hour `step` keep what `grib_ls -w` keeps
+/// on the fixtures built for them (#2053), except where eccodes 2.34.1
+/// rounds, or reads a key it cannot get as 0; each such clause is listed with
+/// what this keeps and why. The answers are eccodes', recorded by
+/// `tools/build_message_filter_fixtures.py` in
+/// `message_filter.eccodes.ref.json`; the messages are listed in its
+/// docstring and in the fixtures' `NOTICE.md`.
+#[test]
+fn level_type_of_level_and_step_keep_what_grib_ls_keeps() {
+    let oracle: serde_json::Value = serde_json::from_str(FILTER_ORACLE).expect("the oracle reads");
+    // (edition, clause, what this keeps, why it differs from eccodes)
+    let divergences: &[(&str, &str, &[u32], &str)] = &[
+        (
+            "grib2",
+            "step=0.5",
+            &[1],
+            "a number is hours, so 0.5 is 30 minutes",
+        ),
+        (
+            "grib2",
+            "step=30",
+            &[],
+            "a number is hours; eccodes reads it in the message's unit",
+        ),
+        (
+            "grib2",
+            "level=10",
+            &[],
+            "1050 Pa is 10.5 hPa; eccodes truncates it to 10",
+        ),
+        ("grib2", "level=10.5", &[6], "1050 Pa is 10.5 hPa"),
+        (
+            "grib2",
+            "level=0.995",
+            &[7],
+            "9950 x 10^-4 is 0.995; eccodes divides by 10 four times",
+        ),
+        (
+            "grib2",
+            "level=1",
+            &[],
+            "the sigma level is 0.995; eccodes rounds it to 1",
+        ),
+        (
+            "grib2",
+            "level=0",
+            &[],
+            "0-3, 11, 12 and 14 state no value, which eccodes reads as 0; 9's is 0.1, which \
+             eccodes rounds to 0",
+        ),
+        (
+            "grib1",
+            "step=0",
+            &[3, 4, 5, 6, 7, 8, 9],
+            "0 and 1 are 30 minutes out; eccodes cannot read them in hours and reads 0",
+        ),
+        (
+            "grib1",
+            "step=30m",
+            &[0, 1],
+            "P1 30 in minutes, and 2 in quarter hours, are 30 minutes",
+        ),
+        ("grib1", "step=60m", &[2], "P1 60 in minutes is 60 minutes"),
+        (
+            "grib1",
+            "level=0",
+            &[3, 9],
+            "a ground surface's octets are not a level (FM 92 Code Table 3); eccodes reads them",
+        ),
+    ];
+    let mut compared = 0;
+    for (edition, bytes) in [("grib2", FILTER2), ("grib1", FILTER1)] {
+        let session = open(&[bytes]);
+        let kept = oracle[edition]["kept"].as_object().expect("clauses");
+        assert!(!kept.is_empty());
+        for (text, eccodes) in kept {
+            let eccodes: Vec<u32> = eccodes
+                .as_array()
+                .expect("indices")
+                .iter()
+                .map(|i| u32::try_from(i.as_u64().expect("an index")).expect("small"))
+                .collect();
+            let ours = found(&session, &clause(text));
+            match divergences
+                .iter()
+                .find(|(e, c, _, _)| *e == edition && c == text)
+            {
+                Some((_, _, expected, why)) => {
+                    assert_eq!(ours, *expected, "{edition} -w {text}: {why}");
+                    assert_ne!(
+                        ours, eccodes,
+                        "{edition} -w {text} no longer differs: {why}"
+                    );
+                }
+                None => assert_eq!(ours, eccodes, "{edition} -w {text}"),
+            }
+            compared += 1;
+        }
+    }
+    // Every listed divergence is a clause the oracle holds.
+    assert_eq!(compared, 31 + 18);
+    for (edition, text, _, _) in divergences {
+        assert!(
+            oracle[edition]["kept"].get(text).is_some(),
+            "{edition} {text}"
+        );
+    }
+}
+
+/// A sub-hour lead is compared exactly: `step=1` keeps the 60-minute
+/// message and not the 30- and 45-minute ones, which round to an hour in
+/// `forecast_hours`, and `step=0` does not keep a 15-minute one (#2053).
+#[test]
+fn a_sub_hour_lead_is_not_rounded() {
+    let session = open(&[FILTER2]);
+    let hours: Vec<Option<i32>> = (0..4)
+        .map(|i| session.message(i).expect("a message").forecast_hours)
+        .collect();
+    assert_eq!(hours, [Some(0), Some(1), Some(1), Some(1)]);
+    let step = |values: &[&str]| found(&session, &MessageFilter::new().step(one_of(values)));
+    assert_eq!(step(&["1"]), [3]);
+    assert_eq!(step(&["0.25", "0.75"]), [0, 2, 14]);
+    assert_eq!(step(&["900s"]), [0]);
+    assert_eq!(step(&["0.25-0.75"]), [14]);
+    let grib1 = open(&[FILTER1]);
+    let step = |values: &[&str]| found(&grib1, &MessageFilter::new().step(one_of(values)));
+    assert_eq!(step(&["0.5"]), [0, 1]);
+    assert_eq!(step(&["1"]), [2]);
 }

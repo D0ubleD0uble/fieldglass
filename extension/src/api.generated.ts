@@ -1631,23 +1631,26 @@ export interface Isoline {
  * `grib_ls -w` writes the two as `key=a/b` and `key!=a/b`. A value is
  * compared the way `grib_ls` compares it:
  *
- * * as text, exactly, case and all;
+ * * as text, exactly, case and all, for `abbreviation`, `type_of_level`
+ *   and a `step` that is not a number;
  * * as a number when it reads as one and the key has a number, so `10.0`
  *   is the level `10` and `6` the step of a message 6 hours out. An integer,
- *   a decimal or an exponent reads as a number; `inf` and `NaN` do not;
+ *   a decimal or an exponent reads as a number; `inf` and `NaN` do not. A
+ *   `step` may end in `h`, `m` or `s`;
  * * for `step` alone, as a period when it reads as two numbers joined by
  *   `-`, as eccodes' `stepRange` is written: `0-6` is the period from hour 0
  *   to hour 6. A field at an instant has no period, and neither has a
  *   period that starts where it ends, which eccodes writes as one number;
  * * `missing` (or `MISSING`, or `Missing`) is also a message that states no
- *   value for the key: `MessageInfo`'s field is `null`. For `step` that is
- *   `MessageInfo::forecast_hours`. It is still text as well, so `Missing`
- *   keeps a level type a table names `Missing`, as eccodes'
- *   `typeOfFirstFixedSurface=missing` keeps a surface coded 255.
+ *   value for the key: for `abbreviation` and `step`, `MessageInfo`'s
+ *   field is `null` (`MessageInfo::forecast_hours` for `step`), and for
+ *   `type_of_level` and `level`, the message has no surface or no value
+ *   for it (`MessageFilter::level` says which).
  *
  * A message that states no value for a key never equals a value, so `oneOf`
  * does not keep it and `noneOf` does. eccodes 2.34.1 differs there for a key
- * it computes as a number: it reads a key it cannot get as 0.
+ * it computes as a number: it reads a key it cannot get as 0, and a GRIB1
+ * surface's level octets, or a GRIB2 surface coded missing, as the level 0.
  *
  * **On the wire** it is an object of one key, `{ "oneOf": [...] }` or
  * `{ "noneOf": [...] }`. Every value is text, numbers included, as on the
@@ -2044,86 +2047,129 @@ export interface LonLatIsoline {
  * where-clause, as data (#1071).
  *
  * Each key set is one condition, and a message is kept when it meets every
- * one, as `grib_ls -w shortName=t,level=500` keeps a message that is both. A
- * key left `None` keeps every message. A filter with no key set keeps them
- * all, as `grib_ls` without `-w` lists them all.
- *
- * The keys are read from what `Session::message` reports, not from
- * eccodes' keys of the same name, so a value is written as a message list
- * shows it, which is not always eccodes' value:
- *
- * * a GRIB2 `level` is as the message states it, in the surface's SI unit:
- *   `92500` for the 925 hPa isobaric surface, which GRIB2 states in pascals,
- *   where eccodes' `level` is `925`. GRIB1 states an isobaric level in
- *   hectopascals, so there it is `850`;
- * * a GRIB2 `short_name` is `MessageInfo::abbreviation`, which is wgrib2's
- *   name for every center: `TMP`, where eccodes says `t` or `2t`.
+ * one, as `grib_ls -w typeOfLevel=isobaricInhPa,level=500` keeps a message
+ * that is both. A key left `None` keeps every message. A filter with no key
+ * set keeps them all, as `grib_ls` without `-w` lists them all.
  *
  * | key | compared with |
  * |---|---|
- * | `short_name` | `MessageInfo::abbreviation` |
- * | `level_type` | `MessageInfo::level_type` |
- * | `level` | `MessageInfo::level` |
+ * | `abbreviation` | `MessageInfo::abbreviation` |
+ * | `type_of_level` | eccodes' `typeOfLevel` name for the surface |
+ * | `level` | eccodes' `level`: the first surface's value, in eccodes' units |
  * | `step` | the hours to the end of the message's period for a number, the period for `a-b`, `MessageInfo::forecast` for any other text |
  *
- * Text that a table or the display wording supplies can change in any
- * release: a `level_type` such as `Isobaric surface (Pa)`, a `level` that
- * names a surface such as `Mean sea level`, and a `step` compared with
- * `MessageInfo::forecast`. A filter meant to work across versions names a
- * short name, a level by its number and a step by its hours.
+ * `type_of_level` and `level` are eccodes' keys, worked out from the
+ * message's own codes, so `typeOfLevel=isobaricInhPa,level=925` keeps here
+ * what it keeps in `grib_ls -w`. `abbreviation` is not eccodes'
+ * `shortName`: it is the name a message list shows, wgrib2's for a GRIB2
+ * message from any center (`TMP`, where eccodes says `t` or `2t`).
+ *
+ * A `step` compared with `MessageInfo::forecast` compares display wording,
+ * which can change in any release, so a filter meant to work across versions
+ * names a step by its hours.
  *
  * How one value is compared is `KeyCondition`'s.
  *
  * **On the wire** it is a camelCase object, each key optional and an unknown
- * one refused: a misspelt `shortname` dropped silently would keep every
- * message. `{ "shortName": { "oneOf": ["VGRD"] }, "level": { "noneOf":
- * ["10"] } }` is `grib_ls -w shortName=VGRD,level!=10`.
+ * one refused: a misspelt `abreviation` dropped silently would keep every
+ * message. `{ "abbreviation": { "oneOf": ["VGRD"] }, "level": { "noneOf":
+ * ["10"] } }` is `grib_ls -w shortName=VGRD,level!=10` where the two names
+ * agree. Before 0.7.0 the keys `shortName` and `levelType` were read; both
+ * are refused now, naming `abbreviation` and `typeOfLevel`.
  */
 export interface MessageFilter {
   /**
-   * The level, compared with `MessageInfo::level`: `92500` (a GRIB2
-   * isobaric level, in pascals), `850` (a GRIB1 one, in hectopascals), `2`,
-   * or the name of a surface such as `Mean sea level`, which is table
-   * wording and can change in any release.
-   */
-  level?: KeyCondition | null;
-  /**
-   * The level's surface type, compared with `MessageInfo::level_type`:
-   * `Isobaric surface (Pa)`, `Ground or water surface`. This is table
-   * wording, which can change in any release.
-   */
-  levelType?: KeyCondition | null;
-  /**
-   * The parameter's short name, compared with
+   * The parameter's abbreviation, compared with
    * `MessageInfo::abbreviation`: `2t`, `TMP`, `WEASD`. A GRIB2 message's
    * is wgrib2's for every center, so ECMWF's 2 m temperature is `TMP`.
    */
-  shortName?: KeyCondition | null;
+  abbreviation?: KeyCondition | null;
+  /**
+   * The level, as eccodes' `level` reads it: the first surface's value, so
+   * a layer is compared by its first surface (GRIB1 PDS octet 11), in
+   * eccodes' units for the surface.
+   *
+   * * An isobaric level is in hectopascals: `925` for GRIB2's 92500 Pa,
+   *   and `850` for GRIB1's type 100. A GRIB2 isobaric surface below
+   *   1 hPa is in pascals, as eccodes gives it with `typeOfLevel`
+   *   `isobaricInPa`; GRIB1's type 210 is in pascals too.
+   * * A GRIB2 potential vorticity surface is in 10⁻⁹ K m² kg⁻¹ s⁻¹, as
+   *   GRIB1's type 117 is: `2000` for 2 PVU. Data from TIGGE (§1
+   *   production status 4 or 5) is in PVU, as eccodes reads it.
+   * * Any other GRIB2 surface is its scaled value times 10 to the minus
+   *   its scale factor, in the unit Code Table 4.5 gives: `0.995` for a
+   *   sigma level written 9950 with scale factor 4, `0.1` for a depth of
+   *   0.1 m.
+   * * Any other GRIB1 level is PDS octets 11-12 as one number, unscaled, as
+   *   eccodes reads it: `9950` for sigma 0.995 (type 107). A layer is its
+   *   first octet: `10` finds the 10–40 cm layer of type 112, and `40`
+   *   finds neither.
+   *
+   * The layers are the ones FM 92 Code Table 3 lays out as two octets,
+   * which are eccodes' too, and NCEP's type 236 (ON388 Table 3).
+   *
+   * Each value is a number, or `missing` for a message that states no
+   * level: a GRIB1 type whose octets FM 92 gives no meaning (a surface, a
+   * whole column), a GRIB2 surface whose value is coded missing, or a
+   * product template the reader does not parse. Any other text is refused
+   * as `invalid_option`: a surface is named with `type_of_level`.
+   *
+   * The number is exact, where eccodes 2.34.1 rounds: it reads a GRIB2
+   * isobaric level in whole hectopascals, so 1050 Pa is `10` there and
+   * `10.5` here, and `grib_ls -w level=0.995` misses a sigma level written
+   * 9950 with scale factor 4, which it works out as 0.9949999999999999.
+   */
+  level?: KeyCondition | null;
   /**
    * The step, as `grib_ls -w step=` reads it. A number is the hours to the
-   * end of what the message describes: the forecast hour of a field at an
-   * instant, and the end of a statistic's period, so `6` keeps a `0–6h`
-   * accumulation and not a `6–12h` one. `a-b` is eccodes' `stepRange`, the
-   * period from hour `a` to hour `b` exactly, so `0-6` keeps the `0–6h`
-   * accumulation alone. Any other text is compared with
-   * `MessageInfo::forecast`, whose wording is for display and can change
-   * in any release, so a filter kept across versions names the hours.
+   * end of what the message describes: the forecast time of a field at an
+   * instant, exactly in the unit the message states it in, so `0.5` is a
+   * 30-minute lead; and the end of a statistic's period, so `6` keeps a
+   * `0–6h` accumulation and not a `6–12h` one. A number may end in `h`,
+   * `m` or `s` for hours, minutes or seconds, as eccodes writes a step:
+   * `30m` is `0.5`. `a-b` is eccodes' `stepRange`, the period from `a` to
+   * `b` exactly, so `0-6` keeps the `0–6h` accumulation alone and
+   * `15m-45m` an accumulation over those minutes. Any other text is
+   * compared with `MessageInfo::forecast`, whose wording is for display
+   * and can change in any release, so a filter kept across versions names
+   * the hours.
+   *
+   * eccodes 2.34.1 reads a number without a unit in the message's own
+   * unit, so its `step=30` keeps a 30-minute lead; here it is 30 hours.
    *
    * The period is the one eccodes' `endStep` reads. For GRIB2 it is the
    * time range of templates 4.8 to 4.12 within one run (Code Table 4.11
    * type 2); a statistic over successive runs at one forecast time, type
    * 1, has its step at that forecast time. For GRIB1 it is P1 to P2 of
    * time-range indicators 2 to 5. Every other GRIB1 indicator has its step
-   * where `MessageInfo::forecast_hours` puts it, so an analysis
-   * (indicator 1) is at `0` whatever P1 holds, as FM 92 Code Table 5
-   * defines it. A period whose end has no length in hours, a month for
-   * instance, has no number, where eccodes counts a month as 30 days.
+   * where `MessageInfo::forecast_hours` puts it, before that rounds it
+   * to the hour, so an analysis (indicator 1) is at `0` whatever P1 holds,
+   * as FM 92 Code Table 5 defines it. A period whose end has no length in
+   * hours, a month for instance, has no number, where eccodes counts a
+   * month as 30 days.
    *
    * `a-b` is the period this reads, which can differ from eccodes'
    * `stepRange` text: for a month of 6-hour accumulations, whose `endStep`
    * is 6, eccodes writes `0-262800`, and `0-6` finds it here.
    */
   step?: KeyCondition | null;
+  /**
+   * The surface, by the name eccodes' `typeOfLevel` gives it:
+   * `isobaricInhPa`, `surface`, `heightAboveGround`, `depthBelowLandLayer`.
+   *
+   * The name comes from eccodes' own definitions (2.34.1), the center's
+   * local names included, by eccodes' rule, so a message has the name
+   * `grib_ls -p typeOfLevel` prints: NCEP's GRIB2 surface 200 is
+   * `atmosphereSingleLayer`, and a surface no table names is `unknown`. A
+   * GRIB2 isobaric surface below 1 hPa is `isobaricInPa`, as in eccodes. A
+   * GRIB2 message whose product template the reader does not parse states
+   * no surface, and only `missing` keeps it.
+   *
+   * A name eccodes does not give in either edition is refused as
+   * `invalid_option`, with the nearest name when one is near, rather than
+   * keeping nothing.
+   */
+  typeOfLevel?: KeyCondition | null;
 }
 
 /**
