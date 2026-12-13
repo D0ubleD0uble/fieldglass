@@ -947,6 +947,11 @@ ICON-D2 2 m temperature, one message on grid 3.101 with no positions in it.
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#1071, `findMessages` and `variable`.** They are API only: the extension
+  calls neither, and nothing in its UI changes. `tests/find_by_name.rs` checks
+  them on committed fixtures against what `grib_ls -w` keeps, and the
+  conformance suite's `find_messages` and `variable` cases replay them through
+  the napi addon and the browser package.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
