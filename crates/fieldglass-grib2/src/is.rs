@@ -4,10 +4,10 @@ use fieldglass_core::FieldglassError;
 pub const INDICATOR_SECTION_LEN: usize = 16;
 
 /// Trailing 4-byte End Section "7777" marker.
-pub const END_SECTION_LEN: usize = 4;
+pub(crate) const END_SECTION_LEN: usize = 4;
 
 /// GRIB edition number for GRIB2.
-pub const GRIB2_EDITION: u8 = 2;
+pub(crate) const GRIB2_EDITION: u8 = 2;
 
 /// Parsed contents of the GRIB2 Indicator Section (Section 0, 16 bytes).
 ///
@@ -20,6 +20,7 @@ pub const GRIB2_EDITION: u8 = 2;
 /// | 7      | discipline (Code Table 0.0)                        |
 /// | 8      | edition number (always 2)                          |
 /// | 9–16   | total length of message in bytes (64-bit unsigned) |
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct IndicatorSection {
     /// WMO Code Table 0.0 discipline (e.g. 0 = Meteorological products).

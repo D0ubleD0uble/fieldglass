@@ -7,7 +7,7 @@
 //! committed `_expected.json` is the `grib_get_data` oracle. Provenance in
 //! `tests/fixtures/NOTICE.md`.
 
-use fieldglass_grib1::{Grib1Reader, parse_bds_header};
+use fieldglass_grib1::Grib1Reader;
 
 const MATRIX_FIXTURE: &[u8] = include_bytes!("fixtures/matrix_simple_cmc_wind.grib1");
 const MATRIX_OF_VALUES_FIXTURE: &[u8] = include_bytes!("fixtures/hand_matrix_of_values.grib1");
@@ -33,9 +33,7 @@ fn matrix_header_reports_simple_matrix_flags() {
     // grid_simple_matrix: complexPacking=0, integerPointValues=0,
     // additionalFlagPresent=1 — distinct from grid_ieee (integer=1).
     let reader = Grib1Reader::from_bytes(MATRIX_FIXTURE.to_vec()).expect("fixture parses");
-    let range = reader.messages[0].bds_range;
-    let (s, e) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&MATRIX_FIXTURE[s..e]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
     assert!(!bds.is_spherical_harmonic);
     assert!(!bds.is_complex_packing);
     assert!(!bds.is_integer_data, "integerPointValues clear");
@@ -93,9 +91,7 @@ const MV_NC: usize = 2;
 fn matrix_of_values_header_reports_matrix_bit() {
     let reader =
         Grib1Reader::from_bytes(MATRIX_OF_VALUES_FIXTURE.to_vec()).expect("fixture parses");
-    let range = reader.messages[0].bds_range;
-    let (s, e) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&MATRIX_OF_VALUES_FIXTURE[s..e]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
     assert!(!bds.is_complex_packing);
     assert!(!bds.is_integer_data);
     assert!(bds.has_extra_flags, "additionalFlagPresent set");
@@ -159,9 +155,9 @@ fn decode_matrix_of_values_matches_hand_computed_oracle() {
 fn an_all_absent_bitmap_with_a_huge_matrix_is_refused_before_allocating() {
     let reader =
         Grib1Reader::from_bytes(MATRIX_OF_VALUES_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let bms = msg.bms_range.expect("the fixture carries a BMS");
-    let bds = msg.bds_range.start as usize;
+    let msg = &reader.messages()[0];
+    let bms = msg.bms_range().expect("the fixture carries a BMS");
+    let bds = msg.bds_range().start as usize;
 
     let mut hostile = MATRIX_OF_VALUES_FIXTURE.to_vec();
     hostile[bms.start as usize + 6..(bms.start + bms.len) as usize].fill(0);
@@ -187,7 +183,7 @@ fn an_all_absent_bitmap_with_a_huge_matrix_is_refused_before_allocating() {
 fn checks_bits_per_value_before_the_datum_as_grib2_does() {
     let reader =
         Grib1Reader::from_bytes(MATRIX_OF_VALUES_FIXTURE.to_vec()).expect("fixture parses");
-    let bds = reader.messages[0].bds_range.start as usize;
+    let bds = reader.messages()[0].bds_range().start as usize;
     let edit = |bits: u8| {
         let mut bytes = MATRIX_OF_VALUES_FIXTURE.to_vec();
         bytes[bds + 10] = bits; // bits per value

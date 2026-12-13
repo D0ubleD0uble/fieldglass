@@ -152,6 +152,7 @@ fn a_window_plans_and_reads_exactly_the_inner_chunks_it_intersects() {
                 let start = match index.location {
                     IndexLocation::End => size - index.len,
                     IndexLocation::Start => 0,
+                    other => panic!("an index location this test does not know: {other:?}"),
                 };
                 let at = usize::try_from(start).unwrap();
                 let raw = shard[at..at + usize::try_from(index.len).unwrap()].to_vec();
@@ -250,6 +251,7 @@ fn a_window_plans_and_reads_exactly_the_inner_chunks_it_intersects() {
                         let start = match i.location {
                             IndexLocation::End => size - i.len,
                             IndexLocation::Start => 0,
+                            other => panic!("an index location this test does not know: {other:?}"),
                         };
                         (i.key.clone(), ByteRange::new(start, i.len))
                     })

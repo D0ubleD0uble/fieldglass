@@ -9,11 +9,11 @@
 use fieldglass_core::FieldglassError;
 
 /// Length, in bytes, of the common section header (length + section number).
-pub const SECTION_HEADER_LEN: usize = 5;
+pub(crate) const SECTION_HEADER_LEN: usize = 5;
 
 /// Header of a non-indicator GRIB2 section.
 #[derive(Debug, Clone, Copy)]
-pub struct SectionHeader {
+pub(crate) struct SectionHeader {
     /// Total length of the section in bytes, including the 5-byte header.
     pub length: u32,
     /// Section number (1 = IDS, 2 = LUS, 3 = GDS, …, 7 = DS).
@@ -24,7 +24,7 @@ pub struct SectionHeader {
 ///
 /// Errors if the slice is shorter than 5 bytes or if the declared length is
 /// itself shorter than the header.
-pub fn parse_section_header(bytes: &[u8]) -> Result<SectionHeader, FieldglassError> {
+pub(crate) fn parse_section_header(bytes: &[u8]) -> Result<SectionHeader, FieldglassError> {
     if bytes.len() < SECTION_HEADER_LEN {
         return Err(FieldglassError::Parse(format!(
             "section header requires {SECTION_HEADER_LEN} bytes, got {}",

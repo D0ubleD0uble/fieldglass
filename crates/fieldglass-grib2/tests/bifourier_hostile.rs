@@ -18,9 +18,6 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use fieldglass_grib2::Grib2Reader;
-use fieldglass_grib2::drs::BiFourierPackingTemplate;
-use fieldglass_grib2::gds::BiFourierTemplate;
-use fieldglass_grib2::spectral::decode_bifourier;
 
 struct Tracking;
 
@@ -83,7 +80,10 @@ fn wide_ellipse_seed_is_refused_before_its_layout_is_allocated() {
     // only the working directory and its parent.
     let bytes = include_bytes!("fuzz_seeds/constant_field_bifourier_ellipse_wide.grib2").to_vec();
     let reader = Grib2Reader::from_bytes(bytes).expect("parse");
-    let bf = reader.messages[0].gds.bifourier().expect("§3 bi-Fourier");
+    let bf = reader.messages()[0]
+        .gds()
+        .bifourier()
+        .expect("§3 bi-Fourier");
     assert_eq!(
         (bf.bif_i, bf.bif_j, bf.truncation_type),
         (16_783_359, 0, 88)
@@ -106,27 +106,31 @@ fn matching_count_with_an_empty_section_7_is_refused_before_its_layout() {
     // N = 0 and M = 16,783,359 holds one pair per row, 4·(M+1) coefficients,
     // so the count agrees and only §7's length can refuse it. Its full limit
     // array would again be 8·(M+1) bytes.
-    let gds = BiFourierTemplate {
-        spectral_type: 2,
-        bif_i: 0,
-        bif_j: 16_783_359,
-        truncation_type: 88,
-    };
-    let packing = BiFourierPackingTemplate {
-        reference_value: 0.0,
-        binary_scale_factor: 0,
-        decimal_scale_factor: 0,
-        bits_per_value: 12,
-        sub_truncation_type: 77,
-        packing_mode_for_axes: 0,
-        laplacian_scaling_factor: 0,
-        sub_i: 2,
-        sub_j: 2,
-        total_values_in_unpacked_subset: 0,
-        unpacked_subset_precision: 1,
-    };
-    let (largest, result) =
-        largest_allocation_in(|| decode_bifourier(&[], &packing, &gds, 67_133_440));
+    //
+    // Reached through the reader by editing the seed's bytes: §3 (at octet
+    // 38) holds the truncation as `bif_i` then `bif_j`, four octets each from
+    // section octet 16, and §5 (at octet 96) its value count at section octets
+    // 6-9. The seed's §7 is already the bare five-octet header.
+    let mut bytes =
+        include_bytes!("fuzz_seeds/constant_field_bifourier_ellipse_wide.grib2").to_vec();
+    let (gds, drs) = (37, 95);
+    assert_eq!(bytes[gds + 4], 3, "§3 where the seed has it");
+    assert_eq!(bytes[drs + 4], 5, "§5 where the seed has it");
+    let bif_i: [u8; 4] = bytes[gds + 15..gds + 19].try_into().expect("4");
+    let bif_j: [u8; 4] = bytes[gds + 19..gds + 23].try_into().expect("4");
+    bytes[gds + 15..gds + 19].copy_from_slice(&bif_j);
+    bytes[gds + 19..gds + 23].copy_from_slice(&bif_i);
+    bytes[drs + 5..drs + 9].copy_from_slice(&67_133_440u32.to_be_bytes());
+    let reader = Grib2Reader::from_bytes(bytes).expect("parse");
+    let bf = reader.messages()[0]
+        .gds()
+        .bifourier()
+        .expect("§3 bi-Fourier");
+    assert_eq!(
+        (bf.bif_i, bf.bif_j, bf.truncation_type),
+        (0, 16_783_359, 88)
+    );
+    let (largest, result) = largest_allocation_in(|| reader.decode_bifourier_message(0));
     let err = result.expect_err("§7 is empty");
     assert!(format!("{err:?}").contains("§7 holds only 0"), "{err:?}");
     assert!(largest < 4096, "largest allocation {largest} bytes");

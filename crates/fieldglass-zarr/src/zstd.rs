@@ -39,7 +39,7 @@ use ruzstd::decoding::errors::FrameDecoderError;
 const MAX_WINDOW: u64 = 64 << 20;
 
 /// Decompress one zstd frame, refusing anything that decodes past `limit`.
-pub fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
+pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
     decompress_into(data, data.len().saturating_mul(2), limit)
 }
 

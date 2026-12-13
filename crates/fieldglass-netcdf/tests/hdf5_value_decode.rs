@@ -8,7 +8,10 @@
 //! libhdf5 2.0 writes for a filtered chunk. String datasets must report a clean
 //! error rather than panic.
 
-use fieldglass_netcdf::{ChildKind, NetcdfBacking, NetcdfReader, list_root_children};
+mod hdf5_support;
+
+use fieldglass_netcdf::NetcdfReader;
+use hdf5_support::dataset_names;
 use std::collections::BTreeMap;
 
 const V1_SYMBOLTABLE: &[u8] = include_bytes!("fixtures/hdf5_v1_symboltable.h5");
@@ -23,16 +26,7 @@ const DUMMY: &[u8] = include_bytes!("fixtures/netcdf4_hdf5_dummy.nc");
 /// Decode every root dataset, mapping name → Result of present-or-None values.
 fn decode_all(bytes: &[u8]) -> BTreeMap<String, Result<Vec<Option<f64>>, String>> {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("recognized NetCDF");
-    let probe = match &reader.backing {
-        NetcdfBacking::Hdf5(p) => p.clone(),
-        other => panic!("expected HDF5 backing, got {}", other.label()),
-    };
-    let datasets: Vec<String> = list_root_children(bytes, &probe)
-        .expect("list children")
-        .into_iter()
-        .filter(|c| c.kind == ChildKind::Dataset)
-        .map(|c| c.name)
-        .collect();
+    let datasets = dataset_names(&reader);
 
     datasets
         .iter()

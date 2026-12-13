@@ -13,7 +13,7 @@
 //! `*_expected.json` oracles are independent, and the synthetic fields are
 //! exactly hand-computable. Construction recorded in `tests/fixtures/NOTICE.md`.
 
-use fieldglass_grib1::{Grib1Reader, parse_bds_header};
+use fieldglass_grib1::Grib1Reader;
 
 const NI: usize = 240; // columns / points per row
 const NJ: usize = 121; // rows
@@ -36,10 +36,7 @@ fn expected_row_by_row(r: usize, c: usize) -> f64 {
 #[test]
 fn row_by_row_header_reports_variant() {
     let reader = Grib1Reader::from_bytes(ROW_BY_ROW_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (s, e) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&ROW_BY_ROW_FIXTURE[s..e]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
     let ext = bds
         .complex_extended
         .as_ref()
@@ -91,18 +88,17 @@ fn row_by_row_ignores_the_zigzag_bit_on_a_regular_grid() {
     let mut flagged = ROW_BY_ROW_FIXTURE.to_vec();
     let bds_start = Grib1Reader::from_bytes(flagged.clone())
         .expect("fixture parses")
-        .messages[0]
-        .bds_range
+        .messages()[0]
+        .bds_range()
         .start as usize;
     assert_eq!(flagged[bds_start + 13], 0x10, "octet 14 before the flip");
     flagged[bds_start + 13] |= 0x04;
     let reader = Grib1Reader::from_bytes(flagged).expect("flagged fixture parses");
-    let range = reader.messages[0].bds_range;
-    let ext =
-        parse_bds_header(&reader.bytes()[range.start as usize..(range.start + range.len) as usize])
-            .expect("BDS header parses")
-            .complex_extended
-            .expect("extended flags");
+    let ext = reader
+        .bds_header(0)
+        .expect("BDS header parses")
+        .complex_extended
+        .expect("extended flags");
     assert!(ext.boustrophedonic());
 
     assert_eq!(reader.decode_message_values(0).expect("decodes"), plain);
@@ -124,10 +120,7 @@ const CONSTANT_WIDTH_FIXTURE: &[u8] =
 #[test]
 fn constant_width_header_reports_variant() {
     let reader = Grib1Reader::from_bytes(CONSTANT_WIDTH_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (s, e) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&CONSTANT_WIDTH_FIXTURE[s..e]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
     let ext = bds
         .complex_extended
         .as_ref()
@@ -191,10 +184,7 @@ fn expected_general(n: usize) -> f64 {
 #[test]
 fn general_grib1_header_reports_variant() {
     let reader = Grib1Reader::from_bytes(GENERAL_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (s, e) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&GENERAL_FIXTURE[s..e]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
     let ext = bds
         .complex_extended
         .as_ref()

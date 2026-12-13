@@ -28,17 +28,17 @@ fn eccodes_reference() -> Vec<f64> {
 #[test]
 fn spectral_gds_reports_the_truncation() {
     let reader = Grib2Reader::from_bytes(SPECTRAL_SIMPLE_T63.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.gds.template_number, 50, "§3 template 3.50");
-    assert_eq!(msg.gds.template_name(), "spherical_harmonic");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.gds().template_number, 50, "§3 template 3.50");
+    assert_eq!(msg.gds().template_name(), "spherical_harmonic");
     let sh = msg
-        .gds
+        .gds()
         .spherical_harmonic()
         .expect("§3.50 carries the spherical-harmonic template");
     assert_eq!((sh.j, sh.k, sh.m), (63, 63, 63), "T63 truncation");
 
-    assert_eq!(msg.drs.template_number, 50, "§5 template 5.50");
-    assert_eq!(msg.drs.template_name(), "spectral_simple");
+    assert_eq!(msg.drs().template_number, 50, "§5 template 5.50");
+    assert_eq!(msg.drs().template_name(), "spectral_simple");
 }
 
 #[test]
@@ -90,12 +90,12 @@ fn eccodes_complex_reference() -> Vec<f64> {
 #[test]
 fn spectral_complex_gds_and_drs_report_the_truncation() {
     let reader = Grib2Reader::from_bytes(SPECTRAL_COMPLEX_T63.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.gds.template_name(), "spherical_harmonic");
-    assert_eq!(msg.drs.template_number, 51, "§5 template 5.51");
-    assert_eq!(msg.drs.template_name(), "spectral_complex");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.gds().template_name(), "spherical_harmonic");
+    assert_eq!(msg.drs().template_number, 51, "§5 template 5.51");
+    assert_eq!(msg.drs().template_name(), "spectral_complex");
     let t = msg
-        .drs
+        .drs()
         .spectral_complex()
         .expect("§5.51 carries the spectral-complex template");
     assert_eq!(t.bits_per_value, 16);

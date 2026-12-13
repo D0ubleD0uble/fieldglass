@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if reader.message_kind(index) != Grib1MessageKind::Grid {
             continue;
         }
-        let gds = reader.messages[index].gds.as_ref().expect("a grid description");
+        let gds = reader.messages()[index].gds().expect("a grid description");
         let (ni, nj) = gds.dimensions().expect("a raster shape");
 
         // `decode_message_raster` hands back `ni · nj` values in row-major

@@ -30,6 +30,7 @@ mod layout;
 
 /// Three on-disk variants of NetCDF classic. They differ in the width of size
 /// and offset fields and (for CDF-5) the set of supported numeric types.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassicVersion {
     /// `CDF\x01` — 32-bit `nelems`, dim length, vsize, and var begin.
@@ -45,7 +46,7 @@ pub enum ClassicVersion {
 impl ClassicVersion {
     /// The version from the magic's fourth byte, or `None` when it names none
     /// of CDF-1, CDF-2 or CDF-5.
-    pub fn from_byte(b: u8) -> Option<Self> {
+    pub(crate) fn from_byte(b: u8) -> Option<Self> {
         match b {
             1 => Some(Self::Cdf1),
             2 => Some(Self::Cdf2),
@@ -85,6 +86,7 @@ enum FieldWidth {
 
 /// NetCDF external type codes (`nc_type`). See the Unidata classic format
 /// spec; the CDF-5 entries (UBYTE…UINT64) are only legal in CDF-5 files.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NcType {
     /// `NC_BYTE` (1) — signed 8-bit.
@@ -202,13 +204,15 @@ impl NcType {
 
 /// A NetCDF dimension. `is_record == true` for the unlimited / record
 /// dimension, which on disk is encoded with `dim_length == 0`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Dimension {
+pub struct ClassicDimension {
     /// The dimension's name as the header declares it.
     pub name: String,
     /// The dimension's length as the header declares it. For the record
     /// dimension this is the on-disk zero; its length at run time is
-    /// [`ClassicHeader::numrecs`], which [`variable_shape`] reads.
+    /// [`ClassicHeader::numrecs`], which
+    /// [`NetcdfReader::variable_shape`](crate::NetcdfReader::variable_shape) reads.
     pub length: u64,
     /// Whether this is the unlimited (record) dimension.
     pub is_record: bool,
@@ -217,8 +221,9 @@ pub struct Dimension {
 /// A NetCDF attribute. The raw on-disk bytes are parsed into a single
 /// human-readable string — for `Char` attributes this is the UTF-8 text;
 /// for numeric types it's a comma-separated decimal list.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Attribute {
+pub struct ClassicAttribute {
     /// The attribute's name as the header declares it.
     pub name: String,
     /// The attribute's declared external type.
@@ -238,7 +243,7 @@ pub struct Attribute {
     pub values: Vec<f64>,
 }
 
-impl Attribute {
+impl ClassicAttribute {
     /// The first element, widened to `f64`: how a scalar such as `_FillValue`
     /// is read. `None` for text and for an empty value.
     pub fn first_value(&self) -> Option<f64> {
@@ -248,9 +253,11 @@ impl Attribute {
 
 /// A NetCDF variable. Attribute decoding is shared with global attributes.
 /// `begin` and `vsize` come straight from the on-disk record; they locate the
-/// variable's data for [`decode_variable_raw`].
+/// variable's data for
+/// [`NetcdfReader::decode_variable_raw`](crate::NetcdfReader::decode_variable_raw).
+#[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Variable {
+pub struct ClassicVariable {
     /// The variable's name as the header declares it.
     pub name: String,
     /// Indices into the parent header's `dimensions` list. May be empty
@@ -259,7 +266,7 @@ pub struct Variable {
     /// The variable's declared external type.
     pub nc_type: NcType,
     /// Every attribute on the variable, in header order.
-    pub attributes: Vec<Attribute>,
+    pub attributes: Vec<ClassicAttribute>,
     /// On-disk size in bytes of the variable's data, padded to a 4-byte
     /// boundary — for a record variable, of one record's slab. As the header
     /// states it: the spec calls the field redundant, a lone record variable's
@@ -271,7 +278,7 @@ pub struct Variable {
     pub begin: u64,
 }
 
-impl Variable {
+impl ClassicVariable {
     /// Typed `_FillValue` (first element, widened to `f64`) when the variable
     /// declares one. Value decode reports points equal to this as `None`,
     /// matching how `libnetcdf` masks fills. Returns `None` when no
@@ -281,7 +288,7 @@ impl Variable {
         self.attributes
             .iter()
             .find(|a| a.name == "_FillValue")
-            .and_then(Attribute::first_value)
+            .and_then(ClassicAttribute::first_value)
     }
 
     /// Typed sentinel values that value-decode masks to `None`: the `_FillValue`
@@ -290,18 +297,19 @@ impl Variable {
     /// multi-valued `missing_value` masks only its first entry — the same
     /// first-element limit [`fill_value`](Self::fill_value) already carries (a
     /// scalar `missing_value` is the common form); the CF unpack that follows
-    /// ([`crate::unpack_cf_data`]) masks the rest. Empty when the variable
+    /// (`fieldglass_core::cf::resolvers::unpack_cf_data`) masks the rest. Empty when the variable
     /// declares neither, the unmasked fast path.
     pub fn missing_sentinels(&self) -> Vec<f64> {
         ["_FillValue", "missing_value"]
             .into_iter()
             .filter_map(|name| self.attributes.iter().find(|a| a.name == name))
-            .filter_map(Attribute::first_value)
+            .filter_map(ClassicAttribute::first_value)
             .collect()
     }
 }
 
 /// Top-level on-disk header for a NetCDF classic / 64-bit / CDF-5 file.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct ClassicHeader {
     /// Which of the three classic layouts the magic declared.
@@ -312,11 +320,11 @@ pub struct ClassicHeader {
     /// parsed header always has `Some`. `None` is read as 0 records.
     pub numrecs: Option<u64>,
     /// Every dimension, in header order — the order `dim_ids` indexes into.
-    pub dimensions: Vec<Dimension>,
+    pub dimensions: Vec<ClassicDimension>,
     /// The file-level attributes, in header order.
-    pub global_attributes: Vec<Attribute>,
+    pub global_attributes: Vec<ClassicAttribute>,
     /// Every variable, in header order.
-    pub variables: Vec<Variable>,
+    pub variables: Vec<ClassicVariable>,
 }
 
 /// Tag values for component lists in the header.
@@ -326,8 +334,9 @@ const NC_ATTRIBUTE: u32 = 0x0C;
 
 /// Hard cap on a variable's dimensionality. Real NetCDF variables top out
 /// at a few dozen dims; anything beyond this is treated as corrupt.
-pub const MAX_VAR_DIMS: u64 = 4096;
+pub(crate) const MAX_VAR_DIMS: u64 = 4096;
 
+#[cfg(test)]
 /// The most elements `decode_variable_raw` will read for one variable of any
 /// type, guarding against a corrupt header that declares a huge shape. This
 /// bounds value decode only — header metadata (names, dims, attributes) is
@@ -343,13 +352,13 @@ pub const MAX_VAR_DIMS: u64 = 4096;
 /// slice a viewer draws. It used to say it matched the GRIB2 decode cap, and it
 /// did — but that cap was a *grid* cap that had drifted to this number, so the
 /// two agreed by accident rather than by concept (#707).
-pub const MAX_VAR_ELEMENTS: usize = fieldglass_core::MAX_VARIABLE_ELEMENTS;
+pub(crate) const MAX_VAR_ELEMENTS: usize = fieldglass_core::MAX_VARIABLE_ELEMENTS;
 
 /// Hard cap on the byte length of a single `name` field (variable, dimension,
 /// or attribute). NetCDF identifiers are short; a header claiming a multi-megabyte
 /// name is corrupt. Bounding to a constant — rather than the whole file size —
 /// keeps a small but malicious header from forcing a large allocation per name.
-pub const MAX_NAME_LEN: u64 = 1 << 20; // 1 MiB
+pub(crate) const MAX_NAME_LEN: u64 = 1 << 20; // 1 MiB
 
 /// The most bytes a classic header may span: its dimensions, attributes and
 /// variable records together (#950).
@@ -366,18 +375,20 @@ pub const MAX_NAME_LEN: u64 = 1 << 20; // 1 MiB
 /// A policy cap, not a format limit: a valid file could pass it, so passing it
 /// is [`ArrayError::ListingTooLarge`](fieldglass_core::array::ArrayError),
 /// which says the file is fine, rather than a parse error.
-pub const MAX_HEADER_BYTES: u64 = 16 << 20;
+pub(crate) const MAX_HEADER_BYTES: u64 = 16 << 20;
 
+#[cfg(test)]
 /// Parse a NetCDF classic header from the start of `bytes`. Stops walking
 /// after `var_list`; the rest of the file is variable data, which we ignore.
 ///
 /// One exception: a STREAMING file (`numrecs` with every bit set) gets its
 /// record count from the length of `bytes` (#1008), so pass the whole file.
 /// Given only the header, such a file reports 0 records.
-pub fn parse_header(bytes: &[u8]) -> Result<ClassicHeader, FieldglassError> {
+pub(crate) fn parse_header(bytes: &[u8]) -> Result<ClassicHeader, FieldglassError> {
     parse_header_from(bytes)
 }
 
+#[cfg(test)]
 /// [`parse_header`] through a [`ByteSource`]: reads the header and nothing
 /// after it (#950).
 ///
@@ -386,7 +397,7 @@ pub fn parse_header(bytes: &[u8]) -> Result<ClassicHeader, FieldglassError> {
 /// length. The variables' data, which is most of a file, is read only when a
 /// variable or a region of one is decoded. A STREAMING file's record count
 /// comes from `source.size()`, as [`parse_header`]'s does from its slice.
-pub fn parse_header_from<S: ByteSource + ?Sized>(
+pub(crate) fn parse_header_from<S: ByteSource + ?Sized>(
     source: &S,
 ) -> Result<ClassicHeader, FieldglassError> {
     walk_header(Parser::new(source)?, source)
@@ -468,7 +479,7 @@ fn streaming_record_count(header: &ClassicHeader, file_size: u64) -> u64 {
 /// declared length, and the unlimited / record dimension contributes the
 /// header's `numrecs` (0 for an empty file). Returned in declared
 /// (C / row-major) order.
-pub fn variable_shape(
+pub(crate) fn variable_shape(
     header: &ClassicHeader,
     var_index: usize,
 ) -> Result<Vec<u64>, FieldglassError> {
@@ -492,6 +503,7 @@ pub fn variable_shape(
         .collect()
 }
 
+#[cfg(test)]
 /// Decode one classic variable's values into row-major (C / on-disk order)
 /// `Vec<Option<f64>>`, mirroring the GRIB `decode_message_values` surface:
 /// `Some(v)` for a present point, `None` where the on-disk element equals the
@@ -500,7 +512,7 @@ pub fn variable_shape(
 /// `data` must be the whole file `header` was parsed from. `char` variables
 /// hold text (decoded into the attribute/header path), not numbers, and are
 /// rejected here.
-pub fn decode_variable_raw(
+pub(crate) fn decode_variable_raw(
     header: &ClassicHeader,
     data: &[u8],
     var_index: usize,
@@ -508,6 +520,7 @@ pub fn decode_variable_raw(
     decode_variable_raw_from(header, &data, var_index)
 }
 
+#[cfg(test)]
 /// The byte ranges a decode of `var_index` will read, derived from the header
 /// alone (#438).
 ///
@@ -526,7 +539,7 @@ pub fn decode_variable_raw(
 /// record `numrecs` states, up to the whole-variable budget. A caller holding
 /// the source should check the ranges against its size, as the decode does
 /// before it builds them (#1000).
-pub fn variable_plan(
+pub(crate) fn variable_plan(
     header: &ClassicHeader,
     var_index: usize,
 ) -> Result<Vec<ByteRange>, FieldglassError> {
@@ -541,7 +554,7 @@ pub fn variable_plan(
 /// the shape ADR-0005 fixes. For an in-memory source the prefetch is a no-op
 /// and each read is a slice, so the local path costs exactly what it did before
 /// the seam existed.
-pub fn decode_variable_raw_from<S: ByteSource>(
+pub(crate) fn decode_variable_raw_from<S: ByteSource>(
     header: &ClassicHeader,
     source: &S,
     var_index: usize,
@@ -613,7 +626,7 @@ fn variable_layout(
     header: &ClassicHeader,
     var_index: usize,
     file_size: Option<u64>,
-) -> Result<(&Variable, VariableLayout), FieldglassError> {
+) -> Result<(&ClassicVariable, VariableLayout), FieldglassError> {
     let var = numeric_variable(header, var_index)?;
     let is_record_var = is_record_variable(header, var);
 
@@ -693,7 +706,7 @@ fn variable_layout(
 fn numeric_variable(
     header: &ClassicHeader,
     var_index: usize,
-) -> Result<&Variable, FieldglassError> {
+) -> Result<&ClassicVariable, FieldglassError> {
     let var = header
         .variables
         .get(var_index)
@@ -725,6 +738,7 @@ fn numeric_variable(
     Ok(var)
 }
 
+#[cfg(test)]
 /// The byte ranges a decode of `region` of `var_index` will read, derived from
 /// the header alone (#939) — [`variable_plan`] for part of a variable.
 ///
@@ -738,7 +752,7 @@ fn numeric_variable(
 ///
 /// Like [`variable_plan`], the ranges are the header's claim, not checked
 /// against the file's size, which nothing here knows.
-pub fn region_plan(
+pub(crate) fn region_plan(
     header: &ClassicHeader,
     var_index: usize,
     region: &[Range<u64>],
@@ -754,7 +768,7 @@ pub fn region_plan(
 /// region's C order. A region of more than
 /// [`MAX_FIELD_POINTS`](fieldglass_core::MAX_FIELD_POINTS) elements is refused,
 /// as one field is; the variable's own size does not matter, which is the point.
-pub fn decode_region_raw_from<S: ByteSource>(
+pub(crate) fn decode_region_raw_from<S: ByteSource>(
     header: &ClassicHeader,
     source: &S,
     var_index: usize,
@@ -800,7 +814,7 @@ fn region_layout<'h>(
     var_index: usize,
     region: &[Range<u64>],
     file_size: Option<u64>,
-) -> Result<(&'h Variable, RegionLayout), FieldglassError> {
+) -> Result<(&'h ClassicVariable, RegionLayout), FieldglassError> {
     let var = numeric_variable(header, var_index)?;
     let shape = variable_shape(header, var_index)?;
     let total = crate::region::element_count(&shape, region)?;
@@ -896,7 +910,7 @@ struct RegionLayout {
 
 /// Whether `var` is a record variable: its first dimension is the unlimited
 /// one.
-fn is_record_variable(header: &ClassicHeader, var: &Variable) -> bool {
+fn is_record_variable(header: &ClassicHeader, var: &ClassicVariable) -> bool {
     var.dim_ids
         .first()
         .and_then(|&d| header.dimensions.get(d as usize))
@@ -1016,6 +1030,7 @@ struct Parser<'a, S: ByteSource + ?Sized> {
 }
 
 impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
+    #[cfg(test)]
     fn new(source: &'a S) -> Result<Self, FieldglassError> {
         if source.size() < 4 {
             return Err(FieldglassError::Parse(
@@ -1194,7 +1209,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(Some(n))
     }
 
-    fn read_dim_list(&mut self) -> Result<Vec<Dimension>, FieldglassError> {
+    fn read_dim_list(&mut self) -> Result<Vec<ClassicDimension>, FieldglassError> {
         let count = match self.read_list_header(NC_DIMENSION)? {
             Some(n) => n,
             None => return Ok(Vec::new()),
@@ -1211,7 +1226,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         for _ in 0..count {
             let name = self.read_name()?;
             let length = self.read_nonneg()?;
-            dims.push(Dimension {
+            dims.push(ClassicDimension {
                 name,
                 length,
                 is_record: length == 0,
@@ -1220,7 +1235,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(dims)
     }
 
-    fn read_att_list(&mut self) -> Result<Vec<Attribute>, FieldglassError> {
+    fn read_att_list(&mut self) -> Result<Vec<ClassicAttribute>, FieldglassError> {
         let count = match self.read_list_header(NC_ATTRIBUTE)? {
             Some(n) => n,
             None => return Ok(Vec::new()),
@@ -1238,7 +1253,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(atts)
     }
 
-    fn read_attribute(&mut self) -> Result<Attribute, FieldglassError> {
+    fn read_attribute(&mut self) -> Result<ClassicAttribute, FieldglassError> {
         let name = self.read_name()?;
         let type_code = self.read_u32_be()?;
         let nc_type = NcType::from_code(type_code, self.version)?;
@@ -1279,7 +1294,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
             _ => decode_elements_f64(raw, nc_type),
         };
 
-        Ok(Attribute {
+        Ok(ClassicAttribute {
             name,
             nc_type,
             nelems,
@@ -1288,7 +1303,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         })
     }
 
-    fn read_var_list(&mut self, num_dims: usize) -> Result<Vec<Variable>, FieldglassError> {
+    fn read_var_list(&mut self, num_dims: usize) -> Result<Vec<ClassicVariable>, FieldglassError> {
         let count = match self.read_list_header(NC_VARIABLE)? {
             Some(n) => n,
             None => return Ok(Vec::new()),
@@ -1306,7 +1321,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         Ok(vars)
     }
 
-    fn read_variable(&mut self, num_dims: usize) -> Result<Variable, FieldglassError> {
+    fn read_variable(&mut self, num_dims: usize) -> Result<ClassicVariable, FieldglassError> {
         let name = self.read_name()?;
         let dimensionality = self.read_nonneg()?;
         if dimensionality > MAX_VAR_DIMS {
@@ -1335,7 +1350,7 @@ impl<'a, S: ByteSource + ?Sized> Parser<'a, S> {
         let nc_type = NcType::from_code(type_code, self.version)?;
         let vsize = self.read_nonneg()?;
         let begin = self.read_offset()?;
-        Ok(Variable {
+        Ok(ClassicVariable {
             name,
             dim_ids,
             nc_type,
@@ -1717,7 +1732,7 @@ mod tests {
         let huge = ClassicHeader {
             dimensions: vec![
                 record_dims(1).remove(0),
-                Dimension {
+                ClassicDimension {
                     name: "y".to_string(),
                     length: u64::MAX,
                     is_record: false,
@@ -1736,8 +1751,14 @@ mod tests {
     // public struct fields standing in for the parser. (The fixtures cover
     // fixed-variable decode against a `netCDF4` oracle.)
 
-    fn var(name: &str, dim_ids: Vec<u32>, nc_type: NcType, vsize: u64, begin: u64) -> Variable {
-        Variable {
+    fn var(
+        name: &str,
+        dim_ids: Vec<u32>,
+        nc_type: NcType,
+        vsize: u64,
+        begin: u64,
+    ) -> ClassicVariable {
+        ClassicVariable {
             name: name.to_string(),
             dim_ids,
             nc_type,
@@ -1747,12 +1768,12 @@ mod tests {
         }
     }
 
-    fn fill_attr(value: f64, nc_type: NcType) -> Attribute {
+    fn fill_attr(value: f64, nc_type: NcType) -> ClassicAttribute {
         named_attr("_FillValue", value, nc_type)
     }
 
-    fn named_attr(name: &str, value: f64, nc_type: NcType) -> Attribute {
-        Attribute {
+    fn named_attr(name: &str, value: f64, nc_type: NcType) -> ClassicAttribute {
+        ClassicAttribute {
             name: name.to_string(),
             nc_type,
             nelems: 1,
@@ -1782,7 +1803,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "x".to_string(),
                 length: 2,
                 is_record: false,
@@ -1812,7 +1833,7 @@ mod tests {
         let header = |nc_type: NcType, is_record: bool| ClassicHeader {
             version: ClassicVersion::Cdf5,
             numrecs: Some(if is_record { COUNT } else { 0 }),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "n".to_string(),
                 length: if is_record { 0 } else { COUNT },
                 is_record,
@@ -1853,7 +1874,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "z".to_string(),
                 length: 3,
                 is_record: false,
@@ -1876,7 +1897,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "x".to_string(),
                 length: 2,
                 is_record: false,
@@ -1896,12 +1917,12 @@ mod tests {
         // Two record variables share a 3-record unlimited dim. Per-record
         // layout: [a: 1 double = 8B][b: 2 doubles = 16B], recsize = 24.
         let dimensions = vec![
-            Dimension {
+            ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
             },
-            Dimension {
+            ClassicDimension {
                 name: "z".to_string(),
                 length: 2,
                 is_record: false,
@@ -1957,7 +1978,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(3),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
@@ -1978,7 +1999,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
@@ -1995,7 +2016,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "n".to_string(),
                 length: 4,
                 is_record: false,
@@ -2031,7 +2052,7 @@ mod tests {
         let header = ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(0),
-            dimensions: vec![Dimension {
+            dimensions: vec![ClassicDimension {
                 name: "z".to_string(),
                 length: 4,
                 is_record: false,
@@ -2046,14 +2067,14 @@ mod tests {
 
     // #204: the record stride comes from shapes and types, never from `vsize`.
 
-    fn record_dims(x: u64) -> Vec<Dimension> {
+    fn record_dims(x: u64) -> Vec<ClassicDimension> {
         vec![
-            Dimension {
+            ClassicDimension {
                 name: "time".to_string(),
                 length: 0,
                 is_record: true,
             },
-            Dimension {
+            ClassicDimension {
                 name: "x".to_string(),
                 length: x,
                 is_record: false,
@@ -2061,7 +2082,7 @@ mod tests {
         ]
     }
 
-    fn record_header(numrecs: u64, x: u64, variables: Vec<Variable>) -> ClassicHeader {
+    fn record_header(numrecs: u64, x: u64, variables: Vec<ClassicVariable>) -> ClassicHeader {
         ClassicHeader {
             version: ClassicVersion::Cdf1,
             numrecs: Some(numrecs),
@@ -2130,7 +2151,7 @@ mod tests {
         // The second record variable is 2^62 bytes a record, so record 4 of
         // the first starts past `u64::MAX`.
         let mut dims = record_dims(1);
-        dims.push(Dimension {
+        dims.push(ClassicDimension {
             name: "huge".to_string(),
             length: 1 << 59,
             is_record: false,
@@ -2154,7 +2175,7 @@ mod tests {
         // Another record variable's shape overflows, so no record stride
         // exists and no record variable can be placed.
         let mut dims = record_dims(1);
-        dims.push(Dimension {
+        dims.push(ClassicDimension {
             name: "huge".to_string(),
             length: u64::MAX / 2,
             is_record: false,
@@ -2181,5 +2202,349 @@ mod tests {
         let err = decode_variable_raw(&header, &[0u8; 31], 0).unwrap_err();
         assert!(format!("{err}").contains("exceeds source size 31"), "{err}");
         assert!(decode_variable_raw(&header, &[0u8; 32], 0).is_ok());
+    }
+
+    // NetCDF classic decodes through the `ByteSource` seam (#438, ADR-0005).
+    //
+    // ADR-0005 asks decoders to record the addresses they discover so a fetch plan
+    // can be replayed without re-traversing, and credits NetCDF classic with the
+    // *strong* form of that: every offset is in the header, so a complete plan
+    // exists before a data byte is touched.
+    //
+    // This file is where that claim is checked rather than asserted. The plan must
+    // be exactly what the decode reads — not a superset, which would make a remote
+    // transport fetch bytes nobody wants, and not a subset, which would make it
+    // miss some and fall back to a per-slab round trip.
+    //
+    // Moved here from `tests/classic_byte_source.rs` (#1076): every test compares
+    // crate-private entry points (`variable_plan`, the slice and `ByteSource`
+    // decodes over a separately parsed header), which the public reader does not
+    // expose.
+    mod byte_source {
+        use super::super::*;
+        use fieldglass_core::testing::{Fetching, Recording, Short};
+
+        /// A classic file with a record (unlimited) variable, so the multi-range plan is
+        /// exercised and not just the contiguous one.
+        const WRF: &[u8] = include_bytes!("../tests/fixtures/wrf_lambert.nc");
+        /// A classic file with only fixed variables.
+        const ERSST: &[u8] = include_bytes!("../tests/fixtures/ersst_v5_187001_cdf1.nc");
+
+        /// Every variable of both fixtures, so a plan bug in one shape cannot hide
+        /// behind the other.
+        fn each_variable(bytes: &[u8], mut check: impl FnMut(&ClassicHeader, usize)) {
+            let header = parse_header(bytes).expect("classic header");
+            assert!(
+                !header.variables.is_empty(),
+                "fixture has no variables, so this proves nothing"
+            );
+            for index in 0..header.variables.len() {
+                check(&header, index);
+            }
+        }
+
+        /// The plan is exactly what the decode reads — same ranges, same order.
+        ///
+        /// This is the property a remote transport depends on: fetch the plan, and the
+        /// decode that follows asks for nothing else.
+        #[test]
+        fn the_plan_is_exactly_what_the_decode_reads() {
+            let mut checked = 0usize;
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let Ok(plan) = variable_plan(header, index) else {
+                        return; // char/text variables have no numeric plan
+                    };
+                    let source = Recording::new(bytes);
+                    if decode_variable_raw_from(header, &source, index).is_err() {
+                        return;
+                    }
+                    assert_eq!(
+                        source.reads(),
+                        plan,
+                        "variable {index} of a {} byte file read something its plan did not name",
+                        bytes.len()
+                    );
+                    checked += 1;
+                });
+            }
+            assert!(checked > 5, "only {checked} variables were compared");
+        }
+
+        /// The whole plan is resolved in one batch, before any of it is read.
+        ///
+        /// Prefetch-then-decode is the shape ADR-0005 fixes; a decode that prefetched
+        /// per slab would be the per-read design the record rejects, and would work
+        /// locally while being one round trip per record remotely.
+        #[test]
+        fn the_whole_plan_is_prefetched_once_before_any_read() {
+            let header = parse_header(WRF).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "T2")
+                .expect("T2 is a record variable in this fixture");
+
+            let source = Recording::new(WRF);
+            decode_variable_raw_from(&header, &source, index).expect("decode");
+
+            let prefetches = source.prefetches();
+            assert_eq!(
+                prefetches.len(),
+                1,
+                "expected one batch, got {prefetches:?}"
+            );
+            assert_eq!(
+                prefetches[0],
+                variable_plan(&header, index).expect("plan"),
+                "the batch must be the whole plan"
+            );
+            assert_eq!(source.reads(), prefetches[0]);
+        }
+
+        /// Decoding the same variable twice reads the same ranges and discovers nothing
+        /// new — the header was traversed once, and the plan is replayable.
+        #[test]
+        fn a_repeated_decode_re_traverses_nothing() {
+            let header = parse_header(WRF).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "T2")
+                .expect("T2");
+
+            let first = Recording::new(WRF);
+            let a = decode_variable_raw_from(&header, &first, index).expect("decode");
+            let second = Recording::new(WRF);
+            let b = decode_variable_raw_from(&header, &second, index).expect("decode");
+
+            assert_eq!(
+                first.reads(),
+                second.reads(),
+                "the second decode read differently"
+            );
+            assert_eq!(a, b, "the second decode produced different values");
+            // And the plan itself needs no source at all: it comes from the header.
+            assert_eq!(variable_plan(&header, index).expect("plan"), first.reads());
+        }
+
+        /// A record variable really does produce one range per record, not one big one.
+        ///
+        /// Classic interleaves each record variable's per-record slab, so a decode that
+        /// asked for `[begin, begin + total)` would read its neighbors' bytes and
+        /// return them as values. That is the bug this shape exists to make impossible,
+        /// so the shape is pinned.
+        #[test]
+        fn a_record_variable_plans_one_range_per_record() {
+            let header = parse_header(WRF).expect("classic header");
+            let numrecs = header
+                .numrecs
+                .expect("the fixture has an unlimited dimension");
+            assert!(numrecs >= 1);
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "T2")
+                .expect("T2");
+
+            let plan = variable_plan(&header, index).expect("plan");
+            assert_eq!(plan.len(), numrecs as usize, "one range per record");
+
+            // The ranges are a constant stride apart and none of them overlap — the
+            // interleaving, seen from the plan.
+            if plan.len() > 1 {
+                let stride = plan[1].start - plan[0].start;
+                assert!(
+                    stride >= plan[0].len,
+                    "records overlap: stride {stride} < len {}",
+                    plan[0].len
+                );
+                for pair in plan.windows(2) {
+                    assert_eq!(
+                        pair[1].start - pair[0].start,
+                        stride,
+                        "uneven record stride"
+                    );
+                    assert_eq!(pair[1].len, pair[0].len, "uneven record length");
+                }
+            }
+        }
+
+        /// A fixed variable is one contiguous range.
+        #[test]
+        fn a_fixed_variable_plans_one_contiguous_range() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+            let plan = variable_plan(&header, index).expect("plan");
+            assert_eq!(plan.len(), 1);
+            assert_eq!(plan[0].start, header.variables[index].begin);
+        }
+
+        /// The slice entry point and the `ByteSource` one agree, for every variable of
+        /// both fixtures. That is what makes the migration invisible to callers.
+        #[test]
+        fn the_slice_and_byte_source_paths_agree() {
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let via_slice = decode_variable_raw(header, bytes, index);
+                    let via_source = decode_variable_raw_from(header, &bytes.to_vec(), index);
+                    match (via_slice, via_source) {
+                        (Ok(a), Ok(b)) => assert_eq!(a, b, "variable {index} decoded differently"),
+                        (Err(_), Err(_)) => {}
+                        (a, b) => panic!(
+                            "variable {index}: one path succeeded and the other did not: {a:?} / {b:?}"
+                        ),
+                    }
+                });
+            }
+        }
+
+        /// A source that refuses a range fails the decode rather than returning short
+        /// or partial values. A remote fetch that 404s or truncates is the realistic
+        /// version of this.
+        #[test]
+        fn a_source_that_cannot_serve_a_range_fails_the_decode() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+
+            // The file, one byte short of what the plan asks for.
+            let plan = variable_plan(&header, index).expect("plan");
+            let truncated = &ERSST[..(plan[0].end().expect("end") as usize - 1)];
+            let err = decode_variable_raw_from(&header, &truncated.to_vec(), index)
+                .expect_err("a short source must not decode");
+            assert!(
+                format!("{err}").contains("exceeds source size"),
+                "unexpected error: {err}"
+            );
+        }
+
+        /// A source shaped like the remote one that does not exist yet: it holds
+        /// nothing until `prefetch` fills a cache, and serves **owned** bytes out of
+        /// it.
+        ///
+        /// This is the test the local-only mock above cannot be. Every other source
+        /// here is backed by a slice, so every read comes back `Cow::Borrowed`, and a
+        /// decode path that had quietly assumed borrowing would pass. This one cannot
+        /// borrow: `read(&self)` cannot hand a reference out of a `RefCell` guard, so a
+        /// cache-backed implementation is *forced* to clone — which is the shape any
+        /// HTTP-range or object-store source will have, and the reason `read` returns
+        /// `Cow` rather than `&[u8]`.
+        ///
+        /// The cost that fixes in place: a remote source copies once per slab. Against
+        /// a network fetch that is nothing, and it buys the local path a plain slice.
+        /// The trait is implementable by something that owns nothing until asked, and
+        /// the decode is identical through it.
+        ///
+        /// This is the closest thing to an answer for "will the shape survive its first
+        /// remote implementation" that can be written before there is one.
+        #[test]
+        fn a_cache_backed_source_that_never_borrows_decodes_identically() {
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let expected = decode_variable_raw(header, bytes, index);
+                    let source = Fetching::new(bytes);
+                    let got = decode_variable_raw_from(header, &source, index);
+                    match (expected, got) {
+                        (Ok(a), Ok(b)) => {
+                            assert_eq!(
+                                a, b,
+                                "variable {index} decoded differently through a cache"
+                            );
+                            // One batch for the whole variable, and nothing fetched
+                            // singly afterwards: every read was a cache hit.
+                            assert_eq!(
+                                source.fetches(),
+                                1,
+                                "variable {index} went back to the origin after prefetching"
+                            );
+                        }
+                        (Err(_), Err(_)) => {}
+                        (a, b) => panic!("variable {index}: paths disagree: {a:?} / {b:?}"),
+                    }
+                });
+            }
+        }
+
+        /// `read` works without `prefetch`. The batch is advisory — a source that
+        /// ignores it must still be correct, and a decoder that forgot to call it must
+        /// still work, just slower.
+        #[test]
+        fn reads_work_without_a_prefetch() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+            let plan = variable_plan(&header, index).expect("plan");
+
+            let source = Fetching::new(ERSST);
+            // Deliberately skip the batch and read cold.
+            for range in &plan {
+                assert!(
+                    source.read(*range).is_ok(),
+                    "{range:?} failed without a prefetch"
+                );
+            }
+            assert_eq!(
+                source.fetches(),
+                plan.len(),
+                "each read should have gone to the origin"
+            );
+        }
+
+        /// A source that under-delivers is an error, not a short variable.
+        ///
+        /// `decode_slab` does not bounds-check — the range was bounded when the source
+        /// served it — so a source returning fewer bytes than asked is the one way the
+        /// seam could silently truncate a variable where the old slice path could not.
+        /// An in-memory source cannot do it; a transport with a truncated response can,
+        /// which is exactly the case that has no test until there is a transport.
+        #[test]
+        fn a_short_serving_source_is_an_error_not_a_short_variable() {
+            let header = parse_header(ERSST).expect("classic header");
+            let index = header
+                .variables
+                .iter()
+                .position(|v| v.name == "lat")
+                .expect("lat");
+            let full = decode_variable_raw(&header, ERSST, index).expect("decode");
+            assert!(
+                !full.is_empty(),
+                "the fixture variable is empty, so this proves nothing"
+            );
+
+            let err = decode_variable_raw_from(&header, &Short::new(ERSST, 0, 4), index)
+                .expect_err("a short-serving source must not produce a variable at all");
+            assert!(
+                matches!(err, FieldglassError::ShortRead { .. }),
+                "a truncated transfer is its own error, not a malformed file: {err}"
+            );
+        }
+
+        /// The plan and the decode agree about which variables have no plan at all —
+        /// `char` (text) variables and any shape the decode rejects.
+        #[test]
+        fn the_plan_refuses_exactly_what_the_decode_refuses() {
+            for bytes in [WRF, ERSST] {
+                each_variable(bytes, |header, index| {
+                    let plan = variable_plan(header, index);
+                    let decoded = decode_variable_raw(header, bytes, index);
+                    assert_eq!(
+                        plan.is_ok(),
+                        decoded.is_ok(),
+                        "variable {index}: plan and decode disagree about whether it is decodable"
+                    );
+                });
+            }
+        }
     }
 }

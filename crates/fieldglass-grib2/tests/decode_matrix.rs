@@ -26,11 +26,11 @@ fn eccodes_values() -> Vec<f64> {
 #[test]
 fn matrix_simple_section5_metadata() {
     let reader = Grib2Reader::from_bytes(MATRIX_FLAT.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.drs.template_number, 1, "§5 template 5.1");
-    assert_eq!(msg.drs.template_name(), "grid_simple_matrix");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.drs().template_number, 1, "§5 template 5.1");
+    assert_eq!(msg.drs().template_name(), "grid_simple_matrix");
     let t = msg
-        .drs
+        .drs()
         .matrix_simple()
         .expect("5.1 carries the matrix template");
     assert_eq!(t.matrix_bitmaps_present, 0);

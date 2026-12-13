@@ -21,7 +21,6 @@ use fieldglass_core::array::ArrayError;
 use fieldglass_core::bytes::FIRST_WINDOW_BYTES;
 use fieldglass_core::testing::Recording;
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
-use fieldglass_netcdf::classic::MAX_HEADER_BYTES;
 use fieldglass_netcdf::{NetcdfBacking, NetcdfReader};
 
 /// Classic files: fixed variables in all three versions, interleaved record
@@ -204,7 +203,7 @@ fn opening_a_classic_file_reads_its_header_and_no_data() {
     for &(name, bytes) in CLASSIC {
         let source = Recording::new(bytes);
         let reader = NetcdfReader::from_source(&source).expect("opens");
-        let NetcdfBacking::Classic(header) = &reader.backing else {
+        let NetcdfBacking::Classic(header) = reader.backing() else {
             panic!("{name} is not classic");
         };
         let data = header
@@ -242,7 +241,7 @@ fn opening_an_hdf5_file_reads_its_superblock_only() {
         let source = Recording::new(bytes);
         let reader = NetcdfReader::from_source(&source).expect("opens");
         assert!(
-            matches!(reader.backing, NetcdfBacking::Hdf5(_)),
+            matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
             "{name} is not HDF5"
         );
         let read = covered(&spans(&asked(&source)));
@@ -262,7 +261,7 @@ fn a_classic_plane_reads_its_runs_and_nothing_else() {
     for &(name, bytes) in CLASSIC {
         let source = Recording::new(bytes);
         let reader = NetcdfReader::from_source(&source).expect("opens");
-        let NetcdfBacking::Classic(header) = &reader.backing else {
+        let NetcdfBacking::Classic(_) = reader.backing() else {
             panic!("{name} is not classic");
         };
         let view = reader.view().expect("view");
@@ -273,9 +272,14 @@ fn a_classic_plane_reads_its_runs_and_nothing_else() {
                 continue;
             }
             let region = plane(&shape, shape[0] - 1);
-            let Ok(plan) = fieldglass_netcdf::classic::region_plan(header, index, &region) else {
+            // The plane's plan: the one batch a region read of it prefetches.
+            source.clear();
+            if reader.decode_region_raw(index, &region).is_err() {
                 continue; // text
-            };
+            }
+            let mut batches = source.prefetches();
+            assert_eq!(batches.len(), 1, "{name} {}", var.name());
+            let plan = batches.remove(0);
             source.clear();
             let fixed = vec![(shape[0] - 1) as usize; shape.len()];
             let rank = shape.len();
@@ -443,13 +447,15 @@ fn a_header_past_its_cap_is_refused_before_it_is_read() {
         size: 1 << 31,
     });
     let err = NetcdfReader::from_source(&source).expect_err("past the cap");
-    assert!(
-        matches!(
-            err,
-            FieldglassError::Array(ArrayError::ListingTooLarge { .. })
-        ),
-        "{err}"
-    );
+    // The cap is the classic header's own ceiling, which the refusal names.
+    let &FieldglassError::Array(ArrayError::ListingTooLarge {
+        limit: max_header_bytes,
+        ..
+    }) = &err
+    else {
+        panic!("{err}");
+    };
+    assert_eq!(max_header_bytes, 16 << 20, "the classic header cap");
     assert!(err.to_string().contains("The file itself is fine"), "{err}");
     let largest = asked(&source).iter().map(|r| r.len).max().unwrap_or(0);
     assert!(
@@ -459,7 +465,7 @@ fn a_header_past_its_cap_is_refused_before_it_is_read() {
 
     // Just past the cap is refused too; the same header with a small value,
     // in a source that holds it all, opens.
-    let past = (MAX_HEADER_BYTES as u32).saturating_sub(32);
+    let past = (max_header_bytes as u32).saturating_sub(32);
     let source = Declared {
         held: header(past),
         size: 1 << 31,

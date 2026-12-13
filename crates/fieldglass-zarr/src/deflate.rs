@@ -14,7 +14,7 @@ use fieldglass_core::FieldglassError;
 use fieldglass_core::output_limits;
 
 /// Inflate an RFC 1950 zlib stream to at most `limit` bytes.
-pub fn inflate_zlib(data: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
+pub(crate) fn inflate_zlib(data: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
     inflate(data, Framing::Zlib, first_guess(data), limit, "zlib")
 }
 
@@ -104,7 +104,7 @@ pub(crate) fn inflate(
 /// implementation, and the `crc32c` codec's Castagnoli polynomial is a
 /// different checksum. The length check below is the part that catches a
 /// truncated member, which is the failure that actually happens.
-pub fn inflate_gzip(data: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
+pub(crate) fn inflate_gzip(data: &[u8], limit: usize) -> Result<Vec<u8>, FieldglassError> {
     let body = gzip_body(data)?;
     let out = inflate(body, Framing::Raw, first_guess(body), limit, "gzip")?;
     // ISIZE is the uncompressed length modulo 2^32, which is exactly how the

@@ -17,11 +17,9 @@
 //! the GOES-R PUG fixed-grid algorithm, so the Rust projector reproducing it is
 //! a real cross-language check.
 
+use fieldglass_core::cf::{apply_scale_offset, resolve_cf_geostationary, unpack_cf_data};
 use fieldglass_core::{GeostationaryParams, GeostationaryProjector};
-use fieldglass_netcdf::{
-    DatasetView, NetcdfBacking, NetcdfReader, apply_scale_offset, resolve_cf_geostationary,
-    unpack_cf_data,
-};
+use fieldglass_netcdf::{DatasetView, NetcdfBacking, NetcdfReader};
 use serde_json::Value;
 
 const GOES: &[u8] = include_bytes!("fixtures/goes16_abi_cmip.nc");
@@ -30,9 +28,9 @@ const ORACLE: &str = include_str!("fixtures/goes16_abi_cmip.nc.oracle.json");
 fn view(bytes: &[u8]) -> (NetcdfReader, DatasetView) {
     let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("parse GOES NetCDF-4");
     assert!(
-        matches!(reader.backing, NetcdfBacking::Hdf5(_)),
+        matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
         "expected HDF5 backing, got {:?}",
-        reader.backing.label()
+        reader.backing().label()
     );
     let view = reader.view().expect("hdf5 metadata");
     (reader, view)
@@ -55,7 +53,7 @@ fn decode_plane(reader: &NetcdfReader, view: &DatasetView, name: &str) -> Vec<Op
 #[test]
 fn goes_real_file_is_hdf5_backed() {
     let (reader, _) = view(GOES);
-    assert!(matches!(reader.backing, NetcdfBacking::Hdf5(_)));
+    assert!(matches!(reader.backing(), NetcdfBacking::Hdf5(_)));
 }
 
 /// Dimension-scale resolution surfaces the real dimensions and variables, the

@@ -21,9 +21,7 @@ use fieldglass_core::array::{
     ArrayDescription, Attribute, AttributeValue, Dimension, Group, attribute,
 };
 
-pub use fieldglass_core::cf::{
-    AxisKind, SliceGeometry, corner_and_regularity, extract_plane, synthesize_geometry,
-};
+use fieldglass_core::cf::AxisKind;
 
 /// One attribute in core's model, from what either backing decoded.
 ///
@@ -51,6 +49,7 @@ fn model_attribute(name: &str, nc_type: NcType, text: &str, values: &[f64]) -> A
 /// this reader has. It sits beside the description rather than in a table of
 /// its own, so a variable is never handed over without its way back to its
 /// data.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct VarView {
     /// Index [`crate::NetcdfReader::decode_variable_raw`] takes, so a
@@ -65,6 +64,17 @@ pub struct VarView {
 }
 
 impl VarView {
+    /// A variable from its decode index and its description, for a caller
+    /// that holds an array description from elsewhere and wants
+    /// [`detect_axis`] to classify it.
+    #[must_use]
+    pub fn new(decode_index: usize, array: ArrayDescription) -> Self {
+        Self {
+            decode_index,
+            array,
+        }
+    }
+
     /// The variable's name, path-qualified when it lives in a nested group.
     pub fn name(&self) -> &str {
         &self.array.name
@@ -95,7 +105,7 @@ impl VarView {
     }
 
     /// Apply the CF mask-and-scale this variable's own attributes call for to
-    /// values already decoded for it — [`crate::unpack_cf_data`] with this
+    /// values already decoded for it — `fieldglass_core::cf::resolvers::unpack_cf_data` with this
     /// variable's attributes, which are the only correct set for them.
     ///
     /// The decode ([`crate::NetcdfReader::decode_variable_raw`]) returns raw
@@ -105,7 +115,7 @@ impl VarView {
     /// or [`crate::NetcdfReader::decode_plane`] instead; this method is for a
     /// host that caches the raw decode per variable and re-slices it.
     pub fn unpack(&self, raw: &[Option<f64>]) -> Vec<Option<f64>> {
-        crate::projection::unpack_cf_data(raw, &self.array.attributes)
+        fieldglass_core::cf::resolvers::unpack_cf_data(raw, &self.array.attributes)
     }
 }
 
@@ -121,6 +131,7 @@ impl VarView {
 /// the whole-file failure only: a single dataset whose *datatype* is outside
 /// the subset no longer costs the view, and lands in
 /// [`DatasetView::unsupported`] instead (#550).
+#[non_exhaustive]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DatasetView {
     /// Every dimension in the dataset, in declared order. The record dimension
@@ -130,8 +141,8 @@ pub struct DatasetView {
     /// included, unlike [`DatasetView::renderable_variables`].
     pub vars: Vec<VarView>,
     /// Global (root-group) attributes. Carries the non-CF projection metadata
-    /// WRF stores at the file level (`MAP_PROJ`, `TRUELAT1`, …); see
-    /// [`crate::projection`].
+    /// WRF stores at the file level (`MAP_PROJ`, `TRUELAT1`, …), which
+    /// `fieldglass_core::cf::resolvers` reads.
     pub global_attrs: Vec<Attribute>,
     /// The datasets left out of `vars` because their datatype is outside the
     /// decoded subset, and why (#550). Always empty for a classic backing,
@@ -148,7 +159,7 @@ impl DatasetView {
     /// runtime length is taken from `numrecs`; all variables (coordinate
     /// variables included) keep their header order, which is the decode order.
     pub fn from_classic(header: &ClassicHeader) -> Self {
-        let attribute = |a: &crate::classic::Attribute| {
+        let attribute = |a: &crate::classic::ClassicAttribute| {
             model_attribute(&a.name, a.nc_type, &a.value, &a.values)
         };
         let dims: Vec<Dimension> = header
@@ -199,7 +210,7 @@ impl DatasetView {
     /// Build the view from resolved NetCDF-4 / HDF5 metadata (decision 0003).
     /// Dimensions and variables carry the dimension-scale names; each variable's
     /// [`VarView::decode_index`] is the metadata's own
-    /// [`crate::hdf5::dimensions::VariableInfo::decode_index`], which already
+    /// [`crate::hdf5::dimensions::Hdf5Variable::decode_index`], which already
     /// accounts for the pure-dimension datasets the classic backing never has.
     ///
     /// A numeric attribute carries the numbers the attribute reader decoded,
@@ -359,6 +370,7 @@ impl DatasetView {
 /// metadata, and these are two full planes — 52,000 doubles for the smallest
 /// real grid in the corpus — that only the render seam wants and only once per
 /// slice.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CurvilinearCoords {
     /// `decode_index` of the 2-D latitude variable.
@@ -370,6 +382,7 @@ pub struct CurvilinearCoords {
 /// A variable the slice picker can draw, with its dimensions and the detected
 /// horizontal-axis positions (`None` when CF detection found no matching axis —
 /// the user picks them by hand).
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderableVariable {
     /// Index [`crate::NetcdfReader::decode_variable_raw`] takes.
@@ -395,4 +408,68 @@ pub struct RenderableVariable {
 /// over the variable's description.
 pub fn detect_axis(var: &VarView) -> Option<AxisKind> {
     fieldglass_core::cf::detect_axis(&var.array)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DatasetView;
+    use crate::classic::{
+        ClassicAttribute, ClassicDimension, ClassicHeader, ClassicVariable, ClassicVersion, NcType,
+    };
+    use fieldglass_core::array::AttributeValue;
+
+    // Builds the classic records by hand, which only this crate can do since
+    // they are `#[non_exhaustive]` (#1076); moved from `tests/dataset_model.rs`.
+    fn attribute(name: &str, nc_type: NcType, values: &[f64]) -> ClassicAttribute {
+        ClassicAttribute {
+            name: name.to_string(),
+            nc_type,
+            nelems: values.len() as u64,
+            value: String::new(),
+            values: values.to_vec(),
+        }
+    }
+
+    /// Two things the display-string view got wrong, through the one path a host
+    /// takes to physical units.
+    ///
+    /// A `missing_value` declaring two codes masks both: decode masks only the
+    /// first. And a `float` bound is the stored value widened, not its printed
+    /// form parsed back — `0.1f32` prints as `0.1`, which as an `f64` is *below*
+    /// the stored bound, so a value sitting exactly on it was thrown away.
+    #[test]
+    fn unpacking_through_the_view_masks_every_sentinel_and_keeps_float_bounds_exact() {
+        let bound = f64::from(0.1f32);
+        let header = ClassicHeader {
+            version: ClassicVersion::Cdf1,
+            numrecs: Some(0),
+            dimensions: vec![ClassicDimension {
+                name: "x".to_string(),
+                length: 4,
+                is_record: false,
+            }],
+            global_attributes: Vec::new(),
+            variables: vec![ClassicVariable {
+                name: "v".to_string(),
+                dim_ids: vec![0],
+                nc_type: NcType::Float,
+                attributes: vec![
+                    attribute("missing_value", NcType::Float, &[-1.0, -2.0]),
+                    attribute("valid_range", NcType::Float, &[-5.0, bound]),
+                ],
+                vsize: 16,
+                begin: 0,
+            }],
+        };
+        let view = DatasetView::from_classic(&header);
+        let v = view.var(0).expect("the variable");
+        assert_eq!(
+            v.attribute("valid_range"),
+            Some(&AttributeValue::Numbers(vec![-5.0, bound]))
+        );
+        assert_eq!(
+            v.unpack(&[Some(bound), Some(-1.0), Some(-2.0), Some(-3.0)]),
+            vec![Some(bound), None, None, Some(-3.0)]
+        );
+    }
 }

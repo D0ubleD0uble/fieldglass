@@ -34,6 +34,7 @@ use fieldglass_core::{FieldglassError, bits::BitReader};
 /// traversed by zonal wavenumber `m` (outer) and total wavenumber `n` (inner),
 /// so its length is `(T + 1)·(T + 2)` for a triangular truncation `T` — 4160 at
 /// T63, which is what eccodes reports as `numberOfValues`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpectralCoefficients {
     /// Pentagonal resolution parameters from §3.50. Triangular truncation (the
@@ -78,7 +79,7 @@ fn triangular_value_count(t: u32) -> Result<usize, FieldglassError> {
 /// come from §3.50; only a triangular truncation (`j == k == m`) is defined for
 /// the coefficient count and traversal, so anything else is refused rather than
 /// decoded wrong.
-pub fn decode_spectral_simple(
+pub(crate) fn decode_spectral_simple(
     ds_payload: &[u8],
     t: &SpectralSimplePackingTemplate,
     j: u32,
@@ -192,7 +193,7 @@ fn read_f64_be(payload: &[u8], offset: &mut usize) -> Result<f64, FieldglassErro
 /// where `GRIBEXShBugPresent` is a constant `0` (so the GRIB1 last-row scaling
 /// quirk is deliberately absent) and the packed imaginary part of zonal
 /// wavenumber 0 is forced back to zero.
-pub fn decode_spectral_complex(
+pub(crate) fn decode_spectral_complex(
     ds_payload: &[u8],
     t: &SpectralComplexPackingTemplate,
     j: u32,
@@ -376,6 +377,7 @@ const TRUNC_DIAMOND: u8 = 99;
 /// bi-Fourier `(i, j)` wavenumber pair, traversed by `j` (outer, `0..=bif_j`)
 /// then `i` (inner, `0..=itruncation_bif[j]`). Its length is the `size_bif` of
 /// eccodes' `DataG2BifourierPacking`, which equals §5 `numberOfValues`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BiFourierCoefficients {
     /// Bi-Fourier resolution parameters `(N, M)` from §3 (`bif_i`, `bif_j`).
@@ -514,7 +516,7 @@ fn bifourier_count(kind: u8, ni: usize, nj: usize) -> Result<usize, FieldglassEr
 /// `ds_payload` is §7 with its header stripped; `gds` supplies the full
 /// truncation `(bif_i, bif_j)` and its shape; `number_of_values` is §5's
 /// declared count, cross-checked against the reconstructed `size_bif`.
-pub fn decode_bifourier(
+pub(crate) fn decode_bifourier(
     ds_payload: &[u8],
     t: &BiFourierPackingTemplate,
     gds: &BiFourierTemplate,

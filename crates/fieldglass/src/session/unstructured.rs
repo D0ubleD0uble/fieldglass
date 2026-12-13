@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use fieldglass_core::{GridGeometry, Scan, SpatialIndex, UnstructuredGrid};
 use fieldglass_grib2::UnstructuredAxis;
-use fieldglass_grib2::gds::{GridDefinitionSection, GridTemplate};
+use fieldglass_grib2::{GridDefinitionSection, GridTemplate};
 
 use super::{Bytes, Reader, Session};
 use crate::api::{
@@ -143,7 +143,7 @@ fn coordinate_of(
     msg: &fieldglass_grib2::Grib2Message,
 ) -> Option<(UnstructuredAxis, UnstructuredGrid)> {
     let c = msg.unstructured_coordinate()?;
-    if msg.ids.centre != CENTRE_DWD {
+    if msg.ids().centre != CENTRE_DWD {
         return None;
     }
     let axis = match c.axis {
@@ -151,7 +151,7 @@ fn coordinate_of(
         UnstructuredAxis::Longitude => UnstructuredAxis::Longitude,
         _ => return None,
     };
-    Some((axis, identity(&msg.gds)?))
+    Some((axis, identity(msg.gds())?))
 }
 
 /// Message `j`'s values as one coordinate of `grid`'s points, in degrees, or
@@ -178,7 +178,7 @@ fn coordinate_values(
     axis: UnstructuredAxis,
     grid: &UnstructuredGrid,
 ) -> Result<Arc<Coordinate>, Error> {
-    let msg = &reader.messages[j];
+    let msg = &reader.messages()[j];
     let present = present_points(reader, msg, grid.points())?;
     if present == 0 {
         return Err(Error::decode(format!(
@@ -188,7 +188,7 @@ fn coordinate_values(
             grid.points()
         )));
     }
-    if present > 1 && constant_packing(&msg.drs.template) {
+    if present > 1 && constant_packing(&msg.drs().template) {
         return Err(Error::decode(format!(
             "the {} message packs its {present} points at zero bits a value, one constant for \
              all of them, so it does not list a position for each cell",
@@ -196,7 +196,7 @@ fn coordinate_values(
         )));
     }
     // The bytes after §7's own five-byte header.
-    let stored_bits = msg.ds_range.len.saturating_sub(5).saturating_mul(8);
+    let stored_bits = msg.ds_range().len.saturating_sub(5).saturating_mul(8);
     if stored_bits < present {
         return Err(Error::decode(format!(
             "the {} message stores {stored_bits} bits for {present} points, less than one a \
@@ -213,7 +213,7 @@ fn coordinate_values(
             grid.points()
         )));
     }
-    let coordinate = Coordinate::of(raw, packed_bits(&msg.drs.template));
+    let coordinate = Coordinate::of(raw, packed_bits(&msg.drs().template));
     if axis == UnstructuredAxis::Latitude
         && let Some((k, lat)) = coordinate.find(|v| v.abs() > 90.0 + POLE_SLACK_DEG)
     {
@@ -323,7 +323,7 @@ fn present_points(
     use fieldglass_core::ByteSource as _;
     // §6's header is five bytes, then the indicator; a bitmap follows it.
     const INDICATOR: usize = 5;
-    let bms = reader.source().read(msg.bms_range)?;
+    let bms = reader.source().read(msg.bms_range())?;
     if bms.get(INDICATOR) != Some(&0) {
         // 255 is no bitmap, so every point is present; 254 is resolved to
         // the bitmap it means when the file is read, so it reads 0 here.
@@ -360,12 +360,12 @@ fn crowded_before_decoding(
     j_lon: usize,
     grid: &UnstructuredGrid,
 ) -> Option<String> {
-    let lat = &reader.messages[j_lat];
-    let lon = &reader.messages[j_lon];
+    let lat = &reader.messages()[j_lat];
+    let lon = &reader.messages()[j_lon];
     let places = |bits: u8| 1u64.checked_shl(u32::from(bits)).unwrap_or(u64::MAX);
     let (a, b) = (
-        places(packed_bits(&lat.drs.template)?),
-        places(packed_bits(&lon.drs.template)?),
+        places(packed_bits(&lat.drs().template)?),
+        places(packed_bits(&lon.drs().template)?),
     );
     let both = both_present(reader, lat, lon, grid.points()).ok()?;
     (both > 1 && a.saturating_mul(b) < both).then(|| crowded_reason(grid, both, a, b))
@@ -382,8 +382,8 @@ fn both_present(
     use fieldglass_core::ByteSource as _;
     // §6's header is five bytes, then the indicator; a bitmap follows it.
     const INDICATOR: usize = 5;
-    let a = reader.source().read(a.bms_range)?;
-    let b = reader.source().read(b.bms_range)?;
+    let a = reader.source().read(a.bms_range())?;
+    let b = reader.source().read(b.bms_range())?;
     // The bitmap after the indicator, or `None` when every point is present.
     fn bitmap(bms: &[u8]) -> Option<&[u8]> {
         (bms.get(INDICATOR) == Some(&0)).then(|| &bms[INDICATOR + 1..])
@@ -415,7 +415,7 @@ fn crowded_reason(grid: &UnstructuredGrid, both: u64, lat: u64, lon: u64) -> Str
 
 /// Whether the packing stores no bits a value, which the GRIB2 packings that
 /// scale an integer read as one constant for every point.
-fn constant_packing(template: &fieldglass_grib2::drs::DataRepresentationTemplate) -> bool {
+fn constant_packing(template: &fieldglass_grib2::DataRepresentationTemplate) -> bool {
     packed_bits(template) == Some(0)
 }
 
@@ -423,8 +423,8 @@ fn constant_packing(template: &fieldglass_grib2::drs::DataRepresentationTemplate
 /// integer of that width to each value, so hold at most `2^bits` different
 /// ones. `None` for the others. Complex packing is one of those: its
 /// reference values' width says nothing of the per-group widths.
-fn packed_bits(template: &fieldglass_grib2::drs::DataRepresentationTemplate) -> Option<u8> {
-    use fieldglass_grib2::drs::DataRepresentationTemplate as T;
+fn packed_bits(template: &fieldglass_grib2::DataRepresentationTemplate) -> Option<u8> {
+    use fieldglass_grib2::DataRepresentationTemplate as T;
     match template {
         T::Simple(t) => Some(t.bits_per_value),
         T::Png(t) => Some(t.bits_per_value),
@@ -630,7 +630,7 @@ impl Session {
         };
         let mut found = Vec::new();
         let mut foreign = false;
-        for (j, msg) in theirs.messages.iter().enumerate() {
+        for (j, msg) in theirs.messages().iter().enumerate() {
             match coordinate_of(msg) {
                 Some((axis, grid)) => found.push((j, axis, grid)),
                 None => foreign |= msg.unstructured_coordinate().is_some(),
@@ -673,7 +673,7 @@ impl Session {
             .filter(|(_, a, _)| *a == UnstructuredAxis::Latitude)
         {
             let in_mine = mine.is_some_and(|r| {
-                r.messages
+                r.messages()
                     .iter()
                     .any(|m| coordinate_of(m).is_some_and(|(_, g)| g == *grid))
             });
@@ -777,10 +777,10 @@ impl Session {
     fn unstructured_fields(&self) -> Vec<(usize, UnstructuredGrid)> {
         match &self.reader {
             Reader::Grib2(r) => r
-                .messages
+                .messages()
                 .iter()
                 .enumerate()
-                .filter_map(|(i, m)| identity(&m.gds).map(|g| (i, g)))
+                .filter_map(|(i, m)| identity(m.gds()).map(|g| (i, g)))
                 .collect(),
             // Only GRIB2 has the template.
             #[allow(unreachable_patterns)]
@@ -796,7 +796,7 @@ impl Session {
         reader: &fieldglass_grib2::Grib2Reader<Bytes>,
         i: usize,
     ) -> Option<Arc<Georef>> {
-        let grid = identity(&reader.messages[i].gds)?;
+        let grid = identity(reader.messages()[i].gds())?;
         if let Some(kept) = self.grids.placed.borrow().get(&grid) {
             return kept.clone();
         }
@@ -890,7 +890,7 @@ fn in_file_message(
     axis: UnstructuredAxis,
 ) -> Option<usize> {
     let mut matching = reader
-        .messages
+        .messages()
         .iter()
         .enumerate()
         .filter(|(_, m)| coordinate_of(m).is_some_and(|(a, g)| a == axis && g == *grid))

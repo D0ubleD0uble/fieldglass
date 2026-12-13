@@ -14,7 +14,7 @@ use super::Grib1Packing;
 
 #[derive(Debug)]
 /// The [`Grib1Packing`] decoder for ECMWF complex packing (`grid_complex`).
-pub struct ComplexPacking;
+pub(crate) struct ComplexPacking;
 
 impl Grib1Packing for ComplexPacking {
     fn decode(

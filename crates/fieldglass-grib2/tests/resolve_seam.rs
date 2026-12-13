@@ -91,7 +91,7 @@ fn a_healpix_message_resolves_onto_a_grid_sized_from_nside() {
 /// `nested` as the message states it, read back rather than assumed from the
 /// fixture's name.
 fn reader_is_nested(reader: &Grib2Reader) -> bool {
-    match reader.messages[0].gds.template {
+    match reader.messages()[0].gds().template {
         fieldglass_grib2::GridTemplate::Healpix(t) => t.nested,
         ref other => panic!("not a HEALPix message: {other:?}"),
     }

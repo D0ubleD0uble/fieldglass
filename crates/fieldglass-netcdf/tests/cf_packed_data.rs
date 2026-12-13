@@ -12,7 +12,8 @@
 //! both ([`NetcdfReader::decode_variable_physical`], #548) is held to the same
 //! oracle so the convenience cannot drift from the chain it stands in for.
 
-use fieldglass_netcdf::{NetcdfReader, unpack_cf_data};
+use fieldglass_core::cf::unpack_cf_data;
+use fieldglass_netcdf::NetcdfReader;
 use serde_json::Value;
 
 const NC: &[u8] = include_bytes!("fixtures/cf_packed_data.nc");

@@ -17,26 +17,10 @@ use fieldglass_core::vector_pair::{
 };
 use fieldglass_grib2::{Originator, lookup_parameter};
 
-const WMO: Originator = Originator {
-    centre: 0,
-    sub_centre: 0,
-    local_tables_version: 0,
-};
-const NCEP: Originator = Originator {
-    centre: 7,
-    sub_centre: 0,
-    local_tables_version: 1,
-};
-const ECMWF: Originator = Originator {
-    centre: 98,
-    sub_centre: 0,
-    local_tables_version: 0,
-};
-const DWD: Originator = Originator {
-    centre: 78,
-    sub_centre: 0,
-    local_tables_version: 1,
-};
+const WMO: Originator = Originator::new(0, 0, 0);
+const NCEP: Originator = Originator::new(7, 0, 1);
+const ECMWF: Originator = Originator::new(98, 0, 0);
+const DWD: Originator = Originator::new(78, 0, 1);
 
 fn name(originator: Originator, (d, c, n): (u8, u8, u8)) -> &'static str {
     lookup_parameter(originator, d, c, n)

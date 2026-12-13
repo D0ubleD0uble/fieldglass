@@ -2,7 +2,7 @@
 //!
 //! `fieldglass-netcdf` parses attacker-controllable bytes. The classic
 //! (CDF-1/2/5) path does offset- and length-driven header walking
-//! (`classic::parse_header` — dim_list / gatt_list / var_list), the same bug
+//! (the header walk `from_bytes` runs — dim_list / gatt_list / var_list), the same bug
 //! class fuzzing surfaced in GRIB1. The NetCDF-4 / HDF5 path adds a second deep
 //! surface: from the superblock probe, the on-demand walk reads object headers,
 //! group and link tables, dense-attribute fractal heaps + B-tree v2 indexes, and
@@ -29,6 +29,9 @@ fuzz_target!(|data: &[u8]| {
     // contract is no panic / over-read / hang. (Returns a clean error for the
     // classic backing.)
     let _ = reader.hdf5_metadata();
+    // The dataset view a host lists: the CF reading of either backing's
+    // variables and attributes, built over the same walk.
+    let _ = reader.view();
     // Value decode reads every chunk through the filter pipeline (deflate,
     // shuffle, fletcher32, zstd, szip), which the walk above never touches.
     // The first few variables are enough to reach it from the seeds.

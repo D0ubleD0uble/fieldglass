@@ -41,7 +41,7 @@ fn n_is_read_where_the_message_starts_in_the_file() {
     // its offset, reads its own octets rather than the file's first ones.
     let bytes = stamped(13, 113, 6, 0, [0x00, 0x01]);
     let scanned = Grib1Reader::from_bytes(bytes.clone()).expect("reader");
-    assert_eq!(scanned.messages[0].byte_offset, 13);
+    assert_eq!(scanned.messages()[0].byte_offset(), 13);
     assert_eq!(scanned.number_included(0).expect("reads"), 1);
     let at = Grib1Reader::from_message_at(bytes, 13).expect("reader");
     assert_eq!(at.number_included(0).expect("reads"), 1);
@@ -56,7 +56,7 @@ fn an_index_past_the_end_is_an_error() {
 #[test]
 fn only_the_display_given_n_reads_one_product() {
     let reader = Grib1Reader::from_bytes(stamped(0, 113, 6, 0, [0, 1])).expect("reader");
-    let pds = &reader.messages[0].pds;
+    let pds = &reader.messages()[0].pds();
     let n = reader.number_included(0).expect("reads");
     assert_eq!(
         forecast_display_with_number_included(pds, n),
@@ -128,16 +128,4 @@ fn n_costs_no_read_after_the_scan() {
     reader.source().reads.set(0);
     assert_eq!(reader.number_included(0).expect("reads"), 7);
     assert_eq!(reader.source().reads.get(), 0, "no read after the scan");
-}
-
-/// `messages` is public, so a caller can change it after the scan. N is
-/// kept on each message, so it follows the message now at that index, never
-/// the one that used to be there.
-#[test]
-fn n_follows_a_message_list_the_caller_changed() {
-    let mut bytes = stamped(0, 113, 6, 0, [0x00, 0x01]);
-    bytes.extend_from_slice(&stamped(0, 113, 6, 6, [0x01, 0x02]));
-    let mut reader = Grib1Reader::from_bytes(bytes).expect("reader");
-    reader.messages.remove(0);
-    assert_eq!(reader.number_included(0).expect("reads"), 0x0102);
 }

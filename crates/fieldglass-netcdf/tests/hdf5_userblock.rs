@@ -12,9 +12,7 @@
 //! format. The oracles hold what h5py reads back.
 
 use fieldglass_core::{Format, detect_from_bytes};
-use fieldglass_netcdf::{
-    FieldglassError, NetcdfBacking, NetcdfReader, list_root_children, root_group_address,
-};
+use fieldglass_netcdf::{FieldglassError, NetcdfBacking, NetcdfReader};
 use serde_json::Value;
 
 struct Case {
@@ -72,7 +70,7 @@ fn strings(value: &Value) -> Vec<String> {
 }
 
 fn base_address(reader: &NetcdfReader) -> u64 {
-    let NetcdfBacking::Hdf5(probe) = &reader.backing else {
+    let NetcdfBacking::Hdf5(probe) = reader.backing() else {
         panic!("expected HDF5");
     };
     probe.base_address
@@ -166,45 +164,7 @@ fn a_signature_past_the_last_offset_searched_is_not_hdf5() {
     );
 }
 
-#[test]
-fn the_low_level_walk_takes_the_file_as_the_probe_addresses_it() {
-    for case in CASES {
-        let reader = NetcdfReader::from_bytes(case.userblock.to_vec()).unwrap();
-        let NetcdfBacking::Hdf5(probe) = &reader.backing else {
-            panic!("expected HDF5");
-        };
-        // Unwrapped, the superblock is not at 0: an error naming the fix, not
-        // a walk of the userblock's bytes.
-        let err = root_group_address(case.userblock, probe).unwrap_err();
-        assert!(
-            err.to_string().contains("Hdf5Probe::addressed"),
-            "unexpected error: {err}"
-        );
-        let file = probe.addressed(case.userblock);
-        let mut names: Vec<String> = list_root_children(&file, probe)
-            .expect("lists")
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
-        names.sort();
-        assert_eq!(names, ["c", "v", "x", "y"]);
-    }
-}
-
-#[test]
-fn the_traversal_memo_holds_across_calls_on_a_file_with_a_userblock() {
-    // The addressed view has an identity of its own, so the memo binds to it
-    // and a second pass walks nothing again. A view that declined an identity
-    // would still read correctly, but re-walk the file on every call.
-    for case in CASES {
-        let reader = NetcdfReader::from_bytes(case.userblock.to_vec()).unwrap();
-        let NetcdfBacking::Hdf5(probe) = &reader.backing else {
-            panic!("expected HDF5");
-        };
-        let first = contents(&reader);
-        let walked = probe.traversals();
-        assert!(walked > 0);
-        assert_eq!(contents(&reader), first);
-        assert_eq!(probe.traversals(), walked, "the second pass re-walked");
-    }
-}
+// `the_low_level_walk_takes_the_file_as_the_probe_addresses_it` and
+// `the_traversal_memo_holds_across_calls_on_a_file_with_a_userblock` moved into
+// `src/hdf5.rs` (#1076): the addressed view, the root-group address and the
+// traversal counter are crate-private.

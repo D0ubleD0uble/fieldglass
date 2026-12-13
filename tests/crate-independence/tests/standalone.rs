@@ -22,7 +22,6 @@ use fieldglass_grib2::{
 };
 use fieldglass_netcdf::{
     ByteRange, ByteSource, FieldglassError as NetcdfError, NetcdfBacking, NetcdfReader, array,
-    classic,
 };
 use fieldglass_zarr::{ChunkDecoder, FieldglassError as ZarrError};
 
@@ -109,9 +108,8 @@ fn grib1_reduced_grid_decodes_and_places() {
         "crates/fieldglass-grib1/tests/fixtures/reduced_gg_n32.grib1",
     ))
     .expect("the fixture parses");
-    let gds = reader.messages[0]
-        .gds
-        .as_ref()
+    let gds = reader.messages()[0]
+        .gds()
         .expect("a reduced Gaussian message carries a GDS");
 
     let (ni, nj) = gds.dimensions().expect("a reduced grid reports its raster");
@@ -168,7 +166,7 @@ fn grib2_octahedral_grid_decodes_and_places() {
         "crates/fieldglass-grib2/tests/fixtures/octahedral_gaussian_o32.grib2",
     ))
     .expect("the fixture parses");
-    let gds = &*reader.messages[0].gds;
+    let gds = reader.messages()[0].gds();
 
     let (ni, nj) = gds.dimensions().expect("a reduced grid reports its raster");
     let raster = reader.decode_message_raster(0).expect("the raster decodes");
@@ -209,20 +207,26 @@ fn grib2_projection_parameters_are_nameable() {
         "crates/fieldglass-grib2/tests/fixtures/lambert_azimuthal_efas.grib2",
     ))
     .expect("the fixture parses");
-    let GridTemplate::LambertAzimuthal(template) = &reader.messages[0].gds.template else {
+    let GridTemplate::LambertAzimuthal(template) = &reader.messages()[0].gds().template else {
         panic!("the fixture is a §3.140 grid");
     };
-    let (ni, _) = reader.messages[0].gds.dimensions().expect("a placed grid");
+    let (ni, _) = reader.messages()[0]
+        .gds()
+        .dimensions()
+        .expect("a placed grid");
     assert_eq!(azimuthal_ni(&template.projection_params()), ni);
 
     let reader = Grib2Reader::from_bytes(fixture(
         "crates/fieldglass-grib2/tests/fixtures/transverse_mercator_ukv.grib2",
     ))
     .expect("the fixture parses");
-    let GridTemplate::TransverseMercator(template) = &reader.messages[0].gds.template else {
+    let GridTemplate::TransverseMercator(template) = &reader.messages()[0].gds().template else {
         panic!("the fixture is a §3.12 grid");
     };
-    let (ni, _) = reader.messages[0].gds.dimensions().expect("a placed grid");
+    let (ni, _) = reader.messages()[0]
+        .gds()
+        .dimensions()
+        .expect("a placed grid");
     assert_eq!(transverse_ni(&template.projection_params()), ni);
 
     // No §3.90 fixture is committed, so the space-view parameters are proven
@@ -241,16 +245,16 @@ fn both_editions_read_center_and_sub_center_from_one_module() {
     // rendering a message header needs both halves and should not have to know
     // which crate each one came from.
     assert_eq!(
-        fieldglass_grib1::tables_cct::lookup_centre(7),
+        fieldglass_grib1::lookup_centre(7),
         Some("US National Weather Service - National Centres for Environmental Prediction (NCEP)")
     );
     assert_eq!(
-        fieldglass_grib1::tables_cct::lookup_sub_centre(7, 4),
+        fieldglass_grib1::lookup_sub_centre(7, 4),
         Some("Environmental Modeling Center")
     );
     assert_eq!(
-        fieldglass_grib2::tables_cct::lookup_sub_centre(7, 4),
-        fieldglass_grib1::tables_cct::lookup_sub_centre(7, 4)
+        fieldglass_grib2::lookup_sub_centre(7, 4),
+        fieldglass_grib1::lookup_sub_centre(7, 4)
     );
 }
 
@@ -302,44 +306,48 @@ impl ByteSource for CountingSource {
 #[test]
 fn netcdf_classic_decodes_through_a_caller_supplied_byte_source() {
     let bytes = fixture("crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc");
-    let header = classic::parse_header(&bytes).expect("the fixture is a classic CDF file");
+    let source = CountingSource {
+        bytes: bytes.clone(),
+        prefetched: Cell::new(0),
+        reads: Cell::new(0),
+    };
+    let reader = NetcdfReader::from_source(source).expect("the fixture is a classic CDF file");
 
-    // The variable the plan is asked for is picked by name so the test does
-    // not depend on the fixture's declaration order.
+    // The reader's own backing is reachable without naming a core type, and
+    // the variable is picked by name so the test does not depend on the
+    // fixture's declaration order.
+    let NetcdfBacking::Classic(header) = reader.backing() else {
+        panic!("a classic backing");
+    };
     let var_index = header
         .variables
         .iter()
         .position(|v| v.name == "sst")
         .expect("the fixture declares an `sst` variable");
 
-    let plan = classic::variable_plan(&header, var_index).expect("the plan resolves");
-    assert!(!plan.is_empty());
-    let planned: u64 = plan.iter().map(|r| r.len).sum();
-
-    let source = CountingSource {
-        bytes: bytes.clone(),
-        prefetched: Cell::new(0),
-        reads: Cell::new(0),
-    };
-    let through_source = classic::decode_variable_raw_from(&header, &source, var_index)
+    // Opening read the header; the decode reads the variable's runs, batched
+    // into one prefetch, through the caller's source.
+    reader.source().prefetched.set(0);
+    reader.source().reads.set(0);
+    let through_source = reader
+        .decode_variable_raw(var_index)
         .expect("decode through the source");
-    assert_eq!(source.prefetched.get(), plan.len());
-    assert_eq!(source.reads.get(), plan.len());
+    assert!(reader.source().prefetched.get() > 0);
+    assert!(reader.source().reads.get() > 0);
+    let shape = reader.variable_shape(var_index).expect("a shape");
     assert_eq!(
-        planned,
-        through_source.len() as u64 * 4,
-        "sst is 4-byte data"
+        through_source.len() as u64,
+        shape.iter().product::<u64>(),
+        "one value per element of sst"
     );
 
     // Same answer as the in-memory path, which is the only claim that makes
     // the seam worth having.
-    let direct =
-        classic::decode_variable_raw(&header, &bytes, var_index).expect("in-memory decode");
+    let direct = NetcdfReader::from_bytes(bytes)
+        .expect("the fixture parses")
+        .decode_variable_raw(var_index)
+        .expect("in-memory decode");
     assert_eq!(direct, through_source);
-
-    // The reader's own backing is reachable without naming a core type.
-    let reader = NetcdfReader::from_bytes(bytes).expect("the fixture parses");
-    assert!(matches!(reader.backing, NetcdfBacking::Classic(_)));
 }
 
 /// The dataset view is made of core's array model (#684), and every type it

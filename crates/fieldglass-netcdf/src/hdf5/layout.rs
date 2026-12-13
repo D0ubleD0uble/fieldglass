@@ -42,7 +42,7 @@ const MAX_CHUNK_RANK: usize = 32;
 /// Where a dataset's raw elements live and how they're stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum DataLayout {
+pub(crate) enum DataLayout {
     /// Elements stored inline in the layout message body.
     Compact {
         /// The elements themselves, inline in the layout message.
@@ -63,7 +63,7 @@ pub enum DataLayout {
 
 /// A chunked dataset's geometry and chunk-index location.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChunkedLayout {
+pub(crate) struct ChunkedLayout {
     /// Chunk edge lengths in elements, in dataset dimension order. Excludes the
     /// trailing element-size pseudo-dimension carried on disk.
     pub chunk_dims: Vec<u32>,
@@ -78,7 +78,7 @@ pub struct ChunkedLayout {
 /// which single chunk, implicit, fixed array, extensible array, and v2 B-tree
 /// are decoded here.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ChunkIndex {
+pub(crate) enum ChunkIndex {
     /// Version-1 B-tree (node type 1) at the given address. `None` when no chunk
     /// has been written yet (undefined-address sentinel) — the dataset reads
     /// entirely as its fill value.
@@ -106,7 +106,7 @@ pub enum ChunkIndex {
 
 /// The inline location of a single-chunk dataset's one chunk (v4 index type 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SingleChunk {
+pub(crate) struct SingleChunk {
     /// File address of the chunk's raw (possibly filtered) bytes.
     pub address: u64,
     /// On-disk filtered byte size when the chunk is filtered; `None` for an
@@ -117,7 +117,7 @@ pub struct SingleChunk {
 }
 
 /// Decode a Data Layout message body.
-pub fn decode(body: &[u8], probe: &Hdf5Probe) -> Result<DataLayout, FieldglassError> {
+pub(crate) fn decode(body: &[u8], probe: &Hdf5Probe) -> Result<DataLayout, FieldglassError> {
     let version = *body
         .first()
         .ok_or_else(|| FieldglassError::Parse("empty data layout message".into()))?;

@@ -26,9 +26,7 @@
 //! parse, and proves it built a valid one by decoding it at full resolution
 //! first.
 
-use fieldglass_grib2::{
-    DecodeOptions, Grib2Reader, GridGeometry, GridTemplate, SCAN_ALTERNATE_ROWS, SCAN_J_CONSECUTIVE,
-};
+use fieldglass_grib2::{Grib2Reader, GridGeometry, RasterOptions};
 use std::path::Path;
 
 /// Every committed fixture carrying JPEG 2000 packing.
@@ -78,7 +76,7 @@ fn reduction_zero_is_the_message_field() {
                 .decode_message_raster(i)
                 .unwrap_or_else(|e| panic!("{fixture}[{i}] decodes: {e:?}"));
             let got = r
-                .decode_message_raster_with(i, DecodeOptions::default())
+                .decode_message_raster_with(i, RasterOptions::default())
                 .unwrap_or_else(|e| panic!("{fixture}[{i}] displays: {e:?}"));
             assert_eq!(
                 got.display_values(),
@@ -91,7 +89,10 @@ fn reduction_zero_is_the_message_field() {
                 "{fixture}[{i}]: at reduction 0 the values are the message's own"
             );
             assert_eq!(got.reduction(), 0);
-            let (ni, nj) = r.messages[i].gds.dimensions().expect("a raster fixture");
+            let (ni, nj) = r.messages()[i]
+                .gds()
+                .dimensions()
+                .expect("a raster fixture");
             assert_eq!(
                 (got.ni(), got.nj()),
                 (ni, nj),
@@ -99,7 +100,7 @@ fn reduction_zero_is_the_message_field() {
             );
             assert_eq!(
                 got.geometry(),
-                &GridGeometry::from(&*r.messages[i].gds),
+                &GridGeometry::from(r.messages()[i].gds()),
                 "{fixture}[{i}]: reduction 0 carries the message's own geometry"
             );
         }
@@ -113,11 +114,14 @@ fn reduction_zero_is_the_message_field() {
 fn a_coarse_raster_is_the_shape_the_grid_reduces_to() {
     for fixture in JPEG2000_FIXTURES {
         let r = reader(fixture);
-        let (ni, nj) = r.messages[0].gds.dimensions().expect("a raster fixture");
+        let (ni, nj) = r.messages()[0]
+            .gds()
+            .dimensions()
+            .expect("a raster fixture");
         for reduction in 1u8..=2 {
             let step = 1u32 << reduction;
             let coarse = r
-                .decode_message_raster_with(0, DecodeOptions::new(reduction))
+                .decode_message_raster_with(0, RasterOptions::new(reduction))
                 .unwrap_or_else(|e| panic!("{fixture} at reduction {reduction}: {e:?}"));
             assert_eq!(
                 (coarse.ni(), coarse.nj()),
@@ -180,7 +184,7 @@ fn the_coarse_mean_tracks_the_full_field() {
         );
         for reduction in 1..=deepest {
             let coarse = r
-                .decode_message_raster_with(0, DecodeOptions::new(reduction))
+                .decode_message_raster_with(0, RasterOptions::new(reduction))
                 .expect("coarse decode");
             let coarse_mean = mean(coarse.display_values());
             assert!(
@@ -200,11 +204,11 @@ fn the_coarse_mean_tracks_the_full_field() {
 fn the_coarse_grid_places_the_points_it_keeps() {
     for fixture in JPEG2000_FIXTURES {
         let r = reader(fixture);
-        let source = GridGeometry::from(&*r.messages[0].gds);
+        let source = GridGeometry::from(r.messages()[0].gds());
         for reduction in 1u8..=2 {
             let step = 1u32 << reduction;
             let coarse = r
-                .decode_message_raster_with(0, DecodeOptions::new(reduction))
+                .decode_message_raster_with(0, RasterOptions::new(reduction))
                 .expect("coarse decode");
             let mut placed = 0usize;
             for j in 0..coarse.nj() {
@@ -250,12 +254,12 @@ fn the_coarse_grid_places_the_points_it_keeps() {
 fn a_reduction_past_the_pyramid_is_refused() {
     let r = reader("rap_jpeg2000_lambert.grib2");
     let deepest = r
-        .decode_message_raster_with(0, DecodeOptions::new(5))
+        .decode_message_raster_with(0, RasterOptions::new(5))
         .expect("the codestream carries six resolutions, so five levels can be discarded");
     assert_eq!((deepest.ni(), deepest.nj()), (15, 11));
 
     let err = r
-        .decode_message_raster_with(0, DecodeOptions::new(6))
+        .decode_message_raster_with(0, RasterOptions::new(6))
         .expect_err("one past the deepest level has nothing to decode");
     let text = err.to_string();
     assert!(
@@ -264,7 +268,7 @@ fn a_reduction_past_the_pyramid_is_refused() {
     );
     // Not the geometry declining: at reduction 6 the grid is still 8×6.
     assert!(
-        GridGeometry::from(&*r.messages[0].gds)
+        GridGeometry::from(r.messages()[0].gds())
             .subsampled(6)
             .is_some(),
         "the geometry is not what refused"
@@ -284,14 +288,14 @@ fn every_other_packing_refuses_a_reduction() {
     ] {
         let r = reader(fixture);
         let err = r
-            .decode_message_raster_with(0, DecodeOptions::new(1))
+            .decode_message_raster_with(0, RasterOptions::new(1))
             .expect_err("only JPEG 2000 reduces");
         let text = err.to_string();
         assert!(text.contains("only JPEG 2000"), "{fixture}: {text}");
         // And reduction zero on the same message is fine, so the refusal is
         // about the level asked for and not about the packing as such.
         assert!(
-            r.decode_message_raster_with(0, DecodeOptions::default())
+            r.decode_message_raster_with(0, RasterOptions::default())
                 .is_ok(),
             "{fixture}: reduction 0 is every packing's own decode"
         );
@@ -310,7 +314,7 @@ fn every_other_packing_refuses_a_reduction() {
 #[test]
 fn a_layout_with_no_raster_is_refused() {
     let spectral = reader("spectral_complex_t63.grib2")
-        .decode_message_raster_with(0, DecodeOptions::default())
+        .decode_message_raster_with(0, RasterOptions::default())
         .expect_err("coefficients are not values on a grid");
     assert!(
         spectral
@@ -320,7 +324,7 @@ fn a_layout_with_no_raster_is_refused() {
     );
 
     let healpix = reader("healpix_n4_ring.grib2")
-        .decode_message_raster_with(0, DecodeOptions::default())
+        .decode_message_raster_with(0, RasterOptions::default())
         .expect_err("a pixel list is not a raster");
     let text = healpix.to_string();
     assert!(
@@ -337,7 +341,7 @@ fn a_layout_with_no_raster_is_refused() {
         ("healpix_n4_ring.grib2", "healpix"),
     ] {
         let err = reader(fixture)
-            .decode_message_raster_with(0, DecodeOptions::new(1))
+            .decode_message_raster_with(0, RasterOptions::new(1))
             .expect_err("still no raster");
         let text = err.to_string();
         assert!(
@@ -345,72 +349,6 @@ fn a_layout_with_no_raster_is_refused() {
             "{fixture}: {text}"
         );
     }
-}
-
-/// The two scanning-mode guards, reached by setting the flag on a parsed
-/// message — no producer ships JPEG 2000 under either, and the guards must
-/// hold anyway. Both orders are undone *after* the packing decodes, so a
-/// wavelet low-pass of the stored raster has no undo.
-#[test]
-fn an_exotic_scan_order_is_refused() {
-    for (flag, expected) in [
-        (SCAN_ALTERNATE_ROWS, "alternate-row"),
-        (SCAN_J_CONSECUTIVE, "j-consecutive"),
-    ] {
-        let mut r = reader("jpeg2000_regular_latlon.grib2");
-        let GridTemplate::LatLon(t) =
-            &mut std::sync::Arc::make_mut(&mut r.messages[0].gds).template
-        else {
-            panic!("the fixture is a regular lat/lon grid")
-        };
-        t.scanning_mode |= flag;
-        let err = r
-            .decode_message_raster_with(0, DecodeOptions::new(1))
-            .expect_err("an exotic scan order has no coarse form");
-        assert!(err.to_string().contains(expected), "{}", err);
-    }
-}
-
-/// A reduced grid's rows differ in width, so its codestream is not the raster
-/// the rows expand into. Reached by giving a reduced Gaussian message the RAP
-/// fixture's §5 — no file pairs the two, and the guard must hold anyway.
-#[test]
-fn a_reduced_grid_is_refused() {
-    let jpeg = reader("rap_jpeg2000_lambert.grib2").messages[0].drs.clone();
-    let mut r = reader("reduced_gaussian_pressure_level.grib2");
-    assert!(
-        r.messages[0].gds.points_per_row().is_some(),
-        "the fixture is a reduced grid"
-    );
-    r.messages[0].drs = jpeg;
-    let err = r
-        .decode_message_raster_with(0, DecodeOptions::new(1))
-        .expect_err("a ragged grid has no coarse raster");
-    assert!(err.to_string().contains("reduced grid"), "{}", err);
-}
-
-/// A family with no derivable coarse geometry is refused by name. A regular
-/// Gaussian grid is the case: its rows are Gauss–Legendre nodes, and every
-/// other node is not the half-order quadrature — see
-/// [`GridGeometry::subsampled`]. Reached the same way, by giving it the RAP
-/// fixture's §5.
-#[test]
-fn a_family_with_no_coarse_geometry_is_refused() {
-    let jpeg = reader("rap_jpeg2000_lambert.grib2").messages[0].drs.clone();
-    let mut r = reader("regular_gaussian_f32.grib2");
-    assert!(
-        r.messages[0].gds.points_per_row().is_none(),
-        "the fixture is a regular Gaussian grid, not a reduced one"
-    );
-    r.messages[0].drs = jpeg;
-    let err = r
-        .decode_message_raster_with(0, DecodeOptions::new(1))
-        .expect_err("a Gaussian grid has no derivable coarse geometry");
-    let text = err.to_string();
-    assert!(
-        text.contains("no derivable geometry") && text.contains("gaussian"),
-        "{text}"
-    );
 }
 
 /// A §6 bitmap is one flag per full-resolution point and has no low-pass.
@@ -434,7 +372,7 @@ fn a_bitmap_is_refused() {
         "the rebuilt message is the same field, so the refusal below is about the bitmap"
     );
     let err = r
-        .decode_message_raster_with(0, DecodeOptions::new(1))
+        .decode_message_raster_with(0, RasterOptions::new(1))
         .expect_err("a bitmap has no low-pass");
     assert!(err.to_string().contains("§6 declares a bitmap"), "{}", err);
 }
@@ -484,42 +422,6 @@ fn with_all_present_bitmap(bytes: &[u8], points: usize) -> Vec<u8> {
     out
 }
 
-/// §3's own point count must agree with the shape its template declares, and
-/// the shape must stay under the raster cap — the two guards
-/// `decode_message_values` applies before it sizes anything, restated on the
-/// coarse path because that path does not go through it.
-///
-/// Both are reached by editing the parsed §3 of a real JPEG 2000 message. The
-/// cap is the one a decode fuzz target found: a corrupted `ni`/`nj` naming a
-/// hundred-million-point grid the file carries no data for, whose constant
-/// field then allocates gigabytes.
-#[test]
-fn a_section_that_disagrees_with_itself_is_refused() {
-    let mut r = reader("jpeg2000_regular_latlon.grib2");
-    std::sync::Arc::make_mut(&mut r.messages[0].gds).num_data_points += 1;
-    let err = r
-        .decode_message_raster_with(0, DecodeOptions::new(1))
-        .expect_err("the section disagrees with its own template");
-    let text = err.to_string();
-    assert!(
-        text.contains("disagree with the GDS-declared 497 data points"),
-        "{text}"
-    );
-
-    let mut r = reader("jpeg2000_regular_latlon.grib2");
-    let GridTemplate::LatLon(t) = &mut std::sync::Arc::make_mut(&mut r.messages[0].gds).template
-    else {
-        panic!("the fixture is a regular lat/lon grid")
-    };
-    (t.ni, t.nj) = (20_000, 20_000);
-    // Agreeing with itself, so the cap is what refuses and not the check above.
-    std::sync::Arc::make_mut(&mut r.messages[0].gds).num_data_points = 400_000_000;
-    let err = r
-        .decode_message_raster_with(0, DecodeOptions::new(1))
-        .expect_err("400 million points is past the cap");
-    assert!(err.to_string().contains("exceeds cap of"), "{}", err);
-}
-
 /// Which coarse cell each value lands in — which nothing else here pins.
 ///
 /// Every other check in this file is about a shape, a geometry or a mean, and a
@@ -564,14 +466,17 @@ fn the_coarse_values_land_in_the_cells_they_claim() {
 
     for fixture in JPEG2000_FIXTURES {
         let r = reader(fixture);
-        let (ni, nj) = r.messages[0].gds.dimensions().expect("a raster fixture");
+        let (ni, nj) = r.messages()[0]
+            .gds()
+            .dimensions()
+            .expect("a raster fixture");
         let full = r.decode_message_raster(0).expect("full decode");
         let present: Vec<f64> = full.iter().flatten().copied().collect();
         let range = present.iter().copied().fold(f64::MIN, f64::max)
             - present.iter().copied().fold(f64::MAX, f64::min);
 
         let coarse = r
-            .decode_message_raster_with(0, DecodeOptions::new(1))
+            .decode_message_raster_with(0, RasterOptions::new(1))
             .expect("coarse decode");
         let (ci, cj) = (coarse.ni(), coarse.nj());
         let got: Vec<f64> = coarse

@@ -1291,6 +1291,12 @@ suite's `icon_attached` subject, and the render panel by
   hold each host to it. `subCentreCode` is pinned by
   `crates/fieldglass/tests/unknown_codes.rs` and
   `extension/src/test/suite/api-wire.test.ts`.
+- **#1076, the format crates publish only their readers and data model.**
+  Rust API only: nothing a user sees changes, and the extension and npm
+  package reach the crates through `fieldglass`. The `InternalApi`
+  compile-fail doctests in each format crate's `lib.rs` hold what is
+  internal, `tests/crate-independence` reads every format through the public
+  API alone, and the whole suite passes over the accessors.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

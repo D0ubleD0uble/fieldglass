@@ -49,9 +49,9 @@ pub fn with_p1_octet(bytes: &[u8], index: u32, value: u32) -> Result<Vec<u8>, Er
         Error::invalid_option(format!("`P1` is one octet, so 0..=255; {value} was given"))
     })?;
     let reader = fieldglass_grib1::Grib1Reader::from_bytes(bytes.to_vec())?;
-    let count = u32::try_from(reader.messages.len()).unwrap_or(u32::MAX);
+    let count = u32::try_from(reader.messages().len()).unwrap_or(u32::MAX);
     let message = reader
-        .messages
+        .messages()
         .get(index as usize)
         .ok_or(Error::NoSuchMessage { index, count })?;
     // A file offset, so `u64` on the reader; the buffer it indexed is in memory,

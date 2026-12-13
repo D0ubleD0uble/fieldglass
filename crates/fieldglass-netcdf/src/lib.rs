@@ -24,16 +24,17 @@
 //! Fieldglass dependency in your manifest.
 
 #![forbid(unsafe_code)]
-pub mod array_source;
-pub mod classic;
-pub mod geometry;
-pub mod hdf5;
-pub mod placement;
-pub mod projection;
-pub mod reader;
+mod array_source;
+mod classic;
+mod geometry;
+mod hdf5;
+mod placement;
+mod reader;
 mod region;
 
-pub use classic::{Attribute, ClassicHeader, ClassicVersion, Dimension, NcType, Variable};
+pub use classic::{
+    ClassicAttribute, ClassicDimension, ClassicHeader, ClassicVariable, ClassicVersion, NcType,
+};
 // The geometry every host and the umbrella consume, so a consumer of this
 // crate's `slice_geometry` needs no `fieldglass-core` line of its own (#537).
 /// The shared allocation cap this crate's own cap is built from (#707), so a
@@ -53,23 +54,25 @@ pub use fieldglass_core::{LeftOut, LeftOutCause};
 // consumer needs no direct dependency on `fieldglass-core` — and cannot
 // accidentally take one without `default-features = false`, which would
 // re-enable `render` and `fs` across the whole dependency graph.
-// `ByteRange` and `ByteSource` are here because `classic::variable_plan` hands
-// ranges out and `classic::decode_variable_raw_from` takes a source back:
-// the seam is unusable from outside if its two types cannot be named.
+// `ByteSource` is what `NetcdfReader::from_source` reads through, and
+// `ByteRange` what a caller bringing its own source is asked for.
 pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
-// What `hdf5::Addressed`'s `ByteSource::identity` returns (#936).
+// What `ByteSource::identity` returns, so a caller's own source can say which
+// file it reads (#936).
 pub use fieldglass_core::SourceIdentity;
-pub use geometry::{
-    AxisKind, CurvilinearCoords, DatasetView, RenderableVariable, SliceGeometry, VarView,
-    corner_and_regularity, detect_axis, extract_plane, synthesize_geometry,
-};
+// The axis and placement types the dataset view and the reader hand back.
+// `SOURCE_ONLY` is the label `slice_placement` returns for a grid it
+// cannot place, so a caller can tell that answer from the others.
+pub use fieldglass_core::cf::placement::{SOURCE_ONLY, SlicePlacement};
+pub use fieldglass_core::cf::{AxisKind, SliceGeometry};
+pub use geometry::{CurvilinearCoords, DatasetView, RenderableVariable, VarView, detect_axis};
 
 /// `fieldglass-core`'s array model, which a [`DatasetView`] is made of (#684).
 ///
-/// Re-exported as a module rather than name by name at the crate root, because
-/// two of its names are taken there: [`Attribute`] and [`Dimension`] are the
-/// classic header's own records. Under `array::` they read as they do in
-/// `fieldglass-core`, and a consumer of this crate alone can still name every
+/// Re-exported as a module rather than name by name at the crate root, so its
+/// `Attribute` and `Dimension` read as they do in `fieldglass-core`, apart
+/// from the classic header's own [`ClassicAttribute`] and
+/// [`ClassicDimension`]. A consumer of this crate alone can still name every
 /// type a view hands back.
 pub mod array {
     pub use fieldglass_core::array::{
@@ -77,25 +80,10 @@ pub mod array {
     };
 }
 pub use array_source::{NetcdfArrays, presented_name};
-pub use hdf5::attribute::{
-    Hdf5Attribute, RawAttribute, UnreadAttributes, list_attributes, list_attributes_with_unread,
-    raw_attribute,
-};
-pub use hdf5::dataset::{DatasetShape, describe as describe_dataset};
-pub use hdf5::dataspace::Dataspace;
-pub use hdf5::datatype::{ByteOrder, Datatype, DatatypeClass};
+pub use hdf5::Hdf5Probe;
+pub use hdf5::attribute::Hdf5Attribute;
 pub use hdf5::dimensions::{
-    AttributesNotRead, DimensionInfo, Hdf5Metadata, UnsupportedVariable, VariableInfo,
-    resolve as resolve_hdf5_metadata,
-};
-pub use hdf5::group::{ChildKind, GroupChild, list_all_children, list_root_children};
-pub use hdf5::object_header::{HeaderMessage, ObjectHeader};
-pub use hdf5::{Hdf5Probe, root_group_address};
-pub use projection::{
-    GeostationaryGrid, WRF_EARTH_RADIUS_M, WrfLambertGrid, WrfLatLonGrid, WrfMapProj,
-    WrfMercatorGrid, WrfPolarStereoGrid, apply_scale_offset, cf_scale_offset,
-    resolve_cf_geostationary, resolve_wrf_lambert, resolve_wrf_latlon, resolve_wrf_mercator,
-    resolve_wrf_polar_stereo, unpack_cf_data, wrf_map_proj,
+    AttributesNotRead, Hdf5Dimension, Hdf5Metadata, Hdf5Variable, UnsupportedVariable,
 };
 pub use reader::{NetcdfBacking, NetcdfReader};
 
@@ -108,3 +96,57 @@ pub use reader::{NetcdfBacking, NetcdfReader};
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
+
+/// The API this crate keeps internal stays internal (#1076): each
+/// `compile_fail` block below must fail to compile. Stable rustdoc does not
+/// check the error code a block names, so a block passes on any failure at
+/// all. Each is therefore followed by a twin that takes the public route
+/// instead and compiles, which is what makes the failing block evidence
+/// about the internal name rather than about a typo beside it.
+/// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
+///
+/// The backing is read through `backing()`.
+///
+/// ```compile_fail,E0616
+/// fn backing(reader: &fieldglass_netcdf::NetcdfReader) -> &fieldglass_netcdf::NetcdfBacking {
+///     &reader.backing
+/// }
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// fn backing(reader: &fieldglass_netcdf::NetcdfReader) -> &fieldglass_netcdf::NetcdfBacking {
+///     reader.backing()
+/// }
+/// ```
+///
+/// The HDF5 walk is internal.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_netcdf::list_root_children;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_core::FieldglassError;
+/// use fieldglass_netcdf::{Hdf5Metadata, NetcdfReader};
+/// fn walk(reader: &NetcdfReader) -> Result<Hdf5Metadata, FieldglassError> {
+///     reader.hdf5_metadata()
+/// }
+/// ```
+///
+/// So is the classic header parser.
+///
+/// ```compile_fail,E0603
+/// use fieldglass_netcdf::classic::parse_header;
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_netcdf::ClassicHeader;
+/// ```
+#[cfg(doctest)]
+struct InternalApi;

@@ -17,9 +17,10 @@
 use std::ops::Range;
 
 use fieldglass_core::array::ArraySource;
+use fieldglass_core::cf::extract_plane;
 use fieldglass_core::testing::Copying;
 use fieldglass_core::{ByteSource, FieldglassError};
-use fieldglass_netcdf::{NetcdfArrays, NetcdfReader, extract_plane};
+use fieldglass_netcdf::{NetcdfArrays, NetcdfReader};
 
 /// Every NetCDF and HDF5 file under `tests/fixtures`, embedded so the test runs
 /// where files cannot be opened (the `wasm32` target). `every_fixture_is_listed`

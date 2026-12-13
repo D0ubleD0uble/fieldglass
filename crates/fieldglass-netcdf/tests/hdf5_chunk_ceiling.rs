@@ -14,13 +14,15 @@
 //! provenance in `tests/fixtures/NOTICE.md`. Its oracle records where each
 //! stored chunk lies, so "not read" is checked against the chunk's own bytes.
 
+mod hdf5_support;
+
 use std::ops::Range;
 
 use fieldglass_core::array::ArrayError;
 use fieldglass_core::testing::Recording;
 use fieldglass_core::{ByteRange, FieldglassError};
-use fieldglass_netcdf::hdf5::values::{read_dataset_region, read_dataset_values};
-use fieldglass_netcdf::{ChildKind, NetcdfBacking, NetcdfReader, list_root_children};
+use fieldglass_netcdf::NetcdfReader;
+use hdf5_support::dataset_index;
 use serde_json::Value;
 
 const FILE: &[u8] = include_bytes!("fixtures/hdf5_chunk_past_ceiling.h5");
@@ -61,20 +63,14 @@ type Decoded = Result<Vec<Option<f64>>, FieldglassError>;
 
 /// Read `name` through a recording source: whole when `region` is `None`.
 fn read(name: &str, region: Option<&[Range<u64>]>) -> (Decoded, Recording<&'static [u8]>) {
-    let reader = NetcdfReader::from_bytes(FILE.to_vec()).expect("recognized NetCDF");
-    let NetcdfBacking::Hdf5(probe) = &reader.backing else {
-        panic!("fixture is not HDF5");
-    };
     let source = Recording::new(FILE);
-    let address = list_root_children(&source, probe)
-        .expect("list children")
-        .into_iter()
-        .find(|c| c.kind == ChildKind::Dataset && c.name == name)
-        .unwrap_or_else(|| panic!("no dataset {name}"))
-        .object_header_address;
-    let result = match region {
-        None => read_dataset_values(&source, address, probe),
-        Some(region) => read_dataset_region(&source, address, probe, region),
+    let result = {
+        let reader = NetcdfReader::from_source(&source).expect("recognized NetCDF");
+        let index = dataset_index(&reader, name);
+        match region {
+            None => reader.decode_variable_raw(index),
+            Some(region) => reader.decode_region_raw(index, region),
+        }
     };
     (result, source)
 }

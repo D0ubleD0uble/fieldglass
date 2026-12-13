@@ -236,13 +236,13 @@ fn the_table_is_scoped_to_ncep() {
 #[test]
 fn a_real_ncep_message_resolves_its_local_parameter() {
     let reader = Grib2Reader::from_bytes(ETA.to_vec()).expect("parse");
-    let msg = &reader.messages[0];
-    assert_eq!(msg.ids.centre, NCEP, "the Eta fixture is not from NCEP");
+    let msg = &reader.messages()[0];
+    assert_eq!(msg.ids().centre, NCEP, "the Eta fixture is not from NCEP");
 
-    let common = msg.pds.common().expect("a horizontal product");
+    let common = msg.pds().common().expect("a horizontal product");
     let resolved = lookup_parameter(
-        msg.ids.originator(),
-        msg.is.discipline,
+        msg.ids().originator(),
+        msg.is().discipline,
         common.parameter_category,
         common.parameter_number,
     )
@@ -251,7 +251,7 @@ fn a_real_ncep_message_resolves_its_local_parameter() {
         resolved,
         ("MSLET", "MSLP (Eta model reduction)", "Pa"),
         "the fixture carries {}/{}/{}",
-        msg.is.discipline,
+        msg.is().discipline,
         common.parameter_category,
         common.parameter_number
     );

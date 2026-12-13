@@ -10,7 +10,7 @@
 //! `tests/fixtures/ecmwf_lfpw_msg0_expected.json` (12 anchored sample
 //! values + count/min/max/mean).
 
-use fieldglass_grib1::{Grib1Reader, parse_bds_header};
+use fieldglass_grib1::Grib1Reader;
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/ecmwf_lfpw_msg0.grib1");
 
@@ -19,10 +19,7 @@ fn parses_with_complex_extended_header_populated() {
     let reader = Grib1Reader::from_bytes(FIXTURE.to_vec()).expect("fixture parses");
     assert_eq!(reader.message_count(), 1);
 
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (bds_start, bds_end) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&FIXTURE[bds_start..bds_end]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
 
     assert!(bds.is_complex_packing, "complex packing flag");
     assert!(bds.has_extra_flags, "extra-flags bit set");
@@ -195,10 +192,7 @@ const SPD3_FIXTURE: &[u8] = include_bytes!("fixtures/ecmwf_spd3_msg0.grib1");
 #[test]
 fn spd3_header_reports_order_three() {
     let reader = Grib1Reader::from_bytes(SPD3_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (bds_start, bds_end) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&SPD3_FIXTURE[bds_start..bds_end]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
 
     let ext = bds
         .complex_extended
@@ -290,10 +284,7 @@ const SPD3_BOUST_FIXTURE: &[u8] = include_bytes!("fixtures/ecmwf_spd3_boust_msg0
 #[test]
 fn spd3_boustrophedonic_header_reports_order_three_and_zigzag() {
     let reader = Grib1Reader::from_bytes(SPD3_BOUST_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (bds_start, bds_end) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&SPD3_BOUST_FIXTURE[bds_start..bds_end]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
 
     let ext = bds
         .complex_extended
@@ -379,10 +370,7 @@ const NO_SPD_FIXTURE: &[u8] = include_bytes!("fixtures/hand_second_order_no_SPD.
 #[test]
 fn no_spd_header_reports_order_zero() {
     let reader = Grib1Reader::from_bytes(NO_SPD_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (bds_start, bds_end) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&NO_SPD_FIXTURE[bds_start..bds_end]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
     let ext = bds
         .complex_extended
         .as_ref()
@@ -430,10 +418,7 @@ const SPD1_FIXTURE: &[u8] = include_bytes!("fixtures/hand_second_order_SPD1.grib
 #[test]
 fn spd1_header_reports_order_one() {
     let reader = Grib1Reader::from_bytes(SPD1_FIXTURE.to_vec()).expect("fixture parses");
-    let msg = &reader.messages[0];
-    let range = msg.bds_range;
-    let (bds_start, bds_end) = (range.start as usize, (range.start + range.len) as usize);
-    let bds = parse_bds_header(&SPD1_FIXTURE[bds_start..bds_end]).expect("BDS header parses");
+    let bds = reader.bds_header(0).expect("BDS header parses");
     let ext = bds
         .complex_extended
         .as_ref()

@@ -16,7 +16,7 @@ const ORACLE: &str = include_str!("fixtures/ensemble_member.eccodes.ref.json");
 
 fn members(bytes: &[u8]) -> Vec<Option<u8>> {
     let reader = Grib1Reader::from_bytes(bytes.to_vec()).expect("reader");
-    (0..reader.messages.len())
+    (0..reader.messages().len())
         .map(|i| reader.ensemble_member(i).expect("in range"))
         .collect()
 }
@@ -180,7 +180,7 @@ fn an_ncep_member_is_read_from_its_type_and_identification_number() {
 #[test]
 fn a_reader_at_one_message_reads_its_member() {
     let scanned = Grib1Reader::from_bytes(NCEP.to_vec()).expect("reader");
-    let offset = scanned.messages[4].byte_offset;
+    let offset = scanned.messages()[4].byte_offset();
     let at = Grib1Reader::from_message_at(NCEP.to_vec(), offset).expect("reader");
     assert_eq!(at.ensemble_member(0).expect("in range"), Some(5));
 }
@@ -188,7 +188,7 @@ fn a_reader_at_one_message_reads_its_member() {
 #[test]
 fn an_index_past_the_end_is_an_error() {
     let reader = Grib1Reader::from_bytes(ECMWF.to_vec()).expect("reader");
-    assert!(reader.ensemble_member(reader.messages.len()).is_err());
+    assert!(reader.ensemble_member(reader.messages().len()).is_err());
 }
 
 /// Every message a 28-octet PDS, or an extension from a center that writes

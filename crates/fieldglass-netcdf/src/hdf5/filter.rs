@@ -178,7 +178,7 @@ const MAX_ZSTD_WINDOW: u64 = 64 << 20;
 
 /// One stage of a filter pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Filter {
+pub(crate) struct Filter {
     /// The registered HDF5 filter id — 1 deflate, 2 shuffle, 32015 zstd, …
     pub id: u16,
     /// Client data values (filter parameters); shuffle stores the element size
@@ -188,14 +188,14 @@ pub struct Filter {
 
 /// A dataset's decoded filter pipeline, in write (application) order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct FilterPipeline {
+pub(crate) struct FilterPipeline {
     /// The stages in write order; reading applies their inverses in reverse.
     pub filters: Vec<Filter>,
 }
 
 impl FilterPipeline {
     /// Decode a Filter Pipeline message body (versions 1 and 2).
-    pub fn decode(body: &[u8]) -> Result<Self, FieldglassError> {
+    pub(crate) fn decode(body: &[u8]) -> Result<Self, FieldglassError> {
         // Sized once, at the first filter, from the count the walk has
         // checked by then.
         let declared = body.get(1).map_or(0, |&n| usize::from(n));
@@ -339,7 +339,7 @@ impl FilterPipeline {
     /// reader refuses it before reading the chunk (`check_chunk_size`);
     /// this is the backstop for any other caller, and is what keeps every
     /// codec's exact length within the ceiling.
-    pub fn reverse(
+    pub(crate) fn reverse(
         &self,
         mut data: Vec<u8>,
         filter_mask: u32,
