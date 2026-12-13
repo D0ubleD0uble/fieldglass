@@ -4726,7 +4726,7 @@
       "properties": {
         "bounds": {
           "default": null,
-          "description": "Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the\nsource grid's own extent.",
+          "description": "Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the\nsource grid's own extent, widened to enclose an area for a lookup grid\nwith a single row or column whose cells do not (#2083).",
           "items": {
             "format": "double",
             "type": "number"
@@ -4762,7 +4762,7 @@
         },
         "width": {
           "default": null,
-          "description": "Output raster columns. `None` keeps the source grid's `ni` (#465),\nexcept on a lookup grid with a single row or column, such as an ICON\nfield placed by its CLAT and CLON: there `None` takes the width of a\nraster with as many pixels as the grid has cells, in the proportions\nof its own extent and shaped to the window (#2083). See\n[`Session::warp`].",
+          "description": "Output raster columns. `None` keeps the source grid's `ni` (#465),\nexcept on a lookup grid with a single row or column, such as an ICON\nfield placed by its CLAT and CLON: there `None` takes the width of a\nraster of about one pixel a cell, in the window's proportions (#2083).\nSee [`Session::warp`].",
           "format": "uint32",
           "minimum": 0,
           "type": [

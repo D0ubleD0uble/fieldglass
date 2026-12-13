@@ -1153,8 +1153,9 @@ type BuiltWarpTarget = (BuiltTarget, Option<LonLatBox>);
 /// `"source"` target — which never reaches here — keeps its native size. A
 /// derived size past [`MAX_DERIVED_RASTER_PIXELS`] is then scaled into it,
 /// keeping its aspect ([`fit_derived_raster`], #918). A grid that is a list
-/// of cells sizes from the shape [`sizing_shape`] gives it in place of its
-/// `ni × nj`, which is a cell count by one (#2083).
+/// of cells sizes from [`sizing_shape`] and, on the box targets, from
+/// [`list_raster_dims`] over the box, in place of its `ni × nj`, which is a
+/// cell count by one; its own window is [`list_window`] (#2083).
 ///
 /// [`ResolvedOptions::size`] is the caller's own raster when they named one
 /// (#465), and it replaces both of those rules for the two box targets: the
@@ -1189,8 +1190,10 @@ fn build_warp_target(
     // five expressions and had to keep agreeing about them: the warp, the
     // overlay projection and the pixel probe must build *byte-identical*
     // geometry or a coastline lands off the map it is drawn over.
-    let window_of_source = || geometry_render_window(geometry);
-    // A list of cells has no shape of its own to size from (#2083).
+    // A list of cells has no shape of its own to size from, and its window
+    // is widened where its cells enclose no area (#2083).
+    let list_of = lists_cells(geometry, ni, nj).then(|| u64::from(ni) * u64::from(nj));
+    let window_of_source = || source_window(geometry, ni, nj);
     let (ni, nj) = sizing_shape(geometry, ni, nj);
     let bounds_override = resolved.bounds;
     let lon_periodic = geometry.is_periodic_x();
@@ -1214,7 +1217,12 @@ fn build_warp_target(
             // The window's shape, then floored so the seam, the map body edge
             // and the overlays that must register against them resolve at
             // display scale rather than at the data's (#514).
-            None => derived(if shapeless_axes {
+            // A list of cells takes about one pixel a cell in the window's
+            // proportions, so a narrow list over a wide window is not drawn
+            // at its long edge squared (#2083).
+            None => derived(if let Some(cells) = list_of {
+                list_raster_dims(cells, window)
+            } else if shapeless_axes {
                 box_raster_dims(ni, nj, window)
             } else {
                 (ni, nj)
@@ -1328,36 +1336,95 @@ pub(crate) fn lists_cells(geometry: &GridGeometry, ni: u32, nj: u32) -> bool {
 /// The shape a raster derived from a source grid is sized from: `ni × nj`,
 /// except for a grid that is a list of cells ([`lists_cells`], #2083).
 ///
-/// That one has no shape to take, so it is given one: as many pixels as it
-/// has cells, in the proportions of its own extent in degrees, which is the
-/// shape a one-to-one copy of a lat/lon grid of the same cells would have.
-/// ICON-D2's 542,040 cells over 24.7° of longitude by 15.1° of latitude are
-/// 941 × 576. Every rule that sizes from the source then reads this in its
-/// place: the window's aspect for the lat/lon boxes, the long edge for the
-/// world and azimuthal targets, the default of `Session::warp`.
-///
-/// An extent that is missing or encloses no area has no proportions, so the
-/// shape is square. Each edge keeps at least one pixel and at most one per
-/// cell.
+/// That one has no shape to take, so it is given one: [`list_raster_dims`]
+/// over its own window ([`source_window`]), as many pixels as it has cells in
+/// the proportions of its extent in degrees. That is the shape a one-to-one
+/// copy of a lat/lon grid of the same cells would have. ICON-D2's 542,040
+/// cells over 24.7° of longitude by 15.1° of latitude are 941 × 576. The world
+/// and azimuthal targets read their long edge from this; the lat/lon boxes and
+/// the default of `Session::warp` call [`list_raster_dims`] over their own
+/// window instead.
 #[cfg(feature = "render")]
 pub(crate) fn sizing_shape(geometry: &GridGeometry, ni: u32, nj: u32) -> (u32, u32) {
     if !lists_cells(geometry, ni, nj) {
         return (ni, nj);
     }
-    let cells = u64::from(ni) * u64::from(nj);
-    let aspect = geometry
-        .render_window()
-        .map(|w| (w.lon_max - w.lon_min) / (w.lat_max - w.lat_min))
+    list_raster_dims(
+        u64::from(ni) * u64::from(nj),
+        source_window(geometry, ni, nj),
+    )
+}
+
+/// The raster a list of `cells` cells ([`lists_cells`]) is drawn at over
+/// `window` when no size is named: about one pixel a cell, in the window's
+/// proportions in degrees (#2083).
+///
+/// The pixel count is held to about the cell count whatever the window, so a
+/// narrow list drawn over a wide window is not given a square of its longest
+/// edge: a 1 × 5,000 scan line over a 20° square window is 71 × 71, not
+/// 5,000 × 5,000. A window with no proportions, one that encloses no area or
+/// has a corner that is not finite, is taken as square. Each edge keeps at
+/// least one pixel and at most one per cell, so a sliver window gives a strip
+/// of the cells rather than a raster wider than the list. The caller still
+/// holds the result to [`MAX_DERIVED_RASTER_PIXELS`].
+#[cfg(feature = "render")]
+pub(crate) fn list_raster_dims(cells: u64, window: LonLatBox) -> (u32, u32) {
+    let aspect = Some((window.lon_max - window.lon_min) / (window.lat_max - window.lat_min))
         .filter(|a| a.is_finite() && *a > 0.0)
         .unwrap_or(1.0);
     let cells_f = cells as f64;
-    // `as u32` saturates; the clamp keeps each edge within one pixel a cell,
-    // which `u32` holds because `cells` is a `u32` times one.
+    // `as u32` saturates; the clamp keeps each edge within one pixel a cell.
     let edge = |e: f64| (e.round().max(1.0).min(cells_f.max(1.0))) as u32;
     (
         edge((cells_f * aspect).sqrt()),
         edge((cells_f / aspect).sqrt()),
     )
+}
+
+/// The window a grid is drawn over when no bounds are named: its
+/// [`render_window`](GridGeometry::render_window), and for a list of cells
+/// ([`lists_cells`]) one that encloses an area even where the cells do not
+/// (#2083). `None` for a grid that states no extent.
+///
+/// Cells that all share a latitude, or a longitude, have no extent on that
+/// axis, and a single cell has none on either, so a window of their extent
+/// encloses no area and a warp over it has nothing to draw on. Such a window
+/// is widened to a square of its longer side centered on the cells, or of 1°
+/// for a single cell, and kept within the poles.
+#[cfg(feature = "render")]
+pub(crate) fn list_window(geometry: &GridGeometry, ni: u32, nj: u32) -> Option<LonLatBox> {
+    let window = geometry.render_window()?;
+    if !lists_cells(geometry, ni, nj) {
+        return Some(window);
+    }
+    let LonLatBox {
+        lat_min,
+        lat_max,
+        lon_min,
+        lon_max,
+    } = window;
+    let lat_span = lat_max - lat_min;
+    let lon_span = lon_max - lon_min;
+    if !lat_span.is_finite() || !lon_span.is_finite() || (lat_span > 0.0 && lon_span > 0.0) {
+        return Some(window);
+    }
+    let side = lat_span.max(lon_span);
+    let half = if side > 0.0 { side } else { 1.0 } / 2.0;
+    let lat_center = (lat_min + lat_max) / 2.0;
+    let lon_center = (lon_min + lon_max) / 2.0;
+    Some(LonLatBox::new(
+        (lat_center - half).max(-90.0),
+        (lat_center + half).min(90.0),
+        lon_center - half,
+        lon_center + half,
+    ))
+}
+
+/// [`list_window`], or for a grid that states no extent the frame
+/// [`geometry_render_window`] gives it.
+#[cfg(feature = "render")]
+fn source_window(geometry: &GridGeometry, ni: u32, nj: u32) -> LonLatBox {
+    list_window(geometry, ni, nj).unwrap_or_else(|| geometry_render_window(geometry))
 }
 
 /// Refuse to paint a grid that is a list of cells ([`lists_cells`]) as it is
@@ -1399,7 +1466,7 @@ pub(crate) fn require_source_view(geometry: &GridGeometry, ni: u32, nj: u32) -> 
 /// A degenerate window (no extent on one axis, or non-finite corners) has no
 /// aspect to honor, so the source shape stands.
 #[cfg(feature = "render")]
-pub(crate) fn box_raster_dims(ni: u32, nj: u32, extent: LonLatBox) -> (u32, u32) {
+fn box_raster_dims(ni: u32, nj: u32, extent: LonLatBox) -> (u32, u32) {
     let geo_w = extent.lon_max - extent.lon_min;
     let geo_h = extent.lat_max - extent.lat_min;
     if !geo_w.is_finite() || !geo_h.is_finite() || geo_w <= 0.0 || geo_h <= 0.0 {
@@ -1501,7 +1568,7 @@ pub const MAX_DERIVED_RASTER_PIXELS: u64 = fieldglass_core::MAX_FIELD_POINTS as 
 /// refusal would only take the picture away. Each edge keeps at least one
 /// pixel, and flooring keeps the product inside the budget.
 #[cfg(feature = "render")]
-fn fit_derived_raster(dims: (u32, u32)) -> (u32, u32) {
+pub(crate) fn fit_derived_raster(dims: (u32, u32)) -> (u32, u32) {
     let (width, height) = dims;
     let pixels = u64::from(width) * u64::from(height);
     if pixels <= MAX_DERIVED_RASTER_PIXELS {
@@ -6260,6 +6327,37 @@ mod forward_geolocation_tests {
             "the bounded rule clamps the seam vertex onto the last column \
              (lon 270, un-normalized), got {bounded}",
         );
+    }
+}
+
+/// The default raster of a list of cells (#2083), on the windows the
+/// integration tests cannot reach: one the default never makes, with no area.
+#[cfg(all(test, feature = "render"))]
+mod list_raster_tests {
+    use super::*;
+
+    /// A window with no proportions is taken as square: a zero-height box
+    /// has an aspect that is not finite, and read as one it made a strip of
+    /// the cells' count by one, or with no clamp a raster `u32::MAX` wide.
+    #[test]
+    fn a_window_with_no_area_sizes_a_list_as_a_square() {
+        let flat = LonLatBox::new(50.0, 50.0, 10.0, 12.0);
+        assert_eq!(list_raster_dims(9, flat), (3, 3));
+        let point = LonLatBox::new(50.0, 50.0, 10.0, 10.0);
+        assert_eq!(list_raster_dims(9, point), (3, 3));
+        let nan = LonLatBox::new(f64::NAN, 50.0, 10.0, 12.0);
+        assert_eq!(list_raster_dims(9, nan), (3, 3));
+    }
+
+    /// Each edge keeps at least one pixel and at most one a cell, so a sliver
+    /// window is a strip of the cells and no wider.
+    #[test]
+    fn a_sliver_window_sizes_a_list_as_a_strip_no_wider_than_it() {
+        let sliver = LonLatBox::new(0.0, 0.001, 0.0, 100.0);
+        assert_eq!(list_raster_dims(5_000, sliver), (5_000, 1));
+        let tall = LonLatBox::new(0.0, 100.0, 0.0, 0.001);
+        assert_eq!(list_raster_dims(5_000, tall), (1, 5_000));
+        assert_eq!(list_raster_dims(0, sliver), (1, 1));
     }
 }
 

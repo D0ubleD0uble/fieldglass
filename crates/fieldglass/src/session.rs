@@ -311,15 +311,15 @@ pub struct WarpOptions {
     )]
     pub resampling: Resampling,
     /// Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the
-    /// source grid's own extent.
+    /// source grid's own extent, widened to enclose an area for a lookup grid
+    /// with a single row or column whose cells do not (#2083).
     #[serde(default)]
     pub bounds: Option<[f64; 4]>,
     /// Output raster columns. `None` keeps the source grid's `ni` (#465),
     /// except on a lookup grid with a single row or column, such as an ICON
     /// field placed by its CLAT and CLON: there `None` takes the width of a
-    /// raster with as many pixels as the grid has cells, in the proportions
-    /// of its own extent and shaped to the window (#2083). See
-    /// [`Session::warp`].
+    /// raster of about one pixel a cell, in the window's proportions (#2083).
+    /// See [`Session::warp`].
     #[serde(default)]
     pub width: Option<u32>,
     /// Output raster rows — the other half of [`width`](Self::width). `None`
@@ -4542,11 +4542,14 @@ impl Session {
     /// raster: an ICON field placed by its CLAT and CLON is 542,040 cells by
     /// one row. Its `ni × nj` would be a raster one row tall, on the edge of
     /// the window, with no pixel inside the grid. Its default is instead as
-    /// many pixels as it has cells, in the proportions of the grid's own
-    /// extent in degrees, then shaped to the window as
-    /// [`crate::RenderOptions`]' map targets shape a lookup grid's raster:
-    /// the long edge kept, the other from the window's aspect. ICON-D2 warps
-    /// to 941 × 576 over its own extent (#2083).
+    /// many pixels as it has cells, in the proportions of the window in
+    /// degrees, as [`crate::RenderOptions`]' lat/lon map targets size it. Each
+    /// edge keeps at least one pixel and at most one a cell, and the raster
+    /// is held to [`render::MAX_DERIVED_RASTER_PIXELS`](crate::render::MAX_DERIVED_RASTER_PIXELS).
+    /// ICON-D2 warps to 941 × 576 over its own extent (#2083). With no window
+    /// named, cells that enclose no area, a single cell or cells that share a
+    /// latitude or a longitude, are drawn over a square of their longer side
+    /// centered on them, or of 1° for a single cell.
     ///
     /// A grid nothing places — one whose numbers built no geometry, a slice no
     /// coordinates place, a planar grid with degenerate parameters — is
@@ -5351,8 +5354,9 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
         // to a different question; `render_window` is the window question, and
         // states once — in `core`, for both hosts — that a periodic grid's
         // window runs the full turn rather than stopping at its last declared
-        // column (#571).
-        None => geometry.render_window().ok_or_else(|| {
+        // column (#571). A list of cells whose cells enclose no area, a single
+        // cell or cells on one latitude, is given a window that does (#2083).
+        None => crate::render::list_window(geometry, field.ni, field.nj).ok_or_else(|| {
             Error::unsupported(format!(
                 "a {} grid states no extent to warp onto",
                 geometry.label()
@@ -5417,15 +5421,17 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
     // A grid that is a list of cells (a lookup grid with a single row or
     // column, #2083) has no shape to take: a raster of its `ni × nj` is one
     // or two rows on the edges of the window, and samples nothing inside the
-    // grid. Its default is as many pixels as it has cells, in the
-    // proportions of its own extent, shaped to the window as the Node
-    // addon's map targets shape a lookup grid's raster.
+    // grid. Its default is about one pixel a cell in the window's
+    // proportions, as the Node addon's box targets size it, and is held to
+    // the budget a raster the engine derives is held to there.
     let default = || {
-        let (ni, nj) = crate::render::sizing_shape(geometry, field.ni, field.nj);
         if crate::render::lists_cells(geometry, field.ni, field.nj) {
-            crate::render::box_raster_dims(ni, nj, window)
+            crate::render::fit_derived_raster(crate::render::list_raster_dims(
+                u64::from(field.ni) * u64::from(field.nj),
+                window,
+            ))
         } else {
-            (ni, nj)
+            (field.ni, field.nj)
         }
     };
     let (width, height) = match size {

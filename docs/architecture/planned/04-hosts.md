@@ -241,7 +241,10 @@ These notes shape the two hosts:
   ends the Worker. The app treats the Worker as disposable and restarts it, and
   the fuzz targets keep that rare.
 - Sizing. `warp` outputs the source `ni × nj` unless the caller names a `width`
-  × `height`, which is what a map view needs (#465). The render options carry
+  × `height`, which is what a map view needs (#465). A lookup grid with a
+  single row or column is the exception: it is a list of cells, so its default
+  is about one pixel a cell in the window's proportions, and `render` refuses
+  it (#2083). The render options carry
   the same pair for the two latitude-and-longitude box targets. There, the
   default when it isn't named isn't `ni × nj`, but that shape raised to at
   least a 720-pixel long edge (#514), or the window's shape for a

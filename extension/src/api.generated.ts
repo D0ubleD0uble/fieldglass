@@ -4648,7 +4648,8 @@ export interface Vertical {
 export interface WarpOptions {
   /**
    * Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the
-   * source grid's own extent.
+   * source grid's own extent, widened to enclose an area for a lookup grid
+   * with a single row or column whose cells do not (#2083).
    */
   bounds?: [number, number, number, number] | null;
   /**
@@ -4677,9 +4678,8 @@ export interface WarpOptions {
    * Output raster columns. `None` keeps the source grid's `ni` (#465),
    * except on a lookup grid with a single row or column, such as an ICON
    * field placed by its CLAT and CLON: there `None` takes the width of a
-   * raster with as many pixels as the grid has cells, in the proportions
-   * of its own extent and shaped to the window (#2083). See
-   * `Session::warp`.
+   * raster of about one pixel a cell, in the window's proportions (#2083).
+   * See `Session::warp`.
    */
   width?: number | null;
 }

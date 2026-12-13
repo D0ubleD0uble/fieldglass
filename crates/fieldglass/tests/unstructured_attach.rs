@@ -302,8 +302,8 @@ fn with_data(warped: &fieldglass::Warped) -> (u32, u32, usize) {
 /// shape (or any one or two rows tall) puts its rows on the edges of the
 /// grid's extent and samples nothing inside it: 0 cells with data on master.
 /// The default is as many pixels as it has cells, in the proportions of its
-/// extent: 941 × 576 over 24.7° by 15.1°, shaped to a named window as the
-/// map targets shape a lookup grid's raster.
+/// extent: 941 × 576 over 24.7° by 15.1°, and about as many in the
+/// proportions of a named window.
 #[test]
 fn a_placed_list_of_cells_warps_with_no_size_at_its_cell_count_in_its_extent() {
     let session = attached();
@@ -319,13 +319,13 @@ fn a_placed_list_of_cells_warps_with_no_size_at_its_cell_count_in_its_extent() {
         // The extent's corners are off the domain, and its rim is masked.
         assert!(cells > 400_000, "{resampling:?}: {cells} cells with data");
     }
-    // A window inside the domain: every pixel has a cell, the long edge
-    // stays 941 and the other follows the window's 9° by 7°.
+    // A window inside the domain: every pixel has a cell, and the raster
+    // is about as many pixels as cells in the window's 9° by 7°.
     let mut options = fieldglass::WarpOptions::new(fieldglass::Resampling::Nearest);
     options.bounds = Some([47.0, 54.0, 6.0, 15.0]);
     let (width, height, cells) = with_data(&session.warp(&field, &options).expect("warps"));
-    assert_eq!((width, height), (941, 732));
-    assert_eq!(cells, 941 * 732, "every pixel inside the domain has data");
+    assert_eq!((width, height), (835, 649));
+    assert_eq!(cells, 835 * 649, "every pixel inside the domain has data");
     // A size the caller names is the size, as for any grid.
     options.width = Some(37);
     options.height = Some(23);
