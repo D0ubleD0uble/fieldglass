@@ -167,6 +167,54 @@ crate::vocabulary::option_vocabulary!(ProjectionPreset, "projection preset", [
     South => "south",
 ]);
 
+#[cfg(feature = "render")]
+impl ProjectionPreset {
+    /// The presets `projection` takes, in menu order: the four equatorial
+    /// views and the two poles for [`Projection::Orthographic`], the two
+    /// aspects for [`Projection::PolarStereographic`], and none for any other
+    /// target, which ignores a preset.
+    #[must_use]
+    pub fn of(projection: Projection) -> &'static [Self] {
+        match projection {
+            Projection::Orthographic => &[
+                Self::Atlantic,
+                Self::Indian,
+                Self::Pacific,
+                Self::Americas,
+                Self::NorthPole,
+                Self::SouthPole,
+            ],
+            Projection::PolarStereographic => &[Self::North, Self::South],
+            _ => &[],
+        }
+    }
+
+    /// `name` read as a preset for `projection`.
+    ///
+    /// A name that is no preset is refused with the nearest of the ones
+    /// `projection` takes, not of every preset, so a slip is never answered
+    /// with a preset the target would refuse next. A preset of the other
+    /// target is returned as it is; resolving the options refuses it.
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownName`](fieldglass_core::UnknownName) when `name` is no preset.
+    pub fn parse_for(
+        projection: Projection,
+        name: &str,
+    ) -> Result<Self, fieldglass_core::UnknownName> {
+        name.parse().map_err(|e| {
+            let takes: Vec<&'static str> =
+                Self::of(projection).iter().map(|p| p.as_str()).collect();
+            if takes.is_empty() {
+                e
+            } else {
+                fieldglass_core::UnknownName::new("projection preset", name, &takes)
+            }
+        })
+    }
+}
+
 /// Which way up a render paints its rows (#1075).
 ///
 /// Composes with the field's own row order rather than replacing it: a grid
@@ -179,8 +227,15 @@ crate::vocabulary::option_vocabulary!(ProjectionPreset, "projection preset", [
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Orientation {
-    /// North at the top: the first row of the raster is the northernmost,
-    /// whichever way the field stores its rows. The default.
+    /// The raster the way up its target draws it. The default.
+    ///
+    /// On a lat/lon box or a world target the top is north. On an
+    /// orthographic or polar-stereographic target the top is that
+    /// projection's own up, which is north only along its central meridian.
+    /// On the source view the rows follow the field's scan: a field stored
+    /// south to north is turned over, and a field whose scan is not known,
+    /// such as a slice with no placement, is painted in the order it is
+    /// stored, which need not be north up.
     #[default]
     NorthUp,
     /// The north-up raster turned over, top to bottom.
@@ -274,10 +329,15 @@ fn both_colormaps(name: &str) -> Error {
 ///
 /// `#[non_exhaustive]`, like every other option struct here: build one with
 /// [`new`](Self::new) and the `with_*` setters.
+///
+/// A key this does not take is refused, not ignored. An unknown preset is
+/// answered with the nearest of every preset, since serde reads the keys in
+/// the order they come; [`ProjectionPreset::parse_for`] reads one against its
+/// projection's own.
 #[cfg(feature = "render")]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub struct RenderOptions {
@@ -837,18 +897,7 @@ fn orthographic_from_options(
         Some(P::NorthPole) => (90.0, 0.0),
         Some(P::SouthPole) => (-90.0, 0.0),
         Some(other) => {
-            return Err(preset_not_for(
-                other,
-                Projection::Orthographic,
-                &[
-                    P::Atlantic,
-                    P::Indian,
-                    P::Pacific,
-                    P::Americas,
-                    P::NorthPole,
-                    P::SouthPole,
-                ],
-            ));
+            return Err(preset_not_for(other, Projection::Orthographic));
         }
     };
     Ok(WarpTarget::Orthographic {
@@ -872,11 +921,7 @@ fn polar_stereographic_from_options(
         None | Some(P::North) => false,
         Some(P::South) => true,
         Some(other) => {
-            return Err(preset_not_for(
-                other,
-                Projection::PolarStereographic,
-                &[P::North, P::South],
-            ));
+            return Err(preset_not_for(other, Projection::PolarStereographic));
         }
     };
     Ok(WarpTarget::PolarStereographic {
@@ -887,12 +932,8 @@ fn polar_stereographic_from_options(
 
 /// The refusal for a preset of the other target's kind (#1075).
 #[cfg(feature = "render")]
-fn preset_not_for(
-    preset: ProjectionPreset,
-    target: Projection,
-    takes: &[ProjectionPreset],
-) -> Error {
-    let takes: Vec<String> = takes
+fn preset_not_for(preset: ProjectionPreset, target: Projection) -> Error {
+    let takes: Vec<String> = ProjectionPreset::of(target)
         .iter()
         .map(|p| fieldglass_core::quoted(p.as_str()))
         .collect();
@@ -5486,39 +5527,158 @@ mod resolved_options_tests {
     /// as a default, and the refusal suggests the nearest name (#1075).
     #[test]
     fn an_unknown_name_is_refused_with_the_nearest() {
-        for (key, given, want) in [
-            ("projection", "mercator", "\"web_mercator\""),
+        // (key, name sent, projection, the name suggested or none). The
+        // refusal says `did you mean "<x>"?` exactly when one is near.
+        for (key, given, projection, want) in [
+            ("projection", "mercator", "source", Some("web_mercator")),
+            ("projection", "aitoff", "source", None),
+            ("projection", "orth", "source", Some("orthographic")),
+            ("resampling", "bilinera", "source", Some("bilinear")),
+            ("resampling", "Nearest", "source", Some("nearest")),
+            ("resampling", "bicubic", "source", None),
+            ("scaleMode", "symlog", "source", None),
+            ("scaleMode", "lg10", "source", Some("log10")),
+            ("scaleMode", "LOG10", "source", Some("log10")),
+            ("orientation", "north-up", "source", Some("north_up")),
+            // A whole preset name beats a word of another: "south" before
+            // "south_pole".
             (
-                "projection",
-                "aitoff",
-                "unknown projection \"aitoff\" (expected",
-            ),
-            ("resampling", "bilinera", "\"bilinear\""),
-            (
-                "resampling",
-                "bicubic",
-                "unknown resampling \"bicubic\" (expected",
+                "projectionPreset",
+                "South",
+                "polar_stereographic",
+                Some("south"),
             ),
             (
-                "scaleMode",
-                "symlog",
-                "unknown scale mode \"symlog\" (expected",
+                "projectionPreset",
+                "NORTH",
+                "polar_stereographic",
+                Some("north"),
             ),
-            ("scaleMode", "lg10", "\"log10\""),
-            ("projectionPreset", "souht", "\"south\""),
-            ("orientation", "north-up", "\"north_up\""),
+            (
+                "projectionPreset",
+                "souht",
+                "polar_stereographic",
+                Some("south"),
+            ),
+            (
+                "projectionPreset",
+                "nort",
+                "polar_stereographic",
+                Some("north"),
+            ),
+            (
+                "projectionPreset",
+                "sout",
+                "polar_stereographic",
+                Some("south"),
+            ),
         ] {
-            let mut json = serde_json::json!({ "projection": "source", "resampling": "nearest" });
+            let mut json = serde_json::json!({ "projection": projection, "resampling": "nearest" });
             json[key] = serde_json::json!(given);
             let err = read(json).expect_err(given);
-            assert!(err.contains(want), "{key} {given}: {err}");
+            match want {
+                Some(name) => assert!(
+                    err.contains(&format!("\"{given}\"; did you mean \"{name}\"?")),
+                    "{key} {given} under {projection}: {err}"
+                ),
+                None => assert!(
+                    err.contains(&format!("\"{given}\" (expected")),
+                    "{key} {given} under {projection}: {err}"
+                ),
+            }
         }
+        // A host that has the projection reads a preset against its own: a
+        // slip of "pacific" under the polar target suggests none of its two.
+        let for_target = |projection, name| {
+            ProjectionPreset::parse_for(projection, name)
+                .expect_err(name)
+                .to_string()
+        };
+        assert_eq!(
+            for_target(Projection::PolarStereographic, "pacfic"),
+            "unknown projection preset \"pacfic\" (expected \"north\" or \"south\")"
+        );
+        assert!(
+            for_target(Projection::Orthographic, "pacfic")
+                .contains("\"pacfic\"; did you mean \"pacific\"?")
+        );
+        assert!(
+            for_target(Projection::Orthographic, "sout")
+                .contains("\"sout\"; did you mean \"south_pole\"?")
+        );
+        // A target that reads no preset answers against all of them, and a
+        // preset of the other target is returned for resolving to refuse.
+        assert!(for_target(Projection::Mollweide, "nort").contains("did you mean \"north\"?"));
+        assert_eq!(
+            ProjectionPreset::parse_for(Projection::Orthographic, "north"),
+            Ok(ProjectionPreset::North)
+        );
         // The flag the orientation replaced is a type error, not a default.
         let err = read(serde_json::json!({
             "projection": "source", "resampling": "nearest", "orientation": true
         }))
         .expect_err("a boolean orientation");
         assert!(err.contains("invalid type"), "{err}");
+    }
+
+    /// A key the options do not take is refused, never ignored: `flipY`
+    /// beside the `orientation` that replaced it, `scale` for `scaleMode`
+    /// (#1075).
+    #[test]
+    fn an_unknown_key_is_refused() {
+        for key in ["flipY", "scale", "bilinear"] {
+            let mut json = serde_json::json!({ "projection": "source", "resampling": "nearest" });
+            json[key] = serde_json::json!(true);
+            let err = read(json).expect_err(key);
+            assert!(
+                err.contains(&format!("unknown field `{key}`")),
+                "{key}: {err}"
+            );
+        }
+        for json in [
+            serde_json::json!({ "scaleMode": "log10" }),
+            serde_json::json!({ "flipY": true }),
+        ] {
+            let err = serde_json::from_value::<crate::PaletteOptions>(json.clone())
+                .expect_err("not a palette option");
+            assert!(err.to_string().contains("unknown field"), "{json}: {err}");
+            let err = serde_json::from_value::<crate::ContourOptions>(json.clone())
+                .expect_err("not a contour option");
+            assert!(err.to_string().contains("unknown field"), "{json}: {err}");
+        }
+    }
+
+    /// The hosts' refusal of an unknown key: the replacement for a key this
+    /// release replaced, else the nearest key (#1075).
+    #[test]
+    fn an_unknown_option_key_names_its_replacement_or_the_nearest() {
+        const KEYS: &[&str] = &["projection", "resampling", "orientation", "scaleMode"];
+        let said = |key: &str, keys: &[&'static str]| {
+            let e = Error::unknown_option(key, keys);
+            assert_eq!(e.code(), "invalid_option");
+            e.message()
+        };
+        assert_eq!(
+            said("flipY", KEYS),
+            "the option \"flipY\" was replaced by \"orientation\" and is no longer read"
+        );
+        assert_eq!(
+            said("bilinear", &["resampling", "bounds"]),
+            "the option \"bilinear\" was replaced by \"resampling\" and is no longer read"
+        );
+        assert!(
+            said("scale", KEYS)
+                .starts_with("unknown option \"scale\"; did you mean \"scaleMode\"?"),
+            "{}",
+            said("scale", KEYS)
+        );
+        assert!(
+            said("scaleMode", &["min", "max", "center", "scale"])
+                .starts_with("unknown option \"scaleMode\"; did you mean \"scale\"?"),
+        );
+        // A replaced key whose replacement this object does not take is just
+        // unknown.
+        assert!(said("flipY", &["min", "max"]).starts_with("unknown option \"flipY\" (expected"));
     }
 
     /// A preset of the other target's kind is refused, not read as the

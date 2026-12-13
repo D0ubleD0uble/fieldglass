@@ -367,6 +367,30 @@ impl Error {
         }
     }
 
+    /// [`Self::InvalidOption`] for a key an options object does not take,
+    /// whose accepted keys are `accepted` (#1075).
+    ///
+    /// A key an earlier release took and this one replaced is refused naming
+    /// its replacement: `flipY` (now `orientation`) and `bilinear` (now
+    /// `resampling`). Any other key is refused as an unknown name, with the
+    /// nearest accepted key when one is near. Both hosts word an unknown key
+    /// with this, so a key one refuses the other refuses alike.
+    #[cfg(any(feature = "render", feature = "analysis"))]
+    #[must_use]
+    pub fn unknown_option(key: &str, accepted: &[&'static str]) -> Self {
+        let replaced_by = match key {
+            "flipY" => Some("orientation"),
+            "bilinear" => Some("resampling"),
+            _ => None,
+        };
+        match replaced_by {
+            Some(new) if accepted.contains(&new) => Self::invalid_option(format!(
+                "the option \"{key}\" was replaced by \"{new}\" and is no longer read"
+            )),
+            _ => fieldglass_core::UnknownName::new("option", key, accepted).into(),
+        }
+    }
+
     /// [`Self::Decode`] with `detail` and nothing behind it, for a failure the
     /// session or a host found itself.
     pub fn decode(detail: impl Into<String>) -> Self {

@@ -223,10 +223,10 @@ pub mod grib1;
 pub mod netcdf;
 pub mod render;
 pub mod session;
-// How a string option becomes a typed choice, with the nearest name suggested
-// for one that is not (#1075).
 #[cfg(feature = "render")]
 pub mod shader;
+// How a string option becomes a typed choice, with the nearest name suggested
+// for one that is not (#1075).
 #[cfg(any(feature = "render", feature = "analysis"))]
 mod vocabulary;
 // The unit tests that read a format crate's fixtures, and how they stand aside

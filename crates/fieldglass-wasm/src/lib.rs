@@ -289,13 +289,7 @@ fn request<T: serde::de::DeserializeOwned + Fields>(
     for key in keys.iter() {
         let key = key.as_string().unwrap_or_default();
         if !T::FIELDS.contains(&key.as_str()) {
-            return Err(unreadable(
-                what,
-                &format!(
-                    "unknown field `{key}`, expected one of {}",
-                    T::FIELDS.join(", ")
-                ),
-            ));
+            return Err(throw(fieldglass::Error::unknown_option(&key, T::FIELDS)));
         }
     }
     let value = index_keyed_indices(object)?.unwrap_or(value);
@@ -356,6 +350,22 @@ impl Fields for WarpOptions {
     const FIELDS: &'static [&'static str] = &["resampling", "bounds", "width", "height"];
 }
 
+impl Fields for PaletteOptions {
+    const FIELDS: &'static [&'static str] = &[
+        "colormap",
+        "colormapTable",
+        "reversed",
+        "min",
+        "max",
+        "center",
+        "scale",
+    ];
+}
+
+impl Fields for ContourOptions {
+    const FIELDS: &'static [&'static str] = &["min", "max", "center", "scale"];
+}
+
 /// [`from_js`] for an options type that refuses a key it does not take, by
 /// [`request`]'s check.
 fn strict_options<T: serde::de::DeserializeOwned + Default + Fields>(
@@ -392,6 +402,10 @@ impl Fields for MessageFilter {
 /// An argument that did not read is the caller's to fix, so it is
 /// `invalid_option`, with serde's own message naming the key.
 fn unreadable(what: &str, e: &dyn std::fmt::Display) -> JsValue {
+    // serde-wasm-bindgen's error prints as the JS `Error` it wraps, with
+    // that `Error: ` in front; the refusal is already an error.
+    let e = e.to_string();
+    let e = e.strip_prefix("Error: ").unwrap_or(&e);
     throw(fieldglass::Error::invalid_option(format!(
         "could not read the {what}: {e}"
     )))
@@ -855,7 +869,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let (palette, range) = self
             .session()?
             .palette_with_range(field.field()?, &options)
@@ -886,7 +900,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
         let full = full_stats_from_js(full_stats)?;
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let (palette, range) = self
             .session()?
             .palette_display_with_range(field.field()?, full.as_ref(), &options)
@@ -899,8 +913,10 @@ impl Handle {
     ///
     /// `orientation` is `"north_up"` (also when left out or `null`) or
     /// `"flipped"`. It composes with the message's own scan order rather than
-    /// replacing it, so `"north_up"` means **north up** and not "rows as
-    /// stored": a grid scanning south-to-north is flipped for you. Pass the
+    /// replacing it, so `"north_up"` means the rows run the way the scan says
+    /// north is, and not "rows as stored": a grid scanning south-to-north is
+    /// flipped for you. A field whose scan is not known is painted as stored.
+    /// Pass the
     /// user's own request straight through; composing
     /// `georef().scan.jPositive` yourself would flip twice. Any other value
     /// throws `invalid_option`, the `flipY` boolean this replaced (#1075)
@@ -926,7 +942,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Orientation | null | undefined")]
         orientation: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let raster = self
             .session()?
             .render(field.field()?, &options, read_orientation(&orientation)?)
@@ -951,7 +967,7 @@ impl Handle {
         orientation: JsValue,
     ) -> Result<JsValue, JsValue> {
         let full = full_stats_from_js(full_stats)?;
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let raster = self
             .session()?
             .render_display(
@@ -1086,7 +1102,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: ContourOptions = from_js(options)?;
+        let options: ContourOptions = strict_options(options)?;
         let out: Vec<Isoline> = self
             .session()?
             .contours(field.field()?, levels, &options)
@@ -1120,7 +1136,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: ContourOptions = from_js(options)?;
+        let options: ContourOptions = strict_options(options)?;
         let out: Vec<LonLatIsoline> = self
             .session()?
             .contours_lonlat(field.field()?, levels, &options)
@@ -1141,7 +1157,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let palette = self
             .session()?
             .palette(field.field()?, &options)
@@ -1160,7 +1176,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "PaletteOptions | null")] options: JsValue,
     ) -> Result<js_sys::Uint8Array, JsValue> {
-        let options: PaletteOptions = from_js(options)?;
+        let options: PaletteOptions = strict_options(options)?;
         let palette = self
             .session()?
             .palette(field.field()?, &options)

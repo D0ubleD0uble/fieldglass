@@ -2543,8 +2543,15 @@ export interface MessageProbe {
  */
 export type Orientation =
   /**
-   * North at the top: the first row of the raster is the northernmost,
-   * whichever way the field stores its rows. The default.
+   * The raster the way up its target draws it. The default.
+   *
+   * On a lat/lon box or a world target the top is north. On an
+   * orthographic or polar-stereographic target the top is that
+   * projection's own up, which is north only along its central meridian.
+   * On the source view the rows follow the field's scan: a field stored
+   * south to north is turned over, and a field whose scan is not known,
+   * such as a slice with no placement, is painted in the order it is
+   * stored, which need not be north up.
    */
   | "north_up"
   /**
@@ -2970,6 +2977,11 @@ export interface Raster {
  *
  * `#[non_exhaustive]`, like every other option struct here: build one with
  * `new` and the `with_*` setters.
+ *
+ * A key this does not take is refused, not ignored. An unknown preset is
+ * answered with the nearest of every preset, since serde reads the keys in
+ * the order they come; `ProjectionPreset::parse_for` reads one against its
+ * projection's own.
  */
 export interface RenderOptions {
   /**

@@ -409,6 +409,7 @@
       "type": "object"
     },
     "ContourOptions": {
+      "additionalProperties": false,
       "description": "The color range contours are spaced over when no levels are named: the\nrange fields of `PaletteOptions`, so a host sends contours the range it\nrenders with and the two agree (#1155). Every field `None` is the field's\nown range on a linear scale.",
       "properties": {
         "center": {
@@ -2971,7 +2972,7 @@
       "oneOf": [
         {
           "const": "north_up",
-          "description": "North at the top: the first row of the raster is the northernmost,\nwhichever way the field stores its rows. The default.",
+          "description": "The raster the way up its target draws it. The default.\n\nOn a lat/lon box or a world target the top is north. On an\northographic or polar-stereographic target the top is that\nprojection's own up, which is north only along its central meridian.\nOn the source view the rows follow the field's scan: a field stored\nsouth to north is turned over, and a field whose scan is not known,\nsuch as a slice with no placement, is painted in the order it is\nstored, which need not be north up.",
           "type": "string"
         },
         {
@@ -2992,6 +2993,7 @@
       ]
     },
     "PaletteOptions": {
+      "additionalProperties": false,
       "description": "Color, decided once in Rust and exported as data.",
       "properties": {
         "center": {
@@ -3602,7 +3604,8 @@
       "type": "object"
     },
     "RenderOptions": {
-      "description": "How a field should be projected and painted.\n\nEvery choice is typed (#1075): a [`Projection`], a [`ProjectionPreset`], a\n[`Resampling`], an [`Orientation`], a [`ScaleMode`] and a\n[`ColormapChoice`]. A JavaScript host sends their names as strings, and a\nname that is not one is refused with the nearest suggested, never read as a\ndefault.\n\n`#[non_exhaustive]`, like every other option struct here: build one with\n[`new`](Self::new) and the `with_*` setters.",
+      "additionalProperties": false,
+      "description": "How a field should be projected and painted.\n\nEvery choice is typed (#1075): a [`Projection`], a [`ProjectionPreset`], a\n[`Resampling`], an [`Orientation`], a [`ScaleMode`] and a\n[`ColormapChoice`]. A JavaScript host sends their names as strings, and a\nname that is not one is refused with the nearest suggested, never read as a\ndefault.\n\n`#[non_exhaustive]`, like every other option struct here: build one with\n[`new`](Self::new) and the `with_*` setters.\n\nA key this does not take is refused, not ignored. An unknown preset is\nanswered with the nearest of every preset, since serde reads the keys in\nthe order they come; [`ProjectionPreset::parse_for`] reads one against its\nprojection's own.",
       "properties": {
         "boundsLatMax": {
           "description": "North edge of the manual window — see\n[`bounds_lat_min`](Self::bounds_lat_min).",

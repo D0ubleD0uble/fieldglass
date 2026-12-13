@@ -190,6 +190,33 @@ equal(
   /did you mean "log10"\?/.test(refusal(() => handle.palette(full, { scale: 'log' }))?.[1] ?? ''),
   true,
 );
+// A key an options object does not read is refused, never ignored: the
+// render's own `scaleMode` sent to the palette's `scale` used to paint linear.
+equal(
+  'a render refuses the scaleMode key and names scale',
+  refusal(() => handle.render(full, { scaleMode: 'log10' })),
+  ['invalid_option', 'unknown option "scaleMode"; did you mean "scale"? (expected "colormap", "colormapTable", "reversed", "min", "max", "center", or "scale")'],
+);
+equal(
+  'contours refuse the scaleMode key',
+  refusal(() => handle.contours(full, new Float64Array([280]), { scaleMode: 'log10' }))?.[0],
+  'invalid_option',
+);
+equal(
+  'the bilinear key names the resampling that replaced it',
+  refusal(() => handle.warp(full, { bilinear: true })),
+  ['invalid_option', 'the option "bilinear" was replaced by "resampling" and is no longer read'],
+);
+equal(
+  'a palette refuses the flipY key',
+  refusal(() => handle.palette(full, { flipY: true }))?.[0],
+  'invalid_option',
+);
+equal(
+  'a serde refusal does not say Error twice',
+  /: Error: /.test(refusal(() => handle.palette(full, { min: 'cold' }))?.[1] ?? ''),
+  false,
+);
 equal(
   'a combine op one slip away is named',
   /did you mean "mean"\?/.test(refusal(() => handle.combine(full, full, 'mena'))?.[1] ?? ''),

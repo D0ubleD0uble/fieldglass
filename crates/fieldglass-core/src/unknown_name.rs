@@ -64,11 +64,17 @@ impl UnknownName {
     ///
     /// Near means equal once case, `_`, `-` and spaces are set aside, or
     /// within one edit (an insertion, deletion, substitution or swap of two
-    /// neighbors) for every three characters of the name, rounded up, so
-    /// `"log"` and `"log2"` find `"log10"`. The
-    /// distance is taken to the whole name and to each of its `_`-separated
-    /// words of three letters or more, so `"mercator"` finds
-    /// `"web_mercator"`. Two names equally near suggest neither.
+    /// neighbors) for every three characters of the shorter of the two, at
+    /// least one: `"lg10"` finds `"log10"`, and `"max"` does not find
+    /// `"mean"`. When one of the two starts the other and is three letters or
+    /// more, the name is cut off or run on, and as far from the accepted one
+    /// as the letters between: `"log"` finds `"log10"`, `"orth"` finds
+    /// `"orthographic"` and `"scaleMode"` finds `"scale"`. The distance is
+    /// taken to the whole name and to each of its
+    /// `_`-separated words of three letters or more, so `"mercator"` finds
+    /// `"web_mercator"`, and a whole name beats a word of another name that
+    /// is as near: `"South"` finds `"south"`, not `"south_pole"`. Two names
+    /// equally near suggest neither.
     #[must_use]
     pub fn suggestion(&self) -> Option<&'static str> {
         self.suggestion
@@ -77,7 +83,12 @@ impl UnknownName {
 
 impl std::fmt::Display for UnknownName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "unknown {} {}", self.what, quoted(&self.given))?;
+        write!(
+            f,
+            "unknown {} {}",
+            self.what,
+            quoted(&shortened(&self.given))
+        )?;
         if let Some(s) = self.suggestion {
             write!(f, "; did you mean {}?", quoted(s))?;
         }
@@ -98,6 +109,20 @@ impl std::fmt::Display for UnknownName {
 
 impl std::error::Error for UnknownName {}
 
+/// The most characters of a refused name [`Display`](std::fmt::Display)
+/// repeats. A longer one is cut there and ends in `…`, so a megabyte sent as
+/// a name is not a megabyte of message.
+const SHOWN_CHARS: usize = 64;
+
+/// `given` as the refusal shows it: whole, or its first [`SHOWN_CHARS`]
+/// characters and `…`.
+fn shortened(given: &str) -> std::borrow::Cow<'_, str> {
+    match given.char_indices().nth(SHOWN_CHARS) {
+        None => std::borrow::Cow::Borrowed(given),
+        Some((cut, _)) => std::borrow::Cow::Owned(format!("{}…", &given[..cut])),
+    }
+}
+
 /// `name` folded for comparison: lowercase, without `_`, `-` or spaces.
 fn folded(name: &str) -> Vec<char> {
     name.chars()
@@ -113,28 +138,42 @@ fn nearest(given: &str, expected: &[&'static str]) -> Option<&'static str> {
     if given.is_empty() {
         return None;
     }
-    let mut best: Option<(usize, &'static str)> = None;
+    // Ranked by distance, and at one distance a whole name before a word of
+    // one: the key is `(distance, is_word)`.
+    let mut best: Option<((usize, bool), &'static str)> = None;
     let mut tied = false;
     for &name in expected {
-        let whole = std::iter::once(folded(name));
+        let whole = std::iter::once((folded(name), false));
         let words = name
             .split('_')
             .filter(|w| w.chars().count() >= 3)
-            .map(folded);
-        let Some(d) = whole
+            .map(|w| (folded(w), true));
+        let Some(key) = whole
             .chain(words)
-            .filter_map(|candidate| {
-                distance_within(&given, &candidate, candidate.len().div_ceil(3))
+            .filter_map(|(candidate, is_word)| {
+                // One that starts the other, three letters or more, is the
+                // name cut off or run on: its distance is the letters between,
+                // whatever the allowance.
+                let (short, long) = if given.len() <= candidate.len() {
+                    (&given, &candidate)
+                } else {
+                    (&candidate, &given)
+                };
+                if short.len() >= 3 && long.starts_with(short) {
+                    return Some((long.len() - short.len(), is_word));
+                }
+                let limit = (given.len().min(candidate.len()) / 3).max(1);
+                distance_within(&given, &candidate, limit).map(|d| (d, is_word))
             })
             .min()
         else {
             continue;
         };
         match best {
-            Some((b, _)) if d > b => {}
-            Some((b, _)) if d == b => tied = true,
+            Some((b, _)) if key > b => {}
+            Some((b, _)) if key == b => tied = true,
             _ => {
-                best = Some((d, name));
+                best = Some((key, name));
                 tied = false;
             }
         }
@@ -245,19 +284,85 @@ mod tests {
         // Nothing given is near nothing, even a one-letter name.
         assert_eq!(suggest("", &["x", "linear"]), None);
         assert_eq!(suggest("___", PROJECTIONS), None);
-        // Two edits for a five-letter name; three is too many.
+        // One edit for every three letters of the shorter of the two: one
+        // for a four-letter name, so two is too many.
         assert_eq!(suggest("lgo", &["linear", "log10"]), None);
-        assert_eq!(suggest("lgo1", &["linear", "log10"]), Some("log10"));
-        // The allowance is the name's, rounded up: one for a three-letter word.
+        assert_eq!(suggest("lgo1", &["linear", "log10"]), None);
+        assert_eq!(suggest("log2", &["linear", "log10"]), None);
         assert_eq!(suggest("ln", &["linear", "log10"]), None);
+    }
+
+    #[test]
+    fn a_short_name_gets_the_allowance_of_its_own_length() {
+        // Two edits from "mean", and three letters allow one.
+        assert_eq!(suggest("max", &["a_minus_b", "mean", "ratio"]), None);
+        // Two edits from the word "earth" of "equal_earth"; a start of
+        // "orthographic" instead.
+        assert_eq!(suggest("orth", PROJECTIONS), Some("orthographic"));
+        assert_eq!(suggest("eart", PROJECTIONS), Some("equal_earth"));
     }
 
     #[test]
     fn a_short_or_cut_off_name_finds_the_longer_one() {
         assert_eq!(suggest("log", &["linear", "log10"]), Some("log10"));
-        assert_eq!(suggest("log2", &["linear", "log10"]), Some("log10"));
         assert_eq!(suggest("robin", PROJECTIONS), Some("robinson"));
-        assert_eq!(suggest("ortho", PROJECTIONS), None);
+        assert_eq!(suggest("ortho", PROJECTIONS), Some("orthographic"));
+        assert_eq!(suggest("Ortho", PROJECTIONS), Some("orthographic"));
+        // Two letters are not a start.
+        assert_eq!(suggest("lo", &["linear", "log10"]), None);
+        // A name run on past an accepted one finds it.
+        assert_eq!(suggest("scaleMode", &["min", "scale"]), Some("scale"));
+        assert_eq!(suggest("lo10", &["lo", "x"]), None);
+        // The nearer of two names it starts.
+        assert_eq!(suggest("sout", PRESETS), Some("south"));
+        assert_eq!(suggest("nort", PRESETS), Some("north"));
+    }
+
+    /// Every preset name, the two families together, as a host that does not
+    /// know the target yet would list them.
+    const PRESETS: &[&str] = &[
+        "atlantic",
+        "indian",
+        "pacific",
+        "americas",
+        "north_pole",
+        "south_pole",
+        "north",
+        "south",
+    ];
+
+    #[test]
+    fn a_whole_name_beats_a_word_of_another_as_near() {
+        // "south" is a whole name and a word of "south_pole": the whole name
+        // wins, in any case.
+        assert_eq!(suggest("South", PRESETS), Some("south"));
+        assert_eq!(suggest("NORTH", PRESETS), Some("north"));
+        assert_eq!(suggest("souht", PRESETS), Some("south"));
+        assert_eq!(suggest("North_Pole", PRESETS), Some("north_pole"));
+        // A word of one name and nothing else still finds it.
+        assert_eq!(
+            suggest("pole", &["north_pole", "linear"]),
+            Some("north_pole")
+        );
+    }
+
+    #[test]
+    fn a_long_name_is_cut_in_the_refusal() {
+        let long = "é".repeat(100);
+        let e = UnknownName::new("projection", &long, &["source"]);
+        let shown = e.to_string();
+        assert!(
+            shown.starts_with(&format!("unknown projection \"{}…\" (", "é".repeat(64))),
+            "{shown}"
+        );
+        assert_eq!(e.given(), long, "the getter keeps the whole name");
+        let exact = "x".repeat(64);
+        assert!(
+            UnknownName::new("projection", &exact, &["source"])
+                .to_string()
+                .contains(&format!("\"{exact}\" (")),
+            "64 characters are shown whole"
+        );
     }
 
     #[test]

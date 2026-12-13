@@ -669,7 +669,8 @@ fn hdf5_attribute_meta(a: &Hdf5Attribute) -> AttributeMeta {
 /// one value of the engine's typed option (`fieldglass::Projection`,
 /// `Resampling`, `Orientation`, `ProjectionPreset`, `ScaleMode`), and a string
 /// that names none of them throws with the nearest name suggested rather than
-/// falling back to a default (#1075).
+/// falling back to a default (#1075). So does a key that is none of these
+/// fields, such as the `flipY` that `orientation` replaced.
 #[napi(object)]
 #[derive(Debug)]
 pub struct RenderOptions {
@@ -782,6 +783,30 @@ pub struct RenderOptions {
     /// the aspect their projection fixes, and `"source"` paints the array as
     /// stored at `ni × nj`. Zero on either axis is refused.
     pub height: Option<u32>,
+}
+
+impl handle::Fields for RenderOptions {
+    const FIELDS: &'static [&'static str] = &[
+        "projection",
+        "projectionPreset",
+        "centerLat",
+        "centerLon",
+        "resampling",
+        "orientation",
+        "rangeMin",
+        "rangeMax",
+        "rangeCenter",
+        "boundsLatMin",
+        "boundsLatMax",
+        "boundsLonMin",
+        "boundsLonMax",
+        "colormap",
+        "colormapTable",
+        "reverseColormap",
+        "scaleMode",
+        "width",
+        "height",
+    ];
 }
 
 /// One entry of the colormap registry, as the picker needs it.
@@ -4421,8 +4446,14 @@ fn engine_options(o: &RenderOptions) -> Result<fieldglass::RenderOptions, fieldg
     ) -> Result<Option<T>, fieldglass::Error> {
         Ok(name.map(str::parse).transpose()?)
     }
-    let mut engine = fieldglass::RenderOptions::new(o.projection.parse()?, o.resampling.parse()?);
-    engine.projection_preset = named(o.projection_preset.as_deref())?;
+    let projection: fieldglass::Projection = o.projection.parse()?;
+    let mut engine = fieldglass::RenderOptions::new(projection, o.resampling.parse()?);
+    // Read against the projection, so a slip is answered with a preset it takes.
+    engine.projection_preset = o
+        .projection_preset
+        .as_deref()
+        .map(|name| fieldglass::ProjectionPreset::parse_for(projection, name))
+        .transpose()?;
     engine.center_lat = o.center_lat;
     engine.center_lon = o.center_lon;
     engine.orientation = named(o.orientation.as_deref())?.unwrap_or_default();
@@ -6727,6 +6758,17 @@ mod netcdf_slice_tests {
         o = opts("polar_stereographic");
         o.projection_preset = Some("pacific".into());
         assert!(refused(o).contains("not one \"polar_stereographic\" takes"));
+        // A slip is read against the projection's own presets.
+        o = opts("polar_stereographic");
+        o.projection_preset = Some("pacfic".into());
+        let said = refused(o);
+        assert!(
+            said.contains("\"pacfic\" (expected \"north\" or \"south\")"),
+            "{said}"
+        );
+        o = opts("polar_stereographic");
+        o.projection_preset = Some("Sout".into());
+        assert!(refused(o).contains("did you mean \"south\"?"));
 
         // And the names it does know render, the flipped one turned over.
         let rows = |orientation: Option<&str>| {

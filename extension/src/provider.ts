@@ -3168,7 +3168,15 @@ function typedRangeEnd(v: unknown): number | undefined {
   return typeof v === "number" ? v : undefined;
 }
 
-export function resolveRerenderOptions(m: Partial<RenderOptions>): RenderOptions {
+/** The orientation a panel asked for. A picture kept from before #1075 says
+ *  `flipY: true` where a page now says `orientation: "flipped"`, and reopens
+ *  as it was drawn rather than north up; an `orientation` present wins. */
+function requestedOrientation(m: Partial<RenderOptions> & { flipY?: unknown }): RenderOptions["orientation"] {
+  if (m.orientation !== undefined) return m.orientation === "flipped" ? "flipped" : "north_up";
+  return m.flipY === true ? "flipped" : "north_up";
+}
+
+export function resolveRerenderOptions(m: Partial<RenderOptions> & { flipY?: unknown }): RenderOptions {
   const projection: RenderOptions["projection"] =
     m.projection !== undefined && PROJECTIONS.includes(m.projection)
       ? m.projection
@@ -3194,7 +3202,7 @@ export function resolveRerenderOptions(m: Partial<RenderOptions>): RenderOptions
     centerLat: m.centerLat,
     centerLon: m.centerLon,
     resampling,
-    orientation: m.orientation === "flipped" ? "flipped" : "north_up",
+    orientation: requestedOrientation(m),
     rangeMin: typedRangeEnd(m.rangeMin),
     rangeMax: typedRangeEnd(m.rangeMax),
     boundsLatMin: m.boundsLatMin,
