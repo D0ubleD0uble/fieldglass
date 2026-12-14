@@ -1720,6 +1720,10 @@ mod tests {
         let file = collection(&[(1, b"noleap")]);
         let scalar = attr_v1("calendar", &dt_vlen_string(), &ds_scalar(), &id(6, 0, 1));
         assert_eq!(vlen_parse(&file, &scalar).unwrap().strings(), ["noleap"]);
+        // One string that reads like the CDL of two is still one string.
+        let file = collection(&[(1, br#""a", "b""#)]);
+        let like = attr_v1("s", &dt_vlen_string(), &ds_scalar(), &id(8, 0, 1));
+        assert_eq!(vlen_parse(&file, &like).unwrap().strings(), [r#""a", "b""#]);
         let msg = attr_v3("s", &dt_string(1), &ds_1d(2), b"xy");
         let mut list = parse(&msg).unwrap();
         assert_eq!(list.strings(), ["x", "y"]);
