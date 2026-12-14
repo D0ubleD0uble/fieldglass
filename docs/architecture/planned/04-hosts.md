@@ -184,7 +184,10 @@ picks with Choose grid file... (#1987), which accepts more than one file
 because DWD publishes CLAT and CLON separately. It reads the
 `grid_unresolved` placement to decide to offer that, never the refusal's
 text. A grid NetCDF of up to 1.86 GB is read by range through a file-backed
-source rather than handed over whole (#1988).
+source rather than handed over whole. The session side is
+`Session::attach_grid_source` (shipped #1988); `attachGrid(bytes)` takes a
+grid file too, but copies all of it, so the extension still needs a
+file-backed source for its picker.
 
 The browser app passes whatever bytes its page has. opendata.dwd.de sends no
 CORS headers, so an app that wants DWD's files needs its own proxy. Neither

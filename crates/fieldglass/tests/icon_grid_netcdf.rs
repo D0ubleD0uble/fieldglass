@@ -363,6 +363,13 @@ fn a_damaged_grid_file_is_refused_with_its_reason() {
             "not a UUID",
         ),
         (
+            // `u8::from_str_radix` would read "+c" as 12.
+            "a uuid with a sign in it",
+            patched(&good, b"5e1f0a2b-", b"3c4d", b"+c4d"),
+            "decode",
+            "not a UUID",
+        ),
+        (
             "a uuid one digit short",
             patched(&good, b"5e1f0a2b-", b"-4e5f", b"04e5f"),
             "decode",

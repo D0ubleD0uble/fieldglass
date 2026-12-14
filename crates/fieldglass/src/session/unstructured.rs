@@ -630,8 +630,8 @@ impl Session {
     /// message marks no point present, stores less than one bit a present
     /// point or one constant for many; when a grid file's `uuidOfHGrid` is no
     /// UUID, its `number_of_grid_used` no grid number, its `clat` and `clon`
-    /// not one value for each cell of one dimension, or their units neither
-    /// radians nor degrees; when a coordinate does not give one finite
+    /// not one value for each cell of one dimension, or their units missing
+    /// or neither radians nor degrees; when a coordinate does not give one finite
     /// position a point, or gives a latitude past a pole or a longitude more
     /// than a full turn from the prime meridian; and when the grid's two
     /// halves, once these bytes complete it, place nothing: no point has
@@ -649,7 +649,9 @@ impl Session {
     /// such a file this reads the header (for a NetCDF-4 file, its
     /// metadata), and the `clat` and `clon` variables only when the header
     /// matches a field here: never the vertices, the edges or the neighbor
-    /// tables. A file of any other format is refused after its first bytes.
+    /// tables. A file of any other format is refused from its first eight
+    /// bytes, and the few small reads that look for an HDF5 signature after
+    /// a userblock, before any reader is built.
     ///
     /// A grid file names its grid by its `uuidOfHGrid` and
     /// `number_of_grid_used` global attributes, and its point count is the
@@ -1077,7 +1079,7 @@ fn no_coordinate_format(format: CoreFormat) -> Error {
             .to_string(),
         CoreFormat::Unknown => "no container this build knows".to_string(),
         CoreFormat::Grib1 => "a GRIB1 file".to_string(),
-        other => format!("{other:?}"),
+        other => format!("a {other:?} file"),
     };
     Error::UnsupportedFormat {
         detail: format!(
