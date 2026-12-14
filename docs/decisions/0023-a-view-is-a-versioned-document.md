@@ -137,7 +137,11 @@ name their source, and a migration for the version 1 records.
     steps) when the two share a folder below the root of their drive, and
     by the file's name alone otherwise. It never carries an absolute path,
     which would carry the user's folder names, user name among them, with
-    the picture.
+    the picture. A name alone is read as the file of that name beside the
+    view, which may be another file than the one it was drawn from: a GRIB
+    message is still matched by its identity, but a variable only by its
+    name. So Open View says, whenever a view names its file by name only,
+    which file it opened.
 
 11. **The PNG chunk.** An export carries the ViewSpec as compact JSON in one
     uncompressed `iTXt` chunk with the keyword `fieldglass:view`, written

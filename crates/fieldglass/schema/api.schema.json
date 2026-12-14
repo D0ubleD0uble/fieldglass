@@ -989,7 +989,7 @@
             },
             "newerWriter": {
               "default": null,
-              "description": "The Fieldglass version the document says wrote it, when the\ndocument is of a version this build reads but is refused, and that\nwriter is newer than this build: a name or a kind the newer one\nadded is the likely cause, and updating may read it. `null` for\nevery other refusal.",
+              "description": "The Fieldglass version the document says wrote it, when the\ndocument is of a version this build reads but is refused for a\nname, kind or variant this build does not know, and that writer\nis newer than this build: the newer one may have added it, and\nupdating may read it. `null` for every other refusal, a value out\nof range among them.",
               "type": [
                 "string",
                 "null"
@@ -5852,7 +5852,7 @@
         },
         "fieldglass": {
           "default": null,
-          "description": "The version of Fieldglass that wrote it, such as `0.7.0`, for a\nreader to say where a view came from. It decides nothing about\nwhether a view is read. When [`read_view`] refuses a view of this\nversion and its writer is newer than this build, the refusal names\nthe writer ([`newer_writer`](Error::InvalidView::newer_writer)) so a\nhost can say to update.",
+          "description": "The version of Fieldglass that wrote it, such as `0.7.0`, for a\nreader to say where a view came from. It decides nothing about\nwhether a view is read. When [`read_view`] refuses a view of this\nversion for a name, kind or variant it does not know, and its writer\nis newer than this build, the refusal names\nthe writer ([`newer_writer`](Error::InvalidView::newer_writer)) so a\nhost can say to update.",
           "type": [
             "string",
             "null"

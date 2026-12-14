@@ -204,6 +204,9 @@ fn a_refusal_names_a_newer_writer() {
         "\"source\": {\"kind\": \"kernel\", \"uri\": \"x\"}",
         "\"projection\": {\"preset\": \"dymaxion\"}",
         "\"selection\": {\"kind\": \"station\", \"id\": \"x\"}",
+        "\"compare\": {\"op\": \"a_times_b\"}",
+        "\"selection\": {\"kind\": \"message\", \"index\": 0, \"identity\": {\"edition\": \"grib3\"}}",
+        "\"compare\": {\"fieldB\": {\"kind\": \"message\", \"index\": 0, \"identity\": {\"edition\": \"bufr\"}}}",
     ] {
         for writer in ["999.0.0", "999.0.0-beta.1", "0.999.0"] {
             let e = refused(writer, rest);
@@ -230,6 +233,22 @@ fn a_refusal_names_a_newer_writer() {
     }
     let e = read_view(&text("newer_writer.fgview.json")).unwrap_err();
     assert_eq!(newer(&e).as_deref(), Some("99.0.0"));
+    // A value out of range, a wrong type or a short identity is wrong
+    // whoever wrote it: no newer writer, no "update".
+    for rest in [
+        "\"camera\": {\"latMin\": 91.0}",
+        "\"range\": {\"min\": \"low\"}",
+        "\"overlays\": {\"graticuleSpacing\": -1.0}",
+        "\"selection\": {\"kind\": \"message\", \"index\": 0, \"identity\": {\"edition\": \"grib2\"}}",
+        "\"selection\": {\"kind\": \"message\", \"index\": 0, \"identity\": {}}",
+        "\"source\": {\"kind\": \"file\", \"uri\": \"\"}",
+    ] {
+        let e = refused("99.0.0", rest);
+        assert_eq!(e.code(), "invalid_view", "{rest}");
+        assert_eq!(newer(&e), None, "{rest}: {}", e.message());
+        assert_eq!(e.help(), None, "{rest}");
+        assert!(!e.message().contains("written by"), "{}", e.message());
+    }
     // A view no rule refuses reads whoever wrote it.
     assert!(read_view("{\"version\": 2, \"fieldglass\": \"999.0.0\"}").is_ok());
     // And a newer version is said as one, not as a newer writer.

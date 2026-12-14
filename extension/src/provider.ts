@@ -1444,6 +1444,17 @@ export class FieldglassEditorProvider
     // The provider finds the file and the field from the record; the page
     // takes the ViewSpec itself, which it reads against its own variables.
     await this.restoreRenderPanel(panel, recordOfView(shown), shown);
+    // A view that names its file by name alone (a PNG does when no relative
+    // path reaches the file) is opened on the file of that name beside it,
+    // which may be another file than the one it was drawn from. A GRIB
+    // message is still matched by its identity, but a variable is matched by
+    // its name, so the user is told which file was opened.
+    // Not over a refusal, whose page says what went wrong and runs no script.
+    if (isBareName(spec.source.uri) && panel.webview.options.enableScripts !== false) {
+      void vscode.window.showWarningMessage(
+        `Fieldglass: the view in ${name} names its file by name only (${decodedName(spec.source.uri)}), so it opened ${vscode.Uri.parse(resolved).fsPath}. If that is not the file the view was drawn from, the picture is not the one saved.`,
+      );
+    }
     return panel;
   }
 
@@ -3781,6 +3792,22 @@ export function pngSource(source: string, pngFile: vscode.Uri): string {
   const roots = /^[A-Za-z]:$/.test(to[0] ?? "") ? 1 : 0;
   if (shared <= roots) return base(uri.path);
   return [...from.slice(shared).map(() => ".."), ...to.slice(shared)].map(encodeURIComponent).join("/");
+}
+
+/** Whether a view's `source.uri` names its file by name alone: no scheme
+ *  and no folder, which {@link resolveViewSource} reads as a file beside the
+ *  view (#1528). */
+export function isBareName(source: string): boolean {
+  return !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(source) && !source.includes("/");
+}
+
+/** A bare name as the user would write it: percent-decoded when it decodes. */
+function decodedName(source: string): string {
+  try {
+    return decodeURIComponent(source);
+  } catch {
+    return source;
+  }
 }
 
 /** A view's `source.uri` as an absolute URI string: a URI with a scheme as

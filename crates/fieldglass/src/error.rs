@@ -216,10 +216,11 @@ pub enum Error {
         #[serde(default, rename = "newerVersion")]
         newer_version: Option<u32>,
         /// The Fieldglass version the document says wrote it, when the
-        /// document is of a version this build reads but is refused, and that
-        /// writer is newer than this build: a name or a kind the newer one
-        /// added is the likely cause, and updating may read it. `null` for
-        /// every other refusal.
+        /// document is of a version this build reads but is refused for a
+        /// name, kind or variant this build does not know, and that writer
+        /// is newer than this build: the newer one may have added it, and
+        /// updating may read it. `null` for every other refusal, a value out
+        /// of range among them.
         #[serde(default, rename = "newerWriter")]
         newer_writer: Option<String>,
     },

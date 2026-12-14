@@ -118,7 +118,8 @@ pub struct ViewSpec {
     /// The version of Fieldglass that wrote it, such as `0.7.0`, for a
     /// reader to say where a view came from. It decides nothing about
     /// whether a view is read. When [`read_view`] refuses a view of this
-    /// version and its writer is newer than this build, the refusal names
+    /// version for a name, kind or variant it does not know, and its writer
+    /// is newer than this build, the refusal names
     /// the writer ([`newer_writer`](Error::InvalidView::newer_writer)) so a
     /// host can say to update.
     pub fieldglass: Option<String>,
@@ -504,6 +505,42 @@ impl ViewSpec {
         }
         Ok(())
     }
+
+    /// The refusal [`check`](Self::check) gives a name no list of this build
+    /// holds that serde does not already refuse: a compare op, or a message
+    /// identity's edition. `None` when every such name is known.
+    fn unknown_name(&self) -> Option<Error> {
+        if let Some(op) = self.compare.as_ref().and_then(|c| c.op.as_ref())
+            && let Err(e) = op.parse::<fieldglass_core::combine::CombineOp>()
+        {
+            return Some(Error::invalid_view(format!("compare.op: {e}")));
+        }
+        let selections = [
+            ("selection", self.selection.as_ref()),
+            (
+                "overlays.vectors.v",
+                self.overlays
+                    .as_ref()
+                    .and_then(|o| o.vectors.as_ref())
+                    .and_then(|v| v.v.as_ref()),
+            ),
+            (
+                "compare.fieldB",
+                self.compare.as_ref().and_then(|c| c.field_b.as_ref()),
+            ),
+        ];
+        selections.into_iter().find_map(|(key, selection)| {
+            let selection = selection?;
+            let ViewSelection::Message { identity, .. } = selection else {
+                return None;
+            };
+            let edition = identity.get("edition").and_then(Value::as_str)?;
+            if IDENTITY_KEYS.iter().any(|(e, _)| *e == edition) {
+                return None;
+            }
+            check_selection(key, selection).err()
+        })
+    }
 }
 
 /// The refusal for `key` holding `what`.
@@ -658,9 +695,11 @@ fn unparsed_template(
 /// not a whole number, version 1 (the VS Code extension's own record), a
 /// newer version (with [`newer_version`](Error::InvalidView::newer_version)
 /// set), a value of the wrong type, a name no list holds, or a value
-/// [`ViewSpec::check`] refuses. A refusal of the last kinds names the
-/// writer in [`newer_writer`](Error::InvalidView::newer_writer) when the
-/// view's `fieldglass` is a version newer than this build.
+/// [`ViewSpec::check`] refuses. A refusal for a name, kind or variant this
+/// build does not know names the writer in
+/// [`newer_writer`](Error::InvalidView::newer_writer) when the view's
+/// `fieldglass` is a version newer than this build; a value out of range
+/// does not, since it is wrong whoever wrote it.
 pub fn read_view(text: &str) -> Result<ViewSpec, Error> {
     let value: Value = serde_json::from_str(text)
         .map_err(|e| Error::invalid_view(format!("the view is not JSON: {e}")))?;
@@ -689,11 +728,11 @@ pub fn read_view(text: &str) -> Result<ViewSpec, Error> {
              the extension reads; open it there and save the view again"
         )));
     }
+    // A name, kind or variant this build does not know is what a newer
+    // writer can cause, so only that refusal names a newer writer. A value
+    // out of range is wrong whoever wrote it.
     let writer = newer_writer(object);
-    let read = serde_json::from_value::<ViewSpec>(value)
-        .map_err(|e| Error::invalid_view(e.to_string()))
-        .and_then(|view| view.check().map(|()| view));
-    read.map_err(|e| match (e, writer) {
+    let hint = |e: Error| match (e, writer.clone()) {
         (Error::InvalidView { detail, .. }, Some(writer)) => Error::InvalidView {
             detail: format!(
                 "{detail}; it was written by Fieldglass {writer}, newer than this build ({}), \
@@ -704,7 +743,22 @@ pub fn read_view(text: &str) -> Result<ViewSpec, Error> {
             newer_writer: Some(writer),
         },
         (e, _) => e,
-    })
+    };
+    let view: ViewSpec = serde_json::from_value(value).map_err(|e| {
+        // serde's own refusal of a variant (`unknown variant ...`), or a
+        // vocabulary's `UnknownName` (`unknown scale mode ...`). Neither type
+        // nor value errors start so: `invalid type`, `invalid value`,
+        // `missing field`. Unknown fields are ignored, never refused.
+        let text = e.to_string();
+        let unknown = text.starts_with("unknown ") || text.contains("unknown variant");
+        let e = Error::invalid_view(e.to_string());
+        if unknown { hint(e) } else { e }
+    })?;
+    if let Some(e) = view.unknown_name() {
+        return Err(hint(e));
+    }
+    view.check()?;
+    Ok(view)
 }
 
 /// The `fieldglass` version `object` says wrote it, when that is newer than

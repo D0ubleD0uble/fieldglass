@@ -14,7 +14,7 @@ import * as vscode from "vscode";
 
 import type { ViewSpec } from "../../api.generated";
 import { loadNative } from "../../native";
-import { FieldglassEditorProvider, isLocalFile, pngSource, relativeSource, resolveViewSource } from "../../provider";
+import { FieldglassEditorProvider, isBareName, isLocalFile, pngSource, relativeSource, resolveViewSource } from "../../provider";
 import { extensionPath, isType, type Msg, openEditor, openReal, provider, type RealPanel, waitUntil } from "./real-panel";
 
 /** The extension's one-message GRIB2 fixture as parameter `number`, with its
@@ -275,6 +275,45 @@ suite("A view as a document (#1528)", function () {
     // What it writes opens beside the PNG again.
     const back = resolveViewSource(named("/home/someone/data/t.grib2"), png);
     assert.strictEqual(back, vscode.Uri.file("/home/someone/data/t.grib2").toString());
+  });
+
+  test("a view that names its file by name only says which file it opened", async () => {
+    const p = await provider();
+    const sub = path.join(dir, "sub");
+    fs.mkdirSync(sub);
+    fs.writeFileSync(path.join(dir, "t x.grib2"), field(0, 250));
+    fs.writeFileSync(path.join(sub, "t x.grib2"), field(0, 250));
+    const warned: string[] = [];
+    const w = vscode.window as unknown as { showWarningMessage: unknown };
+    const saved = w.showWarningMessage;
+    w.showWarningMessage = (m: string) => {
+      warned.push(m);
+      return Promise.resolve(undefined);
+    };
+    const open = async (uri: string) => {
+      const view = path.join(dir, `v${warned.length}.fgview.json`);
+      fs.writeFileSync(view, JSON.stringify({ version: 2, source: { kind: "file", uri } }));
+      const before = warned.length;
+      const panel = await openReal(p, () => p.openViewFile(vscode.Uri.file(view)), "panel");
+      try {
+        await panel.waitSent(isType("gridReady"), 0, "the view's map");
+      } finally {
+        panel.dispose();
+      }
+      return warned.slice(before);
+    };
+    try {
+      const bare = await open("t%20x.grib2");
+      assert.strictEqual(bare.length, 1, bare.join("\n"));
+      assert.ok(bare[0].includes("names its file by name only (t x.grib2)"), bare[0]);
+      assert.ok(bare[0].includes(path.join(dir, "t x.grib2")), `it names the file opened: ${bare[0]}`);
+      // A path, relative or whole, says where the file is: no notice.
+      assert.deepStrictEqual(await open("sub/t%20x.grib2"), []);
+      assert.deepStrictEqual(await open(vscode.Uri.file(path.join(sub, "t x.grib2")).toString()), []);
+    } finally {
+      w.showWarningMessage = saved;
+    }
+    assert.ok(isBareName("t.grib2") && !isBareName("a/t.grib2") && !isBareName("file:///t.grib2"));
   });
 
   test("a view file the reader refuses is said, and opens nothing", async () => {
