@@ -1,9 +1,12 @@
 //! What sections 0 to 3 of a message say: [`Message`] and the parts of it.
 
+use std::ops::RangeInclusive;
+use std::sync::Arc;
+
 use fieldglass_core::{ByteRange, FieldglassError, FieldglassErrorLocation};
 
 use crate::Descriptor;
-use crate::tables;
+use crate::tables::{self, FileTables};
 
 /// One message the scan found, as sections 0 to 3 describe it.
 ///
@@ -25,6 +28,9 @@ pub struct Message {
     /// Section 4, the data, header included.
     pub(crate) data_section: Option<ByteRange>,
     pub(crate) refusal: Option<Refusal>,
+    /// The tables the file's tables messages before this one define, when
+    /// the message reads with them.
+    pub(crate) file_tables: Option<Arc<FileTables>>,
 }
 
 impl Message {
@@ -71,6 +77,25 @@ impl Message {
     /// cause.
     pub fn refusal(&self) -> Option<&Refusal> {
         self.refusal.as_ref()
+    }
+
+    /// The DX tables messages whose Table B and Table D entries the
+    /// message reads with, first and last index, when it reads with any.
+    ///
+    /// A DX tables message is one of data category 11 whose section 1
+    /// month, day and hour are 0, as NCEP's BUFRLIB recognizes one; any
+    /// other message, of category 11 or not, is data. A run of consecutive
+    /// DX tables messages defines entries for every later message, whatever
+    /// its center, until the next run replaces it, as BUFRLIB applies its
+    /// DX tables. A DX tables message of no subsets, or any other message,
+    /// ends a run. Entries a file's tables define come before those of the
+    /// bundled local and master tables. A DX tables message itself reads
+    /// with the master tables alone. One that can't be read is refused, and
+    /// so is every message that reads with its run, naming it: the run's
+    /// tables are incomplete.
+    pub fn file_tables(&self) -> Option<RangeInclusive<usize>> {
+        let (first, last) = self.file_tables.as_ref()?.messages;
+        Some(first..=last)
     }
 
     /// The bytes of section 2, the local section, header included, when
@@ -178,7 +203,9 @@ impl Identification {
             .then(|| tables::master_table_version_used(self.master_table_version))
     }
 
-    /// The local table version: 0 when the message uses no local tables.
+    /// The local table version. The WMO asks for 0 when the message uses no
+    /// local tables, though NCEP writes 0 with its local descriptors, and
+    /// ECMWF has a local table version 0.
     pub fn local_table_version(&self) -> u8 {
         self.local_table_version
     }
@@ -356,8 +383,8 @@ impl Refusal {
 pub enum RefusalKind {
     /// The message is valid as far as it was read, and uses something this
     /// reader doesn't read: an edition other than 3 or 4, a master table
-    /// other than 0, a local descriptor, an operator out of scope, or a size
-    /// past one of the reader's limits.
+    /// other than 0, a local descriptor no table read defines, an operator
+    /// out of scope, or a size past one of the reader's limits.
     Unsupported,
     /// The message breaks the format: its sections don't add up, it has no
     /// `7777`, or its descriptors can't be expanded as written.

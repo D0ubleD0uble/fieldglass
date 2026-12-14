@@ -288,6 +288,19 @@ pub(crate) const DATA_NOTICES: &[DataNotice] = &[
         ),
         terms: Some(ECCODES_NOTICE),
     },
+    // DWD's and ECMWF's local BUFR tables, from the same eccodes 2.48.0
+    // definitions (`tools/gen_bufr_local_tables.py`).
+    DataNotice {
+        tables: &["fieldglass-bufr/src/tables/tables_local.rs"],
+        packages: &[BUFR],
+        credit: Some(
+            "The local BUFR Table B and Table D of DWD (center 78) and ECMWF (center \
+             98) are generated from ecCodes' definitions \
+             (`definitions/bufr/tables/0/local`), © ECMWF, licensed under the Apache \
+             License, Version 2.0.",
+        ),
+        terms: Some(ECCODES_NOTICE),
+    },
     // wgrib2 v3.8.0's NCEP table, a U.S. federal government work in the public
     // domain (see the generated headers).
     DataNotice {

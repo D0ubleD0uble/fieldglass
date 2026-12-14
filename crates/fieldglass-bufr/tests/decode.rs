@@ -363,10 +363,22 @@ fn operator_206_describes_a_code_table_element_at_its_width() {
 }
 
 /// A message refused in the listing, such as a DWD SYNOP with a local
-/// descriptor and no 2 06, fails a subset read with that refusal.
+/// descriptor and no 2 06 under a local table version this reader has no
+/// table for, fails a subset read with that refusal.
 #[test]
 fn a_refused_message_fails_with_its_refusal() {
-    let bytes = include_bytes!("fixtures/dwd_synop.bufr").to_vec();
+    let mut bytes = include_bytes!("fixtures/dwd_synop.bufr").to_vec();
+    let offsets: Vec<_> = BufrReader::from_bytes(bytes.clone())
+        .unwrap()
+        .messages()
+        .iter()
+        .map(|m| usize::try_from(m.offset()).unwrap())
+        .collect();
+    for offset in offsets {
+        // Edition 4: section 1's octet 15 is the local table version.
+        assert_eq!(bytes[offset + 8 + 14], 8);
+        bytes[offset + 8 + 14] = 9;
+    }
     let reader = BufrReader::from_bytes(bytes).unwrap();
     for message in reader.messages() {
         let refusal = message.refusal().unwrap();

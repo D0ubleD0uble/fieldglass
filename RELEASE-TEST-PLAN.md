@@ -1803,6 +1803,16 @@ two lines read on the page.
   holds the truncation, bound and linear-time cases. The manual check
   arrives with the extension's BUFR page (#1998).
 
+- **`fieldglass-bufr` reads local tables** (#2054). Nothing outside the
+  crate calls the reader yet, so there is nothing to open.
+  `crates/fieldglass-bufr/tests/local.rs` holds every value of the DWD SYNOP
+  with DWD's local table, ECMWF messages with ECMWF's, and NCEP data
+  messages read with the file's own DX tables, against eccodes, plus
+  hand-built tables messages and the refusals that name a missing local
+  table; `tests/local_tables.rs` checks every bundled key against eccodes'
+  definitions. The manual check arrives with the extension's BUFR page
+  (#1998).
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in

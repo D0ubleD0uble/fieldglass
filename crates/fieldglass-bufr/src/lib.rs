@@ -60,6 +60,15 @@
 //! entries changed over the years, so every Table B and Table D lookup takes
 //! that version.
 //!
+//! Descriptors in the part of each table reserved for local use mean what
+//! the originating center's own tables say. The crate bundles DWD's and
+//! ECMWF's local tables, looked up by the center, sub-center and local
+//! table version section 1 names (`tables::local_table`), and a file may
+//! carry its own tables in DX tables messages (data category 11, with a
+//! zeroed date), as NCEP's do, which the reader applies to the messages
+//! after them (`Message::file_tables`). A local descriptor that no table read defines
+//! is a refusal naming the local table the reader lacks.
+//!
 //! # Features
 //!
 //! - `wmo-tables` (default): Tables B, C and D, and the reader, which needs
@@ -78,6 +87,7 @@
 //! on, come from the WMO's `wmo-im/BUFR4` repository (MIT). The older
 //! definitions of versions 2 to 30 come from the copies in eccodes'
 //! definitions (Apache-2.0), since the WMO repository starts at version 31.
+//! The local tables of DWD and ECMWF come from eccodes' definitions too.
 //! The `NOTICE` file carries both licenses.
 
 #[cfg(feature = "wmo-tables")]
@@ -85,6 +95,8 @@ mod decode;
 mod descriptor;
 #[cfg(feature = "wmo-tables")]
 mod expand;
+#[cfg(feature = "wmo-tables")]
+mod file_tables;
 #[cfg(feature = "wmo-tables")]
 mod message;
 #[cfg(feature = "wmo-tables")]
@@ -95,13 +107,14 @@ pub mod tables;
 
 #[cfg(feature = "wmo-tables")]
 pub use decode::{
-    ElementEntry, Entry, MAX_MESSAGE_DESCRIPTORS, MAX_SUBSET_DESCRIPTORS, NewReference,
-    ReplicationEntry, Subset, Value,
+    ElementEntry, Entry, MAX_MESSAGE_DESCRIPTORS, MAX_SUBSET_DESCRIPTORS,
+    MAX_TABLES_MESSAGE_DESCRIPTORS, NewReference, ReplicationEntry, Subset, Value,
 };
 pub use descriptor::Descriptor;
 #[cfg(feature = "wmo-tables")]
 pub use expand::{
-    Expansion, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, Node, Replication, ReplicationCount,
+    Expansion, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, MAX_SCAN_DESCRIPTORS, Node, Replication,
+    ReplicationCount,
 };
 pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 #[cfg(feature = "wmo-tables")]
