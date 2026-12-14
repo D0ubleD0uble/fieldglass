@@ -401,14 +401,15 @@ fn master_table_10_is_refused_before_any_lookup() {
     assert!(error.to_string().contains("master table 10"), "{error}");
 }
 
+/// A tables message (data category 11) is read for the entries it defines
+/// (`tests/local.rs`); one that defines none is no refusal.
 #[test]
-fn a_tables_message_is_refused() {
+fn a_tables_message_with_no_entries_is_not_refused() {
     let m = only(message(&Spec {
         category: 11,
         ..Spec::default()
     }));
-    assert_eq!(refusal(&m).kind(), RefusalKind::Unsupported);
-    assert!(refusal(&m).reason().contains("category 11"));
+    assert_eq!(m.refusal(), None);
 }
 
 /// Zero subsets and an empty descriptor list are valid: NCEP writes
@@ -748,9 +749,15 @@ fn a_fault_in_a_bundled_table_entry_is_not_the_messages() {
         matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
         "{error:?}"
     );
-    // Version 13's 3 08 015 and 3 08 016 name the local element 0 01 205.
+    // Version 13's 3 08 015 and 3 08 016 name the local element 0 01 205,
+    // which ECMWF's local table version 0 defines; from center 7, which
+    // has no local table bundled, it is undefined.
     for sequence in [308015, 308016] {
-        let m = only(bytes(13, sequence));
+        let mut bytes = bytes(13, sequence);
+        // Edition 4: section 1's octets 5 and 6 are the center.
+        assert_eq!(bytes[8 + 5], 98);
+        bytes[8 + 5] = 7;
+        let m = only(bytes);
         let r = refusal(&m);
         assert_eq!(r.kind(), RefusalKind::Unsupported);
         assert_eq!(r.descriptor(), Some(d(1205)));
