@@ -649,8 +649,10 @@ impl HealpixTemplate {
     ///
     /// A value a code table reserves or codes missing is damage
     /// ([`FieldglassError::Parse`]); a defined value this build does not place
-    /// is [`FieldglassError::UnsupportedSection`].
-    pub(crate) fn placement_refusal(&self) -> Option<FieldglassError> {
+    /// is [`FieldglassError::UnsupportedSection`]. The two variants are the
+    /// only ones returned, so a caller can tell damage from a statement this
+    /// build does not place by the variant alone.
+    pub fn placement_refusal(&self) -> Option<FieldglassError> {
         if self.lon_first == U32_MISSING as f64 / 1.0e6 {
             return Some(FieldglassError::Parse(
                 "GDS template 3.150 codes Lo, the longitude of the first rhomboid, as \
@@ -685,6 +687,64 @@ impl HealpixTemplate {
             ))),
         }
     }
+
+    /// What to tell a reader whose field is drawn turned from the standard
+    /// grid, or `None` when it is not (#2103).
+    ///
+    /// A field is placed turned eastward by `Lo − 45` (#2061), and nothing on
+    /// the map shows that, so this says so: the `Lo` the message states, and
+    /// how far and which way the grid is turned, the shorter way round (a turn
+    /// of exactly 180° reads east). When `Lo` is exactly 0 it adds a second
+    /// sentence. The eccodes GRIB2 sample carries 0, and eccodes up to 2.44
+    /// placed such files as if they stated 45 (ECC-2162), so a file written
+    /// from the sample may hold data meant for the standard grid. Nothing in
+    /// the message tells the two apart; a value other than 0 or 45 cannot come
+    /// from the sample.
+    ///
+    /// `None` for a grid stating 45, or any value a whole number of turns from
+    /// it, which lands as the standard grid does, and for a grid
+    /// [`placement_refusal`](Self::placement_refusal) refuses, which is drawn
+    /// nowhere. The reader's prose, for showing; it may be reworded.
+    pub fn turned_note(&self) -> Option<String> {
+        if self.placement_refusal().is_some() {
+            return None;
+        }
+        // The same reduction `resample_to_global_rotated` makes, so the note
+        // and the placement cannot disagree about whether there is a turn.
+        let east =
+            (self.lon_first - fieldglass_core::healpix::STANDARD_LON_FIRST_DEG).rem_euclid(360.0);
+        if east == 0.0 {
+            return None;
+        }
+        let (by, way) = if east <= 180.0 {
+            (east, "east")
+        } else {
+            (360.0 - east, "west")
+        };
+        let mut note = format!(
+            "this HEALPix grid states {}° as the longitude of its first rhomboid's \
+             center line, where the standard grid has 45°, so it is drawn turned {}° {way}",
+            degrees(self.lon_first),
+            degrees(by),
+        );
+        if self.lon_first == 0.0 {
+            note.push_str(
+                ". Files written from the eccodes GRIB2 sample often state 0° by mistake; \
+                 the data in such a file belongs on the standard grid, 45° east of where \
+                 it is drawn",
+            );
+        }
+        Some(note)
+    }
+}
+
+/// Degrees to the microdegree `Lo` is stated in, without trailing zeros:
+/// `100.5`, `0.000001`, `45`. Every value given here is at least 0.
+fn degrees(value: f64) -> String {
+    format!("{value:.6}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string()
 }
 
 /// GRIB2 §3.101 — the general unstructured grid, which ICON is published on.
