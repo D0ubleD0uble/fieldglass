@@ -439,8 +439,13 @@ export class FieldglassEditorProvider
         // *directory*, and `registerCustomEditorProvider` binds to file patterns
         // — so there is no editor path a folder can arrive by, and the entry
         // point has to be a command.
-        vscode.commands.registerCommand(FieldglassEditorProvider.openStoreCommand, () =>
-          provider.promptOpenZarrStore(),
+        vscode.commands.registerCommand(FieldglassEditorProvider.openStoreCommand, (folder?: unknown, selected?: unknown) =>
+          // From the Explorer menu the clicked folder is the first argument
+          // and the whole selection the second (#2063), and the picker is
+          // skipped. Anything else, as from the palette, asks as before.
+          folder instanceof vscode.Uri
+            ? provider.openZarrStoresFromExplorer(folder, selected)
+            : provider.promptOpenZarrStore(),
         ),
         // Import a color palette table (#236). A command for the same reason
         // as the one above: it acts on no document.
@@ -477,6 +482,43 @@ export class FieldglassEditorProvider
     // Awaited, so a throw while opening reaches the command and is reported,
     // rather than being dropped as an unhandled rejection.
     await this.openZarrStore(storeUri);
+  }
+
+  /** Open the store the Explorer menu was used on, or each store in the
+   *  selection when the clicked folder is one of several selected (#2063).
+   *
+   *  A folder that is not on this machine or its remote, or that is not a
+   *  store when several are selected, is skipped, and one message names what
+   *  was. A single clicked folder that is not a store is reported by
+   *  {@link openZarrStore}, as for the picker.
+   */
+  public async openZarrStoresFromExplorer(clicked: vscode.Uri, selected: unknown): Promise<void> {
+    const native = loadNative();
+    if (!native) return;
+    const chosen = Array.isArray(selected) ? selected.filter((u): u is vscode.Uri => u instanceof vscode.Uri) : [];
+    const several = chosen.length > 1 && chosen.some((u) => u.toString() === clicked.toString());
+    const uris = several ? chosen : [clicked];
+    const toOpen: vscode.Uri[] = [];
+    const skipped: string[] = [];
+    for (const uri of uris) {
+      if (!STORE_SCHEMES.includes(uri.scheme)) {
+        skipped.push(`${uri.toString()} (not on this machine or its remote)`);
+      } else if (several && !native.isStore(uri.fsPath)) {
+        skipped.push(`${uri.fsPath} (not a Zarr store)`);
+      } else {
+        toOpen.push(uri);
+      }
+    }
+    for (const uri of toOpen) await this.openZarrStore(uri);
+    if (skipped.length === 0) return;
+    const schemes = STORE_SCHEMES.map((x) => `${x}:`).join(" or ");
+    await reportProblem("warning", {
+      summary:
+        skipped.length === 1
+          ? `Fieldglass: skipped ${skipped.length} folder, which it can't open as a Zarr store. Details has which.`
+          : `Fieldglass: skipped ${skipped.length} folders, which it can't open as Zarr stores. Details has which.`,
+      details: `Fieldglass opens a Zarr store only from ${schemes}\n${skipped.join("\n")}`,
+    });
   }
 
   /** Open a store the caller has already chosen.
