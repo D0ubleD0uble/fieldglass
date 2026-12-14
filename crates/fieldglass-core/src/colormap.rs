@@ -3,10 +3,10 @@
 //! A colormap is a short list of colors, the anchor stops, blended into a
 //! 256-entry lookup table. [`colormaps`] lists the ones Fieldglass offers, in
 //! picker order: `viridis` (the default, [`default_colormap`]), `plasma`,
-//! `cividis`, `turbo`, `grayscale`, `rdbu`, `brbg` and `coolwarm`. Each is a
-//! [`Colormap`] with a stable name, a label for a picker, a [`ColormapKind`]
-//! that says whether it runs low to high or diverges from a neutral middle,
-//! and its stops. [`Colormap::css_stops`] gives the same stops as CSS, so a
+//! `cividis`, `turbo`, `grayscale`, `rdbu`, `brbg`, `coolwarm`, `balance` and
+//! `phase`. Each is a [`Colormap`] with a stable name, a label for a picker, a
+//! [`ColormapKind`] that says whether it runs low to high, diverges from a
+//! neutral middle or wraps around, and its stops. [`Colormap::css_stops`] gives the same stops as CSS, so a
 //! legend drawn beside the map uses exactly the colors in it. A table read
 //! from a `.cpt` file with [`color_table`](crate::color_table) becomes a
 //! colormap the same way.
@@ -41,7 +41,8 @@ use crate::colormap_tables::COLORMAPS;
 
 /// How a colormap is meant to be read: a sequential ramp runs low → high, a
 /// diverging one runs from one hue through a neutral midpoint to another and
-/// suits anomalies and differences.
+/// suits anomalies and differences, and a cyclic one ends on the color it
+/// starts with and suits an angle such as a wind direction.
 ///
 /// `#[non_exhaustive]`, so a later release can add a kind, such as a stepped
 /// palette with fixed breaks (#1748), without a breaking change. A `match`
@@ -54,6 +55,9 @@ pub enum ColormapKind {
     Sequential,
     /// Two hues either side of a neutral midpoint.
     Diverging,
+    /// A ramp whose two ends are the same color, so the highest value sits
+    /// beside the lowest: 359° beside 1° on a direction drawn over 0–360°.
+    Cyclic,
 }
 
 impl ColormapKind {
@@ -62,6 +66,7 @@ impl ColormapKind {
         match self {
             ColormapKind::Sequential => "sequential",
             ColormapKind::Diverging => "diverging",
+            ColormapKind::Cyclic => "cyclic",
         }
     }
 }
@@ -252,7 +257,7 @@ impl Colormap {
         &self.label
     }
 
-    /// Sequential or diverging.
+    /// Sequential, diverging or cyclic.
     pub fn kind(&self) -> ColormapKind {
         self.kind
     }
@@ -919,14 +924,16 @@ mod tests {
             );
             // A colormap needs at least two anchors to interpolate between.
             assert!(c.anchors.len() >= 2, "{} has too few anchors", c.name());
-            // The ramp must actually go somewhere: ends differ.
+            // The ramp must actually go somewhere: ends differ, or for a
+            // cyclic map, whose ends meet by design, the middle differs from
+            // them (`cyclic_maps_end_on_the_color_they_start_with`).
             let lut = c.lut(false);
-            assert_ne!(
-                &lut[0..3],
-                &lut[765..768],
-                "{} has identical endpoints",
-                c.name()
-            );
+            let far = if c.kind() == ColormapKind::Cyclic {
+                &lut[384..387]
+            } else {
+                &lut[765..768]
+            };
+            assert_ne!(&lut[0..3], far, "{} goes nowhere", c.name());
         }
         // Every map paints a *different* ramp — a copy-paste slip in the
         // generated table would otherwise go unnoticed.
@@ -1033,6 +1040,39 @@ mod tests {
                 "{} ends should be more saturated than its midpoint",
                 c.name()
             );
+        }
+    }
+
+    #[test]
+    fn cyclic_maps_end_on_the_color_they_start_with() {
+        // What makes a cyclic map cyclic: the step from the last entry back to
+        // the first is no bigger than a step between two neighbors, so the
+        // top of the range sits beside the bottom. Pins the kind tag against
+        // the data, and holds that the registry has one (#1972).
+        let cyclic: Vec<_> = colormaps()
+            .iter()
+            .filter(|c| c.kind() == ColormapKind::Cyclic)
+            .collect();
+        assert!(!cyclic.is_empty(), "the registry offers a cyclic map");
+        for c in cyclic {
+            let lut = c.lut(false);
+            let step = |a: usize, b: usize| {
+                (0..3)
+                    .map(|ch| (i32::from(lut[a * 3 + ch]) - i32::from(lut[b * 3 + ch])).abs())
+                    .max()
+                    .unwrap_or(0)
+            };
+            let largest_neighbor_step = (0..255).map(|i| step(i, i + 1)).max().unwrap_or(0);
+            assert!(
+                step(255, 0) <= largest_neighbor_step,
+                "{}: the wrap from entry 255 to 0 steps {} channel levels, more than \
+                 any neighbor step ({largest_neighbor_step})",
+                c.name(),
+                step(255, 0)
+            );
+            // And it is a ramp, not a constant: the far side of the circle
+            // is a different color.
+            assert!(step(0, 128) > 4 * largest_neighbor_step, "{}", c.name());
         }
     }
 

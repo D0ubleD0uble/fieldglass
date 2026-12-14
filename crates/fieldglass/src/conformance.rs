@@ -247,6 +247,11 @@ pub enum Op {
     /// or the refusal naming its candidates (#1071). Both hosts bind it as
     /// `variable(name)`.
     Variable,
+    /// [`Session::findings`]: what the reader found wrong in the file and
+    /// read anyway, each with its rule, place and what the reader did
+    /// (ADR-0022, #2003). Neither host binds it yet, and both skip it with
+    /// that reason.
+    Findings,
 }
 
 /// Everything a runner needs to reproduce one call.
@@ -924,6 +929,10 @@ pub fn cases() -> Vec<Case> {
         push("dimensions", Op::Dimensions, Args::default());
         push("left_out", Op::LeftOut, Args::default());
         push("undrawable", Op::Undrawable, Args::default());
+        // Neither subject has a problem the reader read past, so both answer
+        // an empty list; `geotiff_predictor_ignored/findings` below is the
+        // one that is not (ADR-0022).
+        push("findings", Op::Findings, Args::default());
         for band in 0..*bands {
             push(
                 &format!("decode_slice/{band}"),
@@ -1752,6 +1761,17 @@ pub fn cases() -> Vec<Case> {
         ("unsupported_type/undrawable", &unsupported, Op::Undrawable),
         ("latlon/left_out", &stream, Op::LeftOut),
         ("latlon/undrawable", &stream, Op::Undrawable),
+        // What a reader found wrong and read anyway (ADR-0022, #2003): a
+        // GeoTIFF whose every IFD has a `Predictor` libtiff runs no predictor
+        // with, each ignored and said so, and a message stream and a NetCDF
+        // file, whose readers report no findings yet.
+        (
+            "geotiff_predictor_ignored/findings",
+            &format!("{TIF}hand/predictor_ignored.tif"),
+            Op::Findings,
+        ),
+        ("latlon/findings", &stream, Op::Findings),
+        ("unsupported_type/findings", &unsupported, Op::Findings),
         // Dimensions are shared names over arrays: a NetCDF-4 file that leaves
         // arrays out still lists them, and a message stream has none (#1205).
         ("unsupported_type/dimensions", &unsupported, Op::Dimensions),
@@ -3122,6 +3142,7 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
         Op::Dimensions => value_of(&session.dimensions()),
         Op::VectorPairing => value_of(&session.vector_pairing(case.args.index, case.args.index_v)?),
         Op::LeftOut => value_of(&session.left_out()),
+        Op::Findings => value_of(&session.findings()),
         Op::Undrawable => value_of(&session.undrawable()),
         Op::DecodeSlice => {
             // Missing rather than defaulted, for the reason `combine_op` is: a

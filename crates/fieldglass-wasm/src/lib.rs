@@ -61,7 +61,8 @@
 
 use fieldglass::{
     ContourOptions, DecodeOptions, DisplayDecodeOptions, DisplayField, Field, Isoline, LineRequest,
-    LonLatIsoline, MessageFilter, PaletteOptions, Session, SliceRequest, Stats, WarpOptions,
+    LonLatIsoline, MessageFilter, PaletteOptions, PaletteSubject, Session, SliceRequest, Stats,
+    WarpOptions,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -352,6 +353,19 @@ impl Fields for PaletteOptions {
     ];
 }
 
+impl Fields for PaletteSubject {
+    const FIELDS: &'static [&'static str] = &[
+        "units",
+        "standardName",
+        "parameter",
+        "longName",
+        "validRange",
+        "fingerprint",
+        "cellMethods",
+        "combineOp",
+    ];
+}
+
 impl Fields for ContourOptions {
     const FIELDS: &'static [&'static str] = &["min", "max", "center", "scale"];
 }
@@ -425,6 +439,30 @@ fn closed(what: &str) -> JsValue {
 #[wasm_bindgen(js_name = combineOps, unchecked_return_type = "CombineOpInfo[]")]
 pub fn combine_ops() -> Result<JsValue, JsValue> {
     to_js(&fieldglass::combine_ops())
+}
+
+/// The palette a field is drawn with when the user has chosen none, or `null`
+/// when it has none of its own (#1972): a difference (`combineOp` `a_minus_b`
+/// or `b_minus_a`) gets the diverging `balance` centered on 0, and a
+/// direction (degree `units`, and a `standardName`, a `longName` when there
+/// is no standard name, or a GRIB `parameter` name with the word "direction",
+/// and not a statistic such as a spread by its `fingerprint` or its
+/// `cellMethods`) the cyclic `phase` over 0 to 360, or over its `validRange`
+/// when that is one turn.
+///
+/// `fieldglass::default_palette`'s answer, so this host and the VS Code one
+/// agree. Apply it where the user has not chosen: `colormap` when the page
+/// names none, and `rangeMin`, `rangeMax` and `rangeCenter` (as `min`, `max`
+/// and `center` of `PaletteOptions`) when the page gives no end and no center.
+/// Throws `invalid_option` for a `combineOp` that is not one of
+/// `combineOps()`'s tags, a key the subject does not take, or a subject that
+/// is not an object. `{}` is a subject with nothing known, and answers `null`.
+#[wasm_bindgen(js_name = defaultPalette, unchecked_return_type = "PaletteDefault | null")]
+pub fn default_palette(
+    #[wasm_bindgen(unchecked_param_type = "PaletteSubject")] subject: JsValue,
+) -> Result<JsValue, JsValue> {
+    let subject: PaletteSubject = request(subject, "palette subject")?;
+    to_js(&fieldglass::default_palette(&subject).map_err(throw)?)
 }
 
 /// An open file. Holds the bytes and the parsed message index, nothing else.

@@ -8,7 +8,7 @@ use fieldglass_core::bytes::{FileCursor, find_forward, read_at, read_head};
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 
 use crate::Descriptor;
-use crate::decode::{Decoder, Subset};
+use crate::decode::{Decoder, Layout, Subset};
 use crate::expand::{self, Expansion};
 use crate::message::{DataDescription, Identification, Message, Refusal, TypicalTime, Year};
 
@@ -39,9 +39,29 @@ const TABLES_CATEGORY: u8 = 11;
 pub struct BufrReader<S = Vec<u8>> {
     source: S,
     messages: Vec<Message>,
-    /// Where each message's subsets start, found the first time one of its
-    /// subsets is read (ADR-0020 decision 5).
-    starts: Vec<OnceLock<Starts>>,
+    /// What the first read of one of each message's subsets found
+    /// (ADR-0020 decision 5).
+    walked: Vec<OnceLock<Walked>>,
+}
+
+/// What the first walk of a message's section 4 found.
+#[derive(Debug)]
+enum Walked {
+    Uncompressed(Starts),
+    Compressed(Shared),
+}
+
+/// What every subset of a compressed message shares: the same descriptors,
+/// replication counts included, so one walk checks them all.
+#[derive(Debug)]
+struct Shared {
+    /// What one subset's walk visits, counted as
+    /// [`MAX_SUBSET_DESCRIPTORS`](crate::MAX_SUBSET_DESCRIPTORS) counts it.
+    walk: u64,
+    /// Why the subsets can't be read, when they can't: section 4 ends
+    /// early, the subsets disagree on a delayed replication count, or a
+    /// bound is passed.
+    failure: Option<Refusal>,
 }
 
 /// Where an uncompressed message's subsets start in section 4, as far as
@@ -85,11 +105,11 @@ impl<S: ByteSource> BufrReader<S> {
     /// opens with no messages. The only error is one the source returns.
     pub fn from_source(source: S) -> Result<Self, FieldglassError> {
         let messages = scan(&source)?;
-        let starts = messages.iter().map(|_| OnceLock::new()).collect();
+        let walked = messages.iter().map(|_| OnceLock::new()).collect();
         Ok(Self {
             source,
             messages,
-            starts,
+            walked,
         })
     }
 
@@ -159,19 +179,30 @@ impl<S: ByteSource> BufrReader<S> {
     /// Subset `subset` of message `index`, counting both from 0: one
     /// report, as its entries.
     ///
-    /// The first call for a message reads its section 4 once through, to
-    /// find where each subset starts, and keeps those places, so a later
-    /// call reads only its own subset's bits.
+    /// A compressed message's subset reads exactly as it would from the
+    /// same message uncompressed. Each element is stored once for all the
+    /// subsets, as a local reference value, an increment width, and one
+    /// increment per subset (Regulation 94.6.3, note 2), and the subset's
+    /// value is the reference plus its increment.
+    ///
+    /// The first call for an uncompressed message reads its section 4 once
+    /// through, to find where each subset starts, and keeps those places,
+    /// so a later call reads only its own subset's bits. The first call for
+    /// a compressed message walks its section 4 once to check it, every
+    /// subset's delayed replication counts included; each call then reads
+    /// the whole section, stepping over the other subsets' increments.
     ///
     /// An error when the message has a [`refusal`](Message::refusal), when
-    /// it is compressed (not read yet), when `subset` is not below its
-    /// subset count ([`FieldglassError::OutOfRange`]), and when its data
-    /// can't be read: section 4 ends inside a subset, an operator gives an
-    /// element a width the reader can't read, or the replications resolve
+    /// `subset` is not below its subset count
+    /// ([`FieldglassError::OutOfRange`]), and when its data can't be read:
+    /// section 4 ends inside a subset, an operator gives an element a width
+    /// the reader can't read, a compressed message's subsets disagree on a
+    /// delayed replication count (malformed), or the replications resolve
     /// past [`MAX_SUBSET_DESCRIPTORS`](crate::MAX_SUBSET_DESCRIPTORS) or
-    /// [`MAX_MESSAGE_DESCRIPTORS`](crate::MAX_MESSAGE_DESCRIPTORS). A subset
-    /// after one that can't be read can't be found, and fails with that
-    /// subset's cause.
+    /// [`MAX_MESSAGE_DESCRIPTORS`](crate::MAX_MESSAGE_DESCRIPTORS). In an
+    /// uncompressed message, a subset after one that can't be read can't be
+    /// found, and fails with that subset's cause. In a compressed one, a
+    /// fault found by the check fails every subset.
     pub fn subset(&self, index: usize, subset: usize) -> Result<Subset, FieldglassError> {
         let message = self.message(index)?;
         let located = |e: FieldglassError| {
@@ -189,11 +220,6 @@ impl<S: ByteSource> BufrReader<S> {
                 "sections 1 to 4 were not read".into(),
             )));
         };
-        if description.compressed {
-            return Err(located(FieldglassError::UnsupportedSection(
-                "the message is compressed, which this reader doesn't decode yet".into(),
-            )));
-        }
         let count = usize::from(description.subset_count);
         if subset >= count {
             return Err(FieldglassError::OutOfRange {
@@ -215,12 +241,35 @@ impl<S: ByteSource> BufrReader<S> {
             expand::expand(descriptors, version).map_err(|refusal| located(refusal.to_error()))?;
         // Section 4's data, after its four-octet header.
         let data = ByteRange::new(data.start + 4, data.len.saturating_sub(4));
-        let starts = match self.starts[index].get() {
-            Some(starts) => starts,
+        let walked = match self.walked[index].get() {
+            Some(walked) => walked,
             None => {
                 let bytes = read_at(&self.source, data.start, checked(data.len)?)?;
-                let found = find_starts(&bytes, &expansion, version, count);
-                self.starts[index].get_or_init(|| found)
+                let found = if description.compressed {
+                    Walked::Compressed(check_compressed(&bytes, &expansion, version, count))
+                } else {
+                    Walked::Uncompressed(find_starts(&bytes, &expansion, version, count))
+                };
+                self.walked[index].get_or_init(|| found)
+            }
+        };
+        let starts = match walked {
+            Walked::Uncompressed(starts) => starts,
+            Walked::Compressed(shared) => {
+                if let Some(refusal) = &shared.failure {
+                    return Err(located(subset_error(subset, &refusal.reason, refusal)));
+                }
+                let bytes = read_at(&self.source, data.start, checked(data.len)?)?;
+                let layout = Layout::Compressed {
+                    subsets: count as u64,
+                    subset: subset as u64,
+                    check: false,
+                };
+                // Each subset before this one walks as far.
+                let spent = shared.walk.saturating_mul(subset as u64);
+                return Decoder::new(&bytes, 0, layout, version, spent)
+                    .subset::<true>(&expansion)
+                    .map_err(|refusal| located(subset_error(subset, &refusal.reason, &refusal)));
             }
         };
         let Some(&(start, spent)) = starts.at.get(subset) else {
@@ -250,9 +299,28 @@ impl<S: ByteSource> BufrReader<S> {
             data.start + first,
             checked(end.div_ceil(8) - first)?,
         )?;
-        Decoder::new(&bytes, start % 8, version, spent)
+        Decoder::new(&bytes, start % 8, Layout::Uncompressed, version, spent)
             .subset::<true>(&expansion)
             .map_err(|refusal| located(subset_error(subset, &refusal.reason, &refusal)))
+    }
+}
+
+/// Walk a compressed message of `count` subsets through `data`, section 4
+/// after its header, once: every element's increments are stepped over, and
+/// every delayed replication factor's are read to check the subsets agree.
+/// The subsets share every count, so what this walk reads is what each
+/// subset's does.
+fn check_compressed(data: &[u8], expansion: &Expansion, version: u8, count: usize) -> Shared {
+    let layout = Layout::Compressed {
+        subsets: count as u64,
+        subset: 0,
+        check: true,
+    };
+    let mut decoder = Decoder::new(data, 0, layout, version, 0);
+    let failure = decoder.subset::<false>(expansion).err();
+    Shared {
+        walk: decoder.spent_on_subset(),
+        failure,
     }
 }
 
@@ -260,7 +328,7 @@ impl<S: ByteSource> BufrReader<S> {
 /// 4 after its header, to find where each starts.
 fn find_starts(data: &[u8], expansion: &Expansion, version: u8, count: usize) -> Starts {
     let mut at = Vec::new();
-    let mut decoder = Decoder::new(data, 0, version, 0);
+    let mut decoder = Decoder::new(data, 0, Layout::Uncompressed, version, 0);
     for subset in 0..count {
         at.push((decoder.position(), decoder.spent()));
         if let Err(refusal) = decoder.subset::<false>(expansion) {

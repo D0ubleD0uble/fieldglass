@@ -969,7 +969,7 @@
       ]
     },
     "ErrorLocation": {
-      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::FieldglassErrorLocation`].",
+      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. A\n[`Finding`](crate::Finding) says where it is with these fields too, and\nadds a byte length and an object beside them (ADR-0022). Built from the\nreader's\n[`fieldglass_core::FieldglassErrorLocation`].",
       "properties": {
         "byteOffset": {
           "description": "Where the failing part starts, within the bytes the reader was given:\nthe section's first byte when [`section`](Self::section) is known,\nelse the message's. For a reader opened on one message it counts from\nthat message's start, not the file's.",
@@ -1217,6 +1217,88 @@
         "stats",
         "parameter",
         "units"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "description": "Something a reader found wrong in a file: the rule, where, how bad, and\nwhat the reader did about it.\n\nThe wire form of [`fieldglass_core::Finding`].",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ReaderAction",
+          "description": "What the reader did."
+        },
+        "byteLength": {
+          "description": "How many bytes, from the location's `byteOffset`, the finding covers.\n`null` when the reader does not know.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "expected": {
+          "description": "What the rule allows there, as text. `null` when there is no one value\nto show.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "found": {
+          "description": "The value the file has, as text. `null` when there is no one value to\nshow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/ErrorLocation",
+          "description": "Where it is, in the terms an error gives a place."
+        },
+        "message": {
+          "description": "What was wrong, in words.",
+          "type": "string"
+        },
+        "object": {
+          "description": "What within the location the finding is about, in the format's own\nterms: a TIFF tag (`tag 317`), a store key, an object's path. `null`\nwhen the location says it all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "The [`id`](Rule::id) of the rule the file broke. Look it up in\n[`rules`] for its title and references.",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "description": "How bad it is. A finding [`Session::findings`](crate::Session::findings)\nreturns has the severity its [`action`](Self::action) implies\n([`ReaderAction::severity`])."
+        },
+        "unlisted": {
+          "description": "How many more findings of this rule the reader found in the file and\ndid not list, past the most it lists of one rule. 0 but on the last\nfinding listed of a rule that had more.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used": {
+          "description": "What the reader read in place of [`found`](Self::found) when it\nrepaired. `null` otherwise, and when it does not know.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rule",
+        "severity",
+        "action",
+        "location",
+        "byteLength",
+        "object",
+        "found",
+        "expected",
+        "used",
+        "unlisted",
+        "message"
       ],
       "type": "object"
     },
@@ -3136,6 +3218,56 @@
         }
       ]
     },
+    "PaletteDefault": {
+      "description": "The palette a field is drawn with when the user has chosen none, and\nwhy: what [`crate::default_palette`] answers (#1972).\n\nA host applies it only where the user has not chosen: the colormap\nwhen none is picked, and the range when neither end and no center is\ngiven and the scale is linear. [`PaletteDefault::apply_to_render`] and\n[`PaletteDefault::apply_to_palette`] are that rule for each options type.",
+      "properties": {
+        "colormap": {
+          "description": "The colormap's name, one of `fieldglass::colormaps()`.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Why, worded for the legend beside the map's name: `diverging,\ncentered on 0: difference` or `cyclic: direction`. Display\nwording, which can change in any release; branch on\n[`reason`](Self::reason).",
+          "type": "string"
+        },
+        "rangeCenter": {
+          "description": "The value the range is centered on, or `null` for none: `0` for a\ndifference, so the range is symmetric about it and its middle\ncolor sits on \"no change\".",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rangeMax": {
+          "description": "The high end, as [`range_min`](Self::range_min). `360` for a\ndirection.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rangeMin": {
+          "description": "The low end of the range to draw over, or `null` to take it from\nthe data. `0` for a direction.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/PaletteReason",
+          "description": "Why the field has a default of its own."
+        }
+      },
+      "required": [
+        "colormap",
+        "reason",
+        "rangeMin",
+        "rangeMax",
+        "rangeCenter",
+        "note"
+      ],
+      "type": "object"
+    },
     "PaletteOptions": {
       "additionalProperties": false,
       "description": "Color, decided once in Rust and exported as data.",
@@ -3205,6 +3337,95 @@
           ],
           "default": "linear",
           "description": "Linear or log10. Left out or `null`, linear."
+        }
+      },
+      "type": "object"
+    },
+    "PaletteReason": {
+      "description": "Why a field has a default palette of its own (#1972).\n\nA host shows it beside the legend, so a user who sees a map they did\nnot choose knows why. A later release may add a reason, as the full\nclassifier of #1063 would; a host keeps a wording for one it does not\nknow.",
+      "oneOf": [
+        {
+          "const": "difference",
+          "description": "A difference of two fields, A − B or B − A: signed about zero, so\nit is drawn diverging, centered on 0.",
+          "type": "string"
+        },
+        {
+          "const": "direction",
+          "description": "A direction, such as the direction a wind blows from: an angle on\na circle, so it is drawn with a cyclic map, on which 359° sits\nbeside 1°.",
+          "type": "string"
+        }
+      ]
+    },
+    "PaletteSubject": {
+      "additionalProperties": false,
+      "description": "What [`default_palette`] reads about a field: its units, its CF\n`standard_name`, the name its GRIB parameter table gives it, what was done\nto make it, and the combine that made it, each `None` when there is none.\n\nA host fills it from what it already holds: `MessageInfo::units`,\n`MessageInfo::parameter` and `MessageInfo::fingerprint` for a GRIB\nmessage; `VariableInfo::units`, `standard_name`, `long_name`,\n`valid_range` and `cell_methods` for a variable; and the Compare\noperation's wire tag when the map is a combine. It passes them as read:\n[`default_palette`] makes every judgment itself.\n\n`#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.",
+      "properties": {
+        "cellMethods": {
+          "description": "The variable's CF `cell_methods` (`VariableInfo::cell_methods`),\nwhich says the same for a NetCDF or Zarr variable. `None` for a GRIB\nmessage, or a variable that states none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "combineOp": {
+          "description": "The combine the field came from, as one of the `value` tags\n`fieldglass::combine_ops` lists (`\"a_minus_b\"`), or `None` for a field\nas read. A combine's result is judged by the combine alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageFingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The GRIB message's fingerprint (`MessageInfo::fingerprint`), whose\nproduct template and time-range codes say whether the message is a\nstatistic that is not a value of its parameter, such as a spread.\n`None` for a variable. Declared as a message listing returns it, every\nkey present, since a host passes that back unchanged."
+        },
+        "longName": {
+          "description": "The variable's `long_name`, read in place of the `standard_name` when\nit has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parameter": {
+          "description": "The parameter's name, as its GRIB table gives it\n(`MessageInfo::parameter`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standardName": {
+          "description": "The variable's CF `standard_name`. A GRIB message has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "units": {
+          "description": "The field's units, as the message or the variable states them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "validRange": {
+          "description": "The variable's valid range in physical units, low end first\n(`VariableInfo::valid_range`). A direction whose range is one turn\n(−180 to 180, say) is drawn over it rather than over 0 to 360.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -3816,6 +4037,54 @@
       ],
       "type": "object"
     },
+    "ReaderAction": {
+      "description": "What a reader did about a finding.",
+      "oneOf": [
+        {
+          "const": "refused",
+          "description": "Refused it, with an error.",
+          "type": "string"
+        },
+        {
+          "const": "repaired",
+          "description": "Read it with a value it worked out in place of the one the file has.",
+          "type": "string"
+        },
+        {
+          "const": "ignored",
+          "description": "Read past it: a value, a tag or the rest of a chain left out.",
+          "type": "string"
+        },
+        {
+          "const": "read_as_written",
+          "description": "Read it as written.",
+          "type": "string"
+        }
+      ]
+    },
+    "Reference": {
+      "description": "One document a [`Rule`] cites: which part, which edition, and a link to it.\n\nThe wire form of [`fieldglass_core::Reference`].",
+      "properties": {
+        "edition": {
+          "description": "The edition or version cited.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The document and its section or table, such as \"TIFF 6.0 Section 2,\nImage File Directory\".",
+          "type": "string"
+        },
+        "url": {
+          "description": "A link to that edition's section or table, as deep as the source\nallows.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "edition",
+        "url"
+      ],
+      "type": "object"
+    },
     "RenderOptions": {
       "additionalProperties": false,
       "description": "How a field should be projected and painted.\n\nEvery choice is typed (#1075): a [`Projection`], a [`ProjectionPreset`], a\n[`Resampling`], an [`Orientation`], a [`ScaleMode`] and a\n[`ColormapChoice`]. A JavaScript host sends their names as strings, and a\nname that is not one is refused with the nearest suggested, never read as a\ndefault.\n\n`#[non_exhaustive]`, like every other option struct here: build one with\n[`new`](Self::new) and the `with_*` setters.\n\nA key this does not take is refused, not ignored. An unknown preset is\nanswered with the nearest of every preset, since serde reads the keys in\nthe order they come; [`ProjectionPreset::parse_for`] reads one against its\nprojection's own.",
@@ -4003,6 +4272,32 @@
         }
       ]
     },
+    "Rule": {
+      "description": "A rule of a file format, with the documents it comes from.\n\nThe wire form of [`fieldglass_core::Rule`]. A [`Finding`] names its rule\nby [`id`](Self::id), and [`rules`] lists each rule once, so the title and\nreferences cross once however many findings cite them.",
+      "properties": {
+        "id": {
+          "description": "The rule's stable name, lowercase and dot-separated, starting with the\nformat: `tiff.ifd.chain`. A limit of a reader's own, not a rule of the\nformat, starts with `fieldglass.`. An id keeps its meaning once\npublished.",
+          "type": "string"
+        },
+        "references": {
+          "description": "Where the rule is written down. Every rule in [`rules`] cites at\nleast one document.",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "type": "array"
+        },
+        "title": {
+          "description": "The rule in one sentence.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "references"
+      ],
+      "type": "object"
+    },
     "ScaleMode": {
       "description": "`core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive\n`JsonSchema`, so the names are restated here, and\n`the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.",
       "oneOf": [
@@ -4014,6 +4309,26 @@
         {
           "const": "log10",
           "description": "Color position is `log10(value)`'s position in the range; a\nnon-positive value paints as missing.",
+          "type": "string"
+        }
+      ]
+    },
+    "Severity": {
+      "description": "How bad a finding is: what the reader's action implies.",
+      "oneOf": [
+        {
+          "const": "fatal",
+          "description": "The reader refused what the finding is about: the file, a message, an\narray. Nothing of it was read.",
+          "type": "string"
+        },
+        {
+          "const": "repaired",
+          "description": "The input was wrong and the reader read it anyway, by changing or\nleaving out part of it. What was read is not exactly what the file\nsays.",
+          "type": "string"
+        },
+        {
+          "const": "suspicious",
+          "description": "The input breaks a rule but was read as written.",
           "type": "string"
         }
       ]
@@ -4636,6 +4951,13 @@
             "null"
           ]
         },
+        "cellMethods": {
+          "description": "The variable's CF `cell_methods` (§7.3) as written, trimmed, or\n`None` when it states none or a blank one: what was done to make\nits values, such as `time: mean`. `PaletteSubject::cell_methods`\n(#1972).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "coordinatesNotWritten": {
           "description": "Which chunks of the coordinates the variable opens on the store\nnever wrote, and the fill value they read as, or `None` (#1305).\n\nA Zarr chunk the store holds no object for is the array's\n`fill_value`, as the Zarr spec says, and zarr-python leaves a\nchunk that is all fill unwritten on purpose. So a coordinate\nchunk the store never wrote is placed at its fill value: a\nlongitude chunk with fill 0 is a column at 0°, which is right when\nthe coordinate really is 0 there and a stripe at the prime\nmeridian when it is not. This says so beside the variable,\nwhichever it is: `the store holds no \"lon/c/0\", so those values\nof \"lon\" are its fill value, 0`, one clause per coordinate,\njoined by `; `. A fill value the coordinate's own `_FillValue` or\n`missing_value` calls missing is no position, and the slice is\nrefused instead.\n\nThe coordinates are the 1-D arrays of the two axes the variable\nopens on ([`Self::default_y_dim`] and [`Self::default_x_dim`]).\nA chunk is named only when the host gave the store its answer: a\nwhole store on disk, or a browser host's map with the chunk as\n`null` (a 404). One not yet fetched is not known to be unwritten\nand is not named, so a host that lists again after fetching\n`coordinateChunks` sees it. `None` for a NetCDF file, whose reader\ndoes not say which chunks were never written. The reader's prose,\nfor showing; it may be reworded.",
           "type": [
@@ -4699,6 +5021,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "longName": {
+          "description": "The variable's `long_name`, trimmed, or `None` when it states none\nor a blank one: `PaletteSubject::long_name` (#1972).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "description": "The variable's name, path-qualified for a nested group.",
           "type": "string"
@@ -4712,6 +5041,13 @@
         },
         "placedByName": {
           "description": "Which of the coordinates this variable is placed by are read as\nlatitude or longitude from their names alone, because the reader\nlost the attributes that would say, or `None` (#1687).\n\nA coordinate named `lat`, `lon`, `y`, `x` and a few more is read as\nlatitude or longitude when its `units`, `standard_name` and `axis`\nsay nothing, as in 0.6.0. A projected `x` in meters whose `units`\nand `standard_name` were lost is then drawn as longitude degrees,\nand this says so beside the variable:\n`\"x\" is read as longitude from its name alone: its attributes\n\"standard_name\", \"units\" were not read`, one such clause per\ncoordinate, joined by `; `. The coordinates are each axis's 1-D\ncoordinate array and the 2-D pair the variable's `coordinates`\nattribute names. The reader's prose, for showing; it may be\nreworded.\n\nValues no latitude or longitude can hold, such as `x` running\nfrom -2000 to 2000, place nothing, and when they leave the slice\nthe variable opens on unplaced, a 1-D axis's clause says so\n(#1719): `…were not read, and its values run from -2000 to 2000,\nmore than twice around the globe, so the field is not placed on\nthe map by it`. A latitude has to lie in -90 to 90, and a 1-D\nlongitude axis may run at most twice around the globe and stay\ninside -720 to 720.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standardName": {
+          "description": "The variable's CF `standard_name`, trimmed, or `None` when it\nstates none or a blank one. What a host passes as\n`PaletteSubject::standard_name` for the variable's default palette\n(#1972).",
           "type": [
             "string",
             "null"
@@ -4735,6 +5071,19 @@
           ],
           "description": "Why a read of this variable fails in this build, or `None` when\nits storage is one this build decodes (#1136).\n\nFound when the container is opened, from what it states about\nthe variable's storage, without reading a chunk: a Zarr array\nwhose codec chain this build does not decode, such as `bz2`, or\nan HDF5 dataset stored through a filter it does not undo, such as\nscale-offset. The variable stays in the list at its own index,\nand [`crate::Session::undecodable`] names it too. Reading a slice\nof it fails with the error `reason` gives. A host shows it in the\npicker and does not offer to draw it."
         },
+        "validRange": {
+          "description": "The variable's valid range in physical units, low end first:\n`valid_range`, or `valid_min` and `valid_max`, unpacked by\n`scale_factor` and `add_offset` as its values are. `None` unless\nboth ends are stated. `PaletteSubject::valid_range` (#1972).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "wholeNumbers": {
           "description": "Whether the variable's values are whole numbers as a reader sees\nthem (#1950): its element type is an integer and any\n`scale_factor` and `add_offset` are whole numbers, so a slice's\nvalues are integers carried as numbers. A host writes them without\ndecimals, `799` and not `799.00`. `false` for a float, and for an\ninteger with a fractional scale or offset, whose unpacked values\nare physical quantities.",
           "type": "boolean"
@@ -4747,6 +5096,10 @@
         "dtype",
         "wholeNumbers",
         "units",
+        "standardName",
+        "longName",
+        "validRange",
+        "cellMethods",
         "detectedYDim",
         "detectedXDim",
         "defaultYDim",
@@ -5182,6 +5535,7 @@
       "Error",
       "ErrorLocation",
       "Field",
+      "Finding",
       "FullDetail",
       "Georef",
       "GridSupport",
@@ -5201,7 +5555,10 @@
       "MessageProbe",
       "Orientation",
       "OutOfRange",
+      "PaletteDefault",
       "PaletteOptions",
+      "PaletteReason",
+      "PaletteSubject",
       "Placement",
       "Positive",
       "Probe",
@@ -5215,7 +5572,9 @@
       "RangeRefusalReason",
       "RangeSource",
       "Raster",
+      "Reference",
       "RenderOptions",
+      "Rule",
       "SliceRequest",
       "SourceFormat",
       "SpectralTruncation",

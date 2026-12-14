@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
 export type {
   Addressing,
@@ -43,6 +43,9 @@ export type {
   MessageInfo,
   MessageListing,
   ListedGrid,
+  PaletteDefault,
+  PaletteReason,
+  PaletteSubject,
   Placement,
   ProbeMethod,
   ProbeProvenance,
@@ -237,7 +240,7 @@ export interface RenderOptions {
 export interface ColormapInfo {
   name: string;
   label: string;
-  kind: "sequential" | "diverging";
+  kind: "sequential" | "diverging" | "cyclic";
   stops: string[];
 }
 
@@ -695,6 +698,12 @@ export interface FieldglassNative {
   parseColorTable(text: string): ParsedColorTable;
   /** The field-combine op vocabulary, in menu order (#342). */
   combineOps(): CombineOpInfo[];
+  /** The palette a field is drawn with when the user has chosen none, or
+   *  `null` when it has none of its own (#1972): a difference gets `balance`
+   *  centered on 0, a direction `phase` over 0 to 360. Rust's rule, which the
+   *  browser module's `defaultPalette` answers by too. Throws
+   *  `invalid_option` for an unknown `combineOp` or key. */
+  defaultPalette(subject: PaletteSubject): PaletteDefault | null;
   /** The message table's label for a `MessageInfo.packing` identifier, e.g.
    *  `"Second-order (SPD-2)"`; an identifier with no label comes back as
    *  itself. */
