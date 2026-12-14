@@ -344,6 +344,11 @@ const OPS_THIS_BINDING_DOES_NOT_BIND = new Map([
   // ADR-0022: a method both hosts share is added to tools/check_js_api.py's
   // SHARED list before either host binds it.
   ['findings', 'the browser module does not bind Session::findings yet'],
+  // #1528: the view document and its PNG chunk are read and written by the
+  // Node addon only; the browser module builds without the `view` feature.
+  ['readView', 'the browser module does not bind fieldglass::read_view'],
+  ['viewInPng', 'the browser module does not bind fieldglass::view_in_png'],
+  ['pngWithView', 'the browser module does not bind fieldglass::png_with_view'],
 ]);
 
 /** The listed ops `handle` has a method for: each one is a skip that should

@@ -199,6 +199,23 @@ pub enum Error {
         /// [`crate::Session::variables`] lists them.
         candidates: Vec<String>,
     },
+    /// A view document (#1528) this build does not read: not JSON, not an
+    /// object, a version it does not read, or a value it refuses, such as a
+    /// name no list holds or a latitude past a pole. Also a PNG view chunk
+    /// that holds such a document, or a PNG with two view chunks.
+    ///
+    /// The document is refused whole rather than read in part, since a view
+    /// read in part would draw something its writer did not ask for.
+    #[non_exhaustive]
+    InvalidView {
+        /// What is wrong with it, in prose.
+        detail: String,
+        /// The version the document states, when that is newer than this
+        /// build reads: a newer Fieldglass wrote it, and updating reads it.
+        /// `null` for every other refusal.
+        #[serde(default, rename = "newerVersion")]
+        newer_version: Option<u32>,
+    },
 }
 
 /// Where an error happened, as the hosts carry it (#1072).
@@ -454,6 +471,27 @@ impl Error {
         }
     }
 
+    /// [`Self::InvalidView`] with `detail`.
+    pub fn invalid_view(detail: impl Into<String>) -> Self {
+        Self::InvalidView {
+            detail: detail.into(),
+            newer_version: None,
+        }
+    }
+
+    /// [`Self::InvalidView`] for a document of `version`, newer than the
+    /// version `reads`, the one this build reads.
+    #[must_use]
+    pub fn newer_view(version: u32, reads: u32) -> Self {
+        Self::InvalidView {
+            detail: format!(
+                "the view is version {version}, written by a newer Fieldglass; this build reads \
+                 version {reads}"
+            ),
+            newer_version: Some(version),
+        }
+    }
+
     /// The refused color range this error carries, if it is one (#1155).
     pub fn range_refusal(&self) -> Option<&crate::api::RangeRefusal> {
         match self {
@@ -525,6 +563,10 @@ impl Error {
             Self::AmbiguousVariable { .. } => {
                 Some("ask for one of the candidates by its whole name".to_string())
             }
+            Self::InvalidView {
+                newer_version: Some(_),
+                ..
+            } => Some("update Fieldglass to read it".to_string()),
             _ => None,
         }
     }
@@ -544,6 +586,7 @@ impl Error {
             Self::NotFetched { .. } => "not_fetched",
             Self::NoSuchVariable { .. } => "no_such_variable",
             Self::AmbiguousVariable { .. } => "ambiguous_variable",
+            Self::InvalidView { .. } => "invalid_view",
         }
     }
 
@@ -638,6 +681,7 @@ impl std::fmt::Display for Error {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::InvalidView { detail, .. } => format!("not a view this build reads: {detail}"),
         };
         f.write_str(&text)
     }
@@ -780,6 +824,7 @@ mod tests {
             Error::not_fetched(vec!["t/0.0".into()]),
             Error::no_such_variable("t2m"),
             Error::ambiguous_variable("t2m", vec!["a/t2m".into(), "b/t2m".into()]),
+            Error::invalid_view("x"),
         ];
         for e in &all {
             match e {
@@ -793,7 +838,8 @@ mod tests {
                 | Error::InvalidOption { .. }
                 | Error::NotFetched { .. }
                 | Error::NoSuchVariable { .. }
-                | Error::AmbiguousVariable { .. } => {}
+                | Error::AmbiguousVariable { .. }
+                | Error::InvalidView { .. } => {}
             }
         }
         all

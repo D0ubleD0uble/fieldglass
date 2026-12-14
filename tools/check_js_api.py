@@ -115,6 +115,10 @@ NAPI_ONLY_FUNCTIONS: dict[str, str] = {
     "parseColorTable": "the color-table import",
     "packingLabel": "the message table's packing column",
     "typesetUnits": "the extension's units typesetting (ADR-0007) over a listing's raw units",
+    "readView": "the extension opens a saved view (#1528); the browser module builds without `view`",
+    "writeView": "the extension saves a view (#1528); the browser module builds without `view`",
+    "pngWithView": "the extension's PNG export carries its view (#1528)",
+    "viewInPng": "the extension reads a view back from an exported PNG (#1528)",
 }
 WASM_ONLY: dict[str, str] = {
     "free": "wasm-bindgen's own release, which `close` also is",
