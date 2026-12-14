@@ -40,6 +40,9 @@ REPO = Path(__file__).resolve().parent.parent
 TABLE = REPO / "crates" / "fieldglass" / "schema" / "rules.json"
 MAX_REDIRECTS = 5
 TIMEOUT_SECONDS = 30
+# The most of a page read to find an anchor in. The pages cited are well under
+# a megabyte; a server that sends more is not read to the end.
+MAX_BODY_BYTES = 8 * 1024 * 1024
 USER_AGENT = "fieldglass-rule-links"
 
 
@@ -51,6 +54,12 @@ class Response:
         self.status = status
         self.content_type = content_type
         self.body = body
+
+
+def read_capped(resp: object, cap: int = MAX_BODY_BYTES) -> bytes:
+    """At most `cap` bytes of a response's body. An anchor past the cap is
+    reported missing, which is the safe way to be wrong."""
+    return resp.read(cap)  # type: ignore[attr-defined]
 
 
 def fetch(url: str, want_body: bool) -> Response:
@@ -80,7 +89,7 @@ def fetch(url: str, want_body: bool) -> Response:
                     return Response(resp.status)
                 url = urljoin(url, location)
                 continue
-            body = resp.read() if want_body and resp.status == 200 else b""
+            body = read_capped(resp) if want_body and resp.status == 200 else b""
             return Response(resp.status, resp.getheader("Content-Type", ""), body)
         finally:
             conn.close()

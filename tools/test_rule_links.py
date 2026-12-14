@@ -122,6 +122,13 @@ class LinkTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
+    def test_a_body_is_read_only_up_to_the_cap(self) -> None:
+        import io
+
+        body = io.BytesIO(b"x" * 100)
+        self.assertEqual(rule_links.read_capped(body, cap=10), b"x" * 10)
+        self.assertEqual(body.tell(), 10)
+
     def test_the_recorded_table_passes_offline(self) -> None:
         self.assertEqual(rule_links.main(["--offline"]), 0)
 
