@@ -126,9 +126,10 @@ interface Job {
  *  one before it has settled in the addon, so two draws never compete for the
  *  handle or the cores. Aborting a call that waits removes it. Aborting the
  *  running call rejects it at once with `signal.reason` and, unless a newer
- *  call superseded it, stops the native work at its next row or chunk; a
- *  superseded call runs to its end and its answer is dropped. The next call
- *  waits for the native work to settle either way.
+ *  call superseded it, stops the native work at its next row or chunk. A
+ *  superseded call runs on, and its answer is dropped, until any later
+ *  cancel, which stops it too. The next call waits for the native work to
+ *  settle either way.
  *
  *  A refusal keeps the shape the synchronous call throws (`code`, `help`,
  *  `rangeRefusal`, `cause`): the addon throws it on this thread. */
@@ -195,6 +196,10 @@ export class AsyncOffThread<H extends AsyncHandle> implements OffThread<H> {
   }
 
   private abort(job: Job, reason: unknown): void {
+    // A cancel also ends work that a superseded call left running: its answer
+    // is dropped all the same, and the user asked for the work to stop.
+    const leftover = this.running;
+    if (!isSuperseded(reason) && leftover?.settled) leftover.stop.abort();
     if (job.settled) return;
     const at = this.waiting.indexOf(job);
     if (at >= 0) this.waiting.splice(at, 1);

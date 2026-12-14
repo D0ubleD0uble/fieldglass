@@ -394,6 +394,54 @@ suite("An addon error from the drawing thread is the one the host's thread gets 
   });
 });
 
+suite("runOffThread on the real addon (#1527)", () => {
+  type Grid = { width: number; height: number; rgba: Uint8Array };
+  const coded = (code: string) => (e: unknown) => (e as { code?: unknown }).code === code;
+
+  for (const how of ["close()", "[Symbol.dispose]()"] as const) {
+    test(`${how} while a call runs works; the call settles, and later calls refuse`, async () => {
+      const native = loadNative();
+      assert.ok(native, "native binding required");
+      const handle = native.open(fs.readFileSync(NBM()));
+      const dispose = (handle as unknown as Record<symbol, (() => void) | undefined>)[Symbol.dispose];
+      if (how === "[Symbol.dispose]()" && dispose === undefined) {
+        handle.close();
+        return; // a runtime with no `Symbol.dispose`: `close()` covers it
+      }
+      const running = handle.runOffThread("renderGrid", [0, SLOW]);
+      // napi-rs holds a borrow of the handle until the call settles, so a
+      // `&mut self` close threw here, and the handle waited for the GC.
+      assert.doesNotThrow(() => (how === "close()" ? handle.close() : dispose!.call(handle)));
+      const grid = (await running) as Grid;
+      assert.ok(grid.width > 0 && grid.height > 0, "the call in flight draws its map");
+      assert.strictEqual(grid.rgba.length, grid.width * grid.height * 4);
+      assert.throws(() => handle.runOffThread("renderGrid", [0, QUICK]), coded("closed"), "a later call");
+      assert.throws(() => handle.renderGrid(0, QUICK as never), coded("closed"), "a later synchronous call");
+    });
+  }
+
+  test("a signal aborted before the call cancels the work before it starts", async () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const handle = native.open(fs.readFileSync(NBM()));
+    try {
+      const before = new AbortController();
+      before.abort();
+      const start = performance.now();
+      await assert.rejects(handle.runOffThread("renderGrid", [0, SLOW], before.signal), coded("canceled"));
+      const took = performance.now() - start;
+      console.log(`[#1527] a call under a signal aborted already failed as canceled in ${took.toFixed(1)} ms`);
+      // The slow map takes about a second; canceled, it stops at its first check.
+      assert.ok(took < 300, `canceled before the work, not after it: ${took} ms`);
+      // And the handle draws as before.
+      const grid = (await handle.runOffThread("renderGrid", [0, QUICK])) as Grid;
+      assert.ok(grid.width > 0);
+    } finally {
+      handle.close();
+    }
+  });
+});
+
 suite("A long export offers Cancel in a notification (#1060)", () => {
   const shown = vscode.window.withProgress;
   let notices: Array<{ options: vscode.ProgressOptions; cancel: vscode.CancellationTokenSource }> = [];
