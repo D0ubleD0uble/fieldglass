@@ -260,8 +260,30 @@ fn a_store_slice_is_served_with_the_same_placement_each_time() {
         &first.placed.geometry,
         &again.placed.geometry
     ));
-    // The whole field is the decoded one, geometry back in place.
-    assert_eq!(first.field().georef.geometry, *first.placed.geometry);
+    // The kept slice is the decoded field, read without packing it (#1807):
+    // the same cells, placement, name and units.
+    let whole = store
+        .session
+        .decode_slice(variable, y, x, &idx, &fieldglass::DecodeOptions::default())
+        .expect("decodes");
+    assert_eq!(first.values, field_values(&whole));
+    assert_eq!(whole.georef.geometry, *first.placed.geometry);
+    assert_eq!(
+        (
+            whole.ni,
+            whole.nj,
+            whole.georef.scan,
+            whole.georef.label.as_str()
+        ),
+        (
+            first.placed.ni,
+            first.placed.nj,
+            first.placed.scan,
+            first.placed.family.as_str()
+        )
+    );
+    assert_eq!(first.parameter, whole.parameter);
+    assert_eq!(first.units, whole.units);
 }
 
 /// The slice memo is bounded like the plane memo: at most `ENTRIES` slices and
@@ -509,17 +531,23 @@ fn a_combined_pair_shares_a_geometry_and_matches_the_session_combine() {
         std::sync::Arc::ptr_eq(&first.placed.geometry, &second.placed.geometry),
         "one geometry, so the gate compares by address"
     );
+    let decoded = |(v, y, x, idx): &(u32, u32, u32, Vec<u32>)| {
+        store
+            .session
+            .decode_slice(*v, *y, *x, idx, &fieldglass::DecodeOptions::default())
+            .expect("decodes")
+    };
     let whole = store
         .session
         .combine(
-            &first.field(),
-            &second.field(),
+            &decoded(a),
+            &decoded(&(b.0, a.1, a.2, b.3.clone())),
             fieldglass::op_from_wire("a_minus_b").expect("an op"),
         )
         .expect("aligned");
     assert_eq!(values, field_values(&whole));
-    assert_eq!(first.rest.parameter, whole.parameter);
-    assert_eq!(first.rest.units, whole.units);
+    assert_eq!(first.parameter, whole.parameter);
+    assert_eq!(first.units, whole.units);
     assert_eq!(store.decodes.load(std::sync::atomic::Ordering::Relaxed), 2);
 }
 
@@ -529,24 +557,16 @@ fn a_combined_pair_shares_a_geometry_and_matches_the_session_combine() {
 #[test]
 fn the_memos_evict_past_their_cell_budget() {
     assert_eq!(crate::SliceMemo::CELLS, 8 << 20);
-    assert_eq!(crate::PlaneMemo::CELLS, 16 << 20);
     assert_eq!(crate::SliceMemo::default().cells, crate::SliceMemo::CELLS);
-    assert_eq!(crate::PlaneMemo::default().cells, crate::PlaneMemo::CELLS);
-    // A GRIB handle's messages are held to the NetCDF planes' budget (#1803).
-    assert_eq!(crate::ValueMemo::CELLS, crate::PlaneMemo::CELLS);
+    // A GRIB handle's messages are held to 16 M cells (#1803).
+    assert_eq!(crate::ValueMemo::CELLS, 16 << 20);
     assert_eq!(crate::ValueMemo::default().cells, crate::ValueMemo::CELLS);
 
     let sized = |cells: usize| std::sync::Arc::new(vec![None; cells]);
-    let key = |variable| crate::PlaneKey {
-        variable,
-        y_dim: 0,
-        x_dim: 1,
-        fixed: vec![0, 0],
-    };
-    let held = |memo: &crate::PlaneMemo| -> Vec<usize> {
-        memo.entries.iter().map(|(k, _)| k.variable).collect()
-    };
-    let fresh = || crate::PlaneMemo {
+    let key = |message: u32| message;
+    let held =
+        |memo: &crate::ValueMemo| -> Vec<u32> { memo.entries.iter().map(|(k, _)| *k).collect() };
+    let fresh = || crate::ValueMemo {
         cells: 10,
         ..Default::default()
     };

@@ -287,6 +287,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip`, `stores/v3_nested`; any `.docx` | 16 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 17 |
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
+| `B: samples/rtofs_ice.nc` | 16, 24 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
 
 ---
 
@@ -1356,7 +1358,43 @@ test sees is the first view the extension draws from that box.
       pole. This window's gap is 90° wide, and no cell does. A window
       whose gap is under about 28° would open on the whole circle instead.
 
-## 24. A difference is drawn diverging about 0, a direction in a colormap that wraps (#1972)
+## 24. NetCDF reads through the same code as a Zarr store (#1807)
+
+That every display of every committed NetCDF and HDF5 fixture is unchanged
+was checked by a before/after run over 119 files and is held by the napi
+characterization golden. The NetCDF and Zarr twins of the RTOFS window
+drawing the same pixels are held by
+`a_curvilinear_slice_draws_as_its_zarr_twin_does`, and one placement build
+per file by `rtofs_repaints_from_its_memos`. What no test sees is the full
+RTOFS grid in the extension, which is 15 times the committed window.
+
+**`B: samples/rtofs_ice.nc`** (fetched by section 0's setup; the 60 MB
+global tripolar grid, its rows stored south to north).
+
+- [ ] **priority. The source view faces north up.** Open it, draw
+      `ice_coverage` on Source. The Arctic sea ice is at the top and the
+      Antarctic ice at the bottom. Failure looks like the map upside down,
+      Antarctica at the top, which is what 0.5.0's manual pass found before
+      the row order was read.
+- [ ] **Stepping between fields reads, but does not place, again.** Draw
+      `ice_coverage` on Orthographic and wait for the map. Switch to
+      `ice_thickness`, then `ice_temperature`, then back. Each draws in about
+      a second, much faster than the first map. Then change the colormap:
+      the map changes at once. Failure looks like every switch taking as
+      long as the first map.
+- [ ] **Compare draws.** Compare `ice_thickness` against `ice_coverage`
+      (A minus B) on Source. The map draws, north up, and a probe on the ice
+      reads A, B and their difference. Failure looks like a refusal that the
+      two grids differ, or an upside-down map.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5`.**
+
+- [ ] **A variable that can't be read says which one.** Open it and draw
+      `deflate_f8_bomb`. The refusal says the chunks decode to more than one
+      chunk may, and names `variable "deflate_f8_bomb"`. Failure looks like a
+      refusal that names no variable.
+
+## 25. A difference is drawn diverging about 0, a direction in a colormap that wraps (#1972)
 
 That the range is ±max|value| with 0 at the middle color, that 0° and 360°
 (and 0.1° and 359.9°) get neighboring colors, and that a picked colormap or

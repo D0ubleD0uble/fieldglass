@@ -74,6 +74,12 @@ pub struct SpatialIndex {
     /// [`fingerprint`](Self::fingerprint)'s answer, computed when the centers
     /// or the cutoff are set, so asking it is free.
     fingerprint: u64,
+    /// [`lonlat_bbox`](Self::lonlat_bbox)'s answer, worked out the first time
+    /// it is asked and shared by every clone, like the centers it is read
+    /// from. A fresh cell whenever the cutoff is set, which the answer reads.
+    /// The walk visits every center: about 1.3 s for 15 million cells, once
+    /// per decode of a slice before it was kept (#1807).
+    bbox: std::sync::Arc<std::sync::OnceLock<Option<LonLatBox>>>,
 }
 
 impl PartialEq for SpatialIndex {
@@ -193,6 +199,7 @@ impl SpatialIndex {
             tree,
             max_chord: f64::INFINITY,
             fingerprint: 0,
+            bbox: std::sync::Arc::default(),
         };
         index.max_chord = index.measure_spacing() * EDGE_SLACK;
         index.fingerprint = index.measure_fingerprint();
@@ -206,6 +213,7 @@ impl SpatialIndex {
         let theta = (metres / earth_radius_m).clamp(0.0, std::f64::consts::PI);
         self.max_chord = 2.0 * (theta / 2.0).sin();
         self.fingerprint = self.measure_fingerprint();
+        self.bbox = std::sync::Arc::default();
         self
     }
 
@@ -424,7 +432,15 @@ impl SpatialIndex {
     /// rows all lie within four cutoffs of the pole, or a swath that passes
     /// over the pole, or close beside it, and extends less than four cutoffs
     /// beyond it.
+    ///
+    /// Worked out once per index and kept: a later call, on this index or a
+    /// clone of it, reads the kept answer.
     pub fn lonlat_bbox(&self) -> Option<LonLatBox> {
+        *self.bbox.get_or_init(|| self.measure_lonlat_bbox())
+    }
+
+    /// What [`lonlat_bbox`](Self::lonlat_bbox) answers, read from the centers.
+    fn measure_lonlat_bbox(&self) -> Option<LonLatBox> {
         let mut lat_min = f64::INFINITY;
         let mut lat_max = f64::NEG_INFINITY;
         let mut lons: Vec<f64> = Vec::with_capacity(self.tree.len());
