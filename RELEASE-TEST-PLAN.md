@@ -287,8 +287,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip`, `stores/v3_nested`; any `.docx` | 16 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 17 |
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
-| `B: samples/rtofs_ice.nc` | 15, 22 |
-| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 22 |
+| `B: samples/rtofs_ice.nc` | 16, 24 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
 
 ---
 
@@ -1358,7 +1358,7 @@ test sees is the first view the extension draws from that box.
       pole. This window's gap is 90° wide, and no cell does. A window
       whose gap is under about 28° would open on the whole circle instead.
 
-## 22. NetCDF reads through the same code as a Zarr store (#1807)
+## 24. NetCDF reads through the same code as a Zarr store (#1807)
 
 That every display of every committed NetCDF and HDF5 fixture is unchanged
 was checked by a before/after run over 119 files and is held by the napi
