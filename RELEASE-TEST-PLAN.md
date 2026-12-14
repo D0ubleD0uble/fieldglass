@@ -1439,6 +1439,45 @@ file page).
 
 ---
 
+## 26. Copy View, Save View, Open View and the PNG footer (#1528)
+
+That a saved view reopens with the same picture, that the clipboard holds
+the view, and that a PNG reads back to it are checked by
+`view-file.test.ts` in a real webview. What no test judges is the buttons'
+place, the messages' wording, and whether the footer reads well.
+
+**`F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2`**
+(open a message in a render panel).
+
+- [ ] **Copy View as JSON.** Set a colormap, Reverse, Flip Y and a manual
+      range, then press Copy View as JSON beside Export PNG. Paste into a
+      new untitled file: it is indented JSON with `"version": 2`, the file
+      under `source`, the message under `selection` with its `identity`, and
+      `"orientation": "flipped"`. The status line says the view was copied.
+      Failure looks like nothing on the clipboard, or `flipY` in the text.
+- [ ] **Save View… and Open View….** Press Save View…; the dialog offers
+      the PNG's name ending `.fgview.json` in the file's folder. Save it.
+      Close the panel and the editor. Right-click the `.fgview.json` in the
+      Explorer and choose Open View…. A panel opens on the same message with
+      the same picture and the same controls. Run Fieldglass: Open View… from
+      the Command Palette too, and pick the file. Failure looks like a panel
+      on another message, a control back at its default, or an error.
+- [ ] **A moved folder.** Move the folder holding the file and the view, and
+      open the view again: it still finds the file. Failure looks like
+      "could not be read".
+- [ ] **A view from elsewhere is refused in words.** Edit the saved view's
+      `source.uri` to `file://server/share/x.grib2` and open it: an error
+      names the host and nothing opens. Change `version` to `3`: the error
+      says a newer Fieldglass wrote it.
+- [ ] **The PNG footer.** Export PNG… and open the PNG. Under the map, one
+      gray line names the file, the parameter, the level and time, the
+      colormap (with "reversed" when set) and `Fieldglass` with this
+      version. Nothing overlaps the color bar. Then run Open View… and pick
+      the PNG: it opens the same view. Failure looks like a cut-off footer,
+      or "carries no Fieldglass view".
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
