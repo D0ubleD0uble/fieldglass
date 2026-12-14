@@ -49,6 +49,7 @@ import {
   isMapSlice,
   isWorldProjection,
   joinNotes,
+  noteLine,
   layoutAxisLabels,
   type MapWindow,
   type PickedMessage,
@@ -2284,6 +2285,13 @@ function takePickedMessage(p: PickedMessage) {
   currentKey = p.key;
   if (askedMessage === p.index) askedMessage = null;
   SUB_BASE = p.subBase;
+  // The note of a HEALPix grid drawn turned (#2103) is the message's own, so
+  // it follows the message the editor moved to, and goes when it has none.
+  const turned = document.getElementById('grid-turned-note');
+  if (turned) {
+    turned.textContent = noteLine(p.gridTurned);
+    turned.hidden = !p.gridTurned;
+  }
   UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
   vOffered = p.vOffered === true;
   if (messagesOffered || awaitingPick) {

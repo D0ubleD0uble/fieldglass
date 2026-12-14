@@ -2555,7 +2555,11 @@ export interface MessageInfo {
    * the difference from `grid.placement`. The two differ only for the
    * families whose values are synthesized onto a raster: a spectral or
    * HEALPix message declares a `no_raster` grid, and its values land on
-   * a global lat/lon one, so this is `Placement::Placed`. Always the
+   * a global lat/lon one, so this is `Placement::Placed`. A HEALPix
+   * message whose template places its pixels some way this build does
+   * not is `Placement::Unplaceable` or `Placement::Unsupported`
+   * instead, and `not_placed` says why (#2103).
+   * Always the
    * `Georef::placement` `Session::place_message` reports when
    * that call succeeds; `place_message_agrees_with_decode.rs` holds the
    * two together over the corpus.
@@ -2809,6 +2813,59 @@ export interface MessageInfo {
    */
   fieldInMessage?: number | null;
   /**
+   * Set when the message's values are drawn turned from where the
+   * standard form of its grid would put them, which nothing on a map
+   * shows (#2103). A host shows it beside the map.
+   *
+   * A GRIB2 HEALPix grid (§3.150) states `Lo`, the longitude of its
+   * first rhomboid's center line. The standard grid has it at 45°, and
+   * a grid stating another value is placed turned eastward by
+   * `Lo − 45` (#2061). This names `Lo` and how far and which way the
+   * grid is turned. When `Lo` is 0 it adds that files written from the
+   * eccodes GRIB2 sample often state 0 by mistake, and that such data
+   * belongs on the standard grid. `None` for a grid placed as the
+   * standard one, for one that is not placed
+   * (`not_placed` says why), and for every message
+   * that is not HEALPix. The reader's prose, for showing; it may be
+   * reworded.
+   *
+   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
+   * the way in, and the declarations make it optional, as with
+   * `originating_centre_code`.
+   */
+  gridTurned?: string | null;
+  /**
+   * Why this message's values are not placed, set only when
+   * `Session::decode` refuses them for that reason, and then
+   * in the words the refusal uses (#2103). A host shows it in place of
+   * a render.
+   *
+   * Not every message that is not placed has one, nor every message
+   * `decode` refuses. A grid whose values decode and that still
+   * renders in its own grid coordinates, such as a Gaussian band whose
+   * rows the reader refuses to place, is
+   * `Placement::Unplaceable` with this `None`; a bi-Fourier message,
+   * which `decode` refuses for its packing, has it `None` too.
+   *
+   * Today only a GRIB2 HEALPix grid (§3.150) sets it, when its
+   * template places its pixels some way this build does not: a `Lo`
+   * coded missing, a grid point position other than the pixel
+   * centers, or a scanning mode other than 0.
+   * `placement` is then
+   * `Placement::Unplaceable` when the value is one its code table
+   * reserves or codes missing, so the file is damaged, and
+   * `Placement::Unsupported` when it is a defined value this build
+   * does not place. The reader's prose, for showing; it may be
+   * reworded.
+   *
+   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
+   * the way in, and the declarations make it optional, as with
+   * `originating_centre_code`.
+   */
+  notPlaced?: string | null;
+  /**
    * The originating center's number in WMO Common Code Table C-11, as
    * the message writes it (GRIB2 §1 octets 6-7, GRIB1 PDS octet 5):
    * `98` is ECMWF, `7` NCEP.
@@ -2958,6 +3015,14 @@ export interface MessageListing {
    * As `MessageInfo::counts_disagree`. Added in 0.7.0.
    */
   countsDisagree: string | null;
+  /**
+   * As `MessageInfo::not_placed`. Added in 0.7.0.
+   */
+  notPlaced: string | null;
+  /**
+   * As `MessageInfo::grid_turned`. Added in 0.7.0.
+   */
+  gridTurned: string | null;
   /**
    * As `MessageInfo::ensemble_member`.
    */
@@ -3183,7 +3248,11 @@ export type Placement =
    * On a `MessageInfo` this is about where the *values* land, so a
    * spectral or HEALPix message is `Placed` there: its
    * values are synthesized onto a global lat/lon raster, even though the
-   * grid it declares is `no_raster`.
+   * grid it declares is `no_raster`. A HEALPix message whose template
+   * places its pixels some way this build does not is not placed, and
+   * is `Unplaceable` or
+   * `Unsupported` there, never this:
+   * `MessageInfo::not_placed` says why (#2103).
    */
   | "no_raster"
   /**
@@ -3195,6 +3264,16 @@ export type Placement =
    * a NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The
    * grid still renders in its own grid coordinates; it has no position on
    * a map.
+   *
+   * One exception, reported on a `MessageInfo` and by
+   * `Session::place_message`: a GRIB2 HEALPix message whose template
+   * states a value its code table reserves or codes missing (a `Lo`
+   * of all ones, a grid point position or scanning-mode bit the table
+   * reserves). The file is damaged where it says where the pixels go,
+   * and a list of pixels has no grid coordinates to render in, so
+   * nothing draws it and `Session::decode` refuses it.
+   * `MessageInfo::not_placed` says why, and
+   * `GridSupport::source_view` is `false` (#2103).
    */
   | "unplaceable"
   /**
@@ -3207,6 +3286,14 @@ export type Placement =
    * differ and so does what fixes them: nothing makes a spectral field a
    * raster, and support for the template would make this one placeable.
    * Nothing decodes it today, so a host offers no render.
+   *
+   * A GRIB2 HEALPix message is reported so on a `MessageInfo` and by
+   * `Session::place_message` when its template states a defined value
+   * this build does not place: a grid point position other than the
+   * pixel centers, or a scanning mode other than 0. `fieldglass-grib2`
+   * decodes its values, and `Session::decode` refuses them, since
+   * placing them needs support for that value.
+   * `MessageInfo::not_placed` says which value (#2103).
    */
   | "unsupported"
   /**
