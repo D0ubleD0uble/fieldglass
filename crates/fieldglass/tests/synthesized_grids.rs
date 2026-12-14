@@ -54,6 +54,13 @@ const SUBJECTS: &[(&str, &str, (usize, usize))] = &[
         "../fieldglass-grib2/tests/fixtures/healpix_n2_nested.grib2",
         (14, 8),
     ),
+    (
+        // Turned 45 degrees west of the standard grid (#2061): the same grid,
+        // so every operation must treat it no differently.
+        "grib2 healpix (ring, Lo 0)",
+        "../fieldglass-grib2/tests/fixtures/healpix_n4_ring_lo0.grib2",
+        (26, 14),
+    ),
 ];
 
 fn session(path: &str) -> Session {
@@ -248,4 +255,116 @@ fn a_bifourier_message_is_still_declined() {
         err.message().contains("bi-Fourier"),
         "the refusal should name the family: {err}"
     );
+}
+
+/// A HEALPix grid whose `Lo` is not 45° is probed where it lands, not where the
+/// standard grid would put it (#2061).
+///
+/// Every node of the resample grid is probed through `Session`, the path a
+/// host's hover takes, and compared with the pixel healpy puts there. The
+/// fixture holds a ramp, so the value read is the pixel's number. The format
+/// crate checks the decoded field the same way
+/// (`fieldglass-grib2/tests/healpix_rotation.rs`); this checks that the probe
+/// reads that field rather than placing the pixels a second way.
+#[test]
+fn a_turned_healpix_grid_is_probed_where_it_lands() {
+    let dir = "../fieldglass-grib2/tests/fixtures/";
+    let name = "healpix_n4_ring_lo0.grib2";
+    let oracle: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{dir}{name}.healpy.json")).expect("oracle"),
+    )
+    .expect("oracle parses");
+    let session = session(&format!("{dir}{name}"));
+    let ni = oracle["ni"].as_u64().expect("ni") as usize;
+    let nj = oracle["nj"].as_u64().expect("nj") as usize;
+    let grid = GlobalGrid::new(ni, nj);
+    let (lats, lons) = grid.axes();
+    let pixels = oracle["pixels"].as_array().expect("pixels");
+    assert_eq!(pixels.len(), ni * nj);
+
+    let mut wrong = Vec::new();
+    for (j, &lat) in lats.iter().enumerate() {
+        for (i, &lon) in lons.iter().enumerate() {
+            let want = pixels[j * ni + i].as_f64().expect("pixel number");
+            let got = session
+                .probe_message(0, lat, lon)
+                .expect("probes")
+                .and_then(|p| p.value);
+            if got != Some(want) {
+                wrong.push((lat, lon, got, want));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} probes read the wrong pixel, e.g. (lat, lon, got, healpy) {:?}",
+        wrong.len(),
+        ni * nj,
+        &wrong[..wrong.len().min(5)]
+    );
+}
+
+/// Pixel 0 lands at `Lo`, checked without the turn's formula (#2061).
+///
+/// WMO's note to `Lo` says the first point of the first rhomboid sits at that
+/// longitude. Pixel 0's latitude comes from eccodes' own placement of the
+/// standard grid (`fieldglass-core`'s coordinate goldens), where its longitude
+/// is 45. So on a turned grid, a probe at that latitude and at `Lo` must read
+/// pixel 0, whose ramp value is 0, and a probe at 45 must not.
+#[test]
+fn pixel_zero_lands_at_the_stated_longitude() {
+    let g2 = "../fieldglass-grib2/tests/fixtures/";
+    let coords = "../fieldglass-core/tests/fixtures/healpix/";
+    for (fixture, golden, lo) in [
+        (
+            "healpix_n4_ring_lo0.grib2",
+            "healpix_n4_ring.grib2.coords.json",
+            0.0,
+        ),
+        (
+            "healpix_n2_nested_lo100p5.grib2",
+            "healpix_n2_nested.grib2.coords.json",
+            100.5,
+        ),
+    ] {
+        let golden: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(format!("{coords}{golden}")).expect("golden"),
+        )
+        .expect("golden parses");
+        let first = &golden["coords"][0];
+        let lat0 = first[0].as_f64().expect("lat");
+        assert_eq!(first[1].as_f64(), Some(45.0), "{golden}: the standard grid");
+
+        let session = session(&format!("{g2}{fixture}"));
+        let read = |lon: f64| {
+            session
+                .probe_message(0, lat0, lon)
+                .expect("probes")
+                .and_then(|p| p.value)
+        };
+        assert_eq!(read(lo), Some(0.0), "{fixture}: pixel 0 at ({lat0}, {lo})");
+        assert_ne!(read(45.0), Some(0.0), "{fixture}: pixel 0 has moved off 45");
+    }
+}
+
+/// A HEALPix message whose `Lo` is coded missing is refused rather than placed
+/// at a guessed longitude, and its message is not reported as placed (#2061).
+#[test]
+fn a_healpix_grid_with_no_lo_is_not_placed() {
+    let mut bytes =
+        std::fs::read("../fieldglass-grib2/tests/fixtures/healpix_n4_ring.grib2").expect("fixture");
+    // §3 follows §0 (16 octets) and §1; `Lo` is its octets 36-39.
+    let s1 = u32::from_be_bytes(bytes[16..20].try_into().expect("4 octets")) as usize;
+    let at = 16 + s1 + 35;
+    assert_eq!(&bytes[at..at + 4], &45_000_000u32.to_be_bytes());
+    bytes[at..at + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+    let session = Session::open(bytes).expect("opens");
+
+    let err = session
+        .decode(0, &DecodeOptions::default())
+        .expect_err("no longitude to place it at");
+    assert!(err.message().contains("missing"), "{err}");
+    let info = session.message(0).expect("still listed");
+    assert_ne!(info.placement, fieldglass::Placement::Placed);
+    assert!(!info.reprojectable);
 }

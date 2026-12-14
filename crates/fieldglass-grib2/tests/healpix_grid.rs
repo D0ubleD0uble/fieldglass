@@ -41,8 +41,8 @@ fn a_ring_ordered_healpix_grid_decodes() {
             t.npix(),
             "12*Nside^2 must equal what section 3 declares"
         );
-        // HEALPix fixes this at 45 degrees; a message saying otherwise is a
-        // grid we have no oracle for, so it is worth pinning that we read it.
+        // These fixtures state the standard grid's 45 degrees; a grid turned
+        // from it is `healpix_rotation.rs`'s.
         assert!(
             (t.lon_first - 45.0).abs() < 1e-6,
             "lon_first was {}",
