@@ -33,6 +33,9 @@ use serde_json::Value;
 use crate::dtype::{DType, ScalarKind};
 
 /// What a `grib` chunk is decoded to: the codec's `var`, read.
+///
+/// A [`GribDecode`] refuses a variant it does not know, rather than decoding
+/// something else: the enum is `#[non_exhaustive]` and may grow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GribOutput {
@@ -180,33 +183,43 @@ impl GribCodec {
     }
 }
 
-/// One chunk of kerchunk's `grib` codec to decode: the message, what to decode
-/// it to, and the grid the array declares for it.
+/// One chunk of kerchunk's `grib` codec to decode: the message, the codec
+/// the array states, and the grid the array declares for it.
 ///
 /// The shape is `(rows, columns)`, kerchunk's `(Nj, Ni)`: the last two axes
 /// of the chunk, after any leading axes of length one. A [`GribDecode`]
 /// compares it with the grid the message states *before* it decodes, so a
 /// small chunk that states a huge grid is refused without the cost of one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GribRequest<'a> {
     message: &'a [u8],
-    output: GribOutput,
+    codec: &'a GribCodec,
     rows: usize,
     columns: usize,
 }
 
 impl<'a> GribRequest<'a> {
-    /// A request to decode `message` to `output`, on a grid of `rows` by
+    /// A request to decode `message` as `codec` asks, on a grid of `rows` by
     /// `columns` points.
     #[must_use]
-    pub fn new(message: &'a [u8], output: GribOutput, rows: usize, columns: usize) -> Self {
+    pub fn new(message: &'a [u8], codec: &'a GribCodec, rows: usize, columns: usize) -> Self {
         Self {
             message,
-            output,
+            codec,
             rows,
             columns,
         }
+    }
+
+    /// The codec as the array states it. Its [`var`](GribCodec::var) is the
+    /// name kerchunk gave the field, which a decoder can check against the
+    /// message's own name for its parameter, and its
+    /// [`dtype`](GribCodec::dtype) is the type the numbers are cast to after
+    /// the decode.
+    #[must_use]
+    pub fn codec(&self) -> &'a GribCodec {
+        self.codec
     }
 
     /// The chunk's bytes, which should be exactly one GRIB message.
@@ -215,10 +228,11 @@ impl<'a> GribRequest<'a> {
         self.message
     }
 
-    /// What the codec's `var` asks for.
+    /// What the codec's `var` asks for: the codec's
+    /// [`output`](GribCodec::output).
     #[must_use]
     pub fn output(&self) -> GribOutput {
-        self.output
+        self.codec.output()
     }
 
     /// The grid the array declares for the message, as `(rows, columns)`:
@@ -257,6 +271,71 @@ impl GribDecoded {
         }
     }
 
+    /// The `values` of a grid of `rows` by `columns` points in the order the
+    /// message stores them, put in the order [`GribDecode::decode`] returns.
+    ///
+    /// This is for a decoder that reads a message's numbers as stored, as
+    /// eccodes' `values` are, after the packing is undone. `scanning_mode`
+    /// is the message's scanning mode: GRIB2's Flag Table 3.4, or GRIB1's
+    /// grid section octet 28 with its reserved bits cleared (`& 0xE0`), whose
+    /// first three bits mean the same as GRIB2's. Two of its bits change the
+    /// order and are undone here:
+    ///
+    /// - bit 3 (`0x20`), points stored column by column (`j` consecutive):
+    ///   the columns are read back into rows;
+    /// - bit 4 (`0x10`), alternate rows scanned in opposite directions: every
+    ///   second row is turned around, so each runs the way the first does.
+    ///
+    /// The direction bits, 1 and 2, are left as they are: row 0 is still the
+    /// first row the message scans, and column 0 the first point of it. The
+    /// same goes for a decoder's coordinates, which take the same call so
+    /// each lands where its value does.
+    ///
+    /// # Errors
+    ///
+    /// [`FieldglassError::Parse`] when `values` is not `rows · columns` long,
+    /// and [`FieldglassError::UnsupportedSection`] when the scanning mode sets
+    /// both bit 3 and bit 4. `fieldglass-grib2` refuses such a message too,
+    /// since none is known to check the combined order against.
+    pub fn from_scan_order(
+        values: Vec<Option<f64>>,
+        rows: usize,
+        columns: usize,
+        scanning_mode: u8,
+    ) -> Result<Self, FieldglassError> {
+        const J_CONSECUTIVE: u8 = 0x20;
+        const ALTERNATE_ROWS: u8 = 0x10;
+        if rows.checked_mul(columns) != Some(values.len()) {
+            return Err(FieldglassError::Parse(format!(
+                "{} numbers do not fill a grid of {rows} rows by {columns} columns",
+                values.len()
+            )));
+        }
+        let values = match (
+            scanning_mode & J_CONSECUTIVE != 0,
+            scanning_mode & ALTERNATE_ROWS != 0,
+        ) {
+            (true, true) => {
+                return Err(FieldglassError::UnsupportedSection(format!(
+                    "scanning mode {scanning_mode} stores points column by column (bit 3) \
+                     and scans alternate rows in opposite directions (bit 4), and the two \
+                     together are not put in row order"
+                )));
+            }
+            (true, false) => fieldglass_core::transpose_j_consecutive(&values, columns, rows),
+            (false, true) => {
+                let mut values = values;
+                fieldglass_core::reverse_alternate_runs(
+                    &mut values,
+                    fieldglass_core::StoredRuns::Uniform(columns),
+                );
+                values
+            }
+            (false, false) => values,
+        };
+        Ok(Self::new(values, rows, columns))
+    }
+
     /// The numbers, row by row.
     #[must_use]
     pub fn values(&self) -> &[Option<f64>] {
@@ -288,9 +367,24 @@ impl GribDecoded {
 /// unwind-safe before it could.
 pub trait GribDecode: fmt::Debug + Send + Sync + std::panic::RefUnwindSafe {
     /// Decode the request's message to what its output asks for: one entry
-    /// per grid point, row by row. Rows and the points within a row come in
-    /// the order the message scans them; a message that stores columns
-    /// (`j` consecutive) is read back into rows.
+    /// per grid point, in an order that is not always the one the message
+    /// stores them in.
+    ///
+    /// The entries are rows of [`shape`](GribRequest::shape)'s `columns`
+    /// points, one row after another in the order the message scans its rows.
+    /// Every row runs in the direction the message's first row scans, so a
+    /// message that scans alternate rows in opposite directions (GRIB2 Flag
+    /// Table 3.4 bit 4) has every second row turned around. A message that
+    /// stores its points column by column (`j` consecutive, bit 3) is read
+    /// back into rows. The direction bits are not undone: row 0 is the first
+    /// row the message scans, and column 0 the first point of it. A
+    /// coordinate is in the same order, at the point its value is.
+    ///
+    /// A decoder that reads the numbers as the message stores them, as
+    /// eccodes' `values` are, puts them in this order with
+    /// [`GribDecoded::from_scan_order`]. The caller cannot check the order,
+    /// only the shape, so a decoder that skips it places every second row, or
+    /// every point, wrongly.
     ///
     /// An implementation should refuse a message whose grid is not the
     /// request's [`shape`](GribRequest::shape) before it decodes anything,

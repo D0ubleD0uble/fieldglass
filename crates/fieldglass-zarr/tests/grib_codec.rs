@@ -31,6 +31,14 @@ impl GribDecode for Fixed {
     fn decode(&self, request: GribRequest<'_>) -> Result<GribDecoded, FieldglassError> {
         assert_eq!(request.message(), b"GRIB message");
         assert_eq!(request.shape(), (2, 3));
+        // The codec comes with the request, so a decoder can check the
+        // message's parameter against `var`.
+        assert_eq!(request.codec().output(), request.output());
+        assert!(
+            matches!(request.codec().var(), "t2m" | "latitude" | "longitude"),
+            "{:?}",
+            request.codec()
+        );
         let values = (0..self.count)
             .map(|k| match request.output() {
                 GribOutput::Values => (k != 2).then_some(k as f64 + 0.1),
@@ -312,4 +320,94 @@ fn a_one_axis_chunk_is_one_row() {
             .expect("reads"),
         vec![Some(8.0), Some(9.0)]
     );
+}
+
+/// Two `grib` codecs in one chain leave nothing else to name, so the refusal
+/// names the second one.
+#[test]
+fn a_second_grib_codec_is_named() {
+    let err = ChunkDecoder::from_v2_metadata(&format!(
+        r#"{{"zarr_format": 2, "shape": [2, 3], "chunks": [2, 3], "dtype": "<f8",
+            "fill_value": null, "order": "C", "compressor": null,
+            "filters": [{T2M}, {T2M}]}}"#
+    ))
+    .expect_err("refused");
+    assert!(
+        matches!(
+            &err,
+            FieldglassError::UnsupportedSection(said) if said ==
+                "kerchunk's `grib` codec is decoded only as the one codec of its array, and \
+                 this array also states a second `grib` (a v2 `order` of `F` counts as a \
+                 `transpose`)"
+        ),
+        "{err}"
+    );
+    // Beside another codec as well, both are named.
+    let err = ChunkDecoder::from_v2_metadata(&format!(
+        r#"{{"zarr_format": 2, "shape": [2, 3], "chunks": [2, 3], "dtype": "<f8",
+            "fill_value": null, "order": "C", "compressor": {{"id": "zlib"}},
+            "filters": [{T2M}, {T2M}]}}"#
+    ))
+    .expect_err("refused");
+    assert!(
+        err.to_string()
+            .contains("also states a second `grib`, `zlib` (a v2"),
+        "{err}"
+    );
+}
+
+/// `n` values as a message stores them, each the index it is stored at.
+fn stored(n: usize) -> Vec<Option<f64>> {
+    (0..n).map(|k| Some(k as f64)).collect()
+}
+
+/// The stored indices `order` names, as values.
+fn numbered(order: &[usize]) -> Vec<Option<f64>> {
+    order.iter().map(|&k| Some(k as f64)).collect()
+}
+
+/// Points stored column by column (Flag Table 3.4 bit 3) are read back into
+/// rows: a grid of 2 rows by 3 columns stored as its three columns of two.
+#[test]
+fn from_scan_order_reads_columns_into_rows() {
+    let decoded = GribDecoded::from_scan_order(stored(6), 2, 3, 0x20).expect("ordered");
+    assert_eq!(decoded.shape(), (2, 3));
+    assert_eq!(decoded.values(), numbered(&[0, 2, 4, 1, 3, 5]));
+}
+
+/// Alternate rows scanned in opposite directions (bit 4) come back with
+/// every row running the way the first does.
+#[test]
+fn from_scan_order_turns_every_second_row_around() {
+    let decoded = GribDecoded::from_scan_order(stored(9), 3, 3, 0x10).expect("ordered");
+    assert_eq!(decoded.values(), numbered(&[0, 1, 2, 5, 4, 3, 6, 7, 8]));
+}
+
+/// The direction bits change where the grid starts, not the order its
+/// values are in, so they are left alone; a mode of 0 changes nothing.
+#[test]
+fn from_scan_order_leaves_the_directions() {
+    for mode in [0x00, 0x80, 0x40, 0xC0] {
+        let decoded = GribDecoded::from_scan_order(stored(6), 2, 3, mode).expect("ordered");
+        assert_eq!(decoded.values(), stored(6), "mode {mode:#04x}");
+    }
+}
+
+/// Both order bits together, and a count that is not the grid's, are
+/// refused rather than ordered some way.
+#[test]
+fn from_scan_order_refuses_what_it_cannot_order() {
+    let err = GribDecoded::from_scan_order(stored(6), 2, 3, 0x30).expect_err("refused");
+    assert!(
+        matches!(&err, FieldglassError::UnsupportedSection(said) if said.contains("bit 3")),
+        "{err}"
+    );
+    for (n, rows, columns) in [(5, 2, 3), (7, 2, 3), (0, 2, 3), (2, usize::MAX, 2)] {
+        let err =
+            GribDecoded::from_scan_order(stored(n), rows, columns, 0x20).expect_err("refused");
+        assert!(
+            matches!(&err, FieldglassError::Parse(said) if said.contains("do not fill")),
+            "{n}: {err}"
+        );
+    }
 }

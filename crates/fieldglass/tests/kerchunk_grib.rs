@@ -12,10 +12,16 @@
 //!
 //! The inputs are embedded with `include_bytes!`, so the `wasm32-wasip1` run
 //! reads no file.
-#![cfg(all(feature = "zarr", feature = "fetchplan", feature = "grib1"))]
+//!
+//! Each case runs in a build with its edition's reader, and a build without
+//! one checks the refusal instead, so a GRIB2-only build
+//! (`--no-default-features --features zarr,grib2`) runs the decoder too.
+//! Without `fetchplan`, which has `KerchunkObjects`, the reference is
+//! resolved into the objects it names here.
+#![cfg(all(feature = "zarr", any(feature = "grib1", feature = "grib2")))]
 
 use fieldglass::{DecodeOptions, Dtype, Error, LeftOutCause, Session};
-use fieldglass_fetchplan::{KerchunkObjects, KerchunkRefs};
+use fieldglass_core::ObjectSource;
 use serde_json::Value;
 
 /// One fixture: the GRIB file, kerchunk's reference over it, and the values
@@ -43,8 +49,11 @@ macro_rules! case {
 }
 
 const REGULAR: Case = case!("fieldglass-grib2", "regular_latlon_surface.grib2");
+#[cfg(feature = "grib2")]
 const BITMAP: Case = case!("fieldglass-grib2", "spd2_bitmap_leading_masked.grib2");
+#[cfg(feature = "grib2")]
 const LAMBERT: Case = case!("fieldglass-grib2", "alternate_row_lambert.grib2");
+#[cfg(feature = "grib2")]
 const J_CONSECUTIVE: Case = case!("fieldglass-grib2", "j_consecutive_latlon.grib2");
 const GRIB1: Case = case!("fieldglass-grib1", "ecmwf_lfpw_msg0.grib1");
 
@@ -57,13 +66,68 @@ fn document(case: &Case) -> Value {
     serde_json::from_str(case.refs).expect("the committed reference is JSON")
 }
 
-/// Open `doc` as a host would, with `object` under the template's URL.
-fn open_with(doc: &Value, object: &[u8]) -> Result<Session, Error> {
+/// The objects of `doc`, with `object` under the template's URL, as a host
+/// hands them over.
+#[cfg(feature = "fetchplan")]
+fn objects(doc: &Value, object: &[u8]) -> impl ObjectSource + 'static {
+    use fieldglass_fetchplan::{KerchunkObjects, KerchunkRefs};
     let refs = KerchunkRefs::parse(&doc.to_string()).expect("the reference parses");
     let mut objects = KerchunkObjects::new(refs);
     let url = doc["templates"]["u"].as_str().expect("a template `u`");
     objects.insert(url, object.to_vec());
-    Session::open_store(objects)
+    objects
+}
+
+/// The objects of `doc`, with `object` under the template's URL, for a build
+/// without `KerchunkObjects`: each reference into `object` resolved to its
+/// bytes, and each inline object as it is, or decoded from `base64:`.
+#[cfg(not(feature = "fetchplan"))]
+fn objects(doc: &Value, object: &[u8]) -> impl ObjectSource + 'static {
+    let url = doc["templates"]["u"].as_str().expect("a template `u`");
+    let refs = doc["refs"].as_object().expect("refs");
+    fieldglass_core::MemoryObjects::from_iter(refs.iter().map(|(key, value)| {
+        let bytes = match value {
+            Value::String(inline) => match inline.strip_prefix("base64:") {
+                Some(encoded) => base64(encoded),
+                None => inline.as_bytes().to_vec(),
+            },
+            Value::Array(range) => {
+                assert_eq!(range[0].as_str(), Some("{{u}}"), "{key}: {url}");
+                let at = |k: usize| range[k].as_u64().expect("a range") as usize;
+                let (offset, length) = (at(1), at(2));
+                object
+                    .get(offset..offset + length)
+                    .expect("the range is inside the object")
+                    .to_vec()
+            }
+            other => panic!("{key}: {other}"),
+        };
+        (key.clone(), bytes)
+    }))
+}
+
+/// Standard padded base64, as kerchunk writes an inline chunk.
+#[cfg(not(feature = "fetchplan"))]
+fn base64(encoded: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    for quad in encoded.as_bytes().chunks(4) {
+        let mut bits = 0u32;
+        let mut count = 0;
+        for &c in quad.iter().filter(|&&c| c != b'=') {
+            let sextet = ALPHABET.iter().position(|&a| a == c).expect("base64") as u32;
+            bits = bits << 6 | sextet;
+            count += 1;
+        }
+        bits <<= 6 * (4 - count);
+        out.extend_from_slice(&bits.to_be_bytes()[1..count]);
+    }
+    out
+}
+
+/// Open `doc` as a host would, with `object` under the template's URL.
+fn open_with(doc: &Value, object: &[u8]) -> Result<Session, Error> {
+    Session::open_store(objects(doc, object))
 }
 
 fn open(case: &Case) -> Session {
@@ -165,10 +229,19 @@ fn value_array(case: &Case) -> String {
 
 /// Through the reference, the field is what `Session::open` decodes from the
 /// message, value for value, and what kerchunk's codec decoded from the same
-/// reference, missing points included.
+/// reference, missing points included: each case this build has the reader
+/// for.
 #[test]
 fn a_reference_reads_as_the_message_and_as_kerchunk() {
-    for case in [&REGULAR, &BITMAP, &GRIB1] {
+    let cases = [
+        #[cfg(feature = "grib2")]
+        &REGULAR,
+        #[cfg(feature = "grib2")]
+        &BITMAP,
+        #[cfg(feature = "grib1")]
+        &GRIB1,
+    ];
+    for case in cases {
         let session = open(case);
         let name = value_array(case);
         let through = read(&session, &name).unwrap_or_else(|e| panic!("{}: {e}", case.name));
@@ -203,6 +276,7 @@ fn a_reference_reads_as_the_message_and_as_kerchunk() {
 }
 
 /// The masked points are absent, not a number: the bitmap case has some.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_bitmap_masks_points() {
     let through = read(&open(&BITMAP), "t").expect("reads");
@@ -213,6 +287,7 @@ fn a_bitmap_masks_points() {
 /// A Lambert grid's 2-D coordinates are references into the same message,
 /// decoded with `var` `latitude` and `longitude`, and they agree with what
 /// eccodes placed through kerchunk.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_projected_grid_reads_its_coordinates_from_the_message() {
     let session = open(&LAMBERT);
@@ -241,6 +316,7 @@ fn a_projected_grid_reads_its_coordinates_from_the_message() {
 /// arrays do not: the divergence `fieldglass-grib2`'s
 /// `tests/fixtures/NOTICE.md` records for this fixture, pinned here through
 /// the reference.
+#[cfg(feature = "grib2")]
 #[test]
 fn alternate_rows_read_in_the_order_of_their_coordinates() {
     let through = read(&open(&LAMBERT), "t").expect("reads");
@@ -270,6 +346,7 @@ fn alternate_rows_read_in_the_order_of_their_coordinates() {
 /// the `(Nj, Ni)` rows its array declares. kerchunk reshapes eccodes'
 /// `values`, which are in the stored, column-major order, so its array holds
 /// the columns in rows; that divergence is pinned here, point for point.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_column_major_message_reads_into_the_declared_rows() {
     let through = read(&open(&J_CONSECUTIVE), "t").expect("reads");
@@ -290,8 +367,97 @@ fn a_column_major_message_reads_into_the_declared_rows() {
     assert_ne!(through, kerchunk, "the fixture must tell the orders apart");
 }
 
+/// A [`fieldglass_zarr::GribDecode`] that reads a message's numbers as the
+/// message stores them, as an eccodes decoder would: here, the `values`
+/// kerchunk recorded through eccodes for the case. It orders them with
+/// `GribDecoded::from_scan_order`, as the trait asks.
+#[cfg(feature = "grib2")]
+#[derive(Debug)]
+struct StoredOrder {
+    stored: Vec<Option<f64>>,
+}
+
+#[cfg(feature = "grib2")]
+impl fieldglass_zarr::GribDecode for StoredOrder {
+    fn decode(
+        &self,
+        request: fieldglass_zarr::GribRequest<'_>,
+    ) -> Result<fieldglass_zarr::GribDecoded, fieldglass_core::FieldglassError> {
+        let reader = fieldglass_grib2::Grib2Reader::from_message_at(request.message().to_vec(), 0)?;
+        let mode = reader
+            .message(0)
+            .and_then(|message| message.gds().scanning_mode())
+            .expect("the grid states a scanning mode");
+        let (rows, columns) = request.shape();
+        fieldglass_zarr::GribDecoded::from_scan_order(self.stored.clone(), rows, columns, mode)
+    }
+}
+
+/// A decoder that has the stored order, given the scanning mode to
+/// `GribDecoded::from_scan_order`, reads what `KerchunkGrib` reads: on the
+/// alternate-row message and on the column-major one, whose stored orders
+/// are not the order `GribDecode::decode` returns.
+#[cfg(feature = "grib2")]
+#[test]
+fn a_stored_order_decoder_reads_what_the_umbrella_reads() {
+    use fieldglass_zarr::ArraySource as _;
+    for (case, (rows, columns)) in [(&LAMBERT, (5, 6)), (&J_CONSECUTIVE, (5, 8))] {
+        let name = value_array(case);
+        let Decoded {
+            count,
+            step,
+            values: stored,
+            ..
+        } = oracle(case)
+            .into_iter()
+            .find(|decoded| decoded.name == name)
+            .expect("the value array");
+        assert_eq!((count, step), (rows * columns, 1), "{}", case.name);
+        let store = fieldglass_zarr::ZarrStore::open(objects(&document(case), case.grib))
+            .expect("the store opens")
+            .with_grib_decoder(std::sync::Arc::new(StoredOrder {
+                stored: stored.clone(),
+            }));
+        let ordered = store
+            .read_region(&name, &[0..rows as u64, 0..columns as u64])
+            .unwrap_or_else(|e| panic!("{}: {e}", case.name));
+        let umbrella = read(&open(case), &name).expect("reads");
+        assert_eq!(ordered, umbrella, "{}", case.name);
+        assert_ne!(ordered, stored, "{}: the stored order differs", case.name);
+    }
+}
+
+/// A build without a GRIB edition's reader refuses a chunk of that edition,
+/// naming it, rather than listing nothing or reading the bytes as numbers.
+#[test]
+fn a_chunk_of_an_edition_this_build_cannot_read_is_refused_by_name() {
+    for (case, compiled) in [
+        (&GRIB1, cfg!(feature = "grib1")),
+        (&REGULAR, cfg!(feature = "grib2")),
+    ] {
+        if compiled {
+            continue;
+        }
+        let edition = if case.name.ends_with("grib1") {
+            "GRIB1"
+        } else {
+            "GRIB2"
+        };
+        let (said, _) = refusal(&document(case), case.grib, &value_array(case));
+        assert!(
+            said.contains(&format!(
+                "is a {edition} message, and this build of fieldglass has no reader for that \
+                 edition"
+            )),
+            "{}: {said}",
+            case.name
+        );
+    }
+}
+
 /// Set the `grib` filter of array `name` in `doc` to `filter`, and its
 /// `.zarray` keys in `zarray` (merged).
+#[cfg(feature = "grib2")]
 fn edited(case: &Case, name: &str, edit: impl FnOnce(&mut Value)) -> Value {
     let mut doc = document(case);
     let key = format!("{name}/.zarray");
@@ -317,6 +483,7 @@ fn refusal(doc: &Value, object: &[u8], name: &str) -> (String, Option<LeftOutCau
 
 /// Each codec option kerchunk's codec does not take is refused by name, as
 /// kerchunk refuses it, and the array is listed as undecodable with why.
+#[cfg(feature = "grib2")]
 #[test]
 fn an_option_the_codec_does_not_take_is_refused_by_name() {
     let doc = edited(&REGULAR, "t2m", |z| {
@@ -332,6 +499,7 @@ fn an_option_the_codec_does_not_take_is_refused_by_name() {
 
 /// The codec's options that are read and whose value a reference can get
 /// wrong: each wrong one is refused, saying which.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_bad_option_value_is_refused() {
     /// What is wrong, the edit that makes it so, and what the refusal says.
@@ -379,6 +547,7 @@ fn a_bad_option_value_is_refused() {
 
 /// A `float32` array whose codec says `float32` reads kerchunk's cast: the
 /// message's values rounded to single precision.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_float32_codec_rounds_as_kerchunk_casts() {
     let doc = edited(&REGULAR, "t2m", |z| {
@@ -395,6 +564,7 @@ fn a_float32_codec_rounds_as_kerchunk_casts() {
 
 /// The codec stands alone: beside a compressor, or in an array stored in
 /// Fortran order, it is refused naming what else is there.
+#[cfg(feature = "grib2")]
 #[test]
 fn the_codec_beside_another_is_refused() {
     let doc = edited(&REGULAR, "t2m", |z| {
@@ -410,6 +580,7 @@ fn the_codec_beside_another_is_refused() {
 /// A chunk that is not one whole GRIB message of one field is refused:
 /// bytes that are no message, a message cut short, one with bytes after it,
 /// and a message of several fields.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_malformed_message_in_a_chunk_is_refused() {
     let doc = document(&REGULAR);
@@ -454,6 +625,7 @@ fn a_malformed_message_in_a_chunk_is_refused() {
 }
 
 /// Where GRIB2 section `number` starts in `message`.
+#[cfg(feature = "grib2")]
 fn section(message: &[u8], number: u8) -> usize {
     let mut at = 16;
     while message[at + 4] != number {
@@ -464,6 +636,7 @@ fn section(message: &[u8], number: u8) -> usize {
 
 /// `REGULAR`'s message, stating a grid of `ni` by `nj` points of which it
 /// packs `packed`, each in `bits` bits.
+#[cfg(feature = "grib2")]
 fn restated(ni: u32, nj: u32, points: u32, packed: u32, bits: u8) -> Vec<u8> {
     let mut message = REGULAR.grib.to_vec();
     // Template 3.0: the point count at octets 7-10, Ni at 31-34, Nj at 35-38.
@@ -482,6 +655,7 @@ fn restated(ni: u32, nj: u32, points: u32, packed: u32, bits: u8) -> Vec<u8> {
 /// bits, which a decode would spend a gigabyte filling. The grid is compared
 /// with the array's before anything is decoded, so it is refused for the
 /// grid, at no cost.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_small_chunk_stating_a_huge_grid_is_refused_before_it_decodes() {
     let huge = restated(8192, 8192, 8192 * 8192, 8192 * 8192, 0);
@@ -498,6 +672,7 @@ fn a_small_chunk_stating_a_huge_grid_is_refused_before_it_decodes() {
 /// A message whose grid has the array's count but not its shape, such as
 /// its rows and columns swapped, is refused rather than read into the wrong
 /// places. So is one whose point count is not its grid's.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_message_of_another_grid_is_refused() {
     let swapped = restated(31, 16, 496, 496, 16);
@@ -513,6 +688,7 @@ fn a_message_of_another_grid_is_refused() {
 
 /// A reduced grid's rows differ in length, so the chunk is no rectangle:
 /// refused, not widened into one, whatever shape the array declares.
+#[cfg(feature = "grib2")]
 #[test]
 fn a_reduced_grid_in_a_chunk_is_refused() {
     let reduced =

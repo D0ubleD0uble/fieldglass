@@ -223,9 +223,13 @@ stores a chunk as one whole GRIB message, and `fieldglass-zarr` reads no GRIB,
 since no format crate depends on another. So it parses the codec and asks a
 `GribDecode` it is handed (`ZarrStore::with_grib_decoder`, an `Arc`) for the
 message's values or its grid's coordinates. The `GribRequest` carries the
-grid the array declares, which the decoder checks against the message's before
-decoding, and the `GribDecoded` it returns carries the grid it read, which the
-store checks again. The umbrella's `KerchunkGrib` implements it over the GRIB1
+array's codec and the grid the array declares, which the decoder checks
+against the message's before decoding, and the `GribDecoded` it returns
+carries the grid it read, which the store checks again. The trait fixes the
+order of the numbers, which the store cannot check: rows in the order the
+message scans them, each running the way the first does, and columns read
+back into rows. `GribDecoded::from_scan_order` puts a decoder's stored-order
+numbers, such as eccodes' `values`, into that order. The umbrella's `KerchunkGrib` implements it over the GRIB1
 and GRIB2 readers, and `Session::open_store` hands one to every store that
 names the codec when the build has a GRIB reader. A store with none lists such
 an array as undecodable, naming `grib`. The trait is public so that a caller
