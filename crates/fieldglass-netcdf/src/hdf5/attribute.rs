@@ -103,6 +103,51 @@ impl Hdf5Attribute {
         }
     }
 
+    /// Each string the attribute holds, as the file stores it, with no quotes
+    /// and no escapes (#1733).
+    ///
+    /// An array of several strings gives every element in order, where
+    /// [`Self::value`] is their CDL on one line. A single string gives that
+    /// string, the same text as [`Self::value`], and so does an array read as
+    /// its first element only (#1689). An array of no strings, and a numeric
+    /// attribute, give none.
+    #[must_use]
+    pub fn strings(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        self.each_string(|s| all.push(s));
+        all
+    }
+
+    /// The first `max` of [`Self::strings`], and how many there are in all:
+    /// for a host that shows a bounded number of a list that may hold
+    /// millions of empty strings in a small file (#1733).
+    #[must_use]
+    pub fn strings_prefix(&self, max: usize) -> (Vec<String>, usize) {
+        let mut first = Vec::new();
+        let mut count = 0usize;
+        self.each_string(|s| {
+            if count < max {
+                first.push(s);
+            }
+            count += 1;
+        });
+        (first, count)
+    }
+
+    /// Hand each of [`Self::strings`] to `each`, in order.
+    fn each_string(&self, mut each: impl FnMut(String)) {
+        if self.datatype.class != DatatypeClass::FixedLengthString
+            || (!self.dataspace.is_scalar && element_count(&self.dataspace) == 0)
+        {
+            return;
+        }
+        if self.is_string_array() && cdl_elements(&self.value, |_| {}) {
+            cdl_elements(&self.value, each);
+            return;
+        }
+        each(self.value.clone());
+    }
+
     /// Whether this is an array of more than one string, whose [`Self::value`]
     /// is CDL rather than the text itself.
     ///
@@ -1293,6 +1338,80 @@ fn cdl_char(c: char) -> Cdl {
     }
 }
 
+/// Hand each element of the CDL [`render_strings`] writes for several
+/// strings to `each`, in order: the inverse of it, escape for escape (#1733).
+/// `false`, after handing over the elements before the fault, for text that
+/// is not exactly that CDL: an element not in double quotes, elements not
+/// separated by `", "`, or a character not written as [`cdl_char`] writes
+/// it. So an octal escape for a character that has a named one (`\012` for a
+/// newline), a bare `'`, or a raw control character is refused, and the text
+/// reads one way only.
+fn cdl_elements(cdl: &str, mut each: impl FnMut(String)) -> bool {
+    let mut chars = cdl.chars();
+    loop {
+        if chars.next() != Some('"') {
+            return false;
+        }
+        let mut element = String::new();
+        loop {
+            let Some(c) = chars.next() else {
+                return false;
+            };
+            let (decoded, written) = match c {
+                '"' => break,
+                '\\' => match chars.next() {
+                    Some(first @ '0'..='7') => {
+                        let digits = [Some(first), chars.next(), chars.next()];
+                        let mut byte = 0u32;
+                        for d in digits {
+                            let Some(d) = d.and_then(|d| d.to_digit(8)) else {
+                                return false;
+                            };
+                            byte = byte * 8 + d;
+                        }
+                        let Some(decoded) = char::from_u32(byte) else {
+                            return false;
+                        };
+                        (decoded, Cdl::Octal(byte as u8))
+                    }
+                    Some(named) => {
+                        let decoded = match named {
+                            'b' => '\u{8}',
+                            'f' => '\u{c}',
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            'v' => '\u{b}',
+                            c @ ('\\' | '\'' | '"') => c,
+                            _ => return false,
+                        };
+                        (decoded, cdl_char(decoded))
+                    }
+                    None => return false,
+                },
+                c => (c, Cdl::Plain(c)),
+            };
+            // The character must be written as `cdl_char` writes it.
+            let same = match (cdl_char(decoded), written) {
+                (Cdl::Plain(a), Cdl::Plain(b)) => a == b,
+                (Cdl::Named(a), Cdl::Named(b)) => a == b,
+                (Cdl::Octal(a), Cdl::Octal(b)) => a == b,
+                _ => false,
+            };
+            if !same {
+                return false;
+            }
+            element.push(decoded);
+        }
+        each(element);
+        match chars.next() {
+            None => return true,
+            Some(',') if chars.next() == Some(' ') => {}
+            Some(_) => return false,
+        }
+    }
+}
+
 /// The length of `s` as one quoted CDL element with the `", "` that may
 /// precede it, as [`render_strings`] writes it: what the budget charges.
 fn cdl_len(s: &str) -> usize {
@@ -1588,6 +1707,114 @@ mod tests {
         let a = vlen_parse(&file, &msg).unwrap();
         assert_eq!(a.value, r#""a", "b, c", "q\"\\x""#);
         assert!(a.is_string_array());
+        assert_eq!(a.strings(), ["a", "b, c", r#"q"\x"#], "each element bare");
+    }
+
+    /// The elements come back from the CDL exactly, whatever they hold: every
+    /// ASCII character, each escape, text past ASCII, an empty element, and
+    /// the `", "` that separates two elements inside one.
+    #[test]
+    fn a_string_list_reads_back_from_its_cdl() {
+        let ascii: String = (1u8..=0x7f).map(char::from).collect();
+        let lists: [&[&str]; 4] = [
+            &[
+                "line1\nline2",
+                "tab\there",
+                "it's",
+                "\u{8}\u{c}\r\u{b}",
+                "\u{1}bell\u{7}\u{1b}\u{7f}",
+                "q\"\\",
+                "température",
+            ],
+            &[&ascii, "", "\", \"", "\\001"],
+            &["", ""],
+            &["good", "suspect, flagged", "quoted \"bad\""],
+        ];
+        for list in lists {
+            let owned: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+            let cdl = render_strings(owned.clone());
+            assert_eq!(elements_of(&cdl), Some(owned), "{cdl}");
+        }
+    }
+
+    /// Every element of `cdl`, or `None` when it is not the CDL
+    /// `render_strings` writes.
+    fn elements_of(cdl: &str) -> Option<Vec<String>> {
+        let mut all = Vec::new();
+        cdl_elements(cdl, |s| all.push(s)).then_some(all)
+    }
+
+    /// Text that is not exactly the CDL `render_strings` writes is refused
+    /// rather than read as something near it: among others, an octal escape
+    /// for a character with a named one, an escaped character `cdl_char`
+    /// writes plain, a bare `'`, and a raw control character.
+    #[test]
+    fn text_that_is_not_a_string_list_is_refused() {
+        for text in [
+            "",
+            "plain",
+            r#""open"#,
+            r#""a","b""#,
+            r#""a", "b"x"#,
+            r#""a" "b""#,
+            r#""a", "#,
+            r#""\q""#,
+            r#""\08""#,
+            r#""\200""#,
+            r#""\01""#,
+            "\"a\\",
+            r#""\012""#,
+            r#""\134""#,
+            r#""\101""#,
+            r#""it's""#,
+            "\"line1\nline2\"",
+            "\"\u{1}\"",
+            "\"\u{7f}\"",
+        ] {
+            assert_eq!(elements_of(text), None, "{text:?}");
+        }
+    }
+
+    /// A single string, a numeric attribute and an empty array: what
+    /// [`Hdf5Attribute::strings`] gives for each.
+    #[test]
+    fn strings_of_a_single_string_a_number_and_an_empty_array() {
+        let file = collection(&[(1, b"noleap")]);
+        let scalar = attr_v1("calendar", &dt_vlen_string(), &ds_scalar(), &id(6, 0, 1));
+        assert_eq!(vlen_parse(&file, &scalar).unwrap().strings(), ["noleap"]);
+        // One string that reads like the CDL of two is still one string.
+        let file = collection(&[(1, br#""a", "b""#)]);
+        let like = attr_v1("s", &dt_vlen_string(), &ds_scalar(), &id(8, 0, 1));
+        assert_eq!(vlen_parse(&file, &like).unwrap().strings(), [r#""a", "b""#]);
+        let msg = attr_v3("s", &dt_string(1), &ds_1d(2), b"xy");
+        assert_eq!(parse(&msg).unwrap().strings(), ["x", "y"]);
+        let empty = attr_v3("s", &dt_string(1), &ds_1d(0), b"");
+        assert!(parse(&empty).unwrap().strings().is_empty(), "no strings");
+        let empty = attr_v3("s", &dt_vlen_string(), &ds_1d(0), b"");
+        assert!(vlen_parse(&file, &empty).unwrap().strings().is_empty());
+        let number = attr_v3("n", &dt_int(4), &ds_1d(2), &[1, 0, 0, 0, 2, 0, 0, 0]);
+        assert!(parse(&number).unwrap().strings().is_empty());
+    }
+
+    /// The first strings of a long list and how many there are, without
+    /// holding the rest: a million empty strings, as a 1 MB h5py file can
+    /// state them, give their count and the first few (#1733).
+    #[test]
+    fn a_prefix_of_a_list_counts_the_rest() {
+        const COUNT: usize = 1_000_000;
+        let msg = attr_v3("e", &dt_string(1), &ds_1d(COUNT as u64), &vec![0u8; COUNT]);
+        let list = parse(&msg).unwrap();
+        assert!(list.is_string_array());
+        let (first, count) = list.strings_prefix(3);
+        assert_eq!((first, count), (vec![String::new(); 3], COUNT));
+        assert_eq!(list.strings().len(), COUNT);
+        let msg = attr_v3("s", &dt_string(1), &ds_1d(2), b"xy");
+        assert_eq!(
+            parse(&msg).unwrap().strings_prefix(5),
+            (vec!["x".into(), "y".into()], 2)
+        );
+        let number = attr_v3("n", &dt_int(4), &ds_1d(1), &[1, 0, 0, 0]);
+        assert_eq!(parse(&number).unwrap().strings_prefix(5), (vec![], 0));
     }
 
     /// Every character netCDF-C's `pr_att_string` escapes is escaped the same

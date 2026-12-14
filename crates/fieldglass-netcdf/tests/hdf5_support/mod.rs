@@ -3,12 +3,11 @@
 //!
 //! A decode index counts every dataset in traversal order; the reader says
 //! how many there are, refusing the first index past them as out of range.
-//! The resolved metadata names the variables with their index. The datasets
-//! it does not list as variables are either left out, named in `unsupported`
-//! in traversal order, or pure dimensions (a dimension scale with no values of
-//! its own), named in `dimensions`. The indices no variable claims are those,
-//! in order, when only one kind is present; with both, which is which is not
-//! in the public output, and the helper refuses rather than guess.
+//! The resolved metadata names the variables with their index, and the
+//! datasets it leaves out for their datatype with theirs, in `unsupported`
+//! (#2059). The indices neither claims are pure dimensions (a dimension scale
+//! with no values of its own), named in `dimensions`, in order, among the
+//! `phony_dim_N` axes the reader names for datasets that have no scales.
 
 // Each test binary uses a different part of this module.
 #![allow(dead_code)]
@@ -39,24 +38,47 @@ pub(crate) fn dataset_names<S: ByteSource>(reader: &NetcdfReader<S>) -> Vec<Stri
             .unwrap_or_else(|| panic!("{} has decode index {} of {total}", v.name, v.decode_index));
         *slot = Some(v.name.clone());
     }
-    let gaps = names.iter().filter(|n| n.is_none()).count();
-    let pure_dimensions: Vec<String> = meta
+    for u in &meta.unsupported {
+        let slot = names
+            .get_mut(u.decode_index)
+            .unwrap_or_else(|| panic!("{} has decode index {} of {total}", u.name, u.decode_index));
+        assert!(
+            slot.is_none(),
+            "{} shares decode index {}",
+            u.name,
+            u.decode_index
+        );
+        *slot = Some(u.name.clone());
+    }
+    // The anonymous axes the reader names for a dataset with no dimension
+    // scales are not datasets.
+    let left_out: Vec<String> = meta
         .dimensions
         .iter()
         .filter(|d| !meta.variables.iter().any(|v| v.name == d.name))
+        .filter(|d| {
+            !d.name
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .starts_with("phony_dim_")
+        })
         .map(|d| d.name.clone())
         .collect();
-    let left_out: Vec<String> = if gaps == meta.unsupported.len() {
-        meta.unsupported.iter().map(|u| u.name.clone()).collect()
-    } else if meta.unsupported.is_empty() && gaps == pure_dimensions.len() {
-        pure_dimensions
-    } else {
-        panic!(
-            "{gaps} datasets are not variables, and the metadata leaves out {:?} and has \
-             pure dimensions {pure_dimensions:?}: which index is which is ambiguous",
-            meta.unsupported
-        )
-    };
+    // In traversal order: depth first, each group's members in name order,
+    // which comparing the paths segment by segment gives. The metadata
+    // lists dimensions in `_Netcdf4Dimid` order, which need not be that.
+    let mut left_out = left_out;
+    left_out.sort_by(|a, b| {
+        a.trim_start_matches('/')
+            .split('/')
+            .cmp(b.trim_start_matches('/').split('/'))
+    });
+    assert_eq!(
+        names.iter().filter(|n| n.is_none()).count(),
+        left_out.len(),
+        "the indices no variable or left-out dataset claims are the pure dimensions"
+    );
     let mut left_out = left_out.into_iter();
     names
         .into_iter()

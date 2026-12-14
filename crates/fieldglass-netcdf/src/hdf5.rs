@@ -1470,6 +1470,17 @@ mod declared_tests {
             Some(one_attribute_past_the_cap().as_str())
         );
         assert_eq!(unread.global(), Some(one_attribute_past_the_cap().as_str()));
+        // A message past the cap is not read, so neither is its name: it is
+        // counted, not named (#2059).
+        let names = unread.global_names().expect("named with the note");
+        assert_eq!(
+            (
+                names.names().count(),
+                names.read_in_part().count(),
+                names.unnamed()
+            ),
+            (0, 0, 1)
+        );
         assert_eq!(unread.variables().count(), 1, "{unread:?}");
     }
 

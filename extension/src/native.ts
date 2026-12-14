@@ -72,7 +72,17 @@ export interface DimensionMeta {
 export interface AttributeMeta {
   name: string;
   ncType: string;
+  /** The value on one line. A list of several strings is its CDL, as
+   *  `ncdump` prints it: each element quoted and escaped, joined by `", "`. */
   value: string;
+  /** Each string of an attribute holding two or more, as the file stores
+   *  them, with no quotes or escapes (#1733); empty for any other attribute.
+   *  At most the first 512: `elementCount` says how many there are. The
+   *  metadata pages show these one at a time. */
+  elements: string[];
+  /** How many strings the attribute holds when it holds two or more; 0 for
+   *  any other attribute. */
+  elementCount: number;
 }
 
 export interface VariableMeta {

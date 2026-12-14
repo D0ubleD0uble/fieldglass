@@ -163,80 +163,9 @@ pub struct Handle {
 enum Inner {
     Grib1(Grib1File),
     Grib2(Grib2File),
-    // Boxed: a NetCDF file carries its dataset view and two memos, several
-    // times the size of the others.
-    Netcdf(Box<NetcdfOpen>),
+    // Boxed: a NetCDF file carries its header reader beside its store.
+    Netcdf(Box<NetcdfFile>),
     Zarr(ZarrStore),
-}
-
-/// A NetCDF file, and its variables as `Session` lists and numbers them.
-///
-/// The file reads through its own reader, view and memos (ADR-0011), which
-/// number a variable by its place in the file. Every slice a JavaScript caller
-/// names uses the position in `variables()` instead, on this host as on the
-/// browser module (#1073), so the listing is the API's own and each position is
-/// translated to the file's number here, once, at the boundary.
-#[derive(Debug)]
-pub(crate) struct NetcdfOpen {
-    file: NetcdfFile,
-    /// `fieldglass::variables_of` over the file: the browser module's list.
-    variables: Vec<VariableInfo>,
-    /// The file's own index for each position in `variables`, `None` for one
-    /// the view does not list as renderable (none, so far).
-    decode_index: Vec<Option<u32>>,
-}
-
-impl NetcdfOpen {
-    fn new(file: NetcdfFile) -> Self {
-        let variables = fieldglass::variables_of(&file.arrays());
-        let renderable = file.view.renderable_variables();
-        // The array model names a variable without the leading `/` a NetCDF-4
-        // group path carries in the view, as `NetcdfFile::line` matches them.
-        let decode_index = variables
-            .iter()
-            .map(|v| {
-                renderable
-                    .iter()
-                    .find(|r| fieldglass::netcdf::presented_name(&r.name) == v.name)
-                    .and_then(|r| u32::try_from(r.decode_index).ok())
-            })
-            .collect();
-        Self {
-            file,
-            variables,
-            decode_index,
-        }
-    }
-
-    /// The file's own index for position `variable` of `variables()`.
-    fn index_of(&self, variable: u32) -> Result<u32, RenderError> {
-        match self.decode_index.get(variable as usize) {
-            Some(Some(i)) => Ok(*i),
-            Some(None) => Err(Error::unsupported(format!(
-                "variable {variable} has no plane this host reads"
-            ))
-            .into()),
-            None => Err(Error::NoSuchMessage {
-                index: variable,
-                count: u32::try_from(self.variables.len()).unwrap_or(u32::MAX),
-            }
-            .into()),
-        }
-    }
-
-    /// A slice with its variable translated to the file's own index.
-    fn translate(&self, mut slice: SliceRequest) -> Result<SliceRequest, RenderError> {
-        slice.variable = self.index_of(slice.variable)?;
-        Ok(slice)
-    }
-}
-
-impl std::ops::Deref for NetcdfOpen {
-    type Target = NetcdfFile;
-
-    fn deref(&self) -> &NetcdfFile {
-        &self.file
-    }
 }
 
 /// A field a pipeline call draws: a message index, or one slice of a variable.
@@ -346,9 +275,7 @@ impl Handle {
         let inner = match fieldglass::detect_from_bytes(&bytes) {
             fieldglass::Format::Grib1 => Inner::Grib1(Grib1File::from_vec(bytes)?),
             fieldglass::Format::Grib2 => Inner::Grib2(Grib2File::from_vec(bytes)?),
-            fieldglass::Format::NetCdf => {
-                Inner::Netcdf(Box::new(NetcdfOpen::new(NetcdfFile::from_vec(bytes)?)))
-            }
+            fieldglass::Format::NetCdf => Inner::Netcdf(Box::new(NetcdfFile::from_vec(bytes)?)),
             // Variables, as a store's are, so it takes the store's handle
             // over the session (#1980).
             fieldglass::Format::GeoTiff => Inner::Zarr(ZarrStore::from_session(
@@ -373,44 +300,6 @@ impl Handle {
         Ok(Self { inner: Some(inner) })
     }
 
-    /// A target with each slice's variable in the numbering the container's
-    /// own code takes: the file's for NetCDF, the listing's for a store.
-    fn resolve(&self, target: GridTarget) -> Result<GridTarget, RenderError> {
-        let Inner::Netcdf(open) = self.inner()? else {
-            return Ok(target);
-        };
-        let field = |f: GridField| -> Result<GridField, RenderError> {
-            Ok(match f {
-                GridField::Slice(s) => GridField::Slice(open.translate(s)?),
-                message => message,
-            })
-        };
-        Ok(match target {
-            GridTarget::One(f) => GridTarget::One(field(f)?),
-            GridTarget::Combined { a, b, op } => GridTarget::Combined {
-                a: field(a)?,
-                b: field(b)?,
-                op,
-            },
-        })
-    }
-
-    /// [`resolve`](Self::resolve) for one field.
-    fn resolve_field(&self, field: GridField) -> Result<GridField, RenderError> {
-        match self.resolve(GridTarget::One(field))? {
-            GridTarget::One(f) => Ok(f),
-            GridTarget::Combined { .. } => unreachable!("one field in, one out"),
-        }
-    }
-
-    /// A variable position in the numbering the container's own code takes.
-    fn resolve_variable(&self, variable: u32) -> Result<u32, RenderError> {
-        match self.inner()? {
-            Inner::Netcdf(open) => open.index_of(variable),
-            _ => Ok(variable),
-        }
-    }
-
     /// How many warps this handle has planned (#1233): what a test counts to
     /// hold that a repaint which changes only the colors, or the field on the
     /// same grid, does not warp again.
@@ -419,7 +308,11 @@ impl Handle {
         match self.inner.as_ref().expect("an open handle") {
             Inner::Grib1(h) => h.stream.warps.plans_made(),
             Inner::Grib2(h) => h.stream.warps.plans_made(),
-            Inner::Netcdf(open) => open.file.warps.plans_made(),
+            Inner::Netcdf(f) => f
+                .listed()
+                .expect("a NetCDF file with variables")
+                .warps
+                .plans_made(),
             Inner::Zarr(h) => h.warps.plans_made(),
         }
     }
@@ -431,7 +324,11 @@ impl Handle {
         match self.inner.as_ref().expect("an open handle") {
             Inner::Grib1(h) => h.stream.warps.probes_served(),
             Inner::Grib2(h) => h.stream.warps.probes_served(),
-            Inner::Netcdf(open) => open.file.warps.probes_served(),
+            Inner::Netcdf(f) => f
+                .listed()
+                .expect("a NetCDF file with variables")
+                .warps
+                .probes_served(),
             Inner::Zarr(h) => h.warps.probes_served(),
         }
     }
@@ -443,7 +340,11 @@ impl Handle {
         match self.inner.as_ref().expect("an open handle") {
             Inner::Grib1(h) => h.stream.warps.targets_built(),
             Inner::Grib2(h) => h.stream.warps.targets_built(),
-            Inner::Netcdf(open) => open.file.warps.targets_built(),
+            Inner::Netcdf(f) => f
+                .listed()
+                .expect("a NetCDF file with variables")
+                .warps
+                .targets_built(),
             Inner::Zarr(h) => h.warps.targets_built(),
         }
     }
@@ -474,8 +375,9 @@ impl Handle {
     pub(crate) fn set_memo_cells(&self, cells: usize) {
         match self.inner.as_ref().expect("an open handle") {
             Inner::Zarr(h) => h.slices.lock().expect("slice memo mutex").cells = cells,
-            Inner::Netcdf(open) => {
-                open.file.planes.lock().expect("plane memo mutex").cells = cells;
+            Inner::Netcdf(f) => {
+                let h = f.listed().expect("a NetCDF file with variables");
+                h.slices.lock().expect("slice memo mutex").cells = cells;
             }
             Inner::Grib1(h) => h.stream.values.lock().expect("value memo mutex").cells = cells,
             Inner::Grib2(h) => h.stream.values.lock().expect("value memo mutex").cells = cells,
@@ -492,8 +394,9 @@ impl Handle {
                 let m = h.slices.lock().expect("slice memo mutex");
                 (m.pair.len(), m.hits)
             }
-            Inner::Netcdf(open) => {
-                let m = open.file.planes.lock().expect("plane memo mutex");
+            Inner::Netcdf(f) => {
+                let h = f.listed().expect("a NetCDF file with variables");
+                let m = h.slices.lock().expect("slice memo mutex");
                 (m.pair.len(), m.hits)
             }
             Inner::Grib1(h) => {
@@ -530,7 +433,11 @@ impl Handle {
     #[cfg(test)]
     pub(crate) fn netcdf_decodes_made(&self) -> u64 {
         match self.inner.as_ref().expect("an open handle") {
-            Inner::Netcdf(open) => open.file.planes.lock().expect("plane memo mutex").inserted,
+            Inner::Netcdf(f) => f
+                .listed()
+                .expect("a NetCDF file with variables")
+                .decodes
+                .load(std::sync::atomic::Ordering::Relaxed),
             _ => panic!("not a NetCDF handle"),
         }
     }
@@ -978,12 +885,17 @@ fn same_axes(a: &SliceRequest, b: &SliceRequest) -> Result<(), RenderError> {
     }
 }
 
-/// Run `$body` with `$h` bound to whichever slice container `$inner` holds,
-/// for the methods NetCDF files and Zarr stores both have under one signature.
+/// Run `$body` with `$h` bound to the store that reads the variables of
+/// whichever slice container `$inner` holds: a NetCDF file's or a store's
+/// own. A NetCDF file whose variables the session cannot resolve gives the
+/// session's refusal.
 macro_rules! on_slices {
     ($inner:expr, |$h:ident| $body:expr) => {
         match $inner {
-            Inner::Netcdf($h) => Some($body),
+            Inner::Netcdf(f) => Some(match f.store() {
+                Ok($h) => $body,
+                Err(e) => Err(e),
+            }),
             Inner::Zarr($h) => Some($body),
             Inner::Grib1(_) | Inner::Grib2(_) => None,
         }
@@ -1586,7 +1498,10 @@ impl Handle {
     pub(crate) fn variables(&self) -> Result<Vec<VariableInfo>, RenderError> {
         Ok(match self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
-            Inner::Netcdf(open) => open.variables.clone(),
+            Inner::Netcdf(f) => f
+                .listed()
+                .map(|h| h.session.variables())
+                .unwrap_or_default(),
             Inner::Zarr(h) => h.session.variables(),
         })
     }
@@ -1595,7 +1510,7 @@ impl Handle {
     pub(crate) fn left_out(&self) -> Result<serde_json::Value, RenderError> {
         let arrays = match self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
-            Inner::Netcdf(h) => h.left_out(),
+            Inner::Netcdf(f) => f.listed().map(|h| h.session.left_out()).unwrap_or_default(),
             Inner::Zarr(h) => h.session.left_out(),
         };
         to_js(serde_json::to_value(arrays))
@@ -1605,7 +1520,10 @@ impl Handle {
     pub(crate) fn undecodable(&self) -> Result<serde_json::Value, RenderError> {
         let arrays = match self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
-            Inner::Netcdf(h) => h.undecodable(),
+            Inner::Netcdf(f) => f
+                .listed()
+                .map(|h| h.session.undecodable())
+                .unwrap_or_default(),
             Inner::Zarr(h) => h.session.undecodable(),
         };
         to_js(serde_json::to_value(arrays))
@@ -1615,7 +1533,10 @@ impl Handle {
     pub(crate) fn undrawable(&self) -> Result<serde_json::Value, RenderError> {
         let arrays = match self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
-            Inner::Netcdf(h) => h.undrawable(),
+            Inner::Netcdf(f) => f
+                .listed()
+                .map(|h| h.session.undrawable())
+                .unwrap_or_default(),
             Inner::Zarr(h) => h.session.undrawable(),
         };
         to_js(serde_json::to_value(arrays))
@@ -1625,7 +1546,10 @@ impl Handle {
     pub(crate) fn dimensions(&self) -> Result<serde_json::Value, RenderError> {
         let dimensions = match self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
-            Inner::Netcdf(h) => h.dimensions(),
+            Inner::Netcdf(f) => f
+                .listed()
+                .map(|h| h.session.dimensions())
+                .unwrap_or_default(),
             Inner::Zarr(h) => h.session.dimensions(),
         };
         to_js(serde_json::to_value(dimensions))
@@ -1636,7 +1560,7 @@ impl Handle {
         let pairing = match self.inner()? {
             Inner::Grib1(h) => h.stream.session.vector_pairing(u, v)?,
             Inner::Grib2(h) => h.stream.session.vector_pairing(u, v)?,
-            Inner::Netcdf(h) => h.vector_pairing(u, v)?,
+            Inner::Netcdf(f) => f.store()?.session.vector_pairing(u, v)?,
             Inner::Zarr(h) => h.session.vector_pairing(u, v)?,
         };
         to_js(serde_json::to_value(pairing))
@@ -1647,7 +1571,7 @@ impl Handle {
         let mismatch = match self.inner()? {
             Inner::Grib1(h) => h.stream.session.vector_mismatch(u, v)?,
             Inner::Grib2(h) => h.stream.session.vector_mismatch(u, v)?,
-            Inner::Netcdf(h) => h.vector_mismatch(u, v)?,
+            Inner::Netcdf(f) => f.store()?.session.vector_mismatch(u, v)?,
             Inner::Zarr(h) => h.session.vector_mismatch(u, v)?,
         };
         to_js(serde_json::to_value(mismatch))
@@ -1674,10 +1598,12 @@ impl Handle {
             Inner::Grib1(h) => h.stream.session.variable(name)?,
             Inner::Grib2(h) => h.stream.session.variable(name)?,
             Inner::Zarr(h) => h.session.variable(name)?,
-            // This host lists a NetCDF file's variables itself, by the rule
-            // `Session::variables` lists them, so it finds one by the same
-            // rule over that list.
-            Inner::Netcdf(open) => fieldglass::variable_named(&open.variables, name)?,
+            // A file with no variables refuses the name as an empty list
+            // does.
+            Inner::Netcdf(f) => match f.listed() {
+                Some(h) => h.session.variable(name)?,
+                None => fieldglass::variable_named(&[], name)?,
+            },
         };
         to_js(serde_json::to_value(variable))
     }
@@ -1719,7 +1645,7 @@ impl Handle {
         let slice: SliceRequest = read_request(slice, "slice")?;
         let options = decode_options(options)?;
         match self.inner()? {
-            Inner::Netcdf(h) => Ok(h.decode_slice(&h.translate(slice)?, &options)?),
+            Inner::Netcdf(h) => h.store()?.decode_slice(&slice, &options),
             Inner::Zarr(h) => h.decode_slice(&slice, &options),
             Inner::Grib1(_) | Inner::Grib2(_) => Err(wrong_addressing(
                 Addressing::Messages,
@@ -1734,8 +1660,7 @@ impl Handle {
         line: serde_json::Value,
         options: Option<serde_json::Value>,
     ) -> Result<LineResult, RenderError> {
-        let mut line: LineRequest = read_request(line, "line")?;
-        line.variable = self.resolve_variable(line.variable)?;
+        let line: LineRequest = read_request(line, "line")?;
         let options = decode_options(options)?;
         on_slices!(self.inner()?, |h| h.line(
             line.variable,
@@ -1757,7 +1682,7 @@ impl Handle {
         line: serde_json::Value,
         options: Option<serde_json::Value>,
     ) -> Result<LineResult, RenderError> {
-        let (mut a, mut b, op, read_b) = combined_lines(line)?;
+        let (a, b, op, read_b) = combined_lines(line)?;
         if a.along_dim != b.along_dim {
             return Err(Error::invalid_option(format!(
                 "the two lines of a combined line run along the same axis; `a` reads along \
@@ -1766,8 +1691,6 @@ impl Handle {
             ))
             .into());
         }
-        a.variable = self.resolve_variable(a.variable)?;
-        b.variable = self.resolve_variable(b.variable)?;
         let options = decode_options(options)?;
         on_slices!(self.inner()?, |h| h
             .line_combined(&a, &b, read_b, &op, &options))
@@ -1822,7 +1745,7 @@ impl Handle {
         latlon: &[f64],
         ring_lengths: &[u32],
     ) -> Result<ProjectedOverlay, RenderError> {
-        let field = match self.resolve(grid_target(target)?)? {
+        let field = match grid_target(target)? {
             GridTarget::One(f) | GridTarget::Combined { a: f, .. } => f,
         };
         match (self.inner()?, field) {
@@ -1832,9 +1755,14 @@ impl Handle {
             (Inner::Grib2(h), GridField::Message(i)) => {
                 Ok(h.project_overlay(i, options, latlon, ring_lengths)?)
             }
-            (Inner::Netcdf(h), GridField::Slice(s)) => {
-                Ok(h.project_overlay(s.variable, s.y_dim, s.x_dim, options, latlon, ring_lengths)?)
-            }
+            (Inner::Netcdf(h), GridField::Slice(s)) => Ok(h.store()?.project_overlay(
+                s.variable,
+                s.y_dim,
+                s.x_dim,
+                options,
+                latlon,
+                ring_lengths,
+            )?),
             (Inner::Zarr(h), GridField::Slice(s)) => {
                 Ok(h.project_overlay(s.variable, s.y_dim, s.x_dim, options, latlon, ring_lengths)?)
             }
@@ -1876,12 +1804,13 @@ impl Handle {
     /// See `zonal_mean_for_js`.
     pub(crate) fn zonal_mean(&self, target: serde_json::Value) -> Result<LineResult, RenderError> {
         let inner = self.inner()?;
-        match self.resolve(grid_target(target)?)? {
+        match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => Ok(h.zonal_mean(i)?),
                 (Inner::Grib2(h), GridField::Message(i)) => Ok(h.zonal_mean(i)?),
                 (Inner::Netcdf(h), GridField::Slice(s)) => {
-                    Ok(h.zonal_mean(s.variable, s.y_dim, s.x_dim, s.slice_indices)?)
+                    Ok(h.store()?
+                        .zonal_mean(s.variable, s.y_dim, s.x_dim, s.slice_indices)?)
                 }
                 (Inner::Zarr(h), GridField::Slice(s)) => {
                     Ok(h.zonal_mean(s.variable, s.y_dim, s.x_dim, s.slice_indices)?)
@@ -1897,7 +1826,7 @@ impl Handle {
                 }
                 (Inner::Netcdf(h), GridField::Slice(a), GridField::Slice(b)) => {
                     same_axes(&a, &b)?;
-                    Ok(h.zonal_mean_slice_combined(&a, &b, &op)?)
+                    Ok(h.store()?.zonal_mean_slice_combined(&a, &b, &op)?)
                 }
                 (Inner::Zarr(h), GridField::Slice(a), GridField::Slice(b)) => {
                     same_axes(&a, &b)?;
@@ -1915,13 +1844,14 @@ impl Handle {
         format: String,
     ) -> Result<Vec<u8>, RenderError> {
         let inner = self.inner()?;
-        let field = self.resolve_field(grid_field(field)?)?;
+        let field = grid_field(field)?;
         let format: fieldglass::CsvFormat = format.parse().map_err(Error::from)?;
         Ok(match (inner, field) {
             (Inner::Grib1(h), GridField::Message(i)) => h.export_csv(i, format)?,
             (Inner::Grib2(h), GridField::Message(i)) => h.export_csv(i, format)?,
             (Inner::Netcdf(h), GridField::Slice(s)) => {
-                h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
+                h.store()?
+                    .export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
             }
             (Inner::Zarr(h), GridField::Slice(s)) => {
                 h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
@@ -1932,7 +1862,7 @@ impl Handle {
 
     /// See `slice_grid_for_js`.
     pub(crate) fn slice_grid(&self, axes: &SliceAxes) -> Result<SliceGrid, RenderError> {
-        let variable = self.resolve_variable(axes.variable)?;
+        let variable = axes.variable;
         on_slices!(self.inner()?, |h| h
             .slice_grid(variable, axes.y_dim, axes.x_dim))
         .ok_or_else(|| {
@@ -1950,7 +1880,6 @@ impl Handle {
         variable: u32,
         dim: u32,
     ) -> Result<serde_json::Value, RenderError> {
-        let variable = self.resolve_variable(variable)?;
         on_slices!(self.inner()?, |h| h.axis_values(variable, dim)).ok_or_else(|| {
             wrong_addressing(
                 Addressing::Messages,
@@ -1981,12 +1910,13 @@ impl Handle {
         options: RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
         let inner = self.inner()?;
-        match self.resolve(grid_target(target)?)? {
+        match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => h.render_grid(i, options),
                 (Inner::Grib2(h), GridField::Message(i)) => h.render_grid(i, options),
                 (Inner::Netcdf(h), GridField::Slice(s)) => {
-                    h.render_slice(s.variable, s.y_dim, s.x_dim, s.slice_indices, options)
+                    h.store()?
+                        .render_slice(s.variable, s.y_dim, s.x_dim, s.slice_indices, options)
                 }
                 (Inner::Zarr(h), GridField::Slice(s)) => {
                     h.render_slice(s.variable, s.y_dim, s.x_dim, s.slice_indices, options)
@@ -2002,7 +1932,7 @@ impl Handle {
                 }
                 (Inner::Netcdf(h), GridField::Slice(a), GridField::Slice(b)) => {
                     same_axes(&a, &b)?;
-                    h.render_slice_combined(
+                    h.store()?.render_slice_combined(
                         a.variable,
                         a.y_dim,
                         a.x_dim,
@@ -2039,7 +1969,7 @@ impl Handle {
         interval: Option<f64>,
     ) -> Result<ProjectedOverlay, RenderError> {
         let inner = self.inner()?;
-        match self.resolve(grid_target(target)?)? {
+        match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => {
                     h.project_contours(i, options, interval)
@@ -2047,7 +1977,7 @@ impl Handle {
                 (Inner::Grib2(h), GridField::Message(i)) => {
                     h.project_contours(i, options, interval)
                 }
-                (Inner::Netcdf(h), GridField::Slice(s)) => h.project_contours(
+                (Inner::Netcdf(h), GridField::Slice(s)) => h.store()?.project_contours(
                     s.variable,
                     s.y_dim,
                     s.x_dim,
@@ -2074,7 +2004,7 @@ impl Handle {
                 }
                 (Inner::Netcdf(h), GridField::Slice(a), GridField::Slice(b)) => {
                     same_axes(&a, &b)?;
-                    h.project_contours_slice_combined(
+                    h.store()?.project_contours_slice_combined(
                         a.variable,
                         a.y_dim,
                         a.x_dim,
@@ -2114,11 +2044,11 @@ impl Handle {
         py: u32,
     ) -> Result<Option<ProbeResult>, RenderError> {
         let inner = self.inner()?;
-        match self.resolve(grid_target(target)?)? {
+        match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => h.probe(i, options, px, py),
                 (Inner::Grib2(h), GridField::Message(i)) => h.probe(i, options, px, py),
-                (Inner::Netcdf(h), GridField::Slice(s)) => h.probe(
+                (Inner::Netcdf(h), GridField::Slice(s)) => h.store()?.probe(
                     s.variable,
                     s.y_dim,
                     s.x_dim,
@@ -2147,7 +2077,7 @@ impl Handle {
                 }
                 (Inner::Netcdf(h), GridField::Slice(a), GridField::Slice(b)) => {
                     same_axes(&a, &b)?;
-                    h.probe_slice_combined(
+                    h.store()?.probe_slice_combined(
                         a.variable,
                         a.y_dim,
                         a.x_dim,
@@ -2491,15 +2421,14 @@ mod tests {
         let Some(Inner::Netcdf(file)) = &handle.inner else {
             panic!("a NetCDF handle");
         };
-        // The file's own code numbers variables by their place in the file;
-        // the handle translated the listing's positions to those.
+        // The file's store numbers variables as the listing does (#1807).
         let direct = file
             .render_slice_combined(
-                file.index_of(sst).expect("listed"),
+                sst,
                 2,
                 3,
                 vec![0, 0, 0, 0],
-                file.index_of(ssta).expect("listed"),
+                ssta,
                 vec![0, 0, 0, 0],
                 "a_minus_b".to_string(),
                 opts("source"),
@@ -2556,6 +2485,119 @@ mod tests {
             )
             .expect_err("past the list");
         assert_eq!(code(&e), Some("no_such_message"), "{e}");
+    }
+
+    /// A list of several strings reaches the metadata page element by
+    /// element (#1733), beside the one-line CDL `value`, through the handle
+    /// the extension opens a file with. A single string and a number have no
+    /// elements, nor has a classic file's text.
+    #[test]
+    fn the_metadata_gives_each_string_of_a_list() {
+        fn attribute(
+            meta: &crate::DatasetMeta,
+            object: Option<&str>,
+            name: &str,
+        ) -> (String, Vec<String>) {
+            let attributes = match object {
+                None => &meta.global_attributes,
+                Some(v) => {
+                    &meta
+                        .variables
+                        .iter()
+                        .find(|var| var.name == v)
+                        .unwrap_or_else(|| panic!("no variable {v}"))
+                        .attributes
+                }
+            };
+            let a = attributes
+                .iter()
+                .find(|a| a.name == name)
+                .unwrap_or_else(|| panic!("no attribute {name}"));
+            (a.value.clone(), a.elements.clone())
+        }
+        let netcdf4 =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc");
+        let meta = Handle::from_vec(netcdf4.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let (value, elements) = attribute(&meta, Some("temperature"), "flag_meanings_list");
+        assert_eq!(value, r#""good", "suspect, flagged", "quoted \"bad\"""#);
+        assert_eq!(elements, ["good", "suspect, flagged", r#"quoted "bad""#]);
+        assert_eq!(
+            attribute(&meta, Some("time"), "calendar"),
+            ("noleap".to_string(), vec![]),
+            "one string is its value"
+        );
+        assert_eq!(
+            attribute(&meta, None, "keywords").1,
+            ["one", "two"],
+            "a global list too"
+        );
+
+        let h5py =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5");
+        let meta = Handle::from_vec(h5py.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let (value, elements) = attribute(&meta, None, "control_list");
+        assert_eq!(value, r#""line1\nline2", "tab\there""#);
+        assert_eq!(elements, ["line1\nline2", "tab\there"]);
+        assert_eq!(
+            attribute(&meta, None, "one_element"),
+            ("solo".to_string(), vec![])
+        );
+
+        let control = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "control_list")
+            .unwrap();
+        assert_eq!(control.element_count, 2);
+
+        // A list longer than the page shows: the first strings, and the
+        // count of all (#1733).
+        let many =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/h5py_many_empty_strings.h5");
+        let meta = Handle::from_vec(many.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let empties = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "empties")
+            .expect("empties");
+        assert_eq!(empties.elements.len(), crate::MAX_ELEMENTS_SENT);
+        assert!(empties.elements.iter().all(String::is_empty));
+        assert_eq!(empties.element_count, 100_000);
+        let pair = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "pair")
+            .expect("pair");
+        assert_eq!(
+            (pair.elements.clone(), pair.element_count),
+            (vec!["a".to_string(), "b".into()], 2)
+        );
+
+        let classic =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf_classic_dummy.nc");
+        let meta = Handle::from_vec(classic.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let every = || {
+            meta.global_attributes
+                .iter()
+                .chain(meta.variables.iter().flat_map(|v| &v.attributes))
+        };
+        assert!(every().count() > 0, "the classic file has attributes");
+        assert!(
+            every().all(|a| a.elements.is_empty() && a.element_count == 0),
+            "a classic attribute is never a list"
+        );
     }
 
     /// A NetCDF-4 file's variables in nested groups: each position resolves to
@@ -2685,6 +2727,40 @@ mod tests {
         assert_eq!(time["calendarNotDated"], serde_json::Value::Null);
     }
 
+    /// A NetCDF read the session refuses is thrown naming the variable in
+    /// its `location`, as a GRIB refusal names its message (#1807): the
+    /// slice is read through the session, which says where it failed.
+    #[test]
+    fn a_refused_netcdf_read_names_its_variable() {
+        let bytes =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5");
+        let handle = Handle::from_vec(bytes.to_vec()).expect("opens");
+        let listed = handle.variables().expect("variables");
+        let v = listed
+            .iter()
+            .find(|v| v.name == "deflate_f8_bomb")
+            .expect("the fixture's oversized chunk");
+        let target = json!({
+            "variable": v.index,
+            "yDim": v.default_y_dim,
+            "xDim": v.default_x_dim,
+            "sliceIndices": vec![0; v.dims.len()],
+        });
+        let err = handle
+            .render_grid(target, opts("source"))
+            .map(|_| ())
+            .expect_err("the chunk is past the ceiling");
+        let api = err.api().expect("the session's refusal");
+        assert_eq!(
+            api.location().and_then(|l| l.variable.as_deref()),
+            Some("deflate_f8_bomb"),
+            "{err}"
+        );
+        // And in the wire form the addon throws, field by field.
+        let wire = serde_json::to_value(api).expect("serializes");
+        assert_eq!(wire["location"]["variable"], "deflate_f8_bomb", "{wire}");
+    }
+
     #[test]
     fn grouped_variables_resolve_by_their_group_path() {
         let bytes = include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_grouped.nc");
@@ -2694,14 +2770,6 @@ mod tests {
         assert!(
             listed.iter().any(|v| v.name.contains('/')),
             "the fixture has grouped variables"
-        );
-        let Some(Inner::Netcdf(open)) = &handle.inner else {
-            panic!("a NetCDF handle");
-        };
-        assert!(
-            open.decode_index.iter().all(Option::is_some),
-            "{:?}",
-            open.decode_index
         );
         for v in &listed {
             let (y, x) = (v.default_y_dim, v.default_x_dim);

@@ -148,6 +148,117 @@ fn every_string_attribute_reads_as_netcdf4_python_reads_it() {
     }
 }
 
+/// The attribute listing the metadata page is drawn from gives each string
+/// as netCDF4-python reads it (#1733): a list element by element, with no
+/// quotes or escapes, and a single string as itself. `flag_meanings_list`
+/// holds a comma and quotes, and `control_list` a newline and a tab.
+#[test]
+fn the_attribute_listing_gives_each_string_of_a_list() {
+    let oracle: Value = serde_json::from_str(ORACLE).expect("oracle parses");
+    let elements = |value: &Value| -> Vec<String> {
+        match value {
+            Value::String(text) => vec![text.clone()],
+            Value::Array(items) => items
+                .iter()
+                .map(|item| item.as_str().expect("a list of strings").to_string())
+                .collect(),
+            other => panic!("oracle holds only strings and lists of them: {other}"),
+        }
+    };
+    let listed = |attributes: &[fieldglass_netcdf::Hdf5Attribute]| {
+        attributes
+            .iter()
+            .map(|a| (a.name.clone(), a.strings()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let want = |oracle: &Value| {
+        oracle
+            .as_object()
+            .expect("oracle attributes are an object")
+            .iter()
+            .map(|(name, value)| (name.clone(), elements(value)))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let mut lists = 0;
+    for (file, bytes) in FIXTURES {
+        let meta = NetcdfReader::from_bytes(bytes.to_vec())
+            .expect("recognized NetCDF-4")
+            .hdf5_metadata()
+            .expect("the metadata resolves");
+        let expected = &oracle[file];
+        assert_eq!(
+            listed(&meta.global_attributes),
+            want(&expected["global"]),
+            "{file}: the global attributes"
+        );
+        for v in &meta.variables {
+            assert_eq!(
+                listed(&v.attributes),
+                want(&expected["variables"][v.name.as_str()]),
+                "{file}: the attributes of {}",
+                v.name
+            );
+        }
+        lists += meta
+            .global_attributes
+            .iter()
+            .chain(meta.variables.iter().flat_map(|v| &v.attributes))
+            .filter(|a| a.strings().len() > 1)
+            .count();
+    }
+    assert!(lists >= 4, "the fixtures hold lists to read: {lists}");
+    let meta = NetcdfReader::from_bytes(NETCDF4.to_vec())
+        .unwrap()
+        .hdf5_metadata()
+        .unwrap();
+    let flags = meta
+        .variables
+        .iter()
+        .find(|v| v.name == "temperature")
+        .and_then(|v| v.attributes.iter().find(|a| a.name == "flag_meanings_list"))
+        .expect("temperature's flag_meanings_list");
+    assert_eq!(
+        flags.strings(),
+        ["good", "suspect, flagged", "quoted \"bad\""]
+    );
+    let meta = NetcdfReader::from_bytes(H5PY.to_vec())
+        .unwrap()
+        .hdf5_metadata()
+        .unwrap();
+    let control = meta
+        .global_attributes
+        .iter()
+        .find(|a| a.name == "control_list")
+        .expect("the global control_list");
+    assert_eq!(control.strings(), ["line1\nline2", "tab\there"]);
+    assert_eq!(
+        control.value, r#""line1\nline2", "tab\there""#,
+        "value stays one line"
+    );
+}
+
+/// A list of 100,000 empty strings in a 100 KB file reads whole, and its
+/// first few come with the count of all, without the rest (#1733).
+#[test]
+fn a_long_list_of_empty_strings_reads_and_counts() {
+    const MANY: &[u8] = include_bytes!("fixtures/h5py_many_empty_strings.h5");
+    let meta = NetcdfReader::from_bytes(MANY.to_vec())
+        .expect("recognized HDF5")
+        .hdf5_metadata()
+        .expect("the metadata resolves");
+    let find = |name: &str| {
+        meta.global_attributes
+            .iter()
+            .find(|a| a.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let empties = find("empties");
+    assert_eq!(empties.strings().len(), 100_000);
+    assert!(empties.strings().iter().all(String::is_empty));
+    assert_eq!(empties.strings_prefix(4), (vec![String::new(); 4], 100_000));
+    assert_eq!(find("pair").strings(), ["a", "b"]);
+}
+
 /// The #1033 case: a `calendar` written as `NC_STRING` reaches the variable's
 /// attributes as text, by both writers. Before #1549 it read as absent, so a
 /// `noleap` axis was dated on the Gregorian calendar.
@@ -571,9 +682,9 @@ fn fixed_list_declared_longer() -> Vec<u8> {
 /// view's say it was read as its first element only. As built, the array
 /// reads whole and nothing is named.
 ///
-/// Which global attributes were read in part, by name, is not public output
-/// (`AttributesNotRead` gives the global note only), so that half lives with
-/// the lister: `hdf5::attribute::tests::a_short_fixed_list_at_the_root_is_named_read_in_part`.
+/// Which global attributes were read in part is named too, by name
+/// (`AttributesNotRead::global_names`, #2059), and the root group's listing
+/// gives the same note and names.
 #[test]
 fn a_short_fixed_length_string_array_reads_as_its_first_element() {
     let note = "attribute \"fixed_list\" read as the first element only: the file's record \
@@ -598,6 +709,10 @@ fn a_short_fixed_length_string_array_reads_as_its_first_element() {
             assert_eq!(value, AttributeValue::Opaque(r#""ab", "cde""#.into()));
             assert_eq!(unread, None);
             assert_eq!(not_read.global(), None);
+            assert_eq!(not_read.global_names(), None);
+            let root = &reader.groups().expect("the groups list")[0];
+            assert_eq!(root.attributes_not_read(), None);
+            assert_eq!(root.unread_attribute_names(), None);
             continue;
         }
         assert_eq!(fixed.value, "ab");
@@ -610,5 +725,15 @@ fn a_short_fixed_length_string_array_reads_as_its_first_element() {
         let unread = unread.expect("fixed_list is named");
         assert_eq!(unread, note);
         assert_eq!(not_read.global(), Some(note));
+        let names = not_read.global_names().expect("named with the note");
+        assert_eq!(names.read_in_part().collect::<Vec<_>>(), ["fixed_list"]);
+        assert_eq!(names.names().collect::<Vec<_>>(), ["fixed_list"]);
+        assert_eq!(names.unnamed(), 0);
+        let (_, from_metadata) = reader.hdf5_metadata_with_unread().unwrap();
+        assert_eq!(from_metadata.global_names(), Some(names));
+        let root = &reader.groups().expect("the groups list")[0];
+        assert_eq!(root.attributes_not_read(), Some(note));
+        assert_eq!(root.unread_attribute_names(), Some(names));
+        assert!(root.attributes().iter().any(|a| a.name == "fixed_list"));
     }
 }

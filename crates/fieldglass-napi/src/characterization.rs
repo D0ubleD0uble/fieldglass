@@ -344,7 +344,7 @@ enum Subject<'a> {
     Grib2(&'a Grib2File, u32),
     /// A NetCDF slice: variable, image axes, and the held index of every other
     /// dimension.
-    Netcdf(&'a NetcdfFile, u32, u32, u32, Vec<u32>),
+    Netcdf(&'a ZarrStore, u32, u32, u32, Vec<u32>),
 }
 
 impl Subject<'_> {
@@ -360,11 +360,7 @@ impl Subject<'_> {
         match self {
             Self::Grib1(h, i) => h.resolved_georef(*i).map(georef).map_err(Into::into),
             Self::Grib2(h, i) => h.resolved_georef(*i).map(georef).map_err(Into::into),
-            Self::Netcdf(h, v, y, x, _) => {
-                let var = h.renderable(*v)?;
-                h.slice_georef(&var, *y as usize, *x as usize)
-                    .map_err(Into::into)
-            }
+            Self::Netcdf(h, v, y, x, _) => h.slice_georef(*v, *y, *x).map_err(Into::into),
         }
     }
 
@@ -614,11 +610,11 @@ fn for_each_visit(mut f: impl FnMut(String, Visit<'_>)) {
     }
     for extension in CORPUS[2].2 {
         for path in fixtures(CORPUS[2].1, extension) {
-            let file = format!("netcdf/{}", stem(&path));
+            let file_id = format!("netcdf/{}", stem(&path));
             let bytes = std::fs::read(&path).expect("fixture bytes");
-            let Ok(reader) = NetcdfReader::from_bytes(bytes) else {
+            let Ok(netcdf) = NetcdfFile::from_vec(bytes) else {
                 f(
-                    file,
+                    file_id,
                     Visit::File {
                         parsed: false,
                         fields: 0,
@@ -626,21 +622,23 @@ fn for_each_visit(mut f: impl FnMut(String, Visit<'_>)) {
                 );
                 continue;
             };
-            // `unwrap_or_default` mirrors the handle's own constructor: a view
-            // that will not resolve leaves the picker empty rather than failing
-            // the open. The file's line records that it resolved to nothing.
-            let (view, unread) = reader.view_with_unread().unwrap_or_default();
-            let handle = NetcdfFile {
-                reader,
-                view,
-                unread,
-                planes: Mutex::new(crate::PlaneMemo::default()),
-                curvilinear: Mutex::new(std::collections::HashMap::new()),
-                warps: fieldglass::WarpMemo::new(),
+            // A file whose variables the session cannot resolve opens with
+            // none, as the handle's own constructor leaves it: the picker is
+            // empty rather than the open failing. The file's line records
+            // that it resolved to nothing.
+            let Some(handle) = netcdf.listed() else {
+                f(
+                    file_id,
+                    Visit::File {
+                        parsed: true,
+                        fields: 0,
+                    },
+                );
+                continue;
             };
             let variables = handle.variables();
             f(
-                file.clone(),
+                file_id.clone(),
                 Visit::File {
                     parsed: true,
                     fields: variables.len(),
@@ -649,8 +647,8 @@ fn for_each_visit(mut f: impl FnMut(String, Visit<'_>)) {
             for v in variables {
                 let (y, x) = slice_axes(&v);
                 let indices = vec![0u32; v.dims.len()];
-                let subject = Subject::Netcdf(&handle, v.variable_index as u32, y, x, indices);
-                f(format!("{file}#{}", v.name), Visit::Field(&subject));
+                let subject = Subject::Netcdf(handle, v.variable_index as u32, y, x, indices);
+                f(format!("{file_id}#{}", v.name), Visit::Field(&subject));
             }
         }
     }

@@ -1,0 +1,429 @@
+{
+  "source": "netCDF4 1.7.4 (libnetcdf 4.9.3, HDF5 1.14.6); h5py 3.16.0 (HDF5 2.0.0)",
+  "note": "groups, storage layouts and fetch plans (#2059)",
+  "groups": [
+    {
+      "path": "/",
+      "name": "/",
+      "attributes": {
+        "title": "fieldglass NetCDF-4 group and storage-layout fixture",
+        "history": "built by tools/build_netcdf4_group_layouts_fixture.py"
+      }
+    },
+    {
+      "path": "/forecast",
+      "name": "forecast",
+      "attributes": {
+        "institution": "fieldglass",
+        "version": [
+          3.0
+        ],
+        "levels": [
+          1000.0,
+          850.0,
+          500.0
+        ]
+      }
+    },
+    {
+      "path": "/forecast/surface",
+      "name": "surface",
+      "attributes": {
+        "kind": "surface"
+      }
+    },
+    {
+      "path": "/empty",
+      "name": "empty",
+      "attributes": {
+        "note": "a group with attributes and nothing else"
+      }
+    }
+  ],
+  "datasets": {
+    "compact_flags": {
+      "shape": [
+        4
+      ],
+      "max_shape": [
+        4
+      ],
+      "layout": "compact",
+      "chunk_shape": null,
+      "filters": []
+    },
+    "contig": {
+      "shape": [
+        6,
+        8
+      ],
+      "max_shape": [
+        6,
+        8
+      ],
+      "layout": "contiguous",
+      "chunk_shape": null,
+      "filters": [],
+      "address": 12955,
+      "size": 384
+    },
+    "field": {
+      "shape": [
+        2,
+        6,
+        8
+      ],
+      "max_shape": [
+        null,
+        6,
+        8
+      ],
+      "layout": "chunked",
+      "chunk_shape": [
+        1,
+        3,
+        4
+      ],
+      "filters": [
+        {
+          "id": 2,
+          "name": "shuffle",
+          "client_data": [
+            4
+          ]
+        },
+        {
+          "id": 1,
+          "name": "deflate",
+          "client_data": [
+            4
+          ]
+        }
+      ],
+      "chunks": [
+        {
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "address": 13339,
+          "size": 29
+        },
+        {
+          "offset": [
+            0,
+            0,
+            4
+          ],
+          "address": 13368,
+          "size": 29
+        },
+        {
+          "offset": [
+            0,
+            3,
+            0
+          ],
+          "address": 13397,
+          "size": 29
+        },
+        {
+          "offset": [
+            0,
+            3,
+            4
+          ],
+          "address": 13426,
+          "size": 29
+        },
+        {
+          "offset": [
+            1,
+            0,
+            0
+          ],
+          "address": 13455,
+          "size": 28
+        },
+        {
+          "offset": [
+            1,
+            0,
+            4
+          ],
+          "address": 13483,
+          "size": 28
+        }
+      ]
+    },
+    "forecast/surface/elevation": {
+      "shape": [
+        6,
+        8
+      ],
+      "max_shape": [
+        6,
+        8
+      ],
+      "layout": "contiguous",
+      "chunk_shape": null,
+      "filters": [],
+      "address": 13607,
+      "size": 96
+    },
+    "forecast/t2m": {
+      "shape": [
+        6,
+        8
+      ],
+      "max_shape": [
+        6,
+        8
+      ],
+      "layout": "chunked",
+      "chunk_shape": [
+        3,
+        8
+      ],
+      "filters": [
+        {
+          "id": 3,
+          "name": "fletcher32",
+          "client_data": []
+        },
+        {
+          "id": 2,
+          "name": "shuffle",
+          "client_data": [
+            4
+          ]
+        },
+        {
+          "id": 1,
+          "name": "deflate",
+          "client_data": [
+            1
+          ]
+        }
+      ],
+      "chunks": [
+        {
+          "offset": [
+            0,
+            0
+          ],
+          "address": 13511,
+          "size": 47
+        },
+        {
+          "offset": [
+            3,
+            0
+          ],
+          "address": 13558,
+          "size": 49
+        }
+      ]
+    },
+    "time": {
+      "shape": [
+        2
+      ],
+      "max_shape": [
+        null
+      ],
+      "layout": "chunked",
+      "chunk_shape": [
+        512
+      ],
+      "filters": [],
+      "chunks": [
+        {
+          "offset": [
+            0
+          ],
+          "address": 17051,
+          "size": 4096
+        }
+      ]
+    },
+    "x": {
+      "shape": [
+        8
+      ],
+      "max_shape": [
+        8
+      ],
+      "layout": "contiguous",
+      "chunk_shape": null,
+      "filters": [],
+      "address": null,
+      "size": 0
+    },
+    "y": {
+      "shape": [
+        6
+      ],
+      "max_shape": [
+        6
+      ],
+      "layout": "contiguous",
+      "chunk_shape": null,
+      "filters": [],
+      "address": null,
+      "size": 0
+    }
+  },
+  "classic": {
+    "ersst_v5_187001_cdf1.nc": {
+      "data_model": "NETCDF3_CLASSIC",
+      "global_attributes": [
+        "Conventions",
+        "metadata_link",
+        "id",
+        "naming_authority",
+        "title",
+        "summary",
+        "institution",
+        "creator_name",
+        "creator_email",
+        "date_created",
+        "date_modified",
+        "product_version",
+        "history",
+        "creator_url",
+        "license",
+        "time_coverage_start",
+        "time_coverage_end",
+        "geospatial_lon_min",
+        "geospatial_lon_max",
+        "geospatial_lat_min",
+        "geospatial_lat_max",
+        "geospatial_lat_units",
+        "geospatial_lat_resolution",
+        "geospatial_lon_units",
+        "geospatial_lon_resolution",
+        "spatial_resolution",
+        "cdm_data_type",
+        "processing_level",
+        "standard_name_vocabulary",
+        "keywords",
+        "keywords_vocabulary",
+        "project",
+        "platform",
+        "instrument",
+        "source",
+        "comment",
+        "references",
+        "climatology"
+      ],
+      "variables": {
+        "lat": {
+          "shape": [
+            89
+          ],
+          "unlimited": [
+            false
+          ]
+        },
+        "lev": {
+          "shape": [
+            1
+          ],
+          "unlimited": [
+            false
+          ]
+        },
+        "lon": {
+          "shape": [
+            180
+          ],
+          "unlimited": [
+            false
+          ]
+        },
+        "sst": {
+          "shape": [
+            1,
+            1,
+            89,
+            180
+          ],
+          "unlimited": [
+            false,
+            false,
+            false,
+            false
+          ]
+        },
+        "time": {
+          "shape": [
+            1
+          ],
+          "unlimited": [
+            false
+          ]
+        },
+        "ssta": {
+          "shape": [
+            1,
+            1,
+            89,
+            180
+          ],
+          "unlimited": [
+            false,
+            false,
+            false,
+            false
+          ]
+        }
+      }
+    },
+    "record_mixed_cdf1.nc": {
+      "data_model": "NETCDF3_CLASSIC",
+      "global_attributes": [],
+      "variables": {
+        "f": {
+          "shape": [
+            3
+          ],
+          "unlimited": [
+            false
+          ]
+        },
+        "label": {
+          "shape": [
+            3,
+            3
+          ],
+          "unlimited": [
+            true,
+            false
+          ]
+        },
+        "a": {
+          "shape": [
+            3,
+            3
+          ],
+          "unlimited": [
+            true,
+            false
+          ]
+        },
+        "b": {
+          "shape": [
+            3,
+            1
+          ],
+          "unlimited": [
+            true,
+            false
+          ]
+        }
+      }
+    }
+  }
+}
