@@ -404,7 +404,6 @@ function backgroundsOrFail(m: Map<string, string>, k: string): string {
   return v;
 }
 
-/** Read through `read` until `ok` holds. */
 /** In a high-contrast theme, the dashed hover outline is on a number field
  *  under the pointer, but not on one marked invalid: there the error outline
  *  stays, which the hover rule would outrank. */
@@ -428,6 +427,7 @@ async function assertInvalidKeepsOutline(panel: RealPanel, theme: string): Promi
   await waitFor(panel, (s) => s.rangeInvalid.length === 0, "the range back on Auto");
 }
 
+/** Read through `read` until `ok` holds. */
 async function waitForRead<T>(read: () => Promise<T>, ok: (s: T) => boolean): Promise<T> {
   const until = Date.now() + 15_000;
   for (;;) {
