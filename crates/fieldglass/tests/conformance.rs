@@ -119,6 +119,82 @@ fn every_conformance_case_matches_its_recording() {
     );
 }
 
+/// A case run without the files it attaches is refused, and the refusal fails
+/// the comparison (#2086).
+///
+/// Run bare, an `icon_attached` case observes an ICON field with no grid, and
+/// some of those observations agree with the recording by chance: `open`
+/// counts the same messages either way. So a host that replayed the suite
+/// through `observe` passed cases it never ran. Each case that attaches files
+/// goes through `observe`, then through `observe_attached` one file short;
+/// a case that attaches none is given a file it does not name.
+#[test]
+fn a_case_is_refused_without_exactly_the_files_it_attaches() {
+    let suite = shipped();
+    let refusal = |id: &str, expect: &serde_json::Value, observed: &serde_json::Value| {
+        assert!(
+            !compare(expect, observed, suite.tolerance).is_empty(),
+            "{id}: run without its files, it matched its recording: {observed}"
+        );
+        let text = observed
+            .get("refused")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("{id}: ran rather than refused: {observed}"));
+        assert!(
+            text.contains("observe_attached"),
+            "{id}: the refusal does not name `observe_attached`: {text}"
+        );
+    };
+
+    let mut attaching = Vec::new();
+    for RecordedCase { case, expect, .. } in &suite.cases {
+        let bytes = read(&case.fixture).expect("fixture");
+        let names: Vec<Vec<u8>> = case
+            .args
+            .attach
+            .iter()
+            .flatten()
+            .map(|f| read(f).expect("attached fixture"))
+            .collect();
+        if names.is_empty() {
+            continue;
+        }
+        refusal(&case.id, expect, &conformance::observe(&bytes, case));
+        let short = &names[..names.len() - 1];
+        refusal(&case.id, expect, &observe_attached(&bytes, short, case));
+        attaching.push(case.id.as_str());
+    }
+    assert!(
+        attaching.iter().any(|id| id.starts_with("icon_attached/")),
+        "no `icon_attached` case was checked: {attaching:?}"
+    );
+
+    // Files given to a case that names none.
+    let RecordedCase { case, expect, .. } = suite
+        .cases
+        .iter()
+        .find(|r| r.case.args.attach.is_none())
+        .expect("a case that attaches nothing");
+    let bytes = read(&case.fixture).expect("fixture");
+    refusal(
+        &case.id,
+        expect,
+        &observe_attached(&bytes, std::slice::from_ref(&bytes), case),
+    );
+
+    // The refusal can only fail if no recording holds its key.
+    let holding: Vec<&str> = suite
+        .cases
+        .iter()
+        .filter(|r| r.expect.get("refused").is_some())
+        .map(|r| r.case.id.as_str())
+        .collect();
+    assert!(
+        holding.is_empty(),
+        "these recordings hold a `refused` observation: {holding:?}"
+    );
+}
+
 /// The file must still describe exactly the cases the code names, in order.
 ///
 /// Without this, adding a case and forgetting to re-record would leave the new
