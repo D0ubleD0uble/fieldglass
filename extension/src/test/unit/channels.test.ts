@@ -3,12 +3,28 @@
 // `request-channels.test.ts` drives it through the real panel.
 
 import * as assert from "assert";
+import { webcrypto } from "crypto";
 
 import { Channel, Channels, firstId, RENDER_RECORDS, SCOPES } from "../../webview/render-panel/channels";
 
 const START = 1000;
 
 suite("The render panel's request tracker (#1810)", () => {
+  // `firstId` runs in the webview, which always has a global `crypto`. Node
+  // has one only from 19, and the extension host of VS Code 1.85, where the
+  // Electron suite runs this file, is Node 18 (#2125). There the suite lends
+  // it Node's own Web Crypto, the same API, and takes it back after.
+  let lent = false;
+  suiteSetup(() => {
+    if (globalThis.crypto === undefined) {
+      Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true, writable: true });
+      lent = true;
+    }
+  });
+  suiteTeardown(() => {
+    if (lent) delete (globalThis as { crypto?: unknown }).crypto;
+  });
+
   test("only the answer to the latest request is accepted", () => {
     const c = new Channel(START);
     assert.strictEqual(c.pending(), false, "nothing asked yet");

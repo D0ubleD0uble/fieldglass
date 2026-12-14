@@ -1828,6 +1828,12 @@ two lines read on the page.
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
 
+- **#2125, the drawer and file list on VS Code 1.85.** The release run's
+  Electron suite on VS Code 1.85.0 checks it: the map-first, narrow-toolbar
+  and one-editor suites measure the drawer, the list and the Bounds fields
+  there, and `css-floor.test.ts` fails a CSS function newer than Chromium 114
+  with no fallback before it. The manual pass runs on current VS Code.
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in

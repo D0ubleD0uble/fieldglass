@@ -2158,8 +2158,14 @@ export async function openReal(
       const doc = await vscode.workspace.openTextDocument({ content: "" });
       await vscode.window.showTextDocument(doc, { viewColumn: column, preview: false });
       await waitUntil(() => (panel.visible ? undefined : true), "the panel hidden");
+      const from = received.length;
       panel.reveal(column, false);
       await waitUntil(() => (panel.visible ? true : undefined), "the panel shown");
+      // Shown is not loaded: the page is loaded again, and says so with its
+      // `ready`. On VS Code 1.85 a message posted to the page before then can
+      // go unanswered, and the test would wait on it until it times out
+      // (#2125).
+      await waitUntil(() => (received.slice(from).some((m) => m.type === "ready") ? true : undefined), "the page loaded again");
       // The editor that hid it goes, unsaved.
       for (const group of vscode.window.tabGroups.all) {
         for (const tab of group.tabs) {

@@ -1011,7 +1011,11 @@ export function renderImagePanelHtml(
       top: 1.5rem;
       /* Whole pixels wide, so the Bounds fields, which scroll a page at a
          time, end on the drawer's edge and not a fraction past it. Wide
-         enough at its narrowest for the Animate buttons on one line. */
+         enough at its narrowest for the Animate buttons on one line.
+         Chromium before 125, which VS Code down to the 1.85 floor runs,
+         has no round() and drops that line, so the line before it stands
+         there, and the page script floors it into --floored-width (#2125). */
+      width: var(--floored-width, clamp(18rem, 34cqi, 26rem));
       width: round(down, clamp(18rem, 34cqi, 26rem), 1px);
       max-height: calc(100vh - 3rem);
       overflow-y: auto;

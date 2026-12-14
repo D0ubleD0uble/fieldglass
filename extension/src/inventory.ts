@@ -380,6 +380,10 @@ export const INVENTORY_CSS = `
     .inventory {
       position: sticky;
       top: 1.5rem;
+      /* Whole pixels wide, as the drawer is. The line before is for
+         Chromium before 125 (VS Code down to the 1.85 floor), which drops
+         the round() line; the page script floors it there (#2125). */
+      width: var(--floored-width, clamp(13rem, 24cqi, 22rem));
       width: round(down, clamp(13rem, 24cqi, 22rem), 1px);
       max-height: calc(100vh - 3rem);
       overflow-y: auto;
