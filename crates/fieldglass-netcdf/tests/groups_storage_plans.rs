@@ -665,4 +665,30 @@ fn a_plan_is_refused_where_the_read_is() {
         "a char variable holds text"
     );
     assert!(classic.decode_variable_raw(label).is_err());
+
+    // An unfiltered chunk past the end of the file. h5py: in
+    // `hdf5_implicit_index.h5` the 4 x 4 float32 chunks of `implicit_partial`
+    // (5 x 7) are stored at 2304, 2368, 2432 and 2496, 64 bytes each, and the
+    // last ends the 2,560-byte file. Cut 32 bytes short, the plan of a read
+    // that needs that chunk is refused, as the read is, before it fetches.
+    let mut cut = include_bytes!("fixtures/hdf5_implicit_index.h5").to_vec();
+    assert_eq!(cut.len(), 2560);
+    cut.truncate(2528);
+    let cut = recorded(&cut);
+    let partial = index_of(&cut, "implicit_partial");
+    let e = cut.fetch_plan(partial).expect_err("the last chunk is cut");
+    assert_eq!(e.to_string(), "parse error: chunk runs past end of file");
+    cut.source().clear();
+    let read = cut
+        .decode_variable_raw(partial)
+        .expect_err("so is its read");
+    assert_eq!(read.to_string(), e.to_string());
+    assert!(
+        cut.source().prefetches().is_empty(),
+        "refused before fetching"
+    );
+    // A region that leaves the last chunk out plans and reads.
+    let first = cut.region_fetch_plan(partial, &[0..4, 0..4]).unwrap();
+    assert_eq!(first.ranges(), [ByteRange::new(2304, 64)]);
+    assert!(cut.decode_region_raw(partial, &[0..4, 0..4]).is_ok());
 }

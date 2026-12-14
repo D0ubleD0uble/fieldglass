@@ -1007,6 +1007,11 @@ fn check_groups<S: ByteSource + ?Sized>(
                 "chunk stored as {} bytes, expected {chunk_bytes}",
                 g[0].size
             )));
+        } else {
+            // Read at its stored size too, so one past the end of the file is
+            // refused before the batch is fetched, by the read and the plan
+            // alike (#2059).
+            within_file(source, g[0].address, u64::from(g[0].size), "chunk")?;
         }
     }
     Ok(())

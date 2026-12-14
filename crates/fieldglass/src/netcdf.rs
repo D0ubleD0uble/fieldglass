@@ -59,6 +59,12 @@ pub use fieldglass_netcdf::{
     DatasetView, Hdf5Attribute, Hdf5Metadata, NetcdfBacking, NetcdfReader, RenderableVariable,
 };
 
+/// What [`NetcdfReader::groups`], [`NetcdfReader::variable_storage`] and
+/// [`NetcdfReader::fetch_plan`] return (#2059): a NetCDF-4 file's groups with
+/// their own attributes, how a variable is stored, and the byte ranges a read
+/// fetches, so a host can name them without the format crate.
+pub use fieldglass_netcdf::{FetchPlan, Hdf5Filter, NetcdfGroup, StorageLayout, VariableStorage};
+
 /// Which axis a file's own conventions say is latitude or longitude.
 ///
 /// A hint rather than an answer — a WRF or satellite file's horizontal axes are

@@ -41,6 +41,10 @@ import numpy as np
 FIXTURES_DIR = Path("crates/fieldglass-netcdf/tests/fixtures")
 NAME = "netcdf4_group_layouts.nc"
 CLASSIC = ["ersst_v5_187001_cdf1.nc", "record_mixed_cdf1.nc"]
+# The versions NOTICE.md records. Another version may lay the file out
+# differently, which moves the chunk addresses the oracle pins.
+NETCDF4_VERSION = "1.7.4"
+H5PY_VERSION = "3.16.0"
 
 LAYOUT_NAME = {
     h5py.h5d.COMPACT: "compact",
@@ -192,6 +196,11 @@ def classic_oracle(path: Path) -> dict:
 def main() -> int:
     if not FIXTURES_DIR.is_dir():
         raise SystemExit("run from the repo root")
+    if netCDF4.__version__ != NETCDF4_VERSION or h5py.__version__ != H5PY_VERSION:
+        raise SystemExit(
+            f"netCDF4 {netCDF4.__version__} and h5py {h5py.__version__}; "
+            f"the pin is netCDF4 {NETCDF4_VERSION} and h5py {H5PY_VERSION}"
+        )
     path = FIXTURES_DIR / NAME
     build(path)
     data = {
