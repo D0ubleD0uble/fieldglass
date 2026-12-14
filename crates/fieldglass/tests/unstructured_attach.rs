@@ -310,7 +310,7 @@ fn a_placed_list_of_cells_warps_with_no_size_at_its_cell_count_in_its_extent() {
     let field = session
         .decode(0, &DecodeOptions::default())
         .expect("decodes");
-    for resampling in fieldglass::Resampling::ALL {
+    for resampling in fieldglass::Resampling::ALL.iter().copied() {
         let options = fieldglass::WarpOptions::new(resampling);
         let (width, height, cells) = with_data(&session.warp(&field, &options).expect("warps"));
         assert_eq!((width, height), (941, 576), "{resampling:?}");
