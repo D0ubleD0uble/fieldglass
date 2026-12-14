@@ -2338,8 +2338,25 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     assert.match(
       listHtml,
       /aria-label="Details of packed">Details<\/summary><dl><dt>Reason<\/dt><dd>[^<]*HDF5 filter id 6[^<]*<\/dd>/,
-      "the refusal is the first of packed's Details",
+      "the refusal is in packed's Details",
     );
+    // The fixture's packed carries no attribute the Details show, so give
+    // the real row two and check the order: the refusal comes before them,
+    // where a keyboard user opening the Details meets it first.
+    const withAttrs = {
+      ...inventory,
+      sections: inventory.sections.map((s) => ({
+        ...s,
+        rows: s.rows.map((r) => (r.name === "packed"
+          ? { ...r, details: [["Units", "K"], ["long_name", "packed field"]] as const }
+          : r)),
+      })),
+    };
+    const ordered = inventoryHtml(withAttrs, null);
+    const reasonAt = ordered.indexOf("<dt>Reason</dt>");
+    assert.ok(reasonAt >= 0, "the refusal is in the Details");
+    assert.ok(reasonAt < ordered.indexOf("<dt>Units</dt>"), "before the units");
+    assert.ok(reasonAt < ordered.indexOf("<dt>long_name</dt>"), "and before the attributes");
     handle.close();
   });
 
