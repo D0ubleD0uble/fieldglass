@@ -106,6 +106,7 @@ FORMAT_CRATES = (
     "fieldglass-grib2",
     "fieldglass-netcdf",
     "fieldglass-zarr",
+    "fieldglass-geotiff",
 )
 
 # Core names allowed in a public signature without a re-export, per crate, with

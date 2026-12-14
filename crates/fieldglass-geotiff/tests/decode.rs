@@ -717,7 +717,8 @@ impl ByteSource for Huge<'_> {
 fn a_compressed_block_stored_past_what_it_could_hold_is_refused_unread() {
     let mut entries = strip_entries(16, 4, 4, 8);
     entries.push(e(273, LONG, &[1 << 30]));
-    entries.push(e(279, LONG, &[2 * fieldglass_geotiff::MAX_BLOCK_BYTES + 1]));
+    // One byte past twice the 256 MiB a block may decode to.
+    entries.push(e(279, LONG, &[2 * (256 << 20) + 1]));
     let bytes = build(CLASSIC_LE, &[entries]).bytes;
     let source = Huge(&bytes);
     let tiff = Tiff::read(&source).unwrap();
@@ -748,7 +749,7 @@ fn one_big_strip(width: u64, height: u64, bits: u64, format: u64) -> Vec<u8> {
 }
 
 /// A block is decoded whole, so one past the limits is refused before
-/// anything is read: more bytes than `MAX_BLOCK_BYTES` (which binds for wide
+/// anything is read: more than 256 MiB (which binds for wide
 /// samples), or more samples than one field holds (for narrow ones).
 #[test]
 fn a_block_larger_than_the_limits_is_refused_before_it_is_read() {

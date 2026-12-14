@@ -466,6 +466,37 @@ fn geotiff_reads_through_a_caller_supplied_byte_source() {
     assert!(matches!(samples, fieldglass_geotiff::Samples::F32(ref v) if v.len() == 64 * 48));
 }
 
+/// The arrays view, through `ArraySource` and the types it hands back, all
+/// named from `fieldglass-geotiff` (#2056).
+#[test]
+fn geotiff_arrays_list_read_and_place_through_the_crate_alone() {
+    use fieldglass_geotiff::{
+        ArrayDescription, ArraySource, BAND_DATA, GeoTiffArrays, GridGeometry, SlicePlacement,
+    };
+    let bytes = fixture("crates/fieldglass-geotiff/tests/fixtures/crs/chirps_4326.tif");
+    let arrays = GeoTiffArrays::open(bytes).expect("the CHIRPS fixture opens");
+    let array: &ArrayDescription = arrays
+        .array(BAND_DATA)
+        .expect("the first image is an array");
+    assert_eq!(array.dimensions, ["band", "y", "x"]);
+    let ifd = arrays.ifd(BAND_DATA).expect("its IFD");
+    let region = [0..1, 0..ifd.height(), 0..ifd.width()];
+    let values = arrays
+        .read_region_physical(BAND_DATA, &region)
+        .expect("the band decodes");
+    assert_eq!(values.len() as u64, ifd.height() * ifd.width());
+    let placement: SlicePlacement = arrays
+        .stated_placement(BAND_DATA, 1, 2)
+        .expect("the image's tags place it")
+        .expect("EPSG:4326 is placed");
+    assert!(
+        matches!(placement.geometry, GridGeometry::LatLon(_)),
+        "{:?}",
+        placement.geometry
+    );
+    assert!(arrays.undecodable().is_empty());
+}
+
 #[test]
 fn geotiff_errors_are_matchable() {
     match Tiff::read(&b"GIF89a\0\0"[..]) {
