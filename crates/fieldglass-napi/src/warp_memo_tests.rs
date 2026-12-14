@@ -1176,8 +1176,9 @@ fn overlays<H: std::ops::Deref<Target = Handle>>(
     ];
     if arrows {
         let pair = crate::handle::VectorPair {
-            u: 0,
-            v: 0,
+            u: 0.into(),
+            v: 0.into(),
+            over: None,
             spacing: None,
             component_frame: None,
         };
@@ -1513,8 +1514,9 @@ fn the_pin_follows_the_map_on_screen(bytes: &[u8]) {
     handle
         .project_vectors(
             crate::handle::VectorPair {
-                u: 0,
-                v: 1,
+                u: 0.into(),
+                v: 1.into(),
+                over: None,
                 spacing: None,
                 component_frame: None,
             },

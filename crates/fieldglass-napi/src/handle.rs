@@ -262,14 +262,25 @@ pub struct ContourSpacing {
     pub interval: Option<f64>,
 }
 
-/// Two messages drawn as arrows (#241), and how.
+/// Two fields drawn as arrows (#241), and how: two messages of a GRIB file, or
+/// two slices of a NetCDF or Zarr file (#1048).
 #[napi(object)]
 #[derive(Debug)]
 pub struct VectorPair {
-    /// The message holding the eastward (or grid-`x`) component.
-    pub u: u32,
-    /// The message holding the northward (or grid-`y`) component.
-    pub v: u32,
+    /// The field holding the eastward (or grid-`x`) component: a message
+    /// index, or a slice `{ variable, yDim, xDim, sliceIndices }`.
+    #[napi(ts_type = "GridField")]
+    pub u: serde_json::Value,
+    /// The field holding the northward (or grid-`y`) component, addressed as
+    /// `u` is.
+    #[napi(ts_type = "GridField")]
+    pub v: serde_json::Value,
+    /// The field the map colors, which the arrows are drawn over (#1048),
+    /// addressed as `u` is: for a combined map, its `a`. Given, `u` must line
+    /// up with it cell for cell, and a pair on another grid is refused in the
+    /// words a refused combine uses. Left out, nothing is asked of the map.
+    #[napi(ts_type = "GridField")]
+    pub over: Option<serde_json::Value>,
     /// Grid cells between arrows; left out, a spacing for about forty arrows
     /// across the raster.
     pub spacing: Option<u32>,
@@ -642,7 +653,7 @@ impl Fields for ContourSpacing {
 }
 
 impl Fields for VectorPair {
-    const FIELDS: &'static [&'static str] = &["u", "v", "spacing", "componentFrame"];
+    const FIELDS: &'static [&'static str] = &["u", "v", "over", "spacing", "componentFrame"];
 }
 
 /// The keys of a decode options object, which serde reads (#1075). Checked
@@ -1369,11 +1380,13 @@ impl Handle {
             .map_err(throw)
     }
 
-    /// Arrows for a vector field built from two messages (#241), in the pixel
-    /// space the coastlines come back in. One arrow is one run of five
-    /// vertices. Refused when the two are not on the same grid (#793) or state
-    /// different component frames (#805); drawn, with `pairing` saying so,
-    /// when they are not a u/v pair at all (#1049).
+    /// Arrows for a vector field built from two messages, or two slices of a
+    /// NetCDF or Zarr file (#241, #1048), in the pixel space the coastlines
+    /// come back in. One arrow is one run of five vertices. Refused when the
+    /// two are not on the same grid (#793), when `u` is not on the grid of the
+    /// field `over` names (#1048), or when they state different component
+    /// frames (#805); drawn, with `pairing` saying so, when they are not a u/v
+    /// pair at all (#1049).
     #[napi(js_name = "projectVectors")]
     pub fn project_vectors_for_js(
         &self,
@@ -1831,6 +1844,7 @@ impl Handle {
         let VectorPair {
             u,
             v,
+            over,
             spacing,
             component_frame,
         } = pair;
@@ -1838,19 +1852,47 @@ impl Handle {
             .map(|name| name.parse::<fieldglass::ComponentFrame>())
             .transpose()
             .map_err(Error::from)?;
-        on_messages!(self.inner()?, |h| h.project_vectors(
-            u,
-            v,
-            options,
-            spacing,
-            component_frame
-        ))
-        .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Variables,
-                "`projectVectors` pairs two messages, and this handle holds variables",
-            )
-        })?
+        let inner = self.inner()?;
+        let fields = (
+            grid_field(u)?,
+            grid_field(v)?,
+            over.map(grid_field).transpose()?,
+        );
+        // The three are addressed as the handle's container is: all messages,
+        // or all slices.
+        let messages = || match fields.clone() {
+            (GridField::Message(u), GridField::Message(v), None) => Ok((u, v, None)),
+            (GridField::Message(u), GridField::Message(v), Some(GridField::Message(o))) => {
+                Ok((u, v, Some(o)))
+            }
+            _ => Err(wrong_target(inner)),
+        };
+        let slices = || match fields.clone() {
+            (GridField::Slice(u), GridField::Slice(v), None) => Ok((u, v, None)),
+            (GridField::Slice(u), GridField::Slice(v), Some(GridField::Slice(o))) => {
+                Ok((u, v, Some(o)))
+            }
+            _ => Err(wrong_target(inner)),
+        };
+        match inner {
+            Inner::Grib1(h) => {
+                let (u, v, over) = messages()?;
+                h.project_vectors(u, v, over, options, spacing, component_frame)
+            }
+            Inner::Grib2(h) => {
+                let (u, v, over) = messages()?;
+                h.project_vectors(u, v, over, options, spacing, component_frame)
+            }
+            Inner::Netcdf(h) => {
+                let (u, v, over) = slices()?;
+                h.store()?
+                    .project_vectors(&u, &v, over.as_ref(), options, spacing, component_frame)
+            }
+            Inner::Zarr(h) => {
+                let (u, v, over) = slices()?;
+                h.project_vectors(&u, &v, over.as_ref(), options, spacing, component_frame)
+            }
+        }
     }
 
     /// See `zonal_mean_for_js`.
@@ -2987,8 +3029,9 @@ mod tests {
              (expected \"long\" or \"matrix\")",
         );
         let pair = |frame: &str| VectorPair {
-            u: 0,
-            v: 0,
+            u: 0.into(),
+            v: 0.into(),
+            over: None,
             spacing: None,
             component_frame: Some(frame.to_string()),
         };
@@ -3550,6 +3593,181 @@ mod tests {
         assert_eq!(
             store.vector_mismatch(0, 0).unwrap(),
             json!({ "level": null, "time": null, "run": null, "ensemble": null, "derivedForecast": null })
+        );
+    }
+
+    /// The arrows' pair, the map's field and the alignment between them
+    /// (#1048): a GRIB pair drawn over another message on its grid is the
+    /// pair's arrows, and a pair on another grid than the map's is refused
+    /// in the words a refused combine uses, naming the map's grid as `A`.
+    #[test]
+    fn project_vectors_over_another_message_checks_its_grid() {
+        // uv_pairs.grib2's four messages share a grid; the appended message
+        // is regular_latlon_surface.grib2's, on another.
+        let grib = Handle::from_vec([UV_GRIB2, GRIB2].concat()).expect("opens");
+        let pair = |over: Option<u32>| VectorPair {
+            u: 0.into(),
+            v: 1.into(),
+            over: over.map(Into::into),
+            spacing: Some(8),
+            component_frame: None,
+        };
+        let alone = grib
+            .project_vectors(pair(None), opts("source"))
+            .expect("the pair alone");
+        let over = grib
+            .project_vectors(pair(Some(2)), opts("source"))
+            .expect("over a message on the pair's grid");
+        assert!(!alone.xy.is_empty(), "arrows were drawn");
+        assert_eq!(over.xy.to_vec(), alone.xy.to_vec(), "the pair's own arrows");
+        assert_eq!(over.pairing, alone.pairing);
+
+        let e = grib
+            .project_vectors(pair(Some(4)), opts("source"))
+            .expect_err("a map on another grid");
+        assert_eq!(code(&e), Some("unsupported"), "{e}");
+        let text = e.to_string();
+        assert!(
+            text.contains("the two fields are on different grids and cannot be combined"),
+            "{text}"
+        );
+        // The map's grid is A and the pair's u is B: the other way round
+        // names the pair's shape first.
+        let reversed = Handle::from_vec([UV_GRIB2, GRIB2].concat())
+            .expect("opens")
+            .project_vectors(
+                VectorPair {
+                    u: 4.into(),
+                    v: 4.into(),
+                    over: Some(0.into()),
+                    spacing: Some(8),
+                    component_frame: None,
+                },
+                opts("source"),
+            )
+            .expect_err("the other way round");
+        let shapes = |t: &str| {
+            let a = t.split("(A: ").nth(1).expect("names A");
+            let (a, b) = a.split_once(", B: ").expect("names B");
+            (a.to_string(), b.trim_end_matches(')').to_string())
+        };
+        let (a, b) = shapes(&text);
+        assert_ne!(a, b, "{text}");
+        assert_eq!(shapes(&reversed.to_string()), (b, a), "{reversed}");
+
+        // A slice is not a message.
+        let e = grib
+            .project_vectors(
+                VectorPair {
+                    over: Some(
+                        json!({ "variable": 0, "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
+                    ),
+                    ..pair(None)
+                },
+                opts("source"),
+            )
+            .expect_err("a slice over a message");
+        assert_eq!(code(&e), Some("wrong_addressing"), "{e}");
+    }
+
+    /// Arrows from two variables of a store, on the slice the map draws
+    /// (#1048): their own `pairing`, the map's grid checked, and a message
+    /// index refused as on every slice call.
+    #[test]
+    fn project_vectors_draws_two_slices_of_a_store() {
+        let store = UvStore::new(
+            "slice_arrows",
+            &[
+                ("u10", Some("eastward_wind")),
+                ("v10", Some("northward_wind")),
+                ("t", Some("air_temperature")),
+            ],
+        );
+        // A variable on a grid of its own, which no coordinate places.
+        let far = store.0.join("far");
+        std::fs::create_dir_all(&far).expect("a directory");
+        std::fs::write(
+            far.join(".zarray"),
+            r#"{"zarr_format":2,"shape":[3,3],"chunks":[3,3],"dtype":"<f8","compressor":null,"fill_value":null,"order":"C","filters":null}"#,
+        )
+        .expect("written");
+        std::fs::write(far.join(".zattrs"), r#"{"_ARRAY_DIMENSIONS":["y","x"]}"#).expect("written");
+        std::fs::write(
+            far.join("0.0"),
+            (0..9)
+                .flat_map(|i| f64::from(i).to_le_bytes())
+                .collect::<Vec<u8>>(),
+        )
+        .expect("written");
+        let handle = store.open();
+        let at = |name: &str| {
+            handle
+                .variables()
+                .expect("lists")
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.index)
+                .expect("listed")
+        };
+        let slice = |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] });
+        let pair = |u: &str, v: &str, over: Option<&str>| VectorPair {
+            u: slice(u),
+            v: slice(v),
+            over: over.map(slice),
+            spacing: Some(1),
+            component_frame: None,
+        };
+        let alone = handle
+            .project_vectors(pair("u10", "v10", None), opts("source"))
+            .expect("two slices");
+        assert_eq!(alone.pairing, "recognized");
+        assert_eq!(alone.seg_lengths.len(), 4, "one arrow a cell");
+        let over = handle
+            .project_vectors(pair("u10", "v10", Some("t")), opts("source"))
+            .expect("over another variable on the grid");
+        assert_eq!(over.xy.to_vec(), alone.xy.to_vec());
+        let swapped = handle
+            .project_vectors(pair("v10", "u10", Some("t")), opts("source"))
+            .expect("swapped");
+        assert_eq!(swapped.pairing, "swapped");
+
+        for (u, v, over) in [("u10", "v10", Some("far")), ("u10", "far", None)] {
+            let e = handle
+                .project_vectors(pair(u, v, over), opts("source"))
+                .expect_err("another grid");
+            assert_eq!(code(&e), Some("unsupported"), "{e}");
+            assert!(
+                e.to_string().contains(
+                    "the two fields are on different grids and cannot be combined: \
+                     their raster shape differs"
+                ),
+                "{e}"
+            );
+        }
+        let e = handle
+            .project_vectors(
+                VectorPair {
+                    u: 0.into(),
+                    v: 1.into(),
+                    over: None,
+                    spacing: None,
+                    component_frame: None,
+                },
+                opts("source"),
+            )
+            .expect_err("message indices on a store");
+        assert_eq!(code(&e), Some("wrong_addressing"), "{e}");
+        // A store's variables state no frame: one asked for is used.
+        assert!(
+            handle
+                .project_vectors(
+                    VectorPair {
+                        component_frame: Some("grid_relative".into()),
+                        ..pair("u10", "v10", Some("t"))
+                    },
+                    opts("source"),
+                )
+                .is_ok()
         );
     }
 

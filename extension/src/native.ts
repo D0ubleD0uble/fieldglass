@@ -476,14 +476,18 @@ export interface ContourSpacing {
   interval?: number;
 }
 
-/** Two messages drawn as arrows (#241). `u` eastward and `v` northward, or
- *  along the grid's own axes, as each message's `MessageInfo.uvRelativeToGrid`
- *  reports; `componentFrame` overrides the frame the pair states, and left out
- *  the pair's own is used. Any other name, and the `gridRelative` boolean it
- *  replaced, throws `invalid_option` (#1075). */
+/** Two fields drawn as arrows (#241): two messages, or two slices of a NetCDF
+ *  or Zarr file (#1048). `u` eastward and `v` northward, or along the grid's
+ *  own axes, as each message's `MessageInfo.uvRelativeToGrid` reports (a
+ *  variable states neither, so east and north); `componentFrame` overrides
+ *  the frame the pair states, and left out the pair's own is used. Any other
+ *  name, and the `gridRelative` boolean it replaced, throws `invalid_option`
+ *  (#1075). `over` is the field the map colors, `a` for a combined map:
+ *  given, a `u` on another grid is refused as a combine is (#1048). */
 export interface VectorPair {
-  u: number;
-  v: number;
+  u: GridField;
+  v: GridField;
+  over?: GridField;
   spacing?: number;
   componentFrame?: "earth_relative" | "grid_relative";
 }
@@ -622,9 +626,10 @@ export interface Handle {
   /** Contour isolines of the target, projected onto its render raster (#238).
    *  A combined target is contoured as the combined map (#329). */
   projectContours(target: GridTarget, options: RenderOptions, spacing?: ContourSpacing | null): ProjectedOverlay;
-  /** Arrows for a vector field built from two messages (#241). One arrow is one
-   *  run of five vertices. Throws when the two are not on the same grid (#793)
-   *  or state different component frames (#805). */
+  /** Arrows for a vector field built from two messages or two slices (#241,
+   *  #1048). One arrow is one run of five vertices. Throws when the two are
+   *  not on the same grid (#793), when `u` is not on `over`'s grid (#1048), or
+   *  when they state different component frames (#805). */
   projectVectors(pair: VectorPair, options: RenderOptions): ProjectedVectors;
   /** The field under a rendered pixel (#172): `px`/`py` are output-raster
    *  pixels (post-flip). `null` off the raster or off the globe. A combined
