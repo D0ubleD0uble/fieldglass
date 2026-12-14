@@ -13,17 +13,16 @@ const esbuild = require("esbuild");
 
 const root = path.resolve(__dirname, "..");
 
-/** VS Code's icon font (#1056): its stylesheet and the font it loads, copied
- *  beside the pages' scripts, the one folder a page may load from
- *  (`localResourceRoots`). `node_modules` is not packaged, so this copy is
- *  what the .vsix ships. */
+/** VS Code's icon font (#1056), copied beside the pages' scripts, the one
+ *  folder a page may load from (`localResourceRoots`). `node_modules` is not
+ *  packaged, so this copy is what the .vsix ships. The pages write the rules
+ *  that use it themselves (src/codicons.ts). */
 function copyCodicons() {
-  const from = path.dirname(require.resolve("@vscode/codicons/dist/codicon.css"));
+  const from = require.resolve("@vscode/codicons/dist/codicon.ttf");
   const to = path.join(root, "out", "webview", "codicons");
+  fs.rmSync(to, { recursive: true, force: true });
   fs.mkdirSync(to, { recursive: true });
-  for (const file of ["codicon.css", "codicon.ttf"]) {
-    fs.copyFileSync(path.join(from, file), path.join(to, file));
-  }
+  fs.copyFileSync(from, path.join(to, "codicon.ttf"));
 }
 
 /** One entry per page: the bundle's name, and its script's source. */

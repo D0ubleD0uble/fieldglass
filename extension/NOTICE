@@ -461,13 +461,14 @@ The map overlays in media/ are third-party data too:
 
 The icons on the extension's pages are Microsoft's Codicons, from the npm
 package @vscode/codicons 0.0.46-24 (https://github.com/microsoft/vscode-codicons),
-copied unchanged into `out/webview/codicons/`:
+whose font is copied unchanged into `out/webview/codicons/`:
 
   * The font, `codicon.ttf`, © Microsoft Corporation, is licensed under the
     Creative Commons Attribution 4.0 International License (CC BY 4.0),
     https://creativecommons.org/licenses/by/4.0/.
-  * Its stylesheet, `codicon.css`, © Microsoft Corporation, is licensed under
-    the MIT License. The package's LICENSE-CODE is below.
+  * The rules the pages write to use it follow the package's stylesheet,
+    `codicon.css`, © Microsoft Corporation, licensed under the MIT License.
+    The package's LICENSE-CODE is below.
 
 ParaView's `Copyright.txt`, at v6.2.0:
 

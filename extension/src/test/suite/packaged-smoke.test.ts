@@ -83,7 +83,6 @@ async function assertDrawn(panel: RealPanel, what: string): Promise<void> {
   // page loads it from the package, under its CSP.
   const theme = await panel.theme({});
   assert.deepStrictEqual(theme.cspViolations, [], `${what}: the page's CSP refused nothing`);
-  assert.ok(theme.codicons.sheet, `${what}: the codicon stylesheet is in the package`);
   assert.ok(theme.codicons.faces > 0 && theme.codicons.loaded === theme.codicons.faces, `${what}: the codicon font loaded`);
 }
 

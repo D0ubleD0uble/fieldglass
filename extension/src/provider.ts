@@ -12,7 +12,7 @@ import {
 } from "./color-tables";
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
-import { codiconStylesheetTag, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
+import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
 import {
   ATTR_FULL_LIMIT,
   cutAtCharacter,
@@ -5205,7 +5205,6 @@ export function renderHtml(
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fieldglass</title>
-  ${codiconStylesheetTag(webview)}
   <style>
     /* An author display rule beats the user-agent [hidden] rule, so any element
        given a display and toggled with hidden showed anyway (#1035). One rule
@@ -5219,6 +5218,7 @@ export function renderHtml(
       margin: 0;
     }
 ${THEME_CONTROLS_CSS}
+${codiconStyles(webview)}
     h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
     h2 { font-size: 1.05rem; margin-top: 1.5rem; margin-bottom: 0.4rem; color: var(--vscode-descriptionForeground); font-weight: 600; }
     .netcdf-notice { margin-top: 1rem; }

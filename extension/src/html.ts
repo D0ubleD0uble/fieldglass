@@ -9,7 +9,7 @@ import { randomBytes } from "crypto";
 import * as path from "path";
 import * as vscode from "vscode";
 
-import { codiconContent } from "./codicons";
+import { codiconContent, codiconCss } from "./codicons";
 import { PAGE_DATA_ID } from "./webview/page-data";
 
 export function escapeHtml(s: string): string {
@@ -135,15 +135,15 @@ export const THEME_CONTROLS_CSS = `
     }
 `;
 
-/** The codicon stylesheet (#1056), which `npm run bundle` copies from
+/** The codicon font (#1056), which `npm run bundle` copies from
  *  `@vscode/codicons` beside the pages' scripts. */
-const CODICON_STYLESHEET = path.join(__dirname, "webview", "codicons", "codicon.css");
+const CODICON_FONT = path.join(__dirname, "webview", "codicons", "codicon.ttf");
 
-/** The tag that loads the codicon font on a page. The page's CSP must allow
- *  the webview's own origin as a `font-src` and a `style-src`. */
-export function codiconStylesheetTag(webview: vscode.Webview): string {
-  const href = webview.asWebviewUri(vscode.Uri.file(CODICON_STYLESHEET));
-  return `<link rel="stylesheet" href="${escapeHtml(href.toString())}" />`;
+/** The rules that draw the codicons on a page, for its `<style>`
+ *  (codicons.ts). The page's CSP must allow the webview's own origin as a
+ *  `font-src`. */
+export function codiconStyles(webview: vscode.Webview): string {
+  return codiconCss(webview.asWebviewUri(vscode.Uri.file(CODICON_FONT)).toString());
 }
 
 /** The folder the pages' scripts are bundled into (`npm run compile`, from

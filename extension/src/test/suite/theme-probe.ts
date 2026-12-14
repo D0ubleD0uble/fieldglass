@@ -44,8 +44,8 @@ export interface ThemeState {
   focused: string | null;
   docHasFocus: boolean;
   codicons: {
-    /** Whether the page's codicon stylesheet is in its style sheets and
-     *  could be read. */
+    /** Whether the page loads no style sheet from a file, which would hold
+     *  back its script until it loaded (codicons.ts). */
     sheet: boolean;
     /** The codicon font faces the page knows, and how many have loaded. */
     faces: number;
@@ -104,11 +104,9 @@ export const THEME_PROBE_SCRIPT = `
       // the page could not load says so here rather than drawing nothing.
       try { await document.fonts.load('16px codicon', '\\ueab6'); } catch (e) { /* reported below */ }
       const faces = Array.from(document.fonts).filter((f) => f.family.replace(/["']/g, '') === 'codicon');
-      let sheet = false;
-      for (const s of Array.from(document.styleSheets)) {
-        if (!s.href || !/codicons\\/codicon\\.css/.test(s.href)) continue;
-        try { sheet = s.cssRules.length > 0; } catch (e) { sheet = false; }
-      }
+      // No stylesheet is loaded from outside the page: one in the head would
+      // hold back the page's script (codicons.ts).
+      const sheet = !Array.from(document.styleSheets).some((s) => s.href);
       const styleColors = [];
       for (const style of Array.from(document.querySelectorAll('style'))) {
         const text = style.textContent.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');

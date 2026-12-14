@@ -175,7 +175,7 @@ async function assertRings(panel: RealPanel, theme: string): Promise<void> {
 /** The codicon font is on the page and loaded, under its CSP. */
 function assertCodicons(state: ThemeState, what: string): void {
   assert.deepStrictEqual(state.cspViolations, [], `${what}: no CSP violation`);
-  assert.ok(state.codicons.sheet, `${what}: the codicon stylesheet loaded`);
+  assert.ok(state.codicons.sheet, `${what}: no style sheet is loaded from a file, to hold back the page's script`);
   assert.ok(state.codicons.faces > 0, `${what}: the codicon font is declared`);
   assert.strictEqual(state.codicons.loaded, state.codicons.faces, `${what}: and loaded`);
 }

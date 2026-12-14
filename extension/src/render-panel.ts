@@ -11,7 +11,7 @@
 import * as vscode from "vscode";
 
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
-import { codiconStylesheetTag, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
+import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
 import { INVENTORY_CSS } from "./inventory";
 import type { PickerColormap } from "./color-tables";
 import type { ViewSource } from "./webview/render-panel/view-record";
@@ -979,7 +979,6 @@ export function renderImagePanelHtml(
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <title>Fieldglass render</title>
-  ${codiconStylesheetTag(webview)}
   <style>
     /* An author display rule beats the user-agent [hidden] rule, so any element
        given a display and toggled with hidden showed anyway (#1035). One rule
@@ -993,6 +992,7 @@ export function renderImagePanelHtml(
       margin: 0;
     }
 ${THEME_CONTROLS_CSS}
+${codiconStyles(webview)}
     /* The map-first layout (#1054): the map and its color bar under a
        header of fixed height, the status lines and the plots under the map,
        and the controls in a drawer on the right. A panel too narrow for the

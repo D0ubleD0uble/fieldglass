@@ -3,16 +3,16 @@
 // A pseudo-element's content is a code point, not a class, so nothing but this
 // ties it to the icon: a new `@vscode/codicons` that moved `chevron-right`
 // would otherwise draw some other icon with every test green. Each code point
-// in `CODICON_POINTS` is held to the stylesheet the package ships, which
-// `npm run bundle` copies beside the pages; and the class names the pages'
-// markup uses must be in that stylesheet too. Plain mocha, so `npm run
+// in `CODICON_POINTS` is held to the stylesheet the package ships; the pages
+// write their own rules from those code points (`codiconCss`), so the class
+// names the pages' markup uses must be among them. Plain mocha, so `npm run
 // test:unit` runs it without Electron.
 
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 
-import { CODICON_POINTS, codiconContent, type CodiconName } from "../../codicons";
+import { CODICON_POINTS, codiconContent, codiconCss, type CodiconName } from "../../codicons";
 
 /** The stylesheet as the package ships it (`extension/node_modules`). */
 const STYLESHEET = path.resolve(__dirname, "..", "..", "..", "node_modules", "@vscode", "codicons", "dist", "codicon.css");
@@ -53,10 +53,21 @@ suite("Codicons drawn from CSS (#1056)", () => {
     }
   });
 
-  test("every codicon class the pages write is in the stylesheet", () => {
-    const shipped = pointsByName();
+  test("every codicon class the pages write is one the pages' rules draw", () => {
     const used = classesInMarkup();
     assert.ok(used.includes("zoom-in") && used.includes("zoom-out"), `the zoom buttons are codicons, found ${used}`);
-    for (const name of used) assert.ok(shipped.has(name), `codicon-${name} is in the stylesheet`);
+    const css = codiconCss("https://file+.vscode-resource.vscode-cdn.net/x/codicon.ttf");
+    for (const name of used) {
+      assert.ok(name in CODICON_POINTS, `codicon-${name} has a code point`);
+      assert.ok(css.includes(`.codicon-${name}::before { content: ${codiconContent(name as CodiconName)}; }`), `codicon-${name} has a rule`);
+    }
+  });
+
+  test("the font is loaded from the URL given, and a URL that would end its string is refused", () => {
+    const css = codiconCss("https://file+.vscode-resource.vscode-cdn.net/a%20b/codicon.ttf");
+    assert.ok(css.includes('src: url("https://file+.vscode-resource.vscode-cdn.net/a%20b/codicon.ttf") format("truetype");'));
+    for (const bad of ['x") ; y', "x\\y", "x\ny", "</style>"]) {
+      assert.throws(() => codiconCss(bad), /CSS can't hold/, JSON.stringify(bad));
+    }
   });
 });
