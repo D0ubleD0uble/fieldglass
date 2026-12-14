@@ -289,6 +289,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
 | `B: samples/rtofs_ice.nc` | 16, 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc` | 25 |
 
 ---
 
@@ -1393,6 +1394,39 @@ global tripolar grid, its rows stored south to north).
       `deflate_f8_bomb`. The refusal says the chunks decode to more than one
       chunk may, and names `variable "deflate_f8_bomb"`. Failure looks like a
       refusal that names no variable.
+
+## 25. A list of strings is shown one string at a time (#1733)
+
+What each list holds, element by element, is held against netCDF4-python
+and h5py by `the_attribute_listing_gives_each_string_of_a_list`, and the
+boxes, marks and one-line title in a real webview by
+`string-list-attributes.test.ts`. What no test judges is whether the page
+reads well.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`**
+(Open With, Fieldglass Viewer; it has nothing to draw, so it opens on the
+file page).
+
+- [ ] **A newline and a tab are marks inside their string.** In Global
+      attributes, `control_list` shows two boxes, `line1⏎line2` and
+      `tab→here`, each on one line. The `⏎` and `→` are dimmer than the text
+      around them, and hovering over one names it, newline or tab. Hovering
+      over the cell shows `"line1\nline2", "tab\there"`. Failure looks like
+      that quoted form in the cell, or a box broken over two lines.
+- [ ] **A list of one string is that string.** `one_element` reads `solo`,
+      with no box. `vlen_list` shows `x` and `yz`, and `fixed_list` `ab` and
+      `cde`, each in its own box.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc`**
+(opens on the map, with the list beside it).
+
+- [ ] **A comma and quotes are inside their string.** Open `temperature`'s
+      Details in the list. `flag_meanings_list` shows three boxes: `good`,
+      `suspect, flagged` and `quoted "bad"`, with no backslash. Failure looks
+      like `"good", "suspect, flagged", "quoted \"bad\""`, or
+      `suspect, flagged` split over two boxes.
+- [ ] **The file's own attributes too.** Under Attributes, `keywords` shows
+      `one` and `two` in two boxes.
 
 ---
 
