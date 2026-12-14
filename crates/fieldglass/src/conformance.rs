@@ -680,7 +680,7 @@ pub fn cases() -> Vec<Case> {
         }
 
         // Both resamplings, and a window that is not the grid's own extent.
-        for resampling in crate::Resampling::ALL {
+        for resampling in crate::Resampling::ALL.iter().copied() {
             push(
                 &format!("warp/{}", resampling.as_str()),
                 Op::Warp,
@@ -759,7 +759,7 @@ pub fn cases() -> Vec<Case> {
 
         // Both orientations. North up is the default a host gets for free;
         // flipped composes with the message's own `jScansPositively` flag.
-        for flip in crate::Orientation::ALL {
+        for flip in crate::Orientation::ALL.iter().copied() {
             push(
                 &format!("render/{}", flip.as_str()),
                 Op::Render,
@@ -817,7 +817,7 @@ pub fn cases() -> Vec<Case> {
         // second index would be out of range. The **refusal** therefore has no
         // case here — it is unit-tested in `combine.rs` (one case per property
         // the gate compares) and in `fieldglass-napi`.
-        for op in fieldglass_core::CombineOp::ALL {
+        for op in fieldglass_core::CombineOp::ALL.iter().copied() {
             push(
                 &format!("combine/{}", op.as_str()),
                 Op::Combine,
