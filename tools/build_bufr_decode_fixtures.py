@@ -33,13 +33,13 @@ clause, as a divergence:
 
   * Table C note 10: operators aren't applied to class 31, so a delayed
     replication factor read while 2 01 is in force keeps its Table B width.
-    eccodes widens it.
+    eccodes 2.34.1 widens it; 2.48.0 no longer does.
   * Table B note 127: under 0 31 011 and 0 31 012, a delayed descriptor and
     data repetition, the data is read once and repeated. eccodes reads it
     once per repetition, as for a replication.
   * Table C, 2 06: "YYY bits of data are described by the immediately
-    following descriptor". eccodes reads a code table element it knows at
-    its Table B width instead.
+    following descriptor", one descriptor. eccodes reads the element after
+    a described code table element at the 2 06 width as well.
 
 Run from the repository root:
 
@@ -467,7 +467,7 @@ def cases() -> dict[str, list[dict]]:
             ],
         ),
         hand(
-            "Table C, 2 06: a code table element it describes reads at YYY bits",
+            "Table C, 2 06: it describes one descriptor, a code table element here",
             [206006, 2001, 12101],
             # 0 02 001 is 2 bits in Table B; 2 06 006 says 6.
             Bits().put(3, 6).put(28712, 16),

@@ -81,8 +81,8 @@ impl ElementEntry {
     }
 
     /// The element's Table B entry, at the message's master table version.
-    /// `None` for 2 05's characters, and for a local element that 2 06
-    /// describes and the tables don't define.
+    /// `None` for 2 05's characters, and for an element the tables don't
+    /// define, which only a 2 06 before it lets the reader step over.
     pub fn element(&self) -> Option<&'static Element> {
         self.element
     }
@@ -303,7 +303,9 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// The value `raw` stands for under `coding`.
+/// The value a stored `raw` of `width` bits stands for, with `reference`
+/// added and scaled by ten to the `scale`: missing when it is all ones and
+/// `can_be_missing`.
 pub(crate) fn number(
     raw: u64,
     width: u32,
@@ -565,7 +567,7 @@ impl<'a> Decoder<'a> {
                 if BUILD {
                     out.push(Entry::Element(ElementEntry {
                         descriptor,
-                        element: None,
+                        element,
                         width,
                         scale: 0,
                         reference: 0,

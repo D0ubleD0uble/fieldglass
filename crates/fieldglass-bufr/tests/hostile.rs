@@ -7,8 +7,9 @@
 use std::time::Instant;
 
 use fieldglass_bufr::{
-    BufrReader, Descriptor, FieldglassError, MAX_EXPANDED_DESCRIPTORS, MAX_MESSAGE_DESCRIPTORS,
-    MAX_NESTING, MAX_SUBSET_DESCRIPTORS, Message, Node, Refusal, RefusalKind, Year,
+    BufrReader, Descriptor, Entry, FieldglassError, MAX_EXPANDED_DESCRIPTORS,
+    MAX_MESSAGE_DESCRIPTORS, MAX_NESTING, MAX_SUBSET_DESCRIPTORS, Message, Node, Refusal,
+    RefusalKind, Value, Year,
 };
 
 fn d(number: u32) -> Descriptor {
@@ -991,4 +992,54 @@ fn the_subsets_of_a_message_are_bounded_together() {
             .contains(&MAX_MESSAGE_DESCRIPTORS.to_string()),
         "{error}"
     );
+}
+
+/// Table C note 10: operators aren't applied to class 31, so 0 31 001
+/// written as an element, not as a factor, keeps its 8 bits under 2 01 130.
+#[test]
+fn class_31_elements_keep_their_table_b_width() {
+    let data = Bits::default().put(5, 8).put(28712, 18).octets();
+    let reader = with_data(&[201130, 31001, 12101, 201000], 1, data);
+    let subset = reader.subset(0, 0).unwrap();
+    let values: Vec<_> = subset
+        .entries()
+        .iter()
+        .map(|e| match e {
+            Entry::Element(e) => (e.descriptor().fxxyyy(), e.width(), e.value().clone()),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        values,
+        [
+            (31001, 8, Value::Number(5.0)),
+            (12101, 18, Value::Number(287.12)),
+        ]
+    );
+}
+
+/// A second 2 03 definition replaces the first, as eccodes reads it: an
+/// element the first defined and the second doesn't reads with its Table B
+/// reference again.
+#[test]
+fn a_new_203_definition_replaces_the_last() {
+    let data = Bits::default().put(10, 8).put(5, 8).put(28712, 16).octets();
+    let reader = with_data(
+        &[203008, 12101, 203255, 203008, 7004, 203255, 12101, 203000],
+        1,
+        data,
+    );
+    let subset = reader.subset(0, 0).unwrap();
+    let last = subset
+        .entries()
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Entry::Element(e) => Some(e),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(last.descriptor().fxxyyy(), 12101);
+    assert_eq!(last.reference(), 0);
+    assert_eq!(last.value(), &Value::Number(287.12));
 }

@@ -339,8 +339,9 @@ fn delayed_repetition_reads_the_data_once() {
     check_message("divergences", 1);
 }
 
-/// Table C, 2 06: a code table element it describes is YYY bits, where
-/// eccodes reads its Table B width.
+/// Table C, 2 06: YYY bits are described by the one descriptor after it, a
+/// code table element here, and the element after that reads as Table B
+/// gives it. eccodes reads that next element at the 2 06 width too.
 #[test]
 fn operator_206_describes_a_code_table_element_at_its_width() {
     check_message("divergences", 2);
