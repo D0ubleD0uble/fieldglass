@@ -372,9 +372,9 @@ fn a_healpix_grid_with_no_lo_is_not_placed() {
         .expect_err("no longitude to place it at");
     assert!(err.message().contains("missing"), "{err}");
     let info = session.message(0).expect("still listed");
-    assert_eq!(info.placement, fieldglass::Placement::Unplaceable);
+    assert_eq!(info.placement, fieldglass::Placement::Refused);
     assert!(!info.reprojectable);
-    let why = info.not_placed.as_deref().expect("says why");
+    let why = info.placement_refusal.as_deref().expect("says why");
     assert!(why.contains("codes Lo"), "{why}");
     assert_eq!(info.grid_turned, None);
 }
@@ -382,22 +382,22 @@ fn a_healpix_grid_with_no_lo_is_not_placed() {
 /// Each statement #2061 refuses reports the placement value that names its
 /// kind, not `no_raster`, which said the grid declares no points (#2103).
 ///
-/// Damage (a value its code table reserves or codes missing) is
-/// `unplaceable`; a defined value this build does not place is
-/// `unsupported`. Both say why in `not_placed`, in the words `decode`
+/// Damage (a value its code table reserves or codes missing) is `refused`
+/// (#2119); a defined value this build does not place is `unsupported`. Both
+/// say why in `placement_refusal`, in the words `decode`
 /// refuses with, and nothing claims to draw them: no synthesis grid, no
 /// source view, no reprojection. `place_message` answers as `message` does,
 /// and so does the listing.
 #[test]
 fn a_refused_healpix_grid_reports_its_placement() {
-    use fieldglass::Placement::{Unplaceable, Unsupported};
+    use fieldglass::Placement::{Refused, Unsupported};
     // (what, octet of §3, bytes, placement, what the reason must name)
     let cases: [(&str, usize, &[u8], fieldglass::Placement, &str); 5] = [
-        ("Lo missing", 36, &[0xFF; 4], Unplaceable, "codes Lo"),
+        ("Lo missing", 36, &[0xFF; 4], Refused, "codes Lo"),
         ("position 0", 40, &[0], Unsupported, "position 0"),
-        ("position 255", 40, &[255], Unplaceable, "position 255"),
+        ("position 255", 40, &[255], Refused, "position 255"),
         ("scan -i", 42, &[0x80], Unsupported, "0b10000000"),
-        ("scan reserved", 42, &[0x01], Unplaceable, "0b00000001"),
+        ("scan reserved", 42, &[0x01], Refused, "0b00000001"),
     ];
     for (what, at, patch, want, names) in cases {
         let session = healpix_edited(at, patch);
@@ -406,7 +406,7 @@ fn a_refused_healpix_grid_reports_its_placement() {
         assert!(!info.reprojectable, "{what}");
         assert_eq!(info.supports.source_view, Some(false), "{what}");
         assert!(!info.supports.long_csv, "{what}");
-        let why = info.not_placed.as_deref().expect(what);
+        let why = info.placement_refusal.as_deref().expect(what);
         assert!(why.contains(names), "{what}: {why}");
         assert_eq!(info.grid_turned, None, "{what}");
         // The declared grid is still the HEALPix one, with no raster.
@@ -421,7 +421,7 @@ fn a_refused_healpix_grid_reports_its_placement() {
 
         let listing = session.message_listing(0).expect("listed");
         assert_eq!(listing.placement, want, "{what}");
-        assert_eq!(listing.not_placed.as_deref(), Some(why), "{what}");
+        assert_eq!(listing.placement_refusal.as_deref(), Some(why), "{what}");
 
         let err = session
             .decode(0, &DecodeOptions::default())
@@ -432,7 +432,75 @@ fn a_refused_healpix_grid_reports_its_placement() {
     for (at, patch) in [(40, &[4u8][..]), (42, &[0][..])] {
         let info = healpix_edited(at, patch).message(0).expect("listed");
         assert_eq!(info.placement, fieldglass::Placement::Placed);
-        assert_eq!(info.not_placed, None);
+        assert_eq!(info.placement_refusal, None);
+    }
+}
+
+/// The committed refused fixture, through `Session` (#2119): a `Lo` coded
+/// missing and a grid point position code table 3.8 reserves are `refused`,
+/// and position 0, which the table defines and this build does not place, is
+/// still `unsupported`. Each has `placement_refusal` set, in the words of the
+/// `decode` refusal, and the listing and `place_message` agree. Neither
+/// kind is `unplaceable`, which renders in its own grid coordinates.
+#[test]
+fn the_refused_healpix_fixture_reports_refused_and_unsupported() {
+    use fieldglass::Placement::{Refused, Unsupported};
+    let session = session("../fieldglass-grib2/tests/fixtures/healpix_n4_ring_refused.grib2");
+    assert_eq!(session.count(), 3);
+    for (i, want, names, code) in [
+        (
+            0,
+            Refused,
+            "codes Lo, the longitude of the first rhomboid, as missing",
+            "decode",
+        ),
+        (
+            1,
+            Refused,
+            "grid point position 6, which code table 3.8 reserves",
+            "decode",
+        ),
+        (
+            2,
+            Unsupported,
+            "grid point position 0 (code table 3.8)",
+            "unsupported",
+        ),
+    ] {
+        let info = session.message(i).expect("listed");
+        assert_eq!(info.placement, want, "#{i}");
+        let why = info.placement_refusal.as_deref().expect("says why");
+        assert!(why.contains(names), "#{i}: {why}");
+        assert!(!info.reprojectable, "#{i}");
+        assert_eq!(info.supports.source_view, Some(false), "#{i}");
+        let declared = info.grid.as_ref().expect("declared");
+        assert_eq!(
+            declared.supports.source_view,
+            Some(false),
+            "#{i}: the declared grid too"
+        );
+        assert_eq!(declared.supports, info.supports, "#{i}");
+        assert_eq!(info.grid_turned, None, "#{i}");
+
+        let listing = session.message_listing(i).expect("listed");
+        assert_eq!(listing.placement, want, "#{i}");
+        assert_eq!(listing.placement_refusal.as_deref(), Some(why), "#{i}");
+
+        let placed = session.place_message(i).expect("places");
+        assert_eq!(placed.placement, want, "#{i}: place_message agrees");
+        assert_eq!(placed.supports.source_view, Some(false), "#{i}");
+
+        let err = session
+            .decode(i, &DecodeOptions::default())
+            .expect_err("nothing draws it");
+        assert!(err.message().contains(why), "#{i}: {err} / {why}");
+        assert_eq!(err.code(), code, "#{i}");
+
+        // The wire carries the new value and the renamed key.
+        let json = serde_json::to_value(&info).expect("serializes");
+        assert_eq!(json["placement"], want.as_str(), "#{i}");
+        assert_eq!(json["placementRefusal"], why, "#{i}");
+        assert!(json.get("notPlaced").is_none(), "#{i}: the old key is gone");
     }
 }
 
@@ -461,7 +529,7 @@ fn a_turned_healpix_grid_says_so() {
     assert!(!note.contains("eccodes"), "{note}");
     // Turned is still placed, and says nothing of a refusal.
     assert_eq!(info.placement, fieldglass::Placement::Placed);
-    assert_eq!(info.not_placed, None);
+    assert_eq!(info.placement_refusal, None);
 
     for path in [
         "healpix_n4_ring.grib2",
@@ -471,6 +539,6 @@ fn a_turned_healpix_grid_says_so() {
     ] {
         let info = session(&format!("{dir}{path}")).message(0).expect("listed");
         assert_eq!(info.grid_turned, None, "{path}");
-        assert_eq!(info.not_placed, None, "{path}");
+        assert_eq!(info.placement_refusal, None, "{path}");
     }
 }

@@ -4947,7 +4947,9 @@ function renderDatasetBody(d: DatasetMeta): string {
 }
 
 /** A message is renderable when its values land on a raster: `"placed"`, or
- *  `"unplaceable"`, which still paints in its own grid coordinates.
+ *  `"unplaceable"`, which still paints in its own grid coordinates. A message
+ *  whose placement Rust refuses because the file is damaged is `"refused"`
+ *  (#2119), and is not offered.
  *
  *  The answer is Rust's (`MessageInfo.placement`, #776), and it is about the
  *  values rather than the declared grid, so a spectral or HEALPix message —
@@ -4967,11 +4969,11 @@ function packingCell(
   return native?.packingLabel(packing) ?? packing;
 }
 
-function messageIsRenderable(m: Pick<MessageListing, "placement" | "notPlaced">): boolean {
-  // An unplaceable grid still draws in its own grid coordinates, unless Rust
-  // read it and refused to place it, and says why (#2103): a HEALPix list of
-  // pixels has no grid coordinates to draw in.
-  return m.placement === "placed" || (m.placement === "unplaceable" && m.notPlaced == null);
+function messageIsRenderable(m: Pick<MessageListing, "placement">): boolean {
+  // An unplaceable grid still draws in its own grid coordinates. One whose
+  // placement Rust refuses is `"refused"` (#2119), and every other value,
+  // including one a later release adds, is not drawn.
+  return m.placement === "placed" || m.placement === "unplaceable";
 }
 
 /** Why a message that {@link messageIsRenderable} refuses cannot be drawn, in
@@ -4984,16 +4986,21 @@ function messageIsRenderable(m: Pick<MessageListing, "placement" | "notPlaced">)
  *  `nj`), and keeps no list of families of its own. `label` is the file's text
  *  for an unsupported template, so the caller escapes the result before it
  *  reaches markup. */
-export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" | "notPlaced">): string {
+export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" | "placementRefusal">): string {
   // The reader's own reason, where it read the grid and refused to place it
-  // (#2103), such as a HEALPix grid whose scanning mode it does not place.
-  // Truer than any reason read off the placement alone.
-  if (m.notPlaced != null) return m.notPlaced.endsWith(".") ? m.notPlaced : `${m.notPlaced}.`;
+  // (#2103, #2119), such as a HEALPix grid whose `Lo` is coded missing or
+  // whose scanning mode it does not place. Truer than any reason read off the
+  // placement alone.
+  const refusal = m.placementRefusal;
+  if (refusal != null) return refusal.endsWith(".") ? refusal : `${refusal}.`;
   switch (m.placement) {
     case "unsupported":
       return unsupportedGridReason(m.grid?.label);
     case "predefined_unresolved":
       return "the message names a predefined grid that Fieldglass doesn't have.";
+    case "refused":
+      // Rust always says why with `placementRefusal`, handled above.
+      return "the file is damaged where it says where the grid's points go.";
     case "grid_unresolved":
       // A GRIB2 §3.101 grid, such as ICON's, names its grid and leaves the
       // cell positions to other files (DWD's CLAT and CLON). Choosing them
@@ -5026,7 +5033,7 @@ function unsupportedGridReason(label: string | undefined): string {
 }
 
 /** The line shown in place of a Render button. */
-function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid" | "notPlaced">): string {
+function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid" | "placementRefusal">): string {
   return `Render not available: ${unrenderableReason(m)}`;
 }
 

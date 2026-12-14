@@ -1271,6 +1271,15 @@ to south and eastward along each ring.
       overlapping the map. `crates/fieldglass/tests/synthesized_grids.rs`
       and `extension/src/test/suite/healpix-turned.test.ts` hold the
       text; what they don't see is how it reads on the page.
+- [ ] **A HEALPix message Fieldglass won't place says why in its row
+      (#2119).** Open `healpix_n4_ring_refused.grib2`, three messages. Each
+      row has no Render button, and in its place a line gives the reason:
+      the first that `Lo` is coded missing, the second that grid point
+      position 6 is reserved, the third that only position 4 can be placed.
+      Nothing is drawn. Failure looks like a Render button, a blank or
+      "can't be drawn" reason, or a reason that says the grid declares no
+      points. `healpix-turned.test.ts` holds the words; what it doesn't see
+      is how the rows read.
 
 ---
 
@@ -1867,6 +1876,16 @@ ds.to_netcdf('wind_1048.nc'); ds.to_zarr('wind_1048.zarr', zarr_format=2, mode='
   refusal of subsets that disagree on a replication count; `tests/hostile.rs`
   holds the truncation, bound and linear-time cases. The manual check
   arrives with the extension's BUFR page (#1998).
+
+- **`fieldglass-bufr` reads local tables** (#2054). Nothing outside the
+  crate calls the reader yet, so there is nothing to open.
+  `crates/fieldglass-bufr/tests/local.rs` holds every value of the DWD SYNOP
+  with DWD's local table, ECMWF messages with ECMWF's, and NCEP data
+  messages read with the file's own DX tables, against eccodes, plus
+  hand-built tables messages and the refusals that name a missing local
+  table; `tests/local_tables.rs` checks every bundled key against eccodes'
+  definitions. The manual check arrives with the extension's BUFR page
+  (#1998).
 
 ## Recording the outcome
 

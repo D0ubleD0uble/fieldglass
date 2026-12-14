@@ -860,6 +860,25 @@ Lo 0 is the case #2061 names, 45° west. Lo 100.5 turns the grid 55.5° east, no
 a multiple of any pixel width, so a wrong sign or a whole-pixel slip cannot
 pass for it.
 
+## `healpix_n4_ring_refused.grib2`
+
+Three HEALPix messages Fieldglass refuses to place (#2119). Written by
+`tools/build_grib2_healpix_refused_fixture.py`, which copies
+`healpix_n4_ring.grib2` three times and changes one statement of section 3 in
+each:
+
+0. Octets 36-39 (`Lo`) set to all ones, which WMO Manual on Codes 92.1.4 reads
+   as missing.
+1. Octet 40 (grid point position) set to 6, which code table 3.8 reserves.
+2. Octet 40 set to 0, triangle vertices, which code table 3.8 defines.
+
+Nothing else differs, so the values are still the ramp. The first two are
+damage, and their placement is `refused`; the third is a defined value this
+build does not place, and its placement is `unsupported`. `Grib2Reader` still
+decodes all three; `Session::decode` refuses them. The metadata
+`.eccodes.ref.json` snapshot is on the pin, which reads the three statements
+back as written. eccodes 2.34.1 does not check them.
+
 ## `regular_gaussian_f32.grib2`
 
 Copied verbatim from the eccodes distribution's encoding samples
