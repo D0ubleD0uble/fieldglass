@@ -21,6 +21,7 @@
 
 import * as assert from "assert";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
@@ -45,7 +46,7 @@ import {
   type GridReadyMessage,
 } from "../../provider";
 import { loadNative, type MessageListing, type RenderOptions } from "../../native";
-import { inventoryHtml } from "../../inventory";
+import { inventoryHtml, reasonLine } from "../../inventory";
 import {
   buildGraticule,
   flattenLonLatLines,
@@ -2238,24 +2239,25 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
   // napi turned that into the empty fallback, and only the rendered page showed
   // that the tables had gone.
   // A variable stored through a filter Fieldglass does not decode (HDF5's
-  // scale-offset) was offered with a Render button whose every render failed.
-  // The handle still lists it, as the browser package does, so the page must
-  // name it under Variables not decoded and leave its button out (#1855).
+  // scale-offset) was offered with a Render button whose every render failed
+  // (#1855). The file's description lists it with the other variables, marked
+  // with why a read fails, as the handle does (#2057), and no Render is offered.
   test("a variable under a filter Fieldglass does not decode gets no Render", () => {
     const native = loadNative();
     assert.ok(native, "native binding required");
     const bytes = fs.readFileSync(fixturePath("hdf5_scale_offset_listing.h5"));
     const handle = native.open(bytes);
     const meta = handle.metadata();
-    assert.deepStrictEqual(
-      meta.unsupportedVariables.map((v) => v.name),
-      ["packed", "x"],
-      "both scale-offset variables a read refuses are named",
-    );
-    assert.ok(
-      meta.unsupportedVariables.every((v) => v.reason.includes("HDF5 filter id 6")),
-      `each with the read's refusal: ${JSON.stringify(meta.unsupportedVariables)}`,
-    );
+    // Both scale-offset variables a read refuses are listed, in their place,
+    // marked; neither is under Variables not decoded, which is for a datatype
+    // the reader does not describe.
+    assert.deepStrictEqual(meta.unsupportedVariables, [], "none is left out of the variables");
+    const marked = meta.variables.filter((v) => v.unreadable !== null);
+    assert.deepStrictEqual(marked.map((v) => v.name), ["packed", "x"], "both are marked");
+    for (const v of marked) {
+      assert.deepStrictEqual(v.unreadable?.cause, { code: "unsupported_codec", codec: "scaleoffset" });
+      assert.match(v.unreadable?.reason ?? "", /HDF5 filter id 6/, "with the read's refusal");
+    }
     const html = renderHtml(
       fakeWebview(),
       "netcdf",
@@ -2265,7 +2267,18 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       undefined,
       false,
     );
-    assert.ok(html.includes("<td>packed</td>"), "packed is in the not-decoded table");
+    // The file page (all a file that has nothing readable shows) gives each
+    // the mark the editor's list gives, and the refusal in full as text, not
+    // a tooltip.
+    for (const name of ["packed", "x"]) {
+      const head = `<td>${name}<div class="render-legend unreadable-mark">Can&#39;t be read in this build: scaleoffset</div>`
+        + `<div class="render-legend unreadable-reason">`;
+      const at = html.indexOf(head);
+      assert.ok(at >= 0, `${name} is marked on the file page`);
+      const full = html.slice(at + head.length, html.indexOf("</div></td>", at));
+      assert.ok(full.includes("HDF5 filter id 6") && !full.includes("<"), `with the refusal in full as text: ${full}`);
+    }
+    assert.ok(!html.includes("Variables not decoded"), "and nothing is under Variables not decoded");
 
     // The handle names the same two. The render panel's picker lists packed,
     // marked with the filter by name, so it can show it grayed out with why
@@ -2278,6 +2291,11 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     assert.match(packed.unreadable?.reason ?? "", /HDF5 filter id 6/, "with the read's refusal");
     assert.ok(!readable(packed), "and no render starts on it");
     assert.ok(listed.filter((v) => v.name !== "packed").every(readable), "the others are readable");
+    assert.deepStrictEqual(
+      meta.variables.find((v) => v.name === "packed")?.unreadable,
+      packed.unreadable,
+      "the file page's mark is the list's",
+    );
 
     // `field` lies on `x`, which cannot be decoded: it renders source-only,
     // where every render of it failed with the filter's refusal, and says why.
@@ -2291,34 +2309,90 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
 
     // The editor's list beside the map shows packed, but its row has no Draw
     // button: a click would start a render that fails. It says which filter,
-    // with the read's refusal as the tooltip (#1136).
+    // once, and the read's refusal is in its Details (#1136, #2057).
     const inventory = sliceInventory(handle, listed, meta, "file");
     const rows = inventory.sections.flatMap((s) => s.rows);
     const row = rows.find((r) => r.name === "packed");
     assert.ok(row, "the list has packed");
     assert.strictEqual(row.target, null, "packed has no target");
     assert.strictEqual(row.reason, "can't be read in this build: scaleoffset");
-    assert.match(row.reasonTitle ?? "", /HDF5 filter id 6/);
+    assert.match(row.fullReason ?? "", /HDF5 filter id 6/);
+    assert.strictEqual(reasonLine(row), "Can't be read in this build: scaleoffset", "said once, not after \"Can't be drawn:\"");
     assert.ok(rows.find((r) => r.name === "field")?.target, "field still draws");
-    // Read off the handle alone, as a Zarr store's list is, packed is one of
-    // the variables rather than of the file's undecoded ones: the same.
+    // Read off the handle alone, as a Zarr store's list is: the same.
     const bare = sliceInventory(handle, listed, undefined, "store").sections.flatMap((s) => s.rows);
     const bareRow = bare.find((r) => r.name === "packed");
     assert.ok(bareRow, "the bare list has packed");
     assert.strictEqual(bareRow.target, null, "with no target there either");
     assert.strictEqual(bareRow.reason, "can't be read in this build: scaleoffset");
-    assert.match(bareRow.reasonTitle ?? "", /HDF5 filter id 6/);
+    assert.match(bareRow.fullReason ?? "", /HDF5 filter id 6/);
     const listHtml = inventoryHtml(inventory, null);
     assert.ok(
       !new RegExp(`class="inv-draw" data-variable-index="${packed.index}"`).test(listHtml),
       "no button.inv-draw for packed",
     );
     assert.match(listHtml, new RegExp(`class="inv-draw" data-variable-index="${field.index}"`), "field has one");
+    assert.match(listHtml, /<div class="inv-reason">Can&#39;t be read in this build: scaleoffset<\/div>/);
+    assert.ok(!listHtml.includes("Can&#39;t be drawn: can&#39;t be read"), "no doubled prefix");
+    assert.ok(!/<div class="inv-reason" title=/.test(listHtml), "and no tooltip-only reason");
     assert.match(
       listHtml,
-      /<div class="inv-reason" title="[^"]*HDF5 filter id 6[^"]*">Can't be drawn: can&#39;t be read in this build: scaleoffset<\/div>/,
+      /aria-label="Details of packed">Details<\/summary><dl><dt>Reason<\/dt><dd>[^<]*HDF5 filter id 6[^<]*<\/dd>/,
+      "the refusal is the first of packed's Details",
     );
     handle.close();
+  });
+
+  // An unreadable coordinate is a coordinate on a NetCDF-4 file and in a Zarr
+  // store alike (#2057). The NetCDF host used to take it out of the file's
+  // variables and list it under Not read, where a store's sat under
+  // Coordinates; each now says the same mark there.
+  test("NetCDF and Zarr place an unreadable coordinate the same way", () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const where = (inv: ReturnType<typeof sliceInventory>, name: string) => {
+      const section = inv.sections.find((s) => s.rows.some((r) => r.name === name));
+      const row = section?.rows.find((r) => r.name === name);
+      return { section: section?.id, target: row?.target ?? null, line: row ? reasonLine(row) : null, full: row?.fullReason ?? null };
+    };
+
+    const nc = native.open(fs.readFileSync(fixturePath("hdf5_scale_offset_listing.h5")));
+    const fromFile = where(sliceInventory(nc, listVariables(native, nc), nc.metadata(), "file"), "x");
+    nc.close();
+
+    // A store with a field on (y, x) whose x coordinate is bz2-compressed,
+    // which this build does not decode.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-unreadable-coord-"));
+    const write = (key: string, body: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, key)), { recursive: true });
+      fs.writeFileSync(path.join(dir, key), body);
+    };
+    const zarray = (shape: number[], compressor: string) =>
+      `{"zarr_format":2,"shape":${JSON.stringify(shape)},"chunks":${JSON.stringify(shape)},"dtype":"<f4",`
+      + `"fill_value":0.0,"order":"C","compressor":${compressor},"filters":null}`;
+    write(".zgroup", `{"zarr_format":2}`);
+    write("field/.zarray", zarray([2, 3], "null"));
+    write("field/.zattrs", `{"_ARRAY_DIMENSIONS":["y","x"]}`);
+    write("y/.zarray", zarray([2], "null"));
+    write("y/.zattrs", `{"_ARRAY_DIMENSIONS":["y"]}`);
+    write("x/.zarray", zarray([3], `{"id":"bz2","level":5}`));
+    write("x/.zattrs", `{"_ARRAY_DIMENSIONS":["x"]}`);
+    try {
+      const store = native.openStore(dir);
+      const fromStore = where(sliceInventory(store, listVariables(native, store), undefined, "store"), "x");
+      store.close();
+
+      assert.strictEqual(fromFile.section, "coordinates", "the NetCDF-4 file's x is a coordinate");
+      assert.strictEqual(fromStore.section, "coordinates", "the store's x is a coordinate");
+      assert.strictEqual(fromFile.target, null);
+      assert.strictEqual(fromStore.target, null);
+      assert.strictEqual(fromFile.line, "Can't be read in this build: scaleoffset");
+      assert.strictEqual(fromStore.line, "Can't be read in this build: bz2");
+      assert.match(fromFile.full ?? "", /HDF5 filter id 6/, "with the read's refusal in full");
+      assert.match(fromStore.full ?? "", /bz2/, "with the read's refusal in full");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("a netcdf4 file with an undecodable variable still lists the others", () => {

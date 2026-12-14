@@ -508,7 +508,7 @@ small, and it is *not* a substitute for the per-feature sections below it.
 - [ ] **The "Variables not decoded" table still lists a file's unreadable
       variables** (#1556 regression). On
       `F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_unsupported_type.nc`
-      the table lists `station_info` with `unsupported section: HDF5 datatype
+      the table lists `station_info` with `unsupported: HDF5 datatype
       class 6 (compound)` and `visits` with a reason ending
       `(variable-length)`. Under it the legend reads `Fieldglass could not
       read these variables, for the reason given beside each.` and nothing
@@ -553,14 +553,16 @@ small, and it is *not* a substitute for the per-feature sections below it.
       0.6.2 and in this build. Then open `S: samples/szip2_le_data.h5`. The
       list's Data variables section has the 10 datasets the reader decodes
       (`Array_*`, `Deflate_*`, `Fletcher_*`, `Shuffle_*` and `Szip_*`, each
-      `_be` and `_le`), each a row you can click to draw. Not read lists the
-      other 14 with a reason. The two `Nbit_float_data_*` read, whole,
-      `Can't be drawn: unsupported section: HDF5 floating-point datatype
+      `_be` and `_le`), each a row you can click to draw, and the 12
+      `Scale_offset_*`, each with no Draw button and reading `Can't be read
+      in this build: scaleoffset`; open one's Details and its first line,
+      Reason, reads `unsupported: HDF5 filter id 6 is not supported (only
+      deflate, shuffle, fletcher32, zstd, and szip are decoded)` (#1855,
+      #2057; 0.6.1 listed those 12 as variables, and their Render failed
+      with that error). Not read lists the two `Nbit_float_data_*`, which
+      read, whole, `Can't be drawn: unsupported: HDF5 floating-point datatype
       with a non-IEEE layout: a float of 20 bits in a 32-bit element, with
-      an exponent of 6 bits, a mantissa of 13 bits and exponent bias 31`. The 12 `Scale_offset_*` read, whole, `unsupported section: HDF5
-      filter id 6 is not supported (only deflate, shuffle, fletcher32, zstd,
-      and szip are decoded)` (#1855; 0.6.1 listed those 12 as variables, and
-      their Render failed with that error). `Szip_float_data_le` and
+      an exponent of 6 bits, a mantissa of 13 bits and exponent bias 31`. `Szip_float_data_le` and
       `Szip_float_data_be` both render, starting 0.333, 0.667, 1.0. Failure
       looks like a dataset that no longer renders, a `Scale_offset_*` row
       that can be clicked to draw, or a reason in the Rust form
@@ -618,7 +620,7 @@ Render on its one message.
 - [ ] **A decode failure names the message, section and byte.** Open
       `F: crates/fieldglass-grib1/tests/fixtures/hand_matrix_of_values.grib1`
       with *Open With…*, *Fieldglass Viewer*, and click Render on message
-      `#0`. The panel's error reads `unsupported section: BDS uses
+      `#0`. The panel's error reads `unsupported: BDS uses
       grid_simple_matrix with matrixOfValues set (NR=1, NC=2): …` as in
       0.6.2, and now ends `(at message 0, section 4, byte 160)`. Failure
       looks like the old text with no place after it, the place said twice,
@@ -813,7 +815,7 @@ still counting each full circle.
 
 - [ ] **Decoding says it is not supported yet.** Open it with *Open With…*,
       *Fieldglass Viewer*, and click Render on message `#0`. The error reads
-      `unsupported section: the "reduced_gaussian" grid covers only part of a
+      `unsupported: the "reduced_gaussian" grid covers only part of a
       circle of latitude, and this build cannot yet decode a reduced grid that
       does when its list counts each full circle (Code Table 3.11 code 1): it
       stores 1586 of the 6114 points the list adds up to (at message 0)`.
@@ -1050,10 +1052,12 @@ doesn't decode; `field` reads.
 
 - [ ] **The list shows it, and won't draw it.** Open the file with
       *Open With…*, *Fieldglass Viewer*. In the list beside the map,
-      `packed` has no Draw button and reads `Can't be drawn: can't be read
-      in this build: scaleoffset`; hover that line and the tooltip names
-      HDF5 filter id 6. Failure looks like `packed` missing, or a row that
-      tries to draw it and fails.
+      `packed` has no Draw button and reads `Can't be read in this build:
+      scaleoffset`. Tab to its Details and press Enter: the first line,
+      Reason, names HDF5 filter id 6 (#2057). `x` is under Coordinates and
+      reads the same. Failure looks like `packed` missing, a row that tries
+      to draw it and fails, `Can't be drawn: can't be read`, or `x` under
+      Not read.
 - [ ] **The picker lists it, and won't pick it.** Click `field` in the
       list to draw it, then open the Variable picker. `packed` is in it,
       grayed out, reading `packed (can't be read in this build:
@@ -1333,7 +1337,7 @@ the floating-point predictor; the sea is no-data.
   change to the code a thrown error carries, which the extension does not
   show: it prints the error's `.message`, which is unchanged except that an
   error that moved between kinds starts `parse error:` where it said
-  `unsupported section:`, or the other way round. Two things do show. The
+  `unsupported:`, or the other way round. Two things do show. The
   extension branches on `unsupported` for a variable with a dimension of
   length 0, so a compare whose other variable has such a dimension, and whose
   failure is a filter or layout Fieldglass doesn't read, now says "nothing to
