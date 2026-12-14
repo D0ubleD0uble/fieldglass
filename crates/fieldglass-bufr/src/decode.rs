@@ -1,0 +1,579 @@
+//! Reading section 4 of an uncompressed message: [`Subset`] and its
+//! [`Entry`]s.
+
+use crate::Descriptor;
+use crate::expand::{Expansion, Node, ReplicationCount};
+use crate::message::Refusal;
+use crate::operators::{Coding, Operators};
+use crate::tables::{self, Element};
+
+/// How many descriptors one subset's decode may visit: each element,
+/// operator and replication counted each time it is read, and each repetition
+/// of data a delayed repetition (0 31 011, 0 31 012) repeats counted as if it
+/// were read again. A larger subset is refused as unsupported.
+///
+/// Nested delayed replications multiply: two factors of 0 31 002 can ask
+/// for 65535 x 65535 repetitions from four octets, and a repetition of
+/// operators alone reads no bits at all. This bounds the work and the
+/// memory a subset can take.
+///
+/// The limit may rise in a later release, never fall: a message read today
+/// stays readable.
+pub const MAX_SUBSET_DESCRIPTORS: u64 = 1 << 20;
+
+/// How many descriptors a decode may visit over all of a message's subsets,
+/// counted as [`MAX_SUBSET_DESCRIPTORS`] counts them: the subset count times
+/// the descriptors in each. Finding where a subset starts walks every subset
+/// before it, so this bounds that walk. A subset past the bound is refused as
+/// unsupported.
+///
+/// The limit may rise in a later release, never fall: a message read today
+/// stays readable.
+pub const MAX_MESSAGE_DESCRIPTORS: u64 = 1 << 26;
+
+/// One data subset, one report, as its entries in descriptor order.
+///
+/// Operators are applied, not listed: an element read under 2 01, 2 02 or
+/// 2 07 carries the width, scale and reference it was read with.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Subset {
+    entries: Vec<Entry>,
+}
+
+impl Subset {
+    /// The entries, in the order the descriptors give.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+}
+
+/// One entry of a [`Subset`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Entry {
+    /// A value: a Table B element's, or the characters 2 05 inserts.
+    Element(ElementEntry),
+    /// A replication and its repetitions.
+    Replication(ReplicationEntry),
+    /// A new reference value an element descriptor defines under 2 03. It
+    /// is no value of its own: the element reads with it from 2 03 255 on.
+    NewReference(NewReference),
+}
+
+/// An element's value, and how it was read.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ElementEntry {
+    descriptor: Descriptor,
+    element: Option<&'static Element>,
+    width: u32,
+    scale: i32,
+    reference: i64,
+    value: Value,
+}
+
+impl ElementEntry {
+    /// The element descriptor, or the 2 05 YYY operator for the characters
+    /// it inserts, which have no descriptor of their own.
+    pub fn descriptor(&self) -> Descriptor {
+        self.descriptor
+    }
+
+    /// The element's Table B entry, at the message's master table version.
+    /// `None` for 2 05's characters, and for a local element that 2 06
+    /// describes and the tables don't define.
+    pub fn element(&self) -> Option<&'static Element> {
+        self.element
+    }
+
+    /// The bits the value took in section 4.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// The power of ten the stored value plus the reference was divided by:
+    /// Table B's, with 2 02 and 2 07 applied. 0 for text.
+    pub fn scale(&self) -> i32 {
+        self.scale
+    }
+
+    /// The reference value added to the stored value: Table B's, or the one
+    /// 2 03 defined, multiplied under 2 07. 0 for text.
+    pub fn reference(&self) -> i64 {
+        self.reference
+    }
+
+    /// The value.
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
+
+    /// The code or flag table entries for the value: the entry for a code
+    /// figure, or the entry for each flag set, bit 1 being the most
+    /// significant of the element's width. Empty for an element that isn't a
+    /// code or flag table, a missing value, a value its table doesn't list,
+    /// and an element whose table the WMO publishes elsewhere (see
+    /// [`tables::code_table`]).
+    #[cfg(feature = "code-tables")]
+    pub fn meanings(&self) -> Vec<&'static tables::CodeEntry> {
+        use tables::{Figure, ValueKind};
+        let (Some(element), Value::Number(number)) = (self.element, &self.value) else {
+            return Vec::new();
+        };
+        let Some(table) = tables::code_table(self.descriptor) else {
+            return Vec::new();
+        };
+        if *number < 0.0 || number.fract() != 0.0 || *number > f64::from(u32::MAX) {
+            return Vec::new();
+        }
+        let figure = *number as u32;
+        match element.kind() {
+            ValueKind::CodeTable => table.for_code(figure).collect(),
+            ValueKind::FlagTable => table
+                .entries()
+                .iter()
+                .filter(|entry| match entry.figure() {
+                    Figure::Bits { first, last } => (first..=last).any(|bit| {
+                        let bit = u32::from(bit);
+                        bit >= 1
+                            && bit <= self.width
+                            && (u64::from(figure) >> (self.width - bit)) & 1 == 1
+                    }),
+                    _ => false,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// An element's value.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Value {
+    /// Every bit set: no value was reported. A 1-bit element, 0 31 031
+    /// (data present indicator) among them, is never missing, since all ones
+    /// is a value for it.
+    ///
+    /// Text whose every bit is clear reads as missing too. The specification
+    /// says all ones, but eccodes writes a missing text as zero octets, and
+    /// reads one back as missing, so files it wrote carry them; text of
+    /// nothing but NUL characters is no text.
+    Missing,
+    /// A number, a code figure or a flag table's bits: the stored value
+    /// plus the reference, over ten to the scale.
+    Number(f64),
+    /// Text, one character per octet (CCITT IA5), as the message holds it,
+    /// trailing spaces included. An octet past 127, which IA5 doesn't have,
+    /// reads as the Latin-1 character of that number.
+    Text(String),
+    /// Bits 2 06 describes and the reader can't read: an element the tables
+    /// don't define, or a character element of a width that isn't whole
+    /// characters. The entry gives the descriptor and the width skipped.
+    Skipped,
+}
+
+/// A replication, and what it read.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ReplicationEntry {
+    descriptor: Descriptor,
+    factor: Option<ElementEntry>,
+    repetitions: Vec<Vec<Entry>>,
+}
+
+impl ReplicationEntry {
+    /// The replication descriptor, `1 XX YYY`.
+    pub fn descriptor(&self) -> Descriptor {
+        self.descriptor
+    }
+
+    /// The delayed replication or repetition factor, as read: 0 31 000,
+    /// 001, 002, 011 or 012 and its count. `None` for a fixed replication.
+    pub fn factor(&self) -> Option<&ElementEntry> {
+        self.factor.as_ref()
+    }
+
+    /// The entries of each repetition, in order. Under a delayed repetition
+    /// (0 31 011, 0 31 012) the data was read once and each repetition holds
+    /// the same entries.
+    pub fn repetitions(&self) -> &[Vec<Entry>] {
+        &self.repetitions
+    }
+}
+
+/// A reference value 2 03 defines for an element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NewReference {
+    descriptor: Descriptor,
+    width: u32,
+    reference: i64,
+}
+
+impl NewReference {
+    /// The element whose reference value this is.
+    pub fn descriptor(&self) -> Descriptor {
+        self.descriptor
+    }
+
+    /// The bits it took, the YYY of 2 03 YYY.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// The reference value.
+    pub fn reference(&self) -> i64 {
+        self.reference
+    }
+}
+
+/// Section 4's data after its four-octet header, read bit by bit, most
+/// significant first.
+pub(crate) struct Bits<'a> {
+    bytes: &'a [u8],
+    /// The next bit, from the first bit of `bytes`.
+    at: u64,
+}
+
+impl<'a> Bits<'a> {
+    pub(crate) fn new(bytes: &'a [u8], at: u64) -> Self {
+        Self { bytes, at }
+    }
+
+    pub(crate) fn position(&self) -> u64 {
+        self.at
+    }
+
+    fn left(&self) -> u64 {
+        (self.bytes.len() as u64 * 8).saturating_sub(self.at)
+    }
+
+    fn take(&mut self, width: u32, descriptor: Descriptor) -> Result<u64, Refusal> {
+        if u64::from(width) > self.left() {
+            return Err(Refusal::malformed(format!(
+                "section 4 ends {} bits into {descriptor}, which is {width} bits wide",
+                self.left()
+            ))
+            .naming(descriptor));
+        }
+        let start = self.at;
+        self.at += u64::from(width);
+        Ok(start)
+    }
+
+    /// The next `width` bits, at most 64, as an unsigned number.
+    fn read(&mut self, width: u32, descriptor: Descriptor) -> Result<u64, Refusal> {
+        debug_assert!(width <= 64);
+        let mut at = self.take(width, descriptor)?;
+        let mut left = width;
+        let mut value = 0u64;
+        while left > 0 {
+            // In bounds: `take` checked the bits are there.
+            let byte = u64::from(self.bytes[(at / 8) as usize]);
+            let offset = (at % 8) as u32;
+            let n = (8 - offset).min(left);
+            let bits = (byte >> (8 - offset - n)) & ((1 << n) - 1);
+            value = (value << n) | bits;
+            at += u64::from(n);
+            left -= n;
+        }
+        Ok(value)
+    }
+
+    fn skip(&mut self, width: u32, descriptor: Descriptor) -> Result<(), Refusal> {
+        self.take(width, descriptor).map(|_| ())
+    }
+
+    /// `width` bits, a multiple of 8, as text: missing when every bit is
+    /// set, or every bit is clear (see [`Value::Missing`]).
+    fn text(&mut self, width: u32, descriptor: Descriptor) -> Result<Value, Refusal> {
+        self.take(width, descriptor)?;
+        self.at -= u64::from(width);
+        let octets = (0..width / 8)
+            .map(|_| self.read(8, descriptor).map(|b| b as u8))
+            .collect::<Result<Vec<u8>, _>>()?;
+        let all = |octet| !octets.is_empty() && octets.iter().all(|&b| b == octet);
+        Ok(if all(0xFF) || all(0) {
+            Value::Missing
+        } else {
+            Value::Text(octets.iter().map(|&b| char::from(b)).collect())
+        })
+    }
+}
+
+/// The value `raw` stands for under `coding`.
+pub(crate) fn number(
+    raw: u64,
+    width: u32,
+    scale: i32,
+    reference: i64,
+    can_be_missing: bool,
+) -> Value {
+    let all_ones = if width >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << width) - 1
+    };
+    if can_be_missing && raw == all_ones {
+        return Value::Missing;
+    }
+    let sum = (i128::from(raw) + i128::from(reference)) as f64;
+    Value::Number(match scale {
+        0 => sum,
+        s if s > 0 => sum / 10f64.powi(s),
+        s => sum * 10f64.powi(-s),
+    })
+}
+
+/// A count of descriptors visited, against one subset's bound and the
+/// message's.
+struct Budget {
+    subset: u64,
+    message: u64,
+}
+
+impl Budget {
+    fn spend(&mut self, n: u64) -> Result<(), Refusal> {
+        self.subset = self.subset.saturating_add(n);
+        self.message = self.message.saturating_add(n);
+        if self.subset > MAX_SUBSET_DESCRIPTORS {
+            return Err(Refusal::unsupported(format!(
+                "the subset's replications resolve to more than {MAX_SUBSET_DESCRIPTORS} descriptors, this reader's limit"
+            )));
+        }
+        if self.message > MAX_MESSAGE_DESCRIPTORS {
+            return Err(Refusal::unsupported(format!(
+                "the message's subsets resolve to more than {MAX_MESSAGE_DESCRIPTORS} descriptors in all, this reader's limit"
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// One walk of section 4, subset after subset.
+pub(crate) struct Decoder<'a> {
+    bits: Bits<'a>,
+    version: u8,
+    ops: Operators,
+    budget: Budget,
+}
+
+impl<'a> Decoder<'a> {
+    /// A decoder at bit `at` of `data`, section 4 after its header, for a
+    /// message read with master table version `version`. `spent` is what
+    /// earlier subsets visited, counted against
+    /// [`MAX_MESSAGE_DESCRIPTORS`].
+    pub(crate) fn new(data: &'a [u8], at: u64, version: u8, spent: u64) -> Self {
+        Self {
+            bits: Bits::new(data, at),
+            version,
+            ops: Operators::default(),
+            budget: Budget {
+                subset: 0,
+                message: spent,
+            },
+        }
+    }
+
+    pub(crate) fn position(&self) -> u64 {
+        self.bits.position()
+    }
+
+    pub(crate) fn spent(&self) -> u64 {
+        self.budget.message
+    }
+
+    /// Read the next subset. With `BUILD` false the entries aren't kept,
+    /// only the bits stepped over.
+    pub(crate) fn subset<const BUILD: bool>(
+        &mut self,
+        expansion: &Expansion,
+    ) -> Result<Subset, Refusal> {
+        // Table C note 1: operators end with the subset.
+        self.ops = Operators::default();
+        self.budget.subset = 0;
+        let mut entries = Vec::new();
+        self.nodes::<BUILD>(expansion.nodes(), &mut entries)?;
+        Ok(Subset { entries })
+    }
+
+    fn nodes<const BUILD: bool>(
+        &mut self,
+        nodes: &[Node],
+        out: &mut Vec<Entry>,
+    ) -> Result<(), Refusal> {
+        for node in nodes {
+            self.budget.spend(1)?;
+            match node {
+                Node::Element(descriptor) => self.element::<BUILD>(*descriptor, out)?,
+                Node::Operator(descriptor) if descriptor.x() == 5 => {
+                    let width = u32::from(descriptor.y()) * 8;
+                    let value = self.bits.text(width, *descriptor)?;
+                    if BUILD {
+                        out.push(Entry::Element(ElementEntry {
+                            descriptor: *descriptor,
+                            element: None,
+                            width,
+                            scale: 0,
+                            reference: 0,
+                            value,
+                        }));
+                    }
+                }
+                Node::Operator(descriptor) => self.ops.apply(*descriptor)?,
+                Node::Replication(replication) => {
+                    let (factor, count, data_repeats) = match replication.count() {
+                        ReplicationCount::Fixed(n) => (None, u64::from(n), false),
+                        ReplicationCount::Delayed(descriptor) => {
+                            let factor = self.factor(descriptor)?;
+                            let Value::Number(count) = factor.value else {
+                                unreachable!("a factor is never missing or text");
+                            };
+                            (
+                                Some(factor),
+                                count as u64,
+                                matches!(descriptor.y(), 11 | 12),
+                            )
+                        }
+                    };
+                    let mut repetitions = Vec::new();
+                    if data_repeats {
+                        // Table B note 127: the data is read once, and
+                        // repeated.
+                        if count > 0 {
+                            let before = self.budget.subset;
+                            let mut once = Vec::new();
+                            self.nodes::<BUILD>(replication.members(), &mut once)?;
+                            let each = self.budget.subset - before;
+                            self.budget.spend(each.saturating_mul(count - 1))?;
+                            if BUILD {
+                                repetitions = vec![once; count as usize];
+                            }
+                        }
+                    } else {
+                        for _ in 0..count {
+                            let mut once = Vec::new();
+                            self.nodes::<BUILD>(replication.members(), &mut once)?;
+                            if BUILD {
+                                repetitions.push(once);
+                            }
+                        }
+                    }
+                    if BUILD {
+                        out.push(Entry::Replication(ReplicationEntry {
+                            descriptor: replication.descriptor(),
+                            factor,
+                            repetitions,
+                        }));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A delayed replication or repetition factor, read with its Table B
+    /// entry whatever operators are in force (Table C note 10), and never
+    /// missing.
+    fn factor(&mut self, descriptor: Descriptor) -> Result<ElementEntry, Refusal> {
+        let element = tables::element(descriptor, self.version);
+        let Some(element) = element else {
+            return Err(Refusal::unsupported(format!(
+                "replication factor {descriptor} is not in Table B of master table version {}",
+                self.version
+            ))
+            .naming(descriptor));
+        };
+        let width = element.width();
+        let raw = self.bits.read(width, descriptor)?;
+        let reference = element.reference();
+        let count = i128::from(raw) + i128::from(reference);
+        Ok(ElementEntry {
+            descriptor,
+            element: Some(element),
+            width,
+            scale: element.scale(),
+            reference,
+            value: Value::Number(count.max(0) as f64),
+        })
+    }
+
+    fn element<const BUILD: bool>(
+        &mut self,
+        descriptor: Descriptor,
+        out: &mut Vec<Entry>,
+    ) -> Result<(), Refusal> {
+        let element = tables::element(descriptor, self.version);
+        let entry = |width, scale, reference, value| {
+            Entry::Element(ElementEntry {
+                descriptor,
+                element,
+                width,
+                scale,
+                reference,
+                value,
+            })
+        };
+        match self.ops.coding(descriptor, element)? {
+            Coding::Number {
+                width,
+                scale,
+                reference,
+                can_be_missing,
+            } => {
+                let raw = self.bits.read(width, descriptor)?;
+                if BUILD {
+                    let value = number(raw, width, scale, reference, can_be_missing);
+                    out.push(entry(width, scale, reference, value));
+                }
+            }
+            Coding::Text { width } => {
+                if BUILD {
+                    let value = self.bits.text(width, descriptor)?;
+                    out.push(entry(width, 0, 0, value));
+                } else {
+                    self.bits.skip(width, descriptor)?;
+                }
+            }
+            Coding::NewReference { width } => {
+                let raw = self.bits.read(width, descriptor)?;
+                // The first bit is the sign (Table C, 2 03).
+                let magnitude = if width >= 64 {
+                    raw & (u64::MAX >> 1)
+                } else {
+                    raw & ((1u64 << (width - 1)) - 1)
+                };
+                let negative = width > 0 && (raw >> (width - 1)) & 1 == 1;
+                let reference = if negative {
+                    -(magnitude as i64)
+                } else {
+                    magnitude as i64
+                };
+                self.ops.define(descriptor, reference);
+                if BUILD {
+                    out.push(Entry::NewReference(NewReference {
+                        descriptor,
+                        width,
+                        reference,
+                    }));
+                }
+            }
+            Coding::Skip { width } => {
+                self.bits.skip(width, descriptor)?;
+                if BUILD {
+                    out.push(Entry::Element(ElementEntry {
+                        descriptor,
+                        element: None,
+                        width,
+                        scale: 0,
+                        reference: 0,
+                        value: Value::Skipped,
+                    }));
+                }
+            }
+        }
+        Ok(())
+    }
+}

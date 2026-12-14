@@ -7,8 +7,8 @@
 use std::time::Instant;
 
 use fieldglass_bufr::{
-    BufrReader, Descriptor, FieldglassError, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, Message, Node,
-    Refusal, RefusalKind, Year,
+    BufrReader, Descriptor, FieldglassError, MAX_EXPANDED_DESCRIPTORS, MAX_MESSAGE_DESCRIPTORS,
+    MAX_NESTING, MAX_SUBSET_DESCRIPTORS, Message, Node, Refusal, RefusalKind, Year,
 };
 
 fn d(number: u32) -> Descriptor {
@@ -25,6 +25,8 @@ struct Spec {
     subsets: u16,
     descriptors: Vec<u32>,
     local_section: bool,
+    /// Section 4's data, after its four-octet header.
+    data: Vec<u8>,
 }
 
 impl Default for Spec {
@@ -37,6 +39,7 @@ impl Default for Spec {
             subsets: 1,
             descriptors: vec![301001, 12101],
             local_section: false,
+            data: vec![0; 8],
         }
     }
 }
@@ -122,7 +125,9 @@ fn message(spec: &Spec) -> Vec<u8> {
         sections.push(section(&[0, 1, 2, 3]));
     }
     sections.push(section_3(spec));
-    sections.push(section(&[0; 9]));
+    let mut data = vec![0];
+    data.extend_from_slice(&spec.data);
+    sections.push(section(&data));
     assemble(spec.edition, &sections)
 }
 
@@ -753,5 +758,237 @@ fn a_fault_in_a_bundled_table_entry_is_not_the_messages() {
     assert_eq!(
         refusal(&with(&[112000, 31001, 12101])).kind(),
         RefusalKind::Malformed
+    );
+}
+
+/// Bits written most significant first, for a made-up section 4.
+#[derive(Default)]
+struct Bits(Vec<bool>);
+
+impl Bits {
+    fn put(mut self, value: u64, width: u32) -> Self {
+        for i in (0..width).rev() {
+            self.0.push((value >> i) & 1 == 1);
+        }
+        self
+    }
+
+    fn octets(&self) -> Vec<u8> {
+        self.0
+            .chunks(8)
+            .map(|c| {
+                c.iter()
+                    .enumerate()
+                    .fold(0u8, |o, (i, &b)| o | (u8::from(b) << (7 - i)))
+            })
+            .collect()
+    }
+}
+
+fn with_data(descriptors: &[u32], subsets: u16, data: Vec<u8>) -> BufrReader {
+    open(message(&Spec {
+        descriptors: descriptors.to_vec(),
+        subsets,
+        data,
+        ..Spec::default()
+    }))
+}
+
+/// Table C note 4: 2 07 may not be nested with 2 01, 2 02 or 2 03, either
+/// way round. The listing refuses it as malformed, naming the operator that
+/// comes second. One that is cancelled first is fine.
+#[test]
+fn operator_207_nested_with_201_202_or_203_is_malformed() {
+    for (list, second) in [
+        (&[201130, 207002, 12101][..], 207002),
+        (&[202130, 207002, 12101], 207002),
+        (&[203010, 7004, 203255, 207001, 12101], 207001),
+        (&[207002, 201130, 12101], 201130),
+        (&[207002, 202129, 12101], 202129),
+        (&[207002, 203010, 7004, 203255], 203010),
+    ] {
+        let m = with(list);
+        let r = refusal(&m);
+        assert_eq!(r.kind(), RefusalKind::Malformed, "{list:?}: {}", r.reason());
+        assert_eq!(r.descriptor(), Some(d(second)), "{list:?}");
+        assert!(r.reason().contains("note 4"), "{}", r.reason());
+    }
+    for list in [
+        &[201130, 12101, 201000, 207002, 12101, 207000][..],
+        &[207002, 12101, 207000, 202130, 12101, 202000],
+        &[203010, 7004, 203255, 7004, 203000, 207001, 12101],
+        // 2 03 255 only ends the definitions.
+        &[207001, 12101, 203255],
+    ] {
+        assert_eq!(with(list).refusal(), None, "{list:?}");
+    }
+}
+
+/// A numeric width that 2 01 or 2 06 makes 0 or less is malformed, and one
+/// past 64 bits is beyond the reader. Code tables, flag tables, characters
+/// and class 31 keep their Table B widths.
+#[test]
+fn a_width_operators_make_impossible_is_refused() {
+    // 0 12 101 is 16 bits.
+    for (list, kind) in [
+        (&[201112, 12101][..], RefusalKind::Malformed),
+        (&[201100, 12101], RefusalKind::Malformed),
+        (&[201177, 12101], RefusalKind::Unsupported),
+        (&[207020, 12101], RefusalKind::Unsupported),
+        // 2 06 before an element Table B defines.
+        (&[206000, 12101], RefusalKind::Malformed),
+        (&[206065, 12101], RefusalKind::Unsupported),
+    ] {
+        let m = with(list);
+        let r = refusal(&m);
+        assert_eq!(r.kind(), kind, "{list:?}: {}", r.reason());
+        assert_eq!(r.descriptor(), Some(d(12101)), "{list:?}");
+    }
+    for list in [
+        &[201113, 12101, 201000][..],
+        &[201176, 12101, 201000],
+        &[206064, 12101],
+        &[206000, 63255],
+        &[201100, 2001, 2002, 1015, 101000, 31001, 2001, 201000],
+    ] {
+        assert_eq!(with(list).refusal(), None, "{list:?}");
+    }
+}
+
+/// 2 03 YYY with YYY past 64 asks for reference values wider than the
+/// reader holds; 255 ends the definitions and 64 is the widest read.
+#[test]
+fn operator_203_wider_than_64_bits_is_refused() {
+    let m = with(&[203065, 7004, 203255]);
+    let r = refusal(&m);
+    assert_eq!(r.kind(), RefusalKind::Unsupported);
+    assert_eq!(r.descriptor(), Some(d(203065)));
+    assert_eq!(with(&[203064, 7004, 203255, 203000]).refusal(), None);
+}
+
+/// 2 07 multiplies a reference value by ten to the YYY; one that leaves 64
+/// bits is refused. 0 07 040's reference is 62000000, and 2 07 012 keeps
+/// its width at 62 bits.
+#[test]
+fn a_reference_207_multiplies_past_64_bits_is_refused() {
+    let m = with(&[207012, 7040, 207000]);
+    let r = refusal(&m);
+    assert_eq!(r.kind(), RefusalKind::Unsupported, "{}", r.reason());
+    assert_eq!(r.descriptor(), Some(d(7040)));
+    assert_eq!(with(&[207011, 7040, 207000]).refusal(), None);
+}
+
+/// The listing walks a replication's members once, so a width that goes
+/// wrong only on a later repetition is found while section 4 is read, and
+/// refused then.
+#[test]
+fn a_width_that_goes_wrong_on_a_later_repetition_fails_the_decode() {
+    let reader = with_data(
+        &[102002, 12101, 201177],
+        1,
+        Bits::default().put(28712, 16).octets(),
+    );
+    assert_eq!(reader.messages()[0].refusal(), None);
+    let error = reader.subset(0, 0).unwrap_err();
+    assert!(
+        matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
+        "{error}"
+    );
+    assert!(error.to_string().contains("65 bits"), "{error}");
+}
+
+/// Section 4 ending inside an element is malformed, naming the element,
+/// and the subsets after it can't be found.
+#[test]
+fn section_4_ending_inside_a_subset_is_malformed() {
+    // Three subsets of 0 12 101, 16 bits each, and 24 bits of data.
+    let reader = with_data(&[12101], 3, vec![0x70, 0x28, 0x70]);
+    assert!(reader.subset(0, 0).is_ok());
+    let error = reader.subset(0, 1).unwrap_err();
+    assert!(matches!(error.kind(), FieldglassError::Parse(_)), "{error}");
+    let text = error.to_string();
+    assert!(
+        text.contains("subset 1") && text.contains("0 12 101"),
+        "{text}"
+    );
+    let error = reader.subset(0, 2).unwrap_err();
+    assert!(error.to_string().contains("after subset 1"), "{error}");
+    assert_eq!(error.location().unwrap().message_index, Some(0), "{error}");
+}
+
+/// Nested delayed replications multiply: 65535 x 65535 repetitions of an
+/// operator, which reads no bits, from four octets of factors. The decode
+/// stops at MAX_SUBSET_DESCRIPTORS, quickly.
+#[test]
+fn nested_replications_are_bounded_per_subset() {
+    let mut bits = Bits::default();
+    for _ in 0..64 {
+        bits = bits.put(65535, 16);
+    }
+    let reader = with_data(&[103000, 31002, 101000, 31002, 201000], 1, bits.octets());
+    assert_eq!(reader.messages()[0].refusal(), None);
+    let started = Instant::now();
+    let error = reader.subset(0, 0).unwrap_err();
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    assert!(
+        matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
+        "{error}"
+    );
+    assert!(
+        error
+            .to_string()
+            .contains(&MAX_SUBSET_DESCRIPTORS.to_string()),
+        "{error}"
+    );
+}
+
+/// A delayed repetition repeats data it read once, so its count buys work
+/// without bits; it is counted as if read again, before anything is
+/// copied.
+#[test]
+fn delayed_repetition_is_bounded_before_it_copies() {
+    let data = Bits::default()
+        .put(65535, 16)
+        .put(65535, 16)
+        .put(28712, 16)
+        .octets();
+    let reader = with_data(&[103000, 31012, 101000, 31012, 12101], 1, data);
+    let error = reader.subset(0, 0).unwrap_err();
+    assert!(
+        matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
+        "{error}"
+    );
+    assert!(
+        error
+            .to_string()
+            .contains(&MAX_SUBSET_DESCRIPTORS.to_string()),
+        "{error}"
+    );
+}
+
+/// Every subset of a message is walked to find where the next starts, so
+/// the subsets together are bounded too: 1025 subsets of 65537 descriptors
+/// each pass MAX_MESSAGE_DESCRIPTORS, and the ones before that read.
+#[test]
+fn the_subsets_of_a_message_are_bounded_together() {
+    let subsets = 1025u16;
+    let per = 1 + 65535;
+    assert!(u64::from(subsets) * per > MAX_MESSAGE_DESCRIPTORS);
+    let mut bits = Bits::default();
+    for _ in 0..subsets {
+        bits = bits.put(65535, 16);
+    }
+    let reader = with_data(&[101000, 31002, 201000], subsets, bits.octets());
+    let started = Instant::now();
+    assert!(reader.subset(0, 0).is_ok());
+    let last_whole = usize::try_from(MAX_MESSAGE_DESCRIPTORS / per).unwrap() - 1;
+    assert!(reader.subset(0, last_whole).is_ok());
+    let error = reader.subset(0, usize::from(subsets) - 1).unwrap_err();
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    assert!(
+        error
+            .to_string()
+            .contains(&MAX_MESSAGE_DESCRIPTORS.to_string()),
+        "{error}"
     );
 }

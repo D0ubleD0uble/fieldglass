@@ -65,15 +65,24 @@
 //! definitions (Apache-2.0), since the WMO repository starts at version 31.
 //! The `NOTICE` file carries both licenses.
 
+#[cfg(feature = "wmo-tables")]
+mod decode;
 mod descriptor;
 #[cfg(feature = "wmo-tables")]
 mod expand;
 #[cfg(feature = "wmo-tables")]
 mod message;
 #[cfg(feature = "wmo-tables")]
+mod operators;
+#[cfg(feature = "wmo-tables")]
 mod reader;
 pub mod tables;
 
+#[cfg(feature = "wmo-tables")]
+pub use decode::{
+    ElementEntry, Entry, MAX_MESSAGE_DESCRIPTORS, MAX_SUBSET_DESCRIPTORS, NewReference,
+    ReplicationEntry, Subset, Value,
+};
 pub use descriptor::Descriptor;
 #[cfg(feature = "wmo-tables")]
 pub use expand::{

@@ -1,0 +1,11 @@
+{
+ "messages": [
+  {"name":"2 01 and 2 02, cancelled, with a missing value at the changed width (ECC-2189)","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[12101,287.125],[12101,null],[12101,6.25],[12101,287.12],[7004,101320]]]},
+  {"name":"2 03: new reference values, applied, then cancelled","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[12101,-10.5],[7004,-5000],[12101,0.25],[12101,250]]]},
+  {"name":"2 07: scale, reference and width together, then cancelled","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[12101,287.1234],[12101,null],[12101,287.12],[7004,101320]]]},
+  {"name":"2 08: a character field widened, then cancelled","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[1015,"A NAME OF THIRTY CHARACTERS 30"],[1015,"TWENTY CHARACTERS 20"],[1015,null]]]},
+  {"name":"2 05: characters with no descriptor of their own","built_by":"hand","values_from":"specification","subsets":[[[12101,287.12],[205004,"WMO "],[12101,287.13],[205002,"ab"],[12101,287.14]]]},
+  {"name":"2 06: a local element skipped, and a numeric element it describes","built_by":"hand","values_from":"specification","subsets":[[[63255,{"skipped":20}],[12101,287.12],[12101,4000],[12101,287.14]]],"eccodes_2_48_0_jf":"ECCODES ERROR   :  unable to get descriptor 063255 from table","eccodes_2_34_1_jf":"ECCODES ERROR   :  unable to get descriptor 063255 from table"},
+  {"name":"missing values: all ones, except at a width of 1 bit","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[12101,null],[2001,null],[2002,null],[1015,null],[12101,0.01]]]}
+ ]
+}
