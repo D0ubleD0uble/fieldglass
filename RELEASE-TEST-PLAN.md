@@ -291,6 +291,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
 | `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
+| `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t383.grib2`, `spectral_simple_t63.grib2`, `healpix_n4_ring.grib2`, `eta_lambert_msg0.grib2`; `S: samples/mirs_swath.nc` | 27 |
 | `B: samples/0.6.0/gfs_t_wind.grib2`, `mixed_1048.grib2`, `wind_1048.nc`, `wind_1048.zarr` | 29 |
 
 ---
@@ -1488,6 +1489,39 @@ message 6 its change over 6 hours, message 7 the probability it is above
 - [ ] **Cell methods are read.** Draw `wdir_sd`, named as `wdir` is but
       with `cell_methods = "time: standard_deviation"`. The picker reads
       Viridis with no note, over about 5 to 60. Failure looks like Phase.
+
+## 27. The probe readout says how its value was obtained (#1973)
+
+The second line's text for every case is held by
+`extension/src/test/suite/probe-provenance.test.ts`, and the facts behind it
+by `crates/fieldglass/tests/probe_provenance.rs`. What no test sees is how the
+two lines read on the page.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`,
+`spectral_simple_t383.grib2`, `spectral_simple_t63.grib2` and
+`healpix_n4_ring.grib2`.**
+
+- [ ] **Each readout has a second line.** Click a point on each map. Under
+      the value, a line reads `nearest cell (i=…, j=…) · decoded`, then
+      `· synthesized at T359 of T383` (with the first line still ending
+      `… at full detail (T383)`), then `· synthesized at full detail (T63)`,
+      then `· resampled from HEALPix pixels`. The cell named is the one on
+      the first line's `grid i,j`. Failure looks like one line, a line cut
+      off or overlapping the controls below, or the plots jumping down on
+      the first click.
+- [ ] **Off the grid.** Open `eta_lambert_msg0.grib2`, draw it on the
+      equirectangular projection and click a corner outside the Lambert
+      grid: the line reads `outside the grid (no data)`.
+
+**`S: samples/mirs_swath.nc`.**
+
+- [ ] **A masked cell and a Compare map.** Click a point off the swath: the
+      line ends `· masked (no data)`. Turn Compare on with `TPW` against
+      `SIce` and click along the swath until the map is blank at a point
+      where one field has a value: the line names the side with no value,
+      `A decoded · B masked (no data)` or the other way round. Where both
+      have values it reads `A decoded · B decoded`. Failure looks like a
+      blank map point whose line says both sides are decoded.
 
 ## 29. Wind arrows over a temperature map (#1048)
 

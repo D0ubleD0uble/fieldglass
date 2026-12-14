@@ -1575,7 +1575,15 @@ impl MessageStream {
         py: u32,
     ) -> Result<Option<ProbeResult>, RenderError> {
         let (raw, placed) = self.resolved(index)?;
-        let mut probed = probe_placed(&self.warps, &placed, raw.as_ref(), options, px, py)?;
+        let origin = self.session.message_origin(index).into_refusal()?;
+        let mut probed = probe_placed(
+            &self.warps,
+            &placed,
+            raw.as_ref(),
+            options,
+            (px, py),
+            &[(origin, raw.as_ref())],
+        )?;
         if let Some(p) = probed.as_mut()
             && let Some(detail) = self.full_detail(index, p.grid_i, p.grid_j)?
         {
@@ -1608,7 +1616,16 @@ impl MessageStream {
             raw_b,
             values: combined,
         } = self.combined(index_a, index_b, op.as_str())?;
-        let mut probed = probe_placed(&self.warps, &placed_a, &combined, options, px, py)?;
+        let origin_a = self.session.message_origin(index_a).into_refusal()?;
+        let origin_b = self.session.message_origin(index_b).into_refusal()?;
+        let mut probed = probe_placed(
+            &self.warps,
+            &placed_a,
+            &combined,
+            options,
+            (px, py),
+            &[(origin_a, raw_a.as_ref()), (origin_b, raw_b.as_ref())],
+        )?;
         if let Some(p) = probed.as_mut() {
             let detail_a = self.full_detail(index_a, p.grid_i, p.grid_j)?;
             let detail_b = self.full_detail(index_b, p.grid_i, p.grid_j)?;
@@ -3016,7 +3033,14 @@ impl ZarrStore {
         py: u32,
     ) -> Result<Option<ProbeResult>, RenderError> {
         let slice = self.slice(variable_index, y_dim, x_dim, &slice_indices)?;
-        probe_placed(&self.warps, &slice.placed, &slice.values, &options, px, py)
+        probe_placed(
+            &self.warps,
+            &slice.placed,
+            &slice.values,
+            &options,
+            (px, py),
+            &[(fieldglass::ValueOrigin::Decoded, &slice.values)],
+        )
     }
 
     /// The handle's `renderGrid` for two slices combined. The refusal is the engine's, so
@@ -3070,7 +3094,19 @@ impl ZarrStore {
             &slice_indices_b,
             &op,
         )?;
-        probe_placed(&self.warps, &a.placed, &values, &options, px, py)
+        // `b` is pinned in the memo by the combine, so this is a hit.
+        let b = self.slice(variable_index_b, y_dim, x_dim, &slice_indices_b)?;
+        probe_placed(
+            &self.warps,
+            &a.placed,
+            &values,
+            &options,
+            (px, py),
+            &[
+                (fieldglass::ValueOrigin::Decoded, &a.values),
+                (fieldglass::ValueOrigin::Decoded, &b.values),
+            ],
+        )
     }
 
     /// The handle's `projectContours` for two slices combined. The refusal is the engine's, so
@@ -4252,6 +4288,13 @@ pub struct ProbeResult {
     /// position, for a grid nothing places, and in a reprojected view
     /// (`fieldglass::render::PixelProbe::off_earth`).
     pub off_earth: bool,
+    /// How `value` was obtained (#1973): the cell read and how it was chosen,
+    /// and how each field read there came from the file, whether decoded,
+    /// synthesized or resampled, and whether it had a value at the cell. A
+    /// combined map lists both of its fields. The API's own
+    /// `ProbeProvenance`, the one `Session::probe` reports.
+    #[napi(ts_type = "ProbeProvenance")]
+    pub provenance: serde_json::Value,
 }
 
 /// Sample the field under one output pixel `(px, py)` in the *displayed*
@@ -4265,7 +4308,14 @@ fn probe_from_source(
     px: u32,
     py: u32,
 ) -> Result<Option<ProbeResult>, RenderError> {
-    probe_over(None, source, raw, options, px, py)
+    probe_over(
+        None,
+        source,
+        raw,
+        options,
+        (px, py),
+        &[(fieldglass::ValueOrigin::Decoded, raw)],
+    )
 }
 
 /// `probe_from_source` for a placed field, through the handle's warp memo:
@@ -4273,13 +4323,16 @@ fn probe_from_source(
 /// map rather than building the grid's inverse map again (#1313). Every
 /// handle's probe goes through this, as every render goes through
 /// `render_placed`.
+///
+/// `read` is each field the map's values come from, with its origin: the one
+/// field `raw` is, or a combined map's two operands, `a` then `b` (#1973).
 fn probe_placed(
     warps: &fieldglass::WarpMemo,
     placed: &Placed,
     raw: &[Option<f64>],
     options: &RenderOptions,
-    px: u32,
-    py: u32,
+    (px, py): (u32, u32),
+    read: &[(fieldglass::ValueOrigin, &[Option<f64>])],
 ) -> Result<Option<ProbeResult>, RenderError> {
     // No cell of a field `Session` would not draw has a position: `None`, as
     // `Session::probe` answers (ADR-0019 D7). Every placed probe, a combined
@@ -4292,21 +4345,21 @@ fn probe_placed(
         &placed.source(),
         raw,
         options,
-        px,
-        py,
+        (px, py),
+        read,
     )
 }
 
 /// The probe under `probe_from_source` and `probe_placed`: `warps` is the
 /// handle's memo and the geometry `source` is placed on, or `None` to resolve
-/// the pixel afresh.
+/// the pixel afresh. `read` is as `probe_placed` takes it.
 fn probe_over(
     warps: Option<(&fieldglass::WarpMemo, &std::sync::Arc<GridGeometry>)>,
     source: &fieldglass::Source<'_>,
     raw: &[Option<f64>],
     options: &RenderOptions,
-    px: u32,
-    py: u32,
+    (px, py): (u32, u32),
+    read: &[(fieldglass::ValueOrigin, &[Option<f64>])],
 ) -> Result<Option<ProbeResult>, RenderError> {
     let engine = engine_options(options)?;
     ResolvedOptions::parse(&engine).into_refusal()?;
@@ -4316,19 +4369,50 @@ fn probe_over(
             .into_refusal()?,
         None => fieldglass::render::probe_pixel(source, raw, &engine, px, py).into_refusal()?,
     };
-    Ok(probed.map(|p| ProbeResult {
-        lat: p.lat,
-        lon: p.lon,
-        value: p.value,
-        grid_i: p.grid_i,
-        grid_j: p.grid_j,
-        cell_step: p.cell_step,
-        off_earth: p.off_earth,
-        // Only a band-limited spectral map has a second value, and only the
-        // GRIB stream's probe knows the message behind the raster.
-        full_detail_value: None,
-        full_detail_truncation: None,
+    let ni = source.ni;
+    Ok(probed.map(|p| {
+        let provenance = probe_provenance(&p, ni, read);
+        ProbeResult {
+            lat: p.lat,
+            lon: p.lon,
+            value: p.value,
+            grid_i: p.grid_i,
+            grid_j: p.grid_j,
+            cell_step: p.cell_step,
+            off_earth: p.off_earth,
+            // Only a band-limited spectral map has a second value, and only the
+            // GRIB stream's probe knows the message behind the raster.
+            full_detail_value: None,
+            full_detail_truncation: None,
+            provenance,
+        }
     }))
+}
+
+/// `ProbeResult::provenance` for `probe` of an `ni`-column field: the cell it
+/// read, by its method, and each field of `read` with whether it has a value
+/// at that cell (#1973). No cell is no field read.
+fn probe_provenance(
+    probe: &fieldglass::render::PixelProbe,
+    ni: u32,
+    read: &[(fieldglass::ValueOrigin, &[Option<f64>])],
+) -> serde_json::Value {
+    let cell = probe
+        .grid_i
+        .zip(probe.grid_j)
+        .and_then(|(i, j)| Some([u32::try_from(i).ok()?, u32::try_from(j).ok()?]));
+    // In `u64`, as the probe indexes: `j * ni` can pass a 32-bit `usize`.
+    let at =
+        cell.and_then(|[i, j]| usize::try_from(u64::from(j) * u64::from(ni) + u64::from(i)).ok());
+    let sources = read
+        .iter()
+        .map(|(origin, values)| {
+            let present = at.and_then(|k| values.get(k).copied().flatten()).is_some();
+            fieldglass::ProbeSource::new(origin.clone(), !present)
+        })
+        .collect();
+    let provenance = fieldglass::ProbeProvenance::new(probe.method.clone(), cell, sources);
+    serde_json::to_value(provenance).expect("a probe's provenance serializes")
 }
 
 #[cfg(test)]
@@ -5174,6 +5258,73 @@ mod zarr_handle_tests {
             handle.left_out().expect("serializes"),
             serde_json::json!([])
         );
+    }
+
+    /// A combined Zarr probe lists both slices it read, `a` then `b`, each
+    /// with whether it has a value at the cell (#1973). The store's `t` and
+    /// `a` are masked at different cells, so every cell of the 4 × 3 grid
+    /// tells the two sides apart or finds them alike.
+    #[test]
+    fn a_combined_store_probe_says_which_side_is_masked() {
+        let handle = ZarrStore::from_directory(STORE.to_string()).expect("the fixture is a store");
+        let vars = handle.variables();
+        let index = |name: &str| {
+            vars.iter()
+                .find(|v| v.name == name)
+                .unwrap_or_else(|| panic!("{name}"))
+                .variable_index as u32
+        };
+        let (t, a) = (index("t"), index("a"));
+        let (y, x) = (0, 1);
+        let source = || RenderOptions {
+            projection: "source".to_string(),
+            ..opts()
+        };
+        let values = |v: u32| {
+            handle
+                .slice(v, y, x, &[0, 0])
+                .expect("slice")
+                .values
+                .clone()
+        };
+        let (vt, va) = (values(t), values(a));
+        let mut differ = 0;
+        for py in 0..3 {
+            for px in 0..4 {
+                let p = handle
+                    .probe_slice_combined(
+                        t,
+                        y,
+                        x,
+                        vec![0, 0],
+                        a,
+                        vec![0, 0],
+                        "a_minus_b".to_string(),
+                        source(),
+                        px,
+                        py,
+                    )
+                    .expect("aligned")
+                    .expect("on the grid");
+                let (i, j) = (p.grid_i.expect("i"), p.grid_j.expect("j"));
+                let k = (j * 4 + i) as usize;
+                let (mt, ma) = (vt[k].is_none(), va[k].is_none());
+                assert_eq!(
+                    p.provenance,
+                    serde_json::json!({
+                        "method": "nearest",
+                        "cell": [i, j],
+                        "sources": [
+                            { "origin": { "kind": "decoded" }, "masked": mt },
+                            { "origin": { "kind": "decoded" }, "masked": ma },
+                        ],
+                    }),
+                    "cell {k}"
+                );
+                differ += usize::from(mt != ma);
+            }
+        }
+        assert_eq!(differ, 3, "t is masked at one cell and a at two others");
     }
 
     /// A store zipped into one file (#2066) opens from its bytes, as the
@@ -6056,6 +6207,88 @@ mod netcdf_slice_tests {
         );
     }
 
+    /// Every GRIB probe says how its value was obtained (#1973), from the
+    /// session's answer for the message: a spectral map is synthesized at the
+    /// truncation it carries, a HEALPix one resampled, and a combined map
+    /// lists each side, with the side the bitmap masks marked.
+    #[test]
+    fn a_grib_probe_says_how_its_value_was_obtained() {
+        let single = |bytes: &[u8]| {
+            grib2_handle(bytes)
+                .probe(0, opts("source"), 240, 89)
+                .expect("probe")
+                .expect("on the grid")
+                .provenance
+        };
+        let synthesized = |truncation: u32| {
+            serde_json::json!({
+                "method": "nearest",
+                "cell": [240, 89],
+                "sources": [{
+                    "origin": { "kind": "synthesized", "truncation": truncation, "declared": 383 },
+                    "masked": false,
+                }],
+            })
+        };
+        assert_eq!(single(SPECTRAL_T383), synthesized(359));
+        let t63 = single(SPECTRAL_T63);
+        assert_eq!(
+            t63["sources"][0]["origin"],
+            serde_json::json!({ "kind": "synthesized", "truncation": 63, "declared": 63 })
+        );
+        let g1 = grib1_handle(SPECTRAL_T383_GRIB1)
+            .probe(0, opts("source"), 240, 89)
+            .expect("probe")
+            .expect("on the grid");
+        assert_eq!(g1.provenance, synthesized(359), "grib1");
+
+        let healpix = grib2_handle(include_bytes!(
+            "../../fieldglass-grib2/tests/fixtures/healpix_n4_ring.grib2"
+        ))
+        .probe(0, opts("source"), 3, 5)
+        .expect("probe")
+        .expect("on the grid")
+        .provenance;
+        assert_eq!(
+            healpix["sources"],
+            serde_json::json!([{ "origin": { "kind": "resampled" }, "masked": false }])
+        );
+
+        // Field 0's bitmap masks cell 1 of 12; field 2 has none. The grid is
+        // small enough that the source view's pixel (1, row) is cell 1 once
+        // the row is the stored one, which the probe reports.
+        let h = grib2_handle(include_bytes!(
+            "../../fieldglass-grib2/tests/fixtures/multi_field_bitmap_254.grib2"
+        ));
+        let mut seen = 0;
+        for py in 0..3 {
+            for px in 0..4 {
+                let p = h
+                    .probe_combined(0, 2, "a_minus_b".to_string(), opts("source"), px, py)
+                    .expect("aligned")
+                    .expect("on the grid");
+                let (i, j) = (p.grid_i.expect("i"), p.grid_j.expect("j"));
+                let k = j * 4 + i;
+                let a_masked = [1, 6, 11].contains(&k);
+                assert_eq!(p.value.is_none(), a_masked, "cell {k}");
+                assert_eq!(
+                    p.provenance,
+                    serde_json::json!({
+                        "method": "nearest",
+                        "cell": [i, j],
+                        "sources": [
+                            { "origin": { "kind": "decoded" }, "masked": a_masked },
+                            { "origin": { "kind": "decoded" }, "masked": false },
+                        ],
+                    }),
+                    "cell {k}"
+                );
+                seen += usize::from(a_masked);
+            }
+        }
+        assert_eq!(seen, 3, "every masked cell was probed");
+    }
+
     /// A rendered map carries its band limit, and a combined map the one
     /// either operand does (#814): T63 against T383 is shown at T359 of T383
     /// whichever side the T383 message is on, and T63 alone is unlabeled.
@@ -6772,6 +7005,50 @@ mod netcdf_slice_tests {
             probe_from_source(&placed.source(), &raw, &opts("equirectangular"), 999, 999)
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    /// The readout's provenance (#1973): a cell read names itself and says
+    /// whether it had a value, and a pixel on the globe but off the grid reads
+    /// no field, so it lists none.
+    #[test]
+    fn a_pixel_probe_names_its_cell_or_reads_no_field() {
+        let placed = latlon_placed(5, 4);
+        let mut raw: Vec<Option<f64>> = (0..5 * 4).map(|k| Some(f64::from(k))).collect();
+        let probe = |raw: &[Option<f64>]| {
+            probe_from_source(&placed.source(), raw, &opts("source"), 2, 1)
+                .expect("probe ok")
+                .expect("pixel on grid")
+        };
+        let r = probe(&raw);
+        let (i, j) = (r.grid_i.expect("i"), r.grid_j.expect("j"));
+        let decoded = |masked: bool| {
+            serde_json::json!({
+                "method": "nearest",
+                "cell": [i, j],
+                "sources": [{ "origin": { "kind": "decoded" }, "masked": masked }],
+            })
+        };
+        assert_eq!(r.provenance, decoded(false));
+        raw[(j * 5 + i) as usize] = None;
+        let r = probe(&raw);
+        assert_eq!(r.value, None);
+        assert_eq!(r.provenance, decoded(true), "the masked cell says so");
+
+        // An orthographic disc shows the whole hemisphere; the 40° grid covers
+        // a part of it, so some pixel is on the Earth and off the grid.
+        let off = (0..64)
+            .flat_map(|y| (0..64).map(move |x| (x * 8, y * 8)))
+            .find_map(|(px, py)| {
+                probe_from_source(&placed.source(), &raw, &opts("orthographic"), px, py)
+                    .expect("probe ok")
+                    .filter(|p| p.grid_i.is_none())
+            })
+            .expect("a pixel on the globe off the grid");
+        assert_eq!(off.value, None);
+        assert_eq!(
+            off.provenance,
+            serde_json::json!({ "method": "nearest", "cell": null, "sources": [] })
         );
     }
 
@@ -8463,6 +8740,65 @@ mod curvilinear_render_tests {
             .expect("the slice places")
             .geometry()
             .clone()
+    }
+
+    /// A combined NetCDF probe lists both slices it read, `a` then `b`, each
+    /// with whether it has a value at the cell (#1973): MiRS rain rate is
+    /// masked over most of the swath where water vapor is not.
+    #[test]
+    fn a_combined_slice_probe_says_which_side_is_masked() {
+        let (handle, tpw, y, x, indices) = slice(SWATH, "TPW");
+        let sice = handle
+            .variables()
+            .into_iter()
+            .find(|v| v.name == "SIce")
+            .expect("SIce is renderable")
+            .variable_index as u32;
+        let store = handle.store().expect("the file's variables resolve");
+        let plane = |v: u32| {
+            store
+                .slice(v, y, x, &indices)
+                .expect("slice")
+                .values
+                .clone()
+        };
+        let (plane_a, plane_b) = (plane(tpw), plane(sice));
+        let (mut b_only, mut both) = (0, 0);
+        for px in 0..8 {
+            let p = store
+                .probe_slice_combined(
+                    tpw,
+                    y,
+                    x,
+                    indices.clone(),
+                    sice,
+                    indices.clone(),
+                    "a_minus_b".to_string(),
+                    opts("source"),
+                    px,
+                    0,
+                )
+                .expect("aligned")
+                .expect("on the grid");
+            let (i, j) = (p.grid_i.expect("i"), p.grid_j.expect("j"));
+            let k = (j * 96 + i) as usize;
+            let (a, b) = (plane_a[k].is_none(), plane_b[k].is_none());
+            assert_eq!(
+                p.provenance["sources"],
+                serde_json::json!([
+                    { "origin": { "kind": "decoded" }, "masked": a },
+                    { "origin": { "kind": "decoded" }, "masked": b },
+                ]),
+                "cell {k}"
+            );
+            assert_eq!(p.provenance["cell"], serde_json::json!([i, j]));
+            b_only += usize::from(b && !a);
+            both += usize::from(!a && !b);
+        }
+        assert!(
+            b_only > 0 && both > 0,
+            "{b_only} masked in b alone, {both} in neither"
+        );
     }
 
     /// A lookup slice's grid reports what its cached geometry answers, asked of

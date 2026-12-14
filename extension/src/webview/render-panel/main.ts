@@ -18,6 +18,7 @@ import {
   colorbarLabels,
   composeContourKey,
   composeLineRange,
+  composeProbeProvenance,
   composeProbeValue,
   composeRangeText,
   composeSliceNote,
@@ -3997,7 +3998,17 @@ function handleProbeResult(msg: ProbeResultReply) {
   const value = composeProbeValue(r, UNITS, WHOLE);
   const grid = (r.gridI != null && r.gridJ != null)
     ? ' · grid ' + r.gridI + ',' + r.gridJ : '';
-  el.textContent = keepDot((coord ? coord + ' · ' : '') + value + grid);
+  // Two lines: the reading, and how it was obtained (#1973), which Rust
+  // reports with the probe rather than the page working it out.
+  const line = (cls: string, text: string) => {
+    const span = document.createElement('span');
+    span.className = cls;
+    span.textContent = keepDot(text);
+    return span;
+  };
+  el.replaceChildren(
+    line('probe-value', (coord ? coord + ' · ' : '') + value + grid),
+    line('probe-how', composeProbeProvenance(r.provenance)));
   offerLine(r);
 }
 
