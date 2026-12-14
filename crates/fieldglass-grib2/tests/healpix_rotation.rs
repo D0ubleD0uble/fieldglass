@@ -182,3 +182,94 @@ fn a_healpix_grid_that_cannot_be_placed_is_refused() {
     assert!(edited(40, &[4]).synthesize_message_global(0).is_ok());
     assert!(edited(42, &[0]).synthesize_message_global(0).is_ok());
 }
+
+/// The `HealpixTemplate` of message 0.
+fn template(reader: &Grib2Reader<Vec<u8>>) -> fieldglass_grib2::HealpixTemplate {
+    match reader.messages()[0].gds().template {
+        GridTemplate::Healpix(t) => t,
+        ref other => panic!("not HEALPix: {other:?}"),
+    }
+}
+
+/// A grid drawn turned from 45° says by how much and which way (#2103), and
+/// a grid stating 0° adds that the eccodes GRIB2 sample writes 0 by mistake.
+#[test]
+fn a_turned_grid_says_how_it_is_turned() {
+    let note = |lo_micro: u32| template(&with_lo(lo_micro)).turned_note();
+
+    let lo0 = note(0).expect("Lo 0 is turned");
+    assert!(lo0.contains("states 0°"), "{lo0}");
+    assert!(lo0.contains("turned 45° west"), "{lo0}");
+    assert!(lo0.contains("eccodes GRIB2 sample"), "{lo0}");
+    // Each sentence ends in a full stop, so a host shows it as written.
+    assert!(lo0.ends_with("where it is drawn."), "{lo0}");
+    assert!(lo0.contains("turned 45° west. Files"), "{lo0}");
+
+    let lo100 = note(100_500_000).expect("Lo 100.5 is turned");
+    assert!(lo100.contains("states 100.5°"), "{lo100}");
+    assert!(lo100.ends_with("turned 55.5° east."), "{lo100}");
+    assert!(
+        !lo100.contains("eccodes"),
+        "only 0 can be the sample's: {lo100}"
+    );
+
+    // Past half a turn east is the shorter way west.
+    let lo300 = note(300_000_000).expect("Lo 300 is turned");
+    assert!(lo300.contains("turned 105° west"), "{lo300}");
+    // Exactly half a turn reads east, as `Lo − 45` says.
+    let lo225 = note(225_000_000).expect("Lo 225 is turned");
+    assert!(lo225.contains("turned 180° east"), "{lo225}");
+    // A microdegree is said, not rounded away.
+    let tiny = note(45_000_001).expect("a microdegree is a turn");
+    assert!(tiny.contains("turned 0.000001° east"), "{tiny}");
+
+    // The standard grid, and a whole turn from it, are drawn unturned.
+    assert_eq!(note(45_000_000), None);
+    assert_eq!(note(405_000_000), None);
+    // A grid that is not placed is not drawn turned either: its refusal
+    // says why instead.
+    assert_eq!(note(u32::MAX), None);
+    let mut both = include_bytes!("fixtures/healpix_n4_ring_lo0.grib2").to_vec();
+    let s1 = u32::from_be_bytes(both[16..20].try_into().expect("4 octets")) as usize;
+    both[16 + s1 + 41] = 0x80;
+    let both = Grib2Reader::from_bytes(both).expect("parses");
+    assert!(template(&both).placement_refusal().is_some());
+    assert_eq!(template(&both).turned_note(), None, "Lo 0, refused scan");
+
+    // The committed fixtures carry the same notes.
+    for case in CASES {
+        let reader = Grib2Reader::from_bytes(case.bytes.to_vec()).expect("parses");
+        let note = template(&reader).turned_note().expect(case.name);
+        assert_eq!(note.contains("eccodes"), case.lon_first == 0.0, "{note}");
+    }
+}
+
+/// Which kind of refusal a grid that cannot be placed is, for a host that
+/// must say whether the file is damaged or this build does not place it
+/// (#2103).
+#[test]
+fn a_placement_refusal_names_its_kind() {
+    use fieldglass_grib2::FieldglassError;
+    let refusal = |r: Grib2Reader<Vec<u8>>| template(&r).placement_refusal();
+    assert!(matches!(
+        refusal(with_lo(u32::MAX)),
+        Some(FieldglassError::Parse(_))
+    ));
+    assert!(matches!(
+        refusal(edited(40, &[0])),
+        Some(FieldglassError::UnsupportedSection(_))
+    ));
+    assert!(matches!(
+        refusal(edited(40, &[255])),
+        Some(FieldglassError::Parse(_))
+    ));
+    assert!(matches!(
+        refusal(edited(42, &[0x80])),
+        Some(FieldglassError::UnsupportedSection(_))
+    ));
+    assert!(matches!(
+        refusal(edited(42, &[0x01])),
+        Some(FieldglassError::Parse(_))
+    ));
+    assert!(refusal(with_lo(0)).is_none());
+}
