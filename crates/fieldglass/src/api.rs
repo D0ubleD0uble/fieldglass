@@ -1553,20 +1553,28 @@ api_type! {
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
         pub counts_disagree: Option<String>,
-        /// Why this message's values are not placed, when the reader reads
-        /// its grid and refuses to place it (#2103). A host shows it in
-        /// place of a render: [`crate::Session::decode`] refuses the message
-        /// with the same words.
+        /// Why this message's values are not placed, set only when
+        /// [`crate::Session::decode`] refuses them for that reason, and then
+        /// in the words the refusal uses (#2103). A host shows it in place of
+        /// a render.
         ///
-        /// Set for a GRIB2 HEALPix grid (§3.150) whose template places its
-        /// pixels some way this build does not: a `Lo` coded missing, a grid
-        /// point position other than the pixel centers, or a scanning mode
-        /// other than 0. [`placement`](Self::placement) is then
+        /// Not every message that is not placed has one, nor every message
+        /// `decode` refuses. A grid whose values decode and that still
+        /// renders in its own grid coordinates, such as a Gaussian band whose
+        /// rows the reader refuses to place, is
+        /// [`Placement::Unplaceable`] with this `None`; a bi-Fourier message,
+        /// which `decode` refuses for its packing, has it `None` too.
+        ///
+        /// Today only a GRIB2 HEALPix grid (§3.150) sets it, when its
+        /// template places its pixels some way this build does not: a `Lo`
+        /// coded missing, a grid point position other than the pixel
+        /// centers, or a scanning mode other than 0.
+        /// [`placement`](Self::placement) is then
         /// [`Placement::Unplaceable`] when the value is one its code table
         /// reserves or codes missing, so the file is damaged, and
         /// [`Placement::Unsupported`] when it is a defined value this build
-        /// does not place. `None` for every other message. The reader's
-        /// prose, for showing; it may be reworded.
+        /// does not place. The reader's prose, for showing; it may be
+        /// reworded.
         ///
         /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
         /// `MessageInfo` back to `verifyMessage`: so the key may be absent on

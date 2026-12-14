@@ -201,10 +201,13 @@ fn a_turned_grid_says_how_it_is_turned() {
     assert!(lo0.contains("states 0°"), "{lo0}");
     assert!(lo0.contains("turned 45° west"), "{lo0}");
     assert!(lo0.contains("eccodes GRIB2 sample"), "{lo0}");
+    // Each sentence ends in a full stop, so a host shows it as written.
+    assert!(lo0.ends_with("where it is drawn."), "{lo0}");
+    assert!(lo0.contains("turned 45° west. Files"), "{lo0}");
 
     let lo100 = note(100_500_000).expect("Lo 100.5 is turned");
     assert!(lo100.contains("states 100.5°"), "{lo100}");
-    assert!(lo100.contains("turned 55.5° east"), "{lo100}");
+    assert!(lo100.ends_with("turned 55.5° east."), "{lo100}");
     assert!(
         !lo100.contains("eccodes"),
         "only 0 can be the sample's: {lo100}"

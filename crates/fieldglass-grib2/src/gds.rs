@@ -723,15 +723,15 @@ impl HealpixTemplate {
         };
         let mut note = format!(
             "this HEALPix grid states {}° as the longitude of its first rhomboid's \
-             center line, where the standard grid has 45°, so it is drawn turned {}° {way}",
+             center line, where the standard grid has 45°, so it is drawn turned {}° {way}.",
             degrees(self.lon_first),
             degrees(by),
         );
         if self.lon_first == 0.0 {
             note.push_str(
-                ". Files written from the eccodes GRIB2 sample often state 0° by mistake; \
+                " Files written from the eccodes GRIB2 sample often state 0° by mistake; \
                  the data in such a file belongs on the standard grid, 45° east of where \
-                 it is drawn",
+                 it is drawn.",
             );
         }
         Some(note)

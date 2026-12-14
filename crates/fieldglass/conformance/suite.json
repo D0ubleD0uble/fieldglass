@@ -41604,7 +41604,7 @@
             "zonalMean": false
           }
         },
-        "gridTurned": "this HEALPix grid states 0° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 45° west. Files written from the eccodes GRIB2 sample often state 0° by mistake; the data in such a file belongs on the standard grid, 45° east of where it is drawn",
+        "gridTurned": "this HEALPix grid states 0° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 45° west. Files written from the eccodes GRIB2 sample often state 0° by mistake; the data in such a file belongs on the standard grid, 45° east of where it is drawn.",
         "identification": {
           "dataType": "Analysis and forecast products",
           "discipline": "Meteorological products",
@@ -41743,7 +41743,7 @@
             "zonalMean": false
           }
         },
-        "gridTurned": "this HEALPix grid states 0° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 45° west. Files written from the eccodes GRIB2 sample often state 0° by mistake; the data in such a file belongs on the standard grid, 45° east of where it is drawn",
+        "gridTurned": "this HEALPix grid states 0° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 45° west. Files written from the eccodes GRIB2 sample often state 0° by mistake; the data in such a file belongs on the standard grid, 45° east of where it is drawn.",
         "identification": {
           "dataType": "Analysis and forecast products",
           "discipline": "Meteorological products",
@@ -41883,7 +41883,7 @@
             "zonalMean": false
           }
         },
-        "gridTurned": "this HEALPix grid states 100.5° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 55.5° east",
+        "gridTurned": "this HEALPix grid states 100.5° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 55.5° east.",
         "identification": {
           "dataType": "Analysis and forecast products",
           "discipline": "Meteorological products",
@@ -42022,7 +42022,7 @@
             "zonalMean": false
           }
         },
-        "gridTurned": "this HEALPix grid states 100.5° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 55.5° east",
+        "gridTurned": "this HEALPix grid states 100.5° as the longitude of its first rhomboid's center line, where the standard grid has 45°, so it is drawn turned 55.5° east.",
         "identification": {
           "dataType": "Analysis and forecast products",
           "discipline": "Meteorological products",

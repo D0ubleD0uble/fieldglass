@@ -87,7 +87,7 @@ suite("A HEALPix grid drawn turned says so (#2103)", function () {
       return tag[1] ? null : tag[2];
     };
     assert.match(note("healpix_n4_ring_lo0.grib2") ?? "", /^This HEALPix grid states 0° .*eccodes GRIB2 sample/);
-    assert.match(note("healpix_n2_nested_lo100p5.grib2") ?? "", /turned 55\.5° east$/);
+    assert.match(note("healpix_n2_nested_lo100p5.grib2") ?? "", /turned 55\.5° east\.$/);
     assert.strictEqual(note("healpix_n4_ring.grib2"), null);
   });
 
@@ -127,7 +127,7 @@ suite("A HEALPix grid drawn turned says so (#2103)", function () {
         notes.push((await panel.drive([])).turnedNote);
       }
       assert.match(notes[0] ?? "", /turned 45° west\. Files written from the eccodes GRIB2 sample/);
-      assert.match(notes[1] ?? "", /states 100\.5° .* turned 55\.5° east$/);
+      assert.match(notes[1] ?? "", /states 100\.5° .* turned 55\.5° east\.$/);
       assert.ok(!(notes[1] ?? "").includes("eccodes"), "only 0 can be the sample's");
       assert.strictEqual(notes[2], null, "the standard grid says nothing");
       assert.match(notes[3] ?? "", /turned 45° west/, "and the note comes back");
