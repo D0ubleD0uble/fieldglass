@@ -18,6 +18,13 @@
 //! [`DatasetView`] those need, so you never have to name which layout you
 //! opened.
 //!
+//! Beside the view, [`NetcdfReader::groups`] lists a NetCDF-4 file's groups
+//! with their own attributes, [`NetcdfReader::variable_storage`] says how a
+//! variable is stored (its maximum shape, layout, chunk shape and filters),
+//! and [`NetcdfReader::fetch_plan`] and [`NetcdfReader::region_fetch_plan`]
+//! give the byte ranges a read fetches, for a host that fetches them over a
+//! network first.
+//!
 //! The error type every `Result` here returns ([`FieldglassError`]) and the
 //! two halves of the byte-access seam ([`ByteRange`], [`ByteSource`]) are
 //! re-exported from `fieldglass-core`, so this crate can be the only
@@ -27,10 +34,12 @@
 mod array_source;
 mod classic;
 mod geometry;
+mod groups;
 mod hdf5;
 mod placement;
 mod reader;
 mod region;
+mod storage;
 
 pub use classic::{
     ClassicAttribute, ClassicDimension, ClassicHeader, ClassicVariable, ClassicVersion, NcType,
@@ -80,12 +89,14 @@ pub mod array {
     };
 }
 pub use array_source::{NetcdfArrays, presented_name};
+pub use groups::NetcdfGroup;
 pub use hdf5::Hdf5Probe;
 pub use hdf5::attribute::Hdf5Attribute;
 pub use hdf5::dimensions::{
     AttributesNotRead, Hdf5Dimension, Hdf5Metadata, Hdf5Variable, UnsupportedVariable,
 };
 pub use reader::{NetcdfBacking, NetcdfReader};
+pub use storage::{FetchPlan, Hdf5Filter, StorageLayout, VariableStorage};
 
 /// Compiles and runs the README's usage snippet as a doc test, so the crate's
 /// crates.io front page cannot drift from the API it describes (#539).

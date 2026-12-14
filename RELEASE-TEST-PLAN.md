@@ -1386,6 +1386,13 @@ test sees is the first view the extension draws from that box.
   or in the extension changes. A `const _` check beside each constant, and in
   the `option_vocabulary!` macro, bounds `T::ALL` to the exact type
   `&'static [E]`, so it fails to compile if one goes back to an array.
+- **#2059, `fieldglass-netcdf` groups, storage and fetch plans.** Rust API
+  only: no host calls them, and nothing on the wire or in the extension
+  changes. `crates/fieldglass-netcdf/tests/groups_storage_plans.rs` checks
+  them on `netcdf4_group_layouts.nc` against what netCDF4-python and h5py
+  read back, and `a_fetch_plan_is_the_batch_the_read_fetches` in
+  `tests/region_reads.rs` checks every plan in the NetCDF corpus against the
+  batch the read prefetches.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.

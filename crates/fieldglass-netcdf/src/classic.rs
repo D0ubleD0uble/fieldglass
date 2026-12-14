@@ -920,6 +920,74 @@ struct RegionLayout {
     total: usize,
 }
 
+/// The byte ranges [`decode_variable_raw_from`] fetches for `var_index`
+/// from a file of `file_size` bytes (#2059): the plan it builds, by the same
+/// function, so the slabs are checked to lie inside the file as the decode
+/// checks them.
+pub(crate) fn fetch_plan(
+    header: &ClassicHeader,
+    var_index: usize,
+    file_size: u64,
+) -> Result<Vec<ByteRange>, FieldglassError> {
+    Ok(variable_layout(header, var_index, Some(file_size))?
+        .1
+        .ranges)
+}
+
+/// The byte ranges [`decode_region_raw_from`] fetches for `region` of
+/// `var_index` from a file of `file_size` bytes (#2059), by the function it
+/// builds them with.
+pub(crate) fn region_fetch_plan(
+    header: &ClassicHeader,
+    var_index: usize,
+    region: &[Range<u64>],
+    file_size: u64,
+) -> Result<Vec<ByteRange>, FieldglassError> {
+    Ok(region_layout(header, var_index, region, Some(file_size))?
+        .1
+        .ranges)
+}
+
+/// How `var_index` is stored (#2059): contiguous at `begin` for a fixed
+/// variable, a slab per record for a record variable, whose record axis is
+/// the one unlimited axis. A classic file has no chunks and no filters.
+pub(crate) fn variable_storage(
+    header: &ClassicHeader,
+    var_index: usize,
+) -> Result<crate::storage::VariableStorage, FieldglassError> {
+    use crate::storage::{StorageLayout, VariableStorage};
+    let var = header
+        .variables
+        .get(var_index)
+        .ok_or_else(|| FieldglassError::out_of_range(var_index, header.variables.len()))?;
+    let shape = variable_shape(header, var_index)?;
+    // `variable_shape` resolved every dimension id, so each lookup succeeds.
+    let max_shape = var
+        .dim_ids
+        .iter()
+        .zip(&shape)
+        .map(|(&id, &len)| {
+            let unlimited = header
+                .dimensions
+                .get(id as usize)
+                .is_some_and(|d| d.is_record);
+            (!unlimited).then_some(len)
+        })
+        .collect();
+    let layout = if is_record_variable(header, var) {
+        StorageLayout::Interleaved
+    } else {
+        StorageLayout::Contiguous
+    };
+    Ok(VariableStorage::new(
+        shape,
+        max_shape,
+        layout,
+        None,
+        Vec::new(),
+    ))
+}
+
 /// Whether `var` is a record variable: its first dimension is the unlimited
 /// one.
 fn is_record_variable(header: &ClassicHeader, var: &ClassicVariable) -> bool {
