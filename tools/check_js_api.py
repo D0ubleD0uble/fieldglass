@@ -78,6 +78,7 @@ SHARED: dict[str, str] = {
 SHARED_FUNCTIONS: dict[str, str] = {
     "open": "bytes: Uint8Array",
     "combineOps": "",
+    "defaultPalette": "subject: PaletteSubject",
     "decodeDisplayPrefix": "bytes: Uint8Array, options?: DisplayDecodeOptions | null",
 }
 

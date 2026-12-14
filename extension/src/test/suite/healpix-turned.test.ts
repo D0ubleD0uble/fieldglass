@@ -164,4 +164,56 @@ suite("A HEALPix grid drawn turned says so (#2103)", function () {
       await opened.close();
     }
   });
+
+  // The committed fixture of #2119: `Lo` coded missing and a reserved grid
+  // point position are `refused`, position 0 is `unsupported`. Rust says why
+  // in `placementRefusal`, and the row shows it in place of a Render button.
+  // The reason is Rust's words, never one read off `unplaceable`, which
+  // still draws in its own grid coordinates.
+  test("a refused HEALPix message shows the reason in place of a render, and offers no source view (#2119)", async () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const bytes = Buffer.concat([fixture("healpix_n4_ring_refused.grib2"), fixture("healpix_n4_ring.grib2")]);
+    const handle = native.open(bytes);
+    const want: Array<[string, RegExp]> = [
+      ["refused", /codes Lo, the longitude of the first rhomboid, as missing/],
+      ["refused", /grid point position 6, which code table 3\.8 reserves/],
+      ["unsupported", /grid point position 0 \(code table 3\.8\)/],
+    ];
+    const reasons = want.map(([placement, names], i) => {
+      const m = handle.messageListing(i);
+      assert.strictEqual(m.placement, placement, `message ${i}`);
+      assert.strictEqual(m.supports.sourceView, false, `message ${i} has no source view`);
+      assert.strictEqual(m.reprojectable, false, `message ${i}`);
+      assert.ok(m.placementRefusal, `message ${i} says why`);
+      assert.match(m.placementRefusal, names, `message ${i}`);
+      return m.placementRefusal;
+    });
+    assert.strictEqual(handle.messageListing(3).placement, "placed");
+    assert.strictEqual(handle.messageListing(3).placementRefusal, null);
+
+    const opened = await openFile(await provider(), "refused-2119.grib2", bytes);
+    try {
+      // The one message it can draw is drawn, and nothing else is asked for.
+      const drawn = await opened.panel.waitSent(drawnOrRefused, 0, "the first answer");
+      assert.ok(isType("gridReady")(drawn), `${drawn.error ?? ""}`);
+      const state = await opened.panel.drive([]);
+      const rows = state.inventory?.rows ?? [];
+      assert.strictEqual(rows.length, 4);
+      reasons.forEach((why, i) => {
+        assert.strictEqual(rows[i].button, null, `message ${i} offers no render`);
+        assert.ok(rows[i].reason?.includes(why), `message ${i}: ${rows[i].reason}`);
+        assert.ok(!rows[i].reason?.includes("declares no points"), `message ${i}`);
+        assert.ok(!rows[i].current, `message ${i} is not the one drawn`);
+      });
+      assert.strictEqual(rows[3].reason, null, "the standard grid is drawn");
+      assert.ok(rows[3].current, "and it is the one shown");
+      // Nothing but the standard grid was drawn: no source view of a refused one.
+      const drawnIndexes = opened.panel.sent.filter((m) => isType("gridReady")(m)).map((m) => m.messageIndex);
+      assert.ok(drawnIndexes.length > 0, "the standard grid was drawn");
+      assert.deepStrictEqual([...new Set(drawnIndexes)], [3], "only message 3 is drawn");
+    } finally {
+      await opened.close();
+    }
+  });
 });

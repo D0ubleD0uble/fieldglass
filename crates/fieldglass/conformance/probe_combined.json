@@ -52,6 +52,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": 0.0
       }
     },
@@ -107,6 +132,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": 0.0
       }
     },
@@ -162,6 +212,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": 651.2041570608507
       }
     },
@@ -217,6 +292,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": 325.60207853042533
       }
     },
@@ -272,6 +372,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": 1.0
       }
     },
@@ -327,6 +452,31 @@
         "j": 240.0,
         "lat": -30.0,
         "lon": -0.5,
+        "provenance": {
+          "cell": [
+            719,
+            240
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": 626.1614719840242
       }
     },
@@ -382,6 +532,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": 651.2041570608507
       }
     },
@@ -437,6 +612,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 63,
+                "kind": "synthesized",
+                "truncation": 63
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            }
+          ]
+        },
         "value": -38.50105819073207
       }
     },
@@ -492,6 +692,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 383,
+                "kind": "synthesized",
+                "truncation": 359
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 63,
+                "kind": "synthesized",
+                "truncation": 63
+              }
+            }
+          ]
+        },
         "value": 38.50105819073207
       }
     },
@@ -541,6 +766,31 @@
         "j": 89.0,
         "lat": 45.5,
         "lon": 120.0,
+        "provenance": {
+          "cell": [
+            240,
+            89
+          ],
+          "method": "nearest",
+          "sources": [
+            {
+              "masked": false,
+              "origin": {
+                "declared": 63,
+                "kind": "synthesized",
+                "truncation": 63
+              }
+            },
+            {
+              "masked": false,
+              "origin": {
+                "declared": 63,
+                "kind": "synthesized",
+                "truncation": 63
+              }
+            }
+          ]
+        },
         "value": 0.0
       }
     },

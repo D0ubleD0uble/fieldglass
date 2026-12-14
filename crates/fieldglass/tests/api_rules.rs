@@ -33,19 +33,22 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+// A file's findings and the rules they cite (ADR-0022, #2003).
 use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, ColormapChoice, CombineOpInfo,
     ComponentFrame, ContourOptions, CsvFormat, DecodeOptions, DimensionInfo, DisplayDecodeOptions,
     DisplayField, Dtype, Error, ErrorLocation, Field, FullDetail, Georef, GridSupport,
     Identification, Isoline, KeyCondition, LeftOutArray, LeftOutCause, Line, LineRequest,
     ListedGrid, LonLatIsoline, MessageFilter, MessageFingerprint, MessageInfo, MessageListing,
-    MessageProbe, Orientation, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive, Probe,
-    Projected, Projection, ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason,
-    RangeSource, Raster, ReadB, RenderOptions, Resampling, ResolvedOptions, ScaleMode,
-    SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes,
-    TargetKind, Unreadable, UnstructuredGridInfo, Values, VariableInfo, VectorMismatch,
-    VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
+    MessageProbe, Orientation, OutOfRange, PaletteDefault, PaletteOptions, PaletteReason,
+    PaletteSubject, PixelProbe, Placement, Positive, Probe, ProbeMethod, ProbeProvenance,
+    ProbeSource, Projected, Projection, ProjectionPreset, RangeEnd, RangeRefusal,
+    RangeRefusalReason, RangeSource, Raster, ReadB, RenderOptions, Resampling, ResolvedOptions,
+    ScaleMode, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
+    SurfaceCodes, TargetKind, Unreadable, UnstructuredGridInfo, ValueOrigin, Values, VariableInfo,
+    VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
+use fieldglass::{Finding, Reference, Rule};
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
@@ -177,6 +180,11 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // spectral map, the full-detail one (#637).
     ("FullDetail", Class::Wire, ""),
     ("MessageProbe", Class::Wire, ""),
+    // How a probe obtained its value, for the readout's second line (#1973).
+    ("ValueOrigin", Class::Wire, ""),
+    ("ProbeMethod", Class::Wire, ""),
+    ("ProbeSource", Class::Wire, ""),
+    ("ProbeProvenance", Class::Wire, ""),
     ("Isoline", Class::Wire, ""),
     // The same isolines placed on the Earth, for a host with its own map (#1750).
     ("LonLatIsoline", Class::Wire, ""),
@@ -187,10 +195,19 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("RangeRefusal", Class::Wire, ""),
     ("RangeRefusalReason", Class::Wire, ""),
     ("RangeEnd", Class::Wire, ""),
+    // The palette a difference or a direction gets when the user chose none
+    // (#1972), and what it is chosen from.
+    ("PaletteDefault", Class::Wire, ""),
+    ("PaletteReason", Class::Wire, ""),
+    ("PaletteSubject", Class::Wire, ""),
     // --- error.rs -----------------------------------------------------------
     ("Error", Class::Wire, ""),
     // Where an error happened (#1072).
     ("ErrorLocation", Class::Wire, ""),
+    // --- findings.rs: what a reader found wrong (ADR-0022, #2003) ----------
+    ("Finding", Class::Wire, ""),
+    ("Rule", Class::Wire, ""),
+    ("Reference", Class::Wire, ""),
     (
         "Cause",
         Class::Engine,
@@ -334,6 +351,18 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
 /// returns, so it crosses to every host, and nothing here would have held it to
 /// a rule. The rest arrive with it.
 const FOREIGN_REEXPORTS: &[(&str, Class, &str)] = &[
+    (
+        "Severity",
+        Class::Wire,
+        "how bad a `Finding` is; `core`'s, so a reader's own match classifies \
+         its actions with no wildcard (ADR-0022)",
+    ),
+    (
+        "ReaderAction",
+        Class::Wire,
+        "what a reader did about a `Finding`; `core`'s, for the reason \
+         `Severity` is (ADR-0022)",
+    ),
     (
         "Scan",
         Class::Wire,
@@ -649,6 +678,10 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<Probe>();
     is_wire_shaped::<FullDetail>();
     is_wire_shaped::<MessageProbe>();
+    is_wire_shaped::<ValueOrigin>();
+    is_wire_shaped::<ProbeMethod>();
+    is_wire_shaped::<ProbeSource>();
+    is_wire_shaped::<ProbeProvenance>();
     is_wire_shaped::<Isoline>();
     is_wire_shaped::<LonLatIsoline>();
     is_wire_shaped::<ColorRange>();
@@ -657,8 +690,14 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<RangeRefusal>();
     is_wire_shaped::<RangeRefusalReason>();
     is_wire_shaped::<RangeEnd>();
+    is_wire_shaped::<PaletteDefault>();
+    is_wire_shaped::<PaletteReason>();
+    is_wire_shaped::<PaletteSubject>();
     is_wire_shaped::<Error>();
     is_wire_shaped::<ErrorLocation>();
+    is_wire_shaped::<Finding>();
+    is_wire_shaped::<Rule>();
+    is_wire_shaped::<Reference>();
     is_wire_shaped::<DecodeOptions>();
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
@@ -757,6 +796,19 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
     assert!(palette.reversed);
     assert_eq!((palette.min, palette.max), (Some(1.0), Some(1000.0)));
 
+    let subject = PaletteSubject::default()
+        .with_units("degree".into())
+        .with_standard_name("wind_from_direction".into())
+        .with_parameter("Wind direction".into())
+        .with_long_name("Wind direction".into())
+        .with_valid_range([-180.0, 180.0])
+        .with_cell_methods("time: mean".into())
+        .with_combine_op("a_minus_b".into());
+    assert_eq!(subject.combine_op.as_deref(), Some("a_minus_b"));
+    assert_eq!(subject.long_name.as_deref(), Some("Wind direction"));
+    assert_eq!(subject.valid_range, Some([-180.0, 180.0]));
+    assert_eq!(subject.cell_methods.as_deref(), Some("time: mean"));
+
     let contours = ContourOptions::default()
         .with_min(1.0)
         .with_scale(ScaleMode::Log10);
@@ -846,7 +898,20 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<Stats>("Stats", r#"{"min":1.0,"max":2.0,"validCount":2}"#);
     round_trip::<Probe>(
         "Probe",
-        r#"{"lat":1.0,"lon":2.0,"i":3.5,"j":4.5,"value":null}"#,
+        r#"{"lat":1.0,"lon":2.0,"i":3.5,"j":4.5,"value":null,"provenance":{"method":"nearest","cell":[4,4],"sources":[{"origin":{"kind":"decoded"},"masked":true}]}}"#,
+    );
+    round_trip::<ValueOrigin>(
+        "ValueOrigin",
+        r#"{"kind":"synthesized","truncation":359,"declared":7999}"#,
+    );
+    round_trip::<ProbeMethod>("ProbeMethod", r#""nearest""#);
+    round_trip::<ProbeSource>(
+        "ProbeSource",
+        r#"{"origin":{"kind":"resampled"},"masked":false}"#,
+    );
+    round_trip::<ProbeProvenance>(
+        "ProbeProvenance",
+        r#"{"method":"nearest","cell":null,"sources":[]}"#,
     );
     round_trip::<FullDetail>(
         "FullDetail",
@@ -854,7 +919,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<MessageProbe>(
         "MessageProbe",
-        r#"{"lat":45.5,"lon":120.0,"i":240.0,"j":89.0,"value":325.6,"fullDetail":{"value":318.4,"truncation":{"declared":7999,"truncatedTo":359}}}"#,
+        r#"{"lat":45.5,"lon":120.0,"i":240.0,"j":89.0,"value":325.6,"fullDetail":{"value":318.4,"truncation":{"declared":7999,"truncatedTo":359}},"provenance":{"method":"nearest","cell":[240,89],"sources":[{"origin":{"kind":"combined"},"masked":false},{"origin":{"kind":"decoded"},"masked":false}]}}"#,
     );
     round_trip::<Isoline>("Isoline", r#"{"value":1.0,"segments":[[0.0,1.0,2.0,3.0]]}"#);
     round_trip::<LonLatIsoline>(
@@ -899,6 +964,18 @@ fn every_wire_type_round_trips_through_json() {
         "ErrorLocation",
         r#"{"messageIndex":null,"fieldInMessage":null,"byteOffset":null,"section":null,"template":null,"variable":null}"#,
     );
+    round_trip::<Finding>(
+        "Finding",
+        r#"{"rule":"tiff.predictor","severity":"repaired","action":"ignored","location":{"messageIndex":2,"fieldInMessage":null,"byteOffset":1234,"section":null,"template":null,"variable":null},"byteLength":12,"object":"tag 317","found":"2","expected":"1","used":"1","unlisted":3,"message":"m"}"#,
+    );
+    round_trip::<Rule>(
+        "Rule",
+        r#"{"id":"tiff.ifd.chain","title":"t","references":[]}"#,
+    );
+    round_trip::<Reference>(
+        "Reference",
+        r#"{"label":"l","edition":"e","url":"https://example.org/"}"#,
+    );
     round_trip::<Error>(
         "Error",
         r#"{"code":"invalid_option","detail":"x","rangeRefusal":{"reason":"inverted","end":"min","given":100000.0,"fieldMin":53502.3,"fieldMax":99919.6}}"#,
@@ -930,6 +1007,15 @@ fn every_wire_type_round_trips_through_json() {
         "ContourOptions",
         r#"{"min":1.0,"max":null,"center":null,"scale":"log10"}"#,
     );
+    round_trip::<PaletteSubject>(
+        "PaletteSubject",
+        r#"{"units":"degree","standardName":"wind_from_direction","parameter":null,"longName":null,"validRange":[-180.0,180.0],"fingerprint":null,"cellMethods":"time: mean","combineOp":null}"#,
+    );
+    round_trip::<PaletteDefault>(
+        "PaletteDefault",
+        r#"{"colormap":"balance","reason":"difference","rangeMin":null,"rangeMax":null,"rangeCenter":0.0,"note":"diverging, centered on 0: difference"}"#,
+    );
+    round_trip::<PaletteReason>("PaletteReason", r#""direction""#);
     round_trip::<PaletteOptions>(
         "PaletteOptions",
         r#"{"colormap":"viridis","colormapTable":null,"reversed":false,"min":null,"max":null,"center":0.0,"scale":"linear"}"#,
@@ -968,7 +1054,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DimensionInfo>("DimensionInfo", r#"{"name":"time","length":12}"#);
     round_trip::<VariableInfo>(
         "VariableInfo",
-        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
+        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","standardName":"sea_surface_temperature","longName":null,"validRange":[-2.0,40.0],"cellMethods":"time: mean","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
     );
     round_trip::<VectorOptions>(
         "VectorOptions",
@@ -1121,7 +1207,7 @@ const LISTED_GRID_JSON: &str = r#"{"kind":"latlon","label":"latlon","ni":2,"nj":
 
 /// A `Field`, with the smallest raster that still has a mask and statistics.
 const LINE_JSON: &str = r#"{"values":{"dtype":"f64","data":[6.0,18.0]},"mask":[1,1],"stats":{"min":6.0,"max":18.0,"validCount":2},"variable":"temperature","units":"K","dimension":"time","coordinates":[0.0,6.0],"coordinateUnits":"hours since 2020-01-01 00:00:00","coordinateCalendar":"360_day","coordinateVertical":null,"coordinateNotDated":null,"coordinateCalendarNotDated":null,"coordinateDates":["2020-01-01T00:00:00","2020-01-01T06:00:00"]}"#;
-const FIELD_JSON: &str = r#"{"values":{"dtype":"f32","data":[1.0,2.0,3.0,4.0]},"mask":[1,1,1,0],"ni":2,"nj":2,"georef":GEOREF,"truncation":{"declared":7999,"truncatedTo":359},"stats":{"min":1.0,"max":3.0,"validCount":3},"parameter":"Temperature","units":"K"}"#;
+const FIELD_JSON: &str = r#"{"values":{"dtype":"f32","data":[1.0,2.0,3.0,4.0]},"mask":[1,1,1,0],"ni":2,"nj":2,"georef":GEOREF,"truncation":{"declared":7999,"truncatedTo":359},"origin":{"kind":"synthesized","truncation":359,"declared":7999},"stats":{"min":1.0,"max":3.0,"validCount":3},"parameter":"Temperature","units":"K"}"#;
 /// A `DisplayField`: a `Field`'s layout with a reduction and no statistics.
 const DISPLAY_FIELD_JSON: &str = r#"{"values":{"dtype":"f32","data":[1.0,2.0,3.0,4.0]},"mask":[1,1,1,0],"ni":2,"nj":2,"georef":GEOREF,"reduction":1,"truncation":null,"parameter":"Temperature","units":"K"}"#;
 
@@ -1137,7 +1223,7 @@ const UNSTRUCTURED_GRID_JSON: &str = r#"{"uuid":"c6b12daa-91ad-6404-5b26-c1b6452
 
 /// A `MessageInfo` with every optional field present, so none of them is pinned
 /// only in its absent form.
-const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","unstructuredGrid":UNSTRUCTURED,"reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true,"sourceView":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"countsDisagree":"§5 declares 100 values where truncation T63 holds 4160. The coefficients were read by the truncation.","notPlaced":null,"gridTurned":"this HEALPix grid states 0° as the longitude of its first rhomboid's center line","ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
+const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","unstructuredGrid":UNSTRUCTURED,"reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true,"sourceView":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"countsDisagree":"§5 declares 100 values where truncation T63 holds 4160. The coefficients were read by the truncation.","placementRefusal":null,"gridTurned":"this HEALPix grid states 0° as the longitude of its first rhomboid's center line","ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
 
 /// A `RenderOptions` with every field stated. `width`/`height` carry real
 /// numbers rather than `null`, so the document pins them as JSON *integers*: a
@@ -1163,6 +1249,10 @@ const ROUND_TRIPPED: &[&str] = &[
     "Probe",
     "FullDetail",
     "MessageProbe",
+    "ValueOrigin",
+    "ProbeMethod",
+    "ProbeSource",
+    "ProbeProvenance",
     "Isoline",
     "LonLatIsoline",
     "ColorRange",
@@ -1175,6 +1265,9 @@ const ROUND_TRIPPED: &[&str] = &[
     "Raster",
     "Error",
     "ErrorLocation",
+    "Finding",
+    "Rule",
+    "Reference",
     "DecodeOptions",
     "DisplayDecodeOptions",
     "SliceRequest",
@@ -1183,6 +1276,9 @@ const ROUND_TRIPPED: &[&str] = &[
     "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
+    "PaletteSubject",
+    "PaletteDefault",
+    "PaletteReason",
     "ContourOptions",
     "Projection",
     "ProjectionPreset",
@@ -1346,6 +1442,8 @@ const MODULES: &[(&str, &str)] = &[
     ("api.rs", include_str!("../src/api.rs")),
     ("combine.rs", include_str!("../src/combine.rs")),
     ("error.rs", include_str!("../src/error.rs")),
+    // A file's findings and the rules they cite (ADR-0022, #2003).
+    ("findings.rs", include_str!("../src/findings.rs")),
     ("session.rs", include_str!("../src/session.rs")),
     // The window planner (#1083), a child module of the session's.
     (
@@ -1373,6 +1471,12 @@ const MODULES: &[(&str, &str)] = &[
     // a host sends (#1081). The planner's own types are scanned from its files,
     // through `PLANNER_MODULES`.
     ("fetchplan.rs", include_str!("../src/fetchplan.rs")),
+    // The default palette of a difference or a direction (#1972), which
+    // declares the `PaletteSubject` a host sends.
+    (
+        "palette_default.rs",
+        include_str!("../src/palette_default.rs"),
+    ),
 ];
 
 /// Rules a declaration can break, as a message naming the type and the rule.
@@ -2307,6 +2411,10 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Probe>("Probe");
     check_schema::<FullDetail>("FullDetail");
     check_schema::<MessageProbe>("MessageProbe");
+    check_schema::<ValueOrigin>("ValueOrigin");
+    check_schema::<ProbeMethod>("ProbeMethod");
+    check_schema::<ProbeSource>("ProbeSource");
+    check_schema::<ProbeProvenance>("ProbeProvenance");
     check_schema::<Isoline>("Isoline");
     check_schema::<LonLatIsoline>("LonLatIsoline");
     check_schema::<ColorRange>("ColorRange");
@@ -2320,6 +2428,9 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Raster>("Raster");
     check_schema::<Error>("Error");
     check_schema::<ErrorLocation>("ErrorLocation");
+    check_schema::<Finding>("Finding");
+    check_schema::<Rule>("Rule");
+    check_schema::<Reference>("Reference");
     check_schema::<RenderOptions>("RenderOptions");
     check_schema::<DecodeOptions>("DecodeOptions");
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
@@ -2329,6 +2440,9 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<KeyCondition>("KeyCondition");
     check_schema::<WarpOptions>("WarpOptions");
     check_schema::<PaletteOptions>("PaletteOptions");
+    check_schema::<PaletteSubject>("PaletteSubject");
+    check_schema::<PaletteDefault>("PaletteDefault");
+    check_schema::<PaletteReason>("PaletteReason");
     check_schema::<ContourOptions>("ContourOptions");
     check_schema::<Projection>("Projection");
     check_schema::<ProjectionPreset>("ProjectionPreset");
@@ -2396,6 +2510,10 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Probe",
     "FullDetail",
     "MessageProbe",
+    "ValueOrigin",
+    "ProbeMethod",
+    "ProbeSource",
+    "ProbeProvenance",
     "Isoline",
     "LonLatIsoline",
     "ColorRange",
@@ -2409,6 +2527,9 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Raster",
     "Error",
     "ErrorLocation",
+    "Finding",
+    "Rule",
+    "Reference",
     "RenderOptions",
     "DecodeOptions",
     "DisplayDecodeOptions",
@@ -2418,6 +2539,9 @@ const SCHEMA_CHECKED: &[&str] = &[
     "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
+    "PaletteSubject",
+    "PaletteDefault",
+    "PaletteReason",
     "ContourOptions",
     "Projection",
     "ProjectionPreset",
@@ -2546,6 +2670,7 @@ const SENT: &[&str] = &[
     "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
+    "PaletteSubject",
     "ContourOptions",
     "RenderOptions",
     "VectorOptions",
@@ -2556,11 +2681,22 @@ const SENT: &[&str] = &[
 
 /// Wire types that are deliberately not in the schema, with the reason.
 ///
-/// Both are `core`'s, and `core` does not derive `JsonSchema` (the reason
-/// `Georef::scan` has a hand-written schema). Neither crosses as serialized
-/// JSON: the browser host builds its palette object field by field, with a
-/// `Uint8Array` lookup table, and `ScaleMode` crosses only as the string in it.
+/// Each is `core`'s, and `core` does not derive `JsonSchema` (the reason
+/// `Georef::scan` has a hand-written schema). The browser host builds its
+/// palette object field by field, with a `Uint8Array` lookup table. The
+/// enums are restated by name in `vocabulary`, as definitions the fields
+/// that carry them refer to.
 const NOT_IN_SCHEMA: &[(&str, &str)] = &[
+    (
+        "Severity",
+        "core's type; restated by name, as a definition `Finding.severity` \
+         refers to, in `vocabulary::SeveritySchema`",
+    ),
+    (
+        "ReaderAction",
+        "core's type; restated by name, as a definition `Finding.action` \
+         refers to, in `vocabulary::ReaderActionSchema`",
+    ),
     (
         "Palette",
         "core's type; the wasm host builds its palette object by hand, with typed arrays",
@@ -2762,7 +2898,9 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
-        Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        ValueOrigin, ProbeMethod, ProbeSource, ProbeProvenance,
+        Error, ErrorLocation, Finding, Rule, Reference, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        PaletteDefault, PaletteReason,
     );
     register!(returned ["fetchplan"]:
         PlanItem, PlanRange, Address, Expectation, ParameterId, LevelSpec, Surface, Candidate,
@@ -2770,6 +2908,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
     register!(sent ["always"]:
         DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
+        PaletteSubject,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);
     register!(sent ["zarr"]: WindowRequest);
@@ -3053,7 +3192,8 @@ fn every_returned_field_is_required_in_the_schema() {
 /// `MessageInfo.fieldInMessage` (#1840), `MessageInfo.subCentreCode`
 /// (#1684), `MessageInfo.unstructuredGrid` (#420),
 /// `MessageInfo.countsDisagree` (#2062), `GridSupport.sourceView` (#2083) and
-/// `MessageInfo.notPlaced` and `MessageInfo.gridTurned` (#2103), added in
+/// `MessageInfo.placementRefusal` and `MessageInfo.gridTurned` (#2103,
+/// #2119), added in
 /// 0.7.0. Every marked
 /// key, at any depth of any definition (a struct variant's field, an object
 /// nested inline), admits `null` (what this version sends for a `None`), names
@@ -3078,8 +3218,8 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
             "MessageInfo.derivedForecast",
             "MessageInfo.fieldInMessage",
             "MessageInfo.gridTurned",
-            "MessageInfo.notPlaced",
             "MessageInfo.originatingCentreCode",
+            "MessageInfo.placementRefusal",
             "MessageInfo.subCentreCode",
             "MessageInfo.unstructuredGrid",
             "StatisticalStep.increment",

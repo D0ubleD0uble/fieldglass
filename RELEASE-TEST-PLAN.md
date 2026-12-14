@@ -289,6 +289,9 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
 | `B: samples/rtofs_ice.nc` | 16, 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
+| `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
+| `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t383.grib2`, `spectral_simple_t63.grib2`, `healpix_n4_ring.grib2`, `eta_lambert_msg0.grib2`; `S: samples/mirs_swath.nc` | 27 |
 
 ---
 
@@ -1273,6 +1276,15 @@ to south and eastward along each ring.
       overlapping the map. `crates/fieldglass/tests/synthesized_grids.rs`
       and `extension/src/test/suite/healpix-turned.test.ts` hold the
       text; what they don't see is how it reads on the page.
+- [ ] **A HEALPix message Fieldglass won't place says why in its row
+      (#2119).** Open `healpix_n4_ring_refused.grib2`, three messages. Each
+      row has no Render button, and in its place a line gives the reason:
+      the first that `Lo` is coded missing, the second that grid point
+      position 6 is reserved, the third that only position 4 can be placed.
+      Nothing is drawn. Failure looks like a Render button, a blank or
+      "can't be drawn" reason, or a reason that says the grid declares no
+      points. `healpix-turned.test.ts` holds the words; what it doesn't see
+      is how the rows read.
 
 ---
 
@@ -1400,6 +1412,133 @@ global tripolar grid, its rows stored south to north).
       chunk may, and names `variable "deflate_f8_bomb"`. Failure looks like a
       refusal that names no variable.
 
+## 25. A list of strings is shown one string at a time (#1733)
+
+What each list holds, element by element, is held against netCDF4-python
+and h5py by `the_attribute_listing_gives_each_string_of_a_list`, and the
+boxes, marks and one-line title in a real webview by
+`string-list-attributes.test.ts`. What no test judges is whether the page
+reads well.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`**
+(Open With, Fieldglass Viewer; it has nothing to draw, so it opens on the
+file page).
+
+- [ ] **A newline and a tab are marks inside their string.** In Global
+      attributes, `control_list` shows two boxes, `line1⏎line2` and
+      `tab→here`, each on one line. The `⏎` and `→` are dimmer than the text
+      around them, and hovering over one names it, newline or tab. Hovering
+      over the cell shows `"line1\nline2", "tab\there"`. Failure looks like
+      that quoted form in the cell, or a box broken over two lines.
+- [ ] **A list of one string is that string.** `one_element` reads `solo`,
+      with no box. `vlen_list` shows `x` and `yz`, and `fixed_list` `ab` and
+      `cde`, each in its own box.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc`**
+(opens on the map, with the list beside it).
+
+- [ ] **A comma and quotes are inside their string.** Open `temperature`'s
+      Details in the list. `flag_meanings_list` shows three boxes: `good`,
+      `suspect, flagged` and `quoted "bad"`, with no backslash. Failure looks
+      like `"good", "suspect, flagged", "quoted \"bad\""`, or
+      `suspect, flagged` split over two boxes.
+- [ ] **The file's own attributes too.** Under Attributes, `keywords` shows
+      `one` and `two` in two boxes.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/h5py_many_empty_strings.h5`**
+(opens on the file page).
+
+- [ ] **A list of 100,000 empty strings stays small.** `empties` shows a few
+      boxes reading `empty` in italics and `+N more` after them. Opened, it
+      shows 512 boxes and `… (99488 more)`, and the page scrolls without
+      stalling. `pair` shows `a` and `b`. Failure looks like the page hanging
+      as it opens, or an empty box with nothing in it.
+
+## 26. A difference is drawn diverging about 0, a direction in a colormap that wraps (#1972)
+
+That the range is ±max|value| with 0 at the middle color, that 0° and 360°
+(and 0.1° and 359.9°) get neighboring colors, and that a picked colormap or
+range wins, are held by `crates/fieldglass/tests/palette_defaults.rs` and
+`extension/src/test/suite/palette-defaults.test.ts` on these fixtures. What
+no test sees is whether the maps read well.
+
+**`F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`** (message 0
+a 10 m wind direction circling a low at 50°N 180°E; messages 1 and 2 two 2 m
+temperatures whose difference 1 − 2 runs from −3 to 8 K; messages 3 and 4 a
+spread and a standard deviation of the direction, message 5 its mean,
+message 6 its change over 6 hours, message 7 the probability it is above
+180).
+
+- [ ] **priority. The difference has a neutral middle.** Draw message 1,
+      turn on Compare with A − B and Field B message 2. The picker reads
+      Balance with "Balance (diverging, centered on 0: difference)" beside
+      it, the color bar runs from −8 to 8, and the cells with no change are
+      the pale middle of the bar, with the bump that warmed in red and the one
+      that cooled in blue. Failure looks like viridis, or a bar from −3 to 8 whose
+      middle is not 0.
+- [ ] **Compare off goes back.** Turn Compare off. The temperature is drawn
+      in Viridis over its own range, and the note is gone.
+- [ ] **priority. The direction has no seam.** Draw message 0. The picker
+      reads Phase with "Phase (cyclic: direction)", the bar runs from 0 to
+      360, and the colors turn smoothly all the way round the low. Failure
+      looks like a hard line where the wind turns through north, as viridis
+      draws one.
+- [ ] **A pick is kept.** Pick Plasma: the map is redrawn in Plasma and the
+      note goes. Reload the window: the panel comes back in Plasma.
+- [ ] **A spread of a direction is not drawn as one.** Draw message 3. The
+      picker reads Viridis with no note, over about 5 to 60. Message 4 the
+      same, message 6 the same over about -55 to 55, and message 7 over 0
+      to 100. Message 5, the mean, reads Phase. Failure looks like Phase on
+      message 3, 4, 6 or 7.
+
+**`F: crates/fieldglass/tests/fixtures/palette_wind_from_direction.nc`**
+
+- [ ] **priority. A direction from -180 to 180 has no seam either.** Draw
+      `cdir`. The picker reads Phase and the bar runs from -180 to 180, and
+      the colors turn smoothly round the low with no flat patch where the
+      bearings are negative. Failure looks like a bar from 0 to 360 with
+      half the map in one color.
+- [ ] **A long name is enough.** Draw `mwd`. The picker reads Phase over 0
+      to 360.
+- [ ] **Cell methods are read.** Draw `wdir_sd`, named as `wdir` is but
+      with `cell_methods = "time: standard_deviation"`. The picker reads
+      Viridis with no note, over about 5 to 60. Failure looks like Phase.
+
+---
+
+## 27. The probe readout says how its value was obtained (#1973)
+
+The second line's text for every case is held by
+`extension/src/test/suite/probe-provenance.test.ts`, and the facts behind it
+by `crates/fieldglass/tests/probe_provenance.rs`. What no test sees is how the
+two lines read on the page.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`,
+`spectral_simple_t383.grib2`, `spectral_simple_t63.grib2` and
+`healpix_n4_ring.grib2`.**
+
+- [ ] **Each readout has a second line.** Click a point on each map. Under
+      the value, a line reads `nearest cell (i=…, j=…) · decoded`, then
+      `· synthesized at T359 of T383` (with the first line still ending
+      `… at full detail (T383)`), then `· synthesized at full detail (T63)`,
+      then `· resampled from HEALPix pixels`. The cell named is the one on
+      the first line's `grid i,j`. Failure looks like one line, a line cut
+      off or overlapping the controls below, or the plots jumping down on
+      the first click.
+- [ ] **Off the grid.** Open `eta_lambert_msg0.grib2`, draw it on the
+      equirectangular projection and click a corner outside the Lambert
+      grid: the line reads `outside the grid (no data)`.
+
+**`S: samples/mirs_swath.nc`.**
+
+- [ ] **A masked cell and a Compare map.** Click a point off the swath: the
+      line ends `· masked (no data)`. Turn Compare on with `TPW` against
+      `SIce` and click along the swath until the map is blank at a point
+      where one field has a value: the line names the side with no value,
+      `A decoded · B masked (no data)` or the other way round. Where both
+      have values it reads `A decoded · B decoded`. Failure looks like a
+      blank map point whose line says both sides are decoded.
+
 ---
 
 ## No manual check
@@ -1411,6 +1550,11 @@ global tripolar grid, its rows stored south to north).
   them on committed fixtures against what `grib_ls -w` keeps, and the
   conformance suite's `find_messages` and `variable` cases replay them through
   the napi addon and the browser package.
+- **#2003, `Session::findings` and `fieldglass::rules()`.** API only: neither
+  host binds them yet and the extension shows nothing new. `tests/findings.rs`
+  holds each GeoTIFF finding to the problem `fieldglass-geotiff` reports on its
+  hand-built fixtures, and the conformance suite records the `findings` cases.
+  The manual check arrives with the extension's findings panel (#1971).
 - **#2053, the filter's `typeOfLevel`, `level` and `step` follow eccodes.**
   API only, as #1071 is. `level_type_of_level_and_step_keep_what_grib_ls_keeps`
   in `tests/find_by_name.rs` replays the `grib_ls -w` clauses recorded on the
@@ -1664,6 +1808,25 @@ global tripolar grid, its rows stored south to north).
   operator and replication kind against eccodes, and `tests/hostile.rs` the
   refusals and decode limits. The manual check arrives with the extension's
   BUFR page (#1998).
+
+- **`fieldglass-bufr` decodes compressed messages** (#1996). Nothing outside
+  the crate calls the decoder yet, so there is nothing to open.
+  `crates/fieldglass-bufr/tests/decode.rs` holds every value of an ECMWF
+  ensemble cyclone track, a compressed SYNOP of 13 stations and hand-built
+  compressed messages against eccodes, BUFRLIB's reading for 2 03, and the
+  refusal of subsets that disagree on a replication count; `tests/hostile.rs`
+  holds the truncation, bound and linear-time cases. The manual check
+  arrives with the extension's BUFR page (#1998).
+
+- **`fieldglass-bufr` reads local tables** (#2054). Nothing outside the
+  crate calls the reader yet, so there is nothing to open.
+  `crates/fieldglass-bufr/tests/local.rs` holds every value of the DWD SYNOP
+  with DWD's local table, ECMWF messages with ECMWF's, and NCEP data
+  messages read with the file's own DX tables, against eccodes, plus
+  hand-built tables messages and the refusals that name a missing local
+  table; `tests/local_tables.rs` checks every bundled key against eccodes'
+  definitions. The manual check arrives with the extension's BUFR page
+  (#1998).
 
 ## Recording the outcome
 

@@ -201,6 +201,7 @@ function colormapFieldsetHtml(colormaps: PickerColormap[]): string {
   const groups = [
     group("sequential", "Sequential"),
     group("diverging", "Diverging"),
+    group("cyclic", "Cyclic"),
     // Color tables the user imported (#236), after the built-in maps.
     group("imported", "Imported"),
   ]
@@ -215,6 +216,7 @@ ${groups}
       </label>
       <label><input type="checkbox" id="reverse-colormap"> Reverse</label>
       <label><input type="checkbox" id="scale-log"> Log₁₀</label>
+      <span id="palette-note" class="palette-note" hidden></span>
     </fieldset>
 `;
 }
@@ -1118,14 +1120,17 @@ export function renderImagePanelHtml(
        the live notes stay where a screen reader listens for them. */
     .toolbar fieldset > .picker-note:empty { position: absolute; margin: 0; }
     #export-status.failed { color: var(--vscode-editorWarning-foreground, #cca700); }
+    /* Room for both lines, the reading and how it was obtained (#1973), so
+       the first click does not push the plots down. */
     .probe-readout {
       font-size: 0.85rem;
       font-variant-numeric: tabular-nums;
-      min-height: 1lh;
+      min-height: 2lh;
       margin-top: -0.5rem;
       margin-bottom: 0.5rem;
       color: var(--vscode-descriptionForeground, inherit);
     }
+    .probe-readout > span { display: block; }
     .plot-toggle { display: inline-block; font-size: 0.85rem; margin: 0 0.75rem 0.35rem 0; color: var(--vscode-descriptionForeground, inherit); }
     .line-panel { margin: 0 0 0.75rem; }
     .line-axis { font-size: 0.85rem; color: var(--vscode-descriptionForeground, inherit); }
@@ -1312,6 +1317,10 @@ export function renderImagePanelHtml(
       min-width: 5.5em;
       max-width: 40%;
       align-self: flex-start;
+      font-size: 0.75rem;
+      color: var(--vscode-descriptionForeground);
+    }
+    .palette-note {
       font-size: 0.75rem;
       color: var(--vscode-descriptionForeground);
     }

@@ -210,9 +210,14 @@ pub use decode::{DecodedBlock, SampleValue, Samples};
 // The `fieldglass-core` types this crate's own signatures name (#537), so a
 // consumer needs no `fieldglass-core` line of its own. `ByteSource` is what
 // `Tiff::read` reads through and `ByteRange` where a block is; the error and
-// its location are what every `Result` here returns.
+// its location are what every `Result` here returns, `Rule` and `Reference`
+// what a `Problem` cites, and `Finding`, `ReaderAction` and `Severity` what
+// it becomes as a finding (ADR-0022).
 pub use fieldglass_core::projection::{CrsParams, GridGeometry, RasterType};
-pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
+pub use fieldglass_core::{
+    ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, Finding, ReaderAction,
+    Reference, Rule, Severity,
+};
 // What `GeoTiffArrays` hands back through `ArraySource` (#2056): the trait
 // itself, so a caller can call its methods, the group and array descriptions
 // it lists, what it leaves out and why, each band's unpacking, and the
@@ -241,7 +246,7 @@ pub use ifd::{
     ValueLocation,
 };
 pub use image::{Image, Overview};
-pub use problem::{Action, Problem};
+pub use problem::{Action, Problem, RULES};
 
 /// The API this crate keeps internal stays internal (#2056, as #1076 did for
 /// the other format crates): each `compile_fail` block below must fail to
@@ -382,7 +387,7 @@ pub struct Tiff {
     ifds: Vec<Ifd>,
     images: Vec<Image>,
     unattached: Vec<usize>,
-    problems: Vec<Problem>,
+    problems: problem::Kept,
     headers_before_data: bool,
 }
 
@@ -462,9 +467,26 @@ impl Tiff {
 
     /// What was wrong in the file but read past, in chain order. Empty for a
     /// well-formed file. See the [crate docs](crate#malformed-files).
+    ///
+    /// At most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of
+    /// one [`Problem::rule`] are kept, the first found;
+    /// [`problems_not_kept`](Self::problems_not_kept) counts the rest. So
+    /// the list is bounded by the number of rules in [`RULES`] times that
+    /// cap, however many faults a file holds.
     #[must_use]
     pub fn problems(&self) -> &[Problem] {
-        &self.problems
+        &self.problems.problems
+    }
+
+    /// How many problems of `rule` the reader found past those
+    /// [`problems`](Self::problems) keeps. 0 for a rule with no more.
+    ///
+    /// `rule` is one of [`RULES`], as [`Problem::rule`] returns it: rules
+    /// are matched by address, so a [`Rule`] built elsewhere with the same
+    /// id counts 0.
+    #[must_use]
+    pub fn problems_not_kept(&self, rule: &Rule) -> u64 {
+        self.problems.dropped(rule)
     }
 
     /// Whether the file's headers all come before its data, the layout a

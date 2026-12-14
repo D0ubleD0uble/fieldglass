@@ -211,8 +211,10 @@ pub enum Error {
 ///
 /// Every field is `null` when nothing said: a GRIB reader knows the message,
 /// the section and its byte offset, and for a data section the template it
-/// unpacks; a session reading arrays knows the variable. The same fields say
-/// where a validator's finding is (#2003). Built from the reader's
+/// unpacks; a session reading arrays knows the variable. A
+/// [`Finding`](crate::Finding) says where it is with these fields too, and
+/// adds a byte length and an object beside them (ADR-0022). Built from the
+/// reader's
 /// [`fieldglass_core::FieldglassErrorLocation`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

@@ -1016,8 +1016,10 @@ export type ApiError =
  *
  * Every field is `null` when nothing said: a GRIB reader knows the message,
  * the section and its byte offset, and for a data section the template it
- * unpacks; a session reading arrays knows the variable. The same fields say
- * where a validator's finding is (#2003). Built from the reader's
+ * unpacks; a session reading arrays knows the variable. A
+ * `Finding` says where it is with these fields too, and
+ * adds a byte length and an object beside them (ADR-0022). Built from the
+ * reader's
  * `FieldglassErrorLocation`.
  */
 export interface ErrorLocation {
@@ -1184,6 +1186,13 @@ export interface Field {
    */
   truncation: SpectralTruncation | null;
   /**
+   * How the values came from the file (#1973): decoded, synthesized
+   * from spectral coefficients, resampled from HEALPix pixels, or
+   * combined from two fields. `Session::probe` reports it with
+   * every value it reads.
+   */
+  origin: ValueOrigin;
+  /**
    * Range and count over the present cells.
    */
   stats: Stats;
@@ -1222,6 +1231,70 @@ export interface Field {
    * attributes state none (#775).
    */
   units: string | null;
+}
+
+/**
+ * Something a reader found wrong in a file: the rule, where, how bad, and
+ * what the reader did about it.
+ *
+ * The wire form of `Finding`.
+ */
+export interface Finding {
+  /**
+   * The `id` of the rule the file broke. Look it up in
+   * `rules` for its title and references.
+   */
+  rule: string;
+  /**
+   * How bad it is. A finding `Session::findings`
+   * returns has the severity its `action` implies
+   * (`ReaderAction::severity`).
+   */
+  severity: Severity;
+  /**
+   * What the reader did.
+   */
+  action: ReaderAction;
+  /**
+   * Where it is, in the terms an error gives a place.
+   */
+  location: ErrorLocation;
+  /**
+   * How many bytes, from the location's `byteOffset`, the finding covers.
+   * `null` when the reader does not know.
+   */
+  byteLength: number | null;
+  /**
+   * What within the location the finding is about, in the format's own
+   * terms: a TIFF tag (`tag 317`), a store key, an object's path. `null`
+   * when the location says it all.
+   */
+  object: string | null;
+  /**
+   * The value the file has, as text. `null` when there is no one value to
+   * show.
+   */
+  found: string | null;
+  /**
+   * What the rule allows there, as text. `null` when there is no one value
+   * to show.
+   */
+  expected: string | null;
+  /**
+   * What the reader read in place of `found` when it
+   * repaired. `null` otherwise, and when it does not know.
+   */
+  used: string | null;
+  /**
+   * How many more findings of this rule the reader found in the file and
+   * did not list, past the most it lists of one rule. 0 but on the last
+   * finding listed of a rule that had more.
+   */
+  unlisted: number;
+  /**
+   * What was wrong, in words.
+   */
+  message: string;
 }
 
 /**
@@ -1365,6 +1438,12 @@ export interface Georef {
    * Computed from `geometry`, the same geometry that
    * fills `bounds_lonlat`, and never from the corners a container
    * reports. Never `Placement::PredefinedUnresolved`.
+   *
+   * One exception: `Session::place_message` on a message whose
+   * reader refuses to place it reports the
+   * `MessageInfo::placement` that message has,
+   * `Placement::Refused` or `Placement::Unsupported`, whatever its
+   * geometry says (#2103, #2119).
    */
   placement: Placement;
   /**
@@ -1522,7 +1601,9 @@ export interface GridSupport {
    * ICON field placed by its CLAT and CLON: its cells are a list in the
    * order the grid gives them, so a host draws it on a map instead
    * (#2083). `false` too for a grid nothing has placed yet
-   * (`Placement::GridUnresolved`), which nothing draws.
+   * (`Placement::GridUnresolved`), which nothing draws, and for a
+   * message with a `MessageInfo::placement_refusal`, which nothing
+   * draws either (#2103, #2119).
    *
    * Always set by this release. `None` only in an object written by
    * one before 0.7.0, which did not say.
@@ -2567,8 +2648,9 @@ export interface MessageInfo {
    * HEALPix message declares a `no_raster` grid, and its values land on
    * a global lat/lon one, so this is `Placement::Placed`. A HEALPix
    * message whose template places its pixels some way this build does
-   * not is `Placement::Unplaceable` or `Placement::Unsupported`
-   * instead, and `not_placed` says why (#2103).
+   * not is `Placement::Refused` or `Placement::Unsupported`
+   * instead, and `placement_refusal` says
+   * why (#2103, #2119).
    * Always the
    * `Georef::placement` `Session::place_message` reports when
    * that call succeeds; `place_message_agrees_with_decode.rs` holds the
@@ -2835,9 +2917,9 @@ export interface MessageInfo {
    * eccodes GRIB2 sample often state 0 by mistake, and that such data
    * belongs on the standard grid. `None` for a grid placed as the
    * standard one, for one that is not placed
-   * (`not_placed` says why), and for every message
-   * that is not HEALPix. The reader's prose, for showing; it may be
-   * reworded.
+   * (`placement_refusal` says why), and for
+   * every message that is not HEALPix. The reader's prose, for
+   * showing; it may be reworded.
    *
    * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
    * `MessageInfo` back to `verifyMessage`: so the key may be absent on
@@ -2845,36 +2927,6 @@ export interface MessageInfo {
    * `originating_centre_code`.
    */
   gridTurned?: string | null;
-  /**
-   * Why this message's values are not placed, set only when
-   * `Session::decode` refuses them for that reason, and then
-   * in the words the refusal uses (#2103). A host shows it in place of
-   * a render.
-   *
-   * Not every message that is not placed has one, nor every message
-   * `decode` refuses. A grid whose values decode and that still
-   * renders in its own grid coordinates, such as a Gaussian band whose
-   * rows the reader refuses to place, is
-   * `Placement::Unplaceable` with this `None`; a bi-Fourier message,
-   * which `decode` refuses for its packing, has it `None` too.
-   *
-   * Today only a GRIB2 HEALPix grid (§3.150) sets it, when its
-   * template places its pixels some way this build does not: a `Lo`
-   * coded missing, a grid point position other than the pixel
-   * centers, or a scanning mode other than 0.
-   * `placement` is then
-   * `Placement::Unplaceable` when the value is one its code table
-   * reserves or codes missing, so the file is damaged, and
-   * `Placement::Unsupported` when it is a defined value this build
-   * does not place. The reader's prose, for showing; it may be
-   * reworded.
-   *
-   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
-   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
-   * the way in, and the declarations make it optional, as with
-   * `originating_centre_code`.
-   */
-  notPlaced?: string | null;
   /**
    * The originating center's number in WMO Common Code Table C-11, as
    * the message writes it (GRIB2 §1 octets 6-7, GRIB1 PDS octet 5):
@@ -2893,6 +2945,36 @@ export interface MessageInfo {
    * `MessageInfo` this version returns carries it.
    */
   originatingCentreCode?: number | null;
+  /**
+   * Why this message's values are not placed, set only when
+   * `Session::decode` refuses them for that reason, and then
+   * in the words the refusal uses (#2103). A host shows it in place of
+   * a render.
+   *
+   * Set for every message whose `placement` is
+   * `Placement::Refused`. Not every message that is not placed has
+   * one, nor every message `decode` refuses. A grid whose values
+   * decode and that still renders in its own grid coordinates, such as
+   * a Gaussian band whose rows the reader refuses to place, is
+   * `Placement::Unplaceable` with this `None`; a bi-Fourier message,
+   * which `decode` refuses for its packing, has it `None` too.
+   *
+   * Today only a GRIB2 HEALPix grid (§3.150) sets it, when its
+   * template places its pixels some way this build does not: a `Lo`
+   * coded missing, a grid point position other than the pixel
+   * centers, or a scanning mode other than 0.
+   * `placement` is then `Placement::Refused` when
+   * the value is one its code table reserves or codes missing, so the
+   * file is damaged, and `Placement::Unsupported` when it is a
+   * defined value this build does not place (#2119). The reader's
+   * prose, for showing; it may be reworded.
+   *
+   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
+   * the way in, and the declarations make it optional, as with
+   * `originating_centre_code`.
+   */
+  placementRefusal?: string | null;
   /**
    * The sub-center's number, as the message writes it (GRIB2 §1 octets
    * 8-9, GRIB1 PDS octet 26), under the originating center: 0 when
@@ -3026,9 +3108,9 @@ export interface MessageListing {
    */
   countsDisagree: string | null;
   /**
-   * As `MessageInfo::not_placed`. Added in 0.7.0.
+   * As `MessageInfo::placement_refusal`. Added in 0.7.0.
    */
-  notPlaced: string | null;
+  placementRefusal: string | null;
   /**
    * As `MessageInfo::grid_turned`. Added in 0.7.0.
    */
@@ -3114,6 +3196,11 @@ export interface MessageProbe {
    * (`Field::truncation` is set): the full sum at the same cell.
    */
   fullDetail: FullDetail | null;
+  /**
+   * How `value` was obtained: the cell read, and how each field read
+   * there came from the file, both fields of a combined map (#1973).
+   */
+  provenance: ProbeProvenance;
 }
 
 /**
@@ -3156,6 +3243,49 @@ export type OutOfRange =
   | "clamp";
 
 /**
+ * The palette a field is drawn with when the user has chosen none, and
+ * why: what `default_palette` answers (#1972).
+ *
+ * A host applies it only where the user has not chosen: the colormap
+ * when none is picked, and the range when neither end and no center is
+ * given and the scale is linear. `PaletteDefault::apply_to_render` and
+ * `PaletteDefault::apply_to_palette` are that rule for each options type.
+ */
+export interface PaletteDefault {
+  /**
+   * The colormap's name, one of `fieldglass::colormaps()`.
+   */
+  colormap: string;
+  /**
+   * Why the field has a default of its own.
+   */
+  reason: PaletteReason;
+  /**
+   * The low end of the range to draw over, or `null` to take it from
+   * the data. `0` for a direction.
+   */
+  rangeMin: number | null;
+  /**
+   * The high end, as `range_min`. `360` for a
+   * direction.
+   */
+  rangeMax: number | null;
+  /**
+   * The value the range is centered on, or `null` for none: `0` for a
+   * difference, so the range is symmetric about it and its middle
+   * color sits on "no change".
+   */
+  rangeCenter: number | null;
+  /**
+   * Why, worded for the legend beside the map's name: `diverging,
+   * centered on 0: difference` or `cyclic: direction`. Display
+   * wording, which can change in any release; branch on
+   * `reason`.
+   */
+  note: string;
+}
+
+/**
  * Color, decided once in Rust and exported as data.
  */
 export interface PaletteOptions {
@@ -3193,6 +3323,88 @@ export interface PaletteOptions {
    * Linear or log10. Left out or `null`, linear.
    */
   scale?: ScaleMode | null;
+}
+
+/**
+ * Why a field has a default palette of its own (#1972).
+ *
+ * A host shows it beside the legend, so a user who sees a map they did
+ * not choose knows why. A later release may add a reason, as the full
+ * classifier of #1063 would; a host keeps a wording for one it does not
+ * know.
+ */
+export type PaletteReason =
+  /**
+   * A difference of two fields, A − B or B − A: signed about zero, so
+   * it is drawn diverging, centered on 0.
+   */
+  | "difference"
+  /**
+   * A direction, such as the direction a wind blows from: an angle on
+   * a circle, so it is drawn with a cyclic map, on which 359° sits
+   * beside 1°.
+   */
+  | "direction";
+
+/**
+ * What `default_palette` reads about a field: its units, its CF
+ * `standard_name`, the name its GRIB parameter table gives it, what was done
+ * to make it, and the combine that made it, each `None` when there is none.
+ *
+ * A host fills it from what it already holds: `MessageInfo::units`,
+ * `MessageInfo::parameter` and `MessageInfo::fingerprint` for a GRIB
+ * message; `VariableInfo::units`, `standard_name`, `long_name`,
+ * `valid_range` and `cell_methods` for a variable; and the Compare
+ * operation's wire tag when the map is a combine. It passes them as read:
+ * `default_palette` makes every judgment itself.
+ *
+ * `#[non_exhaustive]`: build one with `Default` and the `with_*` setters.
+ */
+export interface PaletteSubject {
+  /**
+   * The variable's CF `cell_methods` (`VariableInfo::cell_methods`),
+   * which says the same for a NetCDF or Zarr variable. `None` for a GRIB
+   * message, or a variable that states none.
+   */
+  cellMethods?: string | null;
+  /**
+   * The combine the field came from, as one of the `value` tags
+   * `fieldglass::combine_ops` lists (`"a_minus_b"`), or `None` for a field
+   * as read. A combine's result is judged by the combine alone.
+   */
+  combineOp?: string | null;
+  /**
+   * The GRIB message's fingerprint (`MessageInfo::fingerprint`), whose
+   * product template and time-range codes say whether the message is a
+   * statistic that is not a value of its parameter, such as a spread.
+   * `None` for a variable. Declared as a message listing returns it, every
+   * key present, since a host passes that back unchanged.
+   */
+  fingerprint?: MessageFingerprint | null;
+  /**
+   * The variable's `long_name`, read in place of the `standard_name` when
+   * it has none.
+   */
+  longName?: string | null;
+  /**
+   * The parameter's name, as its GRIB table gives it
+   * (`MessageInfo::parameter`).
+   */
+  parameter?: string | null;
+  /**
+   * The variable's CF `standard_name`. A GRIB message has none.
+   */
+  standardName?: string | null;
+  /**
+   * The field's units, as the message or the variable states them.
+   */
+  units?: string | null;
+  /**
+   * The variable's valid range in physical units, low end first
+   * (`VariableInfo::valid_range`). A direction whose range is one turn
+   * (−180 to 180, say) is drawn over it rather than over 0 to 360.
+   */
+  validRange?: [number, number] | null;
 }
 
 /**
@@ -3260,9 +3472,9 @@ export type Placement =
    * values are synthesized onto a global lat/lon raster, even though the
    * grid it declares is `no_raster`. A HEALPix message whose template
    * places its pixels some way this build does not is not placed, and
-   * is `Unplaceable` or
-   * `Unsupported` there, never this:
-   * `MessageInfo::not_placed` says why (#2103).
+   * is `Refused` or `Unsupported`
+   * there, never this: `MessageInfo::placement_refusal` says why
+   * (#2103, #2119).
    */
   | "no_raster"
   /**
@@ -3274,16 +3486,6 @@ export type Placement =
    * a NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The
    * grid still renders in its own grid coordinates; it has no position on
    * a map.
-   *
-   * One exception, reported on a `MessageInfo` and by
-   * `Session::place_message`: a GRIB2 HEALPix message whose template
-   * states a value its code table reserves or codes missing (a `Lo`
-   * of all ones, a grid point position or scanning-mode bit the table
-   * reserves). The file is damaged where it says where the pixels go,
-   * and a list of pixels has no grid coordinates to render in, so
-   * nothing draws it and `Session::decode` refuses it.
-   * `MessageInfo::not_placed` says why, and
-   * `GridSupport::source_view` is `false` (#2103).
    */
   | "unplaceable"
   /**
@@ -3303,7 +3505,7 @@ export type Placement =
    * pixel centers, or a scanning mode other than 0. `fieldglass-grib2`
    * decodes its values, and `Session::decode` refuses them, since
    * placing them needs support for that value.
-   * `MessageInfo::not_placed` says which value (#2103).
+   * `MessageInfo::placement_refusal` says which value (#2103).
    */
   | "unsupported"
   /**
@@ -3333,7 +3535,32 @@ export type Placement =
    * `Placed` instead (#420), and
    * `MessageInfo::unstructured_grid` names the grid either way.
    */
-  | "grid_unresolved";
+  | "grid_unresolved"
+  /**
+   * The message states where its grid points go, and the statement is
+   * damaged: a value its code table reserves or codes missing. So
+   * nothing places it, nothing draws it, not even in its own grid
+   * coordinates, and `Session::decode` refuses it.
+   * `MessageInfo::placement_refusal` says why, in the words of that
+   * refusal, and `GridSupport::source_view` is `false` (#2119).
+   *
+   * Unlike `Unplaceable`, nothing renders it in
+   * its own grid coordinates either: a HEALPix grid is a list of
+   * pixels, with no rows and columns of its own. Unlike
+   * `Unsupported`, the statement is not a valid
+   * one this build does not model, so support for more of the format
+   * would not place it; the file is wrong.
+   *
+   * Today only a GRIB2 HEALPix message (§3.150) is reported so, on a
+   * `MessageInfo` and by `Session::place_message`: its `Lo` is all
+   * ones, or its grid point position or a scanning-mode bit is one its
+   * table reserves or codes missing. Its declared
+   * `MessageInfo::grid` is still the HEALPix one, `no_raster`, and
+   * its `supports` is empty too. A grid point position in code table
+   * 3.8's range for local use (192-254) is a defined value, so it is
+   * `Unsupported`, not this.
+   */
+  | "refused";
 
 /**
  * One thing to fetch: which object, which bytes, which chunk or message they
@@ -3443,6 +3670,64 @@ export interface Probe {
    * `None` when the cell is masked.
    */
   value: number | null;
+  /**
+   * How `value` was obtained: the cell read and the field's origin
+   * (#1973).
+   */
+  provenance: ProbeProvenance;
+}
+
+/**
+ * How a probe chose the cell it read (#1973).
+ *
+ * A host should keep a fallback wording, since a later release may add a
+ * variant, such as an interpolation, which may carry data.
+ */
+export type ProbeMethod =
+  /**
+   * The one cell nearest the point, its value unchanged. Every probe
+   * reads this way, on a map drawn with bilinear resampling too.
+   */
+  | "nearest";
+
+/**
+ * How a probe obtained its value (#1973): the cell it read, how it chose
+ * that cell, and how each field it read came from the file. A readout
+ * shows this beside the value.
+ */
+export interface ProbeProvenance {
+  /**
+   * How the cell was chosen.
+   */
+  method: ProbeMethod;
+  /**
+   * The cell read, as `[column, row]` in the field's stored order.
+   * `None` when the point is outside the grid; no field was read then,
+   * and `sources` is empty.
+   */
+  cell: [number, number] | null;
+  /**
+   * The fields read at the cell: one for a single field, and for a
+   * combined map read by `Session::probe_combined` or a host's
+   * combined probe, two, field `a` and then field `b`.
+   */
+  sources: ProbeSource[];
+}
+
+/**
+ * One field a probe read (#1973): how its values were obtained, and
+ * whether it had a value at the cell.
+ */
+export interface ProbeSource {
+  /**
+   * How the field's values came from the file.
+   */
+  origin: ValueOrigin;
+  /**
+   * The field has no value at the cell read: the cell is masked, or
+   * its value is missing.
+   */
+  masked: boolean;
 }
 
 /**
@@ -3744,6 +4029,49 @@ export interface Raster {
 }
 
 /**
+ * What a reader did about a finding.
+ */
+export type ReaderAction =
+  /**
+   * Refused it, with an error.
+   */
+  | "refused"
+  /**
+   * Read it with a value it worked out in place of the one the file has.
+   */
+  | "repaired"
+  /**
+   * Read past it: a value, a tag or the rest of a chain left out.
+   */
+  | "ignored"
+  /**
+   * Read it as written.
+   */
+  | "read_as_written";
+
+/**
+ * One document a `Rule` cites: which part, which edition, and a link to it.
+ *
+ * The wire form of `Reference`.
+ */
+export interface Reference {
+  /**
+   * The document and its section or table, such as "TIFF 6.0 Section 2,
+   * Image File Directory".
+   */
+  label: string;
+  /**
+   * The edition or version cited.
+   */
+  edition: string;
+  /**
+   * A link to that edition's section or table, as deep as the source
+   * allows.
+   */
+  url: string;
+}
+
+/**
  * How a field should be projected and painted.
  *
  * Every choice is typed (#1075): a `Projection`, a `ProjectionPreset`, a
@@ -3919,6 +4247,32 @@ export type Resampling =
   | "bilinear";
 
 /**
+ * A rule of a file format, with the documents it comes from.
+ *
+ * The wire form of `Rule`. A `Finding` names its rule
+ * by `id`, and `rules` lists each rule once, so the title and
+ * references cross once however many findings cite them.
+ */
+export interface Rule {
+  /**
+   * The rule's stable name, lowercase and dot-separated, starting with the
+   * format: `tiff.ifd.chain`. A limit of a reader's own, not a rule of the
+   * format, starts with `fieldglass.`. An id keeps its meaning once
+   * published.
+   */
+  id: string;
+  /**
+   * The rule in one sentence.
+   */
+  title: string;
+  /**
+   * Where the rule is written down. Every rule in `rules` cites at
+   * least one document.
+   */
+  references: Reference[];
+}
+
+/**
  * `core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive
  * `JsonSchema`, so the names are restated here, and
  * `the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.
@@ -3933,6 +4287,26 @@ export type ScaleMode =
    * non-positive value paints as missing.
    */
   | "log10";
+
+/**
+ * How bad a finding is: what the reader's action implies.
+ */
+export type Severity =
+  /**
+   * The reader refused what the finding is about: the file, a message, an
+   * array. Nothing of it was read.
+   */
+  | "fatal"
+  /**
+   * The input was wrong and the reader read it anyway, by changing or
+   * leaving out part of it. What was read is not exactly what the file
+   * says.
+   */
+  | "repaired"
+  /**
+   * The input breaks a rule but was read as written.
+   */
+  | "suspicious";
 
 /**
  * Where one shard's index is: the first range a host fetches of a shard it
@@ -4377,6 +4751,62 @@ export interface UnstructuredGridInfo {
 }
 
 /**
+ * How a field's values came from the file (#1973): what a probe readout
+ * says beside a value, so a reader knows whether the number is one the
+ * file holds.
+ *
+ * A host should keep a fallback wording, since a later release may add a
+ * variant.
+ */
+export type ValueOrigin =
+  /**
+   * Decoded from the file: a present cell's value is one the file
+   * stores, unpacked, and not computed from other values. A NetCDF,
+   * Zarr or GeoTIFF value with a scale and offset applied is decoded
+   * too.
+   */
+  | {
+    kind: "decoded";
+  }
+  /**
+   * Synthesized from a spectral message's spherical-harmonic
+   * coefficients onto the global lat/lon grid. No grid point of the
+   * file holds the value: it is the sum of the waves up to
+   * `truncation` at the cell's point.
+   *
+   * A later release may add a field.
+   */
+  | {
+    kind: "synthesized";
+    /**
+     * The truncation `T` the values carry: `declared`, or lower when
+     * the map is band-limited (#637), as `Field::truncation` then
+     * says.
+     */
+    truncation: number;
+    /**
+     * The truncation the message declares.
+     */
+    declared: number;
+  }
+  /**
+   * Resampled from HEALPix pixels onto the global lat/lon grid: each
+   * cell holds the value of the pixel its point falls in.
+   */
+  | {
+    kind: "resampled";
+  }
+  /**
+   * Computed cell by cell from two fields by
+   * `Session::combine`. `Session::probe_combined`
+   * says how each of the two was obtained (both are behind the `analysis`
+   * feature, so these are not links).
+   */
+  | {
+    kind: "combined";
+  };
+
+/**
  * Decoded values, in whichever element type the source supports.
  */
 export type Values =
@@ -4433,6 +4863,32 @@ export interface VariableInfo {
    * none (#775).
    */
   units: string | null;
+  /**
+   * The variable's CF `standard_name`, trimmed, or `None` when it
+   * states none or a blank one. What a host passes as
+   * `PaletteSubject::standard_name` for the variable's default palette
+   * (#1972).
+   */
+  standardName: string | null;
+  /**
+   * The variable's `long_name`, trimmed, or `None` when it states none
+   * or a blank one: `PaletteSubject::long_name` (#1972).
+   */
+  longName: string | null;
+  /**
+   * The variable's valid range in physical units, low end first:
+   * `valid_range`, or `valid_min` and `valid_max`, unpacked by
+   * `scale_factor` and `add_offset` as its values are. `None` unless
+   * both ends are stated. `PaletteSubject::valid_range` (#1972).
+   */
+  validRange: [number, number] | null;
+  /**
+   * The variable's CF `cell_methods` (§7.3) as written, trimmed, or
+   * `None` when it states none or a blank one: what was done to make
+   * its values, such as `time: mean`. `PaletteSubject::cell_methods`
+   * (#1972).
+   */
+  cellMethods: string | null;
   /**
    * Which axis the file's own conventions say is latitude, when they say
    * so. `None` for a WRF or satellite file, whose horizontal axes are

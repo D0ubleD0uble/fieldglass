@@ -27,7 +27,13 @@ latest master table version and the older definitions of earlier ones
   * The older BUFR Table B and Table D definitions of master table versions 2
     to 30 are generated from the copies of those tables in ecCodes'
     definitions (https://github.com/ecmwf/eccodes), © ECMWF, licensed under the
-    Apache License, Version 2.0. ecCodes' NOTICE is below.
+    Apache License, Version 2.0.
+  * The local BUFR Table B and Table D of DWD (center 78) and ECMWF (center
+    98) are generated from ecCodes' definitions
+    (`definitions/bufr/tables/0/local`), © ECMWF, licensed under the Apache
+    License, Version 2.0.
+
+ecCodes' NOTICE is below.
 
 The `LICENSE.md` of `wmo-im/BUFR4` (v47):
 

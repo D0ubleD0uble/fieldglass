@@ -326,6 +326,8 @@ const CODES_NEEDING_A_STORE = new Set(['not_fetched']);
 
 /** Suite ops this binding has no call for, each with the reason.
  *
+ *  `findings` (ADR-0022, #2003): neither host binds `Session::findings` yet.
+ *
  *  `axisValues` (#1575): the browser module does not bind
  *  `Session::axis_values`, so a page has no way to ask it for an axis's
  *  coordinates. The calendar and the vertical orientation still cross this
@@ -339,6 +341,9 @@ const CODES_NEEDING_A_STORE = new Set(['not_fetched']);
  *  still skip its cases and pass while comparing nothing. */
 const OPS_THIS_BINDING_DOES_NOT_BIND = new Map([
   ['axisValues', 'the browser module has no axisValues call'],
+  // ADR-0022: a method both hosts share is added to tools/check_js_api.py's
+  // SHARED list before either host binds it.
+  ['findings', 'the browser module does not bind Session::findings yet'],
 ]);
 
 /** The listed ops `handle` has a method for: each one is a skip that should
@@ -694,7 +699,7 @@ for (const entry of suite.cases) {
 // The ops that moved into the suite from files of their own (#1683), each with
 // its exact count, so a case that stops reaching this binding is noticed.
 for (const [op, want] of [
-  ['messageListing', 21],
+  ['messageListing', 24],
   ['vectorMismatch', 41],
   ['findMessages', 29],
   ['variable', 10],

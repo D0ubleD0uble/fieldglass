@@ -22,10 +22,11 @@
 //!
 //! The readers get their bytes and check them with these.
 //!
-//! - [`error`], error types and helpers. Currently only has
-//!   [`FieldglassError`], plus [`printable_bytes`], which turns raw bytes into
-//!   readable text for an error message, and [`quoted`], which does the same
-//!   for a name.
+//! - [`error`], error types and helpers: [`FieldglassError`], plus
+//!   [`printable_bytes`], which turns raw bytes into readable text for an
+//!   error message, [`quoted`], which does the same for a name, and the
+//!   [`Rule`], [`Reference`] and [`Finding`] a reader reports when it refuses or repairs
+//!   input.
 //! - [`bytes`], traits a host implements to hand over a file or a store, and
 //!   the types and helpers readers use to read and search through them.
 //! - [`bits`], a bit reader that reads values of any bit width from packed
@@ -140,7 +141,9 @@
 //! fifth, `testing`, is off and only tests turn it on.
 //!
 //! - `render` adds reprojecting, coloring and placing lines on a picture
-//!   (`warp`, `overlay`, `colormap` and `color_table`). Map projections
+//!   (`warp`, `overlay`, `colormap` and `color_table`), and `direction`,
+//!   which tells a direction by its units and name so it can be drawn with a
+//!   cyclic colormap. Map projections
 //!   themselves are always available.
 //! - `analysis` adds contours, CSV export and combining two fields (`contour`,
 //!   `csv` and `combine`). It doesn't need `render`.
@@ -191,6 +194,12 @@ mod data_notices;
 #[cfg(all(test, feature = "render"))]
 mod data_notices_tests;
 pub mod detect;
+// Whether a field is a direction, read from its units and name (#1972).
+// Behind `render` with `colormap`, as it only chooses a field's colors: the
+// umbrella asks it for the default palette, and the GRIB crates' tests sweep
+// their tables with it.
+#[cfg(feature = "render")]
+pub mod direction;
 pub mod error;
 pub mod global_grid;
 pub mod healpix;
@@ -245,7 +254,10 @@ pub use detect::Format;
 pub use detect::detect_format;
 pub use detect::detect_from_bytes;
 pub use detect::{DETECT_WINDOW, HDF5_SIGNATURE, HDF5_SIGNATURE_OFFSETS, find_hdf5_signature};
-pub use error::{FieldglassError, FieldglassErrorLocation, printable_bytes, quoted};
+pub use error::{
+    FINDINGS_PER_RULE, FieldglassError, FieldglassErrorLocation, Finding, ReaderAction, Reference,
+    Rule, Severity, capped, listed, printable_bytes, quoted,
+};
 pub use global_grid::{GlobalGrid, SynthesizedField};
 #[cfg(feature = "render")]
 pub use overlay::{ProjectedPolylines, SourceOverlayTarget, project_polylines};

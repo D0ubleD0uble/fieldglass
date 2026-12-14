@@ -8,7 +8,7 @@
 mod common;
 
 use common::*;
-use fieldglass_geotiff::{FieldglassError, GeoKeyValue, GridGeometry, Tiff};
+use fieldglass_geotiff::{Action, FieldglassError, GeoKeyValue, GridGeometry, Tiff};
 
 /// A key's value as the builder lays it out.
 enum K {
@@ -727,6 +727,20 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
     let b = geometry(&build_file(&[], LATLON, Some(&reversed))).unwrap();
     assert!(a.is_some());
     assert_eq!(a, b);
+    // Read as written, and said: GeoTIFF 1.1 asks for ascending keys.
+    let said = |dir: &[u16]| -> Vec<(Action, &'static str)> {
+        Tiff::read(&build_file(&[], LATLON, Some(dir))[..])
+            .unwrap()
+            .problems()
+            .iter()
+            .map(|p| (p.action(), p.rule().id()))
+            .collect()
+    };
+    assert_eq!(said(&in_order), []);
+    assert_eq!(
+        said(&reversed),
+        [(Action::ReadAsWritten, "geotiff.geokey.order")]
+    );
     // The most keys a directory can count, 65 535, in descending order: all
     // distinct, then the same with the last id repeating the first. A scan
     // per key compares about two billion pairs on the distinct one (6 s in a

@@ -32,6 +32,12 @@ cargo +nightly fuzz run decode corpus/decode --target x86_64-unknown-linux-gnu
 
 The seed corpus under `corpus/scan/` is the crate's five reader fixtures (see
 `../tests/fixtures/NOTICE.md`): DWD SYNOP and TEMP messages, ECMWF cyclone
-tracks, a compressed ensemble message and a hand-built edition 3 message.
+tracks, a compressed ensemble message and a hand-built edition 3 message,
+and two of the local-table fixtures (#2054): ECMWF messages under its local
+tables, and NCEP's DX tables messages, which the scan decodes, with the
+data messages that read with them.
 The seeds under `corpus/decode/` are the decoder's fixtures: the TEMP
-message, and the hand-built operator, replication and divergence messages.
+message, the hand-built operator, replication and divergence messages, and
+the compressed ones: the ensemble track, the SYNOP of 13 stations and the
+compressed cases; and the local-table ones: the DWD SYNOP, the ECMWF local
+messages and the NCEP DX file.

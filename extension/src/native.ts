@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, Placement, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
 export type {
   Addressing,
@@ -43,11 +43,18 @@ export type {
   MessageInfo,
   MessageListing,
   ListedGrid,
+  PaletteDefault,
+  PaletteReason,
+  PaletteSubject,
   Placement,
+  ProbeMethod,
+  ProbeProvenance,
+  ProbeSource,
   RangeRefusal,
   SliceRequest,
   SourceFormat,
   Unreadable,
+  ValueOrigin,
   DimensionInfo,
   VariableInfo,
   VectorMismatch,
@@ -68,7 +75,17 @@ export interface DimensionMeta {
 export interface AttributeMeta {
   name: string;
   ncType: string;
+  /** The value on one line. A list of several strings is its CDL, as
+   *  `ncdump` prints it: each element quoted and escaped, joined by `", "`. */
   value: string;
+  /** Each string of an attribute holding two or more, as the file stores
+   *  them, with no quotes or escapes (#1733); empty for any other attribute.
+   *  At most the first 512: `elementCount` says how many there are. The
+   *  metadata pages show these one at a time. */
+  elements: string[];
+  /** How many strings the attribute holds when it holds two or more; 0 for
+   *  any other attribute. */
+  elementCount: number;
 }
 
 export interface VariableMeta {
@@ -223,7 +240,7 @@ export interface RenderOptions {
 export interface ColormapInfo {
   name: string;
   label: string;
-  kind: "sequential" | "diverging";
+  kind: "sequential" | "diverging" | "cyclic";
   stops: string[];
 }
 
@@ -342,6 +359,10 @@ export interface ProbeResult {
    *  `lat` and `lon` are then `null`. `false` wherever the cell has a position,
    *  for a grid nothing places, and in a reprojected view. */
   offEarth: boolean;
+  /** How `value` was obtained (#1973): the cell read and how it was chosen,
+   *  and how each field read there came from the file, a combined map's two
+   *  included. The readout's second line is written from this alone. */
+  provenance: ProbeProvenance;
 }
 
 /** One line through a variable — a vertical profile or a time series at a cell
@@ -683,6 +704,12 @@ export interface FieldglassNative {
   parseColorTable(text: string): ParsedColorTable;
   /** The field-combine op vocabulary, in menu order (#342). */
   combineOps(): CombineOpInfo[];
+  /** The palette a field is drawn with when the user has chosen none, or
+   *  `null` when it has none of its own (#1972): a difference gets `balance`
+   *  centered on 0, a direction `phase` over 0 to 360. Rust's rule, which the
+   *  browser module's `defaultPalette` answers by too. Throws
+   *  `invalid_option` for an unknown `combineOp` or key. */
+  defaultPalette(subject: PaletteSubject): PaletteDefault | null;
   /** The message table's label for a `MessageInfo.packing` identifier, e.g.
    *  `"Second-order (SPD-2)"`; an identifier with no label comes back as
    *  itself. */

@@ -4546,6 +4546,9 @@ pub struct PixelProbe {
     /// places, and for a reprojected view, where a pixel off the Earth is no
     /// pixel at all and the probe is `None`.
     pub off_earth: bool,
+    /// How the cell was chosen (#1973): the one nearest the pixel's point,
+    /// as a nearest warp paints it, whatever resampling drew the map.
+    pub method: crate::api::ProbeMethod,
 }
 
 /// [`PixelProbe::cell_step`] for cell `(gi, gj)`, read off the family's forward
@@ -4704,6 +4707,7 @@ pub fn probe_pixel(
                 grid_j: Some(gj as i32),
                 cell_step,
                 off_earth,
+                method: crate::api::ProbeMethod::Nearest,
             }))
         }
         TargetKind::Warp(target) => {
@@ -4787,6 +4791,7 @@ fn warp_probe(
             grid_j: Some(gj as i32),
             cell_step: local_cell_step_on(geometry, (ni, nj), gi, gj),
             off_earth: false,
+            method: crate::api::ProbeMethod::Nearest,
         },
         None => PixelProbe {
             lat: Some(lat),
@@ -4796,6 +4801,7 @@ fn warp_probe(
             grid_j: None,
             cell_step: None,
             off_earth: false,
+            method: crate::api::ProbeMethod::Nearest,
         },
     }
 }

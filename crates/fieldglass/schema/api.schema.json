@@ -982,7 +982,7 @@
       ]
     },
     "ErrorLocation": {
-      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::FieldglassErrorLocation`].",
+      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. A\n[`Finding`](crate::Finding) says where it is with these fields too, and\nadds a byte length and an object beside them (ADR-0022). Built from the\nreader's\n[`fieldglass_core::FieldglassErrorLocation`].",
       "properties": {
         "byteOffset": {
           "description": "Where the failing part starts, within the bytes the reader was given:\nthe section's first byte when [`section`](Self::section) is known,\nelse the message's. For a reader opened on one message it counts from\nthat message's start, not the file's.",
@@ -1181,6 +1181,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "origin": {
+          "$ref": "#/$defs/ValueOrigin",
+          "description": "How the values came from the file (#1973): decoded, synthesized\nfrom spectral coefficients, resampled from HEALPix pixels, or\ncombined from two fields. [`crate::Session::probe`] reports it with\nevery value it reads."
+        },
         "parameter": {
           "description": "The parameter's name, as the table that resolved it states it.\n\n# The unresolved-parameter contract\n\nWhen no table in this build resolves the message's parameter codes,\nthis is `Parameter <codes>` — the numeric codes that went\nunresolved, slash-separated, outermost first:\n\n| Format | Rendering | Codes |\n|---|---|---|\n| GRIB2 | `Parameter 209/10/0` | discipline / category / number |\n| GRIB1 | `Parameter 98/128/210` | center / table version / id |\n\nThe codes rather than a bare `\"Unknown\"` because they are the only\nthing that tells a user *which* table is missing, and no other field\ncarries them all: the discipline is a Code Table 0.0 *name*, and\nonly `Discipline <n>` for a discipline no table defines. This is\nthe string every host shows — the umbrella, the\nwasm binding and the napi binding all render it from the format\ncrate's own `unresolved_parameter` (#633).\n\n`None` only when the message has no parameter codes to name at all,\nwhich is a GRIB2 product template carrying no horizontal product\ncommon (#775). [`units`](Self::units) is `None` in both cases — an\nunresolved parameter has a name to show but no unit to state.",
           "type": [
@@ -1222,9 +1226,92 @@
         "nj",
         "georef",
         "truncation",
+        "origin",
         "stats",
         "parameter",
         "units"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "description": "Something a reader found wrong in a file: the rule, where, how bad, and\nwhat the reader did about it.\n\nThe wire form of [`fieldglass_core::Finding`].",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ReaderAction",
+          "description": "What the reader did."
+        },
+        "byteLength": {
+          "description": "How many bytes, from the location's `byteOffset`, the finding covers.\n`null` when the reader does not know.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "expected": {
+          "description": "What the rule allows there, as text. `null` when there is no one value\nto show.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "found": {
+          "description": "The value the file has, as text. `null` when there is no one value to\nshow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/ErrorLocation",
+          "description": "Where it is, in the terms an error gives a place."
+        },
+        "message": {
+          "description": "What was wrong, in words.",
+          "type": "string"
+        },
+        "object": {
+          "description": "What within the location the finding is about, in the format's own\nterms: a TIFF tag (`tag 317`), a store key, an object's path. `null`\nwhen the location says it all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "The [`id`](Rule::id) of the rule the file broke. Look it up in\n[`rules`] for its title and references.",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "description": "How bad it is. A finding [`Session::findings`](crate::Session::findings)\nreturns has the severity its [`action`](Self::action) implies\n([`ReaderAction::severity`])."
+        },
+        "unlisted": {
+          "description": "How many more findings of this rule the reader found in the file and\ndid not list, past the most it lists of one rule. 0 but on the last\nfinding listed of a rule that had more.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used": {
+          "description": "What the reader read in place of [`found`](Self::found) when it\nrepaired. `null` otherwise, and when it does not know.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rule",
+        "severity",
+        "action",
+        "location",
+        "byteLength",
+        "object",
+        "found",
+        "expected",
+        "used",
+        "unlisted",
+        "message"
       ],
       "type": "object"
     },
@@ -1332,7 +1419,7 @@
         },
         "placement": {
           "$ref": "#/$defs/Placement",
-          "description": "Whether this grid can be placed on the Earth, and why not — the\nreason a `null` [`corners`](Self::corners) or\n[`bounds_lonlat`](Self::bounds_lonlat) is `null` (#776).\n\nComputed from [`geometry`](Self::geometry), the same geometry that\nfills `bounds_lonlat`, and never from the corners a container\nreports. Never [`Placement::PredefinedUnresolved`]."
+          "description": "Whether this grid can be placed on the Earth, and why not — the\nreason a `null` [`corners`](Self::corners) or\n[`bounds_lonlat`](Self::bounds_lonlat) is `null` (#776).\n\nComputed from [`geometry`](Self::geometry), the same geometry that\nfills `bounds_lonlat`, and never from the corners a container\nreports. Never [`Placement::PredefinedUnresolved`].\n\nOne exception: `Session::place_message` on a message whose\nreader refuses to place it reports the\n[`MessageInfo::placement`] that message has,\n[`Placement::Refused`] or [`Placement::Unsupported`], whatever its\ngeometry says (#2103, #2119)."
         },
         "pointsPerRow": {
           "description": "Points per row for a **reduced** grid — `PL`, the number of values\neach row really holds — and `None` for every other family (#244).\n\nA reduced grid's [`geometry`](Self::geometry) is its regular\nsibling's, widened to the widest row, which is what lets it reproject\nlike any other grid. The file's own points are fewer: an N32 reduced\nGaussian grid holds 6,114 values that the widened raster spreads over\n8,192 cells by repeating each short row's values. Anything that\nreports individual points rather than painting the raster needs this\nto report the file's.",
@@ -1419,7 +1506,7 @@
         },
         "sourceView": {
           "default": null,
-          "description": "The grid is a picture as it is stored: `Session::render` and a\nrender to the `\"source\"` target paint cell `(i, j)` at pixel\n`(i, j)`.\n\n`false` for a lookup grid with a single row or column, such as an\nICON field placed by its CLAT and CLON: its cells are a list in the\norder the grid gives them, so a host draws it on a map instead\n(#2083). `false` too for a grid nothing has placed yet\n([`Placement::GridUnresolved`]), which nothing draws.\n\nAlways set by this release. `None` only in an object written by\none before 0.7.0, which did not say.",
+          "description": "The grid is a picture as it is stored: `Session::render` and a\nrender to the `\"source\"` target paint cell `(i, j)` at pixel\n`(i, j)`.\n\n`false` for a lookup grid with a single row or column, such as an\nICON field placed by its CLAT and CLON: its cells are a list in the\norder the grid gives them, so a host draws it on a map instead\n(#2083). `false` too for a grid nothing has placed yet\n([`Placement::GridUnresolved`]), which nothing draws, and for a\nmessage with a [`MessageInfo::placement_refusal`], which nothing\ndraws either (#2103, #2119).\n\nAlways set by this release. `None` only in an object written by\none before 0.7.0, which did not say.",
           "type": [
             "boolean",
             "null"
@@ -2606,7 +2693,7 @@
         },
         "gridTurned": {
           "default": null,
-          "description": "Set when the message's values are drawn turned from where the\nstandard form of its grid would put them, which nothing on a map\nshows (#2103). A host shows it beside the map.\n\nA GRIB2 HEALPix grid (§3.150) states `Lo`, the longitude of its\nfirst rhomboid's center line. The standard grid has it at 45°, and\na grid stating another value is placed turned eastward by\n`Lo − 45` (#2061). This names `Lo` and how far and which way the\ngrid is turned. When `Lo` is 0 it adds that files written from the\neccodes GRIB2 sample often state 0 by mistake, and that such data\nbelongs on the standard grid. `None` for a grid placed as the\nstandard one, for one that is not placed\n([`not_placed`](Self::not_placed) says why), and for every message\nthat is not HEALPix. The reader's prose, for showing; it may be\nreworded.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code).",
+          "description": "Set when the message's values are drawn turned from where the\nstandard form of its grid would put them, which nothing on a map\nshows (#2103). A host shows it beside the map.\n\nA GRIB2 HEALPix grid (§3.150) states `Lo`, the longitude of its\nfirst rhomboid's center line. The standard grid has it at 45°, and\na grid stating another value is placed turned eastward by\n`Lo − 45` (#2061). This names `Lo` and how far and which way the\ngrid is turned. When `Lo` is 0 it adds that files written from the\neccodes GRIB2 sample often state 0 by mistake, and that such data\nbelongs on the standard grid. `None` for a grid placed as the\nstandard one, for one that is not placed\n([`placement_refusal`](Self::placement_refusal) says why), and for\nevery message that is not HEALPix. The reader's prose, for\nshowing; it may be reworded.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code).",
           "type": [
             "string",
             "null"
@@ -2636,15 +2723,6 @@
             "string",
             "null"
           ]
-        },
-        "notPlaced": {
-          "default": null,
-          "description": "Why this message's values are not placed, set only when\n[`crate::Session::decode`] refuses them for that reason, and then\nin the words the refusal uses (#2103). A host shows it in place of\na render.\n\nNot every message that is not placed has one, nor every message\n`decode` refuses. A grid whose values decode and that still\nrenders in its own grid coordinates, such as a Gaussian band whose\nrows the reader refuses to place, is\n[`Placement::Unplaceable`] with this `None`; a bi-Fourier message,\nwhich `decode` refuses for its packing, has it `None` too.\n\nToday only a GRIB2 HEALPix grid (§3.150) sets it, when its\ntemplate places its pixels some way this build does not: a `Lo`\ncoded missing, a grid point position other than the pixel\ncenters, or a scanning mode other than 0.\n[`placement`](Self::placement) is then\n[`Placement::Unplaceable`] when the value is one its code table\nreserves or codes missing, so the file is damaged, and\n[`Placement::Unsupported`] when it is a defined value this build\ndoes not place. The reader's prose, for showing; it may be\nreworded.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code).",
-          "type": [
-            "string",
-            "null"
-          ],
-          "x-fieldglass-added-in": "0.7.0"
         },
         "offsetBytes": {
           "description": "Byte offset of the message's first byte within the container, so a\nhost can range-fetch this message alone on a later visit.\n\nFor a field of a GRIB2 message that carries several, the message's\noffset, which every field of it shares: see\n[`field_in_message`](Self::field_in_message).",
@@ -2684,7 +2762,16 @@
         },
         "placement": {
           "$ref": "#/$defs/Placement",
-          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. A HEALPix\nmessage whose template places its pixels some way this build does\nnot is [`Placement::Unplaceable`] or [`Placement::Unsupported`]\ninstead, and [`not_placed`](Self::not_placed) says why (#2103).\nAlways the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nA GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in\nits `grid` when this session has no coordinates for it: its values\ndecode, and its positions are in another file. With coordinates\nthat match it, from the same file or attached, it is placed like any\nother grid. [`unstructured_grid`](Self::unstructured_grid) names the\ngrid in both cases.\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
+          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. A HEALPix\nmessage whose template places its pixels some way this build does\nnot is [`Placement::Refused`] or [`Placement::Unsupported`]\ninstead, and [`placement_refusal`](Self::placement_refusal) says\nwhy (#2103, #2119).\nAlways the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nA GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in\nits `grid` when this session has no coordinates for it: its values\ndecode, and its positions are in another file. With coordinates\nthat match it, from the same file or attached, it is placed like any\nother grid. [`unstructured_grid`](Self::unstructured_grid) names the\ngrid in both cases.\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
+        },
+        "placementRefusal": {
+          "default": null,
+          "description": "Why this message's values are not placed, set only when\n[`crate::Session::decode`] refuses them for that reason, and then\nin the words the refusal uses (#2103). A host shows it in place of\na render.\n\nSet for every message whose [`placement`](Self::placement) is\n[`Placement::Refused`]. Not every message that is not placed has\none, nor every message `decode` refuses. A grid whose values\ndecode and that still renders in its own grid coordinates, such as\na Gaussian band whose rows the reader refuses to place, is\n[`Placement::Unplaceable`] with this `None`; a bi-Fourier message,\nwhich `decode` refuses for its packing, has it `None` too.\n\nToday only a GRIB2 HEALPix grid (§3.150) sets it, when its\ntemplate places its pixels some way this build does not: a `Lo`\ncoded missing, a grid point position other than the pixel\ncenters, or a scanning mode other than 0.\n[`placement`](Self::placement) is then [`Placement::Refused`] when\nthe value is one its code table reserves or codes missing, so the\nfile is damaged, and [`Placement::Unsupported`] when it is a\ndefined value this build does not place (#2119). The reader's\nprose, for showing; it may be reworded.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.7.0"
         },
         "referenceTime": {
           "description": "Reference (analysis) time as RFC 3339. Every GRIB message states\none, in its §1 (GRIB2) or PDS (GRIB1).",
@@ -2901,13 +2988,6 @@
             "null"
           ]
         },
-        "notPlaced": {
-          "description": "As [`MessageInfo::not_placed`]. Added in 0.7.0.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "offsetBytes": {
           "description": "As [`MessageInfo::offset_bytes`].",
           "format": "uint64",
@@ -2945,6 +3025,13 @@
         "placement": {
           "$ref": "#/$defs/Placement",
           "description": "As [`MessageInfo::placement`]."
+        },
+        "placementRefusal": {
+          "description": "As [`MessageInfo::placement_refusal`]. Added in 0.7.0.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "referenceTime": {
           "description": "As [`MessageInfo::reference_time`].",
@@ -3045,7 +3132,7 @@
         "sizeLabel",
         "truncation",
         "countsDisagree",
-        "notPlaced",
+        "placementRefusal",
         "gridTurned",
         "ensembleMember",
         "derivedForecast",
@@ -3095,6 +3182,10 @@
           "format": "double",
           "type": "number"
         },
+        "provenance": {
+          "$ref": "#/$defs/ProbeProvenance",
+          "description": "How `value` was obtained: the cell read, and how each field read\nthere came from the file, both fields of a combined map (#1973)."
+        },
         "value": {
           "description": "The decoded field's value at the cell — what the map shows there.\n`None` when the cell is masked.",
           "format": "double",
@@ -3110,7 +3201,8 @@
         "i",
         "j",
         "value",
-        "fullDetail"
+        "fullDetail",
+        "provenance"
       ],
       "type": "object"
     },
@@ -3138,6 +3230,56 @@
           "type": "string"
         }
       ]
+    },
+    "PaletteDefault": {
+      "description": "The palette a field is drawn with when the user has chosen none, and\nwhy: what [`crate::default_palette`] answers (#1972).\n\nA host applies it only where the user has not chosen: the colormap\nwhen none is picked, and the range when neither end and no center is\ngiven and the scale is linear. [`PaletteDefault::apply_to_render`] and\n[`PaletteDefault::apply_to_palette`] are that rule for each options type.",
+      "properties": {
+        "colormap": {
+          "description": "The colormap's name, one of `fieldglass::colormaps()`.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Why, worded for the legend beside the map's name: `diverging,\ncentered on 0: difference` or `cyclic: direction`. Display\nwording, which can change in any release; branch on\n[`reason`](Self::reason).",
+          "type": "string"
+        },
+        "rangeCenter": {
+          "description": "The value the range is centered on, or `null` for none: `0` for a\ndifference, so the range is symmetric about it and its middle\ncolor sits on \"no change\".",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rangeMax": {
+          "description": "The high end, as [`range_min`](Self::range_min). `360` for a\ndirection.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rangeMin": {
+          "description": "The low end of the range to draw over, or `null` to take it from\nthe data. `0` for a direction.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/PaletteReason",
+          "description": "Why the field has a default of its own."
+        }
+      },
+      "required": [
+        "colormap",
+        "reason",
+        "rangeMin",
+        "rangeMax",
+        "rangeCenter",
+        "note"
+      ],
+      "type": "object"
     },
     "PaletteOptions": {
       "additionalProperties": false,
@@ -3212,6 +3354,95 @@
       },
       "type": "object"
     },
+    "PaletteReason": {
+      "description": "Why a field has a default palette of its own (#1972).\n\nA host shows it beside the legend, so a user who sees a map they did\nnot choose knows why. A later release may add a reason, as the full\nclassifier of #1063 would; a host keeps a wording for one it does not\nknow.",
+      "oneOf": [
+        {
+          "const": "difference",
+          "description": "A difference of two fields, A − B or B − A: signed about zero, so\nit is drawn diverging, centered on 0.",
+          "type": "string"
+        },
+        {
+          "const": "direction",
+          "description": "A direction, such as the direction a wind blows from: an angle on\na circle, so it is drawn with a cyclic map, on which 359° sits\nbeside 1°.",
+          "type": "string"
+        }
+      ]
+    },
+    "PaletteSubject": {
+      "additionalProperties": false,
+      "description": "What [`default_palette`] reads about a field: its units, its CF\n`standard_name`, the name its GRIB parameter table gives it, what was done\nto make it, and the combine that made it, each `None` when there is none.\n\nA host fills it from what it already holds: `MessageInfo::units`,\n`MessageInfo::parameter` and `MessageInfo::fingerprint` for a GRIB\nmessage; `VariableInfo::units`, `standard_name`, `long_name`,\n`valid_range` and `cell_methods` for a variable; and the Compare\noperation's wire tag when the map is a combine. It passes them as read:\n[`default_palette`] makes every judgment itself.\n\n`#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.",
+      "properties": {
+        "cellMethods": {
+          "description": "The variable's CF `cell_methods` (`VariableInfo::cell_methods`),\nwhich says the same for a NetCDF or Zarr variable. `None` for a GRIB\nmessage, or a variable that states none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "combineOp": {
+          "description": "The combine the field came from, as one of the `value` tags\n`fieldglass::combine_ops` lists (`\"a_minus_b\"`), or `None` for a field\nas read. A combine's result is judged by the combine alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageFingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The GRIB message's fingerprint (`MessageInfo::fingerprint`), whose\nproduct template and time-range codes say whether the message is a\nstatistic that is not a value of its parameter, such as a spread.\n`None` for a variable. Declared as a message listing returns it, every\nkey present, since a host passes that back unchanged."
+        },
+        "longName": {
+          "description": "The variable's `long_name`, read in place of the `standard_name` when\nit has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parameter": {
+          "description": "The parameter's name, as its GRIB table gives it\n(`MessageInfo::parameter`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standardName": {
+          "description": "The variable's CF `standard_name`. A GRIB message has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "units": {
+          "description": "The field's units, as the message or the variable states them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "validRange": {
+          "description": "The variable's valid range in physical units, low end first\n(`VariableInfo::valid_range`). A direction whose range is one turn\n(−180 to 180, say) is drawn over it rather than over 0 to 360.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ParameterId": {
       "additionalProperties": false,
       "description": "A WMO parameter's identity, as GRIB2 numbers it.\n\nThree octets and nothing else, because that is what a request is stored as\nand what both sidecar vocabularies have to resolve *to* for a query written\nonce to match on either.\n\nAn unknown key is refused when one is read: it sits inside a query, where a\nmisspelt octet must be an error rather than a silently different parameter.",
@@ -3255,17 +3486,17 @@
         },
         {
           "const": "no_raster",
-          "description": "There is genuinely nothing to place: the family carries no grid\npoints of its own (spectral coefficients, HEALPix pixels, bi-Fourier\ncoefficients), the grid declares zero columns or rows, or the\nmessage states no grid at all (GRIB1 predefined grid 255).\n\nNot \"this build cannot read the grid\": a template this build does not\nmodel is [`Unsupported`](Self::Unsupported), and a raster with no\nusable projection is [`Unplaceable`](Self::Unplaceable). Those two\nhave grid points; this one has none.\n\nOn a [`MessageInfo`] this is about where the *values* land, so a\nspectral or HEALPix message is [`Placed`](Self::Placed) there: its\nvalues are synthesized onto a global lat/lon raster, even though the\ngrid it declares is `no_raster`. A HEALPix message whose template\nplaces its pixels some way this build does not is not placed, and\nis [`Unplaceable`](Self::Unplaceable) or\n[`Unsupported`](Self::Unsupported) there, never this:\n[`MessageInfo::not_placed`] says why (#2103).",
+          "description": "There is genuinely nothing to place: the family carries no grid\npoints of its own (spectral coefficients, HEALPix pixels, bi-Fourier\ncoefficients), the grid declares zero columns or rows, or the\nmessage states no grid at all (GRIB1 predefined grid 255).\n\nNot \"this build cannot read the grid\": a template this build does not\nmodel is [`Unsupported`](Self::Unsupported), and a raster with no\nusable projection is [`Unplaceable`](Self::Unplaceable). Those two\nhave grid points; this one has none.\n\nOn a [`MessageInfo`] this is about where the *values* land, so a\nspectral or HEALPix message is [`Placed`](Self::Placed) there: its\nvalues are synthesized onto a global lat/lon raster, even though the\ngrid it declares is `no_raster`. A HEALPix message whose template\nplaces its pixels some way this build does not is not placed, and\nis [`Refused`](Self::Refused) or [`Unsupported`](Self::Unsupported)\nthere, never this: [`MessageInfo::placement_refusal`] says why\n(#2103, #2119).",
           "type": "string"
         },
         {
           "const": "unplaceable",
-          "description": "There is a raster, and nothing places any of it on the Earth: a\npolar stereographic grid stating a zero grid step, a Lambert cone\nwhose standard parallels are both on the equator, a first point the\nforward map sends to infinity, a §3.90 camera that sees no Earth, a\nGRIB2 rotation or scale factor that is not a finite number (#823), or\na NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The\ngrid still renders in its own grid coordinates; it has no position on\na map.\n\nOne exception, reported on a [`MessageInfo`] and by\n`Session::place_message`: a GRIB2 HEALPix message whose template\nstates a value its code table reserves or codes missing (a `Lo`\nof all ones, a grid point position or scanning-mode bit the table\nreserves). The file is damaged where it says where the pixels go,\nand a list of pixels has no grid coordinates to render in, so\nnothing draws it and `Session::decode` refuses it.\n[`MessageInfo::not_placed`] says why, and\n[`GridSupport::source_view`] is `false` (#2103).",
+          "description": "There is a raster, and nothing places any of it on the Earth: a\npolar stereographic grid stating a zero grid step, a Lambert cone\nwhose standard parallels are both on the equator, a first point the\nforward map sends to infinity, a §3.90 camera that sees no Earth, a\nGRIB2 rotation or scale factor that is not a finite number (#823), or\na NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The\ngrid still renders in its own grid coordinates; it has no position on\na map.",
           "type": "string"
         },
         {
           "const": "unsupported",
-          "description": "The message declares a grid in a template this build does not model\n(a GRIB2 §3 template such as 3.4, a GRIB1 data representation type\nsuch as 90), so the grid has points and this build knows neither\ntheir shape nor where they are.\n\nKept apart from [`NoRaster`](Self::NoRaster) because the reasons\ndiffer and so does what fixes them: nothing makes a spectral field a\nraster, and support for the template would make this one placeable.\nNothing decodes it today, so a host offers no render.\n\nA GRIB2 HEALPix message is reported so on a [`MessageInfo`] and by\n`Session::place_message` when its template states a defined value\nthis build does not place: a grid point position other than the\npixel centers, or a scanning mode other than 0. `fieldglass-grib2`\ndecodes its values, and `Session::decode` refuses them, since\nplacing them needs support for that value.\n[`MessageInfo::not_placed`] says which value (#2103).",
+          "description": "The message declares a grid in a template this build does not model\n(a GRIB2 §3 template such as 3.4, a GRIB1 data representation type\nsuch as 90), so the grid has points and this build knows neither\ntheir shape nor where they are.\n\nKept apart from [`NoRaster`](Self::NoRaster) because the reasons\ndiffer and so does what fixes them: nothing makes a spectral field a\nraster, and support for the template would make this one placeable.\nNothing decodes it today, so a host offers no render.\n\nA GRIB2 HEALPix message is reported so on a [`MessageInfo`] and by\n`Session::place_message` when its template states a defined value\nthis build does not place: a grid point position other than the\npixel centers, or a scanning mode other than 0. `fieldglass-grib2`\ndecodes its values, and `Session::decode` refuses them, since\nplacing them needs support for that value.\n[`MessageInfo::placement_refusal`] says which value (#2103).",
           "type": "string"
         },
         {
@@ -3276,6 +3507,11 @@
         {
           "const": "grid_unresolved",
           "description": "A grid whose points are positioned by coordinates outside the\nmessage, and this session has none for it: a GRIB2 §3.101 general\nunstructured grid, such as DWD's ICON, which names its grid by a\nUUID and a grid number and carries no positions (ADR-0019).\n\nUnlike [`Unsupported`](Self::Unsupported), this build reads the\ntemplate, and its values decode: one row of cells, in the order the\ngrid lists its points, so statistics and the matrix export work.\nNothing that needs a position does, and a host offers no render.\nThe coordinates are in a file the user can supply: for ICON, the\nCLAT and CLON messages DWD publishes beside every field, or the\ngrid's NetCDF file (#1988). When they are in the same file, or a\nhost hands them to `Session::attach_grid`, the field is\n[`Placed`](Self::Placed) instead (#420), and\n[`MessageInfo::unstructured_grid`] names the grid either way.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "The message states where its grid points go, and the statement is\ndamaged: a value its code table reserves or codes missing. So\nnothing places it, nothing draws it, not even in its own grid\ncoordinates, and `Session::decode` refuses it.\n[`MessageInfo::placement_refusal`] says why, in the words of that\nrefusal, and [`GridSupport::source_view`] is `false` (#2119).\n\nUnlike [`Unplaceable`](Self::Unplaceable), nothing renders it in\nits own grid coordinates either: a HEALPix grid is a list of\npixels, with no rows and columns of its own. Unlike\n[`Unsupported`](Self::Unsupported), the statement is not a valid\none this build does not model, so support for more of the format\nwould not place it; the file is wrong.\n\nToday only a GRIB2 HEALPix message (§3.150) is reported so, on a\n[`MessageInfo`] and by `Session::place_message`: its `Lo` is all\nones, or its grid point position or a scanning-mode bit is one its\ntable reserves or codes missing. Its declared\n[`MessageInfo::grid`] is still the HEALPix one, `no_raster`, and\nits `supports` is empty too. A grid point position in code table\n3.8's range for local use (192-254) is a defined value, so it is\n[`Unsupported`](Self::Unsupported), not this.",
           "type": "string"
         }
       ]
@@ -3411,6 +3647,10 @@
           "format": "double",
           "type": "number"
         },
+        "provenance": {
+          "$ref": "#/$defs/ProbeProvenance",
+          "description": "How `value` was obtained: the cell read and the field's origin\n(#1973)."
+        },
         "value": {
           "description": "`None` when the cell is masked.",
           "format": "double",
@@ -3425,7 +3665,72 @@
         "lon",
         "i",
         "j",
-        "value"
+        "value",
+        "provenance"
+      ],
+      "type": "object"
+    },
+    "ProbeMethod": {
+      "description": "How a probe chose the cell it read (#1973).\n\nA host should keep a fallback wording, since a later release may add a\nvariant, such as an interpolation, which may carry data.",
+      "oneOf": [
+        {
+          "const": "nearest",
+          "description": "The one cell nearest the point, its value unchanged. Every probe\nreads this way, on a map drawn with bilinear resampling too.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProbeProvenance": {
+      "description": "How a probe obtained its value (#1973): the cell it read, how it chose\nthat cell, and how each field it read came from the file. A readout\nshows this beside the value.",
+      "properties": {
+        "cell": {
+          "description": "The cell read, as `[column, row]` in the field's stored order.\n`None` when the point is outside the grid; no field was read then,\nand [`sources`](Self::sources) is empty.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/ProbeMethod",
+          "description": "How the cell was chosen."
+        },
+        "sources": {
+          "description": "The fields read at the cell: one for a single field, and for a\ncombined map read by `Session::probe_combined` or a host's\ncombined probe, two, field `a` and then field `b`.",
+          "items": {
+            "$ref": "#/$defs/ProbeSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "method",
+        "cell",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "ProbeSource": {
+      "description": "One field a probe read (#1973): how its values were obtained, and\nwhether it had a value at the cell.",
+      "properties": {
+        "masked": {
+          "description": "The field has no value at the cell read: the cell is masked, or\nits value is missing.",
+          "type": "boolean"
+        },
+        "origin": {
+          "$ref": "#/$defs/ValueOrigin",
+          "description": "How the field's values came from the file."
+        }
+      },
+      "required": [
+        "origin",
+        "masked"
       ],
       "type": "object"
     },
@@ -3750,6 +4055,54 @@
       ],
       "type": "object"
     },
+    "ReaderAction": {
+      "description": "What a reader did about a finding.",
+      "oneOf": [
+        {
+          "const": "refused",
+          "description": "Refused it, with an error.",
+          "type": "string"
+        },
+        {
+          "const": "repaired",
+          "description": "Read it with a value it worked out in place of the one the file has.",
+          "type": "string"
+        },
+        {
+          "const": "ignored",
+          "description": "Read past it: a value, a tag or the rest of a chain left out.",
+          "type": "string"
+        },
+        {
+          "const": "read_as_written",
+          "description": "Read it as written.",
+          "type": "string"
+        }
+      ]
+    },
+    "Reference": {
+      "description": "One document a [`Rule`] cites: which part, which edition, and a link to it.\n\nThe wire form of [`fieldglass_core::Reference`].",
+      "properties": {
+        "edition": {
+          "description": "The edition or version cited.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The document and its section or table, such as \"TIFF 6.0 Section 2,\nImage File Directory\".",
+          "type": "string"
+        },
+        "url": {
+          "description": "A link to that edition's section or table, as deep as the source\nallows.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "edition",
+        "url"
+      ],
+      "type": "object"
+    },
     "RenderOptions": {
       "additionalProperties": false,
       "description": "How a field should be projected and painted.\n\nEvery choice is typed (#1075): a [`Projection`], a [`ProjectionPreset`], a\n[`Resampling`], an [`Orientation`], a [`ScaleMode`] and a\n[`ColormapChoice`]. A JavaScript host sends their names as strings, and a\nname that is not one is refused with the nearest suggested, never read as a\ndefault.\n\n`#[non_exhaustive]`, like every other option struct here: build one with\n[`new`](Self::new) and the `with_*` setters.\n\nA key this does not take is refused, not ignored. An unknown preset is\nanswered with the nearest of every preset, since serde reads the keys in\nthe order they come; [`ProjectionPreset::parse_for`] reads one against its\nprojection's own.",
@@ -3937,6 +4290,32 @@
         }
       ]
     },
+    "Rule": {
+      "description": "A rule of a file format, with the documents it comes from.\n\nThe wire form of [`fieldglass_core::Rule`]. A [`Finding`] names its rule\nby [`id`](Self::id), and [`rules`] lists each rule once, so the title and\nreferences cross once however many findings cite them.",
+      "properties": {
+        "id": {
+          "description": "The rule's stable name, lowercase and dot-separated, starting with the\nformat: `tiff.ifd.chain`. A limit of a reader's own, not a rule of the\nformat, starts with `fieldglass.`. An id keeps its meaning once\npublished.",
+          "type": "string"
+        },
+        "references": {
+          "description": "Where the rule is written down. Every rule in [`rules`] cites at\nleast one document.",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "type": "array"
+        },
+        "title": {
+          "description": "The rule in one sentence.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "references"
+      ],
+      "type": "object"
+    },
     "ScaleMode": {
       "description": "`core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive\n`JsonSchema`, so the names are restated here, and\n`the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.",
       "oneOf": [
@@ -3948,6 +4327,26 @@
         {
           "const": "log10",
           "description": "Color position is `log10(value)`'s position in the range; a\nnon-positive value paints as missing.",
+          "type": "string"
+        }
+      ]
+    },
+    "Severity": {
+      "description": "How bad a finding is: what the reader's action implies.",
+      "oneOf": [
+        {
+          "const": "fatal",
+          "description": "The reader refused what the finding is about: the file, a message, an\narray. Nothing of it was read.",
+          "type": "string"
+        },
+        {
+          "const": "repaired",
+          "description": "The input was wrong and the reader read it anyway, by changing or\nleaving out part of it. What was read is not exactly what the file\nsays.",
+          "type": "string"
+        },
+        {
+          "const": "suspicious",
+          "description": "The input breaks a rule but was read as written.",
           "type": "string"
         }
       ]
@@ -4442,6 +4841,77 @@
       ],
       "type": "object"
     },
+    "ValueOrigin": {
+      "description": "How a field's values came from the file (#1973): what a probe readout\nsays beside a value, so a reader knows whether the number is one the\nfile holds.\n\nA host should keep a fallback wording, since a later release may add a\nvariant.",
+      "oneOf": [
+        {
+          "description": "Decoded from the file: a present cell's value is one the file\nstores, unpacked, and not computed from other values. A NetCDF,\nZarr or GeoTIFF value with a scale and offset applied is decoded\ntoo.",
+          "properties": {
+            "kind": {
+              "const": "decoded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Synthesized from a spectral message's spherical-harmonic\ncoefficients onto the global lat/lon grid. No grid point of the\nfile holds the value: it is the sum of the waves up to\n`truncation` at the cell's point.\n\nA later release may add a field.",
+          "properties": {
+            "declared": {
+              "description": "The truncation the message declares.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "synthesized",
+              "type": "string"
+            },
+            "truncation": {
+              "description": "The truncation `T` the values carry: `declared`, or lower when\nthe map is band-limited (#637), as [`Field::truncation`] then\nsays.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "truncation",
+            "declared"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Resampled from HEALPix pixels onto the global lat/lon grid: each\ncell holds the value of the pixel its point falls in.",
+          "properties": {
+            "kind": {
+              "const": "resampled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Computed cell by cell from two fields by\n`Session::combine`. `Session::probe_combined`\nsays how each of the two was obtained (both are behind the `analysis`\nfeature, so these are not links).",
+          "properties": {
+            "kind": {
+              "const": "combined",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Values": {
       "description": "Decoded values, in whichever element type the source supports.",
       "oneOf": [
@@ -4494,6 +4964,13 @@
       "properties": {
         "attributesNotRead": {
           "description": "Which of the variable's attributes the reader could not read, and\nwhy, or `None` when it read them all (#1604).\n\nA NetCDF-4 attribute's text can be lost to a damaged file or to a\nlisting cap. The variable is still offered, without it, whatever\nit lost, and this names what it is shown without:\n`attribute \"long_name\" not read: the file's record of the text is\ndamaged`. A lost `units`, `_FillValue` or `calendar` changes what\nis drawn, so a host should show this beside the variable. The\nreader's prose, for showing; it may be reworded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cellMethods": {
+          "description": "The variable's CF `cell_methods` (§7.3) as written, trimmed, or\n`None` when it states none or a blank one: what was done to make\nits values, such as `time: mean`. `PaletteSubject::cell_methods`\n(#1972).",
           "type": [
             "string",
             "null"
@@ -4562,6 +5039,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "longName": {
+          "description": "The variable's `long_name`, trimmed, or `None` when it states none\nor a blank one: `PaletteSubject::long_name` (#1972).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "description": "The variable's name, path-qualified for a nested group.",
           "type": "string"
@@ -4575,6 +5059,13 @@
         },
         "placedByName": {
           "description": "Which of the coordinates this variable is placed by are read as\nlatitude or longitude from their names alone, because the reader\nlost the attributes that would say, or `None` (#1687).\n\nA coordinate named `lat`, `lon`, `y`, `x` and a few more is read as\nlatitude or longitude when its `units`, `standard_name` and `axis`\nsay nothing, as in 0.6.0. A projected `x` in meters whose `units`\nand `standard_name` were lost is then drawn as longitude degrees,\nand this says so beside the variable:\n`\"x\" is read as longitude from its name alone: its attributes\n\"standard_name\", \"units\" were not read`, one such clause per\ncoordinate, joined by `; `. The coordinates are each axis's 1-D\ncoordinate array and the 2-D pair the variable's `coordinates`\nattribute names. The reader's prose, for showing; it may be\nreworded.\n\nValues no latitude or longitude can hold, such as `x` running\nfrom -2000 to 2000, place nothing, and when they leave the slice\nthe variable opens on unplaced, a 1-D axis's clause says so\n(#1719): `…were not read, and its values run from -2000 to 2000,\nmore than twice around the globe, so the field is not placed on\nthe map by it`. A latitude has to lie in -90 to 90, and a 1-D\nlongitude axis may run at most twice around the globe and stay\ninside -720 to 720.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standardName": {
+          "description": "The variable's CF `standard_name`, trimmed, or `None` when it\nstates none or a blank one. What a host passes as\n`PaletteSubject::standard_name` for the variable's default palette\n(#1972).",
           "type": [
             "string",
             "null"
@@ -4598,6 +5089,19 @@
           ],
           "description": "Why a read of this variable fails in this build, or `None` when\nits storage is one this build decodes (#1136).\n\nFound when the container is opened, from what it states about\nthe variable's storage, without reading a chunk: a Zarr array\nwhose codec chain this build does not decode, such as `bz2`, or\nan HDF5 dataset stored through a filter it does not undo, such as\nscale-offset. The variable stays in the list at its own index,\nand [`crate::Session::undecodable`] names it too. Reading a slice\nof it fails with the error `reason` gives. A host shows it in the\npicker and does not offer to draw it."
         },
+        "validRange": {
+          "description": "The variable's valid range in physical units, low end first:\n`valid_range`, or `valid_min` and `valid_max`, unpacked by\n`scale_factor` and `add_offset` as its values are. `None` unless\nboth ends are stated. `PaletteSubject::valid_range` (#1972).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "wholeNumbers": {
           "description": "Whether the variable's values are whole numbers as a reader sees\nthem (#1950): its element type is an integer and any\n`scale_factor` and `add_offset` are whole numbers, so a slice's\nvalues are integers carried as numbers. A host writes them without\ndecimals, `799` and not `799.00`. `false` for a float, and for an\ninteger with a fractional scale or offset, whose unpacked values\nare physical quantities.",
           "type": "boolean"
@@ -4610,6 +5114,10 @@
         "dtype",
         "wholeNumbers",
         "units",
+        "standardName",
+        "longName",
+        "validRange",
+        "cellMethods",
         "detectedYDim",
         "detectedXDim",
         "defaultYDim",
@@ -5045,6 +5553,7 @@
       "Error",
       "ErrorLocation",
       "Field",
+      "Finding",
       "FullDetail",
       "Georef",
       "GridSupport",
@@ -5064,10 +5573,16 @@
       "MessageProbe",
       "Orientation",
       "OutOfRange",
+      "PaletteDefault",
       "PaletteOptions",
+      "PaletteReason",
+      "PaletteSubject",
       "Placement",
       "Positive",
       "Probe",
+      "ProbeMethod",
+      "ProbeProvenance",
+      "ProbeSource",
       "Projection",
       "ProjectionPreset",
       "RangeEnd",
@@ -5075,7 +5590,9 @@
       "RangeRefusalReason",
       "RangeSource",
       "Raster",
+      "Reference",
       "RenderOptions",
+      "Rule",
       "SliceRequest",
       "SourceFormat",
       "SpectralTruncation",
@@ -5084,6 +5601,7 @@
       "SurfaceCodes",
       "Unreadable",
       "UnstructuredGridInfo",
+      "ValueOrigin",
       "Values",
       "VariableInfo",
       "VectorMismatch",

@@ -36,7 +36,7 @@
 
 import type * as vscode from "vscode";
 
-import type { AxisValues, GridField, GridTarget, Handle, LineResult, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
+import type { AxisValues, GridField, GridTarget, Handle, LineResult, PaletteSubject, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
 import type { GridErrorMessage, GridReadyMessage, OverlayLayerPayload, PngExportOutcome } from "./provider";
 import type { SliceSpec } from "./render-panel";
 
@@ -404,6 +404,9 @@ export interface RequestedField {
   /** The field with the request's Compare rider: what a contour, a probe
    *  and a zonal mean read (#329, #1208). */
   target: GridTarget;
+  /** What Rust's default-palette rule reads of `target` (#1972), so a
+   *  contour run and a probe take the range the map was drawn with. */
+  palette: PaletteSubject;
 }
 
 /** One render panel, as {@link PanelRequest}s are served for it. A GRIB

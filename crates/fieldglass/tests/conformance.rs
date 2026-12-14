@@ -389,6 +389,11 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "ersst/decode_slice/short_slice_indices",
     "ersst/vector_mismatch/past_the_end",
     "ersst/vector_pairing/past_the_end",
+    // A HEALPix message whose placement is refused: two damaged (`decode`)
+    // and one this build does not place (`unsupported`) (#2119).
+    "healpix_refused/0/decode",
+    "healpix_refused/1/decode",
+    "healpix_refused/2/decode",
     // An ICON field with no coordinates attached (#1985): its values decode,
     // and nothing places a cell, so it is not drawn, warped or contoured
     // (ADR-0019 D7); a probe answers `null`.
