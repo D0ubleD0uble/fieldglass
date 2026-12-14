@@ -111,6 +111,9 @@ export interface PageState {
   /** The Vectors row's note on whether the pair is a u/v pair (#1049), `null`
    *  for a panel with no Vectors row. */
   vectorPairNote: string | null;
+  /** The note beside the colormap picker on why the map has its colors
+   *  (#1972), `null` while it is hidden. */
+  paletteNote: string | null;
   /** The Vectors row's drawn height and the height of one control in it
    *  (#1309), `null` for a panel with no Vectors row on screen. */
   vectorRow: { height: number; control: number } | null;
@@ -138,8 +141,10 @@ export interface PageState {
   projectionDisabled: boolean;
   /** Every target the projection picker offers, in order. */
   projectionOffers: string[];
-  /** The point-probe readout. */
+  /** The point-probe readout's first line: the position and the value. */
   probe: string;
+  /** Its second line: how the value was obtained (#1973). */
+  probeHow: string;
   /** A slice panel's variable picker: the name selected and every name
    *  offered, `null` for a GRIB panel. */
   sliceVariable: string | null;
@@ -1088,6 +1093,7 @@ const DRIVER = `
         vectorNote: vectors ? byId('vector-note').textContent : null,
         vectorNoteShown: vectors ? seen(byId('vector-note')) === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
+        paletteNote: byId('palette-note') && !byId('palette-note').hidden ? byId('palette-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0
           ? {
@@ -1106,7 +1112,9 @@ const DRIVER = `
         projection: picker.value,
         projectionDisabled: picker.disabled,
         projectionOffers: Array.from(picker.options).map((o) => o.value),
-        probe: plain(byId('probe').textContent),
+        // The readout's two lines (#1973): the reading, and how it was obtained.
+        probe: plain((byId('probe').querySelector('.probe-value') || { textContent: '' }).textContent),
+        probeHow: plain((byId('probe').querySelector('.probe-how') || { textContent: '' }).textContent),
         sliceVariable: variable ? (chosen ? chosen.textContent : '') : null,
         sliceVariables: variable ? Array.from(variable.options).map((o) => o.textContent) : null,
         sliceVariablesDisabled: variable

@@ -35,8 +35,8 @@
 
 use super::*;
 use fieldglass::{
-    Addressing, DecodeOptions, Error, LineRequest, MessageFilter, SliceRequest, SourceFormat,
-    VariableInfo,
+    Addressing, DecodeOptions, Error, LineRequest, MessageFilter, PaletteSubject, SliceRequest,
+    SourceFormat, VariableInfo,
 };
 use napi::JsValue;
 use napi::bindgen_prelude::{
@@ -97,6 +97,39 @@ pub fn decode_display_prefix_for_js(
 #[napi]
 pub fn open_store(env: Env, path: String) -> napi::Result<Handle> {
     Handle::from_store(path).map_err(|e| e.throw(&env))
+}
+
+/// The palette a field is drawn with when the user has chosen none, or `null`
+/// when it has none of its own (#1972): a difference (`combineOp` `a_minus_b`
+/// or `b_minus_a`) gets the diverging `balance` centered on 0, and a
+/// direction (degree `units`, and a `standardName`, a `longName` when there
+/// is no standard name, or a GRIB `parameter` name with the word "direction",
+/// and not a statistic such as a spread by its `fingerprint` or its
+/// `cellMethods`) the cyclic `phase` over 0 to 360, or over its `validRange`
+/// when that is one turn.
+///
+/// `fieldglass::default_palette`'s answer, as the browser module's
+/// `defaultPalette` gives it. Apply it where the user has not chosen:
+/// `colormap` when the panel names none, and `rangeMin`, `rangeMax` and
+/// `rangeCenter` when it gives no end and no center. Throws `invalid_option`
+/// for a `combineOp` that is not one of `combineOps()`'s tags, a key the
+/// subject does not take, or a subject that is not an object. `{}` is a
+/// subject with nothing known, and answers `null`.
+#[napi(js_name = "defaultPalette", ts_return_type = "PaletteDefault | null")]
+pub fn default_palette_for_js(
+    env: Env,
+    #[napi(ts_arg_type = "PaletteSubject")] subject: serde_json::Value,
+) -> napi::Result<serde_json::Value> {
+    default_palette(subject).map_err(|e| e.throw(&env))
+}
+
+/// See `default_palette_for_js`.
+pub(crate) fn default_palette(
+    subject: serde_json::Value,
+) -> Result<serde_json::Value, RenderError> {
+    refuse_unknown_keys(&subject, PALETTE_SUBJECT_FIELDS)?;
+    let subject: PaletteSubject = read_request(subject, "palette subject")?;
+    to_js(serde_json::to_value(fieldglass::default_palette(&subject)?))
 }
 
 /// Whether a directory looks like a Zarr store, without opening it — what a
@@ -745,6 +778,25 @@ impl RequestType for SliceRequest {
 }
 
 impl RequestType for LineRequest {
+    fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
+        serde_json::from_value(value)
+    }
+}
+
+/// The keys a `PaletteSubject` reads, refused by name past these, as the
+/// browser module refuses them.
+const PALETTE_SUBJECT_FIELDS: &[&str] = &[
+    "units",
+    "standardName",
+    "parameter",
+    "longName",
+    "validRange",
+    "fingerprint",
+    "cellMethods",
+    "combineOp",
+];
+
+impl RequestType for PaletteSubject {
     fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
         serde_json::from_value(value)
     }
@@ -2133,6 +2185,74 @@ mod tests {
         e.api().map(Error::code)
     }
 
+    #[test]
+    fn default_palette_reads_a_listed_fingerprint() {
+        // A direction, two temperatures, an ensemble spread (4.12), a
+        // standard deviation over time (4.8), an ensemble mean (4.12), a
+        // change over time (4.8) and a probability (4.9): the subject a host
+        // builds passes the fingerprint as listed, and the engine judges it.
+        let handle = Handle::from_vec(
+            include_bytes!("../../fieldglass/tests/fixtures/palette_defaults.grib2").to_vec(),
+        )
+        .expect("opens");
+        let directions: Vec<bool> = (0..8)
+            .map(|i| {
+                let listing = handle.message_listing(i).expect("listed");
+                let subject = json!({
+                    "units": listing["units"],
+                    "parameter": listing["parameter"],
+                    "fingerprint": listing["fingerprint"],
+                });
+                !default_palette(subject).expect("a subject").is_null()
+            })
+            .collect();
+        assert_eq!(
+            directions,
+            [true, false, false, false, false, true, false, false]
+        );
+        let e =
+            default_palette(json!({ "fingerprint": { "edition": "grib3" } })).expect_err("refused");
+        assert_eq!(code(&e), Some("invalid_option"), "{e}");
+    }
+
+    #[test]
+    fn default_palette_answers_as_the_engine_and_refuses_as_the_browser_module() {
+        // A difference and a direction get their defaults, on the wire.
+        let diff = default_palette(json!({ "combineOp": "b_minus_a" })).expect("known");
+        assert_eq!(diff["colormap"], "balance");
+        assert_eq!(diff["reason"], "difference");
+        assert_eq!(diff["rangeCenter"], 0.0);
+        assert!(diff["rangeMin"].is_null() && diff["rangeMax"].is_null());
+        let dir = default_palette(json!({
+            "units": "degree true",
+            "parameter": "Wind direction (from which blowing)",
+        }))
+        .expect("known");
+        assert_eq!(dir["colormap"], "phase");
+        assert_eq!(dir["reason"], "direction");
+        assert_eq!(
+            (dir["rangeMin"].as_f64(), dir["rangeMax"].as_f64()),
+            (Some(0.0), Some(360.0))
+        );
+        // Any other field: null.
+        assert!(
+            default_palette(json!({ "units": "K" }))
+                .expect("known")
+                .is_null()
+        );
+        assert!(default_palette(json!({})).expect("known").is_null());
+        // A misspelt key, an unknown op and a non-object are refused.
+        for bad in [
+            json!({ "standard_name": "wind_from_direction" }),
+            json!({ "combineOp": "a-b" }),
+            json!(null),
+            json!(["degree"]),
+        ] {
+            let e = default_palette(bad.clone()).expect_err("refused");
+            assert_eq!(code(&e), Some("invalid_option"), "{bad}: {e}");
+        }
+    }
+
     /// `sst` and `ssta`, on the same `lat × lon` plane, as this host numbers
     /// them.
     fn ersst() -> (Handle, u32, u32) {
@@ -2485,6 +2605,119 @@ mod tests {
             )
             .expect_err("past the list");
         assert_eq!(code(&e), Some("no_such_message"), "{e}");
+    }
+
+    /// A list of several strings reaches the metadata page element by
+    /// element (#1733), beside the one-line CDL `value`, through the handle
+    /// the extension opens a file with. A single string and a number have no
+    /// elements, nor has a classic file's text.
+    #[test]
+    fn the_metadata_gives_each_string_of_a_list() {
+        fn attribute(
+            meta: &crate::DatasetMeta,
+            object: Option<&str>,
+            name: &str,
+        ) -> (String, Vec<String>) {
+            let attributes = match object {
+                None => &meta.global_attributes,
+                Some(v) => {
+                    &meta
+                        .variables
+                        .iter()
+                        .find(|var| var.name == v)
+                        .unwrap_or_else(|| panic!("no variable {v}"))
+                        .attributes
+                }
+            };
+            let a = attributes
+                .iter()
+                .find(|a| a.name == name)
+                .unwrap_or_else(|| panic!("no attribute {name}"));
+            (a.value.clone(), a.elements.clone())
+        }
+        let netcdf4 =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc");
+        let meta = Handle::from_vec(netcdf4.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let (value, elements) = attribute(&meta, Some("temperature"), "flag_meanings_list");
+        assert_eq!(value, r#""good", "suspect, flagged", "quoted \"bad\"""#);
+        assert_eq!(elements, ["good", "suspect, flagged", r#"quoted "bad""#]);
+        assert_eq!(
+            attribute(&meta, Some("time"), "calendar"),
+            ("noleap".to_string(), vec![]),
+            "one string is its value"
+        );
+        assert_eq!(
+            attribute(&meta, None, "keywords").1,
+            ["one", "two"],
+            "a global list too"
+        );
+
+        let h5py =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5");
+        let meta = Handle::from_vec(h5py.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let (value, elements) = attribute(&meta, None, "control_list");
+        assert_eq!(value, r#""line1\nline2", "tab\there""#);
+        assert_eq!(elements, ["line1\nline2", "tab\there"]);
+        assert_eq!(
+            attribute(&meta, None, "one_element"),
+            ("solo".to_string(), vec![])
+        );
+
+        let control = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "control_list")
+            .unwrap();
+        assert_eq!(control.element_count, 2);
+
+        // A list longer than the page shows: the first strings, and the
+        // count of all (#1733).
+        let many =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/h5py_many_empty_strings.h5");
+        let meta = Handle::from_vec(many.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let empties = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "empties")
+            .expect("empties");
+        assert_eq!(empties.elements.len(), crate::MAX_ELEMENTS_SENT);
+        assert!(empties.elements.iter().all(String::is_empty));
+        assert_eq!(empties.element_count, 100_000);
+        let pair = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "pair")
+            .expect("pair");
+        assert_eq!(
+            (pair.elements.clone(), pair.element_count),
+            (vec!["a".to_string(), "b".into()], 2)
+        );
+
+        let classic =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf_classic_dummy.nc");
+        let meta = Handle::from_vec(classic.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let every = || {
+            meta.global_attributes
+                .iter()
+                .chain(meta.variables.iter().flat_map(|v| &v.attributes))
+        };
+        assert!(every().count() > 0, "the classic file has attributes");
+        assert!(
+            every().all(|a| a.elements.is_empty() && a.element_count == 0),
+            "a classic attribute is never a list"
+        );
     }
 
     /// A NetCDF-4 file's variables in nested groups: each position resolves to

@@ -1,0 +1,7 @@
+{
+ "messages": [
+  {"name":"local table version 1: local elements, and local sequence 3 01 193","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[1192,17],[1007,784],[1031,98],[2196,null],[2221,null],[2222,null],[1208,-7123.45678],[12101,271.35]]]},
+  {"name":"local table version 101: its own 0 07 065, in the WMO's range, and local 0 12 193","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[7065,12.34],[12193,210.4],[12101,null]]]},
+  {"name":"local table version 0, which eccodes 2.48.0 has a table for","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[1192,3],[1205,null]]],"eccodes_2_34_1_jf":"ECCODES ERROR   :  unable to get descriptor 001192 from table"}
+ ]
+}

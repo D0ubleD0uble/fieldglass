@@ -50,8 +50,8 @@ use crate::api::{Isoline, LonLatIsoline};
 // `Georef::from_slice`.
 use crate::api::{
     Addressing, DimensionInfo, DisplayField, Dtype, Field, FullDetail, Georef, LeftOutArray, Line,
-    MessageInfo, MessageListing, MessageProbe, Probe, Scan, SourceFormat, Stats, Values,
-    VariableInfo, VectorMismatch, VectorPairing,
+    MessageInfo, MessageListing, MessageProbe, Probe, ProbeMethod, ProbeProvenance, ProbeSource,
+    Scan, SourceFormat, Stats, ValueOrigin, Values, VariableInfo, VectorMismatch, VectorPairing,
 };
 #[cfg(any(feature = "grib1", feature = "grib2"))]
 use crate::api::{GridSupport, Placement};
@@ -1064,6 +1064,9 @@ fn build_field(
         // Set by `Session::decode` for the one family it applies to; nothing
         // else a field is built from is band-limited.
         truncation: None,
+        // Set by `Session::decode` for a synthesized family; a slice and every
+        // other message is decoded.
+        origin: ValueOrigin::Decoded,
         stats,
         parameter,
         units,
@@ -1444,6 +1447,14 @@ fn listing(
                 dtype: dtype_name(&v.element_type),
                 whole_numbers: whole_numbers(source, &v),
                 units: array_units(source, &v.name),
+                standard_name: array_text(source, &v.name, "standard_name")
+                    .map(|s| s.trim().to_string()),
+                long_name: array_text(source, &v.name, "long_name").map(|s| s.trim().to_string()),
+                valid_range: source.array(&v.name).and_then(|d| {
+                    fieldglass_core::CfUnpacking::from_attributes(&d.attributes).valid_range()
+                }),
+                cell_methods: array_text(source, &v.name, "cell_methods")
+                    .map(|s| s.trim().to_string()),
                 detected_y_dim: v.detected_y_dim.and_then(|d| u32::try_from(d).ok()),
                 detected_x_dim: v.detected_x_dim.and_then(|d| u32::try_from(d).ok()),
                 default_y_dim: u32::try_from(default_y).unwrap_or(u32::MAX),
@@ -1800,6 +1811,22 @@ pub fn undecodable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
         .undecodable()
         .into_iter()
         .map(left_out_wire)
+        .collect()
+}
+
+/// What the reader of `source` found wrong and read anyway, as wire
+/// [`Finding`](crate::Finding)s — the implementation behind
+/// [`Session::findings`], for the host [`left_out_of`] serves (ADR-0022).
+///
+/// At most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a
+/// rule, whatever the source returns: the list is passed through
+/// [`capped`](fieldglass_core::capped), so the last finding kept of a rule
+/// counts every one dropped in its `unlisted`.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+pub fn findings_of(source: &dyn ArraySource) -> Vec<crate::Finding> {
+    fieldglass_core::capped(source.findings())
+        .iter()
+        .map(crate::Finding::from)
         .collect()
 }
 
@@ -3177,10 +3204,13 @@ impl Session {
             // Each image an array on (band, y, x), resolved here as a NetCDF
             // file's variables are (#1980).
             #[cfg(feature = "geotiff")]
-            CoreFormat::GeoTiff => Reader::Arrays(Box::new(Arrays::new(
-                Box::new(fieldglass_geotiff::GeoTiffArrays::open(source)?),
-                SourceFormat::GeoTiff,
-            ))),
+            CoreFormat::GeoTiff => {
+                let arrays = fieldglass_geotiff::GeoTiffArrays::open(source)?;
+                Reader::Arrays(Box::new(Arrays::new(
+                    Box::new(arrays),
+                    SourceFormat::GeoTiff,
+                )))
+            }
             #[cfg(not(feature = "geotiff"))]
             CoreFormat::GeoTiff => {
                 return Err(Error::UnsupportedFormat {
@@ -3501,6 +3531,86 @@ impl Session {
         }
     }
 
+    /// How message `i`'s decoded values come from the file (#1973): what
+    /// [`decode`](Self::decode) sets as [`Field::origin`]. Read from the grid
+    /// description alone, by the same family list the synthesis seam uses: a
+    /// message the format crate synthesizes a grid for is spectral or HEALPix,
+    /// and every other message is decoded.
+    #[cfg(any(feature = "grib1", feature = "grib2"))]
+    fn origin_at(&self, i: usize) -> ValueOrigin {
+        // The truncation the map carries: the declared one, or the band
+        // limit `message_truncation` names when it is lower.
+        let synthesized = |declared: u32| {
+            ValueOrigin::synthesized(
+                self.message_truncation(i)
+                    .map_or(declared, |t| t.truncated_to),
+                declared,
+            )
+        };
+        match &self.reader {
+            #[cfg(feature = "grib1")]
+            Reader::Grib1(r) => match r.messages().get(i).and_then(|m| m.gds()) {
+                Some(fieldglass_grib1::GridDescription::SphericalHarmonic(sh)) => {
+                    synthesized(u32::from(sh.j))
+                }
+                _ => ValueOrigin::Decoded,
+            },
+            #[cfg(feature = "grib2")]
+            Reader::Grib2(r) => {
+                if r.synthesis_grid(i).is_none() {
+                    return ValueOrigin::Decoded;
+                }
+                // The format crate's two synthesis families: spectral, and
+                // HEALPix, which it resamples.
+                match r
+                    .messages()
+                    .get(i)
+                    .and_then(|m| m.gds().spherical_harmonic())
+                {
+                    Some(sh) => synthesized(sh.j),
+                    None => ValueOrigin::Resampled,
+                }
+            }
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+            Reader::Arrays(_) => ValueOrigin::Decoded,
+        }
+    }
+
+    /// How the values of message `index` come from the file (#1973): the
+    /// [`Field::origin`] [`decode`](Self::decode) gives its field, answered
+    /// from the grid description without decoding. For a host that probes
+    /// from values it keeps rather than from a [`Field`], so its readout says
+    /// what [`probe`](Self::probe) would.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WrongAddressing`] for a container of arrays, whose slices are
+    /// all [`ValueOrigin::Decoded`]; [`Error::NoSuchMessage`] past the end.
+    pub fn message_origin(&self, index: u32) -> Result<ValueOrigin, Error> {
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+        if matches!(self.reader, Reader::Arrays(_)) {
+            return Err(wrong_addressing(
+                Addressing::Variables,
+                "message_origin",
+                "decode_slice",
+            ));
+        }
+        #[cfg(any(feature = "grib1", feature = "grib2"))]
+        {
+            let i = self.check_index(index)?;
+            Ok(self.origin_at(i))
+        }
+        #[cfg(not(any(feature = "grib1", feature = "grib2")))]
+        {
+            let _ = index;
+            Err(wrong_addressing(
+                Addressing::Variables,
+                "message_origin",
+                "decode_slice",
+            ))
+        }
+    }
+
     // Only a message container range-checks an index; a build with no GRIB
     // decoder never reaches one.
     #[cfg(any(feature = "grib1", feature = "grib2"))]
@@ -3775,6 +3885,9 @@ impl Session {
             // format crate's answer, read from the same declaration the
             // transform band-limited by, and the one `message` reports.
             field.truncation = self.message_truncation(i);
+            // Decoded, or which of the synthesis families made the values
+            // (#1973), so a probe of the field can say.
+            field.origin = self.origin_at(i);
             Ok(field)
         }
         // As in `message`: with no GRIB decoder compiled there is no
@@ -4109,6 +4222,33 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => undecodable_of(a.source.as_ref()),
+        }
+    }
+
+    /// What the reader found wrong in this file and read anyway: each
+    /// [`Finding`](crate::Finding) with the rule it broke, where, and what the
+    /// reader did (ADR-0022, #2003).
+    ///
+    /// Today that is a GeoTIFF's problems (`fieldglass_geotiff::Problem`):
+    /// a tag ignored or repaired, an IFD chain ended, byte counts computed,
+    /// entries or GeoKeys out of order. Every other format returns an empty
+    /// list until its reader reports findings, which ADR-0022 schedules
+    /// format by format, starting with GRIB2 (#2004); an empty list does not
+    /// yet mean the file broke no rule.
+    ///
+    /// In the order the reader met them, and at most
+    /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of one rule:
+    /// the last of those counts the rest in
+    /// [`Finding::unlisted`](crate::Finding::unlisted). Built when asked,
+    /// from what the reader kept on open. **Never an error.**
+    pub fn findings(&self) -> Vec<crate::Finding> {
+        match &self.reader {
+            #[cfg(feature = "grib1")]
+            Reader::Grib1(_) => Vec::new(),
+            #[cfg(feature = "grib2")]
+            Reader::Grib2(_) => Vec::new(),
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+            Reader::Arrays(a) => findings_of(a.source.as_ref()),
         }
     }
 
@@ -5135,12 +5275,20 @@ impl Session {
         let flat =
             usize::try_from((j as u64) * u64::from(field.ni) + i as u64).unwrap_or(usize::MAX);
         let present = field.mask.get(flat).copied().unwrap_or(0) == 1;
+        let value = present.then(|| field.values.get(flat)).flatten();
         Some(Probe {
             lat,
             lon,
             i: index.i,
             j: index.j,
-            value: present.then(|| field.values.get(flat)).flatten(),
+            value,
+            // The cell read above, by the one method a probe has (#1973).
+            // Both indices are below `ni` and `nj`, so they fit `u32`.
+            provenance: ProbeProvenance::new(
+                ProbeMethod::Nearest,
+                Some([i as u32, j as u32]),
+                vec![ProbeSource::new(field.origin.clone(), value.is_none())],
+            ),
         })
     }
 
@@ -5195,6 +5343,7 @@ impl Session {
             j: p.j,
             value: p.value,
             full_detail,
+            provenance: p.provenance,
         }))
     }
 
@@ -5255,11 +5404,12 @@ impl Session {
         let detail_a = self.probe_full_detail(index_a, lat, lon)?;
         let detail_b = self.probe_full_detail(index_b, lat, lon)?;
         let shown = |field: &Field| self.probe(field, lat, lon).and_then(|p| p.value);
+        let (shown_a, shown_b) = (shown(&a), shown(&b));
         let full_detail = crate::combine::combine_full_detail(
             detail_a.as_ref(),
-            shown(&a),
+            shown_a,
             detail_b.as_ref(),
-            shown(&b),
+            shown_b,
             op,
         )
         .and_then(|d| {
@@ -5268,6 +5418,17 @@ impl Session {
                 truncation: d.truncation,
             })
         });
+        // The combined field's own origin is only `Combined`: each operand
+        // says how it was obtained, and whether it had a value at the cell,
+        // which the two are aligned to share (#1973).
+        let provenance = ProbeProvenance::new(
+            p.provenance.method,
+            p.provenance.cell,
+            vec![
+                ProbeSource::new(a.origin.clone(), shown_a.is_none()),
+                ProbeSource::new(b.origin.clone(), shown_b.is_none()),
+            ],
+        );
         Ok(Some(MessageProbe {
             lat: p.lat,
             lon: p.lon,
@@ -5275,6 +5436,7 @@ impl Session {
             j: p.j,
             value: p.value,
             full_detail,
+            provenance,
         }))
     }
 
@@ -6890,6 +7052,7 @@ mod tests {
             nj: 2,
             georef: georef.clone(),
             truncation: None,
+            origin: ValueOrigin::Decoded,
             stats: Stats {
                 min: Some(1.0),
                 max: Some(4.0),
@@ -6964,6 +7127,7 @@ mod tests {
             nj: 0,
             georef: Georef::from_geometry(&geometry, Scan::north_down()),
             truncation: None,
+            origin: ValueOrigin::Decoded,
             stats: Stats {
                 min: None,
                 max: None,
@@ -7026,6 +7190,7 @@ mod tests {
             nj: 8,
             georef: Georef::from_geometry(&geometry, Scan::north_down()),
             truncation: None,
+            origin: ValueOrigin::Decoded,
             stats: Stats {
                 min: Some(0.0),
                 max: Some(15.0),

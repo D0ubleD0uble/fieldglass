@@ -45,10 +45,10 @@ by expanding its descriptor list through Tables D and C and reading each
 element at the width Table B gives it, and those widths depend on the table
 version the message names.
 
-A missing value is an element with every bit set (the WMO binary guide,
-"Guide binary 1B"; the wording of the regulation itself in WMO-No. 306 was
-not checked for this record). There are exceptions, and eccodes 2.45.0 is the
-oracle for them here (`grib_bufr_descriptor_can_be_missing` in
+A missing value is an element with every bit set (WMO-No. 306, Vol. I.2,
+Regulation 94.1.5, which makes an exception of "data description operator
+qualifiers in Class 31"). The reader draws the exception as eccodes 2.45.0
+does (`grib_bufr_descriptor_can_be_missing` in
 `src/eccodes/grib_bufr_descriptor.cc`): a 1-bit element and 0 31 031 (data
 present indicator) are never missing, because all ones is a real value for
 them.
@@ -57,10 +57,13 @@ One message carries one or more data subsets, each one report: a station's
 observation, one sounding, one ensemble member's track. In a compressed
 message the values are stored element by element across subsets (a reference
 value at the element's width, a 6-bit increment width, then one increment per
-subset at that width) rather than subset by subset. When the increment width
-is not zero, a subset whose increment is all ones is missing. When it is
-zero, no increments follow, every subset has the reference value, and all of
-them are missing if the reference is all ones. The two exceptions above
+subset at that width) rather than subset by subset (Regulation 94.6.3,
+note 2). A subset whose increment is all ones is missing (Regulation
+94.1.6). When the increment width is zero, no increments follow and every
+subset has the reference value. A reference of all ones is missing in every
+subset, whatever increment width and increments follow it (Regulation
+94.1.7; eccodes adds the increments to it, a divergence recorded in the
+fixtures' `NOTICE.md`). The two exceptions above
 hold here too: a 1-bit element and 0 31 031 are never missing. A character
 element counts its
 increment width in octets rather than bits (eccodes
@@ -124,6 +127,12 @@ Out of scope, and so a reason rather than a decode:
 - Edition 2, local tables and NCEP PrepBUFR. They stay in #2000, unplanned.
 
 So 2 04 is out although it falls in the range 2 01 to 2 08.
+
+Amended by #2054: local tables are now read. The crate bundles DWD's and
+ECMWF's local Table B and D, generated from eccodes' definitions, and
+applies a file's own DX tables messages (data category 11) to the messages
+after them, as NCEP's BUFRLIB applies its DX tables. Decisions 8 and 9 say
+what that changes. Edition 2 and PrepBUFR's own structure stay in #2000.
 
 ### 2. Each message decodes with the table version it names (owner decision 2, 2026-12-10)
 
@@ -210,9 +219,14 @@ The crate reads through `ByteSource` like the GRIB readers (ADR-0005) and
 finds messages by the same scan-for-marker rule (#1974). It records what it
 finds as it goes (ADR-0005 decision 4): each message's offset and section
 ranges, and, once a message is walked, where each subset starts in an
-uncompressed message and where each element's increments start in a
-compressed one. So reading one subset again costs that subset, not the
-message.
+uncompressed message. So reading one subset again costs that subset, not the
+message. A compressed message's subsets share one layout, so #1996 walks it
+once to check it (every replication count included) and keeps only how far
+a subset's walk goes. A subset's read then walks the descriptors again and
+steps over the other subsets' increments by arithmetic, without reading
+them. It does take section 4 whole from the source each time, since the
+subset's increments are spread across it; recording where each element's
+increments start would not change that.
 
 Its public types follow ADR-0018: `#[non_exhaustive]`, private fields with
 accessors. Table D recursion depth, the expanded descriptor count,
@@ -320,14 +334,26 @@ Valid and out of scope, refused as `unsupported`:
 
 - an operator out of scope, named: 2 04 and 2 22 to 2 37 (decision 1), and 2
   21 and 2 41 to 2 43 (this record's call, pending the owner);
-- a descriptor the build's tables don't define, with no 2 06 before it, which
-  covers every local descriptor (class 48 to 63, or entry 192 to 255). This
+- a descriptor the build's tables don't define, with no 2 06 before it. This
   replaces "a descriptor the message's table version doesn't define", which
   decision 2's generated data can't answer: it records how a defined entry
   changed, not which version first defined it (this record's call, pending the
-  owner);
-- a tables message, data category 11, which lists and is not applied (this
-  record's call, pending the owner);
+  owner). Since #2054 the tables are the master tables, the bundled local
+  table that section 1's center, sub-center and local table version name
+  (keyed as eccodes keys it), and the file's own tables. A local descriptor
+  (class 48 to 63, or entry 192 to 255) that none of them defines is
+  refused with a reason naming the center, sub-center and local table
+  version the reader has no table for;
+- a DX tables message, data category 11, that can't be read: an entry
+  that isn't a descriptor, a field that isn't a number, a width of 0, a
+  scale that doesn't fit in one octet, an entry defined twice differently
+  within a run, or subsets that visit more than
+  `MAX_TABLES_MESSAGE_DESCRIPTORS`. Every message that reads with its run
+  is refused too, naming it, since the run's tables are incomplete. Until
+  #2054 every tables message was refused, listed and not applied;
+- a message the scan reaches after opening the file has visited
+  `MAX_SCAN_DESCRIPTORS` descriptors, expanding descriptor lists and
+  reading tables messages, unsupported (#2054);
 - an edition other than 3 or 4, which lists as an unsupported edition (this
   record's call, pending the owner). An edition 2 message states its total
   length in octets 5 to 7 and is stepped over by it. An edition 0 or 1 message
@@ -399,6 +425,57 @@ several descriptors the note says nothing, and reading them once is this
 reader's generalization of it. And after 2 06 YYY and a code table element it describes,
 eccodes reads the next element at YYY bits too, where Table C says 2 06
 describes "the immediately following descriptor" only.
+
+Compressed messages (#1996) add two, in
+`crates/fieldglass-bufr/tests/fixtures/compressed.bufr`, and one repair. A
+2 03 new reference value is "represented by YYY bits in the Data section"
+(Table C), and in a compressed message the data section holds each
+element's values as a set whose "first value … shall represent a minimum
+value", followed by an increment width (Regulation 94.6.3, note 2 (i) and
+(iv)). The Manual makes no exception for 2 03, so in a compressed message a
+new reference value has R0 at YYY bits and an increment width, as BUFRLIB
+(NCEPLIBS-bufr `rdcmps`) and pybufrkit read it. eccodes reads and writes the
+YYY bits once, with no increment width (ECC-2136 added the writing in 2.45);
+that is the divergence. And a reference value of all ones with increments
+after it is missing in every subset (Regulation 94.1.7), where eccodes adds
+the increments.
+
+The repair: note 2 (ix) requires the number of replications to be
+identical in every subset, coded with an increment width of 0. A delayed
+replication factor with a non-zero increment width whose increments are all
+the same breaks that "shall", but its subsets still agree on one count, so
+the reader reads that count rather than refuse the message (repair bad
+input and say so). There is no warnings channel to say so yet. eccodes
+refuses any factor with a non-zero increment width; increments that differ
+are refused here too.
+
+Local tables (#2054) add one divergence and two calls, in
+`crates/fieldglass-bufr/tests/fixtures/ncep_dx.bufr` and the evidence in
+that directory's `NOTICE.md`. eccodes applies no tables message, so the
+oracle for NCEP's data messages is eccodes 2.48.0 given the file's own
+tables as a local table, which is what BUFRLIB applies. The divergence:
+NCEP's tables define 3 60 001 to 3 60 004 as a delayed replication and its
+factor alone, so the replication repeats the descriptor after the sequence
+where it is used. BUFRLIB reads that; eccodes expands each sequence on its
+own and refuses it. Nothing found in the Guide to FM 94 BUFR or Table C
+forbids it, so this reader follows BUFRLIB (orchestrator decision,
+following BUFRLIB): only 3 60 001 to 3 60 004 (BUFRLIB `numtab`), a delayed
+replication whose factor ends the sequence, repeat what follows them, one
+level up. A fixed replication at the end of a sequence, one in any other
+sequence, or one that would have to reach two levels up is refused, as is
+a replication a sequence holds part of its descriptors for, as in version
+6's 3 13 043. The calls, each an orchestrator decision following BUFRLIB:
+a message is a DX tables message only when it is data category 11 and its
+section 1 month, day and hour are 0 (`idxmsg`), and any other category 11
+message is data; a run applies to every later message, whatever its
+center (`rdbfdx`, `readerme`); a Table D entry with no members (NCEP lists
+3 03 051 and 3 03 054 so) is stored as BUFRLIB stores it, a sequence that
+expands to nothing; and a tables message in a run that can't be read
+leaves the run incomplete, so the messages that read with it are refused,
+naming it. A local entry
+that reads a value exactly as the master's does gives way to the master's,
+so the element keeps the WMO's name and code table; otherwise the local
+entry wins, as in eccodes.
 
 Fixtures are real DWD SYNOP and TEMP
 files (license to confirm), an ECMWF tropical-cyclone track (CC BY 4.0, only
@@ -512,6 +589,9 @@ change, not to relax the check.
 - WMO-No. 306, Manual on Codes, Volume I.2, FM 94 BUFR. Table B, notes 5 and
   6 (local use), as published in BUFR/CREX Table B v33.0.0:
   <https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/WMO306_vI2_BUFRCREX_TableB_en_v33.0.0.pdf>
+- WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition, Part B, FM 94
+  BUFR: Regulations 94.1.5 to 94.1.7 (missing values), 94.6.3 note 2
+  (compression) and Table C (2 03).
 - `wmo-im/BUFR4` v47 (MIT), the CSV working copy of the tables:
   `BUFR_TableC_en.csv` and `notes/BUFR_TableC_notes.csv` (operator
   definitions, note 12), `BUFR_TableA_en.csv` (data categories):

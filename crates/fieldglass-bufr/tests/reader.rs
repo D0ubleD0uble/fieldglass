@@ -246,12 +246,28 @@ fn d(number: u32) -> Descriptor {
 }
 
 /// DWD's SYNOPs carry three DWD local descriptors, 0 20 237 to 239, with no
-/// 2 06 before them, so every message lists with a refusal naming the first,
-/// and still expands.
+/// 2 06 before them, under DWD's local table version 8, which the reader
+/// bundles: every message lists with no refusal. Under a local table
+/// version it has no table for, every message lists with a refusal naming
+/// the first, and still expands.
 #[test]
-fn the_dwd_synops_list_refused_for_their_local_descriptors() {
-    let reader = reader("dwd_synop");
-    assert_eq!(reader.message_count(), 7);
+fn the_dwd_synops_list_with_dwds_local_table() {
+    let plain = reader("dwd_synop");
+    assert_eq!(plain.message_count(), 7);
+    let mut bytes = FIXTURES
+        .iter()
+        .find(|(n, _, _)| *n == "dwd_synop")
+        .unwrap()
+        .1
+        .to_vec();
+    for message in plain.messages() {
+        assert_eq!(message.refusal(), None);
+        let id = message.identification().unwrap();
+        assert_eq!((id.center(), id.local_table_version()), (78, 8));
+        // Edition 4: section 1's octet 15 is the local table version.
+        bytes[usize::try_from(message.offset()).unwrap() + 8 + 14] = 9;
+    }
+    let reader = BufrReader::from_bytes(bytes).unwrap();
     for message in reader.messages() {
         let refusal = message.refusal().expect("a refusal");
         assert_eq!(refusal.kind(), RefusalKind::Unsupported);
@@ -261,8 +277,14 @@ fn the_dwd_synops_list_refused_for_their_local_descriptors() {
             "{}",
             refusal.reason()
         );
+        assert!(
+            refusal
+                .reason()
+                .contains("no local table version 9 of center 78, sub-center 0"),
+            "{}",
+            refusal.reason()
+        );
         let id = message.identification().unwrap();
-        assert_eq!((id.center(), id.local_table_version()), (78, 8));
         assert_eq!(id.master_table_version_used(), Some(31));
         assert!(reader.expanded_descriptors(message.index()).is_ok());
         let error = message.refusal_error().unwrap();

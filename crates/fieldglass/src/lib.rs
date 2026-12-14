@@ -163,6 +163,13 @@
 //! `combine_ops()` lists the operations for a picker, and `op_from_wire` reads
 //! one back from its name.
 //!
+//! A difference is signed about zero, so it has a palette of its own: when
+//! the user chooses none, `default_palette` answers cmocean's diverging
+//! `balance` over a range symmetric about 0. A direction, such as the
+//! direction a wind blows from, gets the cyclic `phase` over 0–360°, on which
+//! 359° sits beside 1°. `PaletteDefault::apply_to_render` and `apply_to_palette`
+//! fill only what the user left unset (#1972).
+//!
 //! # The conformance suite
 //!
 //! `conformance/suite.json` records what every operation answers for a set of
@@ -214,6 +221,8 @@ pub mod conformance;
 pub mod error;
 #[cfg(feature = "fetchplan")]
 pub mod fetchplan;
+// What a reader found wrong in a file, and the rules it cites (ADR-0022).
+pub mod findings;
 // The GRIB1 surface a host needs beyond `Session`: the `P1` edit, which a
 // read-only session has no shape for (#726). Gated with the decoder it uses.
 #[cfg(feature = "grib1")]
@@ -222,6 +231,8 @@ pub mod grib1;
 // crate in its manifest (#662). Gated with the decoder it re-exports.
 #[cfg(feature = "netcdf")]
 pub mod netcdf;
+#[cfg(feature = "render")]
+mod palette_default;
 pub mod render;
 pub mod session;
 #[cfg(feature = "render")]
@@ -250,12 +261,17 @@ pub use api::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, DimensionInfo, DisplayField, Dtype,
     Field, FullDetail, Georef, GridSupport, Identification, LeftOutArray, LeftOutCause, Line,
     ListedGrid, MessageFingerprint, MessageInfo, MessageListing, MessageProbe, OutOfRange,
-    Placement, Positive, Probe, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Scan,
-    SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, Unreadable,
-    UnstructuredGridInfo, Values, VariableInfo, VectorMismatch, VectorPairing, Vertical,
+    Placement, Positive, Probe, ProbeMethod, ProbeProvenance, ProbeSource, RangeEnd, RangeRefusal,
+    RangeRefusalReason, RangeSource, Scan, SourceFormat, SpectralTruncation, StatisticalStep,
+    Stats, SurfaceCodes, Unreadable, UnstructuredGridInfo, ValueOrigin, Values, VariableInfo,
+    VectorMismatch, VectorPairing, Vertical,
 };
 #[cfg(feature = "analysis")]
 pub use api::{CombineOpInfo, Isoline, LonLatIsoline};
+/// The palette a difference or a direction is drawn with when the user has
+/// chosen none, and why (#1972).
+#[cfg(feature = "render")]
+pub use api::{PaletteDefault, PaletteReason};
 /// The color range every host paints over, chosen by one rule (#1155), and
 /// the contour level count both hosts space their automatic levels with, and
 /// the full-field range a display field is colored over (#1082).
@@ -292,9 +308,18 @@ pub use fieldglass_core::projection::GridGeometry;
 /// units as the file spells them; a host that shows them typesets them with
 /// this, so two hosts cannot typeset one unit two ways.
 pub use fieldglass_core::units::normalize_units;
+/// What a reader did about a [`Finding`], how bad that is, and the most
+/// findings of one rule a session lists (ADR-0022). `core`'s own, so each
+/// reader classifies its actions with an exhaustive match.
+pub use fieldglass_core::{FINDINGS_PER_RULE, ReaderAction, Severity};
 /// Which container a buffer holds, from its leading bytes — what a host asks
 /// before choosing which handle to open, and what [`Session::open`] asks too.
 pub use fieldglass_core::{Format, detect_from_bytes};
+/// A file's findings, the rules they cite, and every rule this build can
+/// cite, for [`Session::findings`] (ADR-0022, #2003).
+pub use findings::{Finding, Reference, Rule, rules};
+#[cfg(feature = "render")]
+pub use palette_default::{PaletteSubject, default_palette};
 /// The layout `render::field_csv` writes (#1075).
 #[cfg(feature = "analysis")]
 pub use render::CsvFormat;
@@ -354,8 +379,8 @@ pub use session::{PaletteOptions, Raster, WarpOptions};
 /// a host that holds an `ArraySource` rather than a `Session` (#172, #171).
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub use session::{
-    axis_values, dimensions_of, left_out_of, line_through, undecodable_of, undrawable_of,
-    variables_of, vector_mismatch_of, vector_pairing_of,
+    axis_values, dimensions_of, findings_of, left_out_of, line_through, undecodable_of,
+    undrawable_of, variables_of, vector_mismatch_of, vector_pairing_of,
 };
 
 // The seams a **host** implements, and the error they return. `Session::open`

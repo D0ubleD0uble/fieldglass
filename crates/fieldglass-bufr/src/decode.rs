@@ -1,11 +1,16 @@
-//! Reading section 4 of an uncompressed message: [`Subset`] and its
+//! Reading section 4 of a message, compressed or not: [`Subset`] and its
 //! [`Entry`]s.
+//!
+//! One walk of the descriptors serves both layouts. Only how a value is
+//! read differs: in an uncompressed message it is the next bits, and in a
+//! compressed one it is a local reference value, an increment width, and the
+//! subset's increment (`Layout`).
 
 use crate::Descriptor;
 use crate::expand::{Expansion, Node, ReplicationCount};
 use crate::message::Refusal;
 use crate::operators::{Coding, Operators};
-use crate::tables::{self, Element};
+use crate::tables::{self, Element, ElementRef, Lookup};
 
 /// How many descriptors one subset's decode may visit: each element,
 /// operator and replication counted each time it is read, and each repetition
@@ -24,12 +29,24 @@ pub const MAX_SUBSET_DESCRIPTORS: u64 = 1 << 20;
 /// How many descriptors a decode may visit over all of a message's subsets,
 /// counted as [`MAX_SUBSET_DESCRIPTORS`] counts them: the subset count times
 /// the descriptors in each. Finding where a subset starts walks every subset
-/// before it, so this bounds that walk. A subset past the bound is refused as
+/// before it, so this bounds that walk. A compressed message's subsets all
+/// have the same descriptors, and each read walks them all, so it bounds
+/// reading every subset in turn. A subset past the bound is refused as
 /// unsupported.
 ///
 /// The limit may rise in a later release, never fall: a message read today
 /// stays readable.
 pub const MAX_MESSAGE_DESCRIPTORS: u64 = 1 << 26;
+
+/// How many descriptors reading a tables message (data category 11) may
+/// visit, all its subsets together. The reader reads a file's tables
+/// messages when it opens the file, so this is far below
+/// [`MAX_MESSAGE_DESCRIPTORS`]: NCEP's DX tables messages visit a few
+/// thousand. A tables message past it is refused as unsupported.
+///
+/// The limit may rise in a later release, never fall: a message read today
+/// stays readable.
+pub const MAX_TABLES_MESSAGE_DESCRIPTORS: u64 = 1 << 18;
 
 /// One data subset, one report, as its entries in descriptor order.
 ///
@@ -66,7 +83,7 @@ pub enum Entry {
 #[non_exhaustive]
 pub struct ElementEntry {
     descriptor: Descriptor,
-    element: Option<&'static Element>,
+    element: Option<ElementRef>,
     width: u32,
     scale: i32,
     reference: i64,
@@ -80,14 +97,19 @@ impl ElementEntry {
         self.descriptor
     }
 
-    /// The element's Table B entry, at the message's master table version.
-    /// `None` for 2 05's characters, and for an element the tables don't
-    /// define, which only a 2 06 before it lets the reader step over.
-    pub fn element(&self) -> Option<&'static Element> {
-        self.element
+    /// The element's Table B entry: the master table version's, or the
+    /// local one the message reads with where that defines the element (see
+    /// [`Element::is_local`]). `None` for 2 05's characters, and for an
+    /// element the tables don't define, which only a 2 06 before it lets
+    /// the reader step over.
+    pub fn element(&self) -> Option<&Element> {
+        self.element.as_deref()
     }
 
-    /// The bits the value took in section 4.
+    /// The element's width in bits, with the operators in force applied:
+    /// what the value takes in an uncompressed message. In a compressed one
+    /// it is the width of the local reference value; the subset's increment
+    /// has its own width.
     pub fn width(&self) -> u32 {
         self.width
     }
@@ -113,14 +135,18 @@ impl ElementEntry {
     /// figure, or the entry for each flag set, bit 1 being the most
     /// significant of the element's width. Empty for an element that isn't a
     /// code or flag table, a missing value, a value its table doesn't list,
-    /// and an element whose table the WMO publishes elsewhere (see
-    /// [`tables::code_table`]).
+    /// an element whose table the WMO publishes elsewhere (see
+    /// [`tables::code_table`]), and a local element, whose code tables
+    /// aren't bundled.
     #[cfg(feature = "code-tables")]
     pub fn meanings(&self) -> Vec<&'static tables::CodeEntry> {
         use tables::{Figure, ValueKind};
-        let (Some(element), Value::Number(number)) = (self.element, &self.value) else {
+        let (Some(element), Value::Number(number)) = (self.element(), &self.value) else {
             return Vec::new();
         };
+        if element.is_local() {
+            return Vec::new();
+        }
         let Some(table) = tables::code_table(self.descriptor) else {
             return Vec::new();
         };
@@ -152,9 +178,16 @@ impl ElementEntry {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Value {
-    /// Every bit set: no value was reported. A 1-bit element, 0 31 031
-    /// (data present indicator) among them, is never missing, since all ones
-    /// is a value for it.
+    /// Every bit set: no value was reported (WMO-No. 306, Regulation
+    /// 94.1.5). A 1-bit element, 0 31 031 (data present indicator) among
+    /// them, is never missing, since all ones is a value for it; the
+    /// regulation excepts Class 31's operator qualifiers.
+    ///
+    /// In a compressed message that is every bit of the subset's increment
+    /// set (Regulation 94.1.6), or every bit of the local reference value
+    /// set, which is missing in every subset whatever increments follow it
+    /// (Regulation 94.1.7). The 1-bit exception holds there too: an
+    /// increment of 1 bit that is 1 is a value for a 1-bit element.
     ///
     /// Text whose every bit is clear reads as missing too. The specification
     /// says all ones, but eccodes writes a missing text as zero octets, and
@@ -166,7 +199,9 @@ pub enum Value {
     Number(f64),
     /// Text, one character per octet (CCITT IA5), as the message holds it,
     /// trailing spaces included. An octet past 127, which IA5 doesn't have,
-    /// reads as the Latin-1 character of that number.
+    /// reads as the Latin-1 character of that number. In a compressed
+    /// message a subset's text is as many octets as its increment width
+    /// says, which may differ from the element's width.
     Text(String),
     /// Bits 2 06 describes and the reader can't read: an element the tables
     /// don't define, or a character element of a width that isn't whole
@@ -250,8 +285,8 @@ impl<'a> Bits<'a> {
         (self.bytes.len() as u64 * 8).saturating_sub(self.at)
     }
 
-    fn take(&mut self, width: u32, descriptor: Descriptor) -> Result<u64, Refusal> {
-        if u64::from(width) > self.left() {
+    fn take(&mut self, width: u64, descriptor: Descriptor) -> Result<u64, Refusal> {
+        if width > self.left() {
             return Err(Refusal::malformed(format!(
                 "section 4 ends {} bits into {descriptor}, which is {width} bits wide",
                 self.left()
@@ -259,14 +294,14 @@ impl<'a> Bits<'a> {
             .naming(descriptor));
         }
         let start = self.at;
-        self.at += u64::from(width);
+        self.at += width;
         Ok(start)
     }
 
     /// The next `width` bits, at most 64, as an unsigned number.
     fn read(&mut self, width: u32, descriptor: Descriptor) -> Result<u64, Refusal> {
         debug_assert!(width <= 64);
-        let mut at = self.take(width, descriptor)?;
+        let mut at = self.take(u64::from(width), descriptor)?;
         let mut left = width;
         let mut value = 0u64;
         while left > 0 {
@@ -282,14 +317,34 @@ impl<'a> Bits<'a> {
         Ok(value)
     }
 
-    fn skip(&mut self, width: u32, descriptor: Descriptor) -> Result<(), Refusal> {
+    fn skip(&mut self, width: u64, descriptor: Descriptor) -> Result<(), Refusal> {
         self.take(width, descriptor).map(|_| ())
+    }
+
+    /// Step over `count` increments of `width` bits each, and return the
+    /// one at `index`, read by `read` from where it starts. The bits after
+    /// the last increment come next.
+    fn increment<T>(
+        &mut self,
+        width: u64,
+        count: u64,
+        index: u64,
+        descriptor: Descriptor,
+        read: impl FnOnce(&mut Self) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        // At most 63 octets for each of at most 65535 subsets.
+        let start = self.take(width * count, descriptor)?;
+        let end = self.at;
+        self.at = start + width * index;
+        let value = read(self);
+        self.at = end;
+        value
     }
 
     /// `width` bits, a multiple of 8, as text: missing when every bit is
     /// set, or every bit is clear (see [`Value::Missing`]).
     fn text(&mut self, width: u32, descriptor: Descriptor) -> Result<Value, Refusal> {
-        self.take(width, descriptor)?;
+        self.take(u64::from(width), descriptor)?;
         self.at -= u64::from(width);
         let octets = (0..width / 8)
             .map(|_| self.read(8, descriptor).map(|b| b as u8))
@@ -303,25 +358,24 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// The value a stored `raw` of `width` bits stands for, with `reference`
-/// added and scaled by ten to the `scale`: missing when it is all ones and
-/// `can_be_missing`.
-pub(crate) fn number(
-    raw: u64,
-    width: u32,
-    scale: i32,
-    reference: i64,
-    can_be_missing: bool,
-) -> Value {
-    let all_ones = if width >= 64 {
+/// Every one of `width` bits set, `width` at most 64.
+fn all_ones(width: u32) -> u64 {
+    if width >= 64 {
         u64::MAX
     } else {
         (1u64 << width) - 1
-    };
-    if can_be_missing && raw == all_ones {
-        return Value::Missing;
     }
-    let sum = (i128::from(raw) + i128::from(reference)) as f64;
+}
+
+/// The value a stored value stands for, `None` being missing, with
+/// `reference` added and scaled by ten to the `scale`.
+fn number(stored: Option<u128>, scale: i32, reference: i64) -> Value {
+    let Some(stored) = stored else {
+        return Value::Missing;
+    };
+    // A stored value is at most 64 bits, plus a 63-bit increment when
+    // compressed, so the sum fits.
+    let sum = (stored as i128 + i128::from(reference)) as f64;
     Value::Number(match scale {
         0 => sum,
         s if s > 0 => sum / 10f64.powi(s),
@@ -329,17 +383,45 @@ pub(crate) fn number(
     })
 }
 
+/// How section 4 holds a message's subsets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Layout {
+    /// One subset after the other, each value at its width.
+    Uncompressed,
+    /// Element by element across all `subsets` (Regulation 94.6.3, note
+    /// 2): the local reference value R0 at the element's width, a 6-bit
+    /// increment width NBINC, then one increment of NBINC bits per subset,
+    /// NBINC octets for characters. `subset` is the one read. With `check`,
+    /// every subset's delayed replication count is read and checked to be
+    /// the same; without it, only `subset`'s is read.
+    Compressed {
+        subsets: u64,
+        subset: u64,
+        check: bool,
+    },
+}
+
+/// The width of a compressed element's increment width, NBINC.
+const NBINC_WIDTH: u32 = 6;
+
 /// A count of descriptors visited, against one subset's bound and the
 /// message's.
 struct Budget {
     subset: u64,
     message: u64,
+    /// A lower bound on `message`, and the refusal past it.
+    cap: Option<(u64, fn() -> Refusal)>,
 }
 
 impl Budget {
     fn spend(&mut self, n: u64) -> Result<(), Refusal> {
         self.subset = self.subset.saturating_add(n);
         self.message = self.message.saturating_add(n);
+        if let Some((cap, refusal)) = self.cap
+            && self.message > cap
+        {
+            return Err(refusal());
+        }
         if self.subset > MAX_SUBSET_DESCRIPTORS {
             return Err(Refusal::unsupported(format!(
                 "the subset's replications resolve to more than {MAX_SUBSET_DESCRIPTORS} descriptors, this reader's limit"
@@ -354,29 +436,185 @@ impl Budget {
     }
 }
 
-/// One walk of section 4, subset after subset.
+/// One walk of section 4: subset after subset when it is uncompressed, or
+/// one subset through every element when it is compressed.
 pub(crate) struct Decoder<'a> {
     bits: Bits<'a>,
-    version: u8,
+    layout: Layout,
+    lookup: Lookup<'a>,
     ops: Operators,
     budget: Budget,
 }
 
 impl<'a> Decoder<'a> {
-    /// A decoder at bit `at` of `data`, section 4 after its header, for a
-    /// message read with master table version `version`. `spent` is what
-    /// earlier subsets visited, counted against
+    /// A decoder at bit `at` of `data`, section 4 after its header, laid out
+    /// as `layout`, for a message whose descriptors `lookup` finds.
+    /// `spent` is what the subsets before this one visited, counted against
     /// [`MAX_MESSAGE_DESCRIPTORS`].
-    pub(crate) fn new(data: &'a [u8], at: u64, version: u8, spent: u64) -> Self {
+    pub(crate) fn new(
+        data: &'a [u8],
+        at: u64,
+        layout: Layout,
+        lookup: Lookup<'a>,
+        spent: u64,
+    ) -> Self {
         Self {
             bits: Bits::new(data, at),
-            version,
+            layout,
+            lookup,
             ops: Operators::default(),
             budget: Budget {
                 subset: 0,
                 message: spent,
+                cap: None,
             },
         }
+    }
+
+    /// The decoder, refusing with `refusal` once the subsets visit more
+    /// than `cap` descriptors in all, `spent` included.
+    pub(crate) fn capped(mut self, cap: u64, refusal: fn() -> Refusal) -> Self {
+        self.budget.cap = Some((cap, refusal));
+        self
+    }
+
+    /// What one subset's walk visited, counted as [`MAX_SUBSET_DESCRIPTORS`]
+    /// counts it.
+    pub(crate) fn spent_on_subset(&self) -> u64 {
+        self.budget.subset
+    }
+
+    /// Whether this is the walk that checks a compressed message's layout.
+    fn checking(&self) -> bool {
+        matches!(self.layout, Layout::Compressed { check: true, .. })
+    }
+
+    /// A number `width` bits wide: its stored value, before the reference
+    /// is added, or `None` when it is missing, which all ones is when
+    /// `can_be_missing`. Compressed, the stored value is R0 plus this
+    /// subset's increment, and missing when the increment is all ones
+    /// (Regulation 94.6.3, note 2), or in every subset when R0 is all ones,
+    /// whatever increments follow it (Regulation 94.1.7).
+    fn stored(
+        &mut self,
+        width: u32,
+        can_be_missing: bool,
+        descriptor: Descriptor,
+    ) -> Result<Option<u128>, Refusal> {
+        let missing = |raw: u64, width: u32| can_be_missing && raw == all_ones(width);
+        let r0 = self.bits.read(width, descriptor)?;
+        let Layout::Compressed {
+            subsets, subset, ..
+        } = self.layout
+        else {
+            return Ok((!missing(r0, width)).then_some(u128::from(r0)));
+        };
+        let nbinc = self.bits.read(NBINC_WIDTH, descriptor)? as u32;
+        if missing(r0, width) {
+            self.bits.skip(u64::from(nbinc) * subsets, descriptor)?;
+            return Ok(None);
+        }
+        if nbinc == 0 {
+            return Ok(Some(u128::from(r0)));
+        }
+        let increment =
+            self.bits
+                .increment(u64::from(nbinc), subsets, subset, descriptor, |bits| {
+                    bits.read(nbinc, descriptor)
+                })?;
+        Ok((!missing(increment, nbinc)).then_some(u128::from(r0) + u128::from(increment)))
+    }
+
+    /// A delayed replication factor `width` bits wide, as stored. Compressed,
+    /// every subset must have the same count (refused as malformed when they
+    /// don't), so only the walk that checks reads them all.
+    fn count(&mut self, width: u32, descriptor: Descriptor) -> Result<u128, Refusal> {
+        let r0 = u128::from(self.bits.read(width, descriptor)?);
+        let Layout::Compressed {
+            subsets,
+            subset,
+            check,
+        } = self.layout
+        else {
+            return Ok(r0);
+        };
+        let nbinc = self.bits.read(NBINC_WIDTH, descriptor)? as u32;
+        if nbinc == 0 {
+            return Ok(r0);
+        }
+        let increment = self.bits.increment(
+            u64::from(nbinc),
+            subsets,
+            if check { 0 } else { subset },
+            descriptor,
+            |bits| {
+                let first = bits.read(nbinc, descriptor)?;
+                if check {
+                    for other in 1..subsets {
+                        let increment = bits.read(nbinc, descriptor)?;
+                        if increment != first {
+                            return Err(Refusal::malformed(format!(
+                                "the subsets of a compressed message must share each delayed replication count, and delayed replication factor {descriptor} gives subset 0 {} and subset {other} {}",
+                                r0 + u128::from(first),
+                                r0 + u128::from(increment),
+                            ))
+                            .naming(descriptor));
+                        }
+                    }
+                }
+                Ok(first)
+            },
+        )?;
+        Ok(r0 + u128::from(increment))
+    }
+
+    /// Text `width` bits wide, a whole number of octets. Compressed, R0 is
+    /// the text every subset shares when NBINC is 0; otherwise each subset's
+    /// text is its increment, NBINC octets long. R0 all ones is missing in
+    /// every subset, whatever increments follow it (Regulation 94.1.7).
+    fn text(&mut self, width: u32, descriptor: Descriptor) -> Result<Value, Refusal> {
+        let Layout::Compressed {
+            subsets, subset, ..
+        } = self.layout
+        else {
+            return self.bits.text(width, descriptor);
+        };
+        let r0 = self.bits.position();
+        // No bits (2 05 000, or 2 06 000 before a character element) are
+        // not all ones.
+        let mut r0_missing = width > 0;
+        for _ in 0..width / 8 {
+            r0_missing &= self.bits.read(8, descriptor)? == 0xff;
+        }
+        let nbinc = self.bits.read(NBINC_WIDTH, descriptor)? as u32;
+        if r0_missing {
+            self.bits.skip(u64::from(nbinc) * 8 * subsets, descriptor)?;
+            return Ok(Value::Missing);
+        }
+        if nbinc == 0 {
+            let end = self.bits.position();
+            self.bits.at = r0;
+            let value = self.bits.text(width, descriptor);
+            self.bits.at = end;
+            return value;
+        }
+        let width = nbinc * 8;
+        self.bits
+            .increment(u64::from(width), subsets, subset, descriptor, |bits| {
+                bits.text(width, descriptor)
+            })
+    }
+
+    /// Step over `width` bits 2 06 describes. Compressed, R0, NBINC and the
+    /// increments, NBINC octets each when `octets`.
+    fn skip(&mut self, width: u32, octets: bool, descriptor: Descriptor) -> Result<(), Refusal> {
+        self.bits.skip(u64::from(width), descriptor)?;
+        if let Layout::Compressed { subsets, .. } = self.layout {
+            let nbinc = self.bits.read(NBINC_WIDTH, descriptor)?;
+            let each = if octets { nbinc * 8 } else { nbinc };
+            self.bits.skip(each * subsets, descriptor)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn position(&self) -> u64 {
@@ -412,7 +650,7 @@ impl<'a> Decoder<'a> {
                 Node::Element(descriptor) => self.element::<BUILD>(*descriptor, out)?,
                 Node::Operator(descriptor) if descriptor.x() == 5 => {
                     let width = u32::from(descriptor.y()) * 8;
-                    let value = self.bits.text(width, *descriptor)?;
+                    let value = self.text(width, *descriptor)?;
                     if BUILD {
                         out.push(Entry::Element(ElementEntry {
                             descriptor: *descriptor,
@@ -481,23 +719,23 @@ impl<'a> Decoder<'a> {
     /// entry whatever operators are in force (Table C note 10), and never
     /// missing.
     fn factor(&mut self, descriptor: Descriptor) -> Result<ElementEntry, Refusal> {
-        let element = tables::element(descriptor, self.version);
-        let Some(element) = element else {
+        let Some(element) = self.lookup.element(descriptor) else {
             return Err(Refusal::unsupported(format!(
-                "replication factor {descriptor} is not in Table B of master table version {}",
-                self.version
+                "replication factor {descriptor} is not in Table B of {}",
+                self.lookup.names(false)
             ))
             .naming(descriptor));
         };
         let width = element.width();
-        let raw = self.bits.read(width, descriptor)?;
+        let raw = self.count(width, descriptor)?;
         let reference = element.reference();
-        let count = i128::from(raw) + i128::from(reference);
+        // At most 16 bits of R0 and 63 of increment.
+        let count = raw as i128 + i128::from(reference);
         Ok(ElementEntry {
             descriptor,
+            scale: element.scale(),
             element: Some(element),
             width,
-            scale: element.scale(),
             reference,
             value: Value::Number(count.max(0) as f64),
         })
@@ -508,40 +746,58 @@ impl<'a> Decoder<'a> {
         descriptor: Descriptor,
         out: &mut Vec<Entry>,
     ) -> Result<(), Refusal> {
-        let element = tables::element(descriptor, self.version);
+        let element = self.lookup.element(descriptor);
         let entry = |width, scale, reference, value| {
             Entry::Element(ElementEntry {
                 descriptor,
-                element,
+                element: element.clone(),
                 width,
                 scale,
                 reference,
                 value,
             })
         };
-        match self.ops.coding(descriptor, element)? {
+        match self.ops.coding(descriptor, element.as_deref())? {
             Coding::Number {
                 width,
                 scale,
                 reference,
                 can_be_missing,
             } => {
-                let raw = self.bits.read(width, descriptor)?;
+                let stored = self.stored(width, can_be_missing, descriptor)?;
                 if BUILD {
-                    let value = number(raw, width, scale, reference, can_be_missing);
+                    let value = number(stored, scale, reference);
                     out.push(entry(width, scale, reference, value));
                 }
             }
             Coding::Text { width } => {
                 if BUILD {
-                    let value = self.bits.text(width, descriptor)?;
+                    let value = self.text(width, descriptor)?;
                     out.push(entry(width, 0, 0, value));
+                } else if self.layout == Layout::Uncompressed {
+                    self.bits.skip(u64::from(width), descriptor)?;
                 } else {
-                    self.bits.skip(width, descriptor)?;
+                    self.text(width, descriptor)?;
                 }
             }
             Coding::NewReference { width } => {
-                let raw = self.bits.read(width, descriptor)?;
+                // Compressed, R0 and NBINC as for any value: BUFRLIB
+                // (NCEPLIBS-bufr `rdcmps`) and pybufrkit read it so. eccodes
+                // reads the YYY bits alone (see the fixtures' NOTICE.md).
+                let stored = self
+                    .stored(width, false, descriptor)?
+                    .expect("never missing");
+                // A sum past the YYY bits is one subset's fault, so the walk
+                // that checks the subsets' shared layout, which reads
+                // subset 0's, leaves it to that subset's read.
+                let fits = u64::try_from(stored)
+                    .ok()
+                    .filter(|&raw| width >= 64 || raw >> width == 0);
+                let raw = match fits {
+                    Some(raw) => raw,
+                    None if self.checking() => 0,
+                    None => return Err(too_wide_reference(descriptor, width)),
+                };
                 // The first bit is the sign (Table C, 2 03).
                 let magnitude = if width >= 64 {
                     raw & (u64::MAX >> 1)
@@ -564,11 +820,16 @@ impl<'a> Decoder<'a> {
                 }
             }
             Coding::Skip { width } => {
-                self.bits.skip(width, descriptor)?;
+                // A character element counts its increments in octets, as
+                // when it is read.
+                let octets = element
+                    .as_ref()
+                    .is_some_and(|e| e.kind() == tables::ValueKind::Character);
+                self.skip(width, octets, descriptor)?;
                 if BUILD {
                     out.push(Entry::Element(ElementEntry {
                         descriptor,
-                        element,
+                        element: element.clone(),
                         width,
                         scale: 0,
                         reference: 0,
@@ -579,4 +840,13 @@ impl<'a> Decoder<'a> {
         }
         Ok(())
     }
+}
+
+/// A compressed new reference value whose R0 and increment add up past the
+/// YYY bits 2 03 YYY gives it.
+fn too_wide_reference(descriptor: Descriptor, width: u32) -> Refusal {
+    Refusal::malformed(format!(
+        "the new reference value for {descriptor}, its local reference plus its increment, is more than the {width} bits 2 03 gives it"
+    ))
+    .naming(descriptor)
 }

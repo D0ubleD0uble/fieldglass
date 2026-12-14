@@ -252,6 +252,24 @@ api_type! {
         /// Units from the variable's own attributes, or `None` when it states
         /// none (#775).
         pub units: Option<String>,
+        /// The variable's CF `standard_name`, trimmed, or `None` when it
+        /// states none or a blank one. What a host passes as
+        /// `PaletteSubject::standard_name` for the variable's default palette
+        /// (#1972).
+        pub standard_name: Option<String>,
+        /// The variable's `long_name`, trimmed, or `None` when it states none
+        /// or a blank one: `PaletteSubject::long_name` (#1972).
+        pub long_name: Option<String>,
+        /// The variable's valid range in physical units, low end first:
+        /// `valid_range`, or `valid_min` and `valid_max`, unpacked by
+        /// `scale_factor` and `add_offset` as its values are. `None` unless
+        /// both ends are stated. `PaletteSubject::valid_range` (#1972).
+        pub valid_range: Option<[f64; 2]>,
+        /// The variable's CF `cell_methods` (§7.3) as written, trimmed, or
+        /// `None` when it states none or a blank one: what was done to make
+        /// its values, such as `time: mean`. `PaletteSubject::cell_methods`
+        /// (#1972).
+        pub cell_methods: Option<String>,
         /// Which axis the file's own conventions say is latitude, when they say
         /// so. `None` for a WRF or satellite file, whose horizontal axes are
         /// projected and carry no CF axis attribute — the caller picks, which is
@@ -1250,6 +1268,11 @@ api_type! {
         /// `None` for every other field, including a spectral one the grid
         /// carries in full. A host shows it beside the field.
         pub truncation: Option<SpectralTruncation>,
+        /// How the values came from the file (#1973): decoded, synthesized
+        /// from spectral coefficients, resampled from HEALPix pixels, or
+        /// combined from two fields. [`crate::Session::probe`] reports it with
+        /// every value it reads.
+        pub origin: ValueOrigin,
         /// Range and count over the present cells.
         pub stats: Stats,
         /// The parameter's name, as the table that resolved it states it.
@@ -2214,6 +2237,9 @@ api_type! {
         pub j: f64,
         /// `None` when the cell is masked.
         pub value: Option<f64>,
+        /// How `value` was obtained: the cell read and the field's origin
+        /// (#1973).
+        pub provenance: ProbeProvenance,
     }
 
     /// A spectral message's full-detail value at a probed cell (#637): the sum
@@ -2232,6 +2258,89 @@ api_type! {
         /// The truncation `value` carries (`declared`) and the one the
         /// displayed value carries (`truncated_to`).
         pub truncation: SpectralTruncation,
+    }
+
+    /// How a field's values came from the file (#1973): what a probe readout
+    /// says beside a value, so a reader knows whether the number is one the
+    /// file holds.
+    ///
+    /// A host should keep a fallback wording, since a later release may add a
+    /// variant.
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
+    pub enum ValueOrigin {
+        /// Decoded from the file: a present cell's value is one the file
+        /// stores, unpacked, and not computed from other values. A NetCDF,
+        /// Zarr or GeoTIFF value with a scale and offset applied is decoded
+        /// too.
+        Decoded,
+        /// Synthesized from a spectral message's spherical-harmonic
+        /// coefficients onto the global lat/lon grid. No grid point of the
+        /// file holds the value: it is the sum of the waves up to
+        /// `truncation` at the cell's point.
+        ///
+        /// A later release may add a field.
+        #[non_exhaustive]
+        Synthesized {
+            /// The truncation `T` the values carry: `declared`, or lower when
+            /// the map is band-limited (#637), as [`Field::truncation`] then
+            /// says.
+            truncation: u32,
+            /// The truncation the message declares.
+            declared: u32,
+        },
+        /// Resampled from HEALPix pixels onto the global lat/lon grid: each
+        /// cell holds the value of the pixel its point falls in.
+        Resampled,
+        /// Computed cell by cell from two fields by
+        /// `Session::combine`. `Session::probe_combined`
+        /// says how each of the two was obtained (both are behind the `analysis`
+        /// feature, so these are not links).
+        Combined,
+    }
+
+    /// How a probe chose the cell it read (#1973).
+    ///
+    /// A host should keep a fallback wording, since a later release may add a
+    /// variant, such as an interpolation, which may carry data.
+    #[derive(Eq)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ProbeMethod {
+        /// The one cell nearest the point, its value unchanged. Every probe
+        /// reads this way, on a map drawn with bilinear resampling too.
+        Nearest,
+    }
+
+    /// One field a probe read (#1973): how its values were obtained, and
+    /// whether it had a value at the cell.
+    #[derive(Eq)]
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+    pub struct ProbeSource {
+        /// How the field's values came from the file.
+        pub origin: ValueOrigin,
+        /// The field has no value at the cell read: the cell is masked, or
+        /// its value is missing.
+        pub masked: bool,
+    }
+
+    /// How a probe obtained its value (#1973): the cell it read, how it chose
+    /// that cell, and how each field it read came from the file. A readout
+    /// shows this beside the value.
+    #[derive(Eq)]
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+    pub struct ProbeProvenance {
+        /// How the cell was chosen.
+        pub method: ProbeMethod,
+        /// The cell read, as `[column, row]` in the field's stored order.
+        /// `None` when the point is outside the grid; no field was read then,
+        /// and [`sources`](Self::sources) is empty.
+        pub cell: Option<[u32; 2]>,
+        /// The fields read at the cell: one for a single field, and for a
+        /// combined map read by `Session::probe_combined` or a host's
+        /// combined probe, two, field `a` and then field `b`.
+        pub sources: Vec<ProbeSource>,
     }
 
     /// One point probed out of a message by index
@@ -2257,6 +2366,9 @@ api_type! {
         /// Set only when the decoded field is band-limited
         /// ([`Field::truncation`] is set): the full sum at the same cell.
         pub full_detail: Option<FullDetail>,
+        /// How `value` was obtained: the cell read, and how each field read
+        /// there came from the file, both fields of a combined map (#1973).
+        pub provenance: ProbeProvenance,
     }
 
     /// One entry of the field-combine vocabulary: what a host's Compare picker
@@ -2431,6 +2543,57 @@ api_type! {
         Clamp,
     }
 
+    /// Why a field has a default palette of its own (#1972).
+    ///
+    /// A host shows it beside the legend, so a user who sees a map they did
+    /// not choose knows why. A later release may add a reason, as the full
+    /// classifier of #1063 would; a host keeps a wording for one it does not
+    /// know.
+    #[cfg(feature = "render")]
+    #[derive(Copy, Eq)]
+    #[serde(rename_all = "snake_case")]
+    pub enum PaletteReason {
+        /// A difference of two fields, A − B or B − A: signed about zero, so
+        /// it is drawn diverging, centered on 0.
+        Difference,
+        /// A direction, such as the direction a wind blows from: an angle on
+        /// a circle, so it is drawn with a cyclic map, on which 359° sits
+        /// beside 1°.
+        Direction,
+    }
+
+    /// The palette a field is drawn with when the user has chosen none, and
+    /// why: what [`crate::default_palette`] answers (#1972).
+    ///
+    /// A host applies it only where the user has not chosen: the colormap
+    /// when none is picked, and the range when neither end and no center is
+    /// given and the scale is linear. [`PaletteDefault::apply_to_render`] and
+    /// [`PaletteDefault::apply_to_palette`] are that rule for each options type.
+    #[cfg(feature = "render")]
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+    pub struct PaletteDefault {
+        /// The colormap's name, one of `fieldglass::colormaps()`.
+        pub colormap: String,
+        /// Why the field has a default of its own.
+        pub reason: PaletteReason,
+        /// The low end of the range to draw over, or `null` to take it from
+        /// the data. `0` for a direction.
+        pub range_min: Option<f64>,
+        /// The high end, as [`range_min`](Self::range_min). `360` for a
+        /// direction.
+        pub range_max: Option<f64>,
+        /// The value the range is centered on, or `null` for none: `0` for a
+        /// difference, so the range is symmetric about it and its middle
+        /// color sits on "no change".
+        pub range_center: Option<f64>,
+        /// Why, worded for the legend beside the map's name: `diverging,
+        /// centered on 0: difference` or `cyclic: direction`. Display
+        /// wording, which can change in any release; branch on
+        /// [`reason`](Self::reason).
+        pub note: String,
+    }
+
     /// Why a color range was refused, as fields a host can act on: which
     /// control to point at and what was wrong with it (#1155).
     ///
@@ -2579,6 +2742,40 @@ impl Values {
 }
 
 /// The core label, as the wire type every host binds (#637).
+impl ValueOrigin {
+    /// Synthesized from spectral coefficients up to `truncation`, from a
+    /// message that declares `declared`.
+    #[must_use]
+    pub const fn synthesized(truncation: u32, declared: u32) -> Self {
+        Self::Synthesized {
+            truncation,
+            declared,
+        }
+    }
+}
+
+impl ProbeSource {
+    /// A field of origin `origin`, `masked` or not at the cell read.
+    #[must_use]
+    pub const fn new(origin: ValueOrigin, masked: bool) -> Self {
+        Self { origin, masked }
+    }
+}
+
+impl ProbeProvenance {
+    /// A probe by `method` of `cell`, reading `sources`. With no `cell` no
+    /// field was read, so `sources` is dropped.
+    #[must_use]
+    pub fn new(method: ProbeMethod, cell: Option<[u32; 2]>, sources: Vec<ProbeSource>) -> Self {
+        let sources = if cell.is_some() { sources } else { Vec::new() };
+        Self {
+            method,
+            cell,
+            sources,
+        }
+    }
+}
+
 impl From<fieldglass_core::sht::SpectralTruncation> for SpectralTruncation {
     fn from(t: fieldglass_core::sht::SpectralTruncation) -> Self {
         Self {

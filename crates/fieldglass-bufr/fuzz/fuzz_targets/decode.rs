@@ -1,9 +1,11 @@
-//! libFuzzer target for decoding the subsets of uncompressed BUFR messages
-//! (#1995).
+//! libFuzzer target for decoding the subsets of BUFR messages, uncompressed
+//! (#1995) and compressed (#1996).
 //!
 //! Section 4 is read with widths the descriptors, the operators and the
 //! data itself choose: delayed replication counts come from the data, and
-//! 2 01, 2 03, 2 06 and 2 07 change how wide the next values are. This opens
+//! 2 01, 2 03, 2 06 and 2 07 change how wide the next values are. In a
+//! compressed message each value's increment width comes from the data too,
+//! and the subsets must agree on every count. This opens
 //! arbitrary bytes, reads every subset of every message it lists, the last
 //! first so the recorded subset starts are used, and asserts nothing panics,
 //! a message refused in the listing never decodes, and no subset holds more
@@ -42,7 +44,6 @@ fuzz_target!(|data: &[u8]| {
             match reader.subset(message.index(), subset) {
                 Ok(read) => {
                     assert!(message.refusal().is_none());
-                    assert!(!description.compressed());
                     assert!(count(read.entries()) <= MAX_SUBSET_DESCRIPTORS);
                 }
                 Err(error) => assert!(!error.to_string().is_empty()),

@@ -18,6 +18,11 @@ import {
   formatByteSize,
   inventoryHtml,
   reasonLine,
+  isStringList,
+  STRING_LIST_CSS,
+  stringListHtml,
+  type AttributeStrings,
+  visibleTextHtml,
   type Inventory,
   type InventoryRow,
   type InventorySection,
@@ -40,6 +45,7 @@ import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from
 import {
   loadNative,
   nativeBinaryName,
+  type AttributeMeta,
   type AxisValues,
   type CombineOp,
   type ColorRange,
@@ -55,6 +61,7 @@ import {
   type LineResult,
   type MessageInfo,
   type MessageListing,
+  type PaletteSubject,
   type VariableInfo,
   type VectorMismatch,
   type RangeRefusal,
@@ -65,6 +72,7 @@ import {
   type RenderOptions,
 } from "./native";
 import { CanceledError, isCanceled, isSuperseded, WorkerOffThread, type OffThread } from "./off-thread";
+import { paletteDefaultOf, paletteNoteFor, withPaletteDefault } from "./palette-default";
 import {
   buildGraticule,
   loadVectorLayer,
@@ -1840,9 +1848,14 @@ export class FieldglassEditorProvider
         };
       }
       // A message whose cells as stored are no picture of it is drawn on a
-      // map (#2083), and the answer says so, so the picker follows.
-      const drawnWith = onAMapWhereNeeded(options, drawn.supports);
+      // map (#2083), and the answer says so, so the picker follows. A
+      // difference or a direction the user chose no colors for is drawn in
+      // its own (#1972), and the answer's options name them.
+      let drawnWith = onAMapWhereNeeded(options, drawn.supports);
       try {
+        const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
+        const paletteNote = paletteNoteFor(drawnWith, palette);
+        drawnWith = withPaletteDefault(drawnWith, palette);
         // A difference map combines this message (A) with the chosen message
         // (B); otherwise a plain single-field render. Both return the same
         // paint-ready RGBA, so the panel displays them identically.
@@ -1855,6 +1868,7 @@ export class FieldglassEditorProvider
         drawnMessage = drawn;
         return {
           ...buildGridReadyMessage(rendered, drawn, drawnWith, { kind: "message", name: source }),
+          paletteNote,
           ...ask,
           ...picked,
           // The rider this map combined with, which the probe, the contours
@@ -1975,8 +1989,14 @@ export class FieldglassEditorProvider
       // Of the message on screen, not one picked and still on its way
       // (#1065): the probe, contours and zonal mean are of the picture.
       field: (req) => {
-        const at = onScreen().index;
-        return { index: at, field: at, target: messageTarget(at, resolveGribCompare(req)) };
+        const m = onScreen();
+        const compare = resolveGribCompare(req);
+        return {
+          index: m.index,
+          field: m.index,
+          target: messageTarget(m.index, compare),
+          palette: gribPaletteSubject(m, compare),
+        };
       },
       vectors: projectVectors,
       pick: (req) => pick(req.messageIndex),
@@ -2698,13 +2718,18 @@ export class FieldglassEditorProvider
       const grid = gridOf(reader, spec);
       // And a slice whose cells as stored are no picture of it is drawn on a
       // map instead (#2083).
-      const options: RenderOptions = onAMapWhereNeeded(
+      let options: RenderOptions = onAMapWhereNeeded(
         grid?.reprojectable || requested.projection === "source"
           ? requested
           : { ...requested, projection: "source" },
         grid?.reprojectable ? grid.supports : null,
       );
       try {
+        // A difference or a direction the user chose no colors for is drawn
+        // in its own (#1972).
+        const palette = paletteDefaultOf(loadNative(), slicePaletteSubject(renderedVar(spec), compare));
+        const paletteNote = paletteNoteFor(options, palette);
+        options = withPaletteDefault(options, palette);
         // A difference map combines this slice (A) with a second slice (B) —
         // the same or another variable at its own indices; otherwise a plain
         // single-slice render. Both return the same paint-ready RGBA.
@@ -2732,6 +2757,7 @@ export class FieldglassEditorProvider
             { kind: "variable", name: subject.source },
             held ?? [],
           ),
+          paletteNote,
           sliceGrid: sliceAnswer(grid),
           // The slice drawn, which the subtitle names (#1041), and Field B's
           // indices when it is a difference of two slices of this variable.
@@ -2891,10 +2917,12 @@ export class FieldglassEditorProvider
       // field's, not slice A's (#329, #1208).
       field: (req) => {
         const spec = specOf(req);
+        const compare = resolveNetcdfCompare(req);
         return {
           index: spec.variableIndex,
           field: sliceOf(spec),
-          target: sliceTarget(spec, resolveNetcdfCompare(req)),
+          target: sliceTarget(spec, compare),
+          palette: slicePaletteSubject(renderedVar(spec), compare),
         };
       },
       line,
@@ -3382,9 +3410,14 @@ async function projectContours(
   req: ContourRequest,
   signal: AbortSignal,
 ): Promise<ContourReadyReply | ContourErrorReply> {
-  const options = resolveRerenderOptions(req.options ?? {});
   const interval = resolveInterval(req.interval);
   try {
+    // Over the range the map was drawn with, so the automatic levels of a
+    // difference or a direction are the map's (#1972).
+    const options = withPaletteDefault(
+      resolveRerenderOptions(req.options ?? {}),
+      paletteDefaultOf(loadNative(), asked.palette),
+    );
     const c = await run.run(reader, "projectContours", [asked.target, options, { interval }], signal);
     return { type: "contourReady", messageIndex: asked.index, seq: req.seq, xy: c.xy, segLengths: c.segLengths };
   } catch (err) {
@@ -3402,7 +3435,10 @@ async function probe(
   req: ProbeRequest,
   signal: AbortSignal,
 ): Promise<ProbeResultReply> {
-  const options = resolveRerenderOptions(req.options ?? {});
+  const options = withPaletteDefault(
+    resolveRerenderOptions(req.options ?? {}),
+    paletteDefaultOf(loadNative(), asked.palette),
+  );
   const px = Math.max(0, Math.floor(req.px));
   const py = Math.max(0, Math.floor(req.py));
   try {
@@ -3652,6 +3688,11 @@ export interface GridReadyMessage {
    *  render, null included, because a Compare map takes the label of either
    *  operand (#814): the note baked into the initial HTML is field A's alone. */
   truncationNote: string | null;
+  /** Why the map is in the colors its `options` name when the user chose
+   *  none (#1972), as Rust words it ("diverging, centered on 0: difference",
+   *  "cyclic: direction"); `null` when they are the user's or the plain
+   *  default. The page shows it beside the colormap. */
+  paletteNote?: string | null;
   /** A slice panel's answer for the slice actually drawn (#822): its grid
    *  family (`null` when it could not be placed) and whether it can be
    *  reprojected. The projection picker follows it, because the picker can
@@ -4124,6 +4165,40 @@ export function resolveRerenderOptions(m: Partial<RenderOptions> & { flipY?: unk
   };
 }
 
+/** What Rust's default-palette rule reads of a GRIB message (#1972): its
+ *  units, parameter name and fingerprint, passed as listed, and the Compare
+ *  op it is drawn with. Rust reads the fingerprint's product-template and
+ *  time-range codes itself, so a spread of a direction is no direction. */
+export function gribPaletteSubject(
+  m: Pick<MessageListing, "units" | "parameter" | "fingerprint">,
+  compare: { op: CombineOp } | undefined,
+): PaletteSubject {
+  return {
+    units: m.units,
+    parameter: m.parameter,
+    fingerprint: m.fingerprint,
+    combineOp: compare?.op ?? null,
+  };
+}
+
+/** {@link gribPaletteSubject} for a variable: its units, CF
+ *  `standard_name`, `long_name` (read when it has no standard name), valid
+ *  range (a direction over -180 to 180 is drawn over it) and CF
+ *  `cell_methods` (a standard deviation of a direction is no direction). */
+export function slicePaletteSubject(
+  v: Pick<VariableInfo, "units" | "standardName" | "longName" | "validRange" | "cellMethods">,
+  compare: { op: CombineOp } | undefined,
+): PaletteSubject {
+  return {
+    units: v.units,
+    standardName: v.standardName,
+    longName: v.longName,
+    validRange: v.validRange,
+    cellMethods: v.cellMethods,
+    combineOp: compare?.op ?? null,
+  };
+}
+
 export function buildGridReadyMessage(
   rendered: RenderedGrid,
   meta: Pick<PanelField, "index" | "parameter" | "units" | "wholeNumbers">,
@@ -4451,6 +4526,12 @@ function renderContentsBody(inv: Inventory): string {
   return parts.join("\n");
 }
 
+/** An attribute's strings as the pages show them (#1733). Guarded, as a
+ *  page written from an older addon's metadata has no such fields. */
+function attributeStrings(a: AttributeMeta): AttributeStrings {
+  return { elements: a.elements ?? [], count: a.elementCount ?? 0 };
+}
+
 function renderDatasetBody(d: DatasetMeta): string {
   // Long attribute strings are common in CF-Convention NetCDF files, and a
   // `history` can run to thousands of characters. A row shows the first
@@ -4464,22 +4545,33 @@ function renderDatasetBody(d: DatasetMeta): string {
   // A value past ATTR_FULL_LIMIT is cut there, and a note gives the size of
   // the whole: its UTF-8 size as shown here (a number array is its decimal
   // text, a multi-string its CDL form), not necessarily the file's bytes (#1572).
-  const fullText = (s: string): string => {
-    if (s.length <= ATTR_FULL_LIMIT) return escapeHtml(s);
-    return escapeHtml(cutAtCharacter(s, ATTR_FULL_LIMIT))
+  const fullText = (s: string, html: (t: string) => string): string => {
+    if (s.length <= ATTR_FULL_LIMIT) return html(s);
+    return html(cutAtCharacter(s, ATTR_FULL_LIMIT))
       + `<span class="long-value-cut">… (${formatByteSize(Buffer.byteLength(s, "utf8"))} in all)</span>`;
   };
-  const previewAttr = (s: string): string => {
-    if (!isLong(s)) return escapeHtml(s);
+  // An attribute's text (`marks`) has its invisible characters drawn, as a
+  // list's strings do (#1733), and a newline still breaks the line where the
+  // view wraps.
+  const previewAttr = (s: string, marks = false): string => {
+    const html = marks ? (t: string): string => visibleTextHtml(t, true) : escapeHtml;
+    if (!isLong(s)) return html(s);
     return `<details class="long-value"><summary>`
       + `<span class="long-value-less">Show less</span>`
-      + `<span class="long-value-preview">${escapeHtml(cutAtCharacter(s, ATTR_PREVIEW_LIMIT))}…</span></summary>`
-      + `<div class="long-value-full">${fullText(s)}</div></details>`;
+      + `<span class="long-value-preview">${html(cutAtCharacter(s, ATTR_PREVIEW_LIMIT))}…</span></summary>`
+      + `<div class="long-value-full">${fullText(s, html)}</div></details>`;
   };
   // The title a value's cell carries: the value itself, as before, for a short
   // one. A long one has none, which would only repeat a cut-off copy of what
   // opening the cell shows.
   const titleAttr = (s: string): string => (isLong(s) ? "" : ` title="${escapeHtml(s)}"`);
+  // An attribute's value: a list of several strings one element at a time
+  // (#1733), its one-line form, as `ncdump` prints it, kept for the cell's
+  // title; any other value as above.
+  const attrValue = (a: AttributeMeta): string => {
+    const strings = attributeStrings(a);
+    return isStringList(strings) ? stringListHtml(strings, true) : previewAttr(a.value, true);
+  };
   // How many of a variable's attributes its row lists before the rest go
   // behind "+N more", which opens to them.
   const ATTRS_PREVIEWED = 3;
@@ -4536,7 +4628,7 @@ function renderDatasetBody(d: DatasetMeta): string {
       <tr>
         <td>${escapeHtml(a.name)}</td>
         <td>${escapeHtml(a.ncType)}</td>
-        <td${titleAttr(a.value)}>${previewAttr(a.value)}</td>
+        <td${titleAttr(a.value)}>${attrValue(a)}</td>
       </tr>`).join("");
     sections.push(`
       <h2>Global attributes</h2>
@@ -4554,7 +4646,7 @@ function renderDatasetBody(d: DatasetMeta): string {
       const dims = v.dimensions.length > 0
         ? v.dimensions.map(escapeHtml).join(", ")
         : "—";
-      const attr = (a: { name: string; value: string }) => `${escapeHtml(a.name)}=${previewAttr(a.value)}`;
+      const attr = (a: AttributeMeta) => `${escapeHtml(a.name)}=${attrValue(a)}`;
       const rest = v.attributes.slice(ATTRS_PREVIEWED);
       const attrPreview = v.attributes.length === 0
         ? "—"
@@ -4860,9 +4952,9 @@ export function sliceInventory(
     const dimList = meta?.dimensions ?? info?.dims.map((d) => d.name) ?? [];
     const type = meta?.ncType ?? info?.dtype ?? null;
     const units = meta?.units ?? info?.units ?? null;
-    const details: Array<[string, string]> = [];
+    const details: Array<[string, string, AttributeStrings?]> = [];
     if (units) details.push(["Units", units]);
-    for (const a of meta?.attributes ?? []) details.push([a.name, a.value]);
+    for (const a of meta?.attributes ?? []) details.push([a.name, a.value, attributeStrings(a)]);
     // Listed, but a variable this build cannot read offers no Draw button:
     // every render of it would fail. It says which codec, and the read's
     // refusal is in its Details (#1136, #2057).
@@ -4929,6 +5021,7 @@ export function sliceInventory(
         target: null,
         name: a.name,
         meta: a.value,
+        strings: attributeStrings(a),
         reason: null,
         details: [],
       })),
@@ -5194,6 +5287,7 @@ export function renderHtml(
     .long-value-preview { white-space: normal; overflow-wrap: anywhere; }
     .long-value-cut { color: var(--vscode-descriptionForeground); }
     .long-value-less { color: var(--vscode-textLink-foreground); }
+    ${STRING_LIST_CSS}
     .long-value-full { white-space: pre-wrap; overflow-wrap: anywhere; width: 0; min-width: 100%; margin-top: 0.25rem; }
     /* Inline, so the "+N more" lines size against the cell, not the summary.
        Zero wide with min-width 100%, they wrap inside the column instead of

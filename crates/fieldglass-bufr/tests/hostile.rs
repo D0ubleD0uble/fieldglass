@@ -26,6 +26,7 @@ struct Spec {
     subsets: u16,
     descriptors: Vec<u32>,
     local_section: bool,
+    compressed: bool,
     /// Section 4's data, after its four-octet header.
     data: Vec<u8>,
 }
@@ -40,6 +41,7 @@ impl Default for Spec {
             subsets: 1,
             descriptors: vec![301001, 12101],
             local_section: false,
+            compressed: false,
             data: vec![0; 8],
         }
     }
@@ -100,7 +102,7 @@ fn section_1(spec: &Spec) -> Vec<u8> {
 fn section_3(spec: &Spec) -> Vec<u8> {
     let mut body = vec![0];
     body.extend_from_slice(&spec.subsets.to_be_bytes());
-    body.push(0x80);
+    body.push(if spec.compressed { 0xC0 } else { 0x80 });
     for &n in &spec.descriptors {
         body.extend_from_slice(&d(n).bits().to_be_bytes());
     }
@@ -399,14 +401,15 @@ fn master_table_10_is_refused_before_any_lookup() {
     assert!(error.to_string().contains("master table 10"), "{error}");
 }
 
+/// A tables message (data category 11) is read for the entries it defines
+/// (`tests/local.rs`); one that defines none is no refusal.
 #[test]
-fn a_tables_message_is_refused() {
+fn a_tables_message_with_no_entries_is_not_refused() {
     let m = only(message(&Spec {
         category: 11,
         ..Spec::default()
     }));
-    assert_eq!(refusal(&m).kind(), RefusalKind::Unsupported);
-    assert!(refusal(&m).reason().contains("category 11"));
+    assert_eq!(m.refusal(), None);
 }
 
 /// Zero subsets and an empty descriptor list are valid: NCEP writes
@@ -746,9 +749,15 @@ fn a_fault_in_a_bundled_table_entry_is_not_the_messages() {
         matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
         "{error:?}"
     );
-    // Version 13's 3 08 015 and 3 08 016 name the local element 0 01 205.
+    // Version 13's 3 08 015 and 3 08 016 name the local element 0 01 205,
+    // which ECMWF's local table version 0 defines; from center 7, which
+    // has no local table bundled, it is undefined.
     for sequence in [308015, 308016] {
-        let m = only(bytes(13, sequence));
+        let mut bytes = bytes(13, sequence);
+        // Edition 4: section 1's octets 5 and 6 are the center.
+        assert_eq!(bytes[8 + 5], 98);
+        bytes[8 + 5] = 7;
+        let m = only(bytes);
         let r = refusal(&m);
         assert_eq!(r.kind(), RefusalKind::Unsupported);
         assert_eq!(r.descriptor(), Some(d(1205)));
@@ -1042,4 +1051,224 @@ fn a_new_203_definition_replaces_the_last() {
     assert_eq!(last.descriptor().fxxyyy(), 12101);
     assert_eq!(last.reference(), 0);
     assert_eq!(last.value(), &Value::Number(287.12));
+}
+
+/// A compressed message (#1996) of `subsets` subsets with this section 4.
+fn compressed(descriptors: &[u32], subsets: u16, data: Vec<u8>) -> BufrReader {
+    open(message(&Spec {
+        descriptors: descriptors.to_vec(),
+        subsets,
+        data,
+        compressed: true,
+        ..Spec::default()
+    }))
+}
+
+/// Section 4 ending inside a compressed element's increments: the walk
+/// that checks the message finds it, and every subset fails with it, naming
+/// the element.
+#[test]
+fn compressed_data_ending_inside_the_increments_is_malformed() {
+    // 0 12 101 over three subsets: R0, NBINC 8, and two of the three
+    // increments, padded to 40 bits.
+    let data = Bits::default()
+        .put(28712, 16)
+        .put(8, 6)
+        .put(1, 8)
+        .put(2, 8)
+        .octets();
+    let reader = compressed(&[12101], 3, data);
+    for subset in 0..3 {
+        let error = reader.subset(0, subset).unwrap_err();
+        assert!(matches!(error.kind(), FieldglassError::Parse(_)), "{error}");
+        let text = error.to_string();
+        assert!(
+            text.contains(&format!("subset {subset}")) && text.contains("0 12 101"),
+            "{text}"
+        );
+    }
+}
+
+/// A compressed message with no subsets has none to read.
+#[test]
+fn a_compressed_message_with_no_subsets_reads_none() {
+    let reader = compressed(&[12101], 0, Vec::new());
+    assert!(matches!(
+        reader.subset(0, 0),
+        Err(FieldglassError::OutOfRange { index: 0, bound: 0 })
+    ));
+}
+
+/// A 2 03 new reference value in a compressed message is R0 plus the
+/// subset's increment. A sum past the YYY bits is that subset's fault: the
+/// other subsets read.
+#[test]
+fn a_compressed_new_reference_past_its_width_fails_its_subset_only() {
+    // 2 03 004: R0 15, NBINC 1, increments 1 and 0, so subset 0's sum is
+    // 16, five bits, and subset 1's is 15, -7 in sign and magnitude. Then
+    // 0 12 101 with every subset 10.
+    let data = Bits::default()
+        .put(15, 4)
+        .put(1, 6)
+        .put(1, 1)
+        .put(0, 1)
+        .put(10, 16)
+        .put(0, 6)
+        .octets();
+    let reader = compressed(&[203004, 12101, 203255, 12101, 203000], 2, data);
+    let error = reader.subset(0, 0).unwrap_err();
+    assert!(matches!(error.kind(), FieldglassError::Parse(_)), "{error}");
+    assert!(error.to_string().contains("4 bits"), "{error}");
+    let subset = reader.subset(0, 1).unwrap();
+    let last = subset
+        .entries()
+        .iter()
+        .find_map(|e| match e {
+            Entry::Element(e) => Some(e),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(last.reference(), -7);
+    assert_eq!(last.value(), &Value::Number(0.03));
+}
+
+/// Each read of a compressed subset walks every descriptor, so the subsets
+/// together are bounded as an uncompressed message's are: with 65537
+/// descriptors a subset, the ones past MAX_MESSAGE_DESCRIPTORS are refused,
+/// and the ones before read.
+#[test]
+fn the_subsets_of_a_compressed_message_are_bounded_together() {
+    let subsets = 1025u16;
+    let per = 1 + 65535 + 1;
+    assert!(u64::from(subsets) * per > MAX_MESSAGE_DESCRIPTORS);
+    // The factor 0 31 002: 65535 in R0, every subset the same.
+    let data = Bits::default().put(65535, 16).put(0, 6).octets();
+    let reader = compressed(&[101000, 31002, 201000], subsets, data);
+    let started = Instant::now();
+    assert!(reader.subset(0, 0).is_ok());
+    let last_whole = usize::try_from(MAX_MESSAGE_DESCRIPTORS / per).unwrap() - 1;
+    assert!(reader.subset(0, last_whole).is_ok());
+    let error = reader.subset(0, usize::from(subsets) - 1).unwrap_err();
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    assert!(
+        error
+            .to_string()
+            .contains(&MAX_MESSAGE_DESCRIPTORS.to_string()),
+        "{error}"
+    );
+}
+
+/// The check that every subset shares a replication count reads each
+/// factor's increments once, in one walk; a subset's read after that steps
+/// over the others' increments without reading them. So reading all 65535
+/// subsets of a message whose factors have increments is linear in its
+/// size.
+#[test]
+fn reading_every_compressed_subset_is_linear() {
+    let subsets = 65535u16;
+    // 64 replications of 0 31 001, each R0 1, NBINC 1 and 65535 increments
+    // of 0, then 0 12 101 the same in every subset.
+    let mut bits = Bits::default();
+    let mut descriptors = Vec::new();
+    for _ in 0..64 {
+        bits = bits.put(1, 8).put(1, 6);
+        for _ in 0..subsets {
+            bits = bits.put(0, 1);
+        }
+        bits = bits.put(28712, 16).put(0, 6);
+        descriptors.extend([101000, 31001, 12101]);
+    }
+    let reader = compressed(&descriptors, subsets, bits.octets());
+    let started = Instant::now();
+    for subset in 0..usize::from(subsets) {
+        let read = reader.subset(0, subset).unwrap();
+        assert_eq!(read.entries().len(), 64);
+    }
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
+/// 2 06 before a character element whose width isn't whole octets: its bits
+/// are skipped, and in a compressed message its increments count in octets,
+/// as a character element's do.
+#[test]
+fn a_compressed_character_element_skipped_by_206_counts_octets() {
+    // 0 01 015 described as 12 bits: R0, NBINC 1 (octet), two increments of
+    // one octet. Then 0 12 101, 287.12 in both subsets.
+    let data = Bits::default()
+        .put(0, 12)
+        .put(1, 6)
+        .put(0x41, 8)
+        .put(0x42, 8)
+        .put(28712, 16)
+        .put(0, 6)
+        .octets();
+    let reader = compressed(&[206012, 1015, 12101], 2, data);
+    for subset in 0..2 {
+        let read = reader.subset(0, subset).unwrap();
+        let values: Vec<_> = read
+            .entries()
+            .iter()
+            .map(|e| match e {
+                Entry::Element(e) => e.value().clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(values, [Value::Skipped, Value::Number(287.12)]);
+    }
+}
+
+/// 2 05 000 inserts no characters, so a compressed message has no R0 bits
+/// for it, which is not a reference of all ones: it reads as the same
+/// descriptors do uncompressed, and with increments, as its increments.
+#[test]
+fn a_compressed_205_000_reads_as_it_does_uncompressed() {
+    let values = |reader: &BufrReader, subset: usize| -> Vec<Value> {
+        reader
+            .subset(0, subset)
+            .unwrap()
+            .entries()
+            .iter()
+            .map(|e| match e {
+                Entry::Element(e) => e.value().clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let uncompressed = open(message(&Spec {
+        descriptors: vec![205000, 12101],
+        subsets: 2,
+        data: Bits::default().put(28712, 16).put(28712, 16).octets(),
+        ..Spec::default()
+    }));
+    // R0 of no bits, NBINC 0, then 0 12 101 the same in both subsets.
+    let reader = compressed(
+        &[205000, 12101],
+        2,
+        Bits::default().put(0, 6).put(28712, 16).put(0, 6).octets(),
+    );
+    for subset in 0..2 {
+        assert_eq!(values(&reader, subset), values(&uncompressed, subset));
+        assert_eq!(
+            values(&reader, subset),
+            [Value::Text(String::new()), Value::Number(287.12)]
+        );
+    }
+    // NBINC 1: one octet per subset, "A" and "B".
+    let reader = compressed(
+        &[205000, 12101],
+        2,
+        Bits::default()
+            .put(1, 6)
+            .put(u64::from(b'A'), 8)
+            .put(u64::from(b'B'), 8)
+            .put(28712, 16)
+            .put(0, 6)
+            .octets(),
+    );
+    for (subset, text) in [(0, "A"), (1, "B")] {
+        assert_eq!(
+            values(&reader, subset),
+            [Value::Text(text.into()), Value::Number(287.12)]
+        );
+    }
 }

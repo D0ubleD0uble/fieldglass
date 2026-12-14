@@ -1339,6 +1339,21 @@ pub trait ArraySource {
         Vec::new()
     }
 
+    /// What the reader found wrong in the container and read anyway, each
+    /// with the [`Rule`](crate::Rule) it broke (ADR-0022), at most
+    /// [`FINDINGS_PER_RULE`](crate::FINDINGS_PER_RULE) of a rule (the
+    /// current cap, which may change in any release) as
+    /// [`listed`](crate::listed) keeps them. A caller that needs the cap to
+    /// hold whatever the implementation returns applies
+    /// [`capped`](crate::capped).
+    ///
+    /// Built when asked, from what the reader kept when it opened the
+    /// container. Empty by default, which a container returns until its
+    /// reader reports findings; it does not yet mean nothing was wrong.
+    fn findings(&self) -> Vec<crate::Finding> {
+        Vec::new()
+    }
+
     /// Which of an array's attributes this container could not read, and
     /// why, for an array it still lists (#1604).
     ///
@@ -1784,6 +1799,16 @@ impl CfUnpacking {
             && self.low.is_none()
             && self.high.is_none()
             && self.fill.is_empty()
+    }
+
+    /// The valid range in physical units, low end first: `valid_range`, or
+    /// `valid_min` and `valid_max`, unpacked by `scale_factor` and
+    /// `add_offset` as a stored value is. `None` unless both ends are given.
+    #[must_use]
+    pub fn valid_range(&self) -> Option<[f64; 2]> {
+        let unpack = |packed: f64| packed * self.scale + self.offset;
+        let (a, b) = (unpack(self.low?), unpack(self.high?));
+        Some([a.min(b), a.max(b)])
     }
 
     /// `scale_factor`, defaulting to 1.
@@ -2353,6 +2378,27 @@ mod tests {
             assert_eq!(cf.value(sentinel), None, "{sentinel} should be absent");
         }
         assert_eq!(cf.value(-9998.0), Some(-9998.0));
+    }
+
+    /// The valid range a host reads is unpacked, as the values are.
+    #[test]
+    fn the_valid_range_is_unpacked_and_ordered() {
+        let packed = CfUnpacking::from_attributes(&[
+            Attribute::numbers("valid_range", vec![-18000.0, 18000.0]),
+            Attribute::number("scale_factor", 0.01),
+        ]);
+        assert_eq!(packed.valid_range(), Some([-180.0, 180.0]));
+        // A negative scale turns the ends round.
+        let flipped = CfUnpacking::from_attributes(&[
+            Attribute::number("valid_min", 0.0),
+            Attribute::number("valid_max", 10.0),
+            Attribute::number("scale_factor", -2.0),
+            Attribute::number("add_offset", 5.0),
+        ]);
+        assert_eq!(flipped.valid_range(), Some([-15.0, 5.0]));
+        // One end is no range.
+        let half = CfUnpacking::from_attributes(&[Attribute::number("valid_min", 0.0)]);
+        assert_eq!(half.valid_range(), None);
     }
 
     /// `valid_range` wins over the separate bounds, and its pair is ordered
