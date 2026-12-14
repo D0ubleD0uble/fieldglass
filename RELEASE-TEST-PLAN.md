@@ -1423,6 +1423,15 @@ two lines read on the page.
   picker, still to come; the entry names it only to say the extension can't
   pick CLAT and CLON from their own files yet. Section 16 covers what #420
   changes in the extension.
+- **#1988, an ICON grid NetCDF file as the coordinates.** API only until
+  #1987: the extension has no way yet to hand a file to `attachGrid`.
+  `tests/icon_grid_netcdf.rs` places a synthetic grid's field from its grid
+  file and checks the centers against its CLAT and CLON to within their 16-bit
+  packing, counts the bytes read (the header, `clat` and `clon`, nothing
+  else), and covers each refusal. The conformance suite's `icon_grid_file`
+  subject and three `attach_grid/grid_file_*` cases replay it through the
+  napi addon and the browser package. The real ICON-D2 grid file is checked
+  by the ignored `the_real_d2_grid_file_agrees_with_dwds_clat_and_clon`.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this
