@@ -935,6 +935,13 @@ export interface Field {
    */
   truncation: SpectralTruncation | null;
   /**
+   * How the values came from the file (#1973): decoded, synthesized
+   * from spectral coefficients, resampled from HEALPix pixels, or
+   * combined from two fields. `Session::probe` reports it with
+   * every value it reads.
+   */
+  origin: ValueOrigin;
+  /**
    * Range and count over the present cells.
    */
   stats: Stats;
@@ -2851,6 +2858,11 @@ export interface MessageProbe {
    * (`Field::truncation` is set): the full sum at the same cell.
    */
   fullDetail: FullDetail | null;
+  /**
+   * How `value` was obtained: the cell read, and how each field read
+   * there came from the file, both fields of a combined map (#1973).
+   */
+  provenance: ProbeProvenance;
 }
 
 /**
@@ -3213,6 +3225,64 @@ export interface Probe {
    * `None` when the cell is masked.
    */
   value: number | null;
+  /**
+   * How `value` was obtained: the cell read and the field's origin
+   * (#1973).
+   */
+  provenance: ProbeProvenance;
+}
+
+/**
+ * How a probe chose the cell it read (#1973).
+ *
+ * A host should keep a fallback wording, since a later release may add a
+ * variant, such as an interpolation, which may carry data.
+ */
+export type ProbeMethod =
+  /**
+   * The one cell nearest the point, its value unchanged. Every probe
+   * reads this way, on a map drawn with bilinear resampling too.
+   */
+  | "nearest";
+
+/**
+ * How a probe obtained its value (#1973): the cell it read, how it chose
+ * that cell, and how each field it read came from the file. A readout
+ * shows this beside the value.
+ */
+export interface ProbeProvenance {
+  /**
+   * How the cell was chosen.
+   */
+  method: ProbeMethod;
+  /**
+   * The cell read, as `[column, row]` in the field's stored order.
+   * `None` when the point is outside the grid; no field was read then,
+   * and `sources` is empty.
+   */
+  cell: [number, number] | null;
+  /**
+   * The fields read at the cell: one for a single field, and for a
+   * combined map read by `Session::probe_combined` or a host's
+   * combined probe, two, field `a` and then field `b`.
+   */
+  sources: ProbeSource[];
+}
+
+/**
+ * One field a probe read (#1973): how its values were obtained, and
+ * whether it had a value at the cell.
+ */
+export interface ProbeSource {
+  /**
+   * How the field's values came from the file.
+   */
+  origin: ValueOrigin;
+  /**
+   * The field has no value at the cell read: the cell is masked, or
+   * its value is missing.
+   */
+  masked: boolean;
 }
 
 /**
@@ -3980,6 +4050,62 @@ export interface UnstructuredGridInfo {
    */
   model: string | null;
 }
+
+/**
+ * How a field's values came from the file (#1973): what a probe readout
+ * says beside a value, so a reader knows whether the number is one the
+ * file holds.
+ *
+ * A host should keep a fallback wording, since a later release may add a
+ * variant.
+ */
+export type ValueOrigin =
+  /**
+   * Decoded from the file: a present cell's value is one the file
+   * stores, unpacked, and not computed from other values. A NetCDF,
+   * Zarr or GeoTIFF value with a scale and offset applied is decoded
+   * too.
+   */
+  | {
+    kind: "decoded";
+  }
+  /**
+   * Synthesized from a spectral message's spherical-harmonic
+   * coefficients onto the global lat/lon grid. No grid point of the
+   * file holds the value: it is the sum of the waves up to
+   * `truncation` at the cell's point.
+   *
+   * A later release may add a field.
+   */
+  | {
+    kind: "synthesized";
+    /**
+     * The truncation `T` the values carry: `declared`, or lower when
+     * the map is band-limited (#637), as `Field::truncation` then
+     * says.
+     */
+    truncation: number;
+    /**
+     * The truncation the message declares.
+     */
+    declared: number;
+  }
+  /**
+   * Resampled from HEALPix pixels onto the global lat/lon grid: each
+   * cell holds the value of the pixel its point falls in.
+   */
+  | {
+    kind: "resampled";
+  }
+  /**
+   * Computed cell by cell from two fields by
+   * `Session::combine`. `Session::probe_combined`
+   * says how each of the two was obtained (both are behind the `analysis`
+   * feature, so these are not links).
+   */
+  | {
+    kind: "combined";
+  };
 
 /**
  * Decoded values, in whichever element type the source supports.
