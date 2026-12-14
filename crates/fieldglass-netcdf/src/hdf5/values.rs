@@ -272,13 +272,26 @@ fn first_block_mask<S: ByteSource + ?Sized>(
     }
 }
 
-/// [`read_dataset_values`] (`region` is `None`) or [`read_dataset_region`].
-fn read_dataset<S: ByteSource + ?Sized>(
+/// What a read and a plan of one dataset both take from its object header:
+/// the messages [`read_dataset`] decodes before it touches any data.
+struct Prepared {
+    /// The header the messages came from, held for as long as a read ran
+    /// before this was split out, so the read allocates and frees as it did.
+    _header: std::sync::Arc<object_header::ObjectHeader>,
+    dataspace: dataspace::Dataspace,
+    datatype: super::datatype::Datatype,
+    data_layout: DataLayout,
+    pipeline: FilterPipeline,
+    fill_default: Option<Vec<u8>>,
+}
+
+/// Decode the messages a read of the dataset at `object_header_address`
+/// needs, refusing a string dataset, which holds text rather than numbers.
+fn prepare<S: ByteSource + ?Sized>(
     source: &S,
     object_header_address: u64,
     probe: &Hdf5Probe,
-    region: Option<&[Range<u64>]>,
-) -> Result<Vec<Option<f64>>, FieldglassError> {
+) -> Result<Prepared, FieldglassError> {
     let header = probe.header(source, object_header_address)?;
     let body = |msg_type: u16| {
         header
@@ -316,37 +329,146 @@ fn read_dataset<S: ByteSource + ?Sized>(
     let fill_default = body(MSG_FILL_VALUE)
         .and_then(|b| fill_value_default(b).ok())
         .flatten();
+    Ok(Prepared {
+        _header: header,
+        dataspace,
+        datatype,
+        data_layout,
+        pipeline,
+        fill_default,
+    })
+}
 
-    // `_FillValue` and CF `missing_value` *attributes* drive masking, matching
-    // classic / libnetcdf.
-    let fills = missing_sentinels(source, object_header_address, probe)?;
-
-    let shape: Vec<u64> = dataspace.dims.clone();
+/// The element width of `datatype`, refused when it is zero.
+fn element_width(datatype: &super::datatype::Datatype) -> Result<usize, FieldglassError> {
     let elem = datatype.size as usize;
     if elem == 0 {
         return Err(FieldglassError::Parse(
             "dataset element size is zero".into(),
         ));
     }
-    // A whole read is held to the whole-variable budget and is the region that
-    // covers every axis; a region read is held to the one-field bound, and the
-    // dataset it is cut from need only have an element count, so that every
-    // offset in it is a number.
-    let whole: Vec<Range<u64>>;
-    let (region, total) = match region {
+    Ok(elem)
+}
+
+/// The region a read covers and its element count: `region`, or for a whole
+/// read (`None`) the region that covers every axis, which `whole` is filled
+/// with.
+///
+/// A whole read is held to the whole-variable budget; a region read is held
+/// to the one-field bound, and the dataset it is cut from need only have an
+/// element count, so that every offset in it is a number.
+fn read_region<'r>(
+    shape: &[u64],
+    elem: usize,
+    region: Option<&'r [Range<u64>]>,
+    whole: &'r mut Vec<Range<u64>>,
+) -> Result<(&'r [Range<u64>], usize), FieldglassError> {
+    match region {
         None => {
-            let total = checked_total(&shape, elem)?;
-            whole = shape.iter().map(|&n| 0..n).collect();
-            (whole.as_slice(), total)
+            let total = checked_total(shape, elem)?;
+            *whole = shape.iter().map(|&n| 0..n).collect();
+            Ok((whole.as_slice(), total))
         }
         Some(region) => {
-            let total = crate::region::element_count(&shape, region)?;
+            let total = crate::region::element_count(shape, region)?;
             if total > 0 {
-                element_count_u64(&shape)?;
+                element_count_u64(shape)?;
             }
-            (region, total)
+            Ok((region, total))
         }
-    };
+    }
+}
+
+/// The byte ranges a read of the dataset at `object_header_address` fetches
+/// for its data (#2059): the whole dataset when `region` is `None`, as
+/// [`read_dataset_values`] reads it, or `region`, as
+/// [`read_dataset_region`] does.
+///
+/// Built by the functions the read builds its own batch with, so it is that
+/// batch: the runs of a contiguous dataset, and one range for each distinct
+/// stored chunk the region overlaps, in the order the read fetches them.
+/// Empty for a compact dataset, whose data is in its object header, for
+/// storage nothing was written to, and for an empty region. The read leaves
+/// out a decompressed chunk the file's memo still holds, so it fetches this
+/// plan, or less.
+///
+/// Refused as the read refuses: a string dataset, a region of the wrong rank
+/// or past the shape, a whole dataset past the whole-variable budget or a
+/// region past the field cap, and a layout or chunk index the read would
+/// refuse, or attributes the read cannot list for their fill values. Walking
+/// the chunk index and listing the attributes read through `source`, as the
+/// read does: only the data is planned. A filter pipeline this build cannot undo
+/// is not refused here; the read fetches these bytes and then refuses.
+pub(crate) fn dataset_plan<S: ByteSource + ?Sized>(
+    source: &S,
+    object_header_address: u64,
+    probe: &Hdf5Probe,
+    region: Option<&[Range<u64>]>,
+) -> Result<Vec<ByteRange>, FieldglassError> {
+    let prepared = prepare(source, object_header_address, probe)?;
+    // The read lists the dataset's attributes for its fill values before it
+    // fetches, and refuses where they are damaged; so is the plan.
+    missing_sentinels(source, object_header_address, probe)?;
+    let shape = prepared.dataspace.dims.as_slice();
+    let elem = element_width(&prepared.datatype)?;
+    let mut whole = Vec::new();
+    let (region, total) = read_region(shape, elem, region, &mut whole)?;
+    if total == 0 {
+        return Ok(Vec::new());
+    }
+    match &prepared.data_layout {
+        DataLayout::Compact { data } => {
+            check_compact(data, shape, elem)?;
+            Ok(Vec::new())
+        }
+        DataLayout::Contiguous { address, .. } => match address {
+            Some(addr) => {
+                check_contiguous_end(source, *addr, shape, region, elem)?;
+                contiguous_runs(*addr, shape, region, elem)
+            }
+            None => Ok(Vec::new()),
+        },
+        DataLayout::Chunked(chunked) => {
+            check_chunked(chunked, shape, elem)?;
+            let Some(read) =
+                chunk_records(source, chunked, shape, elem, &prepared.pipeline, probe)?
+            else {
+                return Ok(Vec::new());
+            };
+            let chunks = region_chunks(&read, chunked, shape, region)?;
+            let groups: Vec<&[&ChunkRecord]> = chunks
+                .chunk_by(|a, b| read.storage(a) == read.storage(b))
+                .collect();
+            check_groups(source, &read, &groups, &prepared.pipeline)?;
+            Ok(groups.iter().map(|g| stored_range(g)).collect())
+        }
+    }
+}
+
+/// [`read_dataset_values`] (`region` is `None`) or [`read_dataset_region`].
+fn read_dataset<S: ByteSource + ?Sized>(
+    source: &S,
+    object_header_address: u64,
+    probe: &Hdf5Probe,
+    region: Option<&[Range<u64>]>,
+) -> Result<Vec<Option<f64>>, FieldglassError> {
+    let Prepared {
+        _header,
+        dataspace,
+        datatype,
+        data_layout,
+        pipeline,
+        fill_default,
+    } = prepare(source, object_header_address, probe)?;
+
+    // `_FillValue` and CF `missing_value` *attributes* drive masking, matching
+    // classic / libnetcdf.
+    let fills = missing_sentinels(source, object_header_address, probe)?;
+
+    let shape: Vec<u64> = dataspace.dims.clone();
+    let elem = element_width(&datatype)?;
+    let mut whole = Vec::new();
+    let (region, total) = read_region(&shape, elem, region, &mut whole)?;
     if total == 0 {
         return Ok(Vec::new());
     }
@@ -454,13 +576,7 @@ fn assemble_raw<S: ByteSource + ?Sized>(
         DataLayout::Compact { data } => {
             // The dataset is in its object header, so it is held whole however
             // little of it is asked for, and must be all there.
-            let whole = byte_span(shape, elem)?;
-            if data.len() < whole {
-                return Err(FieldglassError::Parse(format!(
-                    "compact dataset holds {} bytes, needs {whole}",
-                    data.len()
-                )));
-            }
+            let whole = check_compact(data, shape, elem)?;
             let mut raw = vec![0u8; span];
             copy_block_elements(
                 &data[..whole],
@@ -479,39 +595,13 @@ fn assemble_raw<S: ByteSource + ?Sized>(
             // otherwise allocate hundreds of megabytes before its first read
             // found the data missing.
             if let Some(addr) = address {
-                // An empty region ends at element 0, so at `addr`, and reads
-                // nothing.
-                let end = crate::region::end(shape, region)
-                    .and_then(|n| n.checked_mul(elem as u64))
-                    .and_then(|n| addr.checked_add(n))
-                    .ok_or_else(|| {
-                        FieldglassError::Parse("contiguous data offset overflows u64".into())
-                    })?;
-                if end > source.size() {
-                    return Err(FieldglassError::Parse(format!(
-                        "contiguous data ends at {end}, past the file size {}",
-                        source.size()
-                    )));
-                }
+                check_contiguous_end(source, *addr, shape, region, elem)?;
             }
             let mut raw = fill_buffer(span, elem, fill_default);
             if let Some(addr) = address {
                 // The region's runs, each one range, resolved in one batch
                 // before any is read as ADR-0005 asks. A whole read is one run.
-                let overflow =
-                    || FieldglassError::Parse("contiguous data offset overflows u64".into());
-                let elem_u64 = elem as u64;
-                let plan = crate::region::runs(shape, region)?
-                    .into_iter()
-                    .map(|(offset, len)| {
-                        let start = offset
-                            .checked_mul(elem_u64)
-                            .and_then(|o| addr.checked_add(o))
-                            .ok_or_else(overflow)?;
-                        let len = len.checked_mul(elem_u64).ok_or_else(overflow)?;
-                        Ok(ByteRange::new(start, len))
-                    })
-                    .collect::<Result<Vec<ByteRange>, FieldglassError>>()?;
+                let plan = contiguous_runs(*addr, shape, region, elem)?;
                 source.prefetch(&plan)?;
                 let mut at = 0usize;
                 for range in &plan {
@@ -557,6 +647,70 @@ fn byte_span(shape: &[u64], elem: usize) -> Result<usize, FieldglassError> {
         .ok_or_else(|| FieldglassError::Parse("dataset byte size overflows usize".into()))
 }
 
+/// The bytes a compact dataset of `shape` holds, refused when its inline
+/// `data` is shorter.
+fn check_compact(data: &[u8], shape: &[u64], elem: usize) -> Result<usize, FieldglassError> {
+    let whole = byte_span(shape, elem)?;
+    if data.len() < whole {
+        return Err(FieldglassError::Parse(format!(
+            "compact dataset holds {} bytes, needs {whole}",
+            data.len()
+        )));
+    }
+    Ok(whole)
+}
+
+/// Refuse a `region` of the contiguous data at `addr` whose last byte is past
+/// the end of `source`.
+///
+/// Checked before the runs or the read's buffer are built (#997). Both are
+/// bounded only by the field cap, so a few-KB file declaring a large dataset
+/// would otherwise allocate hundreds of megabytes before its first read found
+/// the data missing.
+fn check_contiguous_end<S: ByteSource + ?Sized>(
+    source: &S,
+    addr: u64,
+    shape: &[u64],
+    region: &[Range<u64>],
+    elem: usize,
+) -> Result<(), FieldglassError> {
+    // An empty region ends at element 0, so at `addr`, and reads nothing.
+    let end = crate::region::end(shape, region)
+        .and_then(|n| n.checked_mul(elem as u64))
+        .and_then(|n| addr.checked_add(n))
+        .ok_or_else(|| FieldglassError::Parse("contiguous data offset overflows u64".into()))?;
+    if end > source.size() {
+        return Err(FieldglassError::Parse(format!(
+            "contiguous data ends at {end}, past the file size {}",
+            source.size()
+        )));
+    }
+    Ok(())
+}
+
+/// The byte ranges of `region` of the contiguous data at `addr`: one range
+/// per run of the region, in its C order.
+fn contiguous_runs(
+    addr: u64,
+    shape: &[u64],
+    region: &[Range<u64>],
+    elem: usize,
+) -> Result<Vec<ByteRange>, FieldglassError> {
+    let overflow = || FieldglassError::Parse("contiguous data offset overflows u64".into());
+    let elem_u64 = elem as u64;
+    crate::region::runs(shape, region)?
+        .into_iter()
+        .map(|(offset, len)| {
+            let start = offset
+                .checked_mul(elem_u64)
+                .and_then(|o| addr.checked_add(o))
+                .ok_or_else(overflow)?;
+            let len = len.checked_mul(elem_u64).ok_or_else(overflow)?;
+            Ok(ByteRange::new(start, len))
+        })
+        .collect()
+}
+
 /// A `span`-byte buffer pre-filled with the dataset's fill default, repeated per
 /// element. Falls back to zeros when no usable fill default is present.
 fn fill_buffer(span: usize, elem: usize, fill_default: Option<&[u8]>) -> Vec<u8> {
@@ -573,23 +727,13 @@ fn fill_buffer(span: usize, elem: usize, fill_default: Option<&[u8]>) -> Vec<u8>
     }
 }
 
-/// Assemble `region` of a chunked dataset: gather its chunk records from
-/// whichever chunk index the layout uses, reverse the filters of each chunk the
-/// region overlaps, and copy its part of the region into the row-major output.
-/// Unstored parts keep the fill default.
-#[allow(clippy::too_many_arguments)]
-fn assemble_chunked<S: ByteSource + ?Sized>(
-    source: &S,
-    object_header_address: u64,
+/// A chunked dataset's layout checked against its shape and element width,
+/// before anything is allocated for it.
+fn check_chunked(
     chunked: &ChunkedLayout,
     shape: &[u64],
-    region: &[Range<u64>],
     elem: usize,
-    pipeline: &FilterPipeline,
-    fill_default: Option<&[u8]>,
-    probe: &Hdf5Probe,
-) -> Result<Vec<u8>, FieldglassError> {
-    let osize = probe.offset_size;
+) -> Result<(), FieldglassError> {
     let rank = shape.len();
     if chunked.chunk_dims.len() != rank {
         return Err(FieldglassError::Parse(format!(
@@ -603,10 +747,45 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
             chunked.element_size
         )));
     }
-    let lens: Vec<u64> = region.iter().map(|r| r.end - r.start).collect();
-    let span = byte_span(&lens, elem)?;
-    let mut raw = fill_buffer(span, elem, fill_default);
+    Ok(())
+}
 
+/// A chunked dataset's chunk records and what reading one takes: the shape
+/// and decoded size of a chunk, and the filter-mask bits the pipeline has.
+struct ChunkRead {
+    chunk_shape: Vec<u64>,
+    chunk_bytes: usize,
+    pipeline_bits: u32,
+    records: std::sync::Arc<Vec<ChunkRecord>>,
+}
+
+impl ChunkRead {
+    /// A stored chunk: its address, stored size, and the filters it skipped
+    /// among the pipeline's own (#888). Records at different origins that
+    /// agree on this name one stored chunk.
+    fn storage(&self, c: &ChunkRecord) -> (u64, u32, u32) {
+        (c.address, c.size, c.filter_mask & self.pipeline_bits)
+    }
+}
+
+/// Gather a chunked dataset's chunk records from whichever chunk index the
+/// layout uses, or `None` when the index holds none, and the dataset reads
+/// as all fill.
+///
+/// The four traversed indexes (B-tree v1/v2, fixed and extensible array) are
+/// memoized on the probe by `(index address, rank)`: re-decoding a variable
+/// must not re-walk its chunk index (#414). Single-chunk and implicit are
+/// computed from the layout message itself, so there is nothing to remember.
+fn chunk_records<S: ByteSource + ?Sized>(
+    source: &S,
+    chunked: &ChunkedLayout,
+    shape: &[u64],
+    elem: usize,
+    pipeline: &FilterPipeline,
+    probe: &Hdf5Probe,
+) -> Result<Option<ChunkRead>, FieldglassError> {
+    let osize = probe.offset_size;
+    let rank = shape.len();
     // A zero chunk edge is malformed; reject it up front so the chunk-grid math
     // (which divides by each chunk edge) can't divide by zero.
     if chunked.chunk_dims.contains(&0) {
@@ -618,19 +797,14 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
     let chunk_bytes = chunk_byte_size(&chunk_shape, elem, !pipeline.filters.is_empty())?;
 
     // Every chunk index resolves to the same per-chunk record; only the way the
-    // records are located differs. An unallocated index leaves the buffer as
-    // all fill.
-    // The four traversed indexes (B-tree v1/v2, fixed and extensible array) are
-    // memoized on the probe by `(index address, rank)`: re-decoding a variable
-    // must not re-walk its chunk index (#414). Single-chunk and implicit are
-    // computed from the layout message itself, so there is nothing to remember.
-    let chunks: std::sync::Arc<Vec<ChunkRecord>> = match &chunked.index {
+    // records are located differs.
+    let records: std::sync::Arc<Vec<ChunkRecord>> = match &chunked.index {
         ChunkIndex::BTreeV1(None)
         | ChunkIndex::SingleChunk(None)
         | ChunkIndex::Implicit(None)
         | ChunkIndex::FixedArray(None)
         | ChunkIndex::ExtensibleArray(None)
-        | ChunkIndex::V2Btree(None) => return Ok(raw),
+        | ChunkIndex::V2Btree(None) => return Ok(None),
         ChunkIndex::BTreeV1(Some(addr)) => {
             probe.cache().chunk_records(source, *addr, rank, || {
                 let max_entries = super::btree_k(source, probe)?.chunk_node_max();
@@ -719,31 +893,72 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
             })?
         }
     };
-    // The one place in the HDF5 reader where ADR-0005's *strong* form holds:
-    // once the chunk index has been walked, every chunk's address and size is
-    // known, so the region is one batch resolve followed by reads. The
-    // walk that produced the records could not be planned — that is the weak
-    // form, and why the traversal above issues none.
     let pipeline_bits = match pipeline.filters.len() {
         n if n >= 32 => u32::MAX,
         n => (1u32 << n) - 1,
     };
-    let mut chunks = chunks_in_region(&chunks, shape, region, &chunked.chunk_dims, pipeline_bits)?;
-    // Records at different origins may name the same stored chunk: nothing in
-    // the format forbids it, and libhdf5 reads such a file. Each stored chunk is
-    // read and reversed once and placed at every origin that names it, so the
-    // cost is the distinct stored chunks, not the records (#837).
-    //
+    Ok(Some(ChunkRead {
+        chunk_shape,
+        chunk_bytes,
+        pipeline_bits,
+        records,
+    }))
+}
+
+/// The records of the chunks `region` overlaps, sorted so that records naming
+/// one stored chunk sit together ([`ChunkRead::storage`]), in origin order
+/// within each.
+///
+/// The one place in the HDF5 reader where ADR-0005's *strong* form holds:
+/// once the chunk index has been walked, every chunk's address and size is
+/// known, so the region is one batch resolve followed by reads. The walk that
+/// produced the records could not be planned — that is the weak form, and
+/// why the traversal issues none.
+///
+/// Records at different origins may name the same stored chunk: nothing in
+/// the format forbids it, and libhdf5 reads such a file. Each stored chunk is
+/// read and reversed once and placed at every origin that names it, so the
+/// cost is the distinct stored chunks, not the records (#837). The sort is
+/// stable, so a group keeps its records in origin order.
+fn region_chunks<'r>(
+    read: &'r ChunkRead,
+    chunked: &ChunkedLayout,
+    shape: &[u64],
+    region: &[Range<u64>],
+) -> Result<Vec<&'r ChunkRecord>, FieldglassError> {
+    let mut chunks = chunks_in_region(
+        &read.records,
+        shape,
+        region,
+        &chunked.chunk_dims,
+        read.pipeline_bits,
+    )?;
+    chunks.sort_by_key(|c| read.storage(c));
+    Ok(chunks)
+}
+
+/// The bytes a read fetches for one stored chunk: the group of records that
+/// name it, all at one address and of one stored size.
+fn stored_range(group: &[&ChunkRecord]) -> ByteRange {
+    ByteRange::new(group[0].address, u64::from(group[0].size))
+}
+
+/// Check the stored chunks `groups` names, one group of records per stored
+/// chunk, before any is planned or read.
+fn check_groups<S: ByteSource + ?Sized>(
+    source: &S,
+    read: &ChunkRead,
+    groups: &[&[&ChunkRecord]],
+    pipeline: &FilterPipeline,
+) -> Result<(), FieldglassError> {
+    let pipeline_bits = read.pipeline_bits;
+    let chunk_bytes = read.chunk_bytes;
     // A stored chunk is its address (#888). The filter mask is compared only
     // over the filters this pipeline has: `reverse` reads no other bit, so
     // masks that differ above them name the same decode. Records at one address
     // that still disagree, on stored size or on a filter actually applied,
     // would each decode the same bytes differently, and reading each is the
     // records-times-chunk-size cost again; the index is refused (ADR-0013).
-    // The sort is stable, so a group keeps its records in origin order.
-    let storage = |c: &&ChunkRecord| (c.address, c.size, c.filter_mask & pipeline_bits);
-    chunks.sort_by_key(storage);
-    let groups: Vec<&[&ChunkRecord]> = chunks.chunk_by(|a, b| storage(a) == storage(b)).collect();
     if let Some(pair) = groups
         .windows(2)
         .find(|pair| pair[0][0].address == pair[1][0].address)
@@ -771,7 +986,7 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
             .iter()
             .any(|g| g[0].filter_mask & pipeline_bits != pipeline_bits)
     {
-        super::filter::check_chunk_size(&chunk_shape, chunk_bytes)?;
+        super::filter::check_chunk_size(&read.chunk_shape, chunk_bytes)?;
     }
     // A chunk no filter runs on is its stored bytes, so a stored size other
     // than one chunk's is refused here, before it is planned or read (#997).
@@ -781,7 +996,7 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
     // is corrupt, not too large (#1016, #1017). Without either check a size
     // the index states would be fetched, bounded only by the size the source
     // declares.
-    for g in &groups {
+    for g in groups {
         let mask = g[0].filter_mask & pipeline_bits;
         if filtered && mask != pipeline_bits {
             let stored = u64::from(g[0].size);
@@ -794,6 +1009,46 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
             )));
         }
     }
+    Ok(())
+}
+
+/// Assemble `region` of a chunked dataset: gather its chunk records from
+/// whichever chunk index the layout uses, reverse the filters of each chunk the
+/// region overlaps, and copy its part of the region into the row-major output.
+/// Unstored parts keep the fill default.
+#[allow(clippy::too_many_arguments)]
+fn assemble_chunked<S: ByteSource + ?Sized>(
+    source: &S,
+    object_header_address: u64,
+    chunked: &ChunkedLayout,
+    shape: &[u64],
+    region: &[Range<u64>],
+    elem: usize,
+    pipeline: &FilterPipeline,
+    fill_default: Option<&[u8]>,
+    probe: &Hdf5Probe,
+) -> Result<Vec<u8>, FieldglassError> {
+    check_chunked(chunked, shape, elem)?;
+    let lens: Vec<u64> = region.iter().map(|r| r.end - r.start).collect();
+    let span = byte_span(&lens, elem)?;
+    let mut raw = fill_buffer(span, elem, fill_default);
+
+    // An unallocated index leaves the buffer as all fill.
+    let Some(read) = chunk_records(source, chunked, shape, elem, pipeline, probe)? else {
+        return Ok(raw);
+    };
+    let ChunkRead {
+        chunk_bytes,
+        pipeline_bits,
+        ..
+    } = read;
+    let chunks = region_chunks(&read, chunked, shape, region)?;
+    let groups: Vec<&[&ChunkRecord]> = chunks
+        .chunk_by(|a, b| read.storage(a) == read.storage(b))
+        .collect();
+    check_groups(source, &read, &groups, pipeline)?;
+    let chunk_shape = &read.chunk_shape;
+    let filtered = !pipeline.filters.is_empty();
     // A filtered chunk the file's memo still holds decompressed is not read
     // again (#939): a time scrub over chunks that span several planes would
     // otherwise inflate each chunk once per frame. Those are left out of the
@@ -821,7 +1076,7 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
         .iter()
         .zip(&held)
         .filter(|(_, hit)| hit.is_none())
-        .map(|(g, _)| ByteRange::new(g[0].address, u64::from(g[0].size)))
+        .map(|(g, _)| stored_range(g))
         .collect();
     source.prefetch(&plan)?;
 
@@ -866,7 +1121,7 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
         for record in group {
             copy_block_elements(
                 &expanded,
-                &chunk_shape,
+                chunk_shape,
                 &record.offset,
                 region,
                 &mut raw,

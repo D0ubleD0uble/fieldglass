@@ -240,14 +240,53 @@ pub(crate) fn all_children<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<std::sync::Arc<Vec<GroupChild>>, FieldglassError> {
-    probe
-        .cache()
-        .children(source, || walk_all_children(source, probe))
+    probe.cache().children(source, || {
+        walk_all_children(source, probe, None, MAX_LISTED_NAME_BYTES)
+    })
 }
 
+/// Every group in the file, the root first as `/`, then each nested group by
+/// its full path (`/PRODUCT`, `/PRODUCT/SUPPORT_DATA`), in the order
+/// [`list_all_children`] descends them, with its object-header address
+/// (#2059).
+///
+/// The same walk, with the same claims and caps, so a file the dataset
+/// listing refuses is refused here too. A group reached by a second hard link
+/// is listed once, under the path it was first reached by, as the walk
+/// descends it once. Not memoized: the dataset listing is what every call
+/// starts from, and a file's groups are asked for once.
+///
+/// Each group's path counts toward the listing's cap on name bytes, as a
+/// dataset's does, since a chain of nested groups repeats every path above
+/// it.
+pub(crate) fn list_groups<S: ByteSource + ?Sized>(
+    source: &S,
+    probe: &Hdf5Probe,
+) -> Result<Vec<(String, u64)>, FieldglassError> {
+    list_groups_within(source, probe, MAX_LISTED_NAME_BYTES)
+}
+
+/// [`list_groups`] under a cap of `name_cap` name bytes, so a test can reach
+/// the cap with a small file.
+fn list_groups_within<S: ByteSource + ?Sized>(
+    source: &S,
+    probe: &Hdf5Probe,
+    name_cap: usize,
+) -> Result<Vec<(String, u64)>, FieldglassError> {
+    let root = super::root_group_address(source, probe)?;
+    let mut groups = vec![("/".to_string(), root)];
+    walk_all_children(source, probe, Some(&mut groups), name_cap)?;
+    Ok(groups)
+}
+
+/// The walk behind [`all_children`] and, when `groups` is given, behind
+/// [`list_groups`], which it also fills with each nested group it descends.
+/// The path-qualified names it keeps come to at most `name_cap` bytes.
 fn walk_all_children<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
+    mut groups: Option<&mut Vec<(String, u64)>>,
+    name_cap: usize,
 ) -> Result<Vec<GroupChild>, FieldglassError> {
     /// One group's in-progress traversal: its children, the next to visit, and
     /// how much of the shared path is this group's prefix (`""` for the root,
@@ -301,6 +340,13 @@ fn walk_all_children<S: ByteSource + ?Sized>(
                         group_children(source, child.object_header_address, probe, &mut listing)?;
                     path.push('/');
                     path.push_str(&child.name);
+                    if let Some(groups) = groups.as_deref_mut() {
+                        name_bytes = name_bytes.saturating_add(path.len());
+                        if name_bytes > name_cap {
+                            return Err(too_large("bytes of path-qualified names", name_cap));
+                        }
+                        groups.push((path.clone(), child.object_header_address));
+                    }
                     stack.push(Frame {
                         children,
                         next: 0,
@@ -315,11 +361,8 @@ fn walk_all_children<S: ByteSource + ?Sized>(
                     format!("{path}/{}", child.name)
                 };
                 name_bytes = name_bytes.saturating_add(name.len());
-                if name_bytes > MAX_LISTED_NAME_BYTES {
-                    return Err(too_large(
-                        "bytes of path-qualified names",
-                        MAX_LISTED_NAME_BYTES,
-                    ));
+                if name_bytes > name_cap {
+                    return Err(too_large("bytes of path-qualified names", name_cap));
                 }
                 out.push(GroupChild { name, ..child });
             }
@@ -752,6 +795,27 @@ fn decode_name(raw: &[u8]) -> Result<String, FieldglassError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A group's path counts toward the cap on name bytes when groups are
+    /// listed (#2059). The 600 nested groups of 200-character names in
+    /// `hdf5_deep_group_chain.h5` repeat each path above them, about 36 MB of
+    /// paths, while the one dataset's name is 120 KB: under a 1 MiB cap the
+    /// datasets list and the groups are refused.
+    #[test]
+    fn a_groups_path_counts_toward_the_name_cap() {
+        let file = include_bytes!("../../tests/fixtures/hdf5_deep_group_chain.h5").as_slice();
+        let probe = crate::hdf5::probe(file).unwrap();
+        let cap = 1 << 20;
+        let datasets = walk_all_children(file, &probe, None, cap).expect("the dataset fits");
+        assert_eq!(datasets.len(), 1);
+        assert!(datasets[0].name.len() > 100_000);
+        match list_groups_within(file, &probe, cap) {
+            Err(FieldglassError::Array(ArrayError::ListingTooLarge { .. })) => {}
+            other => panic!("{:?}", other.map(|g| g.len())),
+        }
+        let groups = list_groups_within(file, &probe, MAX_LISTED_NAME_BYTES).unwrap();
+        assert_eq!(groups.len(), 601);
+    }
 
     /// Overwrite `buf` at `at` with `data`, growing the buffer as needed.
     fn put(buf: &mut Vec<u8>, at: usize, data: &[u8]) {

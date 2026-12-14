@@ -18,9 +18,9 @@ use std::ops::Range;
 
 use fieldglass_core::array::ArraySource;
 use fieldglass_core::cf::extract_plane;
-use fieldglass_core::testing::Copying;
-use fieldglass_core::{ByteSource, FieldglassError};
-use fieldglass_netcdf::{NetcdfArrays, NetcdfReader};
+use fieldglass_core::testing::{Copying, Recording};
+use fieldglass_core::{ByteRange, ByteSource, FieldglassError};
+use fieldglass_netcdf::{FetchPlan, NetcdfArrays, NetcdfReader};
 
 /// Every NetCDF and HDF5 file under `tests/fixtures`, embedded so the test runs
 /// where files cannot be opened (the `wasm32` target). `every_fixture_is_listed`
@@ -347,6 +347,10 @@ const FIXTURES: &[(&str, &[u8])] = &[
     (
         "netcdf4_dimscale.nc",
         include_bytes!("fixtures/netcdf4_dimscale.nc"),
+    ),
+    (
+        "netcdf4_group_layouts.nc",
+        include_bytes!("fixtures/netcdf4_group_layouts.nc"),
     ),
     (
         "netcdf4_grouped.nc",
@@ -724,6 +728,125 @@ fn a_plane_read_is_the_plane_of_the_whole() {
         }
     }
     assert!(planes > 100, "only {planes} planes compared");
+}
+
+/// `bytes` opened afresh over a recording source, so no chunk an earlier
+/// read decompressed is held: the plan `plan` asks for, then the read `read`
+/// makes, with the batches it prefetched (the empty ones dropped: a chunked
+/// read of a region no stored chunk overlaps hands over an empty batch) and
+/// the ranges it read after its batch.
+#[allow(clippy::type_complexity)]
+fn plan_then_read(
+    bytes: &[u8],
+    plan: impl FnOnce(&NetcdfReader<Recording<Vec<u8>>>) -> Result<FetchPlan, FieldglassError>,
+    read: impl FnOnce(&NetcdfReader<Recording<Vec<u8>>>) -> Result<Vec<Option<f64>>, FieldglassError>,
+) -> (
+    Result<FetchPlan, FieldglassError>,
+    Result<Vec<Option<f64>>, FieldglassError>,
+    Vec<Vec<ByteRange>>,
+    Vec<ByteRange>,
+) {
+    let reader = NetcdfReader::from_source(Recording::new(bytes.to_vec())).expect("opened before");
+    let plan = plan(&reader);
+    reader.source().clear();
+    let result = read(&reader);
+    let batches = reader
+        .source()
+        .prefetches()
+        .into_iter()
+        .filter(|b| !b.is_empty())
+        .collect();
+    (plan, result, batches, reader.source().reads_after_batch())
+}
+
+/// The fetch plan of the whole variable and of regions of it is the one
+/// batch the read prefetches, and the read reads nothing outside it (#2059),
+/// for every variable of every fixture. Where the plan is refused, so is the
+/// read, before it fetches.
+///
+/// A read lists the variable's attributes for `_FillValue` and
+/// `missing_value` before its data, and the plan does too: on
+/// `hdf5_btree_in_two_roles.h5` and `hdf5_shared_huge_attribute.h5` both are
+/// refused there. A read refused before it fetches what it planned fails
+/// this test, named with its error.
+#[test]
+fn a_fetch_plan_is_the_batch_the_read_fetches() {
+    let mut rng = Rng(2059);
+    let (mut planned, mut fetched) = (0usize, 0usize);
+    let mut refused_first = std::collections::BTreeSet::new();
+    for &(name, bytes) in FIXTURES {
+        let Ok(reader) = NetcdfReader::from_bytes(bytes.to_vec()) else {
+            continue;
+        };
+        for index in 0.. {
+            let shape = match reader.variable_shape(index) {
+                Ok(shape) => shape,
+                // A dataset the reader leaves out for its datatype has no
+                // shape to plan by; past the last, or on a file whose listing
+                // is refused, every index fails.
+                Err(FieldglassError::UnsupportedSection(_)) => continue,
+                Err(_) => break,
+            };
+            if !affordable(&shape) {
+                continue;
+            }
+            // The whole variable, then the whole, a corner and two random
+            // boxes as regions.
+            let mut checks: Vec<Option<Vec<Range<u64>>>> = vec![None];
+            checks.extend(regions(&shape, &mut rng).into_iter().take(4).map(Some));
+            for region in checks {
+                let what = format!("{name} variable {index} {region:?}");
+                let (plan, read, batches, reads) = match &region {
+                    None => plan_then_read(
+                        bytes,
+                        |r| r.fetch_plan(index),
+                        |r| r.decode_variable_raw(index),
+                    ),
+                    Some(region) => plan_then_read(
+                        bytes,
+                        |r| r.region_fetch_plan(index, region),
+                        |r| r.decode_region_raw(index, region),
+                    ),
+                };
+                let plan = match plan {
+                    Ok(plan) => plan,
+                    Err(e) => {
+                        assert!(
+                            read.is_err(),
+                            "{what}: the plan is refused ({e}), the read not"
+                        );
+                        assert!(batches.is_empty(), "{what}: refused, yet fetched");
+                        continue;
+                    }
+                };
+                if let Err(e) = &read
+                    && batches.is_empty()
+                    && !plan.is_empty()
+                {
+                    refused_first.insert(format!("{what}: {e}"));
+                    continue;
+                }
+                if plan.is_empty() {
+                    assert!(batches.is_empty(), "{what}: {batches:?}");
+                } else {
+                    assert_eq!(batches, [plan.ranges().to_vec()], "{what}");
+                    fetched += 1;
+                }
+                assert!(
+                    reads.iter().all(|r| plan.ranges().contains(r)),
+                    "{what}: read {reads:?} outside the plan"
+                );
+                planned += 1;
+            }
+        }
+    }
+    assert_eq!(
+        refused_first,
+        std::collections::BTreeSet::new(),
+        "reads refused before fetching what they plan"
+    );
+    assert!(planned > 500, "only {planned} plans compared");
+    assert!(fetched > 300, "only {fetched} plans fetched anything");
 }
 
 /// A region is checked against the variable before anything is read.
