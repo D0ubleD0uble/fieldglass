@@ -26,9 +26,10 @@ use super::cache::{ExpandedKey, MIN_KEPT_CHUNK_BYTES};
 use super::datatype::DatatypeClass;
 use super::layout::{ChunkIndex, ChunkedLayout, DataLayout};
 use super::object_header::{self, read_usize_le};
-use super::source::{Cursor, Fields, FileCursor, read_at, within_file};
+use super::source::{Cursor, Fields, FileCursor, check_btree_v1_level, read_at, within_file};
 use super::{Hdf5Probe, attribute, dataspace, filter::FilterPipeline, layout};
 use crate::classic::NcType;
+use std::collections::HashMap;
 use std::ops::Range;
 
 use fieldglass_core::FieldglassError;
@@ -1188,9 +1189,17 @@ pub(crate) struct ChunkRecord {
 
 /// Walk the version-1 B-tree at `addr` (node type 1) and collect every leaf
 /// chunk record. Iterative with an explicit work-list and bounded by
-/// [`MAX_BTREE_NODES`], so a malformed or cyclic tree errors out. A node
-/// holding more than `max_entries` (2K, Indexed Storage Internal Node K) is
-/// refused (#920).
+/// [`MAX_BTREE_NODES`], so a malformed tree errors out. A node holding more
+/// than `max_entries` (2K, Indexed Storage Internal Node K) is refused (#920).
+///
+/// A child must sit one level below its parent, as
+/// [`check_btree_v1_level`] holds it, which also ends every cycle (#2126).
+///
+/// Each node is read once. A node that a second parent names, at the level
+/// that parent expects, is skipped: its records are already collected, and
+/// the copies it would add are identical records, which ADR-0013 rule 1
+/// reads once anyway. The walk is linear in the distinct nodes, not in the
+/// paths to them, which a few shared nodes multiply into millions (#2126).
 fn collect_chunks<S: ByteSource + ?Sized>(
     source: &S,
     addr: u64,
@@ -1202,14 +1211,22 @@ fn collect_chunks<S: ByteSource + ?Sized>(
     // Key = chunk size (4) + filter mask (4) + (rank+1) 8-byte offsets.
     let key_offsets = rank + 1;
     let mut out = Vec::new();
-    let mut pending = vec![addr];
+    // Each node to visit, with the level its parent expects it at. The root
+    // may sit at any level.
+    let mut pending: Vec<(u64, Option<u8>)> = vec![(addr, None)];
+    // Every node already read, with its level.
+    let mut read: HashMap<u64, u8> = HashMap::new();
     let mut visited = 0usize;
-    while let Some(node_addr) = pending.pop() {
+    while let Some((node_addr, expected)) = pending.pop() {
         visited += 1;
         if visited > MAX_BTREE_NODES {
             return Err(FieldglassError::Parse(
                 "chunk B-tree too large or cyclic".into(),
             ));
+        }
+        if let Some(&level) = read.get(&node_addr) {
+            check_btree_v1_level("chunk B-tree", level, expected)?;
+            continue;
         }
         let mut cur = FileCursor::at(source, node_addr)?;
         cur.tag(SIG_BTREE_V1)?;
@@ -1220,6 +1237,8 @@ fn collect_chunks<S: ByteSource + ?Sized>(
             )));
         }
         let level = cur.byte()?;
+        check_btree_v1_level("chunk B-tree", level, expected)?;
+        read.insert(node_addr, level);
         let entries = cur.u16()? as usize;
         if entries > max_entries {
             return Err(FieldglassError::Parse(format!(
@@ -1251,7 +1270,7 @@ fn collect_chunks<S: ByteSource + ?Sized>(
                     offset,
                 });
             } else {
-                pending.push(child);
+                pending.push((child, Some(level - 1)));
             }
         }
     }

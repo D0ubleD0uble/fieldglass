@@ -1828,6 +1828,15 @@ two lines read on the page.
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
 
+- **A chunk B-tree read once per node** (#2126). Only a damaged or
+  hand-built index has a node named twice or at the wrong level, and no
+  fixture of a manual pass has one; a valid file reads as before.
+  `crates/fieldglass-netcdf/tests/hdf5_chunk_records.rs` builds each case
+  from `hdf5_duplicate_chunk_records.h5`: a root that names itself and a leaf
+  at the wrong level are refused naming both levels, and a tree of five
+  shared nodes reads `[7]` with each node read once. The fuzz seed
+  `timeout_chunk_btree_self_naming_leaf.h5` keeps the timeout's input.
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in

@@ -159,3 +159,29 @@ shape. So:
 `scatter_chunk` is replaced by `fieldglass_core::array::copy_block_elements`,
 which walks only the part of each chunk inside the region, one contiguous run
 along the last dimension at a time.
+
+## Amendment (2026-12-14, #2126)
+
+The rules above made records cheap, but the version-1 B-tree walk that
+collects them still read a node once per path to it. A node named by several
+parents, or by itself, was read until the walk's visit cap: a fuzzed copy of
+`hdf5_duplicate_chunk_records.h5` whose leaf names itself took 16 s on the fuzz
+build, and four levels of nodes each naming the node below 64 times made 64⁴
+paths over five nodes. `collect_chunks` now:
+
+- **refuses a node that is not one level below its parent.** The specification
+  gives each node its level in the tree, leaves at 0, and libhdf5 2.0.0
+  refuses a node at another level ("level is not as expected"). Levels only
+  fall along a path, so this ends every cycle;
+- **reads each node once.** A node named again at the level its parent
+  expects is skipped. Its records were already collected, and rule 1 reads
+  identical records once, so skipping them changes no value. The walk is then
+  linear in the distinct nodes.
+
+The object-header, group B-tree and B-tree v2 walks refuse a block named
+twice (#895, #922). A shared chunk B-tree node is skipped instead, because
+this record's own fixture is such a tree: its root names one leaf four times, and libhdf5 reads it. The
+five-node tree above reads `[7]`, as libhdf5 2.0.0 reads it, where it used to
+be refused as having too many chunks. The evidence is
+`tests/hdf5_chunk_records.rs`, whose four #2126 tests build their files from
+`hdf5_duplicate_chunk_records.h5`.

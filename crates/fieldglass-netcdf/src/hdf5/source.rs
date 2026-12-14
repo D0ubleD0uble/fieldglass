@@ -281,6 +281,30 @@ pub(crate) fn within_file<S: ByteSource + ?Sized>(
     Ok(())
 }
 
+/// Refuse a version-1 B-tree node at `level` where its parent expects another
+/// level, as a parse error naming `what` (`"<what> node at level 2 where its
+/// parent expects 1"`). `expected` is `None` for the root, which may sit at any
+/// level.
+///
+/// A node's level is where it sits in the tree, leaves at 0, and it says
+/// whether the node's children are nodes or data (specification, "Version 1
+/// B-trees", Node Level), so each child sits one level below its parent.
+/// libhdf5 2.0.0 refuses a chunk B-tree node at any other level too ("level
+/// is not as expected"). Levels only fall along a path, so this also ends
+/// every cycle (#2126).
+pub(crate) fn check_btree_v1_level(
+    what: &str,
+    level: u8,
+    expected: Option<u8>,
+) -> Result<(), FieldglassError> {
+    match expected {
+        Some(e) if e != level => Err(FieldglassError::Parse(format!(
+            "{what} node at level {level} where its parent expects {e}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// File ranges one traversal has already read, held so no two overlap (#895).
 ///
 /// An object header's continuation chunks and a B-tree v2's nodes each belong
