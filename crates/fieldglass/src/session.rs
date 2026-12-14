@@ -898,6 +898,14 @@ impl Arrays {
 /// can land on the wrong side of it and answer backwards for the whole grid.
 /// A grid of one row, or one with no finite center in either end row, has
 /// nothing to compare and keeps the default.
+///
+/// The end rows must also differ by a clear margin: at least half the mean
+/// step between the means of neighboring rows. A grid whose rows all sit at
+/// about one mean latitude (its axes swapped, so its rows are meridians) has
+/// means that wander up and down by rounding, and its end rows can differ
+/// either way by less than one such step; no order is read from that, and it
+/// keeps the default too. A steady rise passes however slight it is, as the
+/// band of rows by a tripolar fold rises by 0.05° over 28 rows.
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn with_lookup_row_order(mut placement: SlicePlacement) -> SlicePlacement {
     if placement.scan.is_none()
@@ -910,8 +918,9 @@ fn with_lookup_row_order(mut placement: SlicePlacement) -> SlicePlacement {
 }
 
 /// Whether a cell-center index's rows run south to north, by the mean latitude
-/// of its first and last rows; `None` when there is nothing to compare. See
-/// [`with_lookup_row_order`].
+/// of its first and last rows; `None` when there is nothing to compare, or
+/// when the two differ by less than half the mean step between neighboring
+/// rows' means. See [`with_lookup_row_order`].
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn rows_run_south_to_north(index: &fieldglass_core::SpatialIndex) -> Option<bool> {
     let (ni, nj) = index.dims();
@@ -924,7 +933,13 @@ fn rows_run_south_to_north(index: &fieldglass_core::SpatialIndex) -> Option<bool
             .fold((0.0, 0u32), |(sum, n), (lat, _)| (sum + lat, n + 1));
         (n > 0).then(|| sum / f64::from(n))
     };
-    Some(row_mean(0)? < row_mean(nj - 1)?)
+    // Rows with no finite center are passed over, not compared.
+    let means: Vec<f64> = (0..nj).filter_map(row_mean).collect();
+    let (first, last) = (row_mean(0)?, row_mean(nj - 1)?);
+    let steps = means.windows(2).map(|w| (w[1] - w[0]).abs());
+    let mean_step = steps.sum::<f64>() / (means.len() - 1) as f64;
+    let rise = last - first;
+    (rise != 0.0 && rise.abs() >= 0.5 * mean_step).then_some(rise > 0.0)
 }
 
 /// What counts as a value, decided once: mask the absent and the non-finite
@@ -7306,6 +7321,41 @@ mod tests {
             fieldglass_core::SpatialIndex::new(ni, 1, &lats[..ni as usize], &lons[..ni as usize])
                 .expect("index builds");
         assert_eq!(rows_run_south_to_north(&row), None);
+    }
+
+    /// A grid whose rows are meridians states no order. Its row means sit at
+    /// one latitude and wander by 0.002° either way, and its end rows differ by
+    /// 0.001°: under half the mean step of about 0.0037°, so the bare comparison's
+    /// "south to north" is not taken (#1807).
+    #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+    #[test]
+    fn rows_that_are_meridians_state_no_order() {
+        let n = 10u32;
+        let wander = |j: u32| match j {
+            0 => 0.0,
+            j if j == n - 1 => 0.001,
+            j if j % 2 == 1 => 0.002,
+            _ => -0.002,
+        };
+        let (mut lats, mut lons) = (Vec::new(), Vec::new());
+        for j in 0..n {
+            for i in 0..n {
+                lats.push(-9.0 + 2.0 * f64::from(i) + wander(j));
+                lons.push(2.0 * f64::from(j));
+            }
+        }
+        let index = fieldglass_core::SpatialIndex::new(n, n, &lats, &lons).expect("index builds");
+        assert_eq!(rows_run_south_to_north(&index), None);
+        // A steady rise as slight, 0.001° a row, is an order.
+        let (mut lats, mut lons) = (Vec::new(), Vec::new());
+        for j in 0..n {
+            for i in 0..n {
+                lats.push(-9.0 + 2.0 * f64::from(i) + 0.001 * f64::from(j));
+                lons.push(2.0 * f64::from(j));
+            }
+        }
+        let index = fieldglass_core::SpatialIndex::new(n, n, &lats, &lons).expect("index builds");
+        assert_eq!(rows_run_south_to_north(&index), Some(true));
     }
 
     /// `decode_slice_cells` is the field `decode_slice` returns, before it is
