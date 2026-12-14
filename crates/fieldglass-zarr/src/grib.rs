@@ -287,9 +287,11 @@ impl GribDecoded {
     ///   second row is turned around, so each runs the way the first does.
     ///
     /// The direction bits, 1 and 2, are left as they are: row 0 is still the
-    /// first row the message scans, and column 0 the first point of it. The
-    /// same goes for a decoder's coordinates, which take the same call so
-    /// each lands where its value does.
+    /// first row the message scans, and column 0 the first point of it.
+    ///
+    /// Coordinates are not in the values' stored order, so they take
+    /// [`coordinates_from_scan_order`](Self::coordinates_from_scan_order)
+    /// instead.
     ///
     /// # Errors
     ///
@@ -302,6 +304,44 @@ impl GribDecoded {
         rows: usize,
         columns: usize,
         scanning_mode: u8,
+    ) -> Result<Self, FieldglassError> {
+        Self::ordered(values, rows, columns, scanning_mode, true)
+    }
+
+    /// [`from_scan_order`](Self::from_scan_order) for a grid's latitudes or
+    /// longitudes in the order eccodes gives them (its `latitudes` and
+    /// `longitudes` keys), so each lands where its value does.
+    ///
+    /// eccodes walks every row of an alternate-row message the same way when
+    /// it places points, so its coordinates need no row turned around, and
+    /// bit 4 (`0x10`) is ignored here. It lists the points of a message that
+    /// stores columns (bit 3, `0x20`) column by column, as the values are
+    /// stored, so those are read back into rows. Checked against eccodes 2.48
+    /// on regular lat/lon grids of scanning modes 16, 144 and 208 and on
+    /// Lambert conformal.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_scan_order`](Self::from_scan_order): a count that is not
+    /// `rows · columns`, and a scanning mode with both bit 3 and bit 4 set,
+    /// whose coordinate order is not known either.
+    pub fn coordinates_from_scan_order(
+        coordinates: Vec<Option<f64>>,
+        rows: usize,
+        columns: usize,
+        scanning_mode: u8,
+    ) -> Result<Self, FieldglassError> {
+        Self::ordered(coordinates, rows, columns, scanning_mode, false)
+    }
+
+    /// The two constructors above: `turn_rows` says whether alternate-row
+    /// scanning reversed every second row of `values`.
+    fn ordered(
+        values: Vec<Option<f64>>,
+        rows: usize,
+        columns: usize,
+        scanning_mode: u8,
+        turn_rows: bool,
     ) -> Result<Self, FieldglassError> {
         const J_CONSECUTIVE: u8 = 0x20;
         const ALTERNATE_ROWS: u8 = 0x10;
@@ -323,7 +363,7 @@ impl GribDecoded {
                 )));
             }
             (true, false) => fieldglass_core::transpose_j_consecutive(&values, columns, rows),
-            (false, true) => {
+            (false, true) if turn_rows => {
                 let mut values = values;
                 fieldglass_core::reverse_alternate_runs(
                     &mut values,
@@ -331,7 +371,7 @@ impl GribDecoded {
                 );
                 values
             }
-            (false, false) => values,
+            (false, _) => values,
         };
         Ok(Self::new(values, rows, columns))
     }
@@ -382,7 +422,8 @@ pub trait GribDecode: fmt::Debug + Send + Sync + std::panic::RefUnwindSafe {
     ///
     /// A decoder that reads the numbers as the message stores them, as
     /// eccodes' `values` are, puts them in this order with
-    /// [`GribDecoded::from_scan_order`]. The caller cannot check the order,
+    /// [`GribDecoded::from_scan_order`], and eccodes' coordinates with
+    /// [`GribDecoded::coordinates_from_scan_order`]. The caller cannot check the order,
     /// only the shape, so a decoder that skips it places every second row, or
     /// every point, wrongly.
     ///

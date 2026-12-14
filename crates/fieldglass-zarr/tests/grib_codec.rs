@@ -383,6 +383,21 @@ fn from_scan_order_turns_every_second_row_around() {
     assert_eq!(decoded.values(), numbered(&[0, 1, 2, 5, 4, 3, 6, 7, 8]));
 }
 
+/// eccodes' coordinates of an alternate-row message already run every row
+/// one way, so only the column-major order is undone for them.
+#[test]
+fn coordinates_from_scan_order_turns_no_row_around() {
+    let decoded = GribDecoded::coordinates_from_scan_order(stored(9), 3, 3, 0x10).expect("ordered");
+    assert_eq!(decoded.values(), stored(9));
+    let decoded = GribDecoded::coordinates_from_scan_order(stored(6), 2, 3, 0x20).expect("ordered");
+    assert_eq!(decoded.values(), numbered(&[0, 2, 4, 1, 3, 5]));
+    let err = GribDecoded::coordinates_from_scan_order(stored(6), 2, 3, 0x30).expect_err("refused");
+    assert!(
+        matches!(err, FieldglassError::UnsupportedSection(_)),
+        "{err}"
+    );
+}
+
 /// The direction bits change where the grid starts, not the order its
 /// values are in, so they are left alone; a mode of 0 changes nothing.
 #[test]

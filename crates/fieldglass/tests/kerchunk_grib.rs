@@ -367,14 +367,18 @@ fn a_column_major_message_reads_into_the_declared_rows() {
     assert_ne!(through, kerchunk, "the fixture must tell the orders apart");
 }
 
-/// A [`fieldglass_zarr::GribDecode`] that reads a message's numbers as the
-/// message stores them, as an eccodes decoder would: here, the `values`
-/// kerchunk recorded through eccodes for the case. It orders them with
-/// `GribDecoded::from_scan_order`, as the trait asks.
+/// A [`fieldglass_zarr::GribDecode`] that reads a message's numbers in the
+/// order eccodes gives them: here, the arrays kerchunk recorded through
+/// eccodes for the case, its `values` for the field and its `latitudes` and
+/// `longitudes` for the coordinates. It orders them with
+/// `GribDecoded::from_scan_order` and `coordinates_from_scan_order`, as the
+/// trait asks.
 #[cfg(feature = "grib2")]
 #[derive(Debug)]
 struct StoredOrder {
-    stored: Vec<Option<f64>>,
+    values: Vec<Option<f64>>,
+    latitudes: Option<Vec<Option<f64>>>,
+    longitudes: Option<Vec<Option<f64>>>,
 }
 
 #[cfg(feature = "grib2")]
@@ -383,47 +387,86 @@ impl fieldglass_zarr::GribDecode for StoredOrder {
         &self,
         request: fieldglass_zarr::GribRequest<'_>,
     ) -> Result<fieldglass_zarr::GribDecoded, fieldglass_core::FieldglassError> {
+        use fieldglass_zarr::{GribDecoded, GribOutput};
         let reader = fieldglass_grib2::Grib2Reader::from_message_at(request.message().to_vec(), 0)?;
         let mode = reader
             .message(0)
             .and_then(|message| message.gds().scanning_mode())
             .expect("the grid states a scanning mode");
         let (rows, columns) = request.shape();
-        fieldglass_zarr::GribDecoded::from_scan_order(self.stored.clone(), rows, columns, mode)
+        let coordinates = |stored: &Option<Vec<Option<f64>>>| {
+            let stored = stored.clone().expect("the case records the coordinate");
+            GribDecoded::coordinates_from_scan_order(stored, rows, columns, mode)
+        };
+        match request.output() {
+            GribOutput::Values => {
+                GribDecoded::from_scan_order(self.values.clone(), rows, columns, mode)
+            }
+            GribOutput::Latitudes => coordinates(&self.latitudes),
+            GribOutput::Longitudes => coordinates(&self.longitudes),
+            other => panic!("{other:?}"),
+        }
     }
 }
 
-/// A decoder that has the stored order, given the scanning mode to
-/// `GribDecoded::from_scan_order`, reads what `KerchunkGrib` reads: on the
-/// alternate-row message and on the column-major one, whose stored orders
-/// are not the order `GribDecode::decode` returns.
+/// A decoder that has eccodes' order, given the scanning mode to
+/// `GribDecoded::from_scan_order` and `coordinates_from_scan_order`, reads
+/// what `KerchunkGrib` reads: on the alternate-row message, values and
+/// coordinates, whose eccodes orders differ from each other, and on the
+/// column-major one, whose stored order is not the order
+/// `GribDecode::decode` returns.
 #[cfg(feature = "grib2")]
 #[test]
 fn a_stored_order_decoder_reads_what_the_umbrella_reads() {
     use fieldglass_zarr::ArraySource as _;
     for (case, (rows, columns)) in [(&LAMBERT, (5, 6)), (&J_CONSECUTIVE, (5, 8))] {
+        let recorded = oracle(case);
+        let array = |name: &str| {
+            recorded
+                .iter()
+                .find(|decoded| decoded.name == name)
+                .map(|decoded| {
+                    assert_eq!(
+                        (decoded.count, decoded.step),
+                        (rows * columns, 1),
+                        "{}: {name}",
+                        case.name
+                    );
+                    decoded.values.clone()
+                })
+        };
         let name = value_array(case);
-        let Decoded {
-            count,
-            step,
-            values: stored,
-            ..
-        } = oracle(case)
-            .into_iter()
-            .find(|decoded| decoded.name == name)
-            .expect("the value array");
-        assert_eq!((count, step), (rows * columns, 1), "{}", case.name);
+        let stored = array(&name).expect("the value array");
+        let decoder = StoredOrder {
+            values: stored.clone(),
+            latitudes: array("latitude"),
+            longitudes: array("longitude"),
+        };
+        let has_coordinates = decoder.latitudes.is_some();
         let store = fieldglass_zarr::ZarrStore::open(objects(&document(case), case.grib))
             .expect("the store opens")
-            .with_grib_decoder(std::sync::Arc::new(StoredOrder {
-                stored: stored.clone(),
-            }));
+            .with_grib_decoder(std::sync::Arc::new(decoder));
+        let session = open(case);
+        let region = [0..rows as u64, 0..columns as u64];
         let ordered = store
-            .read_region(&name, &[0..rows as u64, 0..columns as u64])
+            .read_region(&name, &region)
             .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-        let umbrella = read(&open(case), &name).expect("reads");
-        assert_eq!(ordered, umbrella, "{}", case.name);
+        assert_eq!(
+            ordered,
+            read(&session, &name).expect("reads"),
+            "{}",
+            case.name
+        );
         assert_ne!(ordered, stored, "{}: the stored order differs", case.name);
+        if has_coordinates {
+            for coordinate in ["latitude", "longitude"] {
+                let ordered = store
+                    .read_region(coordinate, &region)
+                    .unwrap_or_else(|e| panic!("{}: {coordinate}: {e}", case.name));
+                let umbrella = read(&session, coordinate).expect("reads");
+                assert_close(coordinate, &ordered, &umbrella, 1e-6);
+            }
+        }
     }
 }
 

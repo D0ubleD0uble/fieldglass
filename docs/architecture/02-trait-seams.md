@@ -229,7 +229,9 @@ carries the grid it read, which the store checks again. The trait fixes the
 order of the numbers, which the store cannot check: rows in the order the
 message scans them, each running the way the first does, and columns read
 back into rows. `GribDecoded::from_scan_order` puts a decoder's stored-order
-numbers, such as eccodes' `values`, into that order. The umbrella's `KerchunkGrib` implements it over the GRIB1
+numbers, such as eccodes' `values`, into that order, and
+`coordinates_from_scan_order` does it for eccodes' coordinates, whose rows
+already run one way. The umbrella's `KerchunkGrib` implements it over the GRIB1
 and GRIB2 readers, and `Session::open_store` hands one to every store that
 names the codec when the build has a GRIB reader. A store with none lists such
 an array as undecodable, naming `grib`. The trait is public so that a caller
