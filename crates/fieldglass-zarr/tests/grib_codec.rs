@@ -170,3 +170,30 @@ fn an_unknown_v3_option_is_refused_by_name() {
     .expect_err("refused");
     assert!(err.to_string().contains("\"id\""), "{err}");
 }
+
+/// Stated as the compressor rather than a filter, the codec is still the one
+/// step of the chain, and zarr-python decodes it the same way.
+#[test]
+fn the_codec_as_the_compressor_reads_too() {
+    let objects = MemoryObjects::from_iter([
+        (".zgroup".to_string(), br#"{"zarr_format": 2}"#.to_vec()),
+        (
+            "t/.zarray".to_string(),
+            format!(
+                r#"{{"zarr_format": 2, "shape": [2, 3], "chunks": [2, 3], "dtype": "<f8",
+                    "fill_value": null, "order": "C", "compressor": {T2M},
+                    "filters": null}}"#
+            )
+            .into_bytes(),
+        ),
+        ("t/0.0".to_string(), b"GRIB message".to_vec()),
+    ]);
+    let store = ZarrStore::open(objects)
+        .expect("opens")
+        .with_grib_decoder(&SIX);
+    assert!(store.undecodable().is_empty());
+    assert_eq!(
+        store.read_region("t", &[0..1, 0..2]).expect("reads"),
+        vec![Some(0.1), Some(1.1)]
+    );
+}

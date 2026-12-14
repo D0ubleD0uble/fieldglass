@@ -205,6 +205,30 @@ pub trait GribDecode: fmt::Debug + Send + Sync {
     ) -> Result<Vec<Option<f64>>, FieldglassError>;
 }
 
+/// Whether an array's codec configuration names kerchunk's `grib` codec
+/// anywhere: a v2 filter or compressor `id`, or a v3 codec `name`. Read from
+/// the JSON alone, so a store asks it of every array without building a
+/// chain or allocating.
+pub(crate) fn names_grib(source: &crate::CodecSource) -> bool {
+    let named = |value: &Value, key: &str| value.get(key).and_then(Value::as_str) == Some("grib");
+    match source {
+        crate::CodecSource::V2 {
+            compressor,
+            filters,
+            ..
+        } => {
+            compressor.as_ref().is_some_and(|c| named(c, "id"))
+                || filters
+                    .as_ref()
+                    .and_then(Value::as_array)
+                    .is_some_and(|list| list.iter().any(|f| named(f, "id")))
+        }
+        crate::CodecSource::V3 { codecs } => codecs
+            .as_array()
+            .is_some_and(|list| list.iter().any(|c| named(c, "name"))),
+    }
+}
+
 /// What a `grib` chunk read with no [`GribDecode`] refuses with.
 pub(crate) const NO_GRIB_DECODER: &str = "kerchunk's `grib` codec stores each chunk as a GRIB \
      message, and this store was given no GRIB decoder (`ZarrStore::with_grib_decoder`; \

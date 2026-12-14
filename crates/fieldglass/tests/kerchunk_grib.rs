@@ -336,7 +336,7 @@ fn an_option_the_codec_does_not_take_is_refused_by_name() {
 fn a_bad_option_value_is_refused() {
     /// What is wrong, the edit that makes it so, and what the refusal says.
     type Wrong = (&'static str, fn(&mut Value), &'static str);
-    let cases: [Wrong; 5] = [
+    let cases: [Wrong; 6] = [
         // kerchunk's codec requires `var`.
         (
             "no var",
@@ -366,6 +366,9 @@ fn a_bad_option_value_is_refused() {
             |z| z["filters"][0]["dtype"] = "kelvin".into(),
             "\"kelvin\"",
         ),
+        // An integer array of the codec's width: the floats would be read as
+        // integers' bits.
+        ("an <i8 array", |z| z["dtype"] = "<i8".into(), "8-byte Int"),
     ];
     for (what, edit, expect) in cases {
         let doc = edited(&REGULAR, "t2m", edit);

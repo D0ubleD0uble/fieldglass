@@ -138,18 +138,15 @@ pub struct ZarrStore<O> {
     arrays: BTreeMap<String, StoredArray>,
     problems: Vec<LeftOut>,
     /// What the walk repaired or could not read in documents of arrays and
-    /// groups it still lists. Boxed and absent for a store with nothing to
-    /// say, which is nearly every one, so an open store's size is measured
-    /// to the byte (#743) and pays one word.
+    /// groups it still lists, and the decoder for kerchunk's `grib` codec.
+    /// Boxed and absent for a store with nothing to say and no such codec,
+    /// which is nearly every one, so an open store's size is measured to the
+    /// byte (#743) and pays one word.
     notes: Option<Box<Notes>>,
     /// [`ArraySource::undecodable`], found on its first call and kept: the
     /// arrays and their metadata do not change under an open store, and a
     /// session asks on every listing and placement (#1136).
     undecodable: std::sync::OnceLock<Vec<LeftOut>>,
-    /// What decodes a chunk of kerchunk's `grib` codec (#2065), when the
-    /// caller gave one (`ZarrStore::with_grib_decoder`). Nothing, without
-    /// the `codecs` feature that decodes a chunk at all.
-    grib: Grib,
 }
 
 /// What a store holds to decode kerchunk's `grib` codec with.
@@ -161,9 +158,14 @@ type Grib = Option<&'static dyn crate::GribDecode>;
 type Grib = Option<std::convert::Infallible>;
 
 /// What the walk found wrong in documents it still opened, rather than an
-/// array it left out (#1970).
+/// array it left out (#1970), and the store's rarest setting.
 #[derive(Debug, Default)]
 struct Notes {
+    /// What decodes a chunk of kerchunk's `grib` codec (#2065), when the
+    /// caller gave one (`ZarrStore::with_grib_decoder`) and an array uses the
+    /// codec. Here rather than on the store, which would grow every open
+    /// store by two words for a codec nearly none of them use.
+    grib: Grib,
     /// Why an array's attributes were not read, by the name
     /// [`Group::arrays_qualified`] gives it.
     unread: BTreeMap<String, String>,
@@ -271,7 +273,6 @@ impl<O: ObjectSource> ZarrStore<O> {
             problems,
             notes,
             undecodable: std::sync::OnceLock::new(),
-            grib: Grib::default(),
         })
     }
 
@@ -283,13 +284,27 @@ impl<O: ObjectSource> ZarrStore<O> {
     /// and [`ArraySource::undecodable`] names it with
     /// [`LeftOutCause::UnsupportedCodec`] `grib`. The `fieldglass` umbrella's
     /// `Session::open_store` gives one when it is built with a GRIB reader.
+    ///
+    /// A store none of whose arrays names the codec keeps nothing, and
+    /// allocates nothing, so a caller can give it to every store it opens.
     #[cfg(feature = "codecs")]
     #[must_use]
     pub fn with_grib_decoder(mut self, decoder: &'static dyn crate::GribDecode) -> Self {
-        self.grib = Some(decoder);
-        // Asked before the decoder was given, the answer would be stale.
-        self.undecodable = std::sync::OnceLock::new();
+        if self
+            .arrays
+            .values()
+            .any(|stored| crate::grib::names_grib(stored.meta.codecs()))
+        {
+            self.notes.get_or_insert_with(Box::default).grib = Some(decoder);
+            // Asked before the decoder was given, the answer would be stale.
+            self.undecodable = std::sync::OnceLock::new();
+        }
         self
+    }
+
+    /// The decoder for kerchunk's `grib` codec, if the store holds one.
+    fn grib(&self) -> Grib {
+        self.notes.as_ref().and_then(|notes| notes.grib)
     }
 
     /// The metadata keys the walk repaired or ignored, each as a sentence
@@ -409,7 +424,7 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
                 self.arrays
                     .iter()
                     .filter_map(|(name, stored)| {
-                        let refusal = decode_refusal(&stored.meta, self.grib)?;
+                        let refusal = decode_refusal(&stored.meta, self.grib())?;
                         Some(LeftOut {
                             name: name.clone(),
                             reason: refusal.to_string(),
@@ -460,7 +475,7 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
         array: &str,
         region: &[Range<u64>],
     ) -> Result<Vec<Option<f64>>, FieldglassError> {
-        read(&self.objects, self.stored(array)?, region, self.grib)
+        read(&self.objects, self.stored(array)?, region, self.grib())
     }
 }
 
@@ -1562,6 +1577,45 @@ fn no_codecs() -> FieldglassError {
 mod tests {
     use super::*;
     use fieldglass_core::array::copy_block;
+
+    #[derive(Debug)]
+    struct NoGrib;
+    impl crate::GribDecode for NoGrib {
+        fn decode(
+            &self,
+            _: &[u8],
+            _: crate::GribOutput,
+        ) -> Result<Vec<Option<f64>>, FieldglassError> {
+            unreachable!("no chunk is read")
+        }
+    }
+
+    /// A store none of whose arrays names kerchunk's `grib` codec keeps no
+    /// decoder, so giving one to every store allocates nothing and leaves an
+    /// open store's measured size alone (#743, #2065). One that names it
+    /// keeps it.
+    #[test]
+    fn a_grib_decoder_is_kept_only_by_a_store_that_uses_the_codec() {
+        static DECODER: NoGrib = NoGrib;
+        let plain = ZarrStore::open(consolidated(&[".zgroup", "t/.zarray"]))
+            .expect("opens")
+            .with_grib_decoder(&DECODER);
+        assert!(plain.notes.is_none());
+        let grib = fieldglass_core::bytes::MemoryObjects::from_iter([
+            (".zgroup".to_string(), br#"{"zarr_format": 2}"#.to_vec()),
+            (
+                "t/.zarray".to_string(),
+                br#"{"zarr_format": 2, "shape": [1], "chunks": [1], "dtype": "<f8",
+                    "fill_value": null, "order": "C", "compressor": null,
+                    "filters": [{"id": "grib", "var": "t"}]}"#
+                    .to_vec(),
+            ),
+        ]);
+        let store = ZarrStore::open(grib)
+            .expect("opens")
+            .with_grib_decoder(&DECODER);
+        assert!(store.grib().is_some());
+    }
 
     fn zarray() -> Value {
         serde_json::json!({"zarr_format": 2, "shape": [2, 2], "chunks": [2, 2],
