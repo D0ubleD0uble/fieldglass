@@ -164,8 +164,10 @@ name their source, and a migration for the version 1 records.
 
 13. **Hosts.** The Node addon binds `readView`, `writeView`, `pngWithView`
     and `viewInPng` and runs the conformance cases. The browser module
-    builds without `view` and skips the three view ops with that reason; a
-    follow-up binds them there. The schema still declares the ViewSpec types
+    builds without `view` and skips the three view ops with that reason, and
+    its runner excuses `invalid_view`, which only those ops give, from the
+    codes it must reach (checked: no bound op's case expects it, and none
+    reached it); a follow-up binds them there and drops both. The schema still declares the ViewSpec types
     for every build, since they belong to no format feature.
 
 14. **Conformance.** The suite gains `readView`, `viewInPng` and
