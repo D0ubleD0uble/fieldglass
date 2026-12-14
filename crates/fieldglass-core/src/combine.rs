@@ -166,8 +166,14 @@ pub fn combine_cell(a: Option<f64>, b: Option<f64>, op: CombineOp) -> Option<f64
 #[cfg(test)]
 mod tests {
     // `ALL` is a slice: a count in its type would make a new variant a
-    // breaking change (#2082).
-    const _: &[CombineOp] = CombineOp::ALL;
+    // breaking change (#2082). The bound is on the exact type, so an
+    // array, which `&[T]` would accept by coercion, fails to compile.
+    const _: () = {
+        trait Slice {}
+        impl<E> Slice for &'static [E] {}
+        const fn pin<S: Slice + Copy>(_: S) {}
+        pin(CombineOp::ALL);
+    };
 
     use super::*;
 
@@ -295,7 +301,7 @@ mod tests {
         // unique wire tag and menu label.
         let mut tags = std::collections::HashSet::new();
         let mut labels = std::collections::HashSet::new();
-        for op in CombineOp::ALL {
+        for &op in CombineOp::ALL {
             assert!(!op.as_str().is_empty(), "{op:?} has an empty wire tag");
             assert!(!op.label().is_empty(), "{op:?} has an empty label");
             assert!(

@@ -1261,9 +1261,9 @@ to south and eastward along each ring.
   in `crates/fieldglass/src/session.rs` checks that every code core lists
   crosses to the wire as itself.
 - **#2082, `ALL` constants are slices.** Rust API only: nothing on the wire
-  or in the extension changes. A `const _: &[T] = T::ALL;` check beside each
-  constant, and in the `option_vocabulary!` macro, fails to compile if one
-  goes back to an array.
+  or in the extension changes. A `const _` check beside each constant, and in
+  the `option_vocabulary!` macro, bounds `T::ALL` to the exact type
+  `&'static [E]`, so it fails to compile if one goes back to an array.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.

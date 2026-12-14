@@ -39,8 +39,14 @@ macro_rules! option_vocabulary {
         }
 
         // `ALL` stays a slice: a count in its type would make a new variant a
-        // breaking change (#2082).
-        const _: &[$ty] = $ty::ALL;
+        // breaking change (#2082). The bound is on the exact type, so an array,
+        // which `&[T]` would accept by coercion, fails to compile.
+        const _: () = {
+            trait Slice {}
+            impl<E> Slice for &'static [E] {}
+            const fn pin<S: Slice + Copy>(_: S) {}
+            pin($ty::ALL);
+        };
 
         #[cfg(any(feature = "render", feature = "analysis"))]
         impl std::str::FromStr for $ty {
