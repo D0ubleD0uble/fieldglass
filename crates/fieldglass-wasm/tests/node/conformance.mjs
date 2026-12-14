@@ -694,7 +694,7 @@ for (const entry of suite.cases) {
 // The ops that moved into the suite from files of their own (#1683), each with
 // its exact count, so a case that stops reaching this binding is noticed.
 for (const [op, want] of [
-  ['messageListing', 18],
+  ['messageListing', 20],
   ['vectorMismatch', 41],
   ['findMessages', 29],
   ['variable', 10],

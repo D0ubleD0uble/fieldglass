@@ -347,24 +347,130 @@ fn pixel_zero_lands_at_the_stated_longitude() {
     }
 }
 
-/// A HEALPix message whose `Lo` is coded missing is refused rather than placed
-/// at a guessed longitude, and its message is not reported as placed (#2061).
-#[test]
-fn a_healpix_grid_with_no_lo_is_not_placed() {
+/// The standard Nside 4 ring fixture with `patch` written into its section 3
+/// at octet `at`, counted from one at the section's start.
+fn healpix_edited(at: usize, patch: &[u8]) -> Session {
     let mut bytes =
         std::fs::read("../fieldglass-grib2/tests/fixtures/healpix_n4_ring.grib2").expect("fixture");
-    // §3 follows §0 (16 octets) and §1; `Lo` is its octets 36-39.
+    // §3 follows §0 (16 octets) and §1.
     let s1 = u32::from_be_bytes(bytes[16..20].try_into().expect("4 octets")) as usize;
-    let at = 16 + s1 + 35;
-    assert_eq!(&bytes[at..at + 4], &45_000_000u32.to_be_bytes());
-    bytes[at..at + 4].copy_from_slice(&u32::MAX.to_be_bytes());
-    let session = Session::open(bytes).expect("opens");
+    let s3 = 16 + s1;
+    assert_eq!(bytes[s3 + 4], 3, "section 3 starts here");
+    bytes[s3 + at - 1..s3 + at - 1 + patch.len()].copy_from_slice(patch);
+    Session::open(bytes).expect("opens")
+}
+
+/// A HEALPix message whose `Lo` is coded missing is refused rather than placed
+/// at a guessed longitude, and its message says it is not placed, and why
+/// (#2061, #2103).
+#[test]
+fn a_healpix_grid_with_no_lo_is_not_placed() {
+    let session = healpix_edited(36, &u32::MAX.to_be_bytes());
 
     let err = session
         .decode(0, &DecodeOptions::default())
         .expect_err("no longitude to place it at");
     assert!(err.message().contains("missing"), "{err}");
     let info = session.message(0).expect("still listed");
-    assert_ne!(info.placement, fieldglass::Placement::Placed);
+    assert_eq!(info.placement, fieldglass::Placement::Unplaceable);
     assert!(!info.reprojectable);
+    let why = info.not_placed.as_deref().expect("says why");
+    assert!(why.contains("codes Lo"), "{why}");
+    assert_eq!(info.grid_turned, None);
+}
+
+/// Each statement #2061 refuses reports the placement value that names its
+/// kind, not `no_raster`, which said the grid declares no points (#2103).
+///
+/// Damage (a value its code table reserves or codes missing) is
+/// `unplaceable`; a defined value this build does not place is
+/// `unsupported`. Both say why in `not_placed`, in the words `decode`
+/// refuses with, and nothing claims to draw them: no synthesis grid, no
+/// source view, no reprojection. `place_message` answers as `message` does,
+/// and so does the listing.
+#[test]
+fn a_refused_healpix_grid_reports_its_placement() {
+    use fieldglass::Placement::{Unplaceable, Unsupported};
+    // (what, octet of §3, bytes, placement, what the reason must name)
+    let cases: [(&str, usize, &[u8], fieldglass::Placement, &str); 5] = [
+        ("Lo missing", 36, &[0xFF; 4], Unplaceable, "codes Lo"),
+        ("position 0", 40, &[0], Unsupported, "position 0"),
+        ("position 255", 40, &[255], Unplaceable, "position 255"),
+        ("scan -i", 42, &[0x80], Unsupported, "0b10000000"),
+        ("scan reserved", 42, &[0x01], Unplaceable, "0b00000001"),
+    ];
+    for (what, at, patch, want, names) in cases {
+        let session = healpix_edited(at, patch);
+        let info = session.message(0).expect("listed");
+        assert_eq!(info.placement, want, "{what}");
+        assert!(!info.reprojectable, "{what}");
+        assert_eq!(info.supports.source_view, Some(false), "{what}");
+        assert!(!info.supports.long_csv, "{what}");
+        let why = info.not_placed.as_deref().expect(what);
+        assert!(why.contains(names), "{what}: {why}");
+        assert_eq!(info.grid_turned, None, "{what}");
+        // The declared grid is still the HEALPix one, with no raster.
+        let grid = info.grid.as_ref().expect("declared");
+        assert_eq!(grid.label, "healpix", "{what}");
+        assert_eq!(grid.placement, fieldglass::Placement::NoRaster, "{what}");
+
+        let placed = session.place_message(0).expect("places");
+        assert_eq!(placed.placement, want, "{what}: place_message agrees");
+        assert!(!placed.reprojectable, "{what}");
+        assert_eq!(placed.supports, info.supports, "{what}");
+
+        let listing = session.message_listing(0).expect("listed");
+        assert_eq!(listing.placement, want, "{what}");
+        assert_eq!(listing.not_placed.as_deref(), Some(why), "{what}");
+
+        let err = session
+            .decode(0, &DecodeOptions::default())
+            .expect_err(what);
+        assert!(err.message().contains(why), "{what}: {err} / {why}");
+    }
+    // The octets as the fixture states them place as before, and say nothing.
+    for (at, patch) in [(40, &[4u8][..]), (42, &[0][..])] {
+        let info = healpix_edited(at, patch).message(0).expect("listed");
+        assert_eq!(info.placement, fieldglass::Placement::Placed);
+        assert_eq!(info.not_placed, None);
+    }
+}
+
+/// A HEALPix grid drawn turned from 45° says so through `Session`, and the
+/// 0° case adds the eccodes-sample sentence (#2103). The standard grid, and
+/// every message that is not HEALPix, says nothing.
+#[test]
+fn a_turned_healpix_grid_says_so() {
+    let dir = "../fieldglass-grib2/tests/fixtures/";
+    let lo0 = session(&format!("{dir}healpix_n4_ring_lo0.grib2"));
+    let note = lo0.message(0).expect("listed").grid_turned.expect("Lo 0");
+    assert!(note.contains("turned 45° west"), "{note}");
+    assert!(note.contains("eccodes GRIB2 sample"), "{note}");
+    assert_eq!(
+        lo0.message_listing(0)
+            .expect("listed")
+            .grid_turned
+            .as_deref(),
+        Some(note.as_str())
+    );
+
+    let lo100 = session(&format!("{dir}healpix_n2_nested_lo100p5.grib2"));
+    let info = lo100.message(0).expect("listed");
+    let note = info.grid_turned.expect("Lo 100.5");
+    assert!(note.contains("turned 55.5° east"), "{note}");
+    assert!(!note.contains("eccodes"), "{note}");
+    // Turned is still placed, and says nothing of a refusal.
+    assert_eq!(info.placement, fieldglass::Placement::Placed);
+    assert_eq!(info.not_placed, None);
+
+    for path in [
+        "healpix_n4_ring.grib2",
+        "healpix_n2_nested.grib2",
+        "spectral_simple_t63.grib2",
+        "regular_latlon_surface.grib2",
+    ] {
+        let info = session(&format!("{dir}{path}")).message(0).expect("listed");
+        assert_eq!(info.grid_turned, None, "{path}");
+        assert_eq!(info.not_placed, None, "{path}");
+    }
 }

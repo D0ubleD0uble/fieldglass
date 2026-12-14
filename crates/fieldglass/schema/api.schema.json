@@ -2591,6 +2591,15 @@
           ],
           "description": "The grid the message **declares**, not the one its field is decoded\nonto.\n\nThe two differ for the families that carry no raster of their own:\na spectral message declares a `\"spherical_harmonic\"` grid and a\nHEALPix one a `\"healpix\"` grid, both of kind `\"unsupported\"` —\nnothing places a point on either — while\n[`crate::Session::decode`] hands back a field on the synthesized\n`\"latlon\"` grid (#580). This is the message list's answer, so it\ndescribes the file; [`Field::georef`] is the field's, so it\ndescribes where the values are. [`size_label`](Self::size_label)\nnames the native shape beside it.\n\n`None` only for a GRIB1 message that carries no §2 at all and whose\n`pds.grid_number` is not a predefined grid this build's catalog\nresolves — either 255, \"no predefined grid\", or a number outside the\ncatalog. [`placement`](Self::placement) tells the two apart.\n\nIt never carries a list of cell coordinates. A §3.101 grid this\nsession has coordinates for reads `kind` `lookup` and `placed`,\nwith its shape and extent, but its `geometry` is the grid's\nidentity (`unstructured`), as it is before it is placed: the cell\ncenters stay behind [`crate::Session::decode`], `probe` and the\nrender calls (#420)."
         },
+        "gridTurned": {
+          "default": null,
+          "description": "Set when the message's values are drawn turned from where the\nstandard form of its grid would put them, which nothing on a map\nshows (#2103). A host shows it beside the map.\n\nA GRIB2 HEALPix grid (§3.150) states `Lo`, the longitude of its\nfirst rhomboid's center line. The standard grid has it at 45°, and\na grid stating another value is placed turned eastward by\n`Lo − 45` (#2061). This names `Lo` and how far and which way the\ngrid is turned. When `Lo` is 0 it adds that files written from the\neccodes GRIB2 sample often state 0 by mistake, and that such data\nbelongs on the standard grid. `None` for a grid placed as the\nstandard one, for one that is not placed\n([`not_placed`](Self::not_placed) says why), and for every message\nthat is not HEALPix. The reader's prose, for showing; it may be\nreworded.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.7.0"
+        },
         "identification": {
           "$ref": "#/$defs/Identification",
           "description": "The edition, and the identification only that edition carries\n(#773). A field one edition does not have is not on the other's\nvariant, so a host never reads \"not applicable\" as \"absent\"."
@@ -2614,6 +2623,15 @@
             "string",
             "null"
           ]
+        },
+        "notPlaced": {
+          "default": null,
+          "description": "Why this message's values are not placed, set only when\n[`crate::Session::decode`] refuses them for that reason, and then\nin the words the refusal uses (#2103). A host shows it in place of\na render.\n\nNot every message that is not placed has one, nor every message\n`decode` refuses. A grid whose values decode and that still\nrenders in its own grid coordinates, such as a Gaussian band whose\nrows the reader refuses to place, is\n[`Placement::Unplaceable`] with this `None`; a bi-Fourier message,\nwhich `decode` refuses for its packing, has it `None` too.\n\nToday only a GRIB2 HEALPix grid (§3.150) sets it, when its\ntemplate places its pixels some way this build does not: a `Lo`\ncoded missing, a grid point position other than the pixel\ncenters, or a scanning mode other than 0.\n[`placement`](Self::placement) is then\n[`Placement::Unplaceable`] when the value is one its code table\nreserves or codes missing, so the file is damaged, and\n[`Placement::Unsupported`] when it is a defined value this build\ndoes not place. The reader's prose, for showing; it may be\nreworded.\n\nAdded in 0.7.0, after `MessageInfo` shipped, and a host passes a\n`MessageInfo` back to `verifyMessage`: so the key may be absent on\nthe way in, and the declarations make it optional, as with\n[`originating_centre_code`](Self::originating_centre_code).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-fieldglass-added-in": "0.7.0"
         },
         "offsetBytes": {
           "description": "Byte offset of the message's first byte within the container, so a\nhost can range-fetch this message alone on a later visit.\n\nFor a field of a GRIB2 message that carries several, the message's\noffset, which every field of it shares: see\n[`field_in_message`](Self::field_in_message).",
@@ -2653,7 +2671,7 @@
         },
         "placement": {
           "$ref": "#/$defs/Placement",
-          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. Always the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nA GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in\nits `grid` when this session has no coordinates for it: its values\ndecode, and its positions are in another file. With coordinates\nthat match it, from the same file or attached, it is placed like any\nother grid. [`unstructured_grid`](Self::unstructured_grid) names the\ngrid in both cases.\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
+          "description": "Whether this message's **values** can be placed on the Earth, and\nwhy not (#776) — the answer a message list reads to decide whether\nit can draw the message at all.\n\nWhere the values land rather than what the file declares, which is\nthe difference from `grid.placement`. The two differ only for the\nfamilies whose values are synthesized onto a raster: a spectral or\nHEALPix message declares a `no_raster` grid, and its values land on\na global lat/lon one, so this is [`Placement::Placed`]. A HEALPix\nmessage whose template places its pixels some way this build does\nnot is [`Placement::Unplaceable`] or [`Placement::Unsupported`]\ninstead, and [`not_placed`](Self::not_placed) says why (#2103).\nAlways the\n[`Georef::placement`] [`crate::Session::place_message`] reports when\nthat call succeeds; `place_message_agrees_with_decode.rs` holds the\ntwo together over the corpus.\n\nWith no `grid`, this is [`Placement::PredefinedUnresolved`] when the\nmessage names a predefined grid this build cannot resolve, and\n[`Placement::NoRaster`] when it names none (grid number 255).\n\nA GRIB2 §3.101 message is [`Placement::GridUnresolved`] here and in\nits `grid` when this session has no coordinates for it: its values\ndecode, and its positions are in another file. With coordinates\nthat match it, from the same file or attached, it is placed like any\nother grid. [`unstructured_grid`](Self::unstructured_grid) names the\ngrid in both cases.\n\nPlaced is not decodable: a GRIB1 matrix-of-values or GRIB2\nbi-Fourier message is refused by [`crate::Session::decode`]\nwhatever this says, and the refusal names the call that reads it."
         },
         "referenceTime": {
           "description": "Reference (analysis) time as RFC 3339. Every GRIB message states\none, in its §1 (GRIB2) or PDS (GRIB1).",
@@ -2839,6 +2857,13 @@
           ],
           "description": "The grid the message declares, as [`MessageInfo::grid`], without\nits per-row point counts and engine geometry: see [`ListedGrid`]."
         },
+        "gridTurned": {
+          "description": "As [`MessageInfo::grid_turned`]. Added in 0.7.0.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "identification": {
           "$ref": "#/$defs/Identification",
           "description": "As [`MessageInfo::identification`]."
@@ -2858,6 +2883,13 @@
         },
         "levelType": {
           "description": "As [`MessageInfo::level_type`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notPlaced": {
+          "description": "As [`MessageInfo::not_placed`]. Added in 0.7.0.",
           "type": [
             "string",
             "null"
@@ -3000,6 +3032,8 @@
         "sizeLabel",
         "truncation",
         "countsDisagree",
+        "notPlaced",
+        "gridTurned",
         "ensembleMember",
         "derivedForecast",
         "forecastHours",
@@ -3208,17 +3242,17 @@
         },
         {
           "const": "no_raster",
-          "description": "There is genuinely nothing to place: the family carries no grid\npoints of its own (spectral coefficients, HEALPix pixels, bi-Fourier\ncoefficients), the grid declares zero columns or rows, or the\nmessage states no grid at all (GRIB1 predefined grid 255).\n\nNot \"this build cannot read the grid\": a template this build does not\nmodel is [`Unsupported`](Self::Unsupported), and a raster with no\nusable projection is [`Unplaceable`](Self::Unplaceable). Those two\nhave grid points; this one has none.\n\nOn a [`MessageInfo`] this is about where the *values* land, so a\nspectral or HEALPix message is [`Placed`](Self::Placed) there: its\nvalues are synthesized onto a global lat/lon raster, even though the\ngrid it declares is `no_raster`.",
+          "description": "There is genuinely nothing to place: the family carries no grid\npoints of its own (spectral coefficients, HEALPix pixels, bi-Fourier\ncoefficients), the grid declares zero columns or rows, or the\nmessage states no grid at all (GRIB1 predefined grid 255).\n\nNot \"this build cannot read the grid\": a template this build does not\nmodel is [`Unsupported`](Self::Unsupported), and a raster with no\nusable projection is [`Unplaceable`](Self::Unplaceable). Those two\nhave grid points; this one has none.\n\nOn a [`MessageInfo`] this is about where the *values* land, so a\nspectral or HEALPix message is [`Placed`](Self::Placed) there: its\nvalues are synthesized onto a global lat/lon raster, even though the\ngrid it declares is `no_raster`. A HEALPix message whose template\nplaces its pixels some way this build does not is not placed, and\nis [`Unplaceable`](Self::Unplaceable) or\n[`Unsupported`](Self::Unsupported) there, never this:\n[`MessageInfo::not_placed`] says why (#2103).",
           "type": "string"
         },
         {
           "const": "unplaceable",
-          "description": "There is a raster, and nothing places any of it on the Earth: a\npolar stereographic grid stating a zero grid step, a Lambert cone\nwhose standard parallels are both on the equator, a first point the\nforward map sends to infinity, a §3.90 camera that sees no Earth, a\nGRIB2 rotation or scale factor that is not a finite number (#823), or\na NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The\ngrid still renders in its own grid coordinates; it has no position on\na map.",
+          "description": "There is a raster, and nothing places any of it on the Earth: a\npolar stereographic grid stating a zero grid step, a Lambert cone\nwhose standard parallels are both on the equator, a first point the\nforward map sends to infinity, a §3.90 camera that sees no Earth, a\nGRIB2 rotation or scale factor that is not a finite number (#823), or\na NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The\ngrid still renders in its own grid coordinates; it has no position on\na map.\n\nOne exception, reported on a [`MessageInfo`] and by\n`Session::place_message`: a GRIB2 HEALPix message whose template\nstates a value its code table reserves or codes missing (a `Lo`\nof all ones, a grid point position or scanning-mode bit the table\nreserves). The file is damaged where it says where the pixels go,\nand a list of pixels has no grid coordinates to render in, so\nnothing draws it and `Session::decode` refuses it.\n[`MessageInfo::not_placed`] says why, and\n[`GridSupport::source_view`] is `false` (#2103).",
           "type": "string"
         },
         {
           "const": "unsupported",
-          "description": "The message declares a grid in a template this build does not model\n(a GRIB2 §3 template such as 3.4, a GRIB1 data representation type\nsuch as 90), so the grid has points and this build knows neither\ntheir shape nor where they are.\n\nKept apart from [`NoRaster`](Self::NoRaster) because the reasons\ndiffer and so does what fixes them: nothing makes a spectral field a\nraster, and support for the template would make this one placeable.\nNothing decodes it today, so a host offers no render.",
+          "description": "The message declares a grid in a template this build does not model\n(a GRIB2 §3 template such as 3.4, a GRIB1 data representation type\nsuch as 90), so the grid has points and this build knows neither\ntheir shape nor where they are.\n\nKept apart from [`NoRaster`](Self::NoRaster) because the reasons\ndiffer and so does what fixes them: nothing makes a spectral field a\nraster, and support for the template would make this one placeable.\nNothing decodes it today, so a host offers no render.\n\nA GRIB2 HEALPix message is reported so on a [`MessageInfo`] and by\n`Session::place_message` when its template states a defined value\nthis build does not place: a grid point position other than the\npixel centers, or a scanning mode other than 0. `fieldglass-grib2`\ndecodes its values, and `Session::decode` refuses them, since\nplacing them needs support for that value.\n[`MessageInfo::not_placed`] says which value (#2103).",
           "type": "string"
         },
         {
