@@ -176,7 +176,12 @@ fn a_chunk_is_one_grid_after_leading_axes_of_one() {
         .with_grib_decoder(six());
     let left = store.undecodable();
     assert_eq!(left.len(), 1, "{left:?}");
-    assert!(left[0].reason.contains("is not one grid"), "{left:?}");
+    assert!(
+        left[0]
+            .reason
+            .contains("a chunk of shape [2, 1, 3] is not one grid"),
+        "{left:?}"
+    );
 }
 
 #[test]

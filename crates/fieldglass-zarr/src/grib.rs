@@ -316,7 +316,8 @@ pub(crate) fn grib_plane(chunk_shape: &[usize]) -> Result<(usize, usize), Fieldg
     };
     plane.ok_or_else(|| {
         FieldglassError::Parse(format!(
-            "a chunk of kerchunk's `grib` codec is one message's grid, and a chunk of shape              {chunk_shape:?} is not one grid"
+            "a chunk of kerchunk's `grib` codec is one message's grid, and a chunk of shape \
+             {chunk_shape:?} is not one grid"
         ))
     })
 }
