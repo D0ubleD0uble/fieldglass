@@ -295,7 +295,9 @@ fn zarr_checks_once_a_chunk() {
     // chunk its index lists.
     let session = Session::open_store(store("window_sharded_v3")).unwrap();
     let n = slice(&session, "window_sharded_v3", "t2m");
-    assert!(n >= 9, "sharded: {n} checks for nine inner chunks");
+    // The 8×12 plane is 2×2 shards of 6×8, each of 3×2 inner chunks of
+    // 2×4: once a shard, and once an inner chunk its index lists.
+    assert_eq!(n, 4 + 4 * 6, "sharded");
 }
 
 /// The global 2.5° GFS field and its values, for the display loops.
@@ -359,7 +361,9 @@ fn the_display_loops_check_once_a_row() {
             &vectors,
         )
     });
-    assert!(n >= 100, "vectors: {n} checks");
+    // Once each grid point the arrows are sampled at: 264 at the default
+    // spacing on this grid.
+    assert_eq!(n, 264, "vectors");
 }
 
 /// A warp plan, as a memo makes it: a row at a time, then once after it.
