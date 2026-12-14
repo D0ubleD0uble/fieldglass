@@ -21,10 +21,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use fieldglass::Error;
 use fieldglass::cancel::{self, CancelFlag};
+use napi::bindgen_prelude::JsObjectValue;
 use napi::bindgen_prelude::{
     AbortSignal, AsyncTask, Either6, FromNapiValue, ToNapiValue, Uint8Array, Unknown,
 };
-use napi::{Env, Task, ValueType};
+use napi::{Env, JsValue, Task, ValueType};
 use napi_derive::napi;
 
 use crate::handle::{object_arg, object_arg_or_absent, strict_object_arg, target_arg};
@@ -72,6 +73,10 @@ enum OffThreadCall {
         line: serde_json::Value,
         options: Option<serde_json::Value>,
     },
+    /// A call that panics while it holds the GRIB value memo: what a test
+    /// runs to see a panic rejected and the memo serve again.
+    #[cfg(test)]
+    PanicHoldingMemo,
     ExportCsv {
         field: serde_json::Value,
         format: String,
@@ -203,6 +208,8 @@ impl OffThreadCall {
             Self::ExportCsv { field, format } => {
                 R::F(Uint8Array::from(handle.export_csv(field, format)?))
             }
+            #[cfg(test)]
+            Self::PanicHoldingMemo => handle.panic_holding_value_memo(),
         })
     }
 }
@@ -268,16 +275,27 @@ impl Handle {
         env: Env,
         method: String,
         args: Vec<Unknown<'_>>,
-        signal: Option<AbortSignal>,
+        signal: Option<Unknown<'_>>,
     ) -> napi::Result<AsyncTask<OffThread>> {
         let throw = |e: RenderError| e.throw(&env);
         let call = OffThreadCall::read(&env, &method, &args).map_err(throw)?;
         let handle = self.share().map_err(throw)?;
         let flag = CancelFlag::new();
-        if let Some(signal) = &signal {
-            let set = flag.clone();
-            signal.on_abort(move || set.cancel());
-        }
+        let signal = match signal {
+            Some(signal) => {
+                // A signal aborted already never fires `abort` again, so the
+                // work is canceled before it starts.
+                let aborted: Unknown = signal.coerce_to_object()?.get_named_property("aborted")?;
+                if aborted.get_type()? == ValueType::Boolean && bool::from_unknown(aborted)? {
+                    flag.cancel();
+                }
+                let signal = AbortSignal::from_unknown(signal)?;
+                let set = flag.clone();
+                signal.on_abort(move || set.cancel());
+                Some(signal)
+            }
+            None => None,
+        };
         Ok(AsyncTask::with_optional_signal(
             OffThread {
                 handle,
@@ -396,7 +414,7 @@ mod tests {
     /// its own share of the container.
     #[test]
     fn a_task_outlives_a_close() {
-        let mut handle = gfs();
+        let handle = gfs();
         let mut task = OffThread {
             handle: handle.share().unwrap(),
             call: Some(OffThreadCall::ZonalMean {
@@ -406,6 +424,37 @@ mod tests {
         };
         handle.close();
         assert!(task.compute().unwrap().is_ok());
+    }
+
+    /// A panic in the work rejects its own call. The memo it left poisoned
+    /// is emptied and serves the next call, rather than panicking it.
+    #[test]
+    fn a_panic_rejects_its_call_and_the_next_call_works() {
+        let handle = gfs();
+        let before = handle
+            .render_grid(serde_json::json!(0), equirect())
+            .unwrap();
+        assert_eq!(handle.grib_decodes_made(), 1);
+        let mut task = OffThread {
+            handle: handle.share().unwrap(),
+            call: Some(OffThreadCall::PanicHoldingMemo),
+            flag: CancelFlag::new(),
+        };
+        let e = task
+            .compute()
+            .expect("compute never fails itself")
+            .err()
+            .expect("the panic");
+        assert_eq!(code(&e), None);
+        assert!(e.to_string().contains("the call panicked"), "{e}");
+
+        let after = handle
+            .render_grid(serde_json::json!(0), equirect())
+            .expect("draws after the panic");
+        assert_eq!(after.rgba.to_vec(), before.rgba.to_vec());
+        // Decoded again: the poisoned memo was emptied, not trusted.
+        assert_eq!(handle.grib_decodes_made(), 2);
+        assert_eq!(handle.memo_len(), 1);
     }
 
     #[test]

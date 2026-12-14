@@ -1647,7 +1647,7 @@ impl MessageStream {
 
     /// The value memo, locked.
     fn memo(&self) -> std::sync::MutexGuard<'_, ValueMemo> {
-        self.values.lock().expect("value memo mutex poisoned")
+        PinnedLru::locked(&self.values)
     }
 
     /// Messages `index_a` and `index_b` combined under the wire-tag `op`, as
@@ -2478,6 +2478,21 @@ struct PinnedLru<K, V, const CELLS: usize> {
     hits: u64,
 }
 
+impl<K, V, const CELLS: usize> PinnedLru<K, V, CELLS> {
+    /// `memo`, locked. A memo is only a cache, so one that a panic left
+    /// poisoned, in a call off the host's thread for one (#1527), is emptied
+    /// and serves again, rather than panicking every call after it.
+    fn locked(memo: &Mutex<Self>) -> std::sync::MutexGuard<'_, Self> {
+        memo.lock().unwrap_or_else(|poisoned| {
+            let mut kept = poisoned.into_inner();
+            kept.entries.clear();
+            kept.pair.clear();
+            memo.clear_poison();
+            kept
+        })
+    }
+}
+
 impl<K, V, const CELLS: usize> Default for PinnedLru<K, V, CELLS> {
     fn default() -> Self {
         Self {
@@ -2838,10 +2853,7 @@ impl ZarrStore {
         options: RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
         // A plain draw: the combined map is no longer the one on screen.
-        self.slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .unpin();
+        PinnedLru::locked(&self.slices).unpin();
         let slice = self.slice(variable_index, y_dim, x_dim, &slice_indices)?;
         render_placed(&self.warps, &slice.placed, &slice.values, &options)
     }
@@ -2866,12 +2878,9 @@ impl ZarrStore {
         // change before any draw builds nothing either (#1807). The memo
         // recognizes a grid by `same_grid`, and a copy of a cell-center
         // lookup shares its cells, so the copy is cheap on any grid.
-        let shared = kept_grid(
-            &self.slices.lock().expect("slice memo mutex poisoned"),
-            placed.geometry(),
-        )
-        .cloned()
-        .unwrap_or_else(|| std::sync::Arc::new(placed.geometry().clone()));
+        let shared = kept_grid(&PinnedLru::locked(&self.slices), placed.geometry())
+            .cloned()
+            .unwrap_or_else(|| std::sync::Arc::new(placed.geometry().clone()));
         overlay_over(
             (&self.warps, &shared),
             &placed.source(),
@@ -3180,10 +3189,7 @@ impl ZarrStore {
         slice_indices: &[u32],
     ) -> Result<std::sync::Arc<ZarrSlice>, RenderError> {
         let key = Self::slice_key(variable_index, y_dim, x_dim, slice_indices);
-        self.slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .unpin_unless(&key);
+        PinnedLru::locked(&self.slices).unpin_unless(&key);
         self.slice_keyed(key, variable_index, y_dim, x_dim, slice_indices)
     }
 
@@ -3207,12 +3213,7 @@ impl ZarrStore {
         x_dim: u32,
         slice_indices: &[u32],
     ) -> Result<std::sync::Arc<ZarrSlice>, RenderError> {
-        if let Some(hit) = self
-            .slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .get(&key)
-        {
+        if let Some(hit) = PinnedLru::locked(&self.slices).get(&key) {
             return Ok(hit);
         }
         let values = self
@@ -3225,7 +3226,7 @@ impl ZarrStore {
         #[cfg(test)]
         self.decodes
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut kept = self.slices.lock().expect("slice memo mutex poisoned");
+        let mut kept = PinnedLru::locked(&self.slices);
         let slice = std::sync::Arc::new(ZarrSlice::new(values, &placement, named, &kept));
         kept.insert(key, std::sync::Arc::clone(&slice));
         Ok(slice)
@@ -3256,10 +3257,7 @@ impl ZarrStore {
         let op = fieldglass::op_from_wire(op).into_refusal()?;
         let key_a = Self::slice_key(variable_index_a, y_dim, x_dim, slice_indices_a);
         let key_b = Self::slice_key(variable_index_b, y_dim, x_dim, slice_indices_b);
-        self.slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .pin(&key_a, &key_b);
+        PinnedLru::locked(&self.slices).pin(&key_a, &key_b);
         let combined = (|| -> Result<CombinedSlices, RenderError> {
             let a = self.slice_keyed(key_a, variable_index_a, y_dim, x_dim, slice_indices_a)?;
             let b = self.slice_keyed(key_b, variable_index_b, y_dim, x_dim, slice_indices_b)?;
@@ -3268,10 +3266,7 @@ impl ZarrStore {
         })();
         if combined.is_err() {
             // A refused pair is not on screen: leave nothing pinned.
-            self.slices
-                .lock()
-                .expect("slice memo mutex poisoned")
-                .unpin();
+            PinnedLru::locked(&self.slices).unpin();
         }
         combined
     }
