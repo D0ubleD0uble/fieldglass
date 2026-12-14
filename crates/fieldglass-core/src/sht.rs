@@ -1239,6 +1239,22 @@ fn recurrence(n: usize, m: usize) -> (f64, f64) {
 mod tests {
     use super::*;
 
+    /// The point sum stops at its next column and is refused, not returned
+    /// part-summed (#1527).
+    #[test]
+    fn a_canceled_point_evaluation_fails_rather_than_answering_part_summed() {
+        let truncation = 63;
+        let coefficients = vec![1.0; coefficient_count(truncation).unwrap()];
+        let flag = crate::cancel::CancelFlag::new();
+        flag.cancel();
+        let e = crate::cancel::scope(&flag, || {
+            evaluate_spherical_harmonic(&coefficients, truncation, 10.0, 20.0)
+        })
+        .expect_err("canceled");
+        assert!(matches!(e, FieldglassError::Canceled), "{e}");
+        assert!(evaluate_spherical_harmonic(&coefficients, truncation, 10.0, 20.0).is_ok());
+    }
+
     #[test]
     fn the_synthesis_grid_is_half_degree_for_every_truncation() {
         // The floor and the ceiling are the same grid, so a small truncation is

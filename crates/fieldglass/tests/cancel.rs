@@ -156,6 +156,12 @@ fn grib2_checks_once_a_decode_and_once_a_run_of_values() {
         3,
         "run length"
     );
+    // Second order: the start, then every STRIDE group lengths.
+    assert_eq!(
+        message(&at("second_order_no_boust_regular_latlon.grib2")).0,
+        2,
+        "second order"
+    );
 }
 
 #[test]
@@ -173,10 +179,21 @@ fn grib1_checks_once_a_row() {
     // IEEE: the start, then every STRIDE values.
     let (n, f) = message(&at("ieee64_cmc_wind.grib1"));
     assert_eq!(n, 1 + strides((f.ni * f.nj) as usize), "IEEE");
-    // Spherical harmonics: a zonal row of coefficients at a time, then the
-    // synthesis a column or a block of rows at a time.
+    // Simple spherical harmonics: the start, then the synthesis a column or
+    // a block of rows at a time.
     let (n, _) = message(&at("spectral_simple_t383.grib1"));
-    assert!(n > 384, "T383 spectral: {n} checks for 384 zonal rows");
+    assert_eq!(n, 394, "T383 spectral");
+    // Complex: a zonal row of coefficients at a time as well, 64 of them at
+    // T63, on top of what the simple T63 message makes.
+    let (simple, _) = message(&at("spectral_simple_t63.grib1"));
+    let (complex, _) = message(&at("spectral_complex_t63.grib1"));
+    assert_eq!((simple, complex), (98, 98 + 64), "T63 spectral");
+    // Second-order general extended: the start, then every STRIDE groups.
+    assert_eq!(
+        message(&at("hand_second_order_SPD1.grib1")).0,
+        2,
+        "general extended"
+    );
 }
 
 #[test]
@@ -191,6 +208,26 @@ fn netcdf_classic_checks_once_a_record() {
     let session = Session::open(fixture(path)).unwrap();
     // One record of 89 × 180: the record, every STRIDE values, the end.
     assert_eq!(slice(&session, path, "sst"), 1 + strides(89 * 180) + 1);
+}
+
+/// The whole-variable read, as `NetcdfReader::decode_variable_raw` makes
+/// it, rather than a slice.
+#[test]
+fn netcdf_classic_whole_variable_checks_once_a_record() {
+    let bytes = fixture("fieldglass-netcdf/tests/fixtures/record_mixed_cdf1.nc");
+    let index = Session::open(bytes.clone())
+        .unwrap()
+        .variables()
+        .into_iter()
+        .find(|v| v.name == "a")
+        .expect("a")
+        .index as usize;
+    let reader = fieldglass::netcdf::NetcdfReader::from_bytes(bytes).unwrap();
+    let n = checks("decode_variable_raw a", || {
+        reader.decode_variable_raw(index).map_err(Error::from)
+    });
+    // A check for each range read, then once at the end.
+    assert_eq!(n, 3, "decode_variable_raw");
 }
 
 #[test]
@@ -323,6 +360,36 @@ fn the_display_loops_check_once_a_row() {
         )
     });
     assert!(n >= 100, "vectors: {n} checks");
+}
+
+/// A warp plan, as a memo makes it: a row at a time, then once after it.
+/// Nearest keeps cells and bilinear keeps points, two loops.
+#[test]
+fn a_warp_plan_checks_once_a_row() {
+    let (_, field, cells) = global();
+    let source = field.source();
+    let geometry = Arc::new(field.georef.geometry.clone());
+    for resampling in [Resampling::Nearest, Resampling::Bilinear] {
+        let options = RenderOptions::new(Projection::Equirectangular, resampling);
+        let project = || WarpMemo::new().project(&geometry, &source, &cells, &options);
+        let height = project().unwrap().height as usize;
+        let n = checks("plan", project);
+        assert_eq!(n, height + 1, "{resampling:?}");
+    }
+}
+
+/// `Session::contours`, which traces the decoded field rather than a
+/// projected one.
+#[cfg(feature = "analysis")]
+#[test]
+fn field_contours_check_once_a_row() {
+    let (session, field, _) = global();
+    let options = fieldglass::ContourOptions::default();
+    let n = checks("Session::contours", || {
+        session.contours(&field, &[], &options)
+    });
+    // A row of cells at a time, then once at the end.
+    assert_eq!(n, field.nj as usize, "Session::contours");
 }
 
 /// A plan cut short by a cancel is not the one the next draw reuses.
