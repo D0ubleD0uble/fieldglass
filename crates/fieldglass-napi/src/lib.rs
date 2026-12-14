@@ -40,6 +40,7 @@ mod directory_store;
 // The one handle this addon exports, and the module functions that open one
 // (#1073).
 mod handle;
+mod off_thread;
 pub use handle::{
     ContourSpacing, Handle, Polylines, SliceAxes, VectorPair, decode_display_prefix_for_js,
     is_store, open, open_store, wire_dispose,
@@ -5095,7 +5096,7 @@ mod zarr_handle_tests {
             let directory =
                 ZarrStore::from_directory(format!("{fixtures}/stores/{store}")).expect("opens");
             assert_eq!(
-                format!("{:?}", handle.zarr_store().variables()),
+                format!("{:?}", handle.with_zarr_store(|z| z.variables())),
                 format!("{:?}", directory.variables()),
                 "{zipped}"
             );

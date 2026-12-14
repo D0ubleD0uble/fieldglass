@@ -42,6 +42,7 @@ use napi::JsValue;
 use napi::bindgen_prelude::{
     Float64ArraySlice, FromNapiValue, Function, Object, Uint8Array, Uint32ArraySlice, Unknown,
 };
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 /// Open a GRIB1, GRIB2, NetCDF or GeoTIFF file, or a Zarr store zipped into
 /// one file (`.zarr.zip`, #2066), from its bytes. The format is detected from
@@ -154,8 +155,16 @@ pub fn wire_dispose(exports: Object, env: Env) -> napi::Result<()> {
 #[napi]
 #[derive(Debug)]
 pub struct Handle {
-    /// `None` once closed.
-    inner: Option<Inner>,
+    /// `None` once closed. Shared with the calls running off the host's
+    /// thread (`runOffThread`, #1527), so `close` lets go of this handle's
+    /// share at once and a call in flight finishes on its own.
+    ///
+    /// Never take the read lock while this thread already holds it: std's
+    /// `RwLock` lets a waiting writer (`attachGrid`) in first, so the second
+    /// read would wait on the writer, which waits on the first read. Each
+    /// twin below takes it once, through [`inner`](Self::inner), and calls
+    /// no other twin while it holds it.
+    inner: Option<Arc<RwLock<Inner>>>,
 }
 
 /// The container a handle holds.
@@ -166,6 +175,27 @@ enum Inner {
     // Boxed: a NetCDF file carries its header reader beside its store.
     Netcdf(Box<NetcdfFile>),
     Zarr(ZarrStore),
+}
+
+/// A GRIB handle's container, held for reading: its message stream.
+struct Stream<'a>(RwLockReadGuard<'a, Inner>);
+
+impl std::ops::Deref for Stream<'_> {
+    type Target = MessageStream;
+
+    fn deref(&self) -> &MessageStream {
+        match &*self.0 {
+            Inner::Grib1(h) => &h.stream,
+            Inner::Grib2(h) => &h.stream,
+            // `messages` makes one of a GRIB file only.
+            Inner::Netcdf(_) | Inner::Zarr(_) => unreachable!("a stream of a GRIB file"),
+        }
+    }
+}
+
+/// A container, shared as [`Handle::inner`] holds it.
+fn shared(inner: Inner) -> Arc<RwLock<Inner>> {
+    Arc::new(RwLock::new(inner))
 }
 
 /// A field a pipeline call draws: a message index, or one slice of a variable.
@@ -265,7 +295,7 @@ impl Handle {
     /// refusal kept. See `open_store`.
     pub(crate) fn from_store(path: String) -> Result<Self, RenderError> {
         Ok(Handle {
-            inner: Some(Inner::Zarr(ZarrStore::from_directory(path)?)),
+            inner: Some(shared(Inner::Zarr(ZarrStore::from_directory(path)?))),
         })
     }
 
@@ -297,7 +327,9 @@ impl Handle {
                 });
             }
         };
-        Ok(Self { inner: Some(inner) })
+        Ok(Self {
+            inner: Some(shared(inner)),
+        })
     }
 
     /// How many warps this handle has planned (#1233): what a test counts to
@@ -305,7 +337,7 @@ impl Handle {
     /// same grid, does not warp again.
     #[cfg(test)]
     pub(crate) fn plans_made(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held() {
             Inner::Grib1(h) => h.stream.warps.plans_made(),
             Inner::Grib2(h) => h.stream.warps.plans_made(),
             Inner::Netcdf(f) => f
@@ -321,7 +353,7 @@ impl Handle {
     /// (#1313).
     #[cfg(test)]
     pub(crate) fn probes_served(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held() {
             Inner::Grib1(h) => h.stream.warps.probes_served(),
             Inner::Grib2(h) => h.stream.warps.probes_served(),
             Inner::Netcdf(f) => f
@@ -337,7 +369,7 @@ impl Handle {
     /// arrows no kept plan served (#1370, #1382).
     #[cfg(test)]
     pub(crate) fn targets_built(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held() {
             Inner::Grib1(h) => h.stream.warps.targets_built(),
             Inner::Grib2(h) => h.stream.warps.targets_built(),
             Inner::Netcdf(f) => f
@@ -352,9 +384,9 @@ impl Handle {
     /// The store a store's handle holds, for a test that compares it with
     /// another; panics on any other container.
     #[cfg(test)]
-    pub(crate) fn zarr_store(&self) -> &ZarrStore {
-        match self.inner.as_ref().expect("an open handle") {
-            Inner::Zarr(h) => h,
+    pub(crate) fn with_zarr_store<R>(&self, read: impl FnOnce(&ZarrStore) -> R) -> R {
+        match &*self.held() {
+            Inner::Zarr(h) => read(h),
             _ => panic!("not a Zarr handle"),
         }
     }
@@ -363,7 +395,7 @@ impl Handle {
     /// to hold that a repaint of a slice already read decodes nothing.
     #[cfg(test)]
     pub(crate) fn zarr_decodes_made(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held() {
             Inner::Zarr(h) => h.decodes.load(std::sync::atomic::Ordering::Relaxed),
             _ => panic!("not a Zarr handle"),
         }
@@ -373,7 +405,7 @@ impl Handle {
     /// slices or messages larger than it without millions of cells (#1319).
     #[cfg(test)]
     pub(crate) fn set_memo_cells(&self, cells: usize) {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held() {
             Inner::Zarr(h) => h.slices.lock().expect("slice memo mutex").cells = cells,
             Inner::Netcdf(f) => {
                 let h = f.listed().expect("a NetCDF file with variables");
@@ -389,7 +421,7 @@ impl Handle {
     /// that a display read the kept entry.
     #[cfg(test)]
     pub(crate) fn memo_state(&self) -> (usize, u64) {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held() {
             Inner::Zarr(h) => {
                 let m = h.slices.lock().expect("slice memo mutex");
                 (m.pair.len(), m.hits)
@@ -432,7 +464,7 @@ impl Handle {
     /// How many NetCDF planes this handle has decoded (#1319).
     #[cfg(test)]
     pub(crate) fn netcdf_decodes_made(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held() {
             Inner::Netcdf(f) => f
                 .listed()
                 .expect("a NetCDF file with variables")
@@ -442,19 +474,42 @@ impl Handle {
         }
     }
 
-    /// The container, or the refusal a closed handle gives.
-    fn inner(&self) -> Result<&Inner, RenderError> {
-        self.inner
+    /// The container, held for reading, or the refusal a closed handle gives.
+    /// Not to be called again while the guard is alive (see [`Handle`]).
+    fn inner(&self) -> Result<RwLockReadGuard<'_, Inner>, RenderError> {
+        let inner = self
+            .inner
             .as_ref()
-            .ok_or_else(|| Error::closed("handle").into())
+            .ok_or_else(|| RenderError::from(Error::closed("handle")))?;
+        // A panic under the lock leaves nothing half-changed: only `attachGrid`
+        // writes, and `Session::attach_grid` stages before it keeps.
+        Ok(inner.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// [`inner`](Self::inner) of an open handle, for a test.
+    #[cfg(test)]
+    fn held(&self) -> RwLockReadGuard<'_, Inner> {
+        self.inner().expect("an open handle")
+    }
+
+    /// The handle a call off the host's thread works through: this one's
+    /// container, shared, so a `close` while it runs frees nothing under it.
+    pub(crate) fn share(&self) -> Result<Self, RenderError> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| RenderError::from(Error::closed("handle")))?;
+        Ok(Self {
+            inner: Some(Arc::clone(inner)),
+        })
     }
 
     /// The message stream behind a GRIB handle, or the refusal `called` gets on
     /// a variable container.
-    fn messages(&self, called: &str) -> Result<&MessageStream, RenderError> {
-        match self.inner()? {
-            Inner::Grib1(h) => Ok(&h.stream),
-            Inner::Grib2(h) => Ok(&h.stream),
+    fn messages(&self, called: &str) -> Result<Stream<'_>, RenderError> {
+        let inner = self.inner()?;
+        match &*inner {
+            Inner::Grib1(_) | Inner::Grib2(_) => Ok(Stream(inner)),
             Inner::Netcdf(_) | Inner::Zarr(_) => Err(wrong_addressing(
                 Addressing::Variables,
                 &format!(
@@ -1435,7 +1490,7 @@ impl Handle {
 impl Handle {
     /// See `format_for_js`.
     pub(crate) fn format(&self) -> Result<serde_json::Value, RenderError> {
-        let format = match self.inner()? {
+        let format = match &*self.inner()? {
             Inner::Grib1(h) => h.stream.session.format(),
             Inner::Grib2(h) => h.stream.session.format(),
             Inner::Netcdf(_) => SourceFormat::NetCdf,
@@ -1446,7 +1501,7 @@ impl Handle {
 
     /// See `addressing_for_js`.
     pub(crate) fn addressing(&self) -> Result<serde_json::Value, RenderError> {
-        let addressing = match self.inner()? {
+        let addressing = match &*self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Addressing::Messages,
             Inner::Netcdf(_) | Inner::Zarr(_) => Addressing::Variables,
         };
@@ -1455,7 +1510,7 @@ impl Handle {
 
     /// See `count_for_js`.
     pub(crate) fn count(&self) -> Result<u32, RenderError> {
-        Ok(match self.inner()? {
+        Ok(match &*self.inner()? {
             Inner::Grib1(h) => h.count(),
             Inner::Grib2(h) => h.count(),
             Inner::Netcdf(_) => 0,
@@ -1471,12 +1526,18 @@ impl Handle {
 
     /// See `attach_grid_for_js`.
     pub(crate) fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), RenderError> {
-        let stream = match self.inner.as_mut() {
-            None => return Err(Error::closed("handle").into()),
-            Some(Inner::Grib1(h)) => &mut h.stream,
-            Some(Inner::Grib2(h)) => &mut h.stream,
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| RenderError::from(Error::closed("handle")))?;
+        // Waits for a call running off the host's thread to finish: the one
+        // writer, and a rare one.
+        let mut inner = inner.write().unwrap_or_else(PoisonError::into_inner);
+        let stream = match &mut *inner {
+            Inner::Grib1(h) => &mut h.stream,
+            Inner::Grib2(h) => &mut h.stream,
             // As `Session::attach_grid` refuses a container of variables.
-            Some(Inner::Netcdf(_) | Inner::Zarr(_)) => {
+            Inner::Netcdf(_) | Inner::Zarr(_) => {
                 return Err(wrong_addressing(
                     Addressing::Variables,
                     "`attachGrid` places messages on a §3.101 grid, and a container of \
@@ -1496,7 +1557,7 @@ impl Handle {
 
     /// See `variables_for_js`.
     pub(crate) fn variables(&self) -> Result<Vec<VariableInfo>, RenderError> {
-        Ok(match self.inner()? {
+        Ok(match &*self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1508,7 +1569,7 @@ impl Handle {
 
     /// See `left_out_for_js`.
     pub(crate) fn left_out(&self) -> Result<serde_json::Value, RenderError> {
-        let arrays = match self.inner()? {
+        let arrays = match &*self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f.listed().map(|h| h.session.left_out()).unwrap_or_default(),
             Inner::Zarr(h) => h.session.left_out(),
@@ -1518,7 +1579,7 @@ impl Handle {
 
     /// See `undecodable_for_js`.
     pub(crate) fn undecodable(&self) -> Result<serde_json::Value, RenderError> {
-        let arrays = match self.inner()? {
+        let arrays = match &*self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1531,7 +1592,7 @@ impl Handle {
 
     /// See `undrawable_for_js`.
     pub(crate) fn undrawable(&self) -> Result<serde_json::Value, RenderError> {
-        let arrays = match self.inner()? {
+        let arrays = match &*self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1544,7 +1605,7 @@ impl Handle {
 
     /// See `dimensions_for_js`.
     pub(crate) fn dimensions(&self) -> Result<serde_json::Value, RenderError> {
-        let dimensions = match self.inner()? {
+        let dimensions = match &*self.inner()? {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1557,7 +1618,7 @@ impl Handle {
 
     /// See `vector_pairing_for_js`.
     pub(crate) fn vector_pairing(&self, u: u32, v: u32) -> Result<serde_json::Value, RenderError> {
-        let pairing = match self.inner()? {
+        let pairing = match &*self.inner()? {
             Inner::Grib1(h) => h.stream.session.vector_pairing(u, v)?,
             Inner::Grib2(h) => h.stream.session.vector_pairing(u, v)?,
             Inner::Netcdf(f) => f.store()?.session.vector_pairing(u, v)?,
@@ -1568,7 +1629,7 @@ impl Handle {
 
     /// See `vector_mismatch_for_js`.
     pub(crate) fn vector_mismatch(&self, u: u32, v: u32) -> Result<serde_json::Value, RenderError> {
-        let mismatch = match self.inner()? {
+        let mismatch = match &*self.inner()? {
             Inner::Grib1(h) => h.stream.session.vector_mismatch(u, v)?,
             Inner::Grib2(h) => h.stream.session.vector_mismatch(u, v)?,
             Inner::Netcdf(f) => f.store()?.session.vector_mismatch(u, v)?,
@@ -1581,7 +1642,7 @@ impl Handle {
     pub(crate) fn find_messages(&self, filter: serde_json::Value) -> Result<Vec<u32>, RenderError> {
         refuse_unknown_keys(&filter, MESSAGE_FILTER_FIELDS)?;
         let filter: MessageFilter = read_request(filter, "filter")?;
-        match self.inner()? {
+        match &*self.inner()? {
             Inner::Grib1(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Grib2(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Zarr(h) => Ok(h.session.find_messages(&filter)?),
@@ -1594,7 +1655,7 @@ impl Handle {
 
     /// See `variable_for_js`.
     pub(crate) fn variable(&self, name: &str) -> Result<serde_json::Value, RenderError> {
-        let variable = match self.inner()? {
+        let variable = match &*self.inner()? {
             Inner::Grib1(h) => h.stream.session.variable(name)?,
             Inner::Grib2(h) => h.stream.session.variable(name)?,
             Inner::Zarr(h) => h.session.variable(name)?,
@@ -1610,7 +1671,7 @@ impl Handle {
 
     /// See `metadata_for_js`.
     pub(crate) fn metadata(&self) -> Result<DatasetMeta, RenderError> {
-        match self.inner()? {
+        match &*self.inner()? {
             Inner::Netcdf(h) => Ok(h.metadata()),
             _ => Err(Error::unsupported(
                 "`metadata` describes a NetCDF file, and this handle holds another \
@@ -1628,7 +1689,7 @@ impl Handle {
         options: Option<serde_json::Value>,
     ) -> Result<DecodedGrid, RenderError> {
         let options = decode_options(options)?;
-        on_messages!(self.inner()?, |h| h.decode(index, &options)).ok_or_else(|| {
+        on_messages!(&*self.inner()?, |h| h.decode(index, &options)).ok_or_else(|| {
             wrong_addressing(
                 Addressing::Variables,
                 "`decode` addresses a message; call `decodeSlice` instead",
@@ -1644,7 +1705,7 @@ impl Handle {
     ) -> Result<DecodedGrid, RenderError> {
         let slice: SliceRequest = read_request(slice, "slice")?;
         let options = decode_options(options)?;
-        match self.inner()? {
+        match &*self.inner()? {
             Inner::Netcdf(h) => h.store()?.decode_slice(&slice, &options),
             Inner::Zarr(h) => h.decode_slice(&slice, &options),
             Inner::Grib1(_) | Inner::Grib2(_) => Err(wrong_addressing(
@@ -1662,7 +1723,7 @@ impl Handle {
     ) -> Result<LineResult, RenderError> {
         let line: LineRequest = read_request(line, "line")?;
         let options = decode_options(options)?;
-        on_slices!(self.inner()?, |h| h.line(
+        on_slices!(&*self.inner()?, |h| h.line(
             line.variable,
             line.along_dim,
             line.slice_indices.clone(),
@@ -1692,7 +1753,7 @@ impl Handle {
             .into());
         }
         let options = decode_options(options)?;
-        on_slices!(self.inner()?, |h| h
+        on_slices!(&*self.inner()?, |h| h
             .line_combined(&a, &b, read_b, &op, &options))
         .ok_or_else(|| {
             wrong_addressing(
@@ -1719,7 +1780,7 @@ impl Handle {
         full_stats: Option<serde_json::Value>,
         options: &RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
-        self.inner()?;
+        drop(self.inner()?);
         render_display_grid(field, full_stats, options)
     }
 
@@ -1748,7 +1809,7 @@ impl Handle {
         let field = match grid_target(target)? {
             GridTarget::One(f) | GridTarget::Combined { a: f, .. } => f,
         };
-        match (self.inner()?, field) {
+        match (&*self.inner()?, field) {
             (Inner::Grib1(h), GridField::Message(i)) => {
                 Ok(h.project_overlay(i, options, latlon, ring_lengths)?)
             }
@@ -1786,7 +1847,7 @@ impl Handle {
             .map(|name| name.parse::<fieldglass::ComponentFrame>())
             .transpose()
             .map_err(Error::from)?;
-        on_messages!(self.inner()?, |h| h.project_vectors(
+        on_messages!(&*self.inner()?, |h| h.project_vectors(
             u,
             v,
             options,
@@ -1803,7 +1864,8 @@ impl Handle {
 
     /// See `zonal_mean_for_js`.
     pub(crate) fn zonal_mean(&self, target: serde_json::Value) -> Result<LineResult, RenderError> {
-        let inner = self.inner()?;
+        let held = self.inner()?;
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => Ok(h.zonal_mean(i)?),
@@ -1843,7 +1905,8 @@ impl Handle {
         field: serde_json::Value,
         format: String,
     ) -> Result<Vec<u8>, RenderError> {
-        let inner = self.inner()?;
+        let held = self.inner()?;
+        let inner = &*held;
         let field = grid_field(field)?;
         let format: fieldglass::CsvFormat = format.parse().map_err(Error::from)?;
         Ok(match (inner, field) {
@@ -1863,7 +1926,7 @@ impl Handle {
     /// See `slice_grid_for_js`.
     pub(crate) fn slice_grid(&self, axes: &SliceAxes) -> Result<SliceGrid, RenderError> {
         let variable = axes.variable;
-        on_slices!(self.inner()?, |h| h
+        on_slices!(&*self.inner()?, |h| h
             .slice_grid(variable, axes.y_dim, axes.x_dim))
         .ok_or_else(|| {
             wrong_addressing(
@@ -1880,7 +1943,7 @@ impl Handle {
         variable: u32,
         dim: u32,
     ) -> Result<serde_json::Value, RenderError> {
-        on_slices!(self.inner()?, |h| h.axis_values(variable, dim)).ok_or_else(|| {
+        on_slices!(&*self.inner()?, |h| h.axis_values(variable, dim)).ok_or_else(|| {
             wrong_addressing(
                 Addressing::Messages,
                 "`axisValues` reads a variable's axis, and this handle holds messages",
@@ -1890,7 +1953,7 @@ impl Handle {
 
     /// See `set_p1_for_js`: the edited file's bytes.
     pub(crate) fn set_p1(&self, index: u32, value: u32) -> Result<Vec<u8>, RenderError> {
-        match self.inner()? {
+        match &*self.inner()? {
             Inner::Grib1(h) => Ok(h.patched_p1_bytes(index, value)?),
             _ => Err(Error::unsupported(
                 "`setP1` edits a GRIB1 message, and this handle holds another container"
@@ -1909,7 +1972,8 @@ impl Handle {
         target: serde_json::Value,
         options: RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
-        let inner = self.inner()?;
+        let held = self.inner()?;
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => h.render_grid(i, options),
@@ -1968,7 +2032,8 @@ impl Handle {
         options: RenderOptions,
         interval: Option<f64>,
     ) -> Result<ProjectedOverlay, RenderError> {
-        let inner = self.inner()?;
+        let held = self.inner()?;
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => {
@@ -2043,7 +2108,8 @@ impl Handle {
         px: u32,
         py: u32,
     ) -> Result<Option<ProbeResult>, RenderError> {
-        let inner = self.inner()?;
+        let held = self.inner()?;
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => h.probe(i, options, px, py),
@@ -2418,7 +2484,8 @@ mod tests {
         let forward = combined(sst, ssta);
         let backward = combined(ssta, sst);
         assert_eq!(forward.used_min.map(|v| -v), backward.used_max);
-        let Some(Inner::Netcdf(file)) = &handle.inner else {
+        let held = handle.held();
+        let Inner::Netcdf(file) = &*held else {
             panic!("a NetCDF handle");
         };
         // The file's store numbers variables as the listing does (#1807).
