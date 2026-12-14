@@ -26,9 +26,8 @@
 //! grid shares it, and the index is shared rather than copied by everything
 //! that places one of them.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fieldglass_core::bytes::ByteSource;
 use fieldglass_core::{Format as CoreFormat, GridGeometry, Scan, SpatialIndex, UnstructuredGrid};
@@ -61,7 +60,16 @@ pub(super) struct UnstructuredGrids {
     /// The placement of each grid asked about, `None` where it has no
     /// coordinates or they place nothing. Cleared for a grid when more of its
     /// coordinates are attached.
-    placed: RefCell<HashMap<UnstructuredGrid, Option<Arc<Georef>>>>,
+    placed: Mutex<HashMap<UnstructuredGrid, Option<Arc<Georef>>>>,
+}
+
+impl UnstructuredGrids {
+    /// The placements, locked. A panic while the lock is held leaves the map
+    /// whole (an insert or a removal either happened or did not), so a
+    /// poisoned lock is read through.
+    fn placed(&self) -> MutexGuard<'_, HashMap<UnstructuredGrid, Option<Arc<Georef>>>> {
+        self.placed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// Not the coordinates: they are a number a cell, and a session's `Debug`
@@ -70,7 +78,7 @@ impl std::fmt::Debug for UnstructuredGrids {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UnstructuredGrids")
             .field("attached", &self.attached.len())
-            .field("placed", &self.placed.borrow().len())
+            .field("placed", &self.placed().len())
             .finish()
     }
 }
@@ -673,7 +681,10 @@ impl Session {
     /// # Errors
     ///
     /// As [`Session::attach_grid`], and any failure of the source.
-    pub fn attach_grid_source<S: ByteSource + 'static>(&mut self, source: S) -> Result<(), Error> {
+    pub fn attach_grid_source<S: ByteSource + Send + Sync + 'static>(
+        &mut self,
+        source: S,
+    ) -> Result<(), Error> {
         // Asked first, as `message` asks it: a container of variables has no
         // message for coordinates to place, whatever the bytes hold.
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
@@ -883,7 +894,11 @@ impl Session {
                 .entry(grid)
                 .or_default()
                 .set(axis, values);
-            self.grids.placed.get_mut().remove(&grid);
+            self.grids
+                .placed
+                .get_mut()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&grid);
         }
         Ok(())
     }
@@ -912,11 +927,14 @@ impl Session {
         i: usize,
     ) -> Option<Arc<Georef>> {
         let grid = identity(reader.messages()[i].gds())?;
-        if let Some(kept) = self.grids.placed.borrow().get(&grid) {
+        if let Some(kept) = self.grids.placed().get(&grid) {
             return kept.clone();
         }
+        // Built with the lock released, so a slow build on one thread does
+        // not hold up another's lookup of a grid already placed. Two threads
+        // that miss the same grid each build it, and both builds are equal.
         let built = self.place_unstructured(reader, &grid).map(Arc::new);
-        self.grids.placed.borrow_mut().insert(grid, built.clone());
+        self.grids.placed().insert(grid, built.clone());
         built
     }
 

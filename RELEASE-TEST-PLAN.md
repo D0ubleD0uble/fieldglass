@@ -1595,6 +1595,12 @@ global tripolar grid, its rows stored south to north).
   nothing a user sees changes. The `InternalApi` doctests in
   `fieldglass-netcdf`'s `lib.rs` hold `Hdf5Probe`'s private fields and its
   missing `Default`, and the format crates' suites pass over the new getters.
+- **#1527, `Session` is `Send` and `Sync`.** Rust API only so far: the
+  extension still runs the addon in its worker thread, and nothing a user sees
+  changes. `tests/session_is_send_sync.rs` fails to build if `Session` loses
+  either trait, and probes two reduced grids through one session from eight
+  threads against the answers one thread gets. The manual check arrives with
+  the extension's move to `AsyncTask`, the second half of #1527.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

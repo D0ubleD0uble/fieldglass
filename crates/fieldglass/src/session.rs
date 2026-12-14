@@ -23,9 +23,9 @@ use fieldglass_core::bytes::ObjectSource;
 use fieldglass_core::bytes::read_head;
 #[cfg(any(feature = "grib1", feature = "grib2"))]
 use fieldglass_core::units::normalize_table_units;
-use std::sync::Arc;
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
-use std::{collections::HashMap, sync::Mutex};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use fieldglass_core::cf::SlicePlacement;
 use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex, detect_from_bytes};
@@ -506,6 +506,11 @@ pub struct Raster {
 }
 
 /// An open file.
+///
+/// `Session` is `Send` and `Sync` (#1527): a host may open a file on one
+/// thread and read it on another, and may read one session from several
+/// threads at once through `&self`. That is why every constructor that takes
+/// a host's source asks for a `Send + Sync` one.
 #[derive(Debug)]
 pub struct Session {
     reader: Reader,
@@ -536,13 +541,15 @@ pub struct Session {
 /// comparison of four bytes a row: about 11 µs a probe on the crafted grid
 /// and under 1 µs on O1280.
 ///
-/// In a [`Cell`](std::cell::Cell) because a probe takes `&self`. `Session` is
-/// already neither `Send` nor `Sync` (its reader is a `dyn ByteSource`), so
-/// the cell changes neither. The entry is taken out for the probe and put
-/// back after, so there is no borrow to fail, and a probe that panics midway
-/// leaves the cell empty, which only costs the next probe a build.
+/// In a [`Mutex`] because a probe takes `&self` and `Session` is `Sync`
+/// (#1527). The entry is taken out for the probe and put back after, so the
+/// lock is held only to move a pointer: two threads probing one session at
+/// once never wait on each other's build, and the one that finishes last
+/// leaves its index. A probe that panics midway leaves the slot empty, which
+/// only costs the next probe a build, and nothing panics with the lock held,
+/// so it is never poisoned.
 #[derive(Default)]
-struct ReducedHover(std::cell::Cell<Option<Box<ReducedHoverEntry>>>);
+struct ReducedHover(Mutex<Option<Box<ReducedHoverEntry>>>);
 
 /// What [`ReducedHover`] keeps: the index and the key it was built under.
 struct ReducedHoverEntry {
@@ -565,9 +572,11 @@ impl std::fmt::Debug for ReducedHover {
     // Not the rows: they are 32 bytes each, and a session's `Debug` would
     // print tens of thousands of them.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let entry = self.0.take();
-        let rows = entry.as_ref().map(|e| e.points_per_row.len());
-        self.0.set(entry);
+        let rows = self
+            .0
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref().map(|e| e.points_per_row.len()));
         f.debug_struct("ReducedHover")
             .field("rows", &rows)
             .finish_non_exhaustive()
@@ -601,7 +610,6 @@ impl ReducedHover {
         // `filter` drops a stale entry before the new one is built, so at
         // most one index is held at a time.
         let kept = self
-            .0
             .take()
             .filter(|e| e.geometry == *geometry && e.points_per_row == pl);
         let entry = kept.unwrap_or_else(|| {
@@ -617,8 +625,15 @@ impl ReducedHover {
             .nearest
             .as_ref()
             .map_or(index, |nearest| nearest.refine(lat, lon, index));
-        self.0.set(Some(entry));
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(entry);
+        }
         cell
+    }
+
+    /// The kept entry, taken out so no lock is held while it is used.
+    fn take(&self) -> Option<Box<ReducedHoverEntry>> {
+        self.0.lock().ok().and_then(|mut slot| slot.take())
     }
 }
 
@@ -634,8 +649,8 @@ impl ReducedHover {
 /// monomorphized once — which is what keeps a source-taking constructor from
 /// costing the browser bundle a second copy of every decode path. The cost is a
 /// virtual call per `read`, against a decode that does far more work per slab
-/// than that.
-type Bytes = Box<dyn ByteSource>;
+/// than that. `Send + Sync` because the session is (#1527).
+type Bytes = Box<dyn ByteSource + Send + Sync>;
 
 enum Reader {
     #[cfg(feature = "grib1")]
@@ -3268,7 +3283,7 @@ impl Session {
         feature = "netcdf",
         feature = "geotiff"
     ))]
-    pub fn open_source<S: ByteSource + 'static>(source: S) -> Result<Self, Error> {
+    pub fn open_source<S: ByteSource + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         let source: Bytes = Box::new(source);
         let format = detect_source(&source)?;
         Self::from_detected(format, source)
@@ -3294,7 +3309,10 @@ impl Session {
     /// Bytes at `offset` that are not the start of a GRIB message of an edition
     /// this build decodes, and any failure of the source.
     #[cfg(any(feature = "grib1", feature = "grib2"))]
-    pub fn open_message_at<S: ByteSource + 'static>(source: S, offset: u64) -> Result<Self, Error> {
+    pub fn open_message_at<S: ByteSource + Send + Sync + 'static>(
+        source: S,
+        offset: u64,
+    ) -> Result<Self, Error> {
         let source: Bytes = Box::new(source);
         // Detected *at the offset*, not at the start of the file: a sidecar
         // index points into an archive whose first bytes may be another
@@ -3336,7 +3354,7 @@ impl Session {
     /// An array that fails on its own is left out of [`Session::variables`]
     /// rather than failing the store.
     #[cfg(feature = "zarr")]
-    pub fn open_store<O: ObjectSource + 'static>(objects: O) -> Result<Self, Error> {
+    pub fn open_store<O: ObjectSource + Send + Sync + 'static>(objects: O) -> Result<Self, Error> {
         Self::open_store_named(objects, "")
     }
 
@@ -3352,7 +3370,7 @@ impl Session {
     ///
     /// As [`Session::open_store`].
     #[cfg(feature = "zarr")]
-    pub fn open_store_named<O: ObjectSource + 'static>(
+    pub fn open_store_named<O: ObjectSource + Send + Sync + 'static>(
         objects: O,
         root_name: &str,
     ) -> Result<Self, Error> {
@@ -7703,11 +7721,12 @@ pub use window::{
 
 /// The container [`Arrays`] holds. With `zarr` it is the array seam plus the
 /// one question a window plan asks of a store and not of a file, which objects
-/// a region read fetches (`window::Keyed`); without it, the seam alone.
+/// a region read fetches (`window::Keyed`); without it, the seam alone. Either
+/// way `Send + Sync`, because the session is (#1527).
 #[cfg(feature = "zarr")]
-type Source = dyn window::Keyed;
+type Source = dyn window::Keyed + Send + Sync;
 #[cfg(all(any(feature = "netcdf", feature = "geotiff"), not(feature = "zarr")))]
-type Source = dyn ArraySource;
+type Source = dyn ArraySource + Send + Sync;
 
 #[cfg(all(test, any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
 mod note_number_tests {

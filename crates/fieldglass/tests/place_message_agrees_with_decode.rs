@@ -41,7 +41,7 @@
 //! name, and their refusal must point at the data section.
 
 use std::borrow::Cow;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fieldglass::{DecodeOptions, Session};
 use fieldglass_core::bytes::{ByteRange, ByteSource, SourceIdentity};
@@ -54,7 +54,7 @@ use fieldglass_core::testing::Recording;
 /// read means handing over a handle rather than the recorder. Otherwise
 /// transparent: every method forwards, `identity` included, so the decode
 /// through this is the decode without it.
-struct Shared(Rc<Recording<Vec<u8>>>);
+struct Shared(Arc<Recording<Vec<u8>>>);
 
 impl ByteSource for Shared {
     fn size(&self) -> u64 {
@@ -312,17 +312,17 @@ fn placing_a_message_reads_less_than_decoding_it() {
         Err(e) => panic!("{path} is the spectral fixture this test is about: {e}"),
     };
 
-    let for_placing = Rc::new(Recording::new(bytes.clone()));
+    let for_placing = Arc::new(Recording::new(bytes.clone()));
     let placing =
-        Session::open_source(Shared(Rc::clone(&for_placing))).expect("the spectral fixture opens");
+        Session::open_source(Shared(Arc::clone(&for_placing))).expect("the spectral fixture opens");
     // Measured from here, so the open's own indexing reads are not counted
     // against either side.
     for_placing.clear();
     let _ = placing.place_message(0).expect("places");
 
-    let for_decoding = Rc::new(Recording::new(bytes));
-    let decoding =
-        Session::open_source(Shared(Rc::clone(&for_decoding))).expect("the spectral fixture opens");
+    let for_decoding = Arc::new(Recording::new(bytes));
+    let decoding = Session::open_source(Shared(Arc::clone(&for_decoding)))
+        .expect("the spectral fixture opens");
     for_decoding.clear();
     let _ = decoding
         .decode(0, &DecodeOptions::default())
