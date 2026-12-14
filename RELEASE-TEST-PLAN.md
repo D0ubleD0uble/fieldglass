@@ -1245,6 +1245,30 @@ to south and eastward along each ring.
 
 ---
 
+## 19. Open Zarr Store from the Explorer menu (#2063)
+
+`extension/src/test/suite/zarr-store.test.ts` holds that the command given a
+folder opens it without the picker, and that the menu entry is contributed for
+`.zarr` folders. What no test sees is VS Code's right-click menu.
+
+**`B: samples/0.6.0/air_v3.zarr`.**
+
+- [ ] **The menu offers it.** Right-click the folder in the Explorer.
+      *Open Zarr Store...* is in the menu, and choosing it opens the store's
+      page with no folder picker. Failure looks like no entry, or a picker.
+- [ ] **Other folders and files don't get it.** Right-click an ordinary folder
+      and a file. Neither menu has the entry. *Fieldglass: Open Zarr Store...*
+      from the command palette still asks for a folder.
+- [ ] **The suffix is matched in any case.** Copy `air_v3.zarr` to
+      `Store.ZARR` and right-click it. The entry is in the menu and opens the
+      store. Failure looks like no entry (VS Code itself evaluates the `when`
+      clause, so no test sees it).
+- [ ] **A selection opens each store.** Select `air_v3.zarr` and `air_v2.zarr`
+      together, right-click one and choose the entry. Both stores open, each
+      in its own tab. Failure looks like one tab, or the picker.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

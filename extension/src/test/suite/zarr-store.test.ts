@@ -145,4 +145,134 @@ suite("Zarr store", () => {
       if (opened) await vscode.window.tabGroups.close(opened);
     }
   });
+
+  test("the command given a folder opens that store without the picker", async () => {
+    await provider();
+    const before = vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
+    // A picker would either return at once and open nothing, failing as
+    // "a panel opened" with 0 !== 1, or wait for a choice nobody makes and
+    // fail on mocha's timeout. It fails either way.
+    await vscode.commands.executeCommand(
+      FieldglassEditorProvider.openStoreCommand,
+      vscode.Uri.file(storePath("cf_v3")),
+    );
+    const tabs = async () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+    let after = await tabs();
+    for (let i = 0; i < 40 && after.length === before; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      after = await tabs();
+    }
+    const opened = after.length > before ? after[after.length - 1] : undefined;
+    try {
+      assert.strictEqual(after.length, before + 1, "a panel opened");
+      assert.strictEqual(opened?.label, "cf_v3");
+    } finally {
+      if (opened) await vscode.window.tabGroups.close(opened);
+    }
+  });
+
+  test("the command given no folder asks for one with the picker", async () => {
+    await provider();
+    const win = vscode.window as { showOpenDialog: typeof vscode.window.showOpenDialog };
+    const original = win.showOpenDialog;
+    let asked: vscode.OpenDialogOptions | undefined;
+    // Cancelled, so nothing opens. The call is the oracle: the palette path
+    // must reach the picker, for folders.
+    win.showOpenDialog = async (options) => {
+      asked = options;
+      return undefined;
+    };
+    try {
+      await vscode.commands.executeCommand(FieldglassEditorProvider.openStoreCommand);
+    } finally {
+      win.showOpenDialog = original;
+    }
+    assert.ok(asked, "the picker was shown");
+    assert.strictEqual(asked.canSelectFolders, true);
+    assert.strictEqual(asked.canSelectFiles, false);
+  });
+
+  /** Count tabs, waiting up to a second for the tab model to catch up to
+   *  `want` more than `before`, and close what opened. */
+  async function opened(before: number, want: number): Promise<number> {
+    const tabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+    let now = tabs();
+    for (let i = 0; i < 40 && now.length < before + want; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      now = tabs();
+    }
+    const fresh = now.slice(before);
+    await vscode.window.tabGroups.close(fresh);
+    return fresh.length;
+  }
+
+  /** Run `body` with the warning and error toasts recorded and not shown. */
+  async function recordingToasts(body: () => Promise<void>): Promise<string[]> {
+    const win = vscode.window as unknown as Record<string, unknown>;
+    const saved = { w: win.showWarningMessage, e: win.showErrorMessage };
+    const seen: string[] = [];
+    win.showWarningMessage = async (m: string) => (seen.push(m), undefined);
+    win.showErrorMessage = async (m: string) => (seen.push(m), undefined);
+    try {
+      await body();
+    } finally {
+      win.showWarningMessage = saved.w;
+      win.showErrorMessage = saved.e;
+    }
+    return seen;
+  }
+
+  test("a folder that is not on this machine is refused with a message, not opened", async () => {
+    await provider();
+    const before = vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
+    const remote = vscode.Uri.parse("vscode-vfs://github/o/r/store.zarr");
+    const seen = await recordingToasts(async () => {
+      await vscode.commands.executeCommand(FieldglassEditorProvider.openStoreCommand, remote, [remote]);
+    });
+    assert.strictEqual(await opened(before, 0), 0, "no panel opened");
+    assert.strictEqual(seen.length, 1, `one message: ${seen}`);
+    assert.match(seen[0], /skipped 1 folder/);
+  });
+
+  test("a selection of stores opens each, and one message names what was skipped", async () => {
+    await provider();
+    const before = vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
+    const a = vscode.Uri.file(storePath("cf_v3"));
+    const b = vscode.Uri.file(storePath("v3_nested"));
+    const notStore = vscode.Uri.file(path.join(repoRoot(), "extension", "package.json"));
+    const remote = vscode.Uri.parse("vscode-vfs://github/o/r/store.zarr");
+    const seen = await recordingToasts(async () => {
+      await vscode.commands.executeCommand(FieldglassEditorProvider.openStoreCommand, a, [a, notStore, b, remote]);
+    });
+    assert.strictEqual(await opened(before, 2), 2, "both stores opened");
+    assert.strictEqual(seen.length, 1, `one message for both skipped: ${seen}`);
+    assert.match(seen[0], /skipped 2 folders/);
+  });
+
+  test("a clicked folder outside the selection opens alone", async () => {
+    await provider();
+    const before = vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
+    const a = vscode.Uri.file(storePath("cf_v3"));
+    const b = vscode.Uri.file(storePath("v3_nested"));
+    await vscode.commands.executeCommand(FieldglassEditorProvider.openStoreCommand, a, [b, b]);
+    assert.strictEqual(await opened(before, 1), 1);
+  });
+
+  test("the Explorer menu offers the command on .zarr folders only", () => {
+    const ext = vscode.extensions.getExtension(EXT_ID);
+    const entries = ext?.packageJSON.contributes.menus["explorer/context"] as
+      | { command: string; when: string }[]
+      | undefined;
+    const entry = entries?.find((e) => e.command === FieldglassEditorProvider.openStoreCommand);
+    assert.ok(entry, "an explorer/context entry");
+    assert.strictEqual(
+      entry.when,
+      "explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.zarr$/i",
+    );
+    // The pattern the manifest holds, tried on names: any case, and only the
+    // whole extension.
+    const pattern = /^\.zarr$/i;
+    assert.ok(pattern.test(".zarr") && pattern.test(".ZARR"));
+    assert.ok(!pattern.test(".zarr.zip") && !pattern.test(".zarrx"));
+  });
 });
