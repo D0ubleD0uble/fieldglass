@@ -7284,8 +7284,14 @@ mod kerchunk_grib;
 fn session_store<O: ObjectSource>(
     store: fieldglass_zarr::ZarrStore<O>,
 ) -> fieldglass_zarr::ZarrStore<O> {
+    // Built only for a store that names the codec, so opening any other
+    // allocates nothing for it.
     #[cfg(any(feature = "grib1", feature = "grib2"))]
-    let store = store.with_grib_decoder(&kerchunk_grib::KERCHUNK_GRIB);
+    let store = if store.needs_grib_decoder() {
+        store.with_grib_decoder(std::sync::Arc::new(kerchunk_grib::KerchunkGrib))
+    } else {
+        store
+    };
     store
 }
 

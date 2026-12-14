@@ -151,7 +151,7 @@ pub use dtype::{DType, Endian, ScalarKind};
 #[cfg(feature = "codecs")]
 pub use fixedscaleoffset::FixedScaleOffset;
 #[cfg(feature = "codecs")]
-pub use grib::{GribCodec, GribDecode, GribOutput};
+pub use grib::{GribCodec, GribDecode, GribDecoded, GribOutput, GribRequest};
 pub use metadata::{ArrayMetadata, CodecSource, ElementOrder};
 // Re-exported for the reason `FieldglassError` is: a consumer reading an
 // array's metadata gets the shared model's types without a `fieldglass-core`
@@ -295,6 +295,7 @@ impl ChunkDecoder {
                 )));
             };
             grib.check_array(dtype)?;
+            crate::grib::grib_plane(&chunk_shape)?;
         }
 
         // A multi-byte element type has no order until the `bytes` codec gives
@@ -429,8 +430,10 @@ impl ChunkDecoder {
     /// # Errors
     ///
     /// An array whose chain is not the `grib` codec alone, a decode `grib`
-    /// refuses, and a message that does not hold exactly as many points as
-    /// the chunk.
+    /// refuses, and a decode whose grid is not the chunk's: another
+    /// `(rows, columns)`, or a count of numbers other than their product.
+    /// `grib` is asked for the chunk's grid ([`GribRequest::shape`]), and
+    /// should refuse a message that states another before decoding it.
     pub fn decode_grib(
         &self,
         stored: &[u8],
@@ -441,14 +444,24 @@ impl ChunkDecoder {
                 "this array's chunks are not GRIB messages; decode them with `decode`".to_string(),
             )
         })?;
-        let values = grib.decode(stored, codec.output())?;
-        let points = self.chunk_bytes()? / self.dtype.size;
-        if values.len() != points {
+        let (rows, columns) = crate::grib::grib_plane(&self.chunk_shape)?;
+        let decoded = grib.decode(GribRequest::new(stored, codec.output(), rows, columns))?;
+        // The decoder's own reading of the grid, checked rather than trusted:
+        // a grid of the same count but another shape would land every point
+        // in the wrong place.
+        if decoded.shape() != (rows, columns) {
+            let (r, c) = decoded.shape();
             return Err(FieldglassError::Parse(format!(
-                "the GRIB message in this chunk holds {} points, and the chunk's shape {:?} \
-                 holds {points}",
-                values.len(),
+                "the GRIB message in this chunk is a grid of {r} rows by {c} columns, and the \
+                 chunk's shape {:?} is {rows} by {columns}",
                 self.chunk_shape
+            )));
+        }
+        let values = decoded.into_values();
+        if Some(values.len()) != rows.checked_mul(columns) {
+            return Err(FieldglassError::Parse(format!(
+                "the GRIB decoder gave {} numbers for a grid of {rows} rows by {columns} columns",
+                values.len()
             )));
         }
         Ok(if codec.dtype().size == 4 {

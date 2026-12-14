@@ -737,7 +737,7 @@ fn undo(
             Codec::FixedScaleOffset(filter) => filter.decode(&data)?,
             // A GRIB message decodes through `ChunkDecoder::decode_grib`,
             // which is handed the decoder this crate does not have.
-            Codec::Grib(_) => return Err(crate::grib::no_grib_decoder()),
+            Codec::Grib(_) => return Err(crate::grib::decode_without_grib()),
         };
     }
     Ok(data)

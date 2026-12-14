@@ -8,36 +8,48 @@
 //! `tests/kerchunk_grib.rs`.
 #![cfg(feature = "codecs")]
 
+use std::sync::Arc;
+
 use fieldglass_core::bytes::MemoryObjects;
 use fieldglass_zarr::{
-    ArraySource, ChunkDecoder, Codec, FieldglassError, GribDecode, GribOutput, LeftOutCause,
-    ZarrStore,
+    ArraySource, ChunkDecoder, Codec, FieldglassError, GribDecode, GribDecoded, GribOutput,
+    GribRequest, LeftOutCause, ZarrStore,
 };
 
-/// Hands back `0.1, 1.1, 2.1, ...` for values, with the third missing, and
-/// the output kind as the number for a coordinate.
+/// Hands back `count` numbers, `0.1, 1.1, 2.1, ...` for values with the
+/// third missing, and the output kind as the number for a coordinate, on a
+/// grid it says is `rows` by `columns`. It checks it was asked for the
+/// chunk's own grid, `(2, 3)`.
 #[derive(Debug)]
-struct Fixed(usize);
+struct Fixed {
+    rows: usize,
+    columns: usize,
+    count: usize,
+}
 
 impl GribDecode for Fixed {
-    fn decode(
-        &self,
-        message: &[u8],
-        output: GribOutput,
-    ) -> Result<Vec<Option<f64>>, FieldglassError> {
-        assert_eq!(message, b"GRIB message");
-        Ok((0..self.0)
-            .map(|k| match output {
+    fn decode(&self, request: GribRequest<'_>) -> Result<GribDecoded, FieldglassError> {
+        assert_eq!(request.message(), b"GRIB message");
+        assert_eq!(request.shape(), (2, 3));
+        let values = (0..self.count)
+            .map(|k| match request.output() {
                 GribOutput::Values => (k != 2).then_some(k as f64 + 0.1),
                 GribOutput::Latitudes => Some(-1.0),
                 _ => Some(-2.0),
             })
-            .collect())
+            .collect();
+        Ok(GribDecoded::new(values, self.rows, self.columns))
     }
 }
 
-static SIX: Fixed = Fixed(6);
-static FIVE: Fixed = Fixed(5);
+/// The decoder of a message whose grid is the chunk's.
+fn six() -> Arc<dyn GribDecode> {
+    Arc::new(Fixed {
+        rows: 2,
+        columns: 3,
+        count: 6,
+    })
+}
 
 fn v2(filter: &str) -> MemoryObjects {
     MemoryObjects::from_iter([
@@ -74,7 +86,7 @@ fn a_store_without_a_decoder_names_the_codec() {
 fn a_store_with_a_decoder_reads_through_it() {
     let store = ZarrStore::open(v2(T2M))
         .expect("opens")
-        .with_grib_decoder(&SIX);
+        .with_grib_decoder(six());
     assert!(store.undecodable().is_empty());
     assert_eq!(
         store.read_region("t", &[0..2, 1..3]).expect("reads"),
@@ -87,7 +99,7 @@ fn a_coordinate_var_asks_for_coordinates() {
     let lat = r#"{"id": "grib", "var": "latitude", "dtype": "float64"}"#;
     let store = ZarrStore::open(v2(lat))
         .expect("opens")
-        .with_grib_decoder(&SIX);
+        .with_grib_decoder(six());
     assert_eq!(
         store.read_region("t", &[0..1, 0..1]).expect("reads"),
         vec![Some(-1.0)]
@@ -95,7 +107,7 @@ fn a_coordinate_var_asks_for_coordinates() {
     let lon = r#"{"id": "grib", "var": "longitude"}"#;
     let store = ZarrStore::open(v2(lon))
         .expect("opens")
-        .with_grib_decoder(&SIX);
+        .with_grib_decoder(six());
     assert_eq!(
         store.read_region("t", &[0..1, 0..1]).expect("reads"),
         vec![Some(-2.0)]
@@ -104,11 +116,67 @@ fn a_coordinate_var_asks_for_coordinates() {
 
 #[test]
 fn a_message_of_the_wrong_size_is_refused() {
+    let five = Arc::new(Fixed {
+        rows: 2,
+        columns: 3,
+        count: 5,
+    });
     let store = ZarrStore::open(v2(T2M))
         .expect("opens")
-        .with_grib_decoder(&FIVE);
+        .with_grib_decoder(five);
     let err = store.read_region("t", &[0..2, 0..3]).expect_err("refused");
-    assert!(err.to_string().contains("holds 5 points"), "{err}");
+    assert!(err.to_string().contains("gave 5 numbers"), "{err}");
+}
+
+/// A grid of the chunk's count but another shape, such as a message's
+/// columns read as rows, would put every point in the wrong place.
+#[test]
+fn a_message_of_the_same_count_and_another_shape_is_refused() {
+    let transposed = Arc::new(Fixed {
+        rows: 3,
+        columns: 2,
+        count: 6,
+    });
+    let store = ZarrStore::open(v2(T2M))
+        .expect("opens")
+        .with_grib_decoder(transposed);
+    let err = store.read_region("t", &[0..2, 0..3]).expect_err("refused");
+    assert!(err.to_string().contains("3 rows by 2 columns"), "{err}");
+}
+
+/// kerchunk's combined references stack messages along leading axes, each
+/// chunk one message: a leading axis of one is read through, a chunk of two
+/// grids is refused when the store opens.
+#[test]
+fn a_chunk_is_one_grid_after_leading_axes_of_one() {
+    let objects = |chunks: &str| {
+        MemoryObjects::from_iter([
+            (".zgroup".to_string(), br#"{"zarr_format": 2}"#.to_vec()),
+            (
+                "t/.zarray".to_string(),
+                format!(
+                    r#"{{"zarr_format": 2, "shape": [2, 2, 3], "chunks": {chunks}, "dtype": "<f8",
+                        "fill_value": null, "order": "C", "compressor": null,
+                        "filters": [{T2M}]}}"#
+                )
+                .into_bytes(),
+            ),
+            ("t/1.0.0".to_string(), b"GRIB message".to_vec()),
+        ])
+    };
+    let store = ZarrStore::open(objects("[1, 2, 3]"))
+        .expect("opens")
+        .with_grib_decoder(six());
+    assert_eq!(
+        store.read_region("t", &[1..2, 1..2, 0..2]).expect("reads"),
+        vec![Some(3.1), Some(4.1)]
+    );
+    let store = ZarrStore::open(objects("[2, 1, 3]"))
+        .expect("opens")
+        .with_grib_decoder(six());
+    let left = store.undecodable();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].reason.contains("is not one grid"), "{left:?}");
 }
 
 #[test]
@@ -132,7 +200,7 @@ fn the_v3_spelling_reads_too() {
     ]);
     let store = ZarrStore::open(objects)
         .expect("opens")
-        .with_grib_decoder(&SIX);
+        .with_grib_decoder(six());
     assert_eq!(
         store.read_region("t", &[0..1, 0..2]).expect("reads"),
         // Cast to float32, as kerchunk casts.
@@ -154,7 +222,8 @@ fn the_chain_lists_the_codec() {
     assert_eq!((codec.var(), codec.output()), ("t2m", GribOutput::Values));
     // Without a decoder, the plain decode refuses rather than reading the
     // message's bytes as numbers.
-    assert!(decoder.decode(b"GRIB message").is_err());
+    let err = decoder.decode(b"GRIB message").expect_err("refused");
+    assert!(err.to_string().contains("decode_grib"), "{err}");
 }
 
 #[test]
@@ -190,10 +259,52 @@ fn the_codec_as_the_compressor_reads_too() {
     ]);
     let store = ZarrStore::open(objects)
         .expect("opens")
-        .with_grib_decoder(&SIX);
+        .with_grib_decoder(six());
     assert!(store.undecodable().is_empty());
     assert_eq!(
         store.read_region("t", &[0..1, 0..2]).expect("reads"),
         vec![Some(0.1), Some(1.1)]
+    );
+}
+
+/// A message on a grid of one row.
+#[derive(Debug)]
+struct OneRow;
+
+impl GribDecode for OneRow {
+    fn decode(&self, request: GribRequest<'_>) -> Result<GribDecoded, FieldglassError> {
+        assert_eq!(request.shape(), (1, 3), "a one-axis chunk is one row");
+        Ok(GribDecoded::new(
+            vec![Some(7.0), Some(8.0), Some(9.0)],
+            1,
+            3,
+        ))
+    }
+}
+
+/// A one-axis chunk is asked for as one row of its length.
+#[test]
+fn a_one_axis_chunk_is_one_row() {
+    let objects = MemoryObjects::from_iter([
+        (".zgroup".to_string(), br#"{"zarr_format": 2}"#.to_vec()),
+        (
+            "t/.zarray".to_string(),
+            format!(
+                r#"{{"zarr_format": 2, "shape": [3], "chunks": [3], "dtype": "<f8",
+                    "fill_value": null, "order": "C", "compressor": null,
+                    "filters": [{T2M}]}}"#
+            )
+            .into_bytes(),
+        ),
+        ("t/0".to_string(), b"GRIB message".to_vec()),
+    ]);
+    let store = ZarrStore::open(objects)
+        .expect("opens")
+        .with_grib_decoder(Arc::new(OneRow));
+    assert_eq!(
+        store
+            .read_region("t", std::slice::from_ref(&(1..3)))
+            .expect("reads"),
+        vec![Some(8.0), Some(9.0)]
     );
 }

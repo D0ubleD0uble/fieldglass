@@ -221,11 +221,15 @@ NetCDF and Zarr arrays read as they did.
 `GribDecode` is a seam inside `ZarrStore` (#2065). kerchunk's `grib` codec
 stores a chunk as one whole GRIB message, and `fieldglass-zarr` reads no GRIB,
 since no format crate depends on another. So it parses the codec and asks a
-`GribDecode` it is handed (`ZarrStore::with_grib_decoder`) for the message's
-values or its grid's coordinates. The umbrella's `KerchunkGrib` implements it
-over the GRIB1 and GRIB2 readers, and `Session::open_store` hands it to every
-store when the build has one. A store with none lists such an array as
-undecodable, naming `grib`.
+`GribDecode` it is handed (`ZarrStore::with_grib_decoder`, an `Arc`) for the
+message's values or its grid's coordinates. The `GribRequest` carries the
+grid the array declares, which the decoder checks against the message's before
+decoding, and the `GribDecoded` it returns carries the grid it read, which the
+store checks again. The umbrella's `KerchunkGrib` implements it over the GRIB1
+and GRIB2 readers, and `Session::open_store` hands one to every store that
+names the codec when the build has a GRIB reader. A store with none lists such
+an array as undecodable, naming `grib`. The trait is public so that a caller
+of `fieldglass-zarr` alone can plug in another GRIB decoder.
 
 `fieldglass-netcdf`'s `hdf5::Addressed` is a `ByteSource` over another one,
 shifted by the HDF5 [superblock](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsec_fmt3_boot_super)'s base address, so a file that begins with a
@@ -281,7 +285,7 @@ classDiagram
     class GribDecode {
         <<trait, #2065>>
         one GRIB message to values or coordinates
-        +decode(message, output) values
+        +decode(request) GribDecoded
     }
     GribDecode <|.. KerchunkGrib
     ZarrStore ..> GribDecode : kerchunk grib chunks

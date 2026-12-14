@@ -756,12 +756,15 @@ up to 1,000 and a stride through a larger field. That decode is eccodes'.
 | `fieldglass-grib2/.../j_consecutive_latlon.grib2` | `t` | A message that stores columns |
 | `fieldglass-grib1/.../ecmwf_lfpw_msg0.grib1` | `z` | GRIB1, 29,040 points of second-order packing |
 
-**Two edits, and two divergences.**
+**One edit, and three divergences.**
 
 - `scan_grib` is GRIB2 only. Its message splitter reads the length from octets
   13 to 16, which in GRIB1 are not the length, so for `ecmwf_lfpw_msg0.grib1`
   it wrote 1442774912. The builder writes the message's own length, 56,006
   bytes, and says so when it runs. Nothing else in that document is changed.
+  A GRIB1 reference straight from kerchunk 0.2.10 has the wrong length, and
+  Fieldglass refuses its chunk, so GRIB1 reads only with a corrected
+  reference such as this one.
 - eccodes' `values` keep a message's stored order, which kerchunk reshapes to
   `(Ny, Nx)`. For `alternate_row_lambert.grib2` (§3 Flag Table 3.4 bit 4) that
   leaves every second row reversed, while the `latitude` and `longitude` arrays
@@ -771,7 +774,18 @@ up to 1,000 and a stride through a larger field. That decode is eccodes'.
 - For `j_consecutive_latlon.grib2` (bit 3) the stored order is column by column,
   and kerchunk's array holds those columns in its rows. Fieldglass reads the
   message's rows into the array's rows, as its declared `(Ny, Nx)` shape and
-  dimensions say. The test pins both orders point for point.
+  dimensions say. The test pins both orders point for point. kerchunk's
+  coordinates for this message are wrong too: the inline 1-D `latitude` is
+  `[60, 45, 55, 40, 50]` and `longitude` `[0, 0, 0, 0, 0, 5, 5, 5]`, read
+  from eccodes' column-major lists as though they were rows. Fieldglass places
+  a reference's values by the reference's own coordinates, so through
+  `Session::open_store` this field's values are right and their placement is
+  as wrong as kerchunk's coordinates; `Session::open` on the GRIB places it
+  correctly.
+- A GRIB2 message of several fields (FM 92 regulation 92.1.3) is refused,
+  where kerchunk's codec decodes the first field and drops the rest. Nothing
+  in the reference says which field the chunk means, and reading the first
+  for every array that points at the message would give each the same values.
 
 The documents carry only metadata and the coordinates cfgrib computes; the
 data stays in the source fixtures, under their own provenance.

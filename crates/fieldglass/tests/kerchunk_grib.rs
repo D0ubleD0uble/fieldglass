@@ -453,6 +453,64 @@ fn a_malformed_message_in_a_chunk_is_refused() {
     assert!(said.contains("fields"), "{said}");
 }
 
+/// Where GRIB2 section `number` starts in `message`.
+fn section(message: &[u8], number: u8) -> usize {
+    let mut at = 16;
+    while message[at + 4] != number {
+        at += u32::from_be_bytes(message[at..at + 4].try_into().expect("4 bytes")) as usize;
+    }
+    at
+}
+
+/// `REGULAR`'s message, stating a grid of `ni` by `nj` points of which it
+/// packs `packed`, each in `bits` bits.
+fn restated(ni: u32, nj: u32, points: u32, packed: u32, bits: u8) -> Vec<u8> {
+    let mut message = REGULAR.grib.to_vec();
+    // Template 3.0: the point count at octets 7-10, Ni at 31-34, Nj at 35-38.
+    let gds = section(&message, 3);
+    message[gds + 6..gds + 10].copy_from_slice(&points.to_be_bytes());
+    message[gds + 30..gds + 34].copy_from_slice(&ni.to_be_bytes());
+    message[gds + 34..gds + 38].copy_from_slice(&nj.to_be_bytes());
+    // Template 5.0: the packed count at octets 6-9, the bit width at 20.
+    let drs = section(&message, 5);
+    message[drs + 5..drs + 9].copy_from_slice(&packed.to_be_bytes());
+    message[drs + 19] = bits;
+    message
+}
+
+/// A chunk of 1.2 KB can state a grid of 8192 by 8192 points packed in zero
+/// bits, which a decode would spend a gigabyte filling. The grid is compared
+/// with the array's before anything is decoded, so it is refused for the
+/// grid, at no cost.
+#[test]
+fn a_small_chunk_stating_a_huge_grid_is_refused_before_it_decodes() {
+    let huge = restated(8192, 8192, 8192 * 8192, 8192 * 8192, 0);
+    let started = std::time::Instant::now();
+    let (said, _) = refusal(&document(&REGULAR), &huge, "t2m");
+    assert!(
+        said.contains("8192 rows by 8192 columns, and the array declares 31 by 16"),
+        "{said}"
+    );
+    // A decode takes seconds in a debug build; the refusal, a parse.
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+}
+
+/// A message whose grid has the array's count but not its shape, such as
+/// its rows and columns swapped, is refused rather than read into the wrong
+/// places. So is one whose point count is not its grid's.
+#[test]
+fn a_message_of_another_grid_is_refused() {
+    let swapped = restated(31, 16, 496, 496, 16);
+    let (said, _) = refusal(&document(&REGULAR), &swapped, "t2m");
+    assert!(
+        said.contains("16 rows by 31 columns, and the array declares 31 by 16"),
+        "{said}"
+    );
+    let miscounted = restated(16, 31, 500, 496, 16);
+    let (said, _) = refusal(&document(&REGULAR), &miscounted, "t2m");
+    assert!(said.contains("states 500 points"), "{said}");
+}
+
 /// A reduced grid's rows differ in length, so the chunk is no rectangle:
 /// refused, not widened into one, whatever shape the array declares.
 #[test]
