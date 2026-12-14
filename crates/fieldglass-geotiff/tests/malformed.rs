@@ -527,16 +527,17 @@ fn a_tag_the_image_can_do_without_past_the_end_is_ignored_and_listed() {
     ));
     assert_eq!(
         problems(&tiff),
+        // In the file's order, which is by tag.
         [
-            (0, Some(42113), Action::TagIgnored),
             (0, Some(33550), Action::TagIgnored),
+            (0, Some(42113), Action::TagIgnored),
             (0, Some(65000), Action::TagIgnored),
         ]
     );
     let messages: Vec<String> = tiff.problems().iter().map(ToString::to_string).collect();
-    assert!(messages[0].contains("run past the end"), "{messages:?}");
+    assert!(messages[1].contains("run past the end"), "{messages:?}");
     assert!(
-        messages[1].contains("more bytes than a file can hold"),
+        messages[0].contains("more bytes than a file can hold"),
         "{messages:?}"
     );
 }
@@ -917,6 +918,13 @@ fn recomputed(bytes: &[u8], stored: u64) -> (u64, String) {
     let computed = blocks.computed_byte_counts().unwrap();
     assert_eq!(computed.len(), 1);
     assert!(matches!(blocks.get(0), Some(Block::At(r)) if r.len == computed[0]));
+    // The count the file has and the one read in its place.
+    let p = &tiff.problems()[0];
+    let (found, used) = (stored.to_string(), computed[0].to_string());
+    assert_eq!(
+        (p.found(), p.used()),
+        (Some(found.as_str()), Some(used.as_str()))
+    );
     (computed[0], message)
 }
 
@@ -1154,6 +1162,8 @@ fn a_chain_past_the_cap_ends_at_the_cap() {
         "{}",
         problem.message()
     );
+    // A limit of this reader's, not a fault TIFF names.
+    assert_eq!(problem.rule().id(), "fieldglass.tiff.ifd-limit");
 }
 
 #[test]
@@ -1224,4 +1234,130 @@ fn ifds_that_overlap_are_held_to_twice_the_file() {
     let many = overlapping_ifds(200);
     assert!(many.len() < 7_000);
     assert_refused(&many, "overlap or share their values");
+}
+
+/// Each problem as `(ifd, tag, action, rule id)`.
+fn ruled(tiff: &Tiff) -> Vec<(usize, Option<u16>, Action, &'static str)> {
+    tiff.problems()
+        .iter()
+        .map(|p| (p.ifd(), p.tag(), p.action(), p.rule().id()))
+        .collect()
+}
+
+/// Every problem cites a rule in `RULES`, and an entry's problem is placed at
+/// the entry, the length of one entry.
+fn assert_cited_and_placed(tiff: &Tiff) {
+    for p in tiff.problems() {
+        assert!(
+            fieldglass_geotiff::RULES
+                .iter()
+                .any(|r| std::ptr::eq(*r, p.rule())),
+            "{p:?}"
+        );
+    }
+}
+
+#[test]
+fn more_entries_for_a_tag_are_ignored_and_listed_once_at_the_second() {
+    for spec in [CLASSIC_LE, BIG_LE] {
+        let mut entries = strip_image(spec, 4, 2, 8);
+        entries.push(e(262, SHORT, &[1])); // given first, so it is read
+        entries.push(e(262, SHORT, &[0])); // the second, ignored
+        entries.push(e(262, SHORT, &[2])); // a third, ignored, and not listed again
+        let built = build(spec, &[entries]);
+        let tiff = read(&built.bytes);
+        assert_eq!(tiff.ifds()[0].photometric(), Some(1));
+        assert_eq!(
+            ruled(&tiff),
+            [(0, Some(262), Action::TagIgnored, "tiff.ifd.duplicate-tag")]
+        );
+        let problem = &tiff.problems()[0];
+        assert!(
+            problem.message().contains("has 3 entries"),
+            "{}",
+            problem.message()
+        );
+        let entry_len = if spec.big { 20 } else { 12 };
+        assert_eq!(
+            problem.location().byte_offset,
+            Some(built.entries[0][5] as u64),
+            "the second entry, not the first or the IFD"
+        );
+        assert_eq!(problem.byte_length(), Some(entry_len));
+        assert_cited_and_placed(&tiff);
+    }
+}
+
+#[test]
+fn entries_out_of_tag_order_are_read_as_written_and_listed_once() {
+    let spec = CLASSIC_LE;
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.swap(0, 1); // 257 before 256
+    entries.swap(2, 3); // 279 before 273
+    let built = build_as_given(spec, &[entries]);
+    let tiff = read(&built.bytes);
+    assert_eq!((tiff.ifds()[0].width(), tiff.ifds()[0].height()), (4, 2));
+    assert_eq!(
+        ruled(&tiff),
+        [(0, Some(256), Action::ReadAsWritten, "tiff.ifd.tag-order")]
+    );
+    let problem = &tiff.problems()[0];
+    assert!(
+        problem.message().contains("1 more entry is out of order"),
+        "{}",
+        problem.message()
+    );
+    // At the first entry out of order: the second in the file.
+    assert_eq!(
+        problem.location().byte_offset,
+        Some(built.entries[0][1] as u64)
+    );
+    assert_eq!(problem.byte_length(), Some(12));
+    // In order, nothing is said.
+    let sorted = read(&build(spec, &[strip_image(spec, 4, 2, 8)]).bytes);
+    assert!(sorted.problems().is_empty());
+}
+
+#[test]
+fn each_ignored_tag_cites_the_rule_its_check_enforces() {
+    let spec = CLASSIC_LE;
+    // A fill order TIFF does not define, a 1-bit color map of the wrong
+    // length, and GDAL_METADATA that is not XML.
+    let mut entries = strip_image(spec, 4, 2, 4);
+    entries.push(e(266, SHORT, &[3]));
+    entries.push(e(320, SHORT, &[0; 5]));
+    entries.push(text(42112, "<GDALMetadata><Item>")); // never closed
+    let tiff = read(&build(spec, &[entries]).bytes);
+    assert_eq!(
+        ruled(&tiff),
+        [
+            (0, Some(320), Action::TagIgnored, "tiff.colormap"),
+            (0, Some(266), Action::TagIgnored, "tiff.fill-order"),
+            (0, Some(42112), Action::TagIgnored, "gdal.tiff.metadata"),
+        ]
+    );
+    let fill = &tiff.problems()[1];
+    assert_eq!((fill.found(), fill.used()), (Some("3"), Some("1")));
+    assert_cited_and_placed(&tiff);
+}
+
+#[test]
+fn an_ignored_predictor_says_what_it_found_and_used() {
+    let spec = CLASSIC_LE;
+    let mut entries = strip_image(spec, 4, 2, 8);
+    entries.push(e(317, SHORT, &[2]));
+    let built = build(spec, &[entries]);
+    let tiff = read(&built.bytes);
+    assert_eq!(
+        ruled(&tiff),
+        [(0, Some(317), Action::TagIgnored, "tiff.predictor")]
+    );
+    let p = &tiff.problems()[0];
+    assert_eq!((p.found(), p.used()), (Some("2"), Some("1")));
+    assert_eq!(p.location().byte_offset, Some(built.entries[0][4] as u64));
+    let finding = p.finding();
+    assert_eq!(finding.rule().id(), "tiff.predictor");
+    assert_eq!((finding.found(), finding.used()), (Some("2"), Some("1")));
+    assert_eq!(finding.byte_length(), Some(12));
+    assert_eq!(finding.object(), Some("tag 317"));
 }

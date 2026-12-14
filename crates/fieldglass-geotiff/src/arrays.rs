@@ -644,6 +644,19 @@ impl<S: ByteSource> ArraySource for GeoTiffArrays<S> {
         Ok(values)
     }
 
+    /// [`Tiff::problems`](crate::Tiff::problems) as findings, each with the
+    /// rule its check enforces, at most
+    /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a rule
+    /// (ADR-0022). Built from the problems when asked; nothing is kept for
+    /// them.
+    fn findings(&self) -> Vec<fieldglass_core::Finding> {
+        fieldglass_core::listed(
+            self.tiff.problems(),
+            crate::Problem::rule,
+            crate::Problem::finding,
+        )
+    }
+
     /// The arrays whose pixels a read refuses, each with that refusal: see
     /// [`Ifd::decode_refusal`]. A compression this build doesn't decode is
     /// [`LeftOutCause::UnsupportedCodec`], naming it (#1136). An image whose

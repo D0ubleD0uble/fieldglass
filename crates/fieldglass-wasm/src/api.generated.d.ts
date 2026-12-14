@@ -978,14 +978,19 @@ export interface Field {
 /**
  * Something a reader found wrong in a file: the rule, where, how bad, and
  * what the reader did about it.
+ *
+ * The wire form of `Finding`.
  */
 export interface Finding {
   /**
-   * The rule the file broke.
+   * The `id` of the rule the file broke. Look it up in
+   * `rules` for its title and references.
    */
-  rule: Rule;
+  rule: string;
   /**
-   * How bad it is: what `action` implies.
+   * How bad it is. A finding `Session::findings`
+   * returns has the severity its `action` implies
+   * (`ReaderAction::severity`).
    */
   severity: Severity;
   /**
@@ -1022,6 +1027,12 @@ export interface Finding {
    * repaired. `null` otherwise, and when it does not know.
    */
   used: string | null;
+  /**
+   * How many more findings of this rule the reader found in the file and
+   * did not list, past the most it lists of one rule. 0 but on the last
+   * finding listed of a rule that had more.
+   */
+  unlisted: number;
   /**
    * What was wrong, in words.
    */
@@ -3304,7 +3315,7 @@ export interface Raster {
 }
 
 /**
- * What the reader did about a `Finding`.
+ * What a reader did about a finding.
  */
 export type ReaderAction =
   /**
@@ -3312,8 +3323,7 @@ export type ReaderAction =
    */
   | "refused"
   /**
-   * Read it with a value it worked out in place of the one the file has,
-   * which `Finding::used` names when the reader knows it.
+   * Read it with a value it worked out in place of the one the file has.
    */
   | "repaired"
   /**
@@ -3525,14 +3535,16 @@ export type Resampling =
 /**
  * A rule of a file format, with the documents it comes from.
  *
- * The wire form of `Rule`. Every finding of one rule
- * carries the same rule, so a host can group findings by
- * `id` and show the references once.
+ * The wire form of `Rule`. A `Finding` names its rule
+ * by `id`, and `rules` lists each rule once, so the title and
+ * references cross once however many findings cite them.
  */
 export interface Rule {
   /**
    * The rule's stable name, lowercase and dot-separated, starting with the
-   * format: `tiff.ifd.chain`. An id keeps its meaning once published.
+   * format: `tiff.ifd.chain`. A limit of a reader's own, not a rule of the
+   * format, starts with `fieldglass.`. An id keeps its meaning once
+   * published.
    */
   id: string;
   /**
@@ -3563,10 +3575,7 @@ export type ScaleMode =
   | "log10";
 
 /**
- * How bad a `Finding` is.
- *
- * A finding built by `Finding::new` takes it from what the reader did
- * (`ReaderAction::severity`), so the two agree.
+ * How bad a finding is: what the reader's action implies.
  */
 export type Severity =
   /**
@@ -3581,8 +3590,7 @@ export type Severity =
    */
   | "repaired"
   /**
-   * The input breaks no rule the reader enforces but is unusual enough to
-   * say, and was read as written.
+   * The input breaks a rule but was read as written.
    */
   | "suspicious";
 

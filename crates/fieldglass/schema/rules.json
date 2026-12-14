@@ -1,20 +1,70 @@
 {
   "rules": [
     {
-      "id": "gdal.tiff.metadata-tags",
+      "id": "fieldglass.tiff.ifd-limit",
+      "references": [
+        {
+          "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+          "label": "TIFF 6.0 Section 2, Image File Directory",
+          "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=14"
+        }
+      ],
+      "title": "Reader limit, not a TIFF rule: this reader reads at most 65,536 IFDs of one chain, where TIFF sets no limit"
+    },
+    {
+      "id": "gdal.tiff.metadata",
       "references": [
         {
           "edition": "GDAL 3.12",
           "label": "GDAL GeoTIFF driver, Metadata",
           "url": "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#metadata"
-        },
+        }
+      ],
+      "title": "GDAL_METADATA (tag 42112) holds the well-formed XML GDAL's GeoTIFF driver writes"
+    },
+    {
+      "id": "gdal.tiff.nodata",
+      "references": [
         {
           "edition": "GDAL 3.12",
           "label": "GDAL GeoTIFF driver, Nodata value",
           "url": "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#nodata-value"
         }
       ],
-      "title": "GDAL_METADATA is well-formed XML and GDAL_NODATA is a value the band's sample type holds"
+      "title": "GDAL_NODATA (tag 42113): the band's no-data value, as GDAL's GeoTIFF driver documents it"
+    },
+    {
+      "id": "geotiff.geokey.order",
+      "references": [
+        {
+          "edition": "OGC GeoTIFF Standard 1.1 (19-008r4)",
+          "label": "GeoTIFF 1.1 Requirement 1.6, GeoKeySort",
+          "url": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_tiff"
+        }
+      ],
+      "title": "The GeoKey directory's keys are sorted in ascending order by key"
+    },
+    {
+      "id": "tiff.colormap",
+      "references": [
+        {
+          "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+          "label": "TIFF 6.0 Section 5, ColorMap",
+          "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=23"
+        }
+      ],
+      "title": "ColorMap holds 3 * 2**BitsPerSample unsigned 16-bit values"
+    },
+    {
+      "id": "tiff.fill-order",
+      "references": [
+        {
+          "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+          "label": "TIFF 6.0 Section 8, FillOrder",
+          "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=32"
+        }
+      ],
+      "title": "FillOrder is 1 or 2"
     },
     {
       "id": "tiff.ifd.byte-counts",
@@ -44,7 +94,29 @@
       "title": "Each IFD's next-IFD offset is 0 or the offset of another IFD, and the chain never returns to an IFD it has passed"
     },
     {
+      "id": "tiff.ifd.duplicate-tag",
+      "references": [
+        {
+          "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+          "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+          "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+        }
+      ],
+      "title": "An IFD holds one entry for a tag: its entries are sorted in strictly ascending order by tag"
+    },
+    {
       "id": "tiff.ifd.entry-value",
+      "references": [
+        {
+          "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+          "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+          "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+        }
+      ],
+      "title": "An IFD entry's value lies inside the file and has a type that can hold what its tag means"
+    },
+    {
+      "id": "tiff.ifd.tag-order",
       "references": [
         {
           "edition": "TIFF Revision 6.0, Final, June 3, 1992",
@@ -52,12 +124,23 @@
           "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
         },
         {
+          "edition": "OGC GeoTIFF Standard 1.1 (19-008r4)",
+          "label": "GeoTIFF 1.1 Requirement 1.5, TagSort",
+          "url": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_tiff"
+        }
+      ],
+      "title": "An IFD's entries are sorted in ascending order by tag"
+    },
+    {
+      "id": "tiff.predictor",
+      "references": [
+        {
           "edition": "TIFF Revision 6.0, Final, June 3, 1992",
           "label": "TIFF 6.0 Section 14, Predictor",
           "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
         }
       ],
-      "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
+      "title": "Predictor is 1 unless the blocks are compressed with a scheme it applies to"
     }
   ]
 }

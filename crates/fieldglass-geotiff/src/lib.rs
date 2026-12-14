@@ -210,11 +210,13 @@ pub use decode::{DecodedBlock, SampleValue, Samples};
 // The `fieldglass-core` types this crate's own signatures name (#537), so a
 // consumer needs no `fieldglass-core` line of its own. `ByteSource` is what
 // `Tiff::read` reads through and `ByteRange` where a block is; the error and
-// its location are what every `Result` here returns, and `Rule` and
-// `Reference` what a `Problem` cites (ADR-0022).
+// its location are what every `Result` here returns, `Rule` and `Reference`
+// what a `Problem` cites, and `Finding`, `ReaderAction` and `Severity` what
+// it becomes as a finding (ADR-0022).
 pub use fieldglass_core::projection::{CrsParams, GridGeometry, RasterType};
 pub use fieldglass_core::{
-    ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, Reference, Rule,
+    ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, Finding, ReaderAction,
+    Reference, Rule, Severity,
 };
 // What `GeoTiffArrays` hands back through `ArraySource` (#2056): the trait
 // itself, so a caller can call its methods, the group and array descriptions

@@ -1216,7 +1216,7 @@
       "type": "object"
     },
     "Finding": {
-      "description": "Something a reader found wrong in a file: the rule, where, how bad, and\nwhat the reader did about it.",
+      "description": "Something a reader found wrong in a file: the rule, where, how bad, and\nwhat the reader did about it.\n\nThe wire form of [`fieldglass_core::Finding`].",
       "properties": {
         "action": {
           "$ref": "#/$defs/ReaderAction",
@@ -1261,12 +1261,18 @@
           ]
         },
         "rule": {
-          "$ref": "#/$defs/Rule",
-          "description": "The rule the file broke."
+          "description": "The [`id`](Rule::id) of the rule the file broke. Look it up in\n[`rules`] for its title and references.",
+          "type": "string"
         },
         "severity": {
           "$ref": "#/$defs/Severity",
-          "description": "How bad it is: what [`action`](Self::action) implies."
+          "description": "How bad it is. A finding [`Session::findings`](crate::Session::findings)\nreturns has the severity its [`action`](Self::action) implies\n([`ReaderAction::severity`])."
+        },
+        "unlisted": {
+          "description": "How many more findings of this rule the reader found in the file and\ndid not list, past the most it lists of one rule. 0 but on the last\nfinding listed of a rule that had more.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "used": {
           "description": "What the reader read in place of [`found`](Self::found) when it\nrepaired. `null` otherwise, and when it does not know.",
@@ -1286,6 +1292,7 @@
         "found",
         "expected",
         "used",
+        "unlisted",
         "message"
       ],
       "type": "object"
@@ -3813,7 +3820,7 @@
       "type": "object"
     },
     "ReaderAction": {
-      "description": "What the reader did about a [`Finding`].",
+      "description": "What a reader did about a finding.",
       "oneOf": [
         {
           "const": "refused",
@@ -3822,7 +3829,7 @@
         },
         {
           "const": "repaired",
-          "description": "Read it with a value it worked out in place of the one the file has,\nwhich [`Finding::used`] names when the reader knows it.",
+          "description": "Read it with a value it worked out in place of the one the file has.",
           "type": "string"
         },
         {
@@ -4048,10 +4055,10 @@
       ]
     },
     "Rule": {
-      "description": "A rule of a file format, with the documents it comes from.\n\nThe wire form of [`fieldglass_core::Rule`]. Every finding of one rule\ncarries the same rule, so a host can group findings by\n[`id`](Self::id) and show the references once.",
+      "description": "A rule of a file format, with the documents it comes from.\n\nThe wire form of [`fieldglass_core::Rule`]. A [`Finding`] names its rule\nby [`id`](Self::id), and [`rules`] lists each rule once, so the title and\nreferences cross once however many findings cite them.",
       "properties": {
         "id": {
-          "description": "The rule's stable name, lowercase and dot-separated, starting with the\nformat: `tiff.ifd.chain`. An id keeps its meaning once published.",
+          "description": "The rule's stable name, lowercase and dot-separated, starting with the\nformat: `tiff.ifd.chain`. A limit of a reader's own, not a rule of the\nformat, starts with `fieldglass.`. An id keeps its meaning once\npublished.",
           "type": "string"
         },
         "references": {
@@ -4089,7 +4096,7 @@
       ]
     },
     "Severity": {
-      "description": "How bad a [`Finding`] is.\n\nA finding built by [`Finding::new`] takes it from what the reader did\n([`ReaderAction::severity`]), so the two agree.",
+      "description": "How bad a finding is: what the reader's action implies.",
       "oneOf": [
         {
           "const": "fatal",
@@ -4103,7 +4110,7 @@
         },
         {
           "const": "suspicious",
-          "description": "The input breaks no rule the reader enforces but is unusual enough to\nsay, and was read as written.",
+          "description": "The input breaks a rule but was read as written.",
           "type": "string"
         }
       ]
@@ -5232,11 +5239,9 @@
       "RangeRefusalReason",
       "RangeSource",
       "Raster",
-      "ReaderAction",
       "Reference",
       "RenderOptions",
       "Rule",
-      "Severity",
       "SliceRequest",
       "SourceFormat",
       "SpectralTruncation",

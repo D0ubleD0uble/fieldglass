@@ -49544,11 +49544,11 @@
       "expect": [
         {
           "action": "ignored",
-          "byteLength": null,
+          "byteLength": 12,
           "expected": null,
-          "found": null,
+          "found": "2",
           "location": {
-            "byteOffset": 60,
+            "byteOffset": 182,
             "fieldInMessage": null,
             "messageIndex": 0,
             "section": null,
@@ -49557,32 +49557,18 @@
           },
           "message": "tag 317 is predictor 2 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
           "object": "tag 317",
-          "rule": {
-            "id": "tiff.ifd.entry-value",
-            "references": [
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
-              },
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 14, Predictor",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
-              }
-            ],
-            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
-          },
+          "rule": "tiff.predictor",
           "severity": "repaired",
-          "used": null
+          "unlisted": 0,
+          "used": "1"
         },
         {
           "action": "ignored",
-          "byteLength": null,
+          "byteLength": 12,
           "expected": null,
-          "found": null,
+          "found": "2",
           "location": {
-            "byteOffset": 210,
+            "byteOffset": 332,
             "fieldInMessage": null,
             "messageIndex": 1,
             "section": null,
@@ -49591,32 +49577,18 @@
           },
           "message": "tag 317 is predictor 2 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
           "object": "tag 317",
-          "rule": {
-            "id": "tiff.ifd.entry-value",
-            "references": [
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
-              },
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 14, Predictor",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
-              }
-            ],
-            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
-          },
+          "rule": "tiff.predictor",
           "severity": "repaired",
-          "used": null
+          "unlisted": 0,
+          "used": "1"
         },
         {
           "action": "ignored",
-          "byteLength": null,
+          "byteLength": 12,
           "expected": null,
-          "found": null,
+          "found": "3",
           "location": {
-            "byteOffset": 360,
+            "byteOffset": 482,
             "fieldInMessage": null,
             "messageIndex": 2,
             "section": null,
@@ -49625,32 +49597,18 @@
           },
           "message": "tag 317 is predictor 3 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
           "object": "tag 317",
-          "rule": {
-            "id": "tiff.ifd.entry-value",
-            "references": [
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
-              },
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 14, Predictor",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
-              }
-            ],
-            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
-          },
+          "rule": "tiff.predictor",
           "severity": "repaired",
-          "used": null
+          "unlisted": 0,
+          "used": "1"
         },
         {
           "action": "ignored",
-          "byteLength": null,
+          "byteLength": 12,
           "expected": null,
-          "found": null,
+          "found": "3",
           "location": {
-            "byteOffset": 510,
+            "byteOffset": 632,
             "fieldInMessage": null,
             "messageIndex": 3,
             "section": null,
@@ -49659,32 +49617,18 @@
           },
           "message": "tag 317 is predictor 3 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
           "object": "tag 317",
-          "rule": {
-            "id": "tiff.ifd.entry-value",
-            "references": [
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
-              },
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 14, Predictor",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
-              }
-            ],
-            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
-          },
+          "rule": "tiff.predictor",
           "severity": "repaired",
-          "used": null
+          "unlisted": 0,
+          "used": "1"
         },
         {
           "action": "ignored",
-          "byteLength": null,
+          "byteLength": 12,
           "expected": null,
-          "found": null,
+          "found": "2",
           "location": {
-            "byteOffset": 660,
+            "byteOffset": 782,
             "fieldInMessage": null,
             "messageIndex": 4,
             "section": null,
@@ -49693,24 +49637,10 @@
           },
           "message": "tag 317 is predictor 2 on PackBits blocks, which no predictor applies to; ignored, as libtiff ignores it",
           "object": "tag 317",
-          "rule": {
-            "id": "tiff.ifd.entry-value",
-            "references": [
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
-              },
-              {
-                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
-                "label": "TIFF 6.0 Section 14, Predictor",
-                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
-              }
-            ],
-            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
-          },
+          "rule": "tiff.predictor",
           "severity": "repaired",
-          "used": null
+          "unlisted": 0,
+          "used": "1"
         }
       ]
     },

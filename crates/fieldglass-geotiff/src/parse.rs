@@ -10,14 +10,14 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use fieldglass_core::bytes::read_exact;
-use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
+use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, Rule};
 
 use crate::decode::{SampleValue, cpl_atof_m};
 use crate::gdal_metadata;
 use crate::ifd::{
     BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, TiffVariant, ValueLocation,
 };
-use crate::problem::{Action, Problem};
+use crate::problem::{self, Action, FoundUsed, Problem};
 use crate::tag;
 
 /// The most IFDs [`Tiff::read`](crate::Tiff::read) follows in one chain.
@@ -238,7 +238,9 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     while next != 0 {
         // Neither can stop the first IFD: `seen` is empty and `MAX_IFDS` is
         // not 0, so there is always a last IFD to end the chain at.
+        let mut rule = &problem::IFD_CHAIN;
         let why = if ifds.len() == MAX_IFDS {
+            rule = &problem::IFD_LIMIT;
             Some(format!(
                 "it would be IFD {MAX_IFDS}, past the {MAX_IFDS} one chain may hold"
             ))
@@ -267,6 +269,9 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
                         offset: last.offset,
                         tag: None,
                         action: Action::ChainEnded,
+                        rule,
+                        entry: None,
+                        values: None,
                         message: format!(
                             "its next IFD offset, {next}, leads to no IFD this reader can \
                              read, so the chain ends here: {message}"
@@ -445,14 +450,26 @@ fn read_ifd<S: ByteSource + ?Sized>(
         Fault::Bad(message) => Stop::Malformed(message),
         Fault::Source(err) => Stop::Fatal(err),
     })?;
+    let entries_at = count_range.start + shape.count;
     let problems = found
         .into_iter()
-        .map(|(tag, action, message)| Problem {
-            ifd: index,
-            offset: at,
-            tag,
-            action,
-            message,
+        .map(|f| {
+            // The entry it is about: the one the check named, or else the
+            // tag's first, which is the one the typed fields read.
+            let entry = f
+                .entry
+                .or_else(|| f.tag.and_then(|t| entries.iter().position(|e| e.tag == t)))
+                .map(|i| (entries_at + i as u64 * shape.entry, shape.entry as u8));
+            Problem {
+                ifd: index,
+                offset: at,
+                tag: f.tag,
+                action: f.action,
+                rule: f.rule,
+                entry,
+                values: f.values,
+                message: f.message,
+            }
         })
         .collect();
     Ok((ifd, problems))
@@ -732,7 +749,12 @@ impl<S: ByteSource + ?Sized> Values<'_, S> {
                 Ok(None)
             }
             Err(Fault::Bad(message)) => {
-                found.push((Some(tag), Action::TagIgnored, message));
+                found.push(Found::new(
+                    tag,
+                    Action::TagIgnored,
+                    &problem::ENTRY_VALUE,
+                    message,
+                ));
                 Ok(None)
             }
             Err(source) => Err(source),
@@ -760,8 +782,45 @@ fn past_end(entry: &Entry, range: ByteRange, size: u64) -> String {
     }
 }
 
-/// A problem found while building an IFD, before its index is attached.
-type Found = (Option<u16>, Action, String);
+/// A problem found while building an IFD, before its index and place are
+/// attached.
+struct Found {
+    tag: Option<u16>,
+    /// The entry it is about, by index, when that is not the tag's first.
+    entry: Option<usize>,
+    action: Action,
+    rule: &'static Rule,
+    values: Option<Box<FoundUsed>>,
+    message: String,
+}
+
+impl Found {
+    fn new(tag: u16, action: Action, rule: &'static Rule, message: String) -> Self {
+        Self {
+            tag: Some(tag),
+            entry: None,
+            action,
+            rule,
+            values: None,
+            message,
+        }
+    }
+
+    /// About the entry at `index`, not the tag's first.
+    fn at_entry(mut self, index: usize) -> Self {
+        self.entry = Some(index);
+        self
+    }
+
+    /// With the value the file has and the one read in its place.
+    fn values(mut self, found: impl ToString, used: impl ToString) -> Self {
+        self.values = Some(Box::new(FoundUsed {
+            found: Some(found.to_string()),
+            used: Some(used.to_string()),
+        }));
+        self
+    }
+}
 
 /// Where an IFD is and what holds it.
 struct Layout<'a> {
@@ -905,15 +964,19 @@ fn build_ifd<S: ByteSource + ?Sized>(
                                 "the strip byte count (tag {counts_tag}) looks wrong: {why}; {e}"
                             ))
                         })?;
-                    found.push((
-                        Some(counts_tag),
-                        Action::ByteCountsComputed,
-                        format!(
-                            "the strip byte count looks wrong: {why}; computed as libtiff \
-                             does: {}",
-                            computed[0]
-                        ),
-                    ));
+                    found.push(
+                        Found::new(
+                            counts_tag,
+                            Action::ByteCountsComputed,
+                            &problem::BYTE_COUNTS,
+                            format!(
+                                "the strip byte count looks wrong: {why}; computed as libtiff \
+                                 does: {}",
+                                computed[0]
+                            ),
+                        )
+                        .values(stored.1, computed[0]),
+                    );
                     Some(computed)
                 }
             }
@@ -924,9 +987,10 @@ fn build_ifd<S: ByteSource + ?Sized>(
                 computed_byte_counts(v, at, &shape, &offsets, blocks_needed).map_err(|why| {
                     Fault::Bad(format!("no {kind} byte counts (tag {counts_tag}); {why}"))
                 })?;
-            found.push((
-                Some(counts_tag),
+            found.push(Found::new(
+                counts_tag,
                 Action::ByteCountsComputed,
+                &problem::BYTE_COUNTS,
                 format!(
                     "no {kind} byte counts (tag {counts_tag}); computed as libtiff does: {}",
                     counts
@@ -995,8 +1059,20 @@ fn build_ifd<S: ByteSource + ?Sized>(
         .as_deref()
         .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
     let gdal_nodata = v.optional(tag::GDAL_NODATA, v.text(tag::GDAL_NODATA), &mut found)?;
-    let color_map = usable(v, tag::COLOR_MAP, color_map_fault(shape.bits), &mut found);
-    let jpeg_tables = usable(v, tag::JPEG_TABLES, jpeg_tables_fault, &mut found);
+    let color_map = usable(
+        v,
+        tag::COLOR_MAP,
+        &problem::COLOR_MAP,
+        color_map_fault(shape.bits),
+        &mut found,
+    );
+    let jpeg_tables = usable(
+        v,
+        tag::JPEG_TABLES,
+        &problem::ENTRY_VALUE,
+        jpeg_tables_fault,
+        &mut found,
+    );
     let gdal_metadata = v.optional(tag::GDAL_METADATA, v.text(tag::GDAL_METADATA), &mut found)?;
     let predictor = predictor(v.short(tag::PREDICTOR, 1)?, compression, &mut found);
     // libtiff sets no value but 1 or 2 and reads on with 1, as here.
@@ -1004,14 +1080,18 @@ fn build_ifd<S: ByteSource + ?Sized>(
         None | Some(1) => 1,
         Some(2) => 2,
         Some(other) => {
-            found.push((
-                Some(tag::FILL_ORDER),
-                Action::TagIgnored,
-                format!(
-                    "fill order {other} is none TIFF defines (1 or 2); bits are read most \
-                     significant first, as libtiff reads them"
-                ),
-            ));
+            found.push(
+                Found::new(
+                    tag::FILL_ORDER,
+                    Action::TagIgnored,
+                    &problem::FILL_ORDER,
+                    format!(
+                        "fill order {other} is none TIFF defines (1 or 2); bits are read \
+                         most significant first, as libtiff reads them"
+                    ),
+                )
+                .values(other, 1),
+            );
             1
         }
     };
@@ -1019,9 +1099,10 @@ fn build_ifd<S: ByteSource + ?Sized>(
         Some(text) => match gdal_metadata::read(text, samples_per_pixel, compression) {
             Ok(read) => {
                 for repair in read.repairs {
-                    found.push((
-                        Some(tag::GDAL_METADATA),
+                    found.push(Found::new(
+                        tag::GDAL_METADATA,
                         Action::TagRepaired,
+                        &problem::GDAL_METADATA,
                         format!(
                             "tag {} is not well-formed XML: {repair}; it is read as GDAL reads it",
                             tag::GDAL_METADATA
@@ -1031,9 +1112,10 @@ fn build_ifd<S: ByteSource + ?Sized>(
                 read.bands
             }
             Err(why) => {
-                found.push((
-                    Some(tag::GDAL_METADATA),
+                found.push(Found::new(
+                    tag::GDAL_METADATA,
                     Action::TagIgnored,
+                    &problem::GDAL_METADATA,
                     format!(
                         "tag {} is not well-formed XML ({why}); no band's scale, offset, units \
                          or description is read from it, as GDAL reads none",
@@ -1085,19 +1167,26 @@ fn build_ifd<S: ByteSource + ?Sized>(
     // holds. GDAL fills with it rounded and masks it truncated, so both are
     // masked, and that repair is said.
     if let Some((rounded, Some(truncated))) = ifd.nodata_both() {
-        found.push((
-            Some(tag::GDAL_NODATA),
-            Action::TagRepaired,
-            format!(
-                "tag {} gives the no-data value {:?}, which has a fraction an integer band \
-                 cannot hold; both {} (rounded, what an unwritten block reads as) and {} \
-                 (truncated, what GDAL's mask hides) are masked",
+        found.push(
+            Found::new(
                 tag::GDAL_NODATA,
+                Action::TagRepaired,
+                &problem::GDAL_NODATA,
+                format!(
+                    "tag {} gives the no-data value {:?}, which has a fraction an integer \
+                     band cannot hold; both {} (rounded, what an unwritten block reads as) \
+                     and {} (truncated, what GDAL's mask hides) are masked",
+                    tag::GDAL_NODATA,
+                    ifd.gdal_nodata().unwrap_or_default(),
+                    rounded.to_f64(),
+                    truncated.to_f64(),
+                ),
+            )
+            .values(
                 ifd.gdal_nodata().unwrap_or_default(),
-                rounded.to_f64(),
-                truncated.to_f64(),
+                format!("{} and {}", rounded.to_f64(), truncated.to_f64()),
             ),
-        ));
+        );
     }
 
     // A half-precision band's no-data that no half equals: the nearest half,
@@ -1111,15 +1200,20 @@ fn build_ifd<S: ByteSource + ?Sized>(
         let text = ifd.gdal_nodata().unwrap_or_default();
         let stated = cpl_atof_m(text);
         if !stated.is_nan() && f64::from(half) != stated {
-            found.push((
-                Some(tag::GDAL_NODATA),
-                Action::TagRepaired,
-                format!(
-                    "tag {} gives the no-data value {text:?}, which a half-precision band \
-                     cannot hold; {half} (the nearest half, by IEEE 754 rounding) is masked",
+            found.push(
+                Found::new(
                     tag::GDAL_NODATA,
-                ),
-            ));
+                    Action::TagRepaired,
+                    &problem::GDAL_NODATA,
+                    format!(
+                        "tag {} gives the no-data value {text:?}, which a half-precision \
+                         band cannot hold; {half} (the nearest half, by IEEE 754 rounding) \
+                         is masked",
+                        tag::GDAL_NODATA,
+                    ),
+                )
+                .values(text, half),
+            );
         }
     }
 
@@ -1128,17 +1222,124 @@ fn build_ifd<S: ByteSource + ?Sized>(
     let mut problems: Vec<Found> = v
         .entries
         .iter()
-        .filter_map(|entry| match entry.location {
-            ValueLocation::PastEnd(range) => Some((
-                Some(entry.tag),
-                Action::TagIgnored,
-                past_end(entry, range, size),
-            )),
+        .enumerate()
+        .filter_map(|(i, entry)| match entry.location {
+            ValueLocation::PastEnd(range) => Some(
+                Found::new(
+                    entry.tag,
+                    Action::TagIgnored,
+                    &problem::ENTRY_VALUE,
+                    past_end(entry, range, size),
+                )
+                .at_entry(i),
+            ),
             _ => None,
         })
         .collect();
+    problems.extend(entry_order(v.entries));
+    if let Some(dir) = ifd.geo.key_directory() {
+        problems.extend(geokey_order(v.entries, dir));
+    }
     problems.append(&mut found);
     Ok((ifd, problems))
+}
+
+/// What TIFF's sort order finds in an IFD's entries (TIFF 6.0 p. 15): once
+/// for each tag with more than one entry, at its second, the typed fields
+/// reading only its first; and once for the IFD, the first entry whose tag
+/// is lower than the one before it. libtiff warns of both and reads on, as
+/// this crate does. Once per tag, not per entry, so a directory of 65,535
+/// entries for one tag is one problem.
+fn entry_order(entries: &[Entry]) -> Vec<Found> {
+    let mut out = Vec::new();
+    // Each repeated tag's second entry, and how many entries it has.
+    let mut seen: std::collections::BTreeMap<u16, (Option<usize>, usize)> =
+        std::collections::BTreeMap::new();
+    for (i, entry) in entries.iter().enumerate() {
+        let (second, n) = seen.entry(entry.tag).or_insert((None, 0));
+        *n += 1;
+        if *n == 2 {
+            *second = Some(i);
+        }
+    }
+    let mut repeated: Vec<(usize, u16, usize)> = seen
+        .into_iter()
+        .filter_map(|(tag, (second, n))| Some((second?, tag, n)))
+        .collect();
+    repeated.sort_unstable();
+    for (i, tag, n) in repeated {
+        out.push(
+            Found::new(
+                tag,
+                Action::TagIgnored,
+                &problem::DUPLICATE_TAG,
+                format!(
+                    "tag {tag} has {n} entries; every one after the first is ignored, \
+                     and the first read, as libtiff reads it"
+                ),
+            )
+            .at_entry(i),
+        );
+    }
+    let unsorted = entries
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| pair[1].tag < pair[0].tag)
+        .map(|(i, pair)| (i + 1, pair[0].tag, pair[1].tag));
+    let mut unsorted = unsorted.peekable();
+    if let Some(&(i, before, tag)) = unsorted.peek() {
+        let more = unsorted.count() - 1;
+        let also = match more {
+            0 => String::new(),
+            1 => " (1 more entry is out of order too)".to_owned(),
+            n => format!(" ({n} more entries are out of order too)"),
+        };
+        out.push(
+            Found::new(
+                tag,
+                Action::ReadAsWritten,
+                &problem::TAG_ORDER,
+                format!(
+                    "the entries are not in ascending order by tag: entry {i}, tag {tag}, \
+                     follows tag {before}{also}; they are read as written, as libtiff \
+                     reads them"
+                ),
+            )
+            .at_entry(i),
+        );
+    }
+    out
+}
+
+/// What GeoTIFF's key order finds in a GeoKey directory (Requirement 1.6),
+/// once for the IFD: the first key whose id is lower than the one before
+/// it. libgeotiff reads keys in any order, as this crate does. A directory
+/// too short for its header or its keys is judged where the keys are read.
+fn geokey_order(entries: &[Entry], dir: &[u16]) -> Option<Found> {
+    let count = usize::from(*dir.get(3)?);
+    let keys = dir.get(4..)?.as_chunks::<4>().0;
+    let keys = keys.get(..count).unwrap_or(keys);
+    let (i, pair) = keys
+        .windows(2)
+        .enumerate()
+        .find(|(_, pair)| pair[1][0] < pair[0][0])?;
+    let (before, key) = (pair[0][0], pair[1][0]);
+    let entry = entries
+        .iter()
+        .position(|e| e.tag == tag::GEO_KEY_DIRECTORY)?;
+    Some(
+        Found::new(
+            tag::GEO_KEY_DIRECTORY,
+            Action::ReadAsWritten,
+            &problem::GEOKEY_ORDER,
+            format!(
+                "the GeoKeys are not in ascending order: key {} ({key}) follows key {before}; \
+                 they are read as written, as libgeotiff reads them",
+                i + 1
+            ),
+        )
+        .at_entry(entry),
+    )
 }
 
 /// Whether the first entry for `tag`, whose values are located but not read,
@@ -1149,24 +1350,28 @@ fn build_ifd<S: ByteSource + ?Sized>(
 fn usable<S: ByteSource + ?Sized>(
     v: &Values<'_, S>,
     tag: u16,
+    rule: &'static Rule,
     fault: impl Fn(&Entry) -> Option<String>,
     found: &mut Vec<Found>,
 ) -> bool {
     let Some(entry) = v.entry(tag) else {
         return false;
     };
-    let why = match &entry.location {
+    let (why, rule) = match &entry.location {
         ValueLocation::PastEnd(_) => return false,
-        ValueLocation::Unsized => Some(format!(
-            "tag {tag} has the unknown type {}",
-            entry.field_type.code()
-        )),
-        ValueLocation::Inline(_) | ValueLocation::At(_) => fault(entry),
+        ValueLocation::Unsized => (
+            Some(format!(
+                "tag {tag} has the unknown type {}",
+                entry.field_type.code()
+            )),
+            &problem::ENTRY_VALUE,
+        ),
+        ValueLocation::Inline(_) | ValueLocation::At(_) => (fault(entry), rule),
     };
     match why {
         None => true,
         Some(why) => {
-            found.push((Some(tag), Action::TagIgnored, why));
+            found.push(Found::new(tag, Action::TagIgnored, rule, why));
             false
         }
     }
@@ -1228,15 +1433,19 @@ fn predictor(stored: u16, compression: u16, found: &mut Vec<Found>) -> u16 {
             32773 => "PackBits".to_owned(),
             other => format!("compression {other}"),
         };
-        found.push((
-            Some(tag::PREDICTOR),
-            Action::TagIgnored,
-            format!(
-                "tag {} is predictor {stored} on {blocks} blocks, which no predictor \
-                 applies to; ignored, as libtiff ignores it",
-                tag::PREDICTOR
-            ),
-        ));
+        found.push(
+            Found::new(
+                tag::PREDICTOR,
+                Action::TagIgnored,
+                &problem::PREDICTOR,
+                format!(
+                    "tag {} is predictor {stored} on {blocks} blocks, which no predictor \
+                     applies to; ignored, as libtiff ignores it",
+                    tag::PREDICTOR
+                ),
+            )
+            .values(stored, 1),
+        );
     }
     1
 }

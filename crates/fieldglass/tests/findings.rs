@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use fieldglass::{Finding, ReaderAction, Session, Severity, rules};
+use fieldglass::{FINDINGS_PER_RULE, Finding, ReaderAction, Rule, Session, Severity, rules};
 use serde_json::{Value, json};
 
 /// A `Predictor` on blocks libtiff runs no predictor over, in every IFD:
@@ -41,6 +41,14 @@ fn problems(bytes: &[u8]) -> Vec<fieldglass_geotiff::Problem> {
         .to_vec()
 }
 
+/// The rule in the table a finding names.
+fn rule_of(f: &Finding) -> Rule {
+    rules()
+        .into_iter()
+        .find(|r| r.id() == f.rule())
+        .unwrap_or_else(|| panic!("{} is not in the rule table", f.rule()))
+}
+
 /// One finding per problem, in the reader's order, each with the problem's
 /// rule, place, tag and words, and the severity and action its action means.
 #[test]
@@ -54,16 +62,11 @@ fn a_geotiff_problem_is_a_repaired_finding_with_its_rule_and_place() {
         assert!(!problems.is_empty(), "{name}: the fixture has no problem");
         assert_eq!(found.len(), problems.len(), "{name}: {found:#?}");
         for (f, p) in found.iter().zip(&problems) {
-            assert_eq!(f.rule().id(), p.rule().id(), "{name}");
-            assert_eq!(f.rule().title(), p.rule().title(), "{name}");
+            assert_eq!(f.rule(), p.rule().id(), "{name}");
+            assert_eq!(rule_of(f).title(), p.rule().title(), "{name}");
             assert_eq!(f.severity(), Severity::Repaired, "{name}");
-            let action = match p.action() {
-                fieldglass_geotiff::Action::TagIgnored | fieldglass_geotiff::Action::ChainEnded => {
-                    ReaderAction::Ignored
-                }
-                _ => ReaderAction::Repaired,
-            };
-            assert_eq!(f.action(), action, "{name}");
+            assert_eq!(f.action(), ReaderAction::Ignored, "{name}");
+            assert_eq!(f.action(), p.action().reader_action(), "{name}");
             assert_eq!(
                 f.location().message_index,
                 Some(u32::try_from(p.ifd()).unwrap()),
@@ -71,6 +74,10 @@ fn a_geotiff_problem_is_a_repaired_finding_with_its_rule_and_place() {
             );
             assert_eq!(f.location().byte_offset, p.location().byte_offset);
             assert!(f.location().byte_offset.is_some(), "{name}");
+            // At the entry, the 12 bytes of a classic TIFF's entry.
+            assert_eq!(f.byte_length(), Some(12), "{name}");
+            assert_eq!((f.found(), f.used()), (p.found(), p.used()), "{name}");
+            assert_eq!(f.unlisted(), 0, "{name}");
             assert_eq!(f.object(), p.tag().map(|t| format!("tag {t}")).as_deref());
             assert_eq!(f.message(), p.message(), "{name}");
         }
@@ -78,7 +85,8 @@ fn a_geotiff_problem_is_a_repaired_finding_with_its_rule_and_place() {
 }
 
 /// The predictor case in full: every IFD's `Predictor` (tag 317) ignored,
-/// under the TIFF rule that a value applies to its image, citing TIFF 6.0.
+/// under TIFF's predictor rule, citing TIFF 6.0, with the value found and
+/// the one used.
 #[test]
 fn an_ignored_predictor_cites_tiff_6() {
     let found = findings(PREDICTOR_IGNORED);
@@ -93,10 +101,16 @@ fn an_ignored_predictor_cites_tiff_6() {
     let tiff = fieldglass_geotiff::Tiff::read(PREDICTOR_IGNORED).unwrap();
     assert_eq!(ifds.len(), tiff.ifds().len(), "{found:#?}");
     for f in predictor {
-        assert_eq!(f.rule().id(), "tiff.ifd.entry-value");
+        assert_eq!(f.rule(), "tiff.predictor");
         assert_eq!(f.action(), ReaderAction::Ignored);
         assert_eq!(f.severity(), Severity::Repaired);
-        let refs = f.rule().references();
+        // The stored predictor (2 or 3), and the 1 read in its place.
+        let stored = f.found().expect("the stored predictor");
+        assert!(["2", "3"].contains(&stored), "{stored}");
+        assert!(f.message().contains(&format!("predictor {stored}")));
+        assert_eq!(f.used(), Some("1"));
+        let rule = rule_of(f);
+        let refs = rule.references();
         assert!(
             refs.iter()
                 .any(|r| r.label().contains("Predictor") && r.edition().contains("6.0")),
@@ -117,7 +131,7 @@ fn nothing_found_is_an_empty_list() {
 
 /// A finding crosses to a host as one object with every key, `null` where
 /// nothing is known, the enums as their snake_case wire values, and its rule
-/// whole, references and all.
+/// as the id the rule table is keyed by.
 #[test]
 fn a_finding_on_the_wire_has_every_key() {
     let found = findings(FILL_ORDER);
@@ -144,16 +158,26 @@ fn a_finding_on_the_wire_has_every_key() {
             "found",
             "expected",
             "used",
+            "unlisted",
             "message",
         ])
     );
     assert_eq!(wire["severity"], json!("repaired"));
     assert_eq!(wire["action"], json!("ignored"));
     assert_eq!(wire["object"], json!("tag 266"));
-    assert_eq!(wire["byteLength"], Value::Null);
+    assert_eq!(wire["byteLength"], json!(12));
+    assert_eq!(wire["expected"], Value::Null);
+    assert_eq!(wire["unlisted"], json!(0));
     assert_eq!(wire["location"]["messageIndex"], json!(3));
-    assert_eq!(wire["rule"]["id"], json!("tiff.ifd.entry-value"));
-    let reference = &wire["rule"]["references"][0];
+    assert_eq!(wire["rule"], json!("tiff.fill-order"));
+    let table = serde_json::to_value(rules()).unwrap();
+    let rule = table
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == wire["rule"])
+        .expect("the rule is in the table");
+    let reference = &rule["references"][0];
     let keys: BTreeSet<&str> = reference
         .as_object()
         .unwrap()
@@ -207,9 +231,59 @@ fn every_rule_is_in_the_table_and_cites_an_edition_and_a_link() {
     }
     for bytes in [PREDICTOR_IGNORED, FILL_ORDER] {
         for f in findings(bytes) {
-            assert!(table.contains(f.rule()), "{}", f.rule().id());
+            assert!(ids.contains(&f.rule()), "{}", f.rule());
         }
     }
+}
+
+/// A classic little-endian TIFF of one 1 x 1 byte image and `extra` private
+/// tags, each of three LONGs whose values run past the end of the file, so
+/// each is one ignored entry of rule `tiff.ifd.entry-value`.
+fn past_end_entries(extra: u16) -> Vec<u8> {
+    let mut entries: Vec<(u16, u16, u32, u32)> = vec![
+        (256, 4, 1, 1), // ImageWidth
+        (257, 4, 1, 1), // ImageLength
+        (273, 4, 1, 8), // StripOffsets: the byte after the header
+        (279, 4, 1, 1), // StripByteCounts
+    ];
+    for i in 0..extra {
+        entries.push((50_000 + i, 4, 3, u32::MAX - 16));
+    }
+    let mut out = b"II*\0".to_vec();
+    out.extend(10u32.to_le_bytes()); // the IFD, after the pixel and a pad
+    out.extend([7, 0]);
+    out.extend((entries.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        out.extend(tag.to_le_bytes());
+        out.extend(kind.to_le_bytes());
+        out.extend(count.to_le_bytes());
+        out.extend(value.to_le_bytes());
+    }
+    out.extend(0u32.to_le_bytes());
+    out
+}
+
+/// A rule's findings stop at `FINDINGS_PER_RULE`, and the last one listed
+/// counts the rest, so nothing is dropped unsaid; under the cap every one is
+/// listed and none counts more.
+#[test]
+fn findings_of_one_rule_stop_at_the_cap_and_count_the_rest() {
+    let extra = 250u16;
+    let bytes = past_end_entries(extra);
+    assert_eq!(problems(&bytes).len(), usize::from(extra));
+    let found = findings(&bytes);
+    assert_eq!(found.len(), FINDINGS_PER_RULE, "{:?}", found.last());
+    assert!(found.iter().all(|f| f.rule() == "tiff.ifd.entry-value"));
+    let (last, rest) = found.split_last().unwrap();
+    assert!(rest.iter().all(|f| f.unlisted() == 0));
+    assert_eq!(last.unlisted(), u64::from(extra) - FINDINGS_PER_RULE as u64);
+    // In the reader's order: the first 100 entries.
+    assert_eq!(found[0].object(), Some("tag 50000"));
+    assert_eq!(last.object(), Some("tag 50099"));
+
+    let under = findings(&past_end_entries(3));
+    assert_eq!(under.len(), 3);
+    assert!(under.iter().all(|f| f.unlisted() == 0));
 }
 
 // ---------------------------------------------------------------------------
