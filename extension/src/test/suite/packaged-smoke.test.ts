@@ -78,6 +78,12 @@ async function assertDrawn(panel: RealPanel, what: string): Promise<void> {
   }
   assert.deepStrictEqual(page.pageErrors, [], `${what}: the page reported errors`);
   assert.ok(page.canvasPainted, `${what}: the page never painted its image`);
+  // The codicon font (#1056) is copied into `out/webview/codicons/` at build
+  // time, not taken from `node_modules`, which the package leaves out: the
+  // page loads it from the package, under its CSP.
+  const theme = await panel.theme({});
+  assert.deepStrictEqual(theme.cspViolations, [], `${what}: the page's CSP refused nothing`);
+  assert.ok(theme.codicons.faces > 0 && theme.codicons.loaded === theme.codicons.faces, `${what}: the codicon font loaded`);
 }
 
 /** Each map layer's checkbox, and the name its layer has in `overlayReady`.

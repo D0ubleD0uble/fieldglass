@@ -176,6 +176,78 @@
         "title": "Import Color Table\u2026",
         "category": "Fieldglass"
       }
+    ],
+    "colors": [
+      {
+        "id": "fieldglass.mapCoastlines",
+        "description": "Color of the coastlines Fieldglass draws over a map.",
+        "defaults": {
+          "light": "foreground",
+          "dark": "foreground",
+          "highContrast": "foreground",
+          "highContrastLight": "foreground"
+        }
+      },
+      {
+        "id": "fieldglass.mapBorders",
+        "description": "Color of the country borders Fieldglass draws over a map.",
+        "defaults": {
+          "light": "foreground",
+          "dark": "foreground",
+          "highContrast": "foreground",
+          "highContrastLight": "foreground"
+        }
+      },
+      {
+        "id": "fieldglass.mapLakes",
+        "description": "Color of the lake shores Fieldglass draws over a map.",
+        "defaults": {
+          "light": "#4f9fd8",
+          "dark": "#4f9fd8",
+          "highContrast": "#4f9fd8",
+          "highContrastLight": "#0f4a85"
+        }
+      },
+      {
+        "id": "fieldglass.mapRivers",
+        "description": "Color of the rivers Fieldglass draws over a map.",
+        "defaults": {
+          "light": "#4f9fd8",
+          "dark": "#4f9fd8",
+          "highContrast": "#4f9fd8",
+          "highContrastLight": "#0f4a85"
+        }
+      },
+      {
+        "id": "fieldglass.mapGraticule",
+        "description": "Color of the latitude and longitude lines Fieldglass draws over a map.",
+        "defaults": {
+          "light": "foreground",
+          "dark": "foreground",
+          "highContrast": "foreground",
+          "highContrastLight": "foreground"
+        }
+      },
+      {
+        "id": "fieldglass.mapContours",
+        "description": "Color of the contour lines Fieldglass draws over a map.",
+        "defaults": {
+          "light": "foreground",
+          "dark": "foreground",
+          "highContrast": "foreground",
+          "highContrastLight": "foreground"
+        }
+      },
+      {
+        "id": "fieldglass.mapArrows",
+        "description": "Color of the arrows Fieldglass draws over a map for a vector field.",
+        "defaults": {
+          "light": "foreground",
+          "dark": "foreground",
+          "highContrast": "foreground",
+          "highContrastLight": "foreground"
+        }
+      }
     ]
   },
   "scripts": {
@@ -194,6 +266,7 @@
     "@types/vscode": "~1.85.0",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.60.0",
+    "@vscode/codicons": "0.0.46-24",
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",

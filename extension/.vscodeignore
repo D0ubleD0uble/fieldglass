@@ -8,9 +8,11 @@ out/test/**
 # The pages' scripts as tsc compiles them, module by module: the pages load
 # the bundles beside them (out/webview/render-panel.js, out/webview/editor.js),
 # and the host loads only the DOM-free shared modules. The render panel's
-# request tracker (#1810) is the page's alone.
+# request tracker (#1810) and its theme-color helper (#1056) are the page's
+# alone.
 out/webview/render-panel/main.js
 out/webview/render-panel/channels.js
+out/webview/render-panel/theme-color.js
 out/webview/editor/main.js
 
 # Dev/test artifacts

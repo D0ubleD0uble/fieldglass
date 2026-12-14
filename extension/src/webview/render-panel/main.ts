@@ -77,6 +77,7 @@ import {
   type UnavailableGroup,
   zoomMapWindow,
 } from "./shared";
+import { toHexColor } from "./theme-color";
 import type { AxisValues, LineResult, ProbeResult, VariableInfo } from "../../native";
 import type {
   AxisResultReply,
@@ -2994,16 +2995,22 @@ let lastOverlayKey: string | null = null;
 // The overlay layers, in draw order: the vector layers, then the
 // graticule on top. `flag` is the field the provider reads on an
 // overlayRequest; `name` is what it labels the projected runs with and
-// what the stroke styles key off. `themed` layers default to the
-// editor's foreground color (so they read on light and dark alike);
-// the water layers default to the blue baked into their color input.
+// what the stroke styles key off. Each layer's color comes from the
+// theme (#1056): `color` is the color the extension contributes for it
+// (`contributes.colors`), which a theme or the user's
+// workbench.colorCustomizations may set, and which by default is the
+// editor's foreground (so the lines read on light and dark alike) or,
+// for the water layers, a blue.
 const OVERLAY_LAYERS = [
-  { id: 'coastline', flag: 'coastlines', themed: true, alpha: 1 },
-  { id: 'borders', flag: 'borders', themed: true, alpha: 0.75 },
-  { id: 'lakes', flag: 'lakes', themed: false, alpha: 1 },
-  { id: 'rivers', flag: 'rivers', themed: false, alpha: 1 },
-  { id: 'graticule', flag: 'graticule', themed: true, alpha: 0.35 },
+  { id: 'coastline', flag: 'coastlines', color: 'fieldglass.mapCoastlines', alpha: 1 },
+  { id: 'borders', flag: 'borders', color: 'fieldglass.mapBorders', alpha: 0.75 },
+  { id: 'lakes', flag: 'lakes', color: 'fieldglass.mapLakes', alpha: 1 },
+  { id: 'rivers', flag: 'rivers', color: 'fieldglass.mapRivers', alpha: 1 },
+  { id: 'graticule', flag: 'graticule', color: 'fieldglass.mapGraticule', alpha: 0.35 },
 ];
+// The contours' and the arrows' colors, contributed the same way.
+const CONTOUR_COLOR = 'fieldglass.mapContours';
+const ARROW_COLOR = 'fieldglass.mapArrows';
 
 // The themed foreground color, read from CSS once and cached —
 // getComputedStyle reflows, and this is consulted on every resize tick.
@@ -3016,6 +3023,21 @@ function themedForeground() {
       .getPropertyValue('--vscode-foreground') || '#ffffff').trim() || '#ffffff';
   }
   return overlayFg;
+}
+// A color the extension contributes (#1056), as the page sees it: VS Code
+// gives a webview every theme color as a --vscode-* variable, the id's
+// dots made dashes. Read and cached as the foreground is. Unset, which only
+// a host that did not load the extension's manifest would leave it, the
+// line falls back to the foreground, as it was drawn before.
+const themeColors = new Map<string, string>();
+function contributedColor(id: string) {
+  let color = themeColors.get(id);
+  if (color === undefined) {
+    color = getComputedStyle(document.documentElement)
+      .getPropertyValue('--vscode-' + id.replace(/\./g, '-')).trim() || themedForeground();
+    themeColors.set(id, color);
+  }
+  return color;
 }
 // The editor's background, read and cached the same way: the arrow
 // key's backing (#1046).
@@ -3035,14 +3057,24 @@ function themedBackground() {
 // matches the map (#1532). The page sets classes of its own on the
 // body too (syncNothingDrawn), which are no theme change: the export
 // line goes only when the theme's own marks move, or an export's
-// answer written in the same task would be wiped.
+// answer written in the same task would be wiped. VS Code's classes for
+// reduced motion and a screen reader are on the body too, and are no
+// theme either.
+const NOT_THEME = ['vscode-reduce-motion', 'vscode-using-screen-reader'];
 const themeMarks = () => (document.body.getAttribute('data-vscode-theme-kind') || '') + '|' +
-  Array.from(document.body.classList).filter((c) => c.startsWith('vscode-')).sort().join(' ');
+  Array.from(document.body.classList).filter((c) => c.startsWith('vscode-') && !NOT_THEME.includes(c)).sort().join(' ');
 let shownTheme = themeMarks();
+// VS Code's workbench.reduceMotion, which a page sees as the body's
+// vscode-reduce-motion class (#1056). Playback never starts by itself;
+// playing when the setting comes on, it pauses, as a user who asks for
+// less motion would expect. Play still plays: that is asked for.
+const reducesMotion = () => document.body.classList.contains('vscode-reduce-motion');
+let shownReduceMotion = reducesMotion();
 if (typeof MutationObserver === 'function') {
   new MutationObserver(() => {
     overlayFg = null;
     overlayBg = null;
+    themeColors.clear();
     initLayerColors();
     drawOverlay();
     const theme = themeMarks();
@@ -3050,42 +3082,24 @@ if (typeof MutationObserver === 'function') {
       shownTheme = theme;
       setExportStatus('');
     }
+    const reduce = reducesMotion();
+    if (reduce && !shownReduceMotion) stopAnimation();
+    shownReduceMotion = reduce;
   }).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-vscode-theme-kind'] });
 }
 
-// Seed each themed layer's color input from the editor foreground. Only
-// touches an input the user (or restored state) hasn't already set, so a
-// saved color survives a remount.
+// Seed each layer's color input from the theme's color for it (#1056).
+// Only touches an input the user (or restored state) hasn't already set,
+// so a saved color survives a remount.
 function initLayerColors() {
-  for (const layer of OVERLAY_LAYERS) {
-    if (!layer.themed) continue;
-    const el = document.getElementById('color-' + layer.id) as HTMLInputElement | null;
-    if (el && !el.dataset.userSet) el.value = toHexColor(themedForeground());
-  }
-  // Contours default to the themed foreground too (#238).
-  const contour = document.getElementById('color-contours');
-  if (contour && !contour.dataset.userSet) contour.value = toHexColor(themedForeground());
-  // And the arrows (#241).
-  const vectors = document.getElementById('color-vectors');
-  if (vectors && !vectors.dataset.userSet) vectors.value = toHexColor(themedForeground());
-}
-
-// An <input type="color"> only accepts #rrggbb. The themed foreground
-// arrives as whatever CSS holds — usually a hex, sometimes rgb(). Convert
-// what we can and fall back to white rather than letting the input reject
-// the value and silently snap to black.
-function toHexColor(css: string) {
-  const s = String(css).trim();
-  if (/^#[0-9a-f]{6}$/i.test(s)) return s;
-  if (/^#[0-9a-f]{3}$/i.test(s)) {
-    return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
-  }
-  const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-  if (m) {
-    const hex = (v: string) => Math.min(255, Number(v)).toString(16).padStart(2, '0');
-    return '#' + hex(m[1]) + hex(m[2]) + hex(m[3]);
-  }
-  return '#ffffff';
+  const seed = (input: string, color: string) => {
+    const el = document.getElementById(input) as HTMLInputElement | null;
+    if (el && !el.dataset.userSet) el.value = toHexColor(contributedColor(color));
+  };
+  for (const layer of OVERLAY_LAYERS) seed('color-' + layer.id, layer.color);
+  // The contours (#238) and the arrows (#241).
+  seed('color-contours', CONTOUR_COLOR);
+  seed('color-vectors', ARROW_COLOR);
 }
 
 // Current stroke style per layer, straight from its controls. Read fresh
