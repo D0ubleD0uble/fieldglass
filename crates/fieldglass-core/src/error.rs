@@ -1,6 +1,8 @@
-//! Error types and helpers. Currently only has [`FieldglassError`], plus
-//! [`printable_bytes`], which turns raw bytes into readable text for an error
-//! message.
+//! Error types and helpers: [`FieldglassError`], plus [`printable_bytes`],
+//! which turns raw bytes into readable text for an error message, and the
+//! [`Rule`] and [`Reference`] a reader cites when it refuses or repairs input,
+//! and the [`Finding`] it reports, capped by [`listed`]
+//! (ADR-0022).
 //!
 //! Every reader in the workspace returns `FieldglassError`, so a program that
 //! reads several formats handles one error type. Its variants split failures
@@ -189,8 +191,10 @@ fn name_keys(keys: &[String]) -> String {
 /// Every field is optional because each format knows different things: a GRIB
 /// reader knows the message, the section and its byte offset, and for a data
 /// section the template it decodes; an array reader knows the variable. The
-/// fields are the ones a host can act on or show, and the same struct is meant
-/// to say where a validator's finding is (#2003).
+/// fields are the ones a host can act on or show. A validator's finding says
+/// where it is with these fields too, and adds beside them how many bytes it
+/// covers and the object it is about, which an error does not need
+/// (ADR-0022).
 ///
 /// `#[non_exhaustive]`, so build one with the constructors and setters below,
 /// and a new field is not a breaking change.
@@ -567,6 +571,425 @@ fn is_invisible_format(c: char) -> bool {
     )
 }
 
+/// A rule of a file format that a reader checks, with the documents it comes
+/// from (ADR-0022).
+///
+/// A reader declares each rule once, as a `static`, beside the code that
+/// checks it, and a finding that code reports names it. That is what keeps a
+/// validator's findings and the decoder's behavior one thing: the rule a
+/// finding cites is the rule the decoder enforced, not a second copy of it.
+///
+/// `#[non_exhaustive]`, so build one with [`Rule::new`].
+#[derive(Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Rule {
+    id: &'static str,
+    title: &'static str,
+    references: &'static [Reference],
+}
+
+impl Rule {
+    /// A rule called `id`, stated as `title`, citing `references`.
+    ///
+    /// `id` is the rule's stable name: lowercase, dot-separated, starting
+    /// with the format (`tiff.ifd.chain`). Once published, an id keeps its
+    /// meaning; a rule that splits gets new ids. `title` is the rule in one
+    /// sentence, as a host shows it beside a finding.
+    #[must_use]
+    pub const fn new(
+        id: &'static str,
+        title: &'static str,
+        references: &'static [Reference],
+    ) -> Self {
+        Self {
+            id,
+            title,
+            references,
+        }
+    }
+
+    /// The rule's stable name.
+    #[must_use]
+    pub const fn id(&self) -> &'static str {
+        self.id
+    }
+
+    /// The rule in one sentence.
+    #[must_use]
+    pub const fn title(&self) -> &'static str {
+        self.title
+    }
+
+    /// Where the rule is written down: a specification's section or table,
+    /// or for a rule a reference tool sets, that tool's documentation.
+    #[must_use]
+    pub const fn references(&self) -> &'static [Reference] {
+        self.references
+    }
+}
+
+/// One document a [`Rule`] cites: which part, which edition, and a link to it.
+///
+/// `#[non_exhaustive]`, so build one with [`Reference::new`].
+#[derive(Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Reference {
+    label: &'static str,
+    edition: &'static str,
+    url: &'static str,
+}
+
+impl Reference {
+    /// The part of a document called `label`, in `edition`, found at `url`.
+    ///
+    /// `label` names the document and its section or table ("TIFF 6.0
+    /// Section 2, Image File Directory"), so the citation still reads when a
+    /// link can only reach the document. `edition` is the version cited, and
+    /// `url` opens that edition, as deep into it as the source allows.
+    #[must_use]
+    pub const fn new(label: &'static str, edition: &'static str, url: &'static str) -> Self {
+        Self {
+            label,
+            edition,
+            url,
+        }
+    }
+
+    /// The document and the section or table.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        self.label
+    }
+
+    /// The edition or version cited.
+    #[must_use]
+    pub const fn edition(&self) -> &'static str {
+        self.edition
+    }
+
+    /// A link to that edition's section or table.
+    #[must_use]
+    pub const fn url(&self) -> &'static str {
+        self.url
+    }
+}
+
+/// What a reader did about input that breaks a [`Rule`] (ADR-0022).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum ReaderAction {
+    /// Refused it, with an error.
+    Refused,
+    /// Read it with a value it worked out in place of the one the file has.
+    Repaired,
+    /// Read past it: a value, a tag or the rest of a chain left out.
+    Ignored,
+    /// Read it as written.
+    ReadAsWritten,
+}
+
+impl ReaderAction {
+    /// Every action, in declaration order.
+    pub const ALL: &'static [Self] = &[
+        Self::Refused,
+        Self::Repaired,
+        Self::Ignored,
+        Self::ReadAsWritten,
+    ];
+
+    /// How bad a finding is when the reader did this: `fatal` for a refusal,
+    /// `repaired` for a repair or something left out, `suspicious` for input
+    /// read as written.
+    #[must_use]
+    pub const fn severity(self) -> Severity {
+        match self {
+            Self::Refused => Severity::Fatal,
+            Self::Repaired | Self::Ignored => Severity::Repaired,
+            Self::ReadAsWritten => Severity::Suspicious,
+        }
+    }
+
+    /// The action's name, as it is serialized.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Refused => "refused",
+            Self::Repaired => "repaired",
+            Self::Ignored => "ignored",
+            Self::ReadAsWritten => "read_as_written",
+        }
+    }
+}
+
+/// How bad a [`Finding`] is: what its [`ReaderAction`] implies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum Severity {
+    /// The reader refused what the finding is about: the file, a message, an
+    /// array. Nothing of it was read.
+    Fatal,
+    /// The input was wrong and the reader read it anyway, by changing or
+    /// leaving out part of it. What was read is not exactly what the file
+    /// says.
+    Repaired,
+    /// The input breaks a rule but was read as written.
+    Suspicious,
+}
+
+impl Severity {
+    /// Every severity, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Fatal, Self::Repaired, Self::Suspicious];
+
+    /// The severity's name, as it is serialized.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Fatal => "fatal",
+            Self::Repaired => "repaired",
+            Self::Suspicious => "suspicious",
+        }
+    }
+}
+
+/// The most findings of one rule a reader lists for one file (ADR-0022): the
+/// current cap, which may change in any release. The last one listed says
+/// how many more there were ([`Finding::unlisted`]), so a crafted file of
+/// many faults costs a bounded number of records, and nothing is dropped
+/// without being counted.
+pub const FINDINGS_PER_RULE: usize = 100;
+
+/// Something a reader found wrong in a file: the [`Rule`] it broke, where,
+/// and what the reader did about it (ADR-0022).
+///
+/// A reader builds one where its check runs, so the rule is the one the check
+/// enforces. `fieldglass`'s `Finding` is its wire form.
+///
+/// `#[non_exhaustive]`, so build one with [`Finding::new`] and the `with_`
+/// setters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Finding {
+    rule: &'static Rule,
+    action: ReaderAction,
+    location: FieldglassErrorLocation,
+    byte_length: Option<u64>,
+    object: Option<String>,
+    found: Option<String>,
+    expected: Option<String>,
+    used: Option<String>,
+    unlisted: u64,
+    message: String,
+}
+
+impl Finding {
+    /// A finding of `rule` at `location`, where the reader did `action`,
+    /// described by `message`.
+    #[must_use]
+    pub fn new(
+        rule: &'static Rule,
+        action: ReaderAction,
+        location: FieldglassErrorLocation,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            rule,
+            action,
+            location,
+            byte_length: None,
+            object: None,
+            found: None,
+            expected: None,
+            used: None,
+            unlisted: 0,
+            message: message.into(),
+        }
+    }
+
+    /// This finding, covering `length` bytes from its location's offset.
+    #[must_use]
+    pub fn with_byte_length(mut self, length: u64) -> Self {
+        self.byte_length = Some(length);
+        self
+    }
+
+    /// This finding, about `object` within its location: a tag, a key, a
+    /// path.
+    #[must_use]
+    pub fn with_object(mut self, object: impl Into<String>) -> Self {
+        self.object = Some(object.into());
+        self
+    }
+
+    /// This finding, with the value the file has.
+    #[must_use]
+    pub fn with_found(mut self, found: impl Into<String>) -> Self {
+        self.found = Some(found.into());
+        self
+    }
+
+    /// This finding, with what the rule allows.
+    #[must_use]
+    pub fn with_expected(mut self, expected: impl Into<String>) -> Self {
+        self.expected = Some(expected.into());
+        self
+    }
+
+    /// This finding, with what the reader read in place of the file's value.
+    #[must_use]
+    pub fn with_used(mut self, used: impl Into<String>) -> Self {
+        self.used = Some(used.into());
+        self
+    }
+
+    /// This finding, counting `n` more findings of its rule that were found
+    /// and not listed. For the last finding a reader lists of a rule, when
+    /// it found more than it kept.
+    #[must_use]
+    pub fn with_unlisted(mut self, n: u64) -> Self {
+        self.unlisted = n;
+        self
+    }
+
+    /// The rule the file broke.
+    #[must_use]
+    pub fn rule(&self) -> &'static Rule {
+        self.rule
+    }
+
+    /// What the reader did.
+    #[must_use]
+    pub fn action(&self) -> ReaderAction {
+        self.action
+    }
+
+    /// How bad it is: [`ReaderAction::severity`] of [`action`](Self::action).
+    #[must_use]
+    pub fn severity(&self) -> Severity {
+        self.action.severity()
+    }
+
+    /// Where it is.
+    #[must_use]
+    pub fn location(&self) -> &FieldglassErrorLocation {
+        &self.location
+    }
+
+    /// How many bytes from the location's offset it covers, when known.
+    #[must_use]
+    pub fn byte_length(&self) -> Option<u64> {
+        self.byte_length
+    }
+
+    /// What within the location it is about, when the location does not say.
+    #[must_use]
+    pub fn object(&self) -> Option<&str> {
+        self.object.as_deref()
+    }
+
+    /// The value the file has, when there is one to show.
+    #[must_use]
+    pub fn found(&self) -> Option<&str> {
+        self.found.as_deref()
+    }
+
+    /// What the rule allows, when there is one value to show.
+    #[must_use]
+    pub fn expected(&self) -> Option<&str> {
+        self.expected.as_deref()
+    }
+
+    /// What the reader read in place of the file's value, when it repaired
+    /// and knows.
+    #[must_use]
+    pub fn used(&self) -> Option<&str> {
+        self.used.as_deref()
+    }
+
+    /// How many more findings of this rule the reader found and did not
+    /// list, past [`FINDINGS_PER_RULE`]. Non-zero only on the last one
+    /// [`listed`] keeps of its rule.
+    #[must_use]
+    pub fn unlisted(&self) -> u64 {
+        self.unlisted
+    }
+
+    /// What was wrong, in words.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+/// The findings a reader lists for `items`, in their order: at most
+/// [`FINDINGS_PER_RULE`] of each rule, the last of those counting the rest
+/// in [`Finding::unlisted`].
+///
+/// `rule_of` names each item's rule, and `build` makes the finding of an item
+/// that is listed, so an item past the cap is counted and never built.
+pub fn listed<T>(
+    items: &[T],
+    rule_of: impl Fn(&T) -> &'static Rule,
+    build: impl Fn(&T) -> Finding,
+) -> Vec<Finding> {
+    use std::collections::HashMap;
+    // By the rule's address: one static is one rule.
+    let mut total: HashMap<*const Rule, u64> = HashMap::new();
+    for item in items {
+        *total.entry(std::ptr::from_ref(rule_of(item))).or_default() += 1;
+    }
+    let mut kept: HashMap<*const Rule, usize> = HashMap::new();
+    let mut out = Vec::new();
+    for item in items {
+        let key = std::ptr::from_ref(rule_of(item));
+        let n = kept.entry(key).or_default();
+        if *n == FINDINGS_PER_RULE {
+            continue;
+        }
+        *n += 1;
+        let mut finding = build(item);
+        if *n == FINDINGS_PER_RULE {
+            finding.unlisted = total[&key] - FINDINGS_PER_RULE as u64;
+        }
+        out.push(finding);
+    }
+    out
+}
+
+/// `findings` with at most [`FINDINGS_PER_RULE`] of each rule, in their
+/// order. Each one dropped is counted, with the findings it already counted
+/// in its own [`Finding::unlisted`], in the `unlisted` of the last one kept
+/// of its rule. A list already within the cap comes back as it was.
+#[must_use]
+pub fn capped(findings: Vec<Finding>) -> Vec<Finding> {
+    use std::collections::HashMap;
+    // By the rule's address: one static is one rule. The value is how many
+    // are kept and the index in `out` of the last kept.
+    let mut kept: HashMap<*const Rule, (usize, usize)> = HashMap::new();
+    let mut out: Vec<Finding> = Vec::new();
+    for finding in findings {
+        let key = std::ptr::from_ref(finding.rule);
+        match kept.get_mut(&key) {
+            Some((n, last)) if *n == FINDINGS_PER_RULE => {
+                out[*last].unlisted += 1 + finding.unlisted;
+            }
+            Some((n, last)) => {
+                *n += 1;
+                *last = out.len();
+                out.push(finding);
+            }
+            None => {
+                kept.insert(key, (1, out.len()));
+                out.push(finding);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -708,5 +1131,120 @@ mod tests {
     fn out_of_range_states_the_index_and_the_bound() {
         let err = FieldglassError::out_of_range(7, 3);
         assert_eq!(err.to_string(), "index 7 is outside the 3 available");
+    }
+
+    static ONE: Rule = Rule::new("test.one", "one", &[]);
+    static TWO: Rule = Rule::new("test.two", "two", &[]);
+
+    /// `ALL` lists every variant: the match is exhaustive here, so a new one
+    /// fails to compile until it is added.
+    #[test]
+    fn every_action_and_severity_is_listed_once() {
+        let action = |a: ReaderAction| match a {
+            ReaderAction::Refused
+            | ReaderAction::Repaired
+            | ReaderAction::Ignored
+            | ReaderAction::ReadAsWritten => a.name(),
+        };
+        let names: Vec<&str> = ReaderAction::ALL.iter().map(|&a| action(a)).collect();
+        assert_eq!(names, ["refused", "repaired", "ignored", "read_as_written"]);
+        let severity = |s: Severity| match s {
+            Severity::Fatal | Severity::Repaired | Severity::Suspicious => s.name(),
+        };
+        let names: Vec<&str> = Severity::ALL.iter().map(|&s| severity(s)).collect();
+        assert_eq!(names, ["fatal", "repaired", "suspicious"]);
+    }
+
+    /// At most `FINDINGS_PER_RULE` of a rule are built, the last counting the
+    /// rest; another rule's are kept in order beside them; a rule under the
+    /// cap counts nothing.
+    #[test]
+    fn listed_keeps_a_hundred_of_a_rule_and_counts_the_rest() {
+        let items: Vec<(bool, usize)> = (0..250).map(|i| (i % 50 != 0, i)).collect();
+        let built = std::cell::Cell::new(0);
+        let rule = |one: bool| -> &'static Rule { if one { &ONE } else { &TWO } };
+        let out = listed(
+            &items,
+            |&(one, _)| rule(one),
+            |&(one, i)| {
+                built.set(built.get() + 1);
+                Finding::new(
+                    rule(one),
+                    ReaderAction::Ignored,
+                    FieldglassErrorLocation::default(),
+                    i.to_string(),
+                )
+            },
+        );
+        let ones: Vec<&Finding> = out.iter().filter(|f| f.rule().id() == "test.one").collect();
+        let twos: Vec<&Finding> = out.iter().filter(|f| f.rule().id() == "test.two").collect();
+        assert_eq!(ones.len(), FINDINGS_PER_RULE);
+        assert_eq!(twos.len(), 5);
+        assert_eq!(built.get(), FINDINGS_PER_RULE + 5);
+        assert_eq!(
+            ones.last().unwrap().unlisted(),
+            245 - FINDINGS_PER_RULE as u64
+        );
+        assert!(
+            ones[..FINDINGS_PER_RULE - 1]
+                .iter()
+                .all(|f| f.unlisted() == 0)
+        );
+        assert!(twos.iter().all(|f| f.unlisted() == 0));
+        assert_eq!(out[0].message(), "0");
+        assert_eq!(out[1].message(), "1");
+    }
+
+    /// A rule with exactly `FINDINGS_PER_RULE` findings lists them all and
+    /// counts none unlisted.
+    #[test]
+    fn listed_at_the_cap_counts_nothing_unlisted() {
+        let items = vec![(); FINDINGS_PER_RULE];
+        let out = listed(
+            &items,
+            |()| &ONE,
+            |()| {
+                Finding::new(
+                    &ONE,
+                    ReaderAction::Ignored,
+                    FieldglassErrorLocation::default(),
+                    "x",
+                )
+            },
+        );
+        assert_eq!(out.len(), FINDINGS_PER_RULE);
+        assert!(out.iter().all(|f| f.unlisted() == 0));
+    }
+
+    /// `capped` keeps the first `FINDINGS_PER_RULE` of a rule and adds each
+    /// one dropped, with what it already counted, to the last one kept.
+    #[test]
+    fn capped_counts_what_it_drops_on_the_last_kept() {
+        let one = |unlisted: u64| {
+            Finding::new(
+                &ONE,
+                ReaderAction::Ignored,
+                FieldglassErrorLocation::default(),
+                "x",
+            )
+            .with_unlisted(unlisted)
+        };
+        let two = Finding::new(
+            &TWO,
+            ReaderAction::Repaired,
+            FieldglassErrorLocation::default(),
+            "y",
+        );
+        let mut items: Vec<Finding> = (0..FINDINGS_PER_RULE).map(|_| one(0)).collect();
+        items.insert(3, two.clone());
+        items.push(one(0));
+        items.push(one(5));
+        let out = capped(items);
+        assert_eq!(out.len(), FINDINGS_PER_RULE + 1);
+        assert_eq!(out[3], two);
+        assert_eq!(out.last().unwrap().unlisted(), 1 + 1 + 5);
+        // Within the cap, nothing changes.
+        let small = vec![one(0), two.clone(), one(7)];
+        assert_eq!(capped(small.clone()), small);
     }
 }

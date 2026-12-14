@@ -160,7 +160,8 @@ pub enum ValueLocation {
 ///
 /// Every entry is kept, including tags this crate gives no meaning to and a
 /// second entry for a tag already seen, so nothing in a directory is lost.
-/// The typed fields on [`Ifd`] read the first entry for each tag.
+/// The typed fields on [`Ifd`] read the first entry for each tag, and
+/// [`Tiff::problems`](crate::Tiff::problems) lists every second one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Entry {

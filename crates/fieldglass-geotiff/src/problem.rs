@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use fieldglass_core::FieldglassErrorLocation;
+use fieldglass_core::{FieldglassErrorLocation, Finding, ReaderAction, Reference, Rule};
 
 /// Something wrong in a file that did not stop it being read, and what the
 /// reader did about it.
@@ -20,7 +20,23 @@ pub struct Problem {
     pub(crate) offset: u64,
     pub(crate) tag: Option<u16>,
     pub(crate) action: Action,
+    /// The rule the check that found it enforces.
+    pub(crate) rule: &'static Rule,
+    /// Where the entry it is about starts, and its length, when it is about
+    /// one entry.
+    pub(crate) entry: Option<(u64, u8)>,
+    /// The value the file has and the one read in its place, when the check
+    /// knows them. Boxed: most problems have neither, and a crafted file can
+    /// hold tens of thousands of problems.
+    pub(crate) values: Option<Box<FoundUsed>>,
     pub(crate) message: String,
+}
+
+/// The value a file has and the one a reader used in its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FoundUsed {
+    pub(crate) found: Option<String>,
+    pub(crate) used: Option<String>,
 }
 
 impl Problem {
@@ -31,12 +47,21 @@ impl Problem {
     }
 
     /// Where it is, in the terms an error gives a place: the IFD's index as
-    /// the message, and the byte the IFD starts at. See
+    /// the message, and the byte the IFD starts at, or the byte its entry
+    /// starts at when it is about one entry. See
     /// [`FieldglassError::location`](fieldglass_core::FieldglassError::location)
     /// and the [crate docs](crate#where-an-error-is).
     #[must_use]
     pub fn location(&self) -> FieldglassErrorLocation {
-        crate::parse::ifd_location(self.ifd, self.offset)
+        let at = self.entry.map_or(self.offset, |(at, _)| at);
+        crate::parse::ifd_location(self.ifd, at)
+    }
+
+    /// How many bytes from [`location`](Self::location)'s offset it covers:
+    /// the entry's 12 bytes (20 in BigTIFF) when it is about one entry.
+    #[must_use]
+    pub fn byte_length(&self) -> Option<u64> {
+        self.entry.map(|(_, len)| u64::from(len))
     }
 
     /// The tag it concerns, if it concerns one.
@@ -56,11 +81,96 @@ impl Problem {
     pub fn message(&self) -> &str {
         &self.message
     }
+
+    /// The rule the file broke: the one the check that found this enforces
+    /// (ADR-0022). Every rule is in [`RULES`].
+    #[must_use]
+    pub fn rule(&self) -> &'static Rule {
+        self.rule
+    }
+
+    /// The value the file has, when the check knows it.
+    #[must_use]
+    pub fn found(&self) -> Option<&str> {
+        self.values.as_ref().and_then(|v| v.found.as_deref())
+    }
+
+    /// The value read in its place, when the check knows it.
+    #[must_use]
+    pub fn used(&self) -> Option<&str> {
+        self.values.as_ref().and_then(|v| v.used.as_deref())
+    }
+
+    /// The problem as a reader-neutral [`Finding`] (ADR-0022): its rule,
+    /// [`Action::reader_action`], location and byte length, the tag as its
+    /// object, and the values found and used.
+    #[must_use]
+    pub fn finding(&self) -> Finding {
+        let mut finding = Finding::new(
+            self.rule,
+            self.action.reader_action(),
+            self.location(),
+            self.message.clone(),
+        );
+        if let Some(len) = self.byte_length() {
+            finding = finding.with_byte_length(len);
+        }
+        if let Some(tag) = self.tag {
+            finding = finding.with_object(format!("tag {tag}"));
+        }
+        if let Some(found) = self.found() {
+            finding = finding.with_found(found);
+        }
+        if let Some(used) = self.used() {
+            finding = finding.with_used(used);
+        }
+        finding
+    }
 }
 
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "IFD {}: {}", self.ifd, self.message)
+    }
+}
+
+/// The problems a reader keeps: at most
+/// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of each rule, in
+/// the order found, and a count of the rest by rule. A problem past the cap
+/// is counted and never built, so a crafted file of a million faults costs
+/// what the cap allows, not a record per fault.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Kept {
+    pub(crate) problems: Vec<Problem>,
+    /// Each rule's problems so far, kept or not, by the rule's address.
+    counts: Vec<(&'static Rule, u64)>,
+}
+
+impl Kept {
+    /// Keep the problem `build` makes, if `rule` has room; count it either
+    /// way.
+    pub(crate) fn offer(&mut self, rule: &'static Rule, build: impl FnOnce() -> Problem) {
+        let i = match self.counts.iter().position(|(r, _)| std::ptr::eq(*r, rule)) {
+            Some(i) => i,
+            None => {
+                self.counts.push((rule, 0));
+                self.counts.len() - 1
+            }
+        };
+        self.counts[i].1 += 1;
+        if self.counts[i].1 <= fieldglass_core::FINDINGS_PER_RULE as u64 {
+            self.problems.push(build());
+        }
+    }
+
+    /// How many problems of `rule` were found and not kept.
+    pub(crate) fn dropped(&self, rule: &Rule) -> u64 {
+        self.counts
+            .iter()
+            .find(|(r, _)| std::ptr::eq(*r, rule))
+            .map_or(0, |(_, n)| {
+                n.saturating_sub(fieldglass_core::FINDINGS_PER_RULE as u64)
+            })
     }
 }
 
@@ -71,10 +181,11 @@ pub enum Action {
     /// The tag's value could not be read: it runs past the end of the file,
     /// or has a type that can't hold what the tag means. Or it does not
     /// apply: a `Predictor` under a compression libtiff runs no predictor
-    /// with, such as an uncompressed or PackBits image. The entry
-    /// is still in [`Ifd::entries`](crate::Ifd::entries); the field that
-    /// reads the tag says what it would without the tag (`None`, or 1 for
-    /// the predictor). GDAL ignores the tag too.
+    /// with, such as an uncompressed or PackBits image. Or the entry is a
+    /// second one for a tag the IFD already has. The entry is still in
+    /// [`Ifd::entries`](crate::Ifd::entries); the field that reads the tag
+    /// says what it would without the tag (`None`, or 1 for the predictor),
+    /// or what the tag's first entry says. GDAL ignores the tag too.
     TagIgnored,
     /// The IFD's next-IFD offset leads to nothing this reader can read: an
     /// IFD that can't be read, one already read (a loop), or one past the
@@ -97,4 +208,242 @@ pub enum Action {
     /// band: a value with a fraction, which masks both the value rounded and
     /// the value truncated.
     TagRepaired,
+    /// The IFD's entries are not in ascending order by tag, or its GeoKeys
+    /// are not in ascending order by key. They are read as written, as
+    /// libtiff and libgeotiff read them.
+    ReadAsWritten,
+}
+
+impl Action {
+    /// What the reader did, in the terms every reader's [`Finding`] uses.
+    #[must_use]
+    pub fn reader_action(self) -> ReaderAction {
+        match self {
+            Self::TagIgnored | Self::ChainEnded => ReaderAction::Ignored,
+            Self::ByteCountsComputed | Self::TagRepaired => ReaderAction::Repaired,
+            Self::ReadAsWritten => ReaderAction::ReadAsWritten,
+        }
+    }
+}
+
+/// Every rule a [`Problem`] can cite, each once.
+pub static RULES: &[&Rule] = &[
+    &ENTRY_VALUE,
+    &TAG_ORDER,
+    &DUPLICATE_TAG,
+    &IFD_CHAIN,
+    &IFD_LIMIT,
+    &BYTE_COUNTS,
+    &PREDICTOR,
+    &COLOR_MAP,
+    &FILL_ORDER,
+    &GDAL_METADATA,
+    &GDAL_NODATA,
+    &GEOKEY_ORDER,
+];
+
+/// The edition of TIFF every TIFF rule cites.
+const TIFF_6: &str = "TIFF Revision 6.0, Final, June 3, 1992";
+
+/// The edition of GDAL whose GeoTIFF driver this crate reads GDAL's own tags
+/// as, and is checked against.
+const GDAL: &str = "GDAL 3.12";
+
+/// The edition of GeoTIFF the GeoTIFF rules cite.
+const GEOTIFF: &str = "OGC GeoTIFF Standard 1.1 (19-008r4)";
+
+/// TIFF 6.0, Section 2, where an IFD entry is defined and its sort order
+/// set (page 15).
+const TIFF_ENTRY: Reference = Reference::new(
+    "TIFF 6.0 Section 2, IFD Entry and its Types",
+    TIFF_6,
+    "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15",
+);
+
+/// TIFF 6.0, Section 2, Image File Directory (page 14).
+const TIFF_IFD: Reference = Reference::new(
+    "TIFF 6.0 Section 2, Image File Directory",
+    TIFF_6,
+    "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=14",
+);
+
+/// OGC GeoTIFF 1.1, requirements class TIFF, which holds requirements 1.5
+/// (tags sorted) and 1.6 (GeoKeys sorted).
+const GEOTIFF_TIFF_CLASS: &str =
+    "https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_tiff";
+
+/// An entry whose value can't be read: past the end of the file, or of a
+/// type that can't hold what its tag means.
+pub(crate) static ENTRY_VALUE: Rule = Rule::new(
+    "tiff.ifd.entry-value",
+    "An IFD entry's value lies inside the file and has a type that can hold \
+     what its tag means",
+    &[TIFF_ENTRY],
+);
+
+/// Entries out of ascending order by tag.
+pub(crate) static TAG_ORDER: Rule = Rule::new(
+    "tiff.ifd.tag-order",
+    "An IFD's entries are sorted in ascending order by tag",
+    &[
+        TIFF_ENTRY,
+        Reference::new(
+            "GeoTIFF 1.1 Requirement 1.5, TagSort",
+            GEOTIFF,
+            GEOTIFF_TIFF_CLASS,
+        ),
+    ],
+);
+
+/// A tag with more than one entry in an IFD.
+pub(crate) static DUPLICATE_TAG: Rule = Rule::new(
+    "tiff.ifd.duplicate-tag",
+    "An IFD holds one entry for a tag (inferred: TIFF defines each tag's \
+     value once and sorts entries by tag)",
+    &[TIFF_ENTRY],
+);
+
+/// [`Action::ChainEnded`] at an IFD that can't be read or one already read.
+pub(crate) static IFD_CHAIN: Rule = Rule::new(
+    "tiff.ifd.chain",
+    "Each IFD's next-IFD offset is 0 or the offset of another IFD, and the \
+     chain never returns to an IFD it has passed",
+    &[TIFF_IFD],
+);
+
+/// [`Action::ChainEnded`] at this reader's cap on IFDs. TIFF sets no limit,
+/// so the file broke no rule of TIFF's; the reference is where TIFF says a
+/// chain goes on until an offset of 0.
+pub(crate) static IFD_LIMIT: Rule = Rule::new(
+    "fieldglass.tiff.ifd-limit",
+    "Reader limit, not a TIFF rule: this reader reads at most 65,536 IFDs of \
+     one chain, where TIFF sets no limit",
+    &[TIFF_IFD],
+);
+
+/// [`Action::ByteCountsComputed`].
+pub(crate) static BYTE_COUNTS: Rule = Rule::new(
+    "tiff.ifd.byte-counts",
+    "Every strip or tile has a stored byte count that covers its data",
+    &[
+        Reference::new(
+            "TIFF 6.0 Section 8, StripByteCounts",
+            TIFF_6,
+            "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=40",
+        ),
+        Reference::new(
+            "TIFF 6.0 Section 15, TileByteCounts",
+            TIFF_6,
+            "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=68",
+        ),
+    ],
+);
+
+/// A predictor on blocks no predictor applies to.
+pub(crate) static PREDICTOR: Rule = Rule::new(
+    "tiff.predictor",
+    "Predictor is 1 unless the blocks are compressed with a scheme it applies to",
+    &[Reference::new(
+        "TIFF 6.0 Section 14, Predictor",
+        TIFF_6,
+        "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64",
+    )],
+);
+
+/// A `ColorMap` libtiff does not read.
+pub(crate) static COLOR_MAP: Rule = Rule::new(
+    "tiff.colormap",
+    "ColorMap holds 3 * 2**BitsPerSample unsigned 16-bit values",
+    &[Reference::new(
+        "TIFF 6.0 Section 5, ColorMap",
+        TIFF_6,
+        "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=23",
+    )],
+);
+
+/// A `FillOrder` TIFF does not define.
+pub(crate) static FILL_ORDER: Rule = Rule::new(
+    "tiff.fill-order",
+    "FillOrder is 1 or 2",
+    &[Reference::new(
+        "TIFF 6.0 Section 8, FillOrder",
+        TIFF_6,
+        "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=32",
+    )],
+);
+
+/// GDAL's metadata tag, read as GDAL reads it.
+pub(crate) static GDAL_METADATA: Rule = Rule::new(
+    "gdal.tiff.metadata",
+    "GDAL_METADATA (tag 42112) holds the well-formed XML GDAL's GeoTIFF \
+     driver writes",
+    &[Reference::new(
+        "GDAL GeoTIFF driver, Metadata",
+        GDAL,
+        "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#metadata",
+    )],
+);
+
+/// GDAL's no-data tag, read as GDAL reads it.
+pub(crate) static GDAL_NODATA: Rule = Rule::new(
+    "gdal.tiff.nodata",
+    "GDAL_NODATA (tag 42113): the band's no-data value, as GDAL's GeoTIFF \
+     driver documents it",
+    &[Reference::new(
+        "GDAL GeoTIFF driver, Nodata value",
+        GDAL,
+        "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#nodata-value",
+    )],
+);
+
+/// GeoKeys out of ascending order by key.
+pub(crate) static GEOKEY_ORDER: Rule = Rule::new(
+    "geotiff.geokey.order",
+    "The GeoKey directory's keys are sorted in ascending order by key",
+    &[Reference::new(
+        "GeoTIFF 1.1 Requirement 1.6, GeoKeySort",
+        GEOTIFF,
+        GEOTIFF_TIFF_CLASS,
+    )],
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every action maps to a reader action; inside this crate the match is
+    /// exhaustive, so a new action fails to compile until it is mapped.
+    #[test]
+    fn every_action_has_a_reader_action() {
+        let all = [
+            Action::TagIgnored,
+            Action::ChainEnded,
+            Action::ByteCountsComputed,
+            Action::TagRepaired,
+            Action::ReadAsWritten,
+        ];
+        let mapped: Vec<ReaderAction> = all.iter().map(|a| a.reader_action()).collect();
+        assert_eq!(
+            mapped,
+            [
+                ReaderAction::Ignored,
+                ReaderAction::Ignored,
+                ReaderAction::Repaired,
+                ReaderAction::Repaired,
+                ReaderAction::ReadAsWritten,
+            ]
+        );
+    }
+
+    /// Each rule is listed once, and cites at least one reference.
+    #[test]
+    fn every_listed_rule_is_listed_once_and_cites_a_reference() {
+        let mut ids: Vec<&str> = RULES.iter().map(|r| r.id()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), RULES.len(), "an id is listed twice");
+        for rule in RULES {
+            assert!(!rule.references().is_empty(), "{}", rule.id());
+        }
+    }
 }

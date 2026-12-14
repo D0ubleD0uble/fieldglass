@@ -211,6 +211,105 @@ enum ResamplingSchema {
     Bilinear,
 }
 
+/// The schema of `core`'s `Severity`, as a named definition.
+#[cfg(feature = "schema")]
+pub(crate) fn severity(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    generator.subschema_for::<SeveritySchema>()
+}
+
+/// The schema of `core`'s `ReaderAction`, as a named definition.
+#[cfg(feature = "schema")]
+pub(crate) fn reader_action(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    generator.subschema_for::<ReaderActionSchema>()
+}
+
+// `core`'s `Severity` as a schema consumer sees it, restated for the reason
+// `ScaleModeSchema` is, and held to `Severity::ALL` by
+// `the_restated_finding_vocabularies_match_core`. Its doc is what a host
+// reads.
+/// How bad a finding is: what the reader's action implies.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(rename = "Severity")]
+#[serde(rename_all = "snake_case")]
+#[allow(dead_code)] // Only its schema is read.
+enum SeveritySchema {
+    /// The reader refused what the finding is about: the file, a message, an
+    /// array. Nothing of it was read.
+    Fatal,
+    /// The input was wrong and the reader read it anyway, by changing or
+    /// leaving out part of it. What was read is not exactly what the file
+    /// says.
+    Repaired,
+    /// The input breaks a rule but was read as written.
+    Suspicious,
+}
+
+// `core`'s `ReaderAction`, restated as `SeveritySchema` is.
+/// What a reader did about a finding.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(rename = "ReaderAction")]
+#[serde(rename_all = "snake_case")]
+#[allow(dead_code)] // Only its schema is read.
+enum ReaderActionSchema {
+    /// Refused it, with an error.
+    Refused,
+    /// Read it with a value it worked out in place of the one the file has.
+    Repaired,
+    /// Read past it: a value, a tag or the rest of a chain left out.
+    Ignored,
+    /// Read it as written.
+    ReadAsWritten,
+}
+
+#[cfg(all(test, feature = "schema"))]
+mod finding_tests {
+    use super::*;
+
+    /// The names a schema enum lists, in order.
+    fn names<T: schemars::JsonSchema>() -> Vec<String> {
+        let schema = schemars::SchemaGenerator::default().root_schema_for::<T>();
+        let json = serde_json::to_value(&schema).expect("a schema is JSON");
+        let members = json["oneOf"]
+            .as_array()
+            .or_else(|| json["enum"].as_array())
+            .expect("an enum schema")
+            .clone();
+        members
+            .iter()
+            .map(|m| {
+                m.as_str()
+                    .or_else(|| m["const"].as_str())
+                    .or_else(|| m["enum"][0].as_str())
+                    .expect("a name")
+                    .to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_restated_finding_vocabularies_match_core() {
+        let severities: Vec<String> = fieldglass_core::Severity::ALL
+            .iter()
+            .map(|s| s.name().to_string())
+            .collect();
+        assert_eq!(names::<SeveritySchema>(), severities);
+        let actions: Vec<String> = fieldglass_core::ReaderAction::ALL
+            .iter()
+            .map(|a| a.name().to_string())
+            .collect();
+        assert_eq!(names::<ReaderActionSchema>(), actions);
+        // And the names are what serde writes.
+        for a in fieldglass_core::ReaderAction::ALL {
+            assert_eq!(serde_json::to_value(a).unwrap(), a.name());
+        }
+        for s in fieldglass_core::Severity::ALL {
+            assert_eq!(serde_json::to_value(s).unwrap(), s.name());
+        }
+    }
+}
+
 #[cfg(all(
     test,
     feature = "schema",
