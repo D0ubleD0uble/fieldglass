@@ -346,6 +346,14 @@ fn every_unplaceable_message_decodes() {
             match info.placement {
                 Unplaceable => {
                     unplaceable += 1;
+                    if info.placement_refusal.is_some() || info.supports.source_view == Some(false)
+                    {
+                        wrong.push(format!(
+                            "  {label}#{i} is unplaceable but says it is refused ({:?}) or \
+                             has no source view ({:?})",
+                            info.placement_refusal, info.supports.source_view
+                        ));
+                    }
                     if let Err(e) = decoded {
                         wrong.push(format!(
                             "  {label}#{i} is unplaceable and does not decode: {e}"

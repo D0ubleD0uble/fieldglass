@@ -874,7 +874,10 @@ api_type! {
         /// [`MessageInfo`] and by `Session::place_message`: its `Lo` is all
         /// ones, or its grid point position or a scanning-mode bit is one its
         /// table reserves or codes missing. Its declared
-        /// [`MessageInfo::grid`] is still the HEALPix one, `no_raster`.
+        /// [`MessageInfo::grid`] is still the HEALPix one, `no_raster`, and
+        /// its `supports` is empty too. A grid point position in code table
+        /// 3.8's range for local use (192-254) is a defined value, so it is
+        /// [`Unsupported`](Self::Unsupported), not this.
         Refused,
     }
 
@@ -3576,8 +3579,10 @@ mod tests {
             Placement::GridUnresolved => 5,
             Placement::Refused => 6,
         };
+        // How many arms the match above has. Bump it with any new arm.
+        const VARIANTS: usize = 7;
         let ranks: Vec<usize> = Placement::ALL.iter().map(|&p| rank(p)).collect();
-        assert_eq!(ranks, (0..=rank(Placement::Refused)).collect::<Vec<_>>());
+        assert_eq!(ranks, (0..VARIANTS).collect::<Vec<_>>());
         for p in Placement::ALL.iter().copied() {
             assert_eq!(
                 serde_json::to_value(p).expect("serializes"),

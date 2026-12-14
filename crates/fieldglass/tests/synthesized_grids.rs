@@ -473,6 +473,13 @@ fn the_refused_healpix_fixture_reports_refused_and_unsupported() {
         assert!(why.contains(names), "#{i}: {why}");
         assert!(!info.reprojectable, "#{i}");
         assert_eq!(info.supports.source_view, Some(false), "#{i}");
+        let declared = info.grid.as_ref().expect("declared");
+        assert_eq!(
+            declared.supports.source_view,
+            Some(false),
+            "#{i}: the declared grid too"
+        );
+        assert_eq!(declared.supports, info.supports, "#{i}");
         assert_eq!(info.grid_turned, None, "#{i}");
 
         let listing = session.message_listing(i).expect("listed");

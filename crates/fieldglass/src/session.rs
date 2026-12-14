@@ -6806,6 +6806,12 @@ fn grib2_message(
             Placement::NoRaster,
         ),
     };
+    // Nothing draws it in any form, so the declared grid offers nothing
+    // either, its source view included (#2119).
+    let mut grid = grid;
+    if refused.is_some() {
+        grid.supports = GridSupport::default();
+    }
     let grid_turned = match &msg.gds().template {
         fieldglass_grib2::GridTemplate::Healpix(t) => t.turned_note(),
         _ => None,
