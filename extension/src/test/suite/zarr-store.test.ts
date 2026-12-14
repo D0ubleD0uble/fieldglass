@@ -149,8 +149,9 @@ suite("Zarr store", () => {
   test("the command given a folder opens that store without the picker", async () => {
     await provider();
     const before = vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
-    // A picker would return at once here and open nothing, so the failure
-    // reads "a panel opened" with 0 !== 1.
+    // A picker would either return at once and open nothing, failing as
+    // "a panel opened" with 0 !== 1, or wait for a choice nobody makes and
+    // fail on mocha's timeout. It fails either way.
     await vscode.commands.executeCommand(
       FieldglassEditorProvider.openStoreCommand,
       vscode.Uri.file(storePath("cf_v3")),

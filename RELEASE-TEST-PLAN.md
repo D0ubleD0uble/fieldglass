@@ -1255,6 +1255,13 @@ folder opens it without the picker, and that the menu entry is contributed for
 - [ ] **Other folders and files don't get it.** Right-click an ordinary folder
       and a file. Neither menu has the entry. *Fieldglass: Open Zarr Store...*
       from the command palette still asks for a folder.
+- [ ] **The suffix is matched in any case.** Copy `air_v3.zarr` to
+      `Store.ZARR` and right-click it. The entry is in the menu and opens the
+      store. Failure looks like no entry (VS Code itself evaluates the `when`
+      clause, so no test sees it).
+- [ ] **A selection opens each store.** Select `air_v3.zarr` and `air_v2.zarr`
+      together, right-click one and choose the entry. Both stores open, each
+      in its own tab. Failure looks like one tab, or the picker.
 
 ---
 
