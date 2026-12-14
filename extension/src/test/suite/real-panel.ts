@@ -111,6 +111,9 @@ export interface PageState {
   /** The Vectors row's note on whether the pair is a u/v pair (#1049), `null`
    *  for a panel with no Vectors row. */
   vectorPairNote: string | null;
+  /** The note beside the colormap picker on why the map has its colors
+   *  (#1972), `null` while it is hidden. */
+  paletteNote: string | null;
   /** The Vectors row's drawn height and the height of one control in it
    *  (#1309), `null` for a panel with no Vectors row on screen. */
   vectorRow: { height: number; control: number } | null;
@@ -1088,6 +1091,7 @@ const DRIVER = `
         vectorNote: vectors ? byId('vector-note').textContent : null,
         vectorNoteShown: vectors ? seen(byId('vector-note')) === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
+        paletteNote: byId('palette-note') && !byId('palette-note').hidden ? byId('palette-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0
           ? {

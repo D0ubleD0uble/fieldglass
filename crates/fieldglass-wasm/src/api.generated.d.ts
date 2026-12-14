@@ -2893,6 +2893,49 @@ export type OutOfRange =
   | "clamp";
 
 /**
+ * The palette a field is drawn with when the user has chosen none, and
+ * why: what `default_palette` answers (#1972).
+ *
+ * A host applies it only where the user has not chosen: the colormap
+ * when none is picked, and the range when neither end and no center is
+ * given and the scale is linear. `PaletteDefault::apply_to_render` and
+ * `PaletteDefault::apply_to_palette` are that rule for each options type.
+ */
+export interface PaletteDefault {
+  /**
+   * The colormap's name, one of `fieldglass::colormaps()`.
+   */
+  colormap: string;
+  /**
+   * Why the field has a default of its own.
+   */
+  reason: PaletteReason;
+  /**
+   * The low end of the range to draw over, or `null` to take it from
+   * the data. `0` for a direction.
+   */
+  rangeMin: number | null;
+  /**
+   * The high end, as `range_min`. `360` for a
+   * direction.
+   */
+  rangeMax: number | null;
+  /**
+   * The value the range is centered on, or `null` for none: `0` for a
+   * difference, so the range is symmetric about it and its middle
+   * color sits on "no change".
+   */
+  rangeCenter: number | null;
+  /**
+   * Why, worded for the legend beside the map's name: `diverging,
+   * centered on 0: difference` or `cyclic: direction`. Display
+   * wording, which can change in any release; branch on
+   * `reason`.
+   */
+  note: string;
+}
+
+/**
  * Color, decided once in Rust and exported as data.
  */
 export interface PaletteOptions {
@@ -2930,6 +2973,88 @@ export interface PaletteOptions {
    * Linear or log10. Left out or `null`, linear.
    */
   scale?: ScaleMode | null;
+}
+
+/**
+ * Why a field has a default palette of its own (#1972).
+ *
+ * A host shows it beside the legend, so a user who sees a map they did
+ * not choose knows why. A later release may add a reason, as the full
+ * classifier of #1063 would; a host keeps a wording for one it does not
+ * know.
+ */
+export type PaletteReason =
+  /**
+   * A difference of two fields, A − B or B − A: signed about zero, so
+   * it is drawn diverging, centered on 0.
+   */
+  | "difference"
+  /**
+   * A direction, such as the direction a wind blows from: an angle on
+   * a circle, so it is drawn with a cyclic map, on which 359° sits
+   * beside 1°.
+   */
+  | "direction";
+
+/**
+ * What `default_palette` reads about a field: its units, its CF
+ * `standard_name`, the name its GRIB parameter table gives it, what was done
+ * to make it, and the combine that made it, each `None` when there is none.
+ *
+ * A host fills it from what it already holds: `MessageInfo::units`,
+ * `MessageInfo::parameter` and `MessageInfo::fingerprint` for a GRIB
+ * message; `VariableInfo::units`, `standard_name`, `long_name`,
+ * `valid_range` and `cell_methods` for a variable; and the Compare
+ * operation's wire tag when the map is a combine. It passes them as read:
+ * `default_palette` makes every judgment itself.
+ *
+ * `#[non_exhaustive]`: build one with `Default` and the `with_*` setters.
+ */
+export interface PaletteSubject {
+  /**
+   * The variable's CF `cell_methods` (`VariableInfo::cell_methods`),
+   * which says the same for a NetCDF or Zarr variable. `None` for a GRIB
+   * message, or a variable that states none.
+   */
+  cellMethods?: string | null;
+  /**
+   * The combine the field came from, as one of the `value` tags
+   * `fieldglass::combine_ops` lists (`"a_minus_b"`), or `None` for a field
+   * as read. A combine's result is judged by the combine alone.
+   */
+  combineOp?: string | null;
+  /**
+   * The GRIB message's fingerprint (`MessageInfo::fingerprint`), whose
+   * product template and time-range codes say whether the message is a
+   * statistic that is not a value of its parameter, such as a spread.
+   * `None` for a variable. Declared as a message listing returns it, every
+   * key present, since a host passes that back unchanged.
+   */
+  fingerprint?: MessageFingerprint | null;
+  /**
+   * The variable's `long_name`, read in place of the `standard_name` when
+   * it has none.
+   */
+  longName?: string | null;
+  /**
+   * The parameter's name, as its GRIB table gives it
+   * (`MessageInfo::parameter`).
+   */
+  parameter?: string | null;
+  /**
+   * The variable's CF `standard_name`. A GRIB message has none.
+   */
+  standardName?: string | null;
+  /**
+   * The field's units, as the message or the variable states them.
+   */
+  units?: string | null;
+  /**
+   * The variable's valid range in physical units, low end first
+   * (`VariableInfo::valid_range`). A direction whose range is one turn
+   * (−180 to 180, say) is drawn over it rather than over 0 to 360.
+   */
+  validRange?: [number, number] | null;
 }
 
 /**
@@ -3913,6 +4038,32 @@ export interface VariableInfo {
    * none (#775).
    */
   units: string | null;
+  /**
+   * The variable's CF `standard_name`, trimmed, or `None` when it
+   * states none or a blank one. What a host passes as
+   * `PaletteSubject::standard_name` for the variable's default palette
+   * (#1972).
+   */
+  standardName: string | null;
+  /**
+   * The variable's `long_name`, trimmed, or `None` when it states none
+   * or a blank one: `PaletteSubject::long_name` (#1972).
+   */
+  longName: string | null;
+  /**
+   * The variable's valid range in physical units, low end first:
+   * `valid_range`, or `valid_min` and `valid_max`, unpacked by
+   * `scale_factor` and `add_offset` as its values are. `None` unless
+   * both ends are stated. `PaletteSubject::valid_range` (#1972).
+   */
+  validRange: [number, number] | null;
+  /**
+   * The variable's CF `cell_methods` (§7.3) as written, trimmed, or
+   * `None` when it states none or a blank one: what was done to make
+   * its values, such as `time: mean`. `PaletteSubject::cell_methods`
+   * (#1972).
+   */
+  cellMethods: string | null;
   /**
    * Which axis the file's own conventions say is latitude, when they say
    * so. `None` for a WRF or satellite file, whose horizontal axes are

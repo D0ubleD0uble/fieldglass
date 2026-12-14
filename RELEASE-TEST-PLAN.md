@@ -290,6 +290,7 @@ Each file is opened once; this is where its checks are.
 | `B: samples/rtofs_ice.nc` | 16, 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
+| `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
 
 ---
 
@@ -1436,6 +1437,56 @@ file page).
       shows 512 boxes and `… (99488 more)`, and the page scrolls without
       stalling. `pair` shows `a` and `b`. Failure looks like the page hanging
       as it opens, or an empty box with nothing in it.
+
+## 26. A difference is drawn diverging about 0, a direction in a colormap that wraps (#1972)
+
+That the range is ±max|value| with 0 at the middle color, that 0° and 360°
+(and 0.1° and 359.9°) get neighboring colors, and that a picked colormap or
+range wins, are held by `crates/fieldglass/tests/palette_defaults.rs` and
+`extension/src/test/suite/palette-defaults.test.ts` on these fixtures. What
+no test sees is whether the maps read well.
+
+**`F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`** (message 0
+a 10 m wind direction circling a low at 50°N 180°E; messages 1 and 2 two 2 m
+temperatures whose difference 1 − 2 runs from −3 to 8 K; messages 3 and 4 a
+spread and a standard deviation of the direction, message 5 its mean,
+message 6 its change over 6 hours, message 7 the probability it is above
+180).
+
+- [ ] **priority. The difference has a neutral middle.** Draw message 1,
+      turn on Compare with A − B and Field B message 2. The picker reads
+      Balance with "Balance (diverging, centered on 0: difference)" beside
+      it, the color bar runs from −8 to 8, and the cells with no change are
+      the pale middle of the bar, with the bump that warmed in red and the one
+      that cooled in blue. Failure looks like viridis, or a bar from −3 to 8 whose
+      middle is not 0.
+- [ ] **Compare off goes back.** Turn Compare off. The temperature is drawn
+      in Viridis over its own range, and the note is gone.
+- [ ] **priority. The direction has no seam.** Draw message 0. The picker
+      reads Phase with "Phase (cyclic: direction)", the bar runs from 0 to
+      360, and the colors turn smoothly all the way round the low. Failure
+      looks like a hard line where the wind turns through north, as viridis
+      draws one.
+- [ ] **A pick is kept.** Pick Plasma: the map is redrawn in Plasma and the
+      note goes. Reload the window: the panel comes back in Plasma.
+- [ ] **A spread of a direction is not drawn as one.** Draw message 3. The
+      picker reads Viridis with no note, over about 5 to 60. Message 4 the
+      same, message 6 the same over about -55 to 55, and message 7 over 0
+      to 100. Message 5, the mean, reads Phase. Failure looks like Phase on
+      message 3, 4, 6 or 7.
+
+**`F: crates/fieldglass/tests/fixtures/palette_wind_from_direction.nc`**
+
+- [ ] **priority. A direction from -180 to 180 has no seam either.** Draw
+      `cdir`. The picker reads Phase and the bar runs from -180 to 180, and
+      the colors turn smoothly round the low with no flat patch where the
+      bearings are negative. Failure looks like a bar from 0 to 360 with
+      half the map in one color.
+- [ ] **A long name is enough.** Draw `mwd`. The picker reads Phase over 0
+      to 360.
+- [ ] **Cell methods are read.** Draw `wdir_sd`, named as `wdir` is but
+      with `cell_methods = "time: standard_deviation"`. The picker reads
+      Viridis with no note, over about 5 to 60. Failure looks like Phase.
 
 ---
 

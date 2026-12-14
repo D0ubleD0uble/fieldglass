@@ -31372,6 +31372,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 3,
           "defaultYDim": 2,
@@ -31398,15 +31399,22 @@
           ],
           "dtype": "float",
           "index": 0,
+          "longName": "Extended reconstructed sea surface temperature",
           "name": "sst",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": "sea_surface_temperature",
           "units": "degree_C",
           "unreadable": null,
+          "validRange": [
+            -3.0,
+            45.0
+          ],
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 3,
           "defaultYDim": 2,
@@ -31433,11 +31441,17 @@
           ],
           "dtype": "float",
           "index": 1,
+          "longName": "Extended reconstructed SST anomalies",
           "name": "ssta",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "degree_C",
           "unreadable": null,
+          "validRange": [
+            -12.0,
+            12.0
+          ],
           "wholeNumbers": false
         }
       ]
@@ -32590,6 +32604,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 3,
           "defaultYDim": 2,
@@ -32616,15 +32631,22 @@
           ],
           "dtype": "short",
           "index": 0,
+          "longName": "Sea ice concentration",
           "name": "ice",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "%",
           "unreadable": null,
+          "validRange": [
+            0.0,
+            0.9999999776482582
+          ],
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 3,
           "defaultYDim": 2,
@@ -32651,11 +32673,17 @@
           ],
           "dtype": "short",
           "index": 1,
+          "longName": "Daily sea surface temperature",
           "name": "sst",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "Celsius",
           "unreadable": null,
+          "validRange": [
+            -2.9999999329447746,
+            44.99999899417162
+          ],
           "wholeNumbers": false
         }
       ]
@@ -33580,6 +33608,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 2,
           "defaultYDim": 1,
@@ -33602,11 +33631,14 @@
           ],
           "dtype": "short",
           "index": 0,
+          "longName": null,
           "name": "band_data",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         }
       ]
@@ -34536,6 +34568,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 2,
           "defaultYDim": 1,
@@ -34558,11 +34591,14 @@
           ],
           "dtype": "float",
           "index": 0,
+          "longName": null,
           "name": "band_data",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         }
       ]
@@ -42757,6 +42793,7 @@
       },
       "expect": {
         "attributesNotRead": null,
+        "cellMethods": null,
         "coordinatesNotWritten": null,
         "defaultXDim": 1,
         "defaultYDim": 0,
@@ -42775,11 +42812,14 @@
         ],
         "dtype": "float",
         "index": 2,
+        "longName": null,
         "name": "forecast/t2m",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "K",
         "unreadable": null,
+        "validRange": null,
         "wholeNumbers": false
       }
     },
@@ -42823,6 +42863,7 @@
       },
       "expect": {
         "attributesNotRead": null,
+        "cellMethods": null,
         "coordinatesNotWritten": null,
         "defaultXDim": 1,
         "defaultYDim": 0,
@@ -42841,11 +42882,14 @@
         ],
         "dtype": "float",
         "index": 0,
+        "longName": null,
         "name": "analysis/t2m",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "K",
         "unreadable": null,
+        "validRange": null,
         "wholeNumbers": false
       }
     },
@@ -42889,6 +42933,7 @@
       },
       "expect": {
         "attributesNotRead": null,
+        "cellMethods": null,
         "coordinatesNotWritten": null,
         "defaultXDim": 1,
         "defaultYDim": 0,
@@ -42907,11 +42952,14 @@
         ],
         "dtype": "float",
         "index": 3,
+        "longName": null,
         "name": "msl",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "Pa",
         "unreadable": null,
+        "validRange": null,
         "wholeNumbers": false
       }
     },
@@ -42955,6 +43003,7 @@
       },
       "expect": {
         "attributesNotRead": null,
+        "cellMethods": null,
         "coordinatesNotWritten": null,
         "defaultXDim": 1,
         "defaultYDim": 0,
@@ -42973,11 +43022,14 @@
         ],
         "dtype": "float",
         "index": 3,
+        "longName": null,
         "name": "msl",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "Pa",
         "unreadable": null,
+        "validRange": null,
         "wholeNumbers": false
       }
     },
@@ -43115,6 +43167,7 @@
       },
       "expect": {
         "attributesNotRead": null,
+        "cellMethods": null,
         "coordinatesNotWritten": null,
         "defaultXDim": 1,
         "defaultYDim": 0,
@@ -43133,11 +43186,14 @@
         ],
         "dtype": "float",
         "index": 0,
+        "longName": null,
         "name": "PRODUCT/SUPPORT_DATA/surface_altitude",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "m",
         "unreadable": null,
+        "validRange": null,
         "wholeNumbers": false
       }
     },
@@ -43181,6 +43237,7 @@
       },
       "expect": {
         "attributesNotRead": null,
+        "cellMethods": null,
         "coordinatesNotWritten": null,
         "defaultXDim": 3,
         "defaultYDim": 2,
@@ -43207,11 +43264,17 @@
         ],
         "dtype": "float",
         "index": 0,
+        "longName": "Extended reconstructed sea surface temperature",
         "name": "sst",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": "sea_surface_temperature",
         "units": "degree_C",
         "unreadable": null,
+        "validRange": [
+          -3.0,
+          45.0
+        ],
         "wholeNumbers": false
       }
     },
@@ -51137,6 +51200,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 1,
           "defaultYDim": 0,
@@ -51155,15 +51219,19 @@
           ],
           "dtype": "float",
           "index": 0,
+          "longName": null,
           "name": "all_nan",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 1,
           "defaultYDim": 0,
@@ -51182,15 +51250,19 @@
           ],
           "dtype": "float",
           "index": 1,
+          "longName": null,
           "name": "hole",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 1,
           "defaultYDim": 0,
@@ -51209,15 +51281,19 @@
           ],
           "dtype": "float",
           "index": 2,
+          "longName": null,
           "name": "infinite_end",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 1,
           "defaultYDim": 0,
@@ -51236,15 +51312,19 @@
           ],
           "dtype": "float",
           "index": 3,
+          "longName": null,
           "name": "placed",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 1,
           "defaultYDim": 0,
@@ -51263,11 +51343,14 @@
           ],
           "dtype": "float",
           "index": 4,
+          "longName": null,
           "name": "masked",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         }
       ]
@@ -51633,6 +51716,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 2,
           "defaultYDim": 1,
@@ -51655,15 +51739,19 @@
           ],
           "dtype": "float",
           "index": 0,
+          "longName": null,
           "name": "pr",
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
+          "standardName": null,
           "units": "mm",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 2,
           "defaultYDim": 1,
@@ -51686,11 +51774,14 @@
           ],
           "dtype": "float",
           "index": 1,
+          "longName": null,
           "name": "tas",
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         }
       ]
@@ -51878,6 +51969,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 2,
           "defaultYDim": 1,
@@ -51900,15 +51992,19 @@
           ],
           "dtype": "float",
           "index": 0,
+          "longName": null,
           "name": "t",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 2,
           "defaultYDim": 1,
@@ -51931,15 +52027,19 @@
           ],
           "dtype": "float",
           "index": 1,
+          "longName": null,
           "name": "u",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         },
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 2,
           "defaultYDim": 1,
@@ -51962,11 +52062,14 @@
           ],
           "dtype": "float",
           "index": 2,
+          "longName": null,
           "name": "v",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": false
         }
       ]
@@ -52225,6 +52328,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 1,
           "defaultYDim": 0,
@@ -52243,11 +52347,14 @@
           ],
           "dtype": "int",
           "index": 0,
+          "longName": null,
           "name": "dset_szip",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": null,
+          "validRange": null,
           "wholeNumbers": true
         }
       ]
@@ -52293,6 +52400,7 @@
       "expect": [
         {
           "attributesNotRead": null,
+          "cellMethods": null,
           "coordinatesNotWritten": null,
           "defaultXDim": 1,
           "defaultYDim": 0,
@@ -52311,9 +52419,11 @@
           ],
           "dtype": "float",
           "index": 0,
+          "longName": null,
           "name": "bz",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": {
             "cause": {
@@ -52322,6 +52432,7 @@
             },
             "reason": "unsupported: HDF5 filter id 307 is not supported (only deflate, shuffle, fletcher32, zstd, and szip are decoded)"
           },
+          "validRange": null,
           "wholeNumbers": false
         }
       ]

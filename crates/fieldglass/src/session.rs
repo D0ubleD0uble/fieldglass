@@ -1423,6 +1423,14 @@ fn listing(
                 dtype: dtype_name(&v.element_type),
                 whole_numbers: whole_numbers(source, &v),
                 units: array_units(source, &v.name),
+                standard_name: array_text(source, &v.name, "standard_name")
+                    .map(|s| s.trim().to_string()),
+                long_name: array_text(source, &v.name, "long_name").map(|s| s.trim().to_string()),
+                valid_range: source.array(&v.name).and_then(|d| {
+                    fieldglass_core::CfUnpacking::from_attributes(&d.attributes).valid_range()
+                }),
+                cell_methods: array_text(source, &v.name, "cell_methods")
+                    .map(|s| s.trim().to_string()),
                 detected_y_dim: v.detected_y_dim.and_then(|d| u32::try_from(d).ok()),
                 detected_x_dim: v.detected_x_dim.and_then(|d| u32::try_from(d).ok()),
                 default_y_dim: u32::try_from(default_y).unwrap_or(u32::MAX),

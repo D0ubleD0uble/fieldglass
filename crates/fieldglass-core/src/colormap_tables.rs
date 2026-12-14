@@ -19,17 +19,21 @@
 //! - `rdbu`, `brbg` — Apache-style license, Copyright Cynthia Brewer, Mark
 //!   Harrower and The Pennsylvania State University. Color specifications and
 //!   designs developed by Cynthia Brewer (<https://colorbrewer2.org/>).
+//! - `balance`, `phase` — MIT, Copyright (c) 2015 Kristen M. Thyng, from
+//!   cmocean (<https://github.com/matplotlib/cmocean>) 4.0.3.
+//!   `phase` is cyclic: its first and last anchors are the same color.
 //! - `grayscale` — a plain black-to-white ramp, not derived from any source.
 //!
 //! The Apache-licensed sources ask for an attribution notice in end-user
-//! documentation, and ParaView's BSD license asks that a binary reproduce its
-//! copyright notice, conditions and disclaimer. Those notices are in the
+//! documentation, ParaView's BSD license asks that a binary reproduce its
+//! copyright notice, conditions and disclaimer, and cmocean's MIT license asks
+//! that its notice travel with every copy. Those notices are in the
 //! README's license section and in each package's `NOTICE`: the npm package's,
 //! the extension's and this crate's own.
 //! `data_notices.rs` lists every table's notice, and its tests fail until a
 //! new colormap has an entry there.
 //!
-//! Generated against matplotlib 3.11.1.
+//! Generated against matplotlib 3.11.1 and cmocean 4.0.3.
 
 use std::borrow::Cow;
 
@@ -85,6 +89,18 @@ pub(crate) const COLORMAPS: &[Colormap] = &[
         label: Cow::Borrowed("Cool–Warm"),
         kind: ColormapKind::Diverging,
         anchors: Cow::Borrowed(&COOLWARM),
+    },
+    Colormap {
+        name: Cow::Borrowed("balance"),
+        label: Cow::Borrowed("Balance"),
+        kind: ColormapKind::Diverging,
+        anchors: Cow::Borrowed(&BALANCE),
+    },
+    Colormap {
+        name: Cow::Borrowed("phase"),
+        label: Cow::Borrowed("Phase"),
+        kind: ColormapKind::Cyclic,
+        anchors: Cow::Borrowed(&PHASE),
     },
 ];
 
@@ -329,4 +345,78 @@ const COOLWARM: [[f64; 3]; 33] = [
     [0.790562, 0.231397, 0.216242],
     [0.746838, 0.140021, 0.179996],
     [0.705673, 0.015556, 0.150233],
+];
+
+/// `balance` anchors — MIT (cmocean, Kristen M. Thyng).
+const BALANCE: [[f64; 3]; 33] = [
+    [0.093176, 0.111173, 0.261512],
+    [0.124216, 0.154245, 0.358482],
+    [0.149035, 0.195254, 0.463604],
+    [0.161446, 0.236569, 0.576466],
+    [0.144619, 0.283370, 0.689330],
+    [0.062522, 0.349520, 0.744956],
+    [0.057398, 0.417035, 0.739588],
+    [0.138043, 0.476869, 0.731330],
+    [0.221076, 0.532453, 0.728193],
+    [0.304862, 0.585380, 0.729990],
+    [0.395803, 0.635413, 0.736206],
+    [0.495021, 0.682091, 0.749559],
+    [0.594360, 0.727548, 0.772692],
+    [0.689676, 0.774302, 0.803936],
+    [0.781279, 0.823703, 0.841227],
+    [0.869872, 0.876668, 0.883388],
+    [0.945024, 0.926727, 0.923202],
+    [0.912941, 0.852215, 0.835734],
+    [0.887234, 0.778458, 0.745426],
+    [0.864286, 0.705823, 0.654434],
+    [0.842623, 0.634005, 0.563706],
+    [0.821205, 0.562528, 0.474134],
+    [0.799178, 0.490744, 0.386822],
+    [0.775770, 0.417726, 0.303483],
+    [0.750132, 0.342038, 0.227530],
+    [0.720505, 0.261824, 0.167768],
+    [0.681251, 0.179001, 0.141868],
+    [0.625412, 0.106126, 0.148308],
+    [0.553722, 0.061446, 0.160678],
+    [0.471469, 0.055438, 0.158280],
+    [0.387566, 0.056647, 0.136960],
+    [0.305844, 0.049277, 0.103957],
+    [0.236056, 0.035297, 0.069437],
+];
+
+/// `phase` anchors — MIT (cmocean, Kristen M. Thyng).
+const PHASE: [[f64; 3]; 33] = [
+    [0.658308, 0.469939, 0.049413],
+    [0.703812, 0.439453, 0.106387],
+    [0.744038, 0.407172, 0.156543],
+    [0.779487, 0.372815, 0.207687],
+    [0.810445, 0.335882, 0.263072],
+    [0.836773, 0.295713, 0.325662],
+    [0.857457, 0.252094, 0.398416],
+    [0.870373, 0.206680, 0.483160],
+    [0.872591, 0.166185, 0.578329],
+    [0.861607, 0.146214, 0.676835],
+    [0.836934, 0.161108, 0.768040],
+    [0.800125, 0.203015, 0.843375],
+    [0.753424, 0.255361, 0.899179],
+    [0.698667, 0.308759, 0.935545],
+    [0.636852, 0.359561, 0.954059],
+    [0.568090, 0.406650, 0.956070],
+    [0.491990, 0.449706, 0.941785],
+    [0.408841, 0.488161, 0.910543],
+    [0.321912, 0.520685, 0.862792],
+    [0.239322, 0.545824, 0.802694],
+    [0.171942, 0.563517, 0.737535],
+    [0.126222, 0.575514, 0.673331],
+    [0.096568, 0.584234, 0.611819],
+    [0.069635, 0.591537, 0.550635],
+    [0.045551, 0.598018, 0.485098],
+    [0.065608, 0.602833, 0.410438],
+    [0.142380, 0.603831, 0.323267],
+    [0.249044, 0.597275, 0.223078],
+    [0.368179, 0.578986, 0.125801],
+    [0.467650, 0.553364, 0.068768],
+    [0.543825, 0.526180, 0.052752],
+    [0.607506, 0.497480, 0.052372],
+    [0.658308, 0.469939, 0.049413],
 ];
