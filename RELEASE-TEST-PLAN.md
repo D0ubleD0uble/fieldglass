@@ -1280,6 +1280,41 @@ folder opens it without the picker, and that the menu entry is contributed for
 
 ---
 
+## 20. Open in Fieldglass from the Explorer menu for TIFF files (#1980)
+
+`extension/src/test/suite/geotiff.test.ts` holds that the command given a
+file opens it in the TIFF editor, that a selection opens each TIFF in it and
+names what it skipped, and that the menu entry is contributed for `.tif` and
+`.tiff` files. What no test sees is VS Code's right-click menu.
+
+**`F: crates/fieldglass-geotiff/tests/fixtures/strips_le_f32.tif`** (the
+CHIRPS crop) **and `scaled_i16_3band.tif`.**
+
+- [ ] **The menu offers it on a TIFF.** Right-click `strips_le_f32.tif` in
+      the Explorer. *Open in Fieldglass* is in the menu, and choosing it
+      opens the file in the Fieldglass Viewer, drawing its map. Failure looks
+      like no entry, or the file opening as an image or as binary.
+- [ ] **Other files and folders don't get it.** Right-click a `.nc` file, a
+      `.json` file and a folder. None of the menus has the entry, and the
+      command palette doesn't list *Fieldglass: Open in Fieldglass*.
+- [ ] **A folder named like a TIFF doesn't get it.** Make a folder named
+      `x.tif` and right-click it. The menu has no *Open in Fieldglass*.
+      Failure looks like the entry, which would then refuse the folder.
+- [ ] **A TIFF's suffix is matched in any case.** Copy `strips_le_f32.tif`
+      to `CHIRPS.TIFF` and right-click it. The entry is in the menu and opens the
+      file. Failure looks like no entry (VS Code evaluates the `when` clause
+      itself, so no test sees it).
+- [ ] **A selection opens each file.** Select both fixtures, right-click one
+      and choose the entry. Each opens in its own tab. Failure looks like one
+      tab, the second replacing the first.
+- [ ] **A remote window offers it too.** If a Remote-SSH, WSL or Dev
+      Containers window is at hand, open the fixtures folder there and
+      right-click `strips_le_f32.tif`. The entry is in the menu and opens the
+      file, as *Open With…* does there. Failure looks like no entry. Without
+      a remote window, record this step as not run.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
