@@ -13,7 +13,7 @@
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fieldglass::{DecodeOptions, Session};
 use fieldglass_core::bytes::{MemoryObjects, ObjectSource};
@@ -53,7 +53,7 @@ fn load(dir: &str) -> MemoryObjects {
 /// the counters afterwards has to hand over a handle rather than the recorder
 /// itself. Otherwise transparent: every method forwards, including the
 /// `list_children` the wrapped store may override.
-struct Shared(Rc<Recording<MemoryObjects>>);
+struct Shared(Arc<Recording<MemoryObjects>>);
 
 impl ObjectSource for Shared {
     fn get(&self, key: &str) -> Result<Option<Cow<'_, [u8]>>, FieldglassError> {
@@ -83,9 +83,9 @@ impl ObjectSource for Shared {
 }
 
 /// The store, the session over it, and the first renderable variable's axes.
-fn opened() -> (Rc<Recording<MemoryObjects>>, Session, u32, u32, u32, usize) {
-    let recorder = Rc::new(Recording::new(load(&format!("{FIXTURES}/stores/cf_v3"))));
-    let session = Session::open_store(Shared(Rc::clone(&recorder))).expect("the store opens");
+fn opened() -> (Arc<Recording<MemoryObjects>>, Session, u32, u32, u32, usize) {
+    let recorder = Arc::new(Recording::new(load(&format!("{FIXTURES}/stores/cf_v3"))));
+    let session = Session::open_store(Shared(Arc::clone(&recorder))).expect("the store opens");
     let vars = session.variables();
     let (index, var) = vars
         .iter()
