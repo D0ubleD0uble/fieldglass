@@ -3438,7 +3438,7 @@ const STORE_SCHEMES: readonly string[] = ["file"];
 /** Whether `uri` is named as a TIFF, `.tif` or `.tiff` in any case: the
  *  names the TIFF view type is registered for, and the Explorer menu's
  *  `resourceExtname` pattern (#1980). */
-export function isTiffName(uri: vscode.Uri): boolean {
+function isTiffName(uri: vscode.Uri): boolean {
   return /\.tiff?$/i.test(uri.path);
 }
 
