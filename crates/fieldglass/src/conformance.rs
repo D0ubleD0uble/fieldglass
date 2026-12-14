@@ -515,7 +515,7 @@ const SUBJECTS: &[(&str, &str)] = &[
 
 /// GRIB2 subjects whose session is given more files before each call, by
 /// `Session::attach_grid` (#420): the subject's tag, its fixture, and the
-/// fixtures attached, in order.
+/// fixtures attached, in order, each relative to `crates/`.
 const SUBJECTS_ATTACHED: &[(&str, &str, &[&str])] = &[
     // The same ICON-D2 field as `icon`, with its grid's CLAT and CLON attached
     // from their own files, as DWD publishes them (ADR-0019 D2 step 2). Its
@@ -529,8 +529,23 @@ const SUBJECTS_ATTACHED: &[(&str, &str, &[&str])] = &[
     // on this subject alone.
     (
         "icon_attached",
-        "icon_d2_t_2m.grib2",
-        &["icon_d2_clat.grib2", "icon_d2_clon.grib2"],
+        "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+        &[
+            "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+            "fieldglass-grib2/tests/fixtures/icon_d2_clon.grib2",
+        ],
+    ),
+    // A synthetic §3.101 field of 400 cells with the ICON grid NetCDF of
+    // its grid attached (#1988), in the layout of the real grid files:
+    // `clat` and `clon` in radians, vertices beside them
+    // (`tools/build_icon_grid_netcdf_fixtures.py`). Placed like
+    // `icon_attached`, from a NetCDF file rather than GRIB2 messages. A host
+    // built without the NetCDF reader, or one that checked the attached
+    // bytes for GRIB2 itself, is red on this subject alone.
+    (
+        "icon_grid_file",
+        "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+        &["fieldglass/tests/fixtures/icon_synthetic_grid.nc"],
     ),
 ];
 
@@ -642,8 +657,8 @@ pub fn cases() -> Vec<Case> {
         .chain(SUBJECTS_ATTACHED.iter().map(|(tag, file, attach)| {
             (
                 (*tag).to_string(),
-                format!("{G2}{file}"),
-                Some(attach.iter().map(|a| format!("{G2}{a}")).collect()),
+                (*file).to_string(),
+                Some(attach.iter().map(|a| (*a).to_string()).collect()),
             )
         }))
         .collect();
@@ -1012,8 +1027,8 @@ pub fn cases() -> Vec<Case> {
             .map(|(tag, fixture)| listing(format!("{tag}/message_listing"), fixture, 0)),
     );
     out.extend(SUBJECTS_ATTACHED.iter().map(|(tag, file, attach)| {
-        let mut case = listing(format!("{tag}/message_listing"), format!("{G2}{file}"), 0);
-        case.args.attach = Some(attach.iter().map(|a| format!("{G2}{a}")).collect());
+        let mut case = listing(format!("{tag}/message_listing"), (*file).to_string(), 0);
+        case.args.attach = Some(attach.iter().map(|a| (*a).to_string()).collect());
         case
     }));
     out.extend([
@@ -2110,10 +2125,14 @@ pub fn cases() -> Vec<Case> {
 /// The `fieldglass/tests/fixtures/icon_d2_*` files are the real CLAT and CLON
 /// cut to their headers, each with zero-bit values, so every refusal is
 /// decided before a value is decoded (`tools/build_icon_attach_refusal_fixtures.py`).
+/// The `icon_synthetic_*` files are a synthetic grid of 400 cells and its
+/// grid NetCDF files, each refused from its header
+/// (`tools/build_icon_grid_netcdf_fixtures.py`, #1988).
 fn attach_refusal_cases() -> Vec<Case> {
     const F: &str = "fieldglass/tests/fixtures/";
     let t_2m = format!("{G2}icon_d2_t_2m.grib2");
     let clat = format!("{G2}icon_d2_clat.grib2");
+    let synthetic = format!("{F}icon_synthetic_t.grib2");
     [
         // GRIB2, holding neither a CLAT nor a CLON: invalid_option.
         ("no_coordinates", t_2m.clone(), vec![t_2m.clone()]),
@@ -2147,11 +2166,30 @@ fn attach_refusal_cases() -> Vec<Case> {
             t_2m.clone(),
             vec![format!("{G1}j_consecutive_latlon.grib1")],
         ),
-        // A NetCDF file: unsupported_format.
+        // A NetCDF file that is no ICON grid file (#1988): invalid_option.
         (
             "netcdf",
             t_2m.clone(),
             vec![format!("{NC}ersst_v5_187001_cdf1.nc")],
+        ),
+        // An ICON grid NetCDF file for another grid, refused from its
+        // header (#1988): invalid_option.
+        (
+            "grid_file_other_grid",
+            synthetic.clone(),
+            vec![format!("{F}icon_synthetic_grid_other_uuid.nc")],
+        ),
+        // An ICON grid NetCDF file without its `clon`: invalid_option.
+        (
+            "grid_file_no_clon",
+            synthetic.clone(),
+            vec![format!("{F}icon_synthetic_grid_no_clon.nc")],
+        ),
+        // An ICON grid NetCDF file of a center other than DWD's: unsupported.
+        (
+            "grid_file_another_center",
+            synthetic,
+            vec![format!("{F}icon_synthetic_grid_ecmwf.nc")],
         ),
         // CLAT and CLON from a center other than DWD's: unsupported.
         (
@@ -3397,7 +3435,7 @@ mod tests {
         let listings = recorded_of(&suite, Op::MessageListing);
         assert_eq!(
             listings.len(),
-            20,
+            21,
             "a listing per GRIB subject, the band-limited spectral one, two derived forecasts \
              (#1850), two refusals, and two turned HEALPix grids (#2103)"
         );
