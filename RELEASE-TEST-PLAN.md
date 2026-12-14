@@ -1231,6 +1231,31 @@ folder opens it without the picker, and that the menu entry is contributed for
 
 ---
 
+## 18. A HEALPix grid stated off 45° is drawn turned (#2061)
+
+That every point of the resample grid reads the pixel healpy puts there is
+held by `crates/fieldglass-grib2/tests/healpix_rotation.rs`, and the probe by
+`a_turned_healpix_grid_is_probed_where_it_lands` in
+`crates/fieldglass/tests/synthesized_grids.rs`. What no test sees is the map.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/healpix_n4_ring.grib2`** (`Lo`
+45°, the standard grid) **and `healpix_n4_ring_lo0.grib2`** (the same bytes
+with `Lo` 0°). Each pixel holds its own number, so the values rise from north
+to south and eastward along each ring.
+
+- [ ] **priority. The Lo 0 map is the standard one moved 45° west.** Open
+      both and draw each on the equirectangular projection, side by side.
+      The Lo 0 map shows the same pattern shifted west by 45°, a little over
+      three of its 26 columns, and wrapped round at the date line. Failure
+      looks like two identical maps, as 0.6.2 drew them, or a shift east.
+- [ ] **The probe reads the moved pixel.** On each map, click the cell at
+      about 76°N, 0°E (the second row, first column). The standard file reads
+      `4` and the Lo 0 file reads `0`. Then click about 7°S, 42°E (the eighth
+      row, fourth column): `106` and `108`. Failure looks like the same value
+      on both maps.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -1246,6 +1271,10 @@ folder opens it without the picker, and that the menu entry is contributed for
   committed `message_filter` fixtures, the `typeOfLevel` table is checked
   against eccodes for every surface type, and the conformance suite's
   `message_filter` cases replay them through both hosts.
+- **#2055, `LeftOutCause` is `#[non_exhaustive]`.** Rust API only: nothing
+  on the wire or in the extension changes. `every_core_code_has_a_wire_code_of_its_own`
+  in `crates/fieldglass/src/session.rs` checks that every code core lists
+  crosses to the wire as itself.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
@@ -1394,6 +1423,11 @@ folder opens it without the picker, and that the menu entry is contributed for
   compile-fail doctests in each format crate's `lib.rs` hold what is
   internal, `tests/crate-independence` reads every format through the public
   API alone, and the whole suite passes over the accessors.
+- **#2085, the internals #1076 left public are hidden.** Rust API only, as
+  #1076 is: the hidden items keep working for the crates that use them, and
+  nothing a user sees changes. The `InternalApi` doctests in
+  `fieldglass-netcdf`'s `lib.rs` hold `Hdf5Probe`'s private fields and its
+  missing `Default`, and the format crates' suites pass over the new getters.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

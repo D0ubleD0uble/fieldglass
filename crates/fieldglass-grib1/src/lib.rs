@@ -73,6 +73,13 @@ mod tables;
 mod tables_cct;
 mod tables_local;
 
+// The BDS header and what `Grib1Reader::bds_header` returns are `pub` only
+// for this crate's integration tests: `tests/eccodes_reference.rs` compares
+// the §4 keys against eccodes, and the packing tests check that a fixture
+// carries the flags they mean to exercise. Integration tests can't see
+// `pub(crate)`, so these are hidden from the docs instead, and are not part of
+// the crate's API (#2085). A caller wants `Grib1Reader::packing_label`.
+#[doc(hidden)]
 pub use bds::{BdsHeader, ComplexExtendedHeader, SphericalExtendedHeader};
 pub use gds::{
     GaussianGrid, GridDescription, LambertGrid, LatLonGrid, PolarStereoGrid, ReducedGaussianGrid,
@@ -194,13 +201,13 @@ struct ReadmeSnippet;
 /// use fieldglass_grib1::parse_bds_header;
 /// ```
 ///
-/// The public route compiles.
+/// The public route compiles. (`Grib1Reader::bds_header` is reachable too,
+/// hidden from the docs, for the crate's own integration tests; it is not
+/// API.)
 ///
 /// ```
-/// use fieldglass_grib1::{BdsHeader, Grib1Reader};
-/// use fieldglass_core::FieldglassError;
-/// fn header(reader: &Grib1Reader) -> Result<BdsHeader, FieldglassError> {
-///     reader.bds_header(0)
+/// fn label(reader: &fieldglass_grib1::Grib1Reader) -> Option<&'static str> {
+///     reader.packing_label(0)
 /// }
 /// ```
 #[cfg(doctest)]

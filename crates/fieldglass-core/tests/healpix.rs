@@ -185,7 +185,8 @@ fn a_hostile_nside_does_not_panic() {
 
 use fieldglass_core::global_grid::{GlobalGrid, SYNTHESIS_NI, SYNTHESIS_NJ};
 use fieldglass_core::healpix::{
-    healpix_render_dims, healpix_render_grid, resample_to_global, resample_to_latlon,
+    STANDARD_LON_FIRST_DEG, healpix_render_dims, healpix_render_grid, resample_to_global,
+    resample_to_global_rotated, resample_to_latlon,
 };
 
 /// A grid at the same resolution as the source, so no pixel is skipped.
@@ -357,4 +358,35 @@ fn a_field_of_the_wrong_length_is_refused() {
     let right = vec![Some(1.0); 48];
     assert!(resample_to_latlon(2, false, &right, &lats, &lons).is_some());
     assert!(resample_to_latlon(0, false, &[], &lats, &lons).is_none());
+}
+
+/// At the standard 45° the rotated resample is the plain one, bit for bit, in
+/// both orderings, so a message that states 45 places exactly as before
+/// (#2061). Where the two differ is checked against healpy in
+/// `fieldglass-grib2/tests/healpix_rotation.rs`.
+#[test]
+fn the_standard_lon_first_turns_nothing() {
+    assert_eq!(STANDARD_LON_FIRST_DEG, 45.0);
+    for (nside, nested) in [(2, false), (4, true), (5, false)] {
+        let values: Vec<Option<f64>> = (0..npix(nside)).map(|k| Some(k as f64)).collect();
+        assert_eq!(
+            resample_to_global_rotated(nside, nested, 45.0, &values),
+            resample_to_global(nside, nested, &values),
+            "Nside {nside}, nested {nested}"
+        );
+    }
+}
+
+/// A longitude that is not a number places no pixel, so it is refused rather
+/// than answered with a field of nothing but gaps.
+#[test]
+fn a_lon_first_that_is_not_finite_is_refused() {
+    let values = vec![Some(1.0); 48];
+    for lon_first in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(
+            resample_to_global_rotated(2, false, lon_first, &values).is_none(),
+            "{lon_first}"
+        );
+    }
+    assert!(resample_to_global_rotated(2, false, 0.0, &values[..47]).is_none());
 }
