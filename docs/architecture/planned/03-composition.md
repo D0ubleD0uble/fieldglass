@@ -43,6 +43,7 @@ classDiagram
     GridTemplate --> UnstructuredTemplate
     class Session {
         +attach_grid(bytes) shipped #420
+        +attach_grid_source(source) shipped #1988
         index memo per grid UUID, grid number, reference and point count
     }
     class Placement {
@@ -54,7 +55,7 @@ classDiagram
         PredefinedUnresolved
         GridUnresolved shipped #1985
     }
-    Session ..> SpatialIndex : builds from matched CLAT and CLON
+    Session ..> SpatialIndex : builds from matched CLAT and CLON or a grid file
     Session ..> Placement : grid_unresolved until coordinates match
 ```
 
@@ -66,8 +67,9 @@ grid number, reference number and point count, so two unresolved fields from
 different meshes never combine (D9, shipped #420). Once coordinates
 match, the same field is `placed` and draws through `GridGeometry::Lookup`.
 `fieldglass-grib2` reads the template and the values and links nothing new.
-Reading an ICON grid NetCDF instead of CLAT/CLON (#1988) needs the umbrella's
-`netcdf` feature, never the GRIB2 crate's.
+Reading an ICON grid NetCDF instead of CLAT/CLON (shipped #1988) needs the
+umbrella's `netcdf` feature, never the GRIB2 crate's, and reads only the
+file's header and its `clat` and `clon`, by range.
 
 ## Core owns the geometry, and `MessageMeta` becomes a view
 
