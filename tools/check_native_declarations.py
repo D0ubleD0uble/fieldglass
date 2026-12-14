@@ -186,10 +186,13 @@ MIRRORS: dict[str, dict] = {
         "napi_file": NAPI_LIB,
         "engine": "PixelProbe",
         "engine_file": RENDER_RS,
-        "engine_only": {},
+        "engine_only": {
+            "method": "carried as provenance.method, beside the cell and the fields it read (#1973)",
+        },
         "napi_only": {
             "full_detail_value": "only the GRIB stream's probe knows the message behind the raster",
             "full_detail_truncation": "only the GRIB stream's probe knows the message behind the raster",
+            "provenance": "each handle knows the fields behind the raster and how they came from the file (#1973)",
         },
     },
     "RenderOptions": {

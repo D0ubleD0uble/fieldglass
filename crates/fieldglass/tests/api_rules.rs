@@ -41,12 +41,12 @@ use fieldglass::{
     Identification, Isoline, KeyCondition, LeftOutArray, LeftOutCause, Line, LineRequest,
     ListedGrid, LonLatIsoline, MessageFilter, MessageFingerprint, MessageInfo, MessageListing,
     MessageProbe, Orientation, OutOfRange, PaletteDefault, PaletteOptions, PaletteReason,
-    PaletteSubject, PixelProbe, Placement, Positive, Probe, Projected, Projection,
-    ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster, ReadB,
-    RenderOptions, Resampling, ResolvedOptions, ScaleMode, SliceRequest, SourceFormat,
-    SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, TargetKind, Unreadable,
-    UnstructuredGridInfo, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
-    Vertical, WarpOptions, WarpTarget, Warped,
+    PaletteSubject, PixelProbe, Placement, Positive, Probe, ProbeMethod, ProbeProvenance,
+    ProbeSource, Projected, Projection, ProjectionPreset, RangeEnd, RangeRefusal,
+    RangeRefusalReason, RangeSource, Raster, ReadB, RenderOptions, Resampling, ResolvedOptions,
+    ScaleMode, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
+    SurfaceCodes, TargetKind, Unreadable, UnstructuredGridInfo, ValueOrigin, Values, VariableInfo,
+    VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
 use fieldglass::{Finding, Reference, Rule};
 // A view as a document (#1528), behind `view`, a default feature.
@@ -186,6 +186,11 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // spectral map, the full-detail one (#637).
     ("FullDetail", Class::Wire, ""),
     ("MessageProbe", Class::Wire, ""),
+    // How a probe obtained its value, for the readout's second line (#1973).
+    ("ValueOrigin", Class::Wire, ""),
+    ("ProbeMethod", Class::Wire, ""),
+    ("ProbeSource", Class::Wire, ""),
+    ("ProbeProvenance", Class::Wire, ""),
     ("Isoline", Class::Wire, ""),
     // The same isolines placed on the Earth, for a host with its own map (#1750).
     ("LonLatIsoline", Class::Wire, ""),
@@ -695,6 +700,10 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<Probe>();
     is_wire_shaped::<FullDetail>();
     is_wire_shaped::<MessageProbe>();
+    is_wire_shaped::<ValueOrigin>();
+    is_wire_shaped::<ProbeMethod>();
+    is_wire_shaped::<ProbeSource>();
+    is_wire_shaped::<ProbeProvenance>();
     is_wire_shaped::<Isoline>();
     is_wire_shaped::<LonLatIsoline>();
     is_wire_shaped::<ColorRange>();
@@ -911,7 +920,20 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<Stats>("Stats", r#"{"min":1.0,"max":2.0,"validCount":2}"#);
     round_trip::<Probe>(
         "Probe",
-        r#"{"lat":1.0,"lon":2.0,"i":3.5,"j":4.5,"value":null}"#,
+        r#"{"lat":1.0,"lon":2.0,"i":3.5,"j":4.5,"value":null,"provenance":{"method":"nearest","cell":[4,4],"sources":[{"origin":{"kind":"decoded"},"masked":true}]}}"#,
+    );
+    round_trip::<ValueOrigin>(
+        "ValueOrigin",
+        r#"{"kind":"synthesized","truncation":359,"declared":7999}"#,
+    );
+    round_trip::<ProbeMethod>("ProbeMethod", r#""nearest""#);
+    round_trip::<ProbeSource>(
+        "ProbeSource",
+        r#"{"origin":{"kind":"resampled"},"masked":false}"#,
+    );
+    round_trip::<ProbeProvenance>(
+        "ProbeProvenance",
+        r#"{"method":"nearest","cell":null,"sources":[]}"#,
     );
     round_trip::<FullDetail>(
         "FullDetail",
@@ -919,7 +941,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<MessageProbe>(
         "MessageProbe",
-        r#"{"lat":45.5,"lon":120.0,"i":240.0,"j":89.0,"value":325.6,"fullDetail":{"value":318.4,"truncation":{"declared":7999,"truncatedTo":359}}}"#,
+        r#"{"lat":45.5,"lon":120.0,"i":240.0,"j":89.0,"value":325.6,"fullDetail":{"value":318.4,"truncation":{"declared":7999,"truncatedTo":359}},"provenance":{"method":"nearest","cell":[240,89],"sources":[{"origin":{"kind":"combined"},"masked":false},{"origin":{"kind":"decoded"},"masked":false}]}}"#,
     );
     round_trip::<Isoline>("Isoline", r#"{"value":1.0,"segments":[[0.0,1.0,2.0,3.0]]}"#);
     round_trip::<LonLatIsoline>(
@@ -1272,7 +1294,7 @@ const LISTED_GRID_JSON: &str = r#"{"kind":"latlon","label":"latlon","ni":2,"nj":
 
 /// A `Field`, with the smallest raster that still has a mask and statistics.
 const LINE_JSON: &str = r#"{"values":{"dtype":"f64","data":[6.0,18.0]},"mask":[1,1],"stats":{"min":6.0,"max":18.0,"validCount":2},"variable":"temperature","units":"K","dimension":"time","coordinates":[0.0,6.0],"coordinateUnits":"hours since 2020-01-01 00:00:00","coordinateCalendar":"360_day","coordinateVertical":null,"coordinateNotDated":null,"coordinateCalendarNotDated":null,"coordinateDates":["2020-01-01T00:00:00","2020-01-01T06:00:00"]}"#;
-const FIELD_JSON: &str = r#"{"values":{"dtype":"f32","data":[1.0,2.0,3.0,4.0]},"mask":[1,1,1,0],"ni":2,"nj":2,"georef":GEOREF,"truncation":{"declared":7999,"truncatedTo":359},"stats":{"min":1.0,"max":3.0,"validCount":3},"parameter":"Temperature","units":"K"}"#;
+const FIELD_JSON: &str = r#"{"values":{"dtype":"f32","data":[1.0,2.0,3.0,4.0]},"mask":[1,1,1,0],"ni":2,"nj":2,"georef":GEOREF,"truncation":{"declared":7999,"truncatedTo":359},"origin":{"kind":"synthesized","truncation":359,"declared":7999},"stats":{"min":1.0,"max":3.0,"validCount":3},"parameter":"Temperature","units":"K"}"#;
 /// A `DisplayField`: a `Field`'s layout with a reduction and no statistics.
 const DISPLAY_FIELD_JSON: &str = r#"{"values":{"dtype":"f32","data":[1.0,2.0,3.0,4.0]},"mask":[1,1,1,0],"ni":2,"nj":2,"georef":GEOREF,"reduction":1,"truncation":null,"parameter":"Temperature","units":"K"}"#;
 
@@ -1329,6 +1351,10 @@ const ROUND_TRIPPED: &[&str] = &[
     "Probe",
     "FullDetail",
     "MessageProbe",
+    "ValueOrigin",
+    "ProbeMethod",
+    "ProbeSource",
+    "ProbeProvenance",
     "Isoline",
     "LonLatIsoline",
     "ColorRange",
@@ -2489,6 +2515,10 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Probe>("Probe");
     check_schema::<FullDetail>("FullDetail");
     check_schema::<MessageProbe>("MessageProbe");
+    check_schema::<ValueOrigin>("ValueOrigin");
+    check_schema::<ProbeMethod>("ProbeMethod");
+    check_schema::<ProbeSource>("ProbeSource");
+    check_schema::<ProbeProvenance>("ProbeProvenance");
     check_schema::<Isoline>("Isoline");
     check_schema::<LonLatIsoline>("LonLatIsoline");
     check_schema::<ColorRange>("ColorRange");
@@ -2614,6 +2644,10 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Probe",
     "FullDetail",
     "MessageProbe",
+    "ValueOrigin",
+    "ProbeMethod",
+    "ProbeSource",
+    "ProbeProvenance",
     "Isoline",
     "LonLatIsoline",
     "ColorRange",
@@ -3002,6 +3036,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
+        ValueOrigin, ProbeMethod, ProbeSource, ProbeProvenance,
         Error, ErrorLocation, Finding, Rule, Reference, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
         PaletteDefault, PaletteReason,
     );

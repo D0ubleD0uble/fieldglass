@@ -141,8 +141,10 @@ export interface PageState {
   projectionDisabled: boolean;
   /** Every target the projection picker offers, in order. */
   projectionOffers: string[];
-  /** The point-probe readout. */
+  /** The point-probe readout's first line: the position and the value. */
   probe: string;
+  /** Its second line: how the value was obtained (#1973). */
+  probeHow: string;
   /** A slice panel's variable picker: the name selected and every name
    *  offered, `null` for a GRIB panel. */
   sliceVariable: string | null;
@@ -1113,7 +1115,9 @@ const DRIVER = `
         projection: picker.value,
         projectionDisabled: picker.disabled,
         projectionOffers: Array.from(picker.options).map((o) => o.value),
-        probe: plain(byId('probe').textContent),
+        // The readout's two lines (#1973): the reading, and how it was obtained.
+        probe: plain((byId('probe').querySelector('.probe-value') || { textContent: '' }).textContent),
+        probeHow: plain((byId('probe').querySelector('.probe-how') || { textContent: '' }).textContent),
         sliceVariable: variable ? (chosen ? chosen.textContent : '') : null,
         sliceVariables: variable ? Array.from(variable.options).map((o) => o.textContent) : null,
         sliceVariablesDisabled: variable
