@@ -1436,3 +1436,27 @@ above states 4160 in §5, the T63 sample's count, which the 2.48 wheel left in
 place when `codes_set_values` installed 147,840 coefficients; §3 and §7 hold
 T383's. Its decode is T383's, held to pyshtools, and it now says that §5
 disagrees.
+
+## `i_negative_latlon.grib2`, `i_negative_rotated_latlon.grib2` (+ `.eccodes.coords.json`)
+
+Two grids whose rows scan east to west (§3 Flag Table 3.4 bit 1, scanning
+mode 128). Each is a committed fixture, `regular_latlon_surface.grib2`
+(template 3.0) and `rotated_latlon_surface.grib2` (template 3.1), with
+`iScansNegatively` set and its first and last longitudes swapped: Lo1 = 30,
+Lo2 = 0, the same 16 × 31 points as before, in the opposite order along each
+row. The values are left as they were.
+
+Built by `tools/build_grib2_i_negative_fixtures.py` with the `eccodes` PyPI
+wheel (**2.48.0**). The wheel was used because it sets the keys from Python;
+the pinned 2.34.1 CLI places both grids the same way (`grib_get_data`: the
+regular grid's first row runs 30, 28, 26, … 0 and the rotated grid's starts
+at 25.658906, 163.897888), so there is no known divergence. The
+`.eccodes.ref.json` metadata snapshots are from the pin.
+
+`<name>.eccodes.coords.json` holds the wheel's `latitudes` and `longitudes`
+at the whole first and last rows and three points between, keyed by `(i, j)`
+in stored order. It is the oracle for placing such a grid. Fieldglass does
+not place these two families east to west yet: the kerchunk `grib` codec
+refuses their coordinates (`crates/fieldglass/tests/kerchunk_grib.rs`), and
+the general fix is tracked separately. eccodes and its samples are released
+under the Apache 2.0 license.
