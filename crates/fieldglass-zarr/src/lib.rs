@@ -281,11 +281,23 @@ impl ChunkDecoder {
             .any(|step| matches!(step, Codec::Grib(_)))
         {
             let Some(grib) = chain.grib() else {
-                let others: Vec<&str> = chain
+                let gribs = chain
                     .steps()
                     .iter()
-                    .filter(|step| !matches!(step, Codec::Grib(_)))
-                    .map(Codec::name)
+                    .filter(|step| matches!(step, Codec::Grib(_)))
+                    .count();
+                // A chain of two `grib` codecs has nothing else to name, so
+                // the second one is what the refusal names.
+                let others: Vec<&str> = (gribs > 1)
+                    .then_some("a second `grib`")
+                    .into_iter()
+                    .chain(
+                        chain
+                            .steps()
+                            .iter()
+                            .filter(|step| !matches!(step, Codec::Grib(_)))
+                            .map(Codec::name),
+                    )
                     .collect();
                 return Err(FieldglassError::UnsupportedSection(format!(
                     "kerchunk's `grib` codec is decoded only as the one codec of its \
@@ -445,7 +457,7 @@ impl ChunkDecoder {
             )
         })?;
         let (rows, columns) = crate::grib::grib_plane(&self.chunk_shape)?;
-        let decoded = grib.decode(GribRequest::new(stored, codec.output(), rows, columns))?;
+        let decoded = grib.decode(GribRequest::new(stored, codec, rows, columns))?;
         // The decoder's own reading of the grid, checked rather than trusted:
         // a grid of the same count but another shape would land every point
         // in the wrong place.
