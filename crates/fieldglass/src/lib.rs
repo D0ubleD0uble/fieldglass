@@ -212,8 +212,10 @@ pub mod combine;
 #[cfg(feature = "conformance")]
 pub mod conformance;
 pub mod error;
+// What a reader found wrong in a file, and the rules it cites (ADR-0022).
 #[cfg(feature = "fetchplan")]
 pub mod fetchplan;
+pub mod findings;
 // The GRIB1 surface a host needs beyond `Session`: the `P1` edit, which a
 // read-only session has no shape for (#726). Gated with the decoder it uses.
 #[cfg(feature = "grib1")]
@@ -295,6 +297,9 @@ pub use fieldglass_core::units::normalize_units;
 /// Which container a buffer holds, from its leading bytes — what a host asks
 /// before choosing which handle to open, and what [`Session::open`] asks too.
 pub use fieldglass_core::{Format, detect_from_bytes};
+/// A file's findings, the rules they cite, and every rule this build can
+/// cite, for [`Session::findings`] (ADR-0022, #2003).
+pub use findings::{Finding, ReaderAction, Reference, Rule, Severity, rules};
 /// The layout `render::field_csv` writes (#1075).
 #[cfg(feature = "analysis")]
 pub use render::CsvFormat;

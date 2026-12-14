@@ -33,6 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+// A file's findings and the rules they cite (ADR-0022, #2003).
 use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, ColormapChoice, CombineOpInfo,
     ComponentFrame, ContourOptions, CsvFormat, DecodeOptions, DimensionInfo, DisplayDecodeOptions,
@@ -46,6 +47,7 @@ use fieldglass::{
     TargetKind, Unreadable, UnstructuredGridInfo, Values, VariableInfo, VectorMismatch,
     VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
+use fieldglass::{Finding, ReaderAction, Reference, Rule, Severity};
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
@@ -191,6 +193,12 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("Error", Class::Wire, ""),
     // Where an error happened (#1072).
     ("ErrorLocation", Class::Wire, ""),
+    // --- findings.rs: what a reader found wrong (ADR-0022, #2003) ----------
+    ("Finding", Class::Wire, ""),
+    ("Rule", Class::Wire, ""),
+    ("Reference", Class::Wire, ""),
+    ("Severity", Class::Wire, ""),
+    ("ReaderAction", Class::Wire, ""),
     (
         "Cause",
         Class::Engine,
@@ -659,6 +667,11 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<RangeEnd>();
     is_wire_shaped::<Error>();
     is_wire_shaped::<ErrorLocation>();
+    is_wire_shaped::<Finding>();
+    is_wire_shaped::<Rule>();
+    is_wire_shaped::<Reference>();
+    is_wire_shaped::<Severity>();
+    is_wire_shaped::<ReaderAction>();
     is_wire_shaped::<DecodeOptions>();
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
@@ -899,6 +912,20 @@ fn every_wire_type_round_trips_through_json() {
         "ErrorLocation",
         r#"{"messageIndex":null,"fieldInMessage":null,"byteOffset":null,"section":null,"template":null,"variable":null}"#,
     );
+    round_trip::<Finding>(
+        "Finding",
+        r#"{"rule":{"id":"tiff.ifd.chain","title":"t","references":[{"label":"l","edition":"e","url":"https://example.org/"}]},"severity":"repaired","action":"ignored","location":{"messageIndex":2,"fieldInMessage":null,"byteOffset":1234,"section":null,"template":null,"variable":null},"byteLength":12,"object":"tag 317","found":"2","expected":"1","used":"1","message":"m"}"#,
+    );
+    round_trip::<Rule>(
+        "Rule",
+        r#"{"id":"tiff.ifd.chain","title":"t","references":[]}"#,
+    );
+    round_trip::<Reference>(
+        "Reference",
+        r#"{"label":"l","edition":"e","url":"https://example.org/"}"#,
+    );
+    round_trip::<Severity>("Severity", r#""suspicious""#);
+    round_trip::<ReaderAction>("ReaderAction", r#""read_as_written""#);
     round_trip::<Error>(
         "Error",
         r#"{"code":"invalid_option","detail":"x","rangeRefusal":{"reason":"inverted","end":"min","given":100000.0,"fieldMin":53502.3,"fieldMax":99919.6}}"#,
@@ -1175,6 +1202,11 @@ const ROUND_TRIPPED: &[&str] = &[
     "Raster",
     "Error",
     "ErrorLocation",
+    "Finding",
+    "Rule",
+    "Reference",
+    "Severity",
+    "ReaderAction",
     "DecodeOptions",
     "DisplayDecodeOptions",
     "SliceRequest",
@@ -1344,6 +1376,8 @@ const MODULES: &[(&str, &str)] = &[
     ("api.rs", include_str!("../src/api.rs")),
     ("combine.rs", include_str!("../src/combine.rs")),
     ("error.rs", include_str!("../src/error.rs")),
+    // A file's findings and the rules they cite (ADR-0022, #2003).
+    ("findings.rs", include_str!("../src/findings.rs")),
     ("session.rs", include_str!("../src/session.rs")),
     // The window planner (#1083), a child module of the session's.
     (
@@ -2318,6 +2352,11 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Raster>("Raster");
     check_schema::<Error>("Error");
     check_schema::<ErrorLocation>("ErrorLocation");
+    check_schema::<Finding>("Finding");
+    check_schema::<Rule>("Rule");
+    check_schema::<Reference>("Reference");
+    check_schema::<Severity>("Severity");
+    check_schema::<ReaderAction>("ReaderAction");
     check_schema::<RenderOptions>("RenderOptions");
     check_schema::<DecodeOptions>("DecodeOptions");
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
@@ -2407,6 +2446,11 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Raster",
     "Error",
     "ErrorLocation",
+    "Finding",
+    "Rule",
+    "Reference",
+    "Severity",
+    "ReaderAction",
     "RenderOptions",
     "DecodeOptions",
     "DisplayDecodeOptions",
@@ -2760,7 +2804,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
-        Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        Error, ErrorLocation, Finding, Rule, Reference, Severity, ReaderAction, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
     );
     register!(returned ["fetchplan"]:
         PlanItem, PlanRange, Address, Expectation, ParameterId, LevelSpec, Surface, Candidate,

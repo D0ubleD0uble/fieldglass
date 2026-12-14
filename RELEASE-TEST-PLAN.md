@@ -1405,6 +1405,11 @@ global tripolar grid, its rows stored south to north).
   them on committed fixtures against what `grib_ls -w` keeps, and the
   conformance suite's `find_messages` and `variable` cases replay them through
   the napi addon and the browser package.
+- **#2003, `Session::findings` and `fieldglass::rules()`.** API only: neither
+  host binds them yet and the extension shows nothing new. `tests/findings.rs`
+  holds each GeoTIFF finding to the problem `fieldglass-geotiff` reports on its
+  hand-built fixtures, and the conformance suite records the `findings` cases.
+  The manual check arrives with the extension's findings panel (#1971).
 - **#2053, the filter's `typeOfLevel`, `level` and `step` follow eccodes.**
   API only, as #1071 is. `level_type_of_level_and_step_keep_what_grib_ls_keeps`
   in `tests/find_by_name.rs` replays the `grib_ls -w` clauses recorded on the

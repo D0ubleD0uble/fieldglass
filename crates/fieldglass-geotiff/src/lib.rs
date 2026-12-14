@@ -210,9 +210,12 @@ pub use decode::{DecodedBlock, SampleValue, Samples};
 // The `fieldglass-core` types this crate's own signatures name (#537), so a
 // consumer needs no `fieldglass-core` line of its own. `ByteSource` is what
 // `Tiff::read` reads through and `ByteRange` where a block is; the error and
-// its location are what every `Result` here returns.
+// its location are what every `Result` here returns, and `Rule` and
+// `Reference` what a `Problem` cites (ADR-0022).
 pub use fieldglass_core::projection::{CrsParams, GridGeometry, RasterType};
-pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
+pub use fieldglass_core::{
+    ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, Reference, Rule,
+};
 // What `GeoTiffArrays` hands back through `ArraySource` (#2056): the trait
 // itself, so a caller can call its methods, the group and array descriptions
 // it lists, what it leaves out and why, each band's unpacking, and the
@@ -241,7 +244,7 @@ pub use ifd::{
     ValueLocation,
 };
 pub use image::{Image, Overview};
-pub use problem::{Action, Problem};
+pub use problem::{Action, Problem, RULES};
 
 /// The API this crate keeps internal stays internal (#2056, as #1076 did for
 /// the other format crates): each `compile_fail` block below must fail to

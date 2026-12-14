@@ -1,6 +1,7 @@
-//! Error types and helpers. Currently only has [`FieldglassError`], plus
-//! [`printable_bytes`], which turns raw bytes into readable text for an error
-//! message.
+//! Error types and helpers: [`FieldglassError`], plus [`printable_bytes`],
+//! which turns raw bytes into readable text for an error message, and the
+//! [`Rule`] and [`Reference`] a reader cites when it refuses or repairs input
+//! (ADR-0022).
 //!
 //! Every reader in the workspace returns `FieldglassError`, so a program that
 //! reads several formats handles one error type. Its variants split failures
@@ -189,8 +190,10 @@ fn name_keys(keys: &[String]) -> String {
 /// Every field is optional because each format knows different things: a GRIB
 /// reader knows the message, the section and its byte offset, and for a data
 /// section the template it decodes; an array reader knows the variable. The
-/// fields are the ones a host can act on or show, and the same struct is meant
-/// to say where a validator's finding is (#2003).
+/// fields are the ones a host can act on or show. A validator's finding says
+/// where it is with these fields too, and adds beside them how many bytes it
+/// covers and the object it is about, which an error does not need
+/// (ADR-0022).
 ///
 /// `#[non_exhaustive]`, so build one with the constructors and setters below,
 /// and a new field is not a breaking change.
@@ -565,6 +568,109 @@ fn is_invisible_format(c: char) -> bool {
             | 0xE0001
             | 0xE0020..=0xE007F
     )
+}
+
+/// A rule of a file format that a reader checks, with the documents it comes
+/// from (ADR-0022).
+///
+/// A reader declares each rule once, as a `static`, beside the code that
+/// checks it, and a finding that code reports names it. That is what keeps a
+/// validator's findings and the decoder's behavior one thing: the rule a
+/// finding cites is the rule the decoder enforced, not a second copy of it.
+///
+/// `#[non_exhaustive]`, so build one with [`Rule::new`].
+#[derive(Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Rule {
+    id: &'static str,
+    title: &'static str,
+    references: &'static [Reference],
+}
+
+impl Rule {
+    /// A rule called `id`, stated as `title`, citing `references`.
+    ///
+    /// `id` is the rule's stable name: lowercase, dot-separated, starting
+    /// with the format (`tiff.ifd.chain`). Once published, an id keeps its
+    /// meaning; a rule that splits gets new ids. `title` is the rule in one
+    /// sentence, as a host shows it beside a finding.
+    #[must_use]
+    pub const fn new(
+        id: &'static str,
+        title: &'static str,
+        references: &'static [Reference],
+    ) -> Self {
+        Self {
+            id,
+            title,
+            references,
+        }
+    }
+
+    /// The rule's stable name.
+    #[must_use]
+    pub const fn id(&self) -> &'static str {
+        self.id
+    }
+
+    /// The rule in one sentence.
+    #[must_use]
+    pub const fn title(&self) -> &'static str {
+        self.title
+    }
+
+    /// Where the rule is written down: a specification's section or table,
+    /// or for a rule a reference tool sets, that tool's documentation.
+    #[must_use]
+    pub const fn references(&self) -> &'static [Reference] {
+        self.references
+    }
+}
+
+/// One document a [`Rule`] cites: which part, which edition, and a link to it.
+///
+/// `#[non_exhaustive]`, so build one with [`Reference::new`].
+#[derive(Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Reference {
+    label: &'static str,
+    edition: &'static str,
+    url: &'static str,
+}
+
+impl Reference {
+    /// The part of a document called `label`, in `edition`, found at `url`.
+    ///
+    /// `label` names the document and its section or table ("TIFF 6.0
+    /// Section 2, Image File Directory"), so the citation still reads when a
+    /// link can only reach the document. `edition` is the version cited, and
+    /// `url` opens that edition, as deep into it as the source allows.
+    #[must_use]
+    pub const fn new(label: &'static str, edition: &'static str, url: &'static str) -> Self {
+        Self {
+            label,
+            edition,
+            url,
+        }
+    }
+
+    /// The document and the section or table.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        self.label
+    }
+
+    /// The edition or version cited.
+    #[must_use]
+    pub const fn edition(&self) -> &'static str {
+        self.edition
+    }
+
+    /// A link to that edition's section or table.
+    #[must_use]
+    pub const fn url(&self) -> &'static str {
+        self.url
+    }
 }
 
 #[cfg(test)]

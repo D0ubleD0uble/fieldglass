@@ -33745,6 +33745,46 @@
       "expect": []
     },
     {
+      "id": "geotiff_scaled/findings",
+      "fixture": "fieldglass-geotiff/tests/fixtures/scaled_i16_3band.tif",
+      "op": "findings",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": []
+    },
+    {
       "id": "geotiff_scaled/decode_slice/0",
       "fixture": "fieldglass-geotiff/tests/fixtures/scaled_i16_3band.tif",
       "op": "decodeSlice",
@@ -34624,6 +34664,46 @@
       "id": "geotiff_nan/undrawable",
       "fixture": "fieldglass-geotiff/tests/fixtures/nodata_nan_f32.tif",
       "op": "undrawable",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "geotiff_nan/findings",
+      "fixture": "fieldglass-geotiff/tests/fixtures/nodata_nan_f32.tif",
+      "op": "findings",
       "args": {
         "index": 0,
         "attach": null,
@@ -49387,6 +49467,297 @@
       "id": "latlon/undrawable",
       "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
       "op": "undrawable",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "geotiff_predictor_ignored/findings",
+      "fixture": "fieldglass-geotiff/tests/fixtures/hand/predictor_ignored.tif",
+      "op": "findings",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "action": "ignored",
+          "byteLength": null,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 60,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "message": "tag 317 is predictor 2 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
+          "object": "tag 317",
+          "rule": {
+            "id": "tiff.ifd.entry-value",
+            "references": [
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+              },
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 14, Predictor",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
+              }
+            ],
+            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
+          },
+          "severity": "repaired",
+          "used": null
+        },
+        {
+          "action": "ignored",
+          "byteLength": null,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 210,
+            "fieldInMessage": null,
+            "messageIndex": 1,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "message": "tag 317 is predictor 2 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
+          "object": "tag 317",
+          "rule": {
+            "id": "tiff.ifd.entry-value",
+            "references": [
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+              },
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 14, Predictor",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
+              }
+            ],
+            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
+          },
+          "severity": "repaired",
+          "used": null
+        },
+        {
+          "action": "ignored",
+          "byteLength": null,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 360,
+            "fieldInMessage": null,
+            "messageIndex": 2,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "message": "tag 317 is predictor 3 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
+          "object": "tag 317",
+          "rule": {
+            "id": "tiff.ifd.entry-value",
+            "references": [
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+              },
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 14, Predictor",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
+              }
+            ],
+            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
+          },
+          "severity": "repaired",
+          "used": null
+        },
+        {
+          "action": "ignored",
+          "byteLength": null,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 510,
+            "fieldInMessage": null,
+            "messageIndex": 3,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "message": "tag 317 is predictor 3 on uncompressed blocks, which no predictor applies to; ignored, as libtiff ignores it",
+          "object": "tag 317",
+          "rule": {
+            "id": "tiff.ifd.entry-value",
+            "references": [
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+              },
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 14, Predictor",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
+              }
+            ],
+            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
+          },
+          "severity": "repaired",
+          "used": null
+        },
+        {
+          "action": "ignored",
+          "byteLength": null,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 660,
+            "fieldInMessage": null,
+            "messageIndex": 4,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "message": "tag 317 is predictor 2 on PackBits blocks, which no predictor applies to; ignored, as libtiff ignores it",
+          "object": "tag 317",
+          "rule": {
+            "id": "tiff.ifd.entry-value",
+            "references": [
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+              },
+              {
+                "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+                "label": "TIFF 6.0 Section 14, Predictor",
+                "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
+              }
+            ],
+            "title": "An IFD entry's value lies inside the file, has a type that can hold what its tag means, and applies to the image it describes"
+          },
+          "severity": "repaired",
+          "used": null
+        }
+      ]
+    },
+    {
+      "id": "latlon/findings",
+      "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
+      "op": "findings",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "unsupported_type/findings",
+      "fixture": "fieldglass-netcdf/tests/fixtures/netcdf4_unsupported_type.nc",
+      "op": "findings",
       "args": {
         "index": 0,
         "attach": null,

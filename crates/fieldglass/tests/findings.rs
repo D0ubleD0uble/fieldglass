@@ -1,0 +1,246 @@
+//! What a reader found wrong in a file, through `Session::findings`
+//! (ADR-0022, #2003): each finding with the rule it broke, where, how bad,
+//! and what the reader did; and the rule table every finding's rule is in,
+//! recorded in `schema/rules.json` so the references' links can be checked
+//! without building this crate.
+//!
+//! Driven through `Session` over committed fixtures. The GeoTIFF ones are
+//! the reader's own hand-built cases of a tag ignored and a tag repaired, and
+//! each finding is held to the problem `fieldglass-geotiff` reports for it.
+
+#![cfg(all(feature = "geotiff", feature = "grib2", feature = "netcdf"))]
+
+use std::collections::BTreeSet;
+
+use fieldglass::{Finding, ReaderAction, Session, Severity, rules};
+use serde_json::{Value, json};
+
+/// A `Predictor` on blocks libtiff runs no predictor over, in every IFD:
+/// ignored, as GDAL ignores it.
+const PREDICTOR_IGNORED: &[u8] =
+    include_bytes!("../../fieldglass-geotiff/tests/fixtures/hand/predictor_ignored.tif");
+/// A `FillOrder` TIFF does not define, in IFD 3: ignored.
+const FILL_ORDER: &[u8] =
+    include_bytes!("../../fieldglass-geotiff/tests/fixtures/hand/fill_order.tif");
+/// No problems at all.
+const CLEAN_TIFF: &[u8] =
+    include_bytes!("../../fieldglass-geotiff/tests/fixtures/scaled_i16_3band.tif");
+const GRIB2: &[u8] = include_bytes!("fixtures/ecmwf_ifs_0p25_msl.grib2");
+const NETCDF: &[u8] = include_bytes!("../../fieldglass-netcdf/tests/fixtures/cf_packed_data.nc");
+
+fn findings(bytes: &[u8]) -> Vec<Finding> {
+    Session::open(bytes.to_vec()).unwrap().findings()
+}
+
+/// The problems `fieldglass-geotiff` reports for the same bytes, which each
+/// finding is held to.
+fn problems(bytes: &[u8]) -> Vec<fieldglass_geotiff::Problem> {
+    fieldglass_geotiff::Tiff::read(bytes)
+        .unwrap()
+        .problems()
+        .to_vec()
+}
+
+/// One finding per problem, in the reader's order, each with the problem's
+/// rule, place, tag and words, and the severity and action its action means.
+#[test]
+fn a_geotiff_problem_is_a_repaired_finding_with_its_rule_and_place() {
+    for (name, bytes) in [
+        ("predictor_ignored", PREDICTOR_IGNORED),
+        ("fill_order", FILL_ORDER),
+    ] {
+        let found = findings(bytes);
+        let problems = problems(bytes);
+        assert!(!problems.is_empty(), "{name}: the fixture has no problem");
+        assert_eq!(found.len(), problems.len(), "{name}: {found:#?}");
+        for (f, p) in found.iter().zip(&problems) {
+            assert_eq!(f.rule().id(), p.rule().id(), "{name}");
+            assert_eq!(f.rule().title(), p.rule().title(), "{name}");
+            assert_eq!(f.severity(), Severity::Repaired, "{name}");
+            let action = match p.action() {
+                fieldglass_geotiff::Action::TagIgnored | fieldglass_geotiff::Action::ChainEnded => {
+                    ReaderAction::Ignored
+                }
+                _ => ReaderAction::Repaired,
+            };
+            assert_eq!(f.action(), action, "{name}");
+            assert_eq!(
+                f.location().message_index,
+                Some(u32::try_from(p.ifd()).unwrap()),
+                "{name}"
+            );
+            assert_eq!(f.location().byte_offset, p.location().byte_offset);
+            assert!(f.location().byte_offset.is_some(), "{name}");
+            assert_eq!(f.object(), p.tag().map(|t| format!("tag {t}")).as_deref());
+            assert_eq!(f.message(), p.message(), "{name}");
+        }
+    }
+}
+
+/// The predictor case in full: every IFD's `Predictor` (tag 317) ignored,
+/// under the TIFF rule that a value applies to its image, citing TIFF 6.0.
+#[test]
+fn an_ignored_predictor_cites_tiff_6() {
+    let found = findings(PREDICTOR_IGNORED);
+    let predictor: Vec<&Finding> = found
+        .iter()
+        .filter(|f| f.object() == Some("tag 317"))
+        .collect();
+    let ifds: BTreeSet<u32> = predictor
+        .iter()
+        .filter_map(|f| f.location().message_index)
+        .collect();
+    let tiff = fieldglass_geotiff::Tiff::read(PREDICTOR_IGNORED).unwrap();
+    assert_eq!(ifds.len(), tiff.ifds().len(), "{found:#?}");
+    for f in predictor {
+        assert_eq!(f.rule().id(), "tiff.ifd.entry-value");
+        assert_eq!(f.action(), ReaderAction::Ignored);
+        assert_eq!(f.severity(), Severity::Repaired);
+        let refs = f.rule().references();
+        assert!(
+            refs.iter()
+                .any(|r| r.label().contains("Predictor") && r.edition().contains("6.0")),
+            "{refs:?}"
+        );
+    }
+}
+
+/// A file the reader found nothing wrong with, and the formats whose readers
+/// report no findings yet, answer an empty list rather than an error.
+#[test]
+fn nothing_found_is_an_empty_list() {
+    assert!(problems(CLEAN_TIFF).is_empty());
+    assert_eq!(findings(CLEAN_TIFF), Vec::<Finding>::new());
+    assert_eq!(findings(GRIB2), Vec::<Finding>::new());
+    assert_eq!(findings(NETCDF), Vec::<Finding>::new());
+}
+
+/// A finding crosses to a host as one object with every key, `null` where
+/// nothing is known, the enums as their snake_case wire values, and its rule
+/// whole, references and all.
+#[test]
+fn a_finding_on_the_wire_has_every_key() {
+    let found = findings(FILL_ORDER);
+    let fill = found
+        .iter()
+        .find(|f| f.object() == Some("tag 266"))
+        .expect("the FillOrder problem");
+    let wire = serde_json::to_value(fill).unwrap();
+    let keys: BTreeSet<&str> = wire
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        BTreeSet::from([
+            "rule",
+            "severity",
+            "action",
+            "location",
+            "byteLength",
+            "object",
+            "found",
+            "expected",
+            "used",
+            "message",
+        ])
+    );
+    assert_eq!(wire["severity"], json!("repaired"));
+    assert_eq!(wire["action"], json!("ignored"));
+    assert_eq!(wire["object"], json!("tag 266"));
+    assert_eq!(wire["byteLength"], Value::Null);
+    assert_eq!(wire["location"]["messageIndex"], json!(3));
+    assert_eq!(wire["rule"]["id"], json!("tiff.ifd.entry-value"));
+    let reference = &wire["rule"]["references"][0];
+    let keys: BTreeSet<&str> = reference
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, BTreeSet::from(["label", "edition", "url"]));
+    let back: Finding = serde_json::from_value(wire).unwrap();
+    assert_eq!(&back, fill);
+}
+
+/// Severity follows what the reader did, so the two never disagree.
+#[test]
+fn severity_follows_the_action() {
+    assert_eq!(ReaderAction::Refused.severity(), Severity::Fatal);
+    assert_eq!(ReaderAction::Repaired.severity(), Severity::Repaired);
+    assert_eq!(ReaderAction::Ignored.severity(), Severity::Repaired);
+    assert_eq!(ReaderAction::ReadAsWritten.severity(), Severity::Suspicious);
+}
+
+/// Every finding cites a rule in the table, and the table holds each rule
+/// once, with a stable-looking id, a title, and at least one reference that
+/// names its edition and links over HTTPS.
+#[test]
+fn every_rule_is_in_the_table_and_cites_an_edition_and_a_link() {
+    let table = rules();
+    assert!(!table.is_empty());
+    let ids: Vec<&str> = table.iter().map(|r| r.id()).collect();
+    let unique: BTreeSet<&str> = ids.iter().copied().collect();
+    assert_eq!(unique.len(), ids.len(), "an id is listed twice: {ids:?}");
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    assert_eq!(ids, sorted, "the table is in id order");
+    for rule in &table {
+        let id = rule.id();
+        assert!(
+            id.split('.').count() >= 2
+                && id.split('.').all(|part| !part.is_empty()
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')),
+            "{id}"
+        );
+        assert!(!rule.title().is_empty(), "{id}");
+        assert!(!rule.references().is_empty(), "{id}");
+        for r in rule.references() {
+            assert!(!r.label().trim().is_empty(), "{id}");
+            assert!(!r.edition().trim().is_empty(), "{id}: {}", r.label());
+            assert!(r.url().starts_with("https://"), "{id}: {}", r.url());
+        }
+    }
+    for bytes in [PREDICTOR_IGNORED, FILL_ORDER] {
+        for f in findings(bytes) {
+            assert!(table.contains(f.rule()), "{}", f.rule().id());
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The recorded rule table
+// ---------------------------------------------------------------------------
+
+/// The rule table as JSON, relative to this crate's manifest directory.
+const RULES_PATH: &str = "schema/rules.json";
+
+/// Set to rewrite [`RULES_PATH`] rather than compare against it.
+const UPDATE_RULES_ENV: &str = "FIELDGLASS_UPDATE_RULES";
+
+/// `schema/rules.json` is [`rules`] as it is now, so `tools/rule_links.py`
+/// checks the links the readers actually cite.
+///
+/// Compared only in a build with every format, where [`rules`] holds every
+/// rule. With [`UPDATE_RULES_ENV`] set it rewrites the file and then fails,
+/// so an update is never mistaken for a pass.
+#[cfg(all(feature = "grib1", feature = "zarr"))]
+#[test]
+fn the_recorded_rule_table_is_current() {
+    let mut text = serde_json::to_string_pretty(&json!({ "rules": rules() })).unwrap();
+    text.push('\n');
+    if std::env::var_os(UPDATE_RULES_ENV).is_some() {
+        std::fs::write(RULES_PATH, &text).unwrap();
+        panic!("{RULES_PATH} rewritten. Unset {UPDATE_RULES_ENV} and run again.");
+    }
+    let recorded = include_str!("../schema/rules.json");
+    assert!(
+        recorded == text,
+        "{RULES_PATH} is stale. Run `{UPDATE_RULES_ENV}=1 cargo test -p fieldglass --test \
+         findings the_recorded_rule_table_is_current`, then run it again without the variable."
+    );
+}

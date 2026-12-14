@@ -694,6 +694,10 @@ struct Arrays {
     /// for NetCDF, did not for Zarr — its Zarr handle re-derived it on every
     /// repaint — and the browser host cached neither.
     placements: Mutex<HashMap<PlacementKey, Arc<SlicePlacement>>>,
+    /// What the reader found wrong in the container while opening it and read
+    /// anyway, for [`Session::findings`] (ADR-0022). Collected on open, where
+    /// the reader still has its own types; the source above is type-erased.
+    findings: Vec<crate::findings::Finding>,
 }
 
 /// What a slice placement is determined by, and so what the memo is keyed on.
@@ -800,7 +804,15 @@ impl Arrays {
             source,
             format,
             placements: Mutex::new(HashMap::new()),
+            findings: Vec::new(),
         }
+    }
+
+    /// This container, with what its reader found on open.
+    #[cfg(feature = "geotiff")]
+    fn with_findings(mut self, findings: Vec<crate::findings::Finding>) -> Self {
+        self.findings = findings;
+        self
     }
 
     /// Where a slice sits on the Earth, derived once per thing that determines
@@ -3154,12 +3166,21 @@ impl Session {
                 });
             }
             // Each image an array on (band, y, x), resolved here as a NetCDF
-            // file's variables are (#1980).
+            // file's variables are (#1980). Every problem the reader read past
+            // is a finding (ADR-0022).
             #[cfg(feature = "geotiff")]
-            CoreFormat::GeoTiff => Reader::Arrays(Box::new(Arrays::new(
-                Box::new(fieldglass_geotiff::GeoTiffArrays::open(source)?),
-                SourceFormat::GeoTiff,
-            ))),
+            CoreFormat::GeoTiff => {
+                let arrays = fieldglass_geotiff::GeoTiffArrays::open(source)?;
+                let findings = arrays
+                    .tiff()
+                    .problems()
+                    .iter()
+                    .map(crate::findings::from_tiff_problem)
+                    .collect();
+                Reader::Arrays(Box::new(
+                    Arrays::new(Box::new(arrays), SourceFormat::GeoTiff).with_findings(findings),
+                ))
+            }
             #[cfg(not(feature = "geotiff"))]
             CoreFormat::GeoTiff => {
                 return Err(Error::UnsupportedFormat {
@@ -4085,6 +4106,28 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => undecodable_of(a.source.as_ref()),
+        }
+    }
+
+    /// What the reader found wrong in this file and read anyway: each
+    /// [`Finding`](crate::Finding) with the rule it broke, where, and what the
+    /// reader did (ADR-0022, #2003).
+    ///
+    /// Today that is a GeoTIFF's problems (`fieldglass_geotiff::Problem`),
+    /// each a `repaired` finding: a tag ignored or repaired, an IFD chain
+    /// ended, byte counts computed. Every other format returns an empty list
+    /// until its reader reports findings, which ADR-0022 schedules format by
+    /// format, starting with GRIB2 (#2004); an empty list does not yet mean
+    /// the file broke no rule. In the order the reader met them. **Never
+    /// an error.**
+    pub fn findings(&self) -> Vec<crate::Finding> {
+        match &self.reader {
+            #[cfg(feature = "grib1")]
+            Reader::Grib1(_) => Vec::new(),
+            #[cfg(feature = "grib2")]
+            Reader::Grib2(_) => Vec::new(),
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+            Reader::Arrays(a) => a.findings.clone(),
         }
     }
 

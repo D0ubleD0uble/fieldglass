@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use fieldglass_core::FieldglassErrorLocation;
+use fieldglass_core::{FieldglassErrorLocation, Reference, Rule};
 
 /// Something wrong in a file that did not stop it being read, and what the
 /// reader did about it.
@@ -56,6 +56,12 @@ impl Problem {
     pub fn message(&self) -> &str {
         &self.message
     }
+
+    /// The rule the file broke: [`Action::rule`] of [`action`](Self::action).
+    #[must_use]
+    pub fn rule(&self) -> &'static Rule {
+        self.action.rule()
+    }
 }
 
 impl fmt::Display for Problem {
@@ -97,4 +103,139 @@ pub enum Action {
     /// band: a value with a fraction, which masks both the value rounded and
     /// the value truncated.
     TagRepaired,
+}
+
+impl Action {
+    /// The rule a file broke when the reader did this (ADR-0022): one per
+    /// action, each in [`RULES`].
+    #[must_use]
+    pub fn rule(self) -> &'static Rule {
+        match self {
+            Self::TagIgnored => &ENTRY_VALUE,
+            Self::ChainEnded => &IFD_CHAIN,
+            Self::ByteCountsComputed => &BYTE_COUNTS,
+            Self::TagRepaired => &GDAL_TAGS,
+        }
+    }
+}
+
+/// Every rule a [`Problem`] can cite, each once.
+pub static RULES: &[&Rule] = &[&ENTRY_VALUE, &IFD_CHAIN, &BYTE_COUNTS, &GDAL_TAGS];
+
+/// The edition of TIFF every TIFF rule cites.
+const TIFF_6: &str = "TIFF Revision 6.0, Final, June 3, 1992";
+
+/// The edition of GDAL whose GeoTIFF driver this crate reads GDAL's own tags
+/// as, and is checked against.
+const GDAL: &str = "GDAL 3.12";
+
+/// [`Action::TagIgnored`]'s rule.
+static ENTRY_VALUE: Rule = Rule::new(
+    "tiff.ifd.entry-value",
+    "An IFD entry's value lies inside the file, has a type that can hold what \
+     its tag means, and applies to the image it describes",
+    &[
+        Reference::new(
+            "TIFF 6.0 Section 2, IFD Entry and its Types",
+            TIFF_6,
+            "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15",
+        ),
+        Reference::new(
+            "TIFF 6.0 Section 14, Predictor",
+            TIFF_6,
+            "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64",
+        ),
+    ],
+);
+
+/// [`Action::ChainEnded`]'s rule.
+static IFD_CHAIN: Rule = Rule::new(
+    "tiff.ifd.chain",
+    "Each IFD's next-IFD offset is 0 or the offset of another IFD, and the \
+     chain never returns to an IFD it has passed",
+    &[Reference::new(
+        "TIFF 6.0 Section 2, Image File Directory",
+        TIFF_6,
+        "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=14",
+    )],
+);
+
+/// [`Action::ByteCountsComputed`]'s rule.
+static BYTE_COUNTS: Rule = Rule::new(
+    "tiff.ifd.byte-counts",
+    "Every strip or tile has a stored byte count that covers its data",
+    &[
+        Reference::new(
+            "TIFF 6.0 Section 8, StripByteCounts",
+            TIFF_6,
+            "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=40",
+        ),
+        Reference::new(
+            "TIFF 6.0 Section 15, TileByteCounts",
+            TIFF_6,
+            "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=68",
+        ),
+    ],
+);
+
+/// [`Action::TagRepaired`]'s rule.
+static GDAL_TAGS: Rule = Rule::new(
+    "gdal.tiff.metadata-tags",
+    "GDAL_METADATA is well-formed XML and GDAL_NODATA is a value the band's \
+     sample type holds",
+    &[
+        Reference::new(
+            "GDAL GeoTIFF driver, Metadata",
+            GDAL,
+            "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#metadata",
+        ),
+        Reference::new(
+            "GDAL GeoTIFF driver, Nodata value",
+            GDAL,
+            "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#nodata-value",
+        ),
+    ],
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every action names a rule in [`RULES`], and every rule there is some
+    /// action's, so the list a validator publishes is exactly what problems
+    /// can cite.
+    #[test]
+    fn every_action_cites_a_listed_rule_and_every_listed_rule_is_cited() {
+        // Inside this crate the match is exhaustive, so a new action fails to
+        // compile here until it is added to the list below.
+        let _every = |a: Action| match a {
+            Action::TagIgnored
+            | Action::ChainEnded
+            | Action::ByteCountsComputed
+            | Action::TagRepaired => (),
+        };
+        let actions = [
+            Action::TagIgnored,
+            Action::ChainEnded,
+            Action::ByteCountsComputed,
+            Action::TagRepaired,
+        ];
+        for action in actions {
+            assert!(
+                RULES.iter().any(|r| std::ptr::eq(*r, action.rule())),
+                "{action:?}"
+            );
+        }
+        for rule in RULES {
+            assert!(
+                actions.iter().any(|a| std::ptr::eq(a.rule(), *rule)),
+                "{}",
+                rule.id()
+            );
+        }
+        let mut ids: Vec<&str> = RULES.iter().map(|r| r.id()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), RULES.len(), "an id is listed twice");
+    }
 }
