@@ -682,6 +682,28 @@ fn a_wedge_reaching_the_pole_with_a_narrow_gap_covers_every_meridian() {
     }
 }
 
+/// The box is kept once worked out, and a clone reads the same answer, but
+/// setting the cutoff, which the box reads, works it out again (#1807). The
+/// narrow-gap wedge is boxed over every meridian at its measured cutoff; at a
+/// metre no center reaches the gap's middle meridian, so it keeps its arc.
+#[test]
+fn a_kept_box_follows_the_cutoff() {
+    let ix = wedge(350);
+    let wide = ix.lonlat_bbox().expect("a box");
+    assert_eq!((wide.lon_min, wide.lon_max), (-180.0, 180.0));
+    assert_eq!(ix.clone().lonlat_bbox(), Some(wide), "a clone reads it");
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = ix
+        .with_max_distance(1.0, 6_371_000.0)
+        .lonlat_bbox()
+        .expect("a box");
+    assert!(
+        (lon_max - lon_min - 350.0).abs() < 1e-6,
+        "{lon_min}..{lon_max}"
+    );
+}
+
 /// The centers of a band `half_width` degrees either side of a great
 /// circle inclined `inclination` degrees to the equator, from `start` to
 /// `end` degrees along it, measured from where it crosses the equator at
