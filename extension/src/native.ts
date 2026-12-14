@@ -223,7 +223,7 @@ export interface RenderOptions {
 export interface ColormapInfo {
   name: string;
   label: string;
-  kind: "sequential" | "diverging";
+  kind: "sequential" | "diverging" | "cyclic";
   stops: string[];
 }
 

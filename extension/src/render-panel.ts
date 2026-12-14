@@ -201,6 +201,7 @@ function colormapFieldsetHtml(colormaps: PickerColormap[]): string {
   const groups = [
     group("sequential", "Sequential"),
     group("diverging", "Diverging"),
+    group("cyclic", "Cyclic"),
     // Color tables the user imported (#236), after the built-in maps.
     group("imported", "Imported"),
   ]

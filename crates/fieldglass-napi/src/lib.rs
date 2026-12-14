@@ -898,7 +898,7 @@ pub struct ColormapInfo {
     pub name: String,
     /// Human-readable label for the picker.
     pub label: String,
-    /// `"sequential"` or `"diverging"`.
+    /// `"sequential"`, `"diverging"` or `"cyclic"`.
     pub kind: String,
     /// Evenly spaced `#rrggbb` stops across the ramp, low → high, for the
     /// legend gradient. Sampled from the same lookup table that paints the
@@ -5060,7 +5060,7 @@ mod colormap_export_tests {
         for c in &all {
             assert!(!c.label.is_empty(), "{} needs a picker label", c.name);
             assert!(
-                c.kind == "sequential" || c.kind == "diverging",
+                ["sequential", "diverging", "cyclic"].contains(&c.kind.as_str()),
                 "{} has an odd kind {:?}",
                 c.name,
                 c.kind
