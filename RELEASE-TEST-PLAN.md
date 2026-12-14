@@ -1547,6 +1547,14 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
   `tests/hostile.rs` holds the refusals and limits on messages built byte by
   byte. The manual check arrives with the extension's BUFR page (#1998).
 
+- **`fieldglass-bufr` decodes the data of uncompressed messages** (#1995).
+  Nothing outside the crate calls the decoder yet, so there is nothing to
+  open. `crates/fieldglass-bufr/tests/decode.rs` holds every value of a DWD
+  TEMP message, the ECMWF cyclone tracks and hand-built messages for each
+  operator and replication kind against eccodes, and `tests/hostile.rs` the
+  refusals and decode limits. The manual check arrives with the extension's
+  BUFR page (#1998).
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
