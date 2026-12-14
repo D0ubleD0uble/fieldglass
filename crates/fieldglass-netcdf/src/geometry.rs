@@ -23,15 +23,6 @@ use fieldglass_core::array::{
 
 use fieldglass_core::cf::AxisKind;
 
-/// One attribute in core's model, from what either backing decoded.
-///
-/// Text stays text, and a numeric attribute keeps every element as the `f64`
-/// its reader decoded, so nothing downstream reads a number back out of a
-/// display string (#678). That round trip was a real hazard rather than a
-/// theoretical one: a GOES `scale_factor` near 6.7e-7 prints as `0.000001`
-/// under any rounding format, and the display text of a `float` is its 32-bit
-/// shortest form, which is not the value the data is compared against once
-/// widened.
 /// A classic attribute in core's model, as [`DatasetView::from_classic`]
 /// holds it.
 pub(crate) fn classic_attribute(a: &crate::classic::ClassicAttribute) -> Attribute {
@@ -57,6 +48,15 @@ pub(crate) fn hdf5_attribute(a: &crate::hdf5::attribute::Hdf5Attribute) -> Attri
     model_attribute(&a.name, a.datatype.nc_type, &a.value, &a.values)
 }
 
+/// One attribute in core's model, from what either backing decoded.
+///
+/// Text stays text, and a numeric attribute keeps every element as the `f64`
+/// its reader decoded, so nothing downstream reads a number back out of a
+/// display string (#678). That round trip was a real hazard rather than a
+/// theoretical one: a GOES `scale_factor` near 6.7e-7 prints as `0.000001`
+/// under any rounding format, and the display text of a `float` is its 32-bit
+/// shortest form, which is not the value the data is compared against once
+/// widened.
 fn model_attribute(name: &str, nc_type: NcType, text: &str, values: &[f64]) -> Attribute {
     if nc_type == NcType::Char {
         Attribute::text(name, text)
