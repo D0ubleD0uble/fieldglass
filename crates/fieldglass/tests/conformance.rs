@@ -297,12 +297,18 @@ fn every_error_code_is_both_listed_and_reachable() {
 const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // Every refusal of `attach_grid`, one case each (#2083): GRIB2 with no
     // coordinates, coordinates for no field here, one half twice in a file
-    // and across two calls, bytes that are not GRIB2 (junk, GRIB1, NetCDF),
-    // another center's, coordinates that place nothing, and a session over
-    // a container of variables (NetCDF, GeoTIFF).
+    // and across two calls, bytes that are no coordinates (junk, GRIB1, a
+    // NetCDF file that is no grid file), another center's, coordinates that
+    // place nothing, and a session over a container of variables (NetCDF,
+    // GeoTIFF). The `grid_file_*` cases are an ICON grid NetCDF file's
+    // (#1988): one for another grid, one with no `clon`, one of another
+    // center.
     "attach_grid/another_center",
     "attach_grid/geotiff_session",
     "attach_grid/grib1",
+    "attach_grid/grid_file_another_center",
+    "attach_grid/grid_file_no_clon",
+    "attach_grid/grid_file_other_grid",
     "attach_grid/junk_bytes",
     "attach_grid/netcdf",
     "attach_grid/netcdf_session",
@@ -396,6 +402,12 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "icon_attached/contours/explicit",
     "icon_attached/render/flipped",
     "icon_attached/render/north_up",
+    // The same field placed by its grid's NetCDF file instead (#1988), for
+    // the same reason.
+    "icon_grid_file/contours/auto",
+    "icon_grid_file/contours/explicit",
+    "icon_grid_file/render/flipped",
+    "icon_grid_file/render/north_up",
     "latlon/decode_line",
     "latlon/decode_slice",
     // A slice over a 1-D coordinate holding NaN places nothing and is refused
