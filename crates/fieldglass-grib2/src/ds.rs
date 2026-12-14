@@ -659,19 +659,19 @@ fn decode_ieee_packing(
     }
 
     let mut decoded = Vec::with_capacity(present_count);
-    for (i, chunk) in ds_payload
-        .chunks_exact(width)
-        .take(present_count)
-        .enumerate()
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in ds_payload[..present_count * width].chunks(width * fieldglass_core::cancel::STRIDE)
     {
-        fieldglass_core::cancel::check_every(i)?;
-        let value = match width {
-            4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
-            _ => f64::from_be_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]),
-        };
-        decoded.push(value);
+        fieldglass_core::cancel::check()?;
+        for chunk in block.chunks_exact(width) {
+            let value = match width {
+                4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
+                _ => f64::from_be_bytes([
+                    chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+                ]),
+            };
+            decoded.push(value);
+        }
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -770,13 +770,16 @@ fn decode_png_packing(
     // The inflate above ran to its end; a cancel during it stops here.
     fieldglass_core::cancel::check()?;
     let mut decoded = Vec::with_capacity(present_count);
-    for (i, chunk) in data.chunks_exact(bytes_per_value).enumerate() {
-        fieldglass_core::cancel::check_every(i)?;
-        let mut x: u64 = 0;
-        for &b in chunk {
-            x = (x << 8) | b as u64;
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in data.chunks(bytes_per_value * fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for chunk in block.chunks_exact(bytes_per_value) {
+            let mut x: u64 = 0;
+            for &b in chunk {
+                x = (x << 8) | b as u64;
+            }
+            decoded.push(scaling.apply(x as f64));
         }
-        decoded.push(scaling.apply(x as f64));
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -1446,9 +1449,10 @@ fn decode_jpeg2000_packing(
     // here.
     fieldglass_core::cancel::check()?;
     let mut decoded = Vec::with_capacity(present_count);
-    for (i, &x) in component.samples.iter().enumerate() {
-        fieldglass_core::cancel::check_every(i)?;
-        decoded.push(scaling.apply(x as f64));
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in component.samples.chunks(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        decoded.extend(block.iter().map(|&x| scaling.apply(x as f64)));
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -1817,9 +1821,15 @@ fn decode_run_length_packing(
 
     let mut reader = BitReader::new(ds_payload);
     let mut codes = Vec::with_capacity(num_codes);
-    for i in 0..num_codes {
-        fieldglass_core::cancel::check_every(i)?;
-        codes.push(reader.read_bits(bits)? as u64);
+    for start in (0..num_codes).step_by(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for _ in start
+            ..start
+                .saturating_add(fieldglass_core::cancel::STRIDE)
+                .min(num_codes)
+        {
+            codes.push(reader.read_bits(bits)? as u64);
+        }
     }
 
     // Count the runs' points before the output is reserved (#1001). The
@@ -1988,9 +1998,15 @@ fn decode_second_order(
 
     // Block 2: group lengths.
     let mut group_lengths: Vec<u32> = Vec::with_capacity(num_groups);
-    for i in 0..num_groups {
-        fieldglass_core::cancel::check_every(i)?;
-        group_lengths.push(reader.read_bits(t.width_of_lengths)?);
+    for start in (0..num_groups).step_by(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for _ in start
+            ..start
+                .saturating_add(fieldglass_core::cancel::STRIDE)
+                .min(num_groups)
+        {
+            group_lengths.push(reader.read_bits(t.width_of_lengths)?);
+        }
     }
     reader.align_to_byte();
 

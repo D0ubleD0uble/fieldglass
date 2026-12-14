@@ -513,11 +513,16 @@ fn decode_elements(
     read: impl Fn(&[u8]) -> Option<f64>,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     let mut out = Vec::with_capacity(total);
-    for (i, chunk) in raw.chunks_exact(elem).take(total).enumerate() {
-        fieldglass_core::cancel::check_every(i)?;
-        let v = read(chunk)
-            .ok_or_else(|| FieldglassError::Parse("dataset element decode failed".into()))?;
-        out.push(if fills.contains(&v) { None } else { Some(v) });
+    // Checked once a block of `STRIDE` elements rather than inside the
+    // per-element loop, which kept that loop measurably slower (#1527).
+    let n = (raw.len() / elem).min(total);
+    for block in raw[..n * elem].chunks(elem.saturating_mul(fieldglass_core::cancel::STRIDE)) {
+        fieldglass_core::cancel::check()?;
+        for chunk in block.chunks_exact(elem) {
+            let v = read(chunk)
+                .ok_or_else(|| FieldglassError::Parse("dataset element decode failed".into()))?;
+            out.push(if fills.contains(&v) { None } else { Some(v) });
+        }
     }
     if out.len() != total {
         return Err(FieldglassError::Parse(format!(
