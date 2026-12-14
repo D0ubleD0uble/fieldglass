@@ -465,7 +465,8 @@ whose font is copied unchanged into `out/webview/codicons/`:
 
   * The font, `codicon.ttf`, © Microsoft Corporation, is licensed under the
     Creative Commons Attribution 4.0 International License (CC BY 4.0),
-    https://creativecommons.org/licenses/by/4.0/.
+    https://creativecommons.org/licenses/by/4.0/. It is provided as-is; see
+    the license's disclaimer of warranties.
   * The rules the pages write to use it follow the package's stylesheet,
     `codicon.css`, © Microsoft Corporation, licensed under the MIT License.
     The package's LICENSE-CODE is below.

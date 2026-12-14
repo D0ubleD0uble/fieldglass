@@ -126,10 +126,12 @@ export const THEME_CONTROLS_CSS = `
     }
     /* High contrast themes have no hover fills: VS Code outlines what is under
        the pointer with a dashed line in the contrast color, and so does this.
-       A focused control keeps its ring. */
+       A focused control keeps its ring, and a field marked invalid keeps
+       its error outline (render-panel.ts), which this rule would otherwise
+       outrank. */
     body.vscode-high-contrast button:hover:not(:disabled):not(:focus-visible),
     body.vscode-high-contrast select:hover:not(:disabled):not(:focus-visible),
-    body.vscode-high-contrast input:hover:not(:disabled):not(:focus-visible) {
+    body.vscode-high-contrast input:hover:not(:disabled):not(:focus-visible):not([aria-invalid="true"]) {
       outline: 1px dashed var(--vscode-contrastActiveBorder);
       outline-offset: -1px;
     }

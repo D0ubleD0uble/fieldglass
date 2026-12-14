@@ -29,6 +29,10 @@ export interface ThemeSpec {
   pixel?: string;
   /** Elements whose `value` to report, by id. */
   values?: string[];
+  /** Report the hover rules that would outline this element were it under
+   *  the pointer: a test can't move the pointer, so each rule's selector is
+   *  matched with its `:hover` taken out. */
+  hoverOutlines?: string;
 }
 
 export interface ThemeState {
@@ -61,6 +65,9 @@ export interface ThemeState {
   pixel: number[] | null;
   /** Each asked-for element's value, `null` for no such element. */
   values: Record<string, string | null>;
+  /** The selectors of the hover rules that would set the asked-for
+   *  element's outline, `null` when none was asked for. */
+  hoverOutlines: string[] | null;
 }
 
 /** The page-side probe: `themeProbe(spec)`, and the CSP violations it
@@ -134,6 +141,27 @@ export const THEME_PROBE_SCRIPT = `
         const el = document.getElementById(id);
         values[id] = el ? el.value : null;
       }
+      let hoverOutlines = null;
+      if (spec.hoverOutlines) {
+        const el = document.querySelector(spec.hoverOutlines);
+        if (!el) throw new Error('no ' + spec.hoverOutlines);
+        hoverOutlines = [];
+        const visit = (rules) => {
+          for (const rule of Array.from(rules)) {
+            if (rule.cssRules && !rule.selectorText) { visit(rule.cssRules); continue; }
+            // The rule's text, not its outline-style: a shorthand holding a
+            // var() leaves its longhands empty until it is applied.
+            if (!rule.selectorText || !rule.style || !/(^|[;\\s])outline(-style)?\\s*:/.test(rule.style.cssText)) continue;
+            for (const sel of rule.selectorText.split(',')) {
+              if (!sel.includes(':hover')) continue;
+              let hit = false;
+              try { hit = el.matches(sel.replace(/:hover/g, '')); } catch (e) { hit = false; }
+              if (hit) hoverOutlines.push(sel.trim());
+            }
+          }
+        };
+        for (const sheet of Array.from(document.styleSheets)) visit(sheet.cssRules);
+      }
       const a = document.activeElement;
       return {
         themeKind: document.body.getAttribute('data-vscode-theme-kind') || document.body.className,
@@ -149,6 +177,7 @@ export const THEME_PROBE_SCRIPT = `
         styleColors,
         pixel,
         values,
+        hoverOutlines,
       };
     }
 `;

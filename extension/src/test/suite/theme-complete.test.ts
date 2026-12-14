@@ -216,11 +216,14 @@ async function openFilePage(): Promise<{ theme: (spec: ThemeSpec) => Promise<The
   return {
     theme: async (spec) => {
       const mine = ++tag;
-      // Posted again until the page answers: one posted before the page's
-      // script runs is not heard.
+      // Not before the page's script runs: one posted earlier is not heard,
+      // and on VS Code 1.85 the promise of a post to a page not yet ready
+      // never settles. So wait for the page's `ready`, then post without
+      // awaiting the post, again until the page answers.
+      await waitUntil(() => received.find((m) => m.type === "ready"), "the file page's ready");
       const until = Date.now() + 15_000;
       for (;;) {
-        await webview.postMessage({ type: "test:theme", tag: mine, spec });
+        void webview.postMessage({ type: "test:theme", tag: mine, spec });
         const reply = received.find((m) => m.type === "test:theme" && m.tag === mine);
         if (reply) {
           if (reply.error) throw new Error(`the file page's theme report failed: ${reply.error}`);
@@ -260,6 +263,7 @@ suite("Both pages follow the theme: controls, focus rings, codicons, motion and 
       assertControls(state, theme);
       await assertRings(panel, theme);
       backgrounds.set(state.themeKind, read(state, "select").backgroundColor);
+      if (state.bodyClasses.includes("vscode-high-contrast")) await assertInvalidKeepsOutline(panel, theme);
     });
     // Following the theme is not one color in every theme.
     assert.notStrictEqual(backgrounds.get("vscode-light"), backgroundsOrFail(backgrounds, "vscode-dark"));
@@ -401,6 +405,29 @@ function backgroundsOrFail(m: Map<string, string>, k: string): string {
 }
 
 /** Read through `read` until `ok` holds. */
+/** In a high-contrast theme, the dashed hover outline is on a number field
+ *  under the pointer, but not on one marked invalid: there the error outline
+ *  stays, which the hover rule would outrank. */
+async function assertInvalidKeepsOutline(panel: RealPanel, theme: string): Promise<void> {
+  const MANUAL = { selector: 'input[name="range-mode"][value="manual"]', checked: true };
+  const AUTO = { selector: 'input[name="range-mode"][value="auto"]', checked: true };
+  await panel.drive([{ id: "range-min", value: 240 }, { id: "range-max", value: 260 }, MANUAL]);
+  const drawn = await waitFor(panel, (s) => s.rangeInvalid.length === 0, "a range drawn");
+  // Not focused, as a focused field keeps its ring instead.
+  await panel.drive([{ id: "range-min", blur: true }]);
+  const valid = await panel.theme({ hoverOutlines: "#range-min" });
+  assert.ok(
+    valid.hoverOutlines && valid.hoverOutlines.length > 0,
+    `${theme}: a valid field gets the hover outline: ${JSON.stringify({ found: valid.hoverOutlines, focused: valid.focused, invalid: drawn.rangeInvalid })}`,
+  );
+  await panel.drive([{ id: "range-min", value: 300 }, { id: "range-max", value: 290 }, { id: "range-min", blur: true }]);
+  await waitFor(panel, (s) => s.rangeInvalid.length === 2, "the range refused");
+  const invalid = await panel.theme({ hoverOutlines: "#range-min" });
+  assert.deepStrictEqual(invalid.hoverOutlines, [], `${theme}: no hover rule outlines a field marked invalid`);
+  await panel.drive([AUTO]);
+  await waitFor(panel, (s) => s.rangeInvalid.length === 0, "the range back on Auto");
+}
+
 async function waitForRead<T>(read: () => Promise<T>, ok: (s: T) => boolean): Promise<T> {
   const until = Date.now() + 15_000;
   for (;;) {
