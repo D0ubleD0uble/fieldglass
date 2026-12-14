@@ -100,7 +100,7 @@ mod into_refusal_tests {
     fn a_reader_failure_gets_its_api_code_and_text() {
         let failed: Result<(), _> = Err(FieldglassError::UnsupportedSection("5.61".into()));
         let e = failed.into_refusal().unwrap_err();
-        assert_eq!(e.reason(), "unsupported section: 5.61");
+        assert_eq!(e.reason(), "unsupported: 5.61");
         assert_eq!(e.api().map(fieldglass::Error::code), Some("unsupported"));
         // A damaged section is still `decode` (#1061).
         let failed: Result<(), _> = Err(FieldglassError::Parse("short".into()));
@@ -369,6 +369,14 @@ pub struct VariableMeta {
     /// file or a listing cap left unread (#1681). The reader's prose, as
     /// `VariableInfo.attributesNotRead` carries it. Always `null` for classic.
     pub attributes_not_read: Option<String>,
+    /// Why every read of the variable fails in this build, or `null` when it
+    /// reads (#1136): a NetCDF-4 variable whose filter pipeline this build
+    /// does not undo, such as HDF5's scale-offset. The API's own
+    /// `Unreadable`, as the handle's `variables()` gives it. The variable is
+    /// listed all the same, in its place among the others, as a Zarr array
+    /// is (#2057). Always `null` for classic.
+    #[napi(ts_type = "Unreadable")]
+    pub unreadable: Option<serde_json::Value>,
 }
 
 /// The CF `units` attribute, typeset (ADR-0007), or empty when absent.
@@ -431,10 +439,12 @@ pub struct DatasetMeta {
     pub hdf5_superblock_version: Option<i32>,
     /// NetCDF-4 datasets left out of `variables` because their HDF5 datatype is
     /// outside the decoded subset — compound, enum, variable-length, opaque or
-    /// array (#550) — and, after them, the variables a read cannot decode for
-    /// their filter pipeline, such as HDF5's scale-offset filter, which are
-    /// left out of `variables` here too (#1855). Empty for a classic file
-    /// and for a NetCDF-4 file every variable of which decoded.
+    /// array (#550). Empty for a classic file and for a NetCDF-4 file every
+    /// dataset of which was described.
+    ///
+    /// A variable a read cannot decode for its filter pipeline is not here:
+    /// it is in `variables`, with its `unreadable` set (#2057). One that
+    /// `variables` does not hold is named here, rather than dropped.
     ///
     /// `fully_parsed` stays `true` when this is non-empty: the rest of the
     /// metadata *is* resolved, and a host should show it and name these
@@ -522,6 +532,8 @@ fn dataset_meta_from(reader: &NetcdfReader) -> DatasetMeta {
                         attributes,
                         // A classic header holds every attribute whole.
                         attributes_not_read: None,
+                        // And names no filter: every classic variable reads.
+                        unreadable: None,
                     }
                 })
                 .collect();
@@ -576,17 +588,13 @@ fn hdf5_dataset_meta(
     // Datasets the resolver skipped rather than failed the file for (#550).
     // They are reported next to the variables that did resolve, not instead of
     // them, which is why `fully_parsed` below stays `true`.
-    // After them, the variables the listing keeps but a read cannot decode
-    // for their filter pipeline (#1855). The page lists them with the
-    // others it does not decode and offers no Render for them, so they
-    // leave `variables` here, at the host; the library keeps them listed.
-    let undecodable = unread.undecodable();
-    let not_decoded: std::collections::HashSet<&str> =
-        undecodable.iter().map(|u| u.name.as_str()).collect();
+    // A variable a read cannot decode for its filter pipeline (#1855) is not
+    // one of them: the library lists it, and so does this, in its place, so
+    // a coordinate stays a coordinate as a Zarr array's does (#2057). The
+    // handle marks it `unreadable` (`NetcdfFile::metadata`).
     let unsupported: Vec<UnsupportedVariableMeta> = meta
         .unsupported
         .into_iter()
-        .chain(undecodable.iter().cloned())
         .map(|u| UnsupportedVariableMeta {
             name: presented_name(&u.name).to_string(),
             reason: u.reason,
@@ -604,7 +612,6 @@ fn hdf5_dataset_meta(
     let variables = meta
         .variables
         .into_iter()
-        .filter(|v| !not_decoded.contains(v.name.as_str()))
         .map(|v| {
             let attributes: Vec<AttributeMeta> =
                 v.attributes.iter().map(hdf5_attribute_meta).collect();
@@ -619,6 +626,9 @@ fn hdf5_dataset_meta(
                 units: units_from(&attributes),
                 attributes,
                 attributes_not_read: unread.variable(&v.name).map(str::to_string),
+                // Set by the handle, which holds the array model that words
+                // it (`NetcdfFile::metadata`).
+                unreadable: None,
             }
         })
         .collect();
@@ -637,6 +647,29 @@ fn hdf5_dataset_meta(
         variables,
         hdf5_superblock_version: superblock,
         unsupported_variables: unsupported,
+    }
+}
+
+/// Mark each of `meta`'s variables a read cannot decode with why, as
+/// `Unreadable` (#2057): the read's refusal and its cause, from the list the
+/// handle's `undecodable()` gives, which is the one its `variables()` marks
+/// from, so the page and the list say the same of a variable. One the page
+/// does not list as a variable is named with those it does not describe,
+/// rather than dropped.
+fn mark_unreadable(meta: &mut DatasetMeta, undecodable: Vec<fieldglass::LeftOutArray>) {
+    for u in undecodable {
+        match meta.variables.iter_mut().find(|v| v.name == u.name) {
+            Some(v) => {
+                v.unreadable = Some(serde_json::json!({
+                    "reason": u.reason,
+                    "cause": u.cause,
+                }));
+            }
+            None => meta.unsupported_variables.push(UnsupportedVariableMeta {
+                name: u.name,
+                reason: u.reason,
+            }),
+        }
     }
 }
 
@@ -2579,7 +2612,9 @@ impl NetcdfFile {
     /// twice and copied it twice, which on a 110 MB NetCDF-4 file was 86 ms of
     /// work where 42 ms would do (#411).
     pub fn metadata(&self) -> DatasetMeta {
-        dataset_meta_from(&self.reader)
+        let mut meta = dataset_meta_from(&self.reader);
+        mark_unreadable(&mut meta, self.undecodable());
+        meta
     }
 
     /// The file's variables as the array model presents them, with what the
@@ -11191,32 +11226,87 @@ mod grouped_metadata_name_tests {
     /// `/PRODUCT` as the reader would spell it there, and maps the grouped
     /// file's metadata with it.
     #[test]
-    fn a_variable_a_read_cannot_decode_is_on_the_page_as_not_decoded() {
-        // #1855: the library still lists the 12 scale-offset datasets; the
-        // page names them under Variables not decoded, after the two n-bit
-        // ones, and offers none of them for drawing.
-        let reader = NetcdfReader::from_bytes(
+    fn a_variable_a_read_cannot_decode_is_listed_in_its_place_and_marked() {
+        // #1855, #2057: the library lists the 12 scale-offset datasets, and
+        // so does the page, each as a variable marked with why a read of it
+        // fails, as the handle's `variables()` marks it. Only the two n-bit
+        // ones, whose datatype is not described, are under Variables not
+        // decoded.
+        let file = NetcdfFile::from_vec(
             include_bytes!("../../fieldglass-netcdf/tests/fixtures/hdf5_szip2_cross_le.h5")
                 .to_vec(),
         )
         .expect("opens");
-        let page = dataset_meta_from(&reader);
+        let page = file.metadata();
         let declined: Vec<&str> = page
             .unsupported_variables
             .iter()
             .map(|u| u.name.as_str())
             .collect();
-        assert_eq!(declined.len(), 14, "{declined:?}");
-        assert_eq!(declined[..2], ["Nbit_float_data_be", "Nbit_float_data_le"]);
-        assert!(declined[2..].iter().all(|n| n.starts_with("Scale_offset_")));
+        assert_eq!(declined, ["Nbit_float_data_be", "Nbit_float_data_le"]);
+        let listed: Vec<&str> = page.variables.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(listed.len(), 22, "{listed:?}");
+        let (unreadable, readable): (Vec<&VariableMeta>, Vec<&VariableMeta>) =
+            page.variables.iter().partition(|v| v.unreadable.is_some());
+        assert_eq!(unreadable.len(), 12);
         assert!(
-            page.unsupported_variables[2..]
+            unreadable
                 .iter()
-                .all(|u| u.reason.contains("HDF5 filter id 6")),
+                .all(|v| v.name.starts_with("Scale_offset_"))
         );
-        let offered: Vec<&str> = page.variables.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(offered.len(), 10, "{offered:?}");
-        assert!(!offered.iter().any(|n| n.starts_with("Scale_offset_")));
+        assert!(
+            readable
+                .iter()
+                .all(|v| !v.name.starts_with("Scale_offset_"))
+        );
+        for v in unreadable {
+            let mark = v.unreadable.as_ref().expect("marked");
+            assert_eq!(
+                mark["cause"],
+                serde_json::json!({"code": "unsupported_codec", "codec": "scaleoffset"}),
+                "{}",
+                v.name
+            );
+            assert!(
+                mark["reason"]
+                    .as_str()
+                    .is_some_and(|r| r.contains("HDF5 filter id 6")),
+                "{mark}"
+            );
+        }
+        // The page's mark is the list's, word for word.
+        for u in file.undecodable() {
+            let v = page
+                .variables
+                .iter()
+                .find(|v| v.name == u.name)
+                .expect("listed");
+            let mark = serde_json::json!({"reason": u.reason, "cause": u.cause});
+            assert_eq!(v.unreadable.as_ref(), Some(&mark), "{}", u.name);
+        }
+    }
+
+    /// An undecodable variable the page does not list is still named, under
+    /// Variables not decoded, rather than dropped.
+    #[test]
+    fn an_unreadable_name_the_page_does_not_list_is_still_named() {
+        let mut page = unknown_backing_meta("x");
+        let gone: fieldglass::LeftOutArray = serde_json::from_value(serde_json::json!({
+            "name": "gone",
+            "reason": "unsupported: HDF5 filter id 6 is not supported",
+            "cause": {"code": "unsupported_codec", "codec": "scaleoffset"},
+        }))
+        .expect("a LeftOutArray");
+        mark_unreadable(&mut page, vec![gone]);
+        let named: Vec<(&str, &str)> = page
+            .unsupported_variables
+            .iter()
+            .map(|u| (u.name.as_str(), u.reason.as_str()))
+            .collect();
+        assert_eq!(
+            named,
+            [("gone", "unsupported: HDF5 filter id 6 is not supported")]
+        );
     }
 
     #[test]

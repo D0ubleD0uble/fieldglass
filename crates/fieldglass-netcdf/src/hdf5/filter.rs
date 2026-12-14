@@ -1585,7 +1585,7 @@ mod tests {
         let check = pipeline.check_reversible(0).expect_err("refused");
         assert_eq!(
             check.to_string(),
-            "unsupported section: HDF5 filter id 5 is not supported (only deflate, \
+            "unsupported: HDF5 filter id 5 is not supported (only deflate, \
              shuffle, fletcher32, zstd, and szip are decoded)"
         );
         // Not a deflate stream: a read that ran the codec first would say so.

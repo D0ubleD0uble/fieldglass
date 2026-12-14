@@ -968,7 +968,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DimensionInfo>("DimensionInfo", r#"{"name":"time","length":12}"#);
     round_trip::<VariableInfo>(
         "VariableInfo",
-        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported section: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
+        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
     );
     round_trip::<VectorOptions>(
         "VectorOptions",
@@ -987,7 +987,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<LeftOutArray>(
         "LeftOutArray",
-        r#"{"name":"PRODUCT/sst","reason":"unsupported section: Zarr dtype \"<f2\"","cause":{"code":"unsupported_dtype","dtype":"<f2"}}"#,
+        r#"{"name":"PRODUCT/sst","reason":"unsupported: Zarr dtype \"<f2\"","cause":{"code":"unsupported_dtype","dtype":"<f2"}}"#,
     );
     // Every variant, because the tag spelling is per variant (#1129).
     round_trip::<LeftOutCause>(
@@ -1009,7 +1009,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<Unreadable>(
         "Unreadable",
-        r#"{"reason":"unsupported section: HDF5 filter id 6 is not supported","cause":{"code":"unsupported_codec","codec":"scaleoffset"}}"#,
+        r#"{"reason":"unsupported: HDF5 filter id 6 is not supported","cause":{"code":"unsupported_codec","codec":"scaleoffset"}}"#,
     );
     round_trip::<RenderOptions>("RenderOptions", RENDER_OPTIONS_JSON);
     round_trip::<Projection>("Projection", r#""polar_stereographic""#);

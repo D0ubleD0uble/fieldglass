@@ -76,7 +76,11 @@ pub enum FieldglassError {
     ///
     /// Only for what the format defines: a value in a code table's range for
     /// local use counts, a reserved one is [`Self::Parse`] (#1061).
-    #[error("unsupported section: {0}")]
+    ///
+    /// Every reader returns it, for a filter, codec, compression or data type
+    /// as well, so its text is `unsupported: …` and names no section; a GRIB
+    /// reader's location names the section (#2057).
+    #[error("unsupported: {0}")]
     UnsupportedSection(String),
     /// The call does not apply to the layout the reader opened — asking a
     /// classic NetCDF file for its NetCDF-4 / HDF5 metadata, say. Nothing
@@ -668,6 +672,15 @@ mod tests {
             std::error::Error::source(&err).is_none(),
             "the failure is in the text, so it is not the source as well"
         );
+    }
+
+    /// Every reader returns this variant, and only GRIB and BUFR have
+    /// sections, so its text names none (#2057): a NetCDF, Zarr or TIFF
+    /// refusal read `unsupported section: …`.
+    #[test]
+    fn an_unsupported_refusal_names_no_section() {
+        let err = FieldglassError::UnsupportedSection("Zarr dtype \"<f2\"".into());
+        assert_eq!(err.to_string(), "unsupported: Zarr dtype \"<f2\"");
     }
 
     #[test]
