@@ -2792,8 +2792,10 @@ fn palette_options(args: &Args) -> PaletteOptions {
 /// error cases in [`cases`] are how [`Suite::error_codes`] is proved reachable
 /// — so this returns a value rather than a `Result`.
 ///
-/// A case that attaches files ([`Args::attach`]) needs their bytes: see
-/// [`observe_attached`]. Here none are attached.
+/// A case that attaches files ([`Args::attach`]) needs their bytes, so this
+/// does not run it: it returns an observation with the single key `refused`,
+/// which no recorded expectation has, so [`compare`] fails it, and whose text
+/// says to call [`observe_attached`] (#2086).
 #[must_use]
 pub fn observe(bytes: &[u8], case: &Case) -> Value {
     observe_attached(bytes, &[], case)
@@ -2801,11 +2803,37 @@ pub fn observe(bytes: &[u8], case: &Case) -> Value {
 
 /// [`observe`], with `attached` the bytes of the case's [`Args::attach`]
 /// fixtures, in order, which the session is given before the call.
+///
+/// `attached` must hold one entry per file the case attaches. When the counts
+/// differ the case is not run, and the observation is the `refused` one
+/// [`observe`] gives, naming both counts.
+#[must_use]
 pub fn observe_attached(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Value {
+    let wanted = case.args.attach.as_ref().map_or(0, Vec::len);
+    if attached.len() != wanted {
+        return not_attached(wanted, attached.len());
+    }
     match run(bytes, attached, case) {
         Ok(v) => v,
         Err(e) => error_value(&e),
     }
+}
+
+/// The observation for a case not run because it was given more or fewer
+/// files than it attaches (#2086).
+///
+/// Running it anyway would observe a different session from the one the
+/// recording saw, and some of those observations agree with the recording by
+/// chance: an `open` reports the same count with or without the grid attached.
+/// The `refused` key is in no recording, since [`record`] always passes every
+/// file, so the comparison fails whatever the case expects.
+fn not_attached(wanted: usize, given: usize) -> Value {
+    json!({
+        "refused": format!(
+            "files to attach: the case names {wanted} and {given} were given; \
+             pass the bytes of each file in its `attach` list, in order, to `observe_attached`"
+        )
+    })
 }
 
 /// A source that serves one byte fewer than it was asked for, past an offset.
