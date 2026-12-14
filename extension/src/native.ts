@@ -68,7 +68,13 @@ export interface DimensionMeta {
 export interface AttributeMeta {
   name: string;
   ncType: string;
+  /** The value on one line. A list of several strings is its CDL, as
+   *  `ncdump` prints it: each element quoted and escaped, joined by `", "`. */
   value: string;
+  /** Each string of an attribute holding two or more, as the file stores
+   *  them, with no quotes or escapes (#1733); empty for any other attribute.
+   *  The metadata pages show these one at a time. */
+  elements: string[];
 }
 
 export interface VariableMeta {

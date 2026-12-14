@@ -33,7 +33,7 @@ function fullBodies(html: string): string[] {
 }
 
 const global = (value: string): DatasetMeta =>
-  dataset({ globalAttributes: [{ name: "blob", ncType: "NC_STRING", value }] });
+  dataset({ globalAttributes: [{ name: "blob", ncType: "NC_STRING", value, elements: [] }] });
 
 suite("A very large attribute value is cut in the page (#1572)", () => {
   test("a 9 MiB value is not in the page in full, and the note gives its size", () => {
@@ -99,7 +99,7 @@ suite("A very large attribute value is cut in the page (#1572)", () => {
 
   test("a variable's attributes and a not-decoded reason are cut the same way", () => {
     const big = "z".repeat(ATTR_FULL_LIMIT + 5000);
-    const attrs = ["a", "b", "c", "d"].map((name, i) => ({ name, ncType: "NC_STRING", value: i === 0 || i === 3 ? big : "v" }));
+    const attrs = ["a", "b", "c", "d"].map((name, i) => ({ name, ncType: "NC_STRING", value: i === 0 || i === 3 ? big : "v", elements: [] }));
     const html = page(dataset({
       variables: [{ name: "t", ncType: "NC_FLOAT", dimensions: [], units: null, attributes: attrs, attributesNotRead: null, unreadable: null }],
       unsupportedVariables: [{ name: "u", reason: big }],

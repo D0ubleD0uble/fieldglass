@@ -58,6 +58,10 @@ export interface InventoryRow {
   /** What tells it from its neighbors: the level and time of a message, the
    *  dimensions and type of a variable, an attribute's value. */
   meta: string;
+  /** For an attribute holding several strings, each of them (#1733), which
+   *  the row shows one at a time in place of `meta`, their one-line form.
+   *  Absent or empty for any other row. */
+  elements?: readonly string[];
   /** Why the row cannot be drawn, as a sentence fragment; `null` for a row
    *  that can be, and for an attribute, which is not a field. */
   reason: string | null;
@@ -68,8 +72,9 @@ export interface InventoryRow {
    *  Details, where a keyboard reaches it (#2057). Absent for none. */
   fullReason?: string | null;
   /** Everything else known of it, shown when its details are opened: every
-   *  column of the old message table, a variable's attributes. */
-  details: ReadonlyArray<readonly [string, string]>;
+   *  column of the old message table, a variable's attributes. A third item
+   *  is an attribute's strings, shown one at a time as `elements` is. */
+  details: ReadonlyArray<readonly [label: string, value: string, elements?: readonly string[]]>;
   /** A note under the details, such as the attributes the reader could not
    *  read (#1604); `null` for none. */
   note?: string | null;
@@ -113,6 +118,104 @@ function valueHtml(s: string): string {
     + `<div class="long-value-full">${full}</div></details>`;
 }
 
+/** What each ASCII control character is called, for the mark that stands in
+ *  for it in a list element. One not named here is called by its code. */
+const CONTROL_NAMES = new Map<number, string>([
+  [0x08, "backspace"],
+  [0x09, "tab"],
+  [0x0a, "newline"],
+  [0x0b, "vertical tab"],
+  [0x0c, "form feed"],
+  [0x0d, "carriage return"],
+  [0x1b, "escape"],
+  [0x7f, "delete"],
+]);
+
+/** `s` as HTML, each ASCII control character in it drawn as a mark rather
+ *  than breaking the line or vanishing (#1733): a newline as `⏎`, a tab as
+ *  `→`, and any other as its Unicode control picture (`␀` to `␟`, `␡`). The
+ *  mark is set apart in color and names the character to a screen reader and
+ *  on hover, so `line1⏎line2` reads as one element holding a newline. */
+export function visibleControlsHtml(s: string): string {
+  let out = "";
+  let plain = "";
+  for (const c of s) {
+    const code = c.charCodeAt(0);
+    if (code >= 0x20 && code !== 0x7f) {
+      plain += c;
+      continue;
+    }
+    out += escapeHtml(plain);
+    plain = "";
+    const mark = code === 0x0a ? "⏎" : code === 0x09 ? "→" : String.fromCharCode(code === 0x7f ? 0x2421 : 0x2400 + code);
+    const name = CONTROL_NAMES.get(code) ?? `control character U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    out += `<span class="str-ctl" role="img" aria-label="${name}" title="${name}">${mark}</span>`;
+  }
+  return out + escapeHtml(plain);
+}
+
+/** A list of strings as the metadata pages show it (#1733): each element in
+ *  a box of its own, with no quotes or escapes, its control characters drawn
+ *  by {@link visibleControlsHtml}. A comma or a quote inside an element is
+ *  plainly part of it, where the one-line form (`"a, b", "c"`, as `ncdump`
+ *  prints it) needs quotes and escapes to say so.
+ *
+ *  As a long value is, a long list is a preview of the elements that fit in
+ *  {@link PREVIEW_LIMIT} characters, the last cut where the limit falls, and
+ *  the count of the rest. It opens to the elements that fit in
+ *  {@link ATTR_FULL_LIMIT} characters, cut the same way, and past that a
+ *  note of how many more there are and the size of the whole. `showLess` adds the file page's "Show
+ *  less" to an open list's summary. */
+export function stringListHtml(elements: readonly string[], showLess = false): string {
+  const item = (s: string, room: number): string => {
+    const cut = s.length > room;
+    return `<span class="str-item" role="listitem">${visibleControlsHtml(cut ? cutAtCharacter(s, room) : s)}`
+      + `${cut ? `<span class="long-value-cut">…</span>` : ""}</span>`;
+  };
+  const list = (items: string[]): string => `<span class="str-list" role="list">${items.join("")}</span>`;
+  // The elements that start within `limit` characters, the last cut where
+  // the limit falls.
+  const fitting = (limit: number): string[] => {
+    const shown: string[] = [];
+    let used = 0;
+    for (const s of elements) {
+      if (used >= limit) break;
+      shown.push(item(s, limit - used));
+      used += s.length;
+    }
+    return shown;
+  };
+  const total = elements.reduce((n, s) => n + s.length, 0);
+  if (total <= PREVIEW_LIMIT) return list(elements.map((s) => item(s, PREVIEW_LIMIT)));
+  const preview = fitting(PREVIEW_LIMIT);
+  const more = elements.length - preview.length;
+  const full = fitting(ATTR_FULL_LIMIT);
+  const notShown = elements.length - full.length;
+  const bytes = elements.reduce((n, s) => n + Buffer.byteLength(s, "utf8"), 0);
+  const cutNote = total > ATTR_FULL_LIMIT
+    ? `<span class="long-value-cut">… (${notShown > 0 ? `${notShown} more, ` : ""}${formatByteSize(bytes)} in all)</span>`
+    : "";
+  return `<details class="long-value"><summary>`
+    + (showLess ? `<span class="long-value-less">Show less</span>` : "")
+    + `<span class="long-value-preview">${list(preview)}${more > 0 ? ` <span class="str-more">+${more} more</span>` : ""}</span></summary>`
+    + `<div class="long-value-full">${list(full)}${cutNote}</div></details>`;
+}
+
+/** The styles of {@link stringListHtml}, on the file page and in the
+ *  editor's list. */
+export const STRING_LIST_CSS = `
+    .str-list { display: inline-flex; flex-wrap: wrap; gap: 0.2rem; vertical-align: top; max-width: 100%; }
+    .str-item {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      min-width: 0.6rem;
+      padding: 0 0.3rem;
+      border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.45));
+      border-radius: 3px;
+    }
+    .str-ctl, .str-more { color: var(--vscode-descriptionForeground); }
+`;
+
 /** The line a row that can't be drawn shows: `Can't be drawn: ` and its
  *  reason, or for a variable this build cannot read, its mark alone,
  *  `Can't be read in this build: bz2`, which already says it (#2057). */
@@ -136,14 +239,15 @@ function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: In
       + (row.meta ? `<span class="inv-meta">${escapeHtml(cut ? `${cutAtCharacter(row.meta, PREVIEW_LIMIT)}…` : row.meta)}</span>` : "")
       + `</button>`
     : (() => {
-      const label = name + (row.meta ? `<span class="inv-meta">${valueHtml(row.meta)}</span>` : "");
+      const value = row.elements && row.elements.length > 1 ? stringListHtml(row.elements) : row.meta ? valueHtml(row.meta) : "";
+      const label = name + (value ? `<span class="inv-meta">${value}</span>` : "");
       return section === "attributes"
         ? `<div class="inv-static">${label}</div>`
         : `<div class="inv-static">${label}</div><div class="inv-reason">${escapeHtml(reasonLine(row))}</div>`;
     })();
   // The full reason is in the Details, not a tooltip, which neither a
   // keyboard nor a screen reader reaches (#2057).
-  const rows: ReadonlyArray<readonly [string, string]> = [
+  const rows: InventoryRow["details"] = [
     ...(cut ? [["Summary", row.meta] as const] : []),
     ...(row.fullReason ? [["Reason", row.fullReason] as const] : []),
     ...row.details,
@@ -151,7 +255,8 @@ function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: In
   const details = rows.length > 0 || row.note
     ? `<details class="inv-details"><summary aria-label="Details of ${escapeHtml(row.name)}">Details</summary>`
       + (rows.length > 0
-        ? `<dl>${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${valueHtml(v)}</dd>`).join("")}</dl>`
+        ? `<dl>${rows.map(([k, v, list]) => `<dt>${escapeHtml(k)}</dt>`
+          + `<dd>${list && list.length > 1 ? stringListHtml(list) : valueHtml(v)}</dd>`).join("")}</dl>`
         : "")
       + (row.note ? `<div class="inv-note">${escapeHtml(row.note)}</div>` : "")
       + `</details>`
@@ -260,4 +365,4 @@ export const INVENTORY_CSS = `
     .long-value[open] .long-value-preview { display: none; }
     .long-value-full { white-space: pre-wrap; overflow-wrap: anywhere; }
     .long-value-cut { color: var(--vscode-descriptionForeground); }
-`;
+${STRING_LIST_CSS}`;

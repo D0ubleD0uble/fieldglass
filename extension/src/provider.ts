@@ -18,6 +18,8 @@ import {
   formatByteSize,
   inventoryHtml,
   reasonLine,
+  STRING_LIST_CSS,
+  stringListHtml,
   type Inventory,
   type InventoryRow,
   type InventorySection,
@@ -40,6 +42,7 @@ import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from
 import {
   loadNative,
   nativeBinaryName,
+  type AttributeMeta,
   type AxisValues,
   type CombineOp,
   type ColorRange,
@@ -4480,6 +4483,11 @@ function renderDatasetBody(d: DatasetMeta): string {
   // one. A long one has none, which would only repeat a cut-off copy of what
   // opening the cell shows.
   const titleAttr = (s: string): string => (isLong(s) ? "" : ` title="${escapeHtml(s)}"`);
+  // An attribute's value: a list of several strings one element at a time
+  // (#1733), its one-line form, as `ncdump` prints it, kept for the cell's
+  // title; any other value as above.
+  const isList = (a: AttributeMeta): boolean => a.elements.length > 1;
+  const attrValue = (a: AttributeMeta): string => (isList(a) ? stringListHtml(a.elements, true) : previewAttr(a.value));
   // How many of a variable's attributes its row lists before the rest go
   // behind "+N more", which opens to them.
   const ATTRS_PREVIEWED = 3;
@@ -4536,7 +4544,7 @@ function renderDatasetBody(d: DatasetMeta): string {
       <tr>
         <td>${escapeHtml(a.name)}</td>
         <td>${escapeHtml(a.ncType)}</td>
-        <td${titleAttr(a.value)}>${previewAttr(a.value)}</td>
+        <td${titleAttr(a.value)}>${attrValue(a)}</td>
       </tr>`).join("");
     sections.push(`
       <h2>Global attributes</h2>
@@ -4554,7 +4562,7 @@ function renderDatasetBody(d: DatasetMeta): string {
       const dims = v.dimensions.length > 0
         ? v.dimensions.map(escapeHtml).join(", ")
         : "—";
-      const attr = (a: { name: string; value: string }) => `${escapeHtml(a.name)}=${previewAttr(a.value)}`;
+      const attr = (a: AttributeMeta) => `${escapeHtml(a.name)}=${attrValue(a)}`;
       const rest = v.attributes.slice(ATTRS_PREVIEWED);
       const attrPreview = v.attributes.length === 0
         ? "—"
@@ -4860,9 +4868,9 @@ export function sliceInventory(
     const dimList = meta?.dimensions ?? info?.dims.map((d) => d.name) ?? [];
     const type = meta?.ncType ?? info?.dtype ?? null;
     const units = meta?.units ?? info?.units ?? null;
-    const details: Array<[string, string]> = [];
+    const details: Array<[string, string, string[]?]> = [];
     if (units) details.push(["Units", units]);
-    for (const a of meta?.attributes ?? []) details.push([a.name, a.value]);
+    for (const a of meta?.attributes ?? []) details.push([a.name, a.value, a.elements]);
     // Listed, but a variable this build cannot read offers no Draw button:
     // every render of it would fail. It says which codec, and the read's
     // refusal is in its Details (#1136, #2057).
@@ -4929,6 +4937,7 @@ export function sliceInventory(
         target: null,
         name: a.name,
         meta: a.value,
+        elements: a.elements,
         reason: null,
         details: [],
       })),
@@ -5194,6 +5203,7 @@ export function renderHtml(
     .long-value-preview { white-space: normal; overflow-wrap: anywhere; }
     .long-value-cut { color: var(--vscode-descriptionForeground); }
     .long-value-less { color: var(--vscode-textLink-foreground); }
+    ${STRING_LIST_CSS}
     .long-value-full { white-space: pre-wrap; overflow-wrap: anywhere; width: 0; min-width: 100%; margin-top: 0.25rem; }
     /* Inline, so the "+N more" lines size against the cell, not the summary.
        Zero wide with min-width 100%, they wrap inside the column instead of
