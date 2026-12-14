@@ -3127,7 +3127,7 @@
       ]
     },
     "PaletteDefault": {
-      "description": "The palette a field is drawn with when the user has chosen none, and\nwhy: what [`crate::default_palette`] answers (#1972).\n\nA host applies it only where the user has not chosen: the colormap\nwhen none is picked, and the range when neither end and no center is\ngiven. [`PaletteDefault::apply_to_render`] and\n[`PaletteDefault::apply_to_palette`] are that rule for each options type.",
+      "description": "The palette a field is drawn with when the user has chosen none, and\nwhy: what [`crate::default_palette`] answers (#1972).\n\nA host applies it only where the user has not chosen: the colormap\nwhen none is picked, and the range when neither end and no center is\ngiven and the scale is linear. [`PaletteDefault::apply_to_render`] and\n[`PaletteDefault::apply_to_palette`] are that rule for each options type.",
       "properties": {
         "colormap": {
           "description": "The colormap's name, one of `fieldglass::colormaps()`.",

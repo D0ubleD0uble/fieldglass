@@ -130,9 +130,12 @@ impl PaletteDefault {
     /// chosen: the colormap when `options` names none (neither
     /// [`colormap`](RenderOptions::colormap) nor
     /// [`colormap_table`](RenderOptions::colormap_table)), and the range when
-    /// it gives neither end and no center. A choice of the user's is kept
-    /// whole: one range end given takes the other from the data, as it would
-    /// for any field, rather than from this default.
+    /// it gives neither end and no center and the scale is linear. A choice
+    /// of the user's is kept whole: one range end given takes the other from
+    /// the data, as it would for any field, rather than from this default.
+    /// A log10 scale is a choice about the range too, and this default's
+    /// ranges (0 to 360, or centered on 0) have no logarithm at their low
+    /// end, so under one the range is left to the data.
     #[must_use]
     pub fn apply_to_render(&self, mut options: RenderOptions) -> RenderOptions {
         (
@@ -144,6 +147,7 @@ impl PaletteDefault {
             options.colormap.take(),
             options.colormap_table.is_some(),
             [options.range_min, options.range_max, options.range_center],
+            options.scale_mode.is_logarithmic(),
         );
         options
     }
@@ -156,6 +160,7 @@ impl PaletteDefault {
             options.colormap.take(),
             options.colormap_table.is_some(),
             [options.min, options.max, options.center],
+            options.scale.is_logarithmic(),
         );
         options
     }
@@ -167,13 +172,14 @@ impl PaletteDefault {
         colormap: Option<String>,
         table: bool,
         range: [Option<f64>; 3],
+        log10: bool,
     ) -> (Option<String>, Option<f64>, Option<f64>, Option<f64>) {
         let colormap = if colormap.is_none() && !table {
             Some(self.colormap.clone())
         } else {
             colormap
         };
-        let [min, max, center] = if range.iter().all(Option::is_none) {
+        let [min, max, center] = if !log10 && range.iter().all(Option::is_none) {
             [self.range_min, self.range_max, self.range_center]
         } else {
             range
@@ -330,6 +336,33 @@ mod tests {
         let o = dir.apply_to_render(table);
         assert_eq!(o.colormap, None);
         assert_eq!((o.range_min, o.range_max), (Some(0.0), Some(360.0)));
+
+        // A log10 scale: the colormap still, the range left to the data.
+        for d in [&diff, &dir] {
+            let o = d.apply_to_render(
+                base.clone()
+                    .with_scale_mode(fieldglass_core::ScaleMode::Log10),
+            );
+            assert_eq!(o.colormap.as_deref(), Some(d.colormap.as_str()));
+            assert_eq!(
+                (o.range_min, o.range_max, o.range_center),
+                (None, None, None)
+            );
+            let p = d.apply_to_palette(
+                PaletteOptions::default().with_scale(fieldglass_core::ScaleMode::Log10),
+            );
+            assert_eq!((p.min, p.max, p.center), (None, None, None));
+            let p = d.apply_to_palette(PaletteOptions::default());
+            assert_eq!(
+                (p.colormap.as_deref(), p.min, p.max, p.center),
+                (
+                    Some(d.colormap.as_str()),
+                    d.range_min,
+                    d.range_max,
+                    d.range_center
+                )
+            );
+        }
 
         // Any part of a range chosen: the range is the user's, whole.
         for chosen in [

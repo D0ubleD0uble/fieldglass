@@ -2459,7 +2459,7 @@ api_type! {
     ///
     /// A host applies it only where the user has not chosen: the colormap
     /// when none is picked, and the range when neither end and no center is
-    /// given. [`PaletteDefault::apply_to_render`] and
+    /// given and the scale is linear. [`PaletteDefault::apply_to_render`] and
     /// [`PaletteDefault::apply_to_palette`] are that rule for each options type.
     #[cfg(feature = "render")]
     #[serde(rename_all = "camelCase")]

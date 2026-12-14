@@ -1356,6 +1356,35 @@ test sees is the first view the extension draws from that box.
       pole. This window's gap is 90° wide, and no cell does. A window
       whose gap is under about 28° would open on the whole circle instead.
 
+## 22. A difference is drawn diverging about 0, a direction in a colormap that wraps (#1972)
+
+That the range is ±max|value| with 0 at the middle color, that 0° and 360°
+(and 0.1° and 359.9°) get neighboring colors, and that a picked colormap or
+range wins, are held by `crates/fieldglass/tests/palette_defaults.rs` and
+`extension/src/test/suite/palette-defaults.test.ts` on these fixtures. What
+no test sees is whether the maps read well.
+
+**`F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`** (message 0
+a 10 m wind direction circling a low at 50°N 180°E; messages 1 and 2 two 2 m
+temperatures whose difference 1 − 2 runs from −3 to 8 K).
+
+- [ ] **priority. The difference has a neutral middle.** Draw message 1,
+      turn on Compare with A − B and Field B message 2. The picker reads
+      Balance with "Balance (diverging, centered on 0: difference)" beside
+      it, the color bar runs from −8 to 8, and the cells with no change are
+      the pale middle of the bar, with the bump that warmed in red and the one
+      that cooled in blue. Failure looks like viridis, or a bar from −3 to 8 whose
+      middle is not 0.
+- [ ] **Compare off goes back.** Turn Compare off. The temperature is drawn
+      in Viridis over its own range, and the note is gone.
+- [ ] **priority. The direction has no seam.** Draw message 0. The picker
+      reads Phase with "Phase (cyclic: direction)", the bar runs from 0 to
+      360, and the colors turn smoothly all the way round the low. Failure
+      looks like a hard line where the wind turns through north, as viridis
+      draws one.
+- [ ] **A pick is kept.** Pick Plasma: the map is redrawn in Plasma and the
+      note goes. Reload the window: the panel comes back in Plasma.
+
 ---
 
 ## No manual check

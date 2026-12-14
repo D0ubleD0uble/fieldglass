@@ -216,6 +216,7 @@ ${groups}
       </label>
       <label><input type="checkbox" id="reverse-colormap"> Reverse</label>
       <label><input type="checkbox" id="scale-log"> Log₁₀</label>
+      <span id="palette-note" class="palette-note" hidden></span>
     </fieldset>
 `;
 }
@@ -1313,6 +1314,10 @@ export function renderImagePanelHtml(
       min-width: 5.5em;
       max-width: 40%;
       align-self: flex-start;
+      font-size: 0.75rem;
+      color: var(--vscode-descriptionForeground);
+    }
+    .palette-note {
       font-size: 0.75rem;
       color: var(--vscode-descriptionForeground);
     }
