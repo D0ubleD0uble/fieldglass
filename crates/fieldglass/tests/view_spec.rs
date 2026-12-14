@@ -238,6 +238,7 @@ fn a_refusal_names_a_newer_writer() {
     for rest in [
         "\"camera\": {\"latMin\": 91.0}",
         "\"range\": {\"min\": \"low\"}",
+        "\"range\": {\"min\": \"unknown variant\"}",
         "\"overlays\": {\"graticuleSpacing\": -1.0}",
         "\"selection\": {\"kind\": \"message\", \"index\": 0, \"identity\": {\"edition\": \"grib2\"}}",
         "\"selection\": {\"kind\": \"message\", \"index\": 0, \"identity\": {}}",

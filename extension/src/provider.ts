@@ -3746,8 +3746,8 @@ export function localFile(uri: vscode.Uri): vscode.Uri {
 export type ViewOutcome = PngExportOutcome | { status: "copied" };
 
 /** `source` as a saved view at `viewFile` names it: relative to the view's
- *  folder when the source is a local file in that folder or below it, else
- *  unchanged. */
+ *  folder when the source is a local file in that folder (`./name`) or
+ *  below it, else unchanged. */
 export function relativeSource(source: string, viewFile: vscode.Uri): string {
   let uri: vscode.Uri;
   try {
@@ -3758,12 +3758,21 @@ export function relativeSource(source: string, viewFile: vscode.Uri): string {
   if (!isLocalFile(uri) || !isLocalFile(viewFile)) return source;
   const rel = path.posix.relative(path.posix.dirname(viewFile.path), uri.path);
   if (rel === "" || rel.startsWith("..") || path.posix.isAbsolute(rel)) return source;
-  return rel.split("/").map(encodeURIComponent).join("/");
+  return besideOrBelow(rel.split("/"));
 }
 
-/** `source` as a PNG exported to `pngFile` names it (#1528): a path
- *  relative to the PNG's folder, `..` steps allowed, when the two share a
- *  folder below the root of their drive; else the file's name alone. Never
+/** Path parts as a relative source: percent-encoded, and a file beside the
+ *  view written `./name`, so a bare name means only a name with nothing to
+ *  say where the file was ({@link isBareName}). */
+function besideOrBelow(parts: readonly string[]): string {
+  const rel = parts.map(encodeURIComponent).join("/");
+  return parts.length === 1 ? `./${rel}` : rel;
+}
+
+/** `source` as a PNG exported to `pngFile` names it (#1528): `./name` for a
+ *  file beside the PNG, a path relative to the PNG's folder, `..` steps
+ *  allowed, when the two share a folder below the root of their drive, else
+ *  the file's name alone, which Open View warns of. Never
  *  an absolute path or URI, which would carry the user's folder names (and
  *  so their user name) with a picture they share. A source that is not a
  *  local file is named by the last part of its path. */
@@ -3788,10 +3797,13 @@ export function pngSource(source: string, pngFile: vscode.Uri): string {
     if (next.done || next.value !== part) break;
     shared++;
   }
+  // Beside the PNG, even at a root: `./name` says no more than where the
+  // PNG is.
+  if (shared === from.length && to.length - shared === 1) return besideOrBelow(to.slice(shared));
   // Only a folder below a drive's root: `/c:` alone is a root on Windows.
   const roots = /^[A-Za-z]:$/.test(to[0] ?? "") ? 1 : 0;
   if (shared <= roots) return base(uri.path);
-  return [...from.slice(shared).map(() => ".."), ...to.slice(shared)].map(encodeURIComponent).join("/");
+  return besideOrBelow([...from.slice(shared).map(() => ".."), ...to.slice(shared)]);
 }
 
 /** Whether a view's `source.uri` names its file by name alone: no scheme

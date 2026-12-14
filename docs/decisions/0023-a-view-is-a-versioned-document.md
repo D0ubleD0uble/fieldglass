@@ -118,7 +118,7 @@ name their source, and a migration for the version 1 records.
 10. **A source URI is untrusted.** A view names its source by URI, or by a
     path relative to the view file. Save View writes a relative path when the
     source is in the view's folder or below it, so a folder holding both can
-    be moved. Opening a view resolves the path against the view's folder,
+    be moved; a file beside the view is written `./name`. Opening a view resolves the path against the view's folder,
     then holds the result to the allowlist a restored panel uses: `file:`
     only, with no host other than empty or `localhost`. `vscode-remote:` is
     dropped from that list: in a remote window the extension sees the
@@ -133,15 +133,17 @@ name their source, and a migration for the version 1 records.
     could do more than that.
 
     An exported PNG names its source differently, because a picture is
-    shared more than a view file is: relative to the PNG's folder (with `..`
-    steps) when the two share a folder below the root of their drive, and
-    by the file's name alone otherwise. It never carries an absolute path,
+    shared more than a view file is: `./name` beside the PNG, relative to
+    the PNG's folder (with `..` steps) when the two share a folder below the
+    root of their drive, and by the file's name alone otherwise. It never carries an absolute path,
     which would carry the user's folder names, user name among them, with
     the picture. A name alone is read as the file of that name beside the
     view, which may be another file than the one it was drawn from: a GRIB
     message is still matched by its identity, but a variable only by its
     name. So Open View says, whenever a view names its file by name only,
-    which file it opened.
+    which file it opened. Because a file beside the view is `./name`, a bare
+    name is only ever this fallback, and an ordinary Save View or export
+    opened again shows no warning.
 
 11. **The PNG chunk.** An export carries the ViewSpec as compact JSON in one
     uncompressed `iTXt` chunk with the keyword `fieldglass:view`, written

@@ -750,7 +750,7 @@ pub fn read_view(text: &str) -> Result<ViewSpec, Error> {
         // nor value errors start so: `invalid type`, `invalid value`,
         // `missing field`. Unknown fields are ignored, never refused.
         let text = e.to_string();
-        let unknown = text.starts_with("unknown ") || text.contains("unknown variant");
+        let unknown = text.starts_with("unknown ");
         let e = Error::invalid_view(e.to_string());
         if unknown { hint(e) } else { e }
     })?;

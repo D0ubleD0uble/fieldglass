@@ -70,6 +70,22 @@ async function savingTo<T>(to: vscode.Uri | undefined, body: () => Promise<T>): 
   }
 }
 
+/** Run `body`, and the warnings VS Code was asked to show meanwhile. */
+async function warnings<T>(body: () => Promise<T>): Promise<[T, string[]]> {
+  const w = vscode.window as unknown as { showWarningMessage: unknown };
+  const saved = w.showWarningMessage;
+  const shown: string[] = [];
+  w.showWarningMessage = (m: string) => {
+    shown.push(m);
+    return Promise.resolve(undefined);
+  };
+  try {
+    return [await body(), shown];
+  } finally {
+    w.showWarningMessage = saved;
+  }
+}
+
 /** Press `button` on the page and wait for the provider's answer of `type`. */
 async function press(panel: RealPanel, button: string, type: string): Promise<Msg> {
   const from = panel.sent.length;
@@ -165,11 +181,13 @@ suite("A view as a document (#1528)", function () {
       const text = fs.readFileSync(target.fsPath, "utf8");
       const native = loadNative()!;
       const onDisk = native.readView(text);
-      assert.deepStrictEqual(onDisk.source, { kind: "file", uri: "three.grib2" }, "a file beside the view is named relative to it");
+      assert.deepStrictEqual(onDisk.source, { kind: "file", uri: "./three.grib2" }, "a file beside the view is named relative to it");
       assert.deepStrictEqual({ ...onDisk, source: view.source }, view, "the file holds the view copied");
       panel.dispose();
       editor.close();
-      back = await openReal(p, () => p.openViewFile(target), "panel");
+      const [reopened, warned] = await warnings(() => openReal(p, () => p.openViewFile(target), "panel"));
+      back = reopened;
+      assert.deepStrictEqual(warned, [], "a file beside the view is no name-only view");
       await back.waitSent(isType("gridReady"), 0, "the reopened panel's map");
       await settle(back);
       assert.deepStrictEqual(picture(back), drawn, "the same picture of the same message");
@@ -200,7 +218,7 @@ suite("A view as a document (#1528)", function () {
       const bytes = fs.readFileSync(target.fsPath);
       assert.deepStrictEqual(
         native.viewInPng(bytes),
-        { ...view, source: { kind: "file", uri: "one.grib2" } },
+        { ...view, source: { kind: "file", uri: "./one.grib2" } },
         "the PNG reads back to the view, its file named beside it",
       );
       // No path to the file is carried with the picture: not the folder it
@@ -217,8 +235,9 @@ suite("A view as a document (#1528)", function () {
       }
       // And Open View… takes the PNG as it takes a view file.
       panel.dispose();
-      const back = await openReal(p, () => p.openViewFile(target), "panel");
+      const [back, warned] = await warnings(() => openReal(p, () => p.openViewFile(target), "panel"));
       try {
+        assert.deepStrictEqual(warned, [], "a file beside the PNG is no name-only view");
         await back.waitSent(isType("gridReady"), 0, "the PNG's view drawn");
         await settle(back);
         assert.deepStrictEqual((await copied(back)).view, view);
@@ -234,6 +253,8 @@ suite("A view as a document (#1528)", function () {
   test("a view naming another host, a web address or a path outside a URI is not opened", () => {
     const at = vscode.Uri.file(path.join(dir, "v.fgview.json"));
     assert.strictEqual(resolveViewSource("t.grib2", at), vscode.Uri.file(path.join(dir, "t.grib2")).toString());
+    assert.strictEqual(resolveViewSource("./t.grib2", at), vscode.Uri.file(path.join(dir, "t.grib2")).toString());
+    assert.strictEqual(resolveViewSource("./sub/../t.grib2", at), vscode.Uri.file(path.join(dir, "t.grib2")).toString());
     assert.strictEqual(resolveViewSource("sub/t%20x.grib2", at), vscode.Uri.file(path.join(dir, "sub", "t x.grib2")).toString());
     assert.strictEqual(resolveViewSource("file://localhost/data/t.grib2", at), "file:///data/t.grib2");
     for (const [source, why] of [
@@ -248,7 +269,8 @@ suite("A view as a document (#1528)", function () {
     }
     assert.ok(!isLocalFile(vscode.Uri.parse("file://server/x")));
     // A source is made relative only below the view's own folder.
-    assert.strictEqual(relativeSource(vscode.Uri.file(path.join(dir, "a b.grib2")).toString(), at), "a%20b.grib2");
+    assert.strictEqual(relativeSource(vscode.Uri.file(path.join(dir, "a b.grib2")).toString(), at), "./a%20b.grib2");
+    assert.strictEqual(relativeSource(vscode.Uri.file(path.join(dir, "sub", "a.grib2")).toString(), at), "sub/a.grib2");
     const outside = vscode.Uri.file(path.join(os.tmpdir(), "elsewhere.grib2")).toString();
     assert.strictEqual(relativeSource(outside, at), outside);
   });
@@ -256,18 +278,20 @@ suite("A view as a document (#1528)", function () {
   test("a PNG names its file relative to itself, or by its name alone, never by a path from the root", () => {
     const png = vscode.Uri.file("/home/someone/maps/out/map.png");
     const named = (p: string) => pngSource(vscode.Uri.file(p).toString(), png);
-    assert.strictEqual(named("/home/someone/maps/out/t.grib2"), "t.grib2");
+    assert.strictEqual(named("/home/someone/maps/out/t.grib2"), "./t.grib2");
     assert.strictEqual(named("/home/someone/maps/out/sub/t x.grib2"), "sub/t%20x.grib2");
     assert.strictEqual(named("/home/someone/data/t.grib2"), "../../data/t.grib2");
     // Sharing only the root: the name alone, not ../../../../srv/...
     assert.strictEqual(named("/srv/t.grib2"), "t.grib2");
     assert.strictEqual(named("/t.grib2"), "t.grib2");
-    assert.strictEqual(pngSource("file://localhost/home/someone/maps/out/t.grib2", png), "t.grib2");
+    assert.strictEqual(pngSource("file://localhost/home/someone/maps/out/t.grib2", png), "./t.grib2");
+    // Beside a PNG at the root: still beside it.
+    assert.strictEqual(pngSource(vscode.Uri.file("/t.grib2").toString(), vscode.Uri.file("/map.png")), "./t.grib2");
     // Another drive, or sharing only a drive's root.
     const win = vscode.Uri.file("c:/Users/someone/map.png");
     assert.strictEqual(pngSource(vscode.Uri.file("d:/data/t.grib2").toString(), win), "t.grib2");
     assert.strictEqual(pngSource(vscode.Uri.file("c:/data/t.grib2").toString(), win), "t.grib2");
-    assert.strictEqual(pngSource(vscode.Uri.file("c:/Users/someone/t.grib2").toString(), win), "t.grib2");
+    assert.strictEqual(pngSource(vscode.Uri.file("c:/Users/someone/t.grib2").toString(), win), "./t.grib2");
     assert.strictEqual(pngSource(vscode.Uri.file("c:/Users/other/t.grib2").toString(), win), "../other/t.grib2");
     // Not a local file: its name, and never the host.
     assert.strictEqual(pngSource("file://server/share/t.grib2", png), "t.grib2");
