@@ -169,6 +169,27 @@ suite("Zarr store", () => {
     }
   });
 
+  test("the command given no folder asks for one with the picker", async () => {
+    await provider();
+    const win = vscode.window as { showOpenDialog: typeof vscode.window.showOpenDialog };
+    const original = win.showOpenDialog;
+    let asked: vscode.OpenDialogOptions | undefined;
+    // Cancelled, so nothing opens. The call is the oracle: the palette path
+    // must reach the picker, for folders.
+    win.showOpenDialog = async (options) => {
+      asked = options;
+      return undefined;
+    };
+    try {
+      await vscode.commands.executeCommand(FieldglassEditorProvider.openStoreCommand);
+    } finally {
+      win.showOpenDialog = original;
+    }
+    assert.ok(asked, "the picker was shown");
+    assert.strictEqual(asked.canSelectFolders, true);
+    assert.strictEqual(asked.canSelectFiles, false);
+  });
+
   test("the Explorer menu offers the command on .zarr folders only", () => {
     const ext = vscode.extensions.getExtension(EXT_ID);
     const entries = ext?.packageJSON.contributes.menus["explorer/context"] as
