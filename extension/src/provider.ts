@@ -1794,6 +1794,7 @@ export class FieldglassEditorProvider
         index: m.index,
         key: messageKey(m),
         subBase: composeSubBase(m, source),
+        gridTurned: m.gridTurned ?? null,
         uvRelativeToGrid: m.uvRelativeToGrid === true,
         grid: {
           label,
@@ -4342,6 +4343,8 @@ export function sliceField(
     ensembleMember: null,
     // Nor a GRIB derived forecast (#1850).
     derivedForecast: null,
+    // Nor a turned HEALPix grid (#2103).
+    gridTurned: null,
     grid: grid ? { label: grid.label } : null,
   };
 }
@@ -4652,8 +4655,11 @@ function packingCell(
   return native?.packingLabel(packing) ?? packing;
 }
 
-function messageIsRenderable(m: Pick<MessageListing, "placement">): boolean {
-  return m.placement === "placed" || m.placement === "unplaceable";
+function messageIsRenderable(m: Pick<MessageListing, "placement" | "notPlaced">): boolean {
+  // An unplaceable grid still draws in its own grid coordinates, unless Rust
+  // read it and refused to place it, and says why (#2103): a HEALPix list of
+  // pixels has no grid coordinates to draw in.
+  return m.placement === "placed" || (m.placement === "unplaceable" && m.notPlaced == null);
 }
 
 /** Why a message that {@link messageIsRenderable} refuses cannot be drawn, in
@@ -4666,7 +4672,11 @@ function messageIsRenderable(m: Pick<MessageListing, "placement">): boolean {
  *  `nj`), and keeps no list of families of its own. `label` is the file's text
  *  for an unsupported template, so the caller escapes the result before it
  *  reaches markup. */
-export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid">): string {
+export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" | "notPlaced">): string {
+  // The reader's own reason, where it read the grid and refused to place it
+  // (#2103), such as a HEALPix grid whose scanning mode it does not place.
+  // Truer than any reason read off the placement alone.
+  if (m.notPlaced != null) return m.notPlaced.endsWith(".") ? m.notPlaced : `${m.notPlaced}.`;
   switch (m.placement) {
     case "unsupported":
       return unsupportedGridReason(m.grid?.label);
@@ -4704,7 +4714,7 @@ function unsupportedGridReason(label: string | undefined): string {
 }
 
 /** The line shown in place of a Render button. */
-function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid">): string {
+function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid" | "notPlaced">): string {
   return `Render not available: ${unrenderableReason(m)}`;
 }
 
@@ -4759,6 +4769,9 @@ export function gribInventory(messages: MessageListing[]): Inventory {
     // the truncation anyway (#2062): the row says so, and its Details say
     // what disagreed, in Rust's words.
     if (m.countsDisagree != null) details.push(["Counts", m.countsDisagree]);
+    // A HEALPix grid drawn turned from the standard one (#2103): the row says
+    // so, and its Details say how, in Rust's words.
+    if (m.gridTurned != null) details.push(["Turned", noteLine(m.gridTurned)]);
     details.push(
       ["Grid", m.grid?.label ?? "—"],
       ["Size", messageSize(m, "—")],
@@ -4778,6 +4791,7 @@ export function gribInventory(messages: MessageListing[]): Inventory {
         memberLabel(m),
         derivedLabel(m),
         m.countsDisagree != null ? "counts disagree" : null,
+        m.gridTurned != null ? "grid turned" : null,
       ].filter((s) => !!s).join(" · "),
       reason: messageIsRenderable(m) ? null : unrenderableReason(m),
       details,

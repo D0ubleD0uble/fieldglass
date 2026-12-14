@@ -80,6 +80,9 @@ export interface PickedMessage {
    *  (#1065). */
   key: string;
   subBase: string;
+  /** What the page says under its heading of a HEALPix grid drawn turned
+   *  (`MessageInfo.gridTurned`, #2103), `null` for any other message. */
+  gridTurned: string | null;
   uvRelativeToGrid: boolean;
   /** The grid's answers, as a slice panel's render carries them. */
   grid: {
