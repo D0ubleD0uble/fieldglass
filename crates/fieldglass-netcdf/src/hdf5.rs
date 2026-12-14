@@ -58,7 +58,7 @@ const MSG_BTREE_K: u16 = 0x0013;
 ///
 /// The superblock fields are deliberately tiny. The memo is private and carries
 /// no meaning of its own — it only remembers work already done for *these*
-/// bytes, so two probes with the same three fields are equal and a clone starts
+/// bytes, so two probes with the same superblock fields are equal and a clone starts
 /// cold.
 ///
 /// A probe is only valid against the file it was read from — it
@@ -74,24 +74,57 @@ const MSG_BTREE_K: u16 = 0x0013;
 /// that the addresses the file states are offsets into what it reads. The superblock readers refuse a file whose superblock is not at 0 in
 /// what they are given, so passing the raw bytes of a file with a userblock is
 /// an error rather than a walk of the wrong bytes.
-#[derive(Default)]
+///
+/// A caller reads the superblock fields through their getters and can't build
+/// a probe: only a superblock read makes one (#2085).
+#[non_exhaustive]
 pub struct Hdf5Probe {
     /// Superblock version byte. Versions 0 and 1 share a layout; versions 2
     /// and 3 introduce a different header. We don't go beyond reporting it.
-    pub superblock_version: u8,
+    pub(crate) superblock_version: u8,
     /// Size of file offsets in bytes (typically 8).
-    pub offset_size: u8,
+    pub(crate) offset_size: u8,
     /// Size of file lengths in bytes (typically 8).
-    pub length_size: u8,
+    pub(crate) length_size: u8,
     /// File offset of the superblock, which every address in the file is
     /// relative to: the size of the userblock before it, 0 when there is none
     /// (#936).
-    pub base_address: u64,
+    pub(crate) base_address: u64,
     /// Per-file traversal memo. Not part of the probe's identity.
     cache: cache::Hdf5Cache,
 }
 
 impl Hdf5Probe {
+    /// Superblock version byte. Versions 0 and 1 share a layout; versions 2
+    /// and 3 introduce a different header. The reader goes no further than
+    /// reporting it.
+    #[must_use]
+    pub fn superblock_version(&self) -> u8 {
+        self.superblock_version
+    }
+
+    /// Size of file offsets in bytes, as the superblock states it (typically
+    /// 8).
+    #[must_use]
+    pub fn offset_size(&self) -> u8 {
+        self.offset_size
+    }
+
+    /// Size of file lengths in bytes, as the superblock states it (typically
+    /// 8).
+    #[must_use]
+    pub fn length_size(&self) -> u8 {
+        self.length_size
+    }
+
+    /// File offset of the superblock, which every address in the file is
+    /// relative to: the size of the userblock before it, 0 when there is none
+    /// (#936).
+    #[must_use]
+    pub fn base_address(&self) -> u64 {
+        self.base_address
+    }
+
     /// A probe with the given superblock fields and an empty memo. Prefer
     /// [`probe`], which reads them from a real superblock; this exists for
     /// tests and for callers driving the traversal against a hand-built file.
