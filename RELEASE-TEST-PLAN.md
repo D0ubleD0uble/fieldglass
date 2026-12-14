@@ -291,6 +291,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
 | `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
+| `F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2` | 28 |
 
 ---
 
@@ -1490,7 +1491,7 @@ message 6 its change over 6 hours, message 7 the probability it is above
 
 ---
 
-## 26. Copy View, Save View, Open View and the PNG footer (#1528)
+## 28. Copy View, Save View, Open View and the PNG footer (#1528)
 
 That a saved view reopens with the same picture, that the clipboard holds
 the view, and that a PNG reads back to it are checked by
