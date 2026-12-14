@@ -361,7 +361,11 @@ API's value is kept, and what `-jf` printed is recorded beside it
   message, whatever its center (`rdbfdx`, `readerme`). A tables message
   that can't be read is refused with its reason, and so is every message
   that reads with its run, naming it, since the run's tables are
-  incomplete. Every DX message in this fixture has a zeroed date.
+  incomplete. That covers a DX message refused for its structure or for a
+  master table other than 0, too. A lone DX message of no subsets, with
+  no run open, is ignored, as on BUFRLIB's `readerme` path (its `readmg`
+  path would clear the tables with `dxinit`). Every DX message in this
+  fixture has a zeroed date.
 - **A replication that ends its sequence.** NCEP's tables define 3 60 001
   to 3 60 004 as a delayed replication and its factor alone (`1 01 000`,
   `0 31 001`), and use them as `3 60 002, 3 52 003`: the replication

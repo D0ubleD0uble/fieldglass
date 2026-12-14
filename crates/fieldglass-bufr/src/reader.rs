@@ -429,9 +429,7 @@ impl Scan {
         source: &S,
         message: &mut Message,
     ) -> Result<(), FieldglassError> {
-        let (Some(identification), Some(description)) =
-            (message.identification.clone(), message.description.as_ref())
-        else {
+        let Some(identification) = message.identification.clone() else {
             self.close();
             return Ok(());
         };
@@ -441,6 +439,28 @@ impl Scan {
             && identification.typical_time.month == 0
             && identification.typical_time.day == 0
             && identification.typical_time.hour == 0;
+        let version = identification.master_table_version_used();
+        if dx && (message.refusal.is_some() || message.description.is_none() || version.is_none()) {
+            // A DX message that can't be read for its structure or its
+            // master table leaves the run it is in, or starts, incomplete,
+            // as one whose entries can't be read does.
+            let index = message.index;
+            self.run
+                .get_or_insert_with(|| Run::new(index))
+                .refuse(index);
+            if message.refusal.is_none() {
+                message.refusal = Some(if version.is_none() {
+                    master_table_refusal(&identification)
+                } else {
+                    Refusal::malformed("section 3 was not read")
+                });
+            }
+            return Ok(());
+        }
+        let Some(description) = message.description.as_ref() else {
+            self.close();
+            return Ok(());
+        };
         // A DX message of no subsets ends its run, as any other message
         // does.
         let adds = dx && description.subset_count > 0 && message.refusal.is_none();

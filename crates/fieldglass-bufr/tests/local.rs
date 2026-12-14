@@ -670,6 +670,60 @@ fn runs_of_tables_messages_add_up_and_replace() {
     assert_eq!(refusal.descriptor(), Some(d(63000)));
 }
 
+/// A DX message refused for its structure, or for a master table other
+/// than 0, leaves its run incomplete, as one whose entries can't be read
+/// does: the run goes on, and the messages that read with it are refused.
+#[test]
+fn a_dx_message_refused_for_its_structure_or_master_table_leaves_its_run_incomplete() {
+    let wider = Entry0 {
+        width: "20",
+        ..VALID
+    };
+    let broken_end = |mut bytes: Vec<u8>| {
+        let end = bytes.len() - 1;
+        bytes[end] = b'8';
+        bytes
+    };
+    let master_1 = |mut bytes: Vec<u8>| {
+        // Edition 4: section 1's fourth octet is the master table.
+        bytes[8 + 3] = 1;
+        bytes
+    };
+    let data_20 = message(7, 3, 0, 2, &[63000], 1, &Bits::default().put(1234, 20));
+    for (case, middle) in [
+        ("bad 7777", broken_end(tables_message(&[VALID], &[]))),
+        ("master table 1", master_1(tables_message(&[VALID], &[]))),
+    ] {
+        let reader = open(&[
+            tables_message(&[wider], &[]),
+            middle.clone(),
+            tables_message(&[VALID], &[]),
+            data_20.clone(),
+        ]);
+        let refused = reader.message(1).unwrap();
+        assert!(refused.refusal().is_some(), "{case}");
+        let data = reader.message(3).unwrap();
+        assert_eq!(data.file_tables(), Some(0..=2), "{case}");
+        let refusal = data.refusal().expect(case);
+        assert!(
+            refusal.reason().contains("tables message 1 can't be read"),
+            "{case}: {}",
+            refusal.reason()
+        );
+        // With no run open, it starts one, refused.
+        let reader = open(&[middle, data_message()]);
+        let data = reader.message(1).unwrap();
+        assert_eq!(data.file_tables(), Some(0..=0), "{case}");
+        assert!(
+            data.refusal()
+                .expect(case)
+                .reason()
+                .contains("tables message 0 can't be read"),
+            "{case}"
+        );
+    }
+}
+
 /// Hostile tables messages are refused, naming why. The run they are in
 /// goes on, and every message that reads with it is refused, naming the
 /// tables message that can't be read: its tables are incomplete.
