@@ -54,6 +54,7 @@ classDiagram
         Unsupported
         PredefinedUnresolved
         GridUnresolved shipped #1985
+        Refused shipped #2119
     }
     Session ..> SpatialIndex : builds from matched CLAT and CLON or a grid file
     Session ..> Placement : grid_unresolved until coordinates match

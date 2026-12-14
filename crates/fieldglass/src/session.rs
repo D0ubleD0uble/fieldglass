@@ -6141,9 +6141,10 @@ fn grib2_without_geometry(gds: &fieldglass_grib2::GridDefinitionSection) -> Plac
 /// Today that is a HEALPix grid whose template places its pixels some way this
 /// build does not (#2061). It declares a `no_raster` grid, as any HEALPix
 /// message does, but its values land nowhere, which `no_raster` would not say:
-/// damage, a value its code table reserves or codes missing, is
-/// `unplaceable`, and a defined value this build does not place is
-/// `unsupported`, by the variant the format crate refuses it with.
+/// damage, a value its code table reserves or codes missing, is `refused`,
+/// and a defined value this build does not place is `unsupported`, by the
+/// variant the format crate refuses it with (#2119). Not `unplaceable`, which
+/// still renders in its own grid coordinates, and a list of pixels has none.
 #[cfg(feature = "grib2")]
 fn grib2_refused_placement(
     gds: &fieldglass_grib2::GridDefinitionSection,
@@ -6153,10 +6154,10 @@ fn grib2_refused_placement(
     };
     Some(match t.placement_refusal()? {
         fieldglass_grib2::FieldglassError::UnsupportedSection(why) => (Placement::Unsupported, why),
-        fieldglass_grib2::FieldglassError::Parse(why) => (Placement::Unplaceable, why),
+        fieldglass_grib2::FieldglassError::Parse(why) => (Placement::Refused, why),
         // `placement_refusal` returns those two alone; anything else would
         // still be a refusal, and is reported as damage with its own words.
-        other => (Placement::Unplaceable, other.to_string()),
+        other => (Placement::Refused, other.to_string()),
     })
 }
 
@@ -6261,7 +6262,7 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         truncation: reader.synthesis_truncation(index).map(Into::into),
         counts_disagree: reader.spectral_counts_disagree(index),
         // GRIB1 has no HEALPix grid, the one family either is set for.
-        not_placed: None,
+        placement_refusal: None,
         grid_turned: None,
         // From ECMWF's or NCEP's PDS extension, which the scan read (#1793).
         // The identity still compares the extension's octets whole (#994).
@@ -6824,7 +6825,7 @@ fn grib2_message(
         size_label: msg.gds().size_label(),
         truncation: reader.synthesis_truncation(index).map(Into::into),
         counts_disagree: reader.spectral_counts_disagree(index),
-        not_placed: refused.map(|(_, why)| why),
+        placement_refusal: refused.map(|(_, why)| why),
         grid_turned,
         // What the identity's `ensemble_member` is read from, so the two agree.
         ensemble_member: msg.pds().ensemble_member().map(|(_, member)| member),
