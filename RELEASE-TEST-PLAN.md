@@ -1231,7 +1231,7 @@ the floating-point predictor; the sea is no-data.
 
 ---
 
-## 18. A HEALPix grid stated off 45° is drawn turned (#2061)
+## 18. A HEALPix grid stated off 45° is drawn turned, and says so (#2061, #2103)
 
 That every point of the resample grid reads the pixel healpy puts there is
 held by `crates/fieldglass-grib2/tests/healpix_rotation.rs`, and the probe by
@@ -1253,6 +1253,18 @@ to south and eastward along each ring.
       `4` and the Lo 0 file reads `0`. Then click about 7°S, 42°E (the eighth
       row, fourth column): `106` and `108`. Failure looks like the same value
       on both maps.
+- [ ] **The turned map says so, and the standard one doesn't (#2103).**
+      Under the Lo 0 map's heading, a line reads that the grid states 0°
+      where the standard grid has 45°, so it is drawn turned 45° west,
+      followed by a sentence about the eccodes GRIB2 sample. Under the
+      standard map there is no such line. Open
+      `healpix_n2_nested_lo100p5.grib2` too: its line says turned 55.5°
+      east, with no sentence about the sample. Then use Open in New Panel
+      on the Lo 0 map: the new panel shows the same line. Failure looks
+      like no line, a line on the standard map, or the line cut off or
+      overlapping the map. `crates/fieldglass/tests/synthesized_grids.rs`
+      and `extension/src/test/suite/healpix-turned.test.ts` hold the
+      text; what they don't see is how it reads on the page.
 
 ---
 

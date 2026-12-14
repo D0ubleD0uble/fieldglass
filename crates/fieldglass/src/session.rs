@@ -4586,15 +4586,25 @@ impl Session {
                         return Ok((*placed).clone());
                     }
                     let msg = &r.messages()[i];
-                    Ok(Georef::from_container(
+                    // A grid the reader refuses to place lands nowhere, as
+                    // `MessageInfo::placement` says (#2103).
+                    let refused = grib2_refused_placement(msg.gds());
+                    let mut placed = Georef::from_container(
                         &GridGeometry::from(msg.gds()),
                         grib2_scan(msg),
                         &msg.gds().template_name(),
                         msg.gds().raster_bounds(),
-                        grib2_without_geometry(msg.gds()),
+                        refused
+                            .as_ref()
+                            .map_or_else(|| grib2_without_geometry(msg.gds()), |(p, _)| *p),
                         msg.gds().dimensions(),
                     )
-                    .with_points_per_row(msg.gds().points_per_row()))
+                    .with_points_per_row(msg.gds().points_per_row());
+                    if refused.is_some() {
+                        placed.reprojectable = false;
+                        placed.supports = GridSupport::default();
+                    }
+                    Ok(placed)
                 }
                 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => Err(wrong_addressing(
@@ -5889,6 +5899,32 @@ fn grib2_without_geometry(gds: &fieldglass_grib2::GridDefinitionSection) -> Plac
     raster_without_geometry(gds.dimensions())
 }
 
+/// Where a GRIB2 message's values land when its reader refuses to place a grid
+/// it reads, and the reader's reason, or `None` for every other message
+/// (#2103).
+///
+/// Today that is a HEALPix grid whose template places its pixels some way this
+/// build does not (#2061). It declares a `no_raster` grid, as any HEALPix
+/// message does, but its values land nowhere, which `no_raster` would not say:
+/// damage, a value its code table reserves or codes missing, is
+/// `unplaceable`, and a defined value this build does not place is
+/// `unsupported`, by the variant the format crate refuses it with.
+#[cfg(feature = "grib2")]
+fn grib2_refused_placement(
+    gds: &fieldglass_grib2::GridDefinitionSection,
+) -> Option<(Placement, String)> {
+    let fieldglass_grib2::GridTemplate::Healpix(t) = &gds.template else {
+        return None;
+    };
+    Some(match t.placement_refusal()? {
+        fieldglass_grib2::FieldglassError::UnsupportedSection(why) => (Placement::Unsupported, why),
+        fieldglass_grib2::FieldglassError::Parse(why) => (Placement::Unplaceable, why),
+        // `placement_refusal` returns those two alone; anything else would
+        // still be a refusal, and is reported as damage with its own words.
+        other => (Placement::Unplaceable, other.to_string()),
+    })
+}
+
 /// A modeled template whose geometry has no points: a raster nothing places
 /// when the section states rows and columns, and nothing to place otherwise.
 #[cfg(any(feature = "grib1", feature = "grib2"))]
@@ -5989,6 +6025,9 @@ fn grib1_message(reader: &fieldglass_grib1::Grib1Reader<Bytes>, index: usize) ->
         size_label: msg.gds().and_then(|g| g.size_label()),
         truncation: reader.synthesis_truncation(index).map(Into::into),
         counts_disagree: reader.spectral_counts_disagree(index),
+        // GRIB1 has no HEALPix grid, the one family either is set for.
+        not_placed: None,
+        grid_turned: None,
         // From ECMWF's or NCEP's PDS extension, which the scan read (#1793).
         // The identity still compares the extension's octets whole (#994).
         ensemble_member: reader.ensemble_member(index).ok().flatten(),
@@ -6510,13 +6549,23 @@ fn grib2_message(
         )
         .with_points_per_row(msg.gds().points_per_row()),
     };
+    // A HEALPix grid placed some way this build does not lands nowhere, and
+    // nothing draws it (#2103).
+    let refused = grib2_refused_placement(msg.gds());
     // Every GRIB2 message carries a §3, so the no-grid answer is unreachable;
     // `NoRaster` is what it would be.
-    let (placement, reprojectable, supports) = landing(
-        reader.synthesis_grid(index),
-        Some(&grid),
-        Placement::NoRaster,
-    );
+    let (placement, reprojectable, supports) = match &refused {
+        Some((placement, _)) => (*placement, false, GridSupport::default()),
+        None => landing(
+            reader.synthesis_grid(index),
+            Some(&grid),
+            Placement::NoRaster,
+        ),
+    };
+    let grid_turned = match &msg.gds().template {
+        fieldglass_grib2::GridTemplate::Healpix(t) => t.turned_note(),
+        _ => None,
+    };
     MessageInfo {
         // Round-trips the `u32` handle `Session::message` was given and
         // `check_index` widened, so it cannot be a narrowing in practice.
@@ -6540,6 +6589,8 @@ fn grib2_message(
         size_label: msg.gds().size_label(),
         truncation: reader.synthesis_truncation(index).map(Into::into),
         counts_disagree: reader.spectral_counts_disagree(index),
+        not_placed: refused.map(|(_, why)| why),
+        grid_turned,
         // What the identity's `ensemble_member` is read from, so the two agree.
         ensemble_member: msg.pds().ensemble_member().map(|(_, member)| member),
         // And the identity's `derived_forecast`, worded (#1850).
