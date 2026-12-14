@@ -8,8 +8,8 @@
 //! check that enforces it, as a [`fieldglass_core::Rule`].
 //! [`Session::findings`](crate::Session::findings) returns a file's findings.
 //!
-//! What the reader did is `core`'s [`ReaderAction`](crate::ReaderAction), and
-//! how bad that is its [`Severity`](crate::Severity), so every reader
+//! What the reader did is `core`'s [`ReaderAction`], and
+//! how bad that is its [`Severity`], so every reader
 //! classifies its own actions with an exhaustive match and none is guessed
 //! here.
 //!
