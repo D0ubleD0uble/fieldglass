@@ -5274,9 +5274,10 @@ function floorWidthsWithoutCssRound() {
   const layout = document.getElementById('panel-layout');
   const list = document.getElementById('inventory');
   const frame = document.getElementById('viewer')?.parentElement ?? null;
+  // The list first: its width sets the drawer's container's.
   const pairs: Array<[HTMLElement, HTMLElement]> = [];
-  if (drawer && layout) pairs.push([drawer, layout]);
   if (list && frame) pairs.push([list, frame]);
+  if (drawer && layout) pairs.push([drawer, layout]);
   if (pairs.length === 0) return;
   const floor = () => {
     for (const [box] of pairs) {
