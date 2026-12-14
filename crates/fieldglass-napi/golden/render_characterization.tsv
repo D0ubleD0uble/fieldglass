@@ -1844,6 +1844,7 @@ netcdf/goes_geostationary_metres.nc#Rad	combine/a_minus_b/render/source/nearest	
 netcdf/goes_geostationary_metres.nc#Rad	meta	family=space_view ni=6 nj=6 reprojectable=true supports=bilinear,source_view	f9f7bbecd2dad692
 netcdf/goes_geostationary_metres.nc#Rad	render/equirectangular/nearest	ok w=720 h=720 opaque=513608	06518388f0e3b3da
 netcdf/goes_geostationary_metres.nc#Rad	render/source/nearest	ok w=6 h=6 opaque=36	2a99fd9cdf4a183c
+netcdf/h5py_many_empty_strings.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/h5py_string_attributes.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_btree_in_two_roles.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_btree_k_sb1.h5	file	parsed=true fields=0	fc2e409795c31cf7
