@@ -186,7 +186,10 @@ impl GribCodec {
 /// ([`ZarrStore::with_grib_decoder`](crate::ZarrStore::with_grib_decoder),
 /// [`ChunkDecoder::decode_grib`](crate::ChunkDecoder::decode_grib)). The
 /// `fieldglass` umbrella implements it over its GRIB1 and GRIB2 readers.
-pub trait GribDecode: fmt::Debug + Send + Sync {
+///
+/// `RefUnwindSafe` because a store holds one, and a `ZarrStore` was
+/// unwind-safe before it could.
+pub trait GribDecode: fmt::Debug + Send + Sync + std::panic::RefUnwindSafe {
     /// Decode `message`, which must be exactly one GRIB message holding one
     /// field, to what `output` asks for: one entry per grid point, as the
     /// `(Nj, Ni)` array kerchunk declares for it, row-major. Rows and the

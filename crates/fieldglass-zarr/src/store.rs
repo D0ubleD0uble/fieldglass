@@ -1617,6 +1617,15 @@ mod tests {
         assert!(store.grib().is_some());
     }
 
+    /// Holding a decoder must not cost a store the auto traits it had
+    /// before it could hold one (#2065): `GribDecode` requires
+    /// `RefUnwindSafe` for this.
+    #[test]
+    fn a_store_stays_unwind_safe_and_shareable() {
+        fn auto<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+        auto::<ZarrStore<fieldglass_core::bytes::MemoryObjects>>();
+    }
+
     fn zarray() -> Value {
         serde_json::json!({"zarr_format": 2, "shape": [2, 2], "chunks": [2, 2],
             "dtype": "<i2", "fill_value": 0, "compressor": null, "filters": null,
