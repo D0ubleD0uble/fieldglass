@@ -384,6 +384,186 @@ fn a_grid_containing_the_pole_covers_every_meridian() {
     );
 }
 
+/// A rotated grid whose `(rlat, rlon)` box is `lat` by `lon`, on the COSMO
+/// pole: the rotated north pole at 40°N, 50° from the geographic one, which
+/// is therefore at rotated latitude 40°.
+fn rotated_box(lat: (f64, f64), lon: (f64, f64), step: f64) -> GridGeometry {
+    let count = |a: f64, b: f64| ((b - a) / step).round() as u32 + 1;
+    GridGeometry::RotatedLatLon(RotatedLatLonParams {
+        ni: count(lon.0, lon.1),
+        nj: count(lat.0, lat.1),
+        lat_first: lat.0,
+        lon_first: lon.0,
+        lat_last: lat.1,
+        lon_last: lon.1,
+        ..cosmo_rotated()
+    })
+}
+
+/// The pole a rotated grid holds is inside its box, and so is every meridian
+/// (#2058). Walked from the edge alone, this grid reported a box from 56°N to
+/// 80°N, over 359° of longitude with its seam where the walk's widest gap
+/// fell.
+#[test]
+fn a_rotated_grid_over_a_pole_reaches_it_on_every_meridian() {
+    let geom = rotated_box((30.0, 70.0), (-30.0, 30.0), 0.5);
+    let pole = geom
+        .inverse(90.0, 0.0)
+        .expect("the grid holds the north pole");
+    let (ni, nj) = geom.dims().expect("dims");
+    assert!(
+        pole.i > 0.0 && pole.i < f64::from(ni - 1) && pole.j > 0.0 && pole.j < f64::from(nj - 1)
+    );
+    let LonLatBox {
+        lat_max,
+        lon_min,
+        lon_max,
+        ..
+    } = geom.lonlat_bbox().expect("a box");
+    assert_eq!(lat_max, 90.0, "the pole is in the grid");
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0), "every meridian");
+}
+
+/// A rotated grid whose edge runs through a pole reaches it from one side
+/// only, so it keeps the arc its edge walks. The repository's
+/// `rotated_latlon_surface.grib2` is one: its box is 0° to 180°.
+#[test]
+fn a_rotated_grid_with_a_pole_on_its_edge_keeps_its_arc() {
+    // The pole on the last row, then on the first column.
+    for geom in [
+        rotated_box((0.0, 40.0), (-30.0, 30.0), 0.5),
+        rotated_box((20.0, 60.0), (0.0, 30.0), 0.5),
+    ] {
+        let pole = geom
+            .inverse(90.0, 0.0)
+            .expect("the pole is on the grid's edge");
+        let (_, nj) = geom.dims().expect("dims");
+        assert!(
+            (pole.j - f64::from(nj - 1)).abs() < 1e-6 || pole.i.abs() < 1e-6,
+            "{pole:?}"
+        );
+        let LonLatBox {
+            lat_max,
+            lon_min,
+            lon_max,
+            ..
+        } = geom.lonlat_bbox().expect("a box");
+        assert!(
+            (lat_max - 90.0).abs() < 1e-6,
+            "the walk reaches the pole: {lat_max}"
+        );
+        let GridGeometry::RotatedLatLon(p) = geom else {
+            unreachable!("built as rotated")
+        };
+        let walked = RotatedLatLonProjector::new(p).lonlat_bbox();
+        assert_eq!((lon_min, lon_max), (walked.lon_min, walked.lon_max));
+        assert!(lon_max - lon_min < 300.0, "{lon_min}..{lon_max}");
+    }
+}
+
+/// A rotated grid over the whole sphere covers the whole sphere. Its edge is
+/// one rotated meridian and two points at the rotated poles, so the walk saw
+/// a box 180° wide from 40°S to 89.9°N.
+#[test]
+fn a_rotated_global_grid_reports_the_whole_sphere() {
+    let geom = rotated_box((-90.0, 90.0), (0.0, 359.0), 1.0);
+    let LonLatBox {
+        lat_min,
+        lat_max,
+        lon_min,
+        lon_max,
+    } = geom.lonlat_bbox().expect("a box");
+    assert_eq!((lat_min, lat_max), (-90.0, 90.0));
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0));
+}
+
+/// A rotated belt round the globe that holds neither pole still crosses every
+/// meridian, so its box is the full turn. Its latitudes are the walk's: the
+/// belt's edges are where they are extreme.
+#[test]
+fn a_rotated_belt_round_the_globe_covers_every_meridian_and_no_pole() {
+    let geom = rotated_box((-10.0, 10.0), (0.0, 359.0), 1.0);
+    assert!(geom.inverse(90.0, 0.0).is_none() && geom.inverse(-90.0, 0.0).is_none());
+    let LonLatBox {
+        lat_min,
+        lat_max,
+        lon_min,
+        lon_max,
+    } = geom.lonlat_bbox().expect("a box");
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0));
+    // The belt runs 10° either side of a great circle tilted 50° from the
+    // equator, so it reaches 60° from it on each side.
+    assert!((lat_max - 60.0).abs() < 0.01, "{lat_max}");
+    assert!((lat_min + 60.0).abs() < 0.01, "{lat_min}");
+}
+
+/// A rotated grid crossing the antimeridian away from both poles keeps the
+/// span its edge walks: nothing here may widen a regional grid.
+#[test]
+fn a_rotated_grid_across_the_antimeridian_keeps_its_span() {
+    let geom = rotated_box((0.0, 60.0), (140.0, 220.0), 1.0);
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = geom.lonlat_bbox().expect("a box");
+    let span = lon_max - lon_min;
+    assert!(span > 60.0 && span < 180.0, "{lon_min}..{lon_max}");
+    assert!(
+        lon_min < -180.0 || lon_max > 180.0,
+        "it crosses ±180: {lon_min}..{lon_max}"
+    );
+}
+
+/// A polar Lambert azimuthal grid centered on its pole, as EASE-Grid 2.0
+/// North is, holds the pole, and its edge walk alone reported a box ending
+/// at 68°N, 22° short of it.
+#[test]
+fn a_polar_lambert_azimuthal_grid_holds_its_pole() {
+    let geom = GridGeometry::LambertAzimuthal(LambertAzimuthalParams {
+        ni: 100,
+        nj: 100,
+        // The corner 3,535 km from the pole on the 45°W meridian, so the
+        // 50 km grid is centered on it.
+        lat_first: 57.8,
+        lon_first: -45.0,
+        standard_parallel: 90.0,
+        central_longitude: 0.0,
+        dx_metres: 50_000.0,
+        dy_metres: 50_000.0,
+        ..efas_lambert_azimuthal()
+    });
+    assert!(geom.inverse(90.0, 0.0).is_some(), "the grid holds the pole");
+    let LonLatBox {
+        lat_max,
+        lon_min,
+        lon_max,
+        ..
+    } = geom.lonlat_bbox().expect("a box");
+    assert_eq!(lat_max, 90.0);
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0));
+}
+
+/// The regional families keep the box their edge walk gives: the projector's
+/// own, unchanged.
+#[test]
+fn a_regional_grid_walked_from_its_edge_is_not_widened() {
+    for geom in [
+        GridGeometry::RotatedLatLon(cosmo_rotated()),
+        GridGeometry::Lambert(eta_lambert()),
+        GridGeometry::LambertAzimuthal(efas_lambert_azimuthal()),
+        GridGeometry::TransverseMercator(ukv_transverse_mercator()),
+        GridGeometry::Geostationary(abi_mesoscale()),
+    ] {
+        let LonLatBox {
+            lon_min, lon_max, ..
+        } = geom.lonlat_bbox().expect("a box");
+        assert!(
+            lon_max - lon_min < 180.0,
+            "{}: {lon_min}..{lon_max}",
+            geom.label()
+        );
+    }
+}
+
 #[test]
 fn the_lambert_perimeter_bulges_past_its_corners() {
     // A conic's edges are curves. Taking the four corners would understate the

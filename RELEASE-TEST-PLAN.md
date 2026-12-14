@@ -1315,6 +1315,33 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
 
 ---
 
+## 21. A grid round every longitude opens centered on the prime meridian (#2058)
+
+That the boxes are -180° to 180° is held by
+`crates/fieldglass/tests/lookup_grid_extent.rs` on these fixtures, and the
+pole and belt cases of the projected families by `grid_geometry.rs`. What no
+test sees is the first view the extension draws from that box.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/rtofs_tripolar_fold.nc`**
+(`ice_coverage`, a ring of ocean cells from 47°N to the pole) **and
+`mirs_swath_n21.nc`** (`TPW`, a swath that passes over the south pole).
+
+- [ ] **priority. The ring opens on the whole circle, centered on 0°.** Open
+      the fold file, draw `ice_coverage` on Equirectangular with the
+      graticule on. The map runs from 180°W at its left edge to 180°E at its
+      right, with 0° in the middle. Failure looks like a left edge near
+      15°W, where it was before this fix.
+- [ ] **The swath over the pole does the same.** Open `mirs_swath_n21.nc` and
+      draw `TPW` on Equirectangular. The map again runs 180°W to 180°E,
+      from about 90°S to 67°S. Failure looks like a left edge near 30°W.
+- [ ] **A window that only reaches the pole keeps its own extent.** Open
+      `F: crates/fieldglass-netcdf/tests/fixtures/rtofs_tripolar_arctic.nc`,
+      draw `ice_coverage` on Equirectangular. The map runs from about 29°E to
+      299°E (61°W), as before this fix. Failure looks like a map from 180°W
+      to 180°E with most of it empty.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

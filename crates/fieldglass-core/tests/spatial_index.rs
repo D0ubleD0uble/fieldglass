@@ -497,6 +497,177 @@ fn a_box_around_a_pole_widens_to_every_meridian() {
     assert_eq!((lon_min, lon_max), (-180.0, 180.0), "every meridian");
 }
 
+/// A global grid whose rows each shift their longitudes a little, as a
+/// curvilinear ocean grid's do, so no two rows share a meridian.
+fn wavy_global(ni: u32, nj: u32) -> (Vec<f64>, Vec<f64>) {
+    let mut lats = Vec::new();
+    let mut lons = Vec::new();
+    for j in 0..nj {
+        for i in 0..ni {
+            lats.push(-89.5 + 179.0 * f64::from(j) / f64::from(nj - 1));
+            lons.push(
+                -180.0 + 360.0 * f64::from(i) / f64::from(ni) + 0.3 * (0.7 * f64::from(j)).sin(),
+            );
+        }
+    }
+    (lats, lons)
+}
+
+/// The centers of an icosahedral grid as ICON builds one: each face of an
+/// icosahedron with a vertex on each pole cut into `n × n` triangles, and the
+/// centroid of each pushed out to the sphere. Its longitudes nearly all
+/// differ, and nearly repeat along the lines the faces are cut on.
+fn icosahedral(n: u32) -> (Vec<f64>, Vec<f64>) {
+    let ring = 0.5f64.atan();
+    let vertex = |lat: f64, lon: f64| -> [f64; 3] {
+        [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]
+    };
+    let step = std::f64::consts::TAU / 5.0;
+    let north = [0.0, 0.0, 1.0];
+    let south = [0.0, 0.0, -1.0];
+    let upper = |k: u32| vertex(ring, step * f64::from(k % 5));
+    let lower = |k: u32| vertex(-ring, step * (f64::from(k % 5) + 0.5));
+    let mut faces = Vec::new();
+    for k in 0..5 {
+        faces.push([north, upper(k), upper(k + 1)]);
+        faces.push([upper(k), lower(k), upper(k + 1)]);
+        faces.push([upper(k + 1), lower(k), lower(k + 1)]);
+        faces.push([south, lower(k + 1), lower(k)]);
+    }
+    let mut lats = Vec::new();
+    let mut lons = Vec::new();
+    let mut push = |p: [f64; 3]| {
+        let r = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        lats.push((p[2] / r).asin().to_degrees());
+        lons.push(p[1].atan2(p[0]).to_degrees());
+    };
+    let n_f = f64::from(n);
+    for [a, b, c] in faces {
+        let at = |u: f64, v: f64| -> [f64; 3] {
+            let w = 1.0 - u - v;
+            [0, 1, 2].map(|d| w * a[d] + u * b[d] + v * c[d])
+        };
+        for u in 0..n {
+            for v in 0..n - u {
+                let (u, v) = (f64::from(u), f64::from(v));
+                // The triangle pointing one way, and where it has room the
+                // one pointing the other, each by its centroid.
+                push(at((u + 1.0 / 3.0) / n_f, (v + 1.0 / 3.0) / n_f));
+                if u + v + 1.0 < n_f {
+                    push(at((u + 2.0 / 3.0) / n_f, (v + 2.0 / 3.0) / n_f));
+                }
+            }
+        }
+    }
+    (lats, lons)
+}
+
+/// A grid whose centers cover every meridian reports the full 360°, from
+/// -180 to 180, however its longitudes fall (#2058).
+///
+/// Both grids here have longitudes that nearly all differ. The gaps between
+/// them on a sorted list are tiny and uneven, so the widest is many times the
+/// median without being a hole in the data, and the box used to be a 360° arc
+/// with its seam wherever that widest gap happened to fall: 108° west of the
+/// antimeridian for ICON's global grid, so the first view of it was centered
+/// there.
+#[test]
+fn a_global_grid_whatever_its_longitudes_starts_its_box_at_the_antimeridian() {
+    let (lats, lons) = icosahedral(64);
+    assert_eq!(lats.len(), 20 * 64 * 64);
+    let ix = SpatialIndex::new(lats.len() as u32, 1, &lats, &lons).expect("index builds");
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = ix.lonlat_bbox().expect("a box");
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0), "icosahedral");
+
+    let (ni, nj) = (360, 180);
+    let (lats, lons) = wavy_global(ni, nj);
+    let ix = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+    let LonLatBox {
+        lat_min,
+        lat_max,
+        lon_min,
+        lon_max,
+    } = ix.lonlat_bbox().expect("a box");
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0), "curvilinear");
+    // Latitude stays the centers' own extent.
+    assert!((lat_min + 89.5).abs() < 1e-9 && (lat_max - 89.5).abs() < 1e-9);
+}
+
+/// A grid that reaches a pole from one side only keeps its arc, though its
+/// cells by the pole are within the cutoff of every meridian. This is an
+/// ocean grid's window whose edge runs through the pole. A whole ring round
+/// the pole, with longitudes that all differ, covers every meridian.
+#[test]
+fn a_grid_reaching_a_pole_from_one_side_keeps_its_arc() {
+    // Half a polar cap: 0°E to 180°E, from 70°N up to 89.99°N, its cells by
+    // the pole well within the cutoff of it.
+    let (lats, lons) = lattice(91, 40, (70.0, 89.99), (0.0, 180.0));
+    let ix = SpatialIndex::new(91, 40, &lats, &lons).expect("index builds");
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = ix.lonlat_bbox().expect("a box");
+    assert!(
+        lon_min.abs() < 1e-9 && (lon_max - 180.0).abs() < 1e-9,
+        "{lon_min}..{lon_max}"
+    );
+
+    // The whole ring, each row's longitudes shifted as `wavy_global`'s are.
+    let (ni, nj) = (180u32, 40u32);
+    let mut lats = Vec::new();
+    let mut lons = Vec::new();
+    for j in 0..nj {
+        for i in 0..ni {
+            lats.push(70.0 + 19.99 * f64::from(j) / f64::from(nj - 1));
+            lons.push(2.0 * f64::from(i) + 0.3 * (0.7 * f64::from(j)).sin());
+        }
+    }
+    let ix = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = ix.lonlat_bbox().expect("a box");
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0));
+}
+
+/// A regional curvilinear grid across the antimeridian keeps its span when
+/// its longitudes all differ, as `wavy_global`'s do: the widest gap is the
+/// rest of the globe, and no center comes near the meridian in its middle.
+#[test]
+fn a_curvilinear_box_across_the_antimeridian_keeps_its_span() {
+    let (ni, nj) = (40u32, 30u32);
+    let mut lats = Vec::new();
+    let mut lons = Vec::new();
+    for j in 0..nj {
+        for i in 0..ni {
+            lats.push(-20.0 + f64::from(j));
+            lons.push(160.0 + f64::from(i) + 0.3 * (0.7 * f64::from(j)).sin());
+        }
+    }
+    let ix = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = ix.lonlat_bbox().expect("a box");
+    let span = lon_max - lon_min;
+    assert!((span - 39.6).abs() < 0.1, "{lon_min}..{lon_max}");
+    assert!(lon_min < -180.0 || lon_max > 180.0, "{lon_min}..{lon_max}");
+}
+
+/// One cell's box is the cell. Its cutoff is infinite because it has no
+/// spacing to measure, which is not a reach over every meridian.
+#[test]
+fn one_cell_is_boxed_at_its_own_center() {
+    let ix = SpatialIndex::new(1, 1, &[10.0], &[20.0]).expect("index builds");
+    let LonLatBox {
+        lat_min,
+        lat_max,
+        lon_min,
+        lon_max,
+    } = ix.lonlat_bbox().expect("a box");
+    assert!((lat_min - 10.0).abs() < 1e-9 && (lat_max - 10.0).abs() < 1e-9);
+    assert!((lon_min - 20.0).abs() < 1e-9 && (lon_max - 20.0).abs() < 1e-9);
+}
+
 /// `GridGeometry::Lookup` answers both questions #445 left open on it.
 #[test]
 fn the_lookup_geometry_forwards_and_bounds_like_its_index() {

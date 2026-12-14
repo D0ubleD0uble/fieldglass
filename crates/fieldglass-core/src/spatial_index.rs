@@ -387,8 +387,24 @@ impl SpatialIndex {
     /// cells surround a pole reaches every meridian, so its widest gap is just
     /// the local spacing and the arc it yields is arbitrary — it would leave a
     /// sliver of the map unpainted at whichever meridian happened to have the
-    /// largest one. `meridians_have_a_real_gap` decides which case this is,
-    /// and a grid covering every meridian reports the full 360° instead.
+    /// largest one. Two checks decide which case this is, and a grid covering
+    /// every meridian reports the full 360°, from -180 to 180, instead.
+    ///
+    /// The first, `meridians_have_a_real_gap`, compares the widest gap with
+    /// the median one, which is enough for a grid whose columns repeat their
+    /// longitudes. It is not enough for a grid whose longitudes all differ:
+    /// the gaps between neighbors on a sorted list of millions are tiny and
+    /// uneven, so the widest is many times the median without being any hole
+    /// in the data. ICON's global grid, a curvilinear ocean grid and a swath
+    /// over a pole all fail it, and reported a 360° arc whose seam fell
+    /// wherever the largest of those tiny gaps did, 108° west of the
+    /// antimeridian for ICON (#2058). So the second asks the question the warp
+    /// will: whether any center lies within the cutoff of the meridian
+    /// halfway across the widest gap, away from the poles. If one does, the
+    /// grid is drawn on that meridian, there is no gap, and the grid covers
+    /// every meridian. A center within the cutoff of a pole is within it of
+    /// every meridian too, but does not count: a window whose edge runs
+    /// through the pole reaches it from one side only, and keeps its arc.
     pub fn lonlat_bbox(&self) -> Option<LonLatBox> {
         let mut lat_min = f64::INFINITY;
         let mut lat_max = f64::NEG_INFINITY;
@@ -406,7 +422,42 @@ impl SpatialIndex {
             return Some(LonLatBox::new(lat_min, lat_max, -180.0, 180.0));
         }
         let (lon_min, lon_max) = crate::projection::enclosing_lon_arc(&mut lons);
+        // The gap is the arc's complement, so its middle is half of it past
+        // the arc's eastern end.
+        let gap = 360.0 - (lon_max - lon_min);
+        if self.reaches_meridian(lon_max + gap / 2.0) {
+            return Some(LonLatBox::new(lat_min, lat_max, -180.0, 180.0));
+        }
         Some(LonLatBox::new(lat_min, lat_max, lon_min, lon_max))
+    }
+
+    /// Whether some center lies within the cutoff of the meridian `lon`, the
+    /// half great circle from pole to pole, so that [`nearest`](Self::nearest)
+    /// answers for a point on it, and is itself further than the cutoff from
+    /// either pole.
+    ///
+    /// `false` under a cutoff of a quarter turn or more, since every center is
+    /// within a quarter turn of a pole. That includes the infinite cutoff of a
+    /// grid of one searchable cell, which is infinite because it has no
+    /// spacing to measure, not because it reaches everywhere.
+    fn reaches_meridian(&self, lon: f64) -> bool {
+        let (sin_lon, cos_lon) = lon.to_radians().sin_cos();
+        // A chord `c` on the unit sphere spans the angle whose cosine is
+        // `1 - c²/2`, so a center is within the cutoff of its nearest point
+        // on the meridian when the cosine of the angle to it is at least this.
+        let reach = 1.0 - self.max_chord * self.max_chord / 2.0;
+        self.tree.iter().any(|&slot| {
+            let [x, y, z] = self.xyz[slot as usize];
+            // The center's component toward the meridian's side of the axis.
+            // A center on the other side is nearest the meridian at a pole.
+            let toward = x * cos_lon + y * sin_lon;
+            // A center within the cutoff of a pole is within it of every
+            // meridian, which says nothing about whether the grid goes round
+            // the pole or only reaches it from one side, as a window whose
+            // edge runs through the pole does. So such a center does not
+            // count; one that goes round the pole has others further out.
+            toward > 0.0 && z.abs() < reach && (toward * toward + z * z).sqrt() >= reach
+        })
     }
 
     /// The 95th percentile of the distance from a sampled center to its nearest
