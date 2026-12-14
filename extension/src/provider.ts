@@ -62,6 +62,7 @@ import {
   type LineResult,
   type MessageInfo,
   type MessageListing,
+  type PaletteSubject,
   type VariableInfo,
   type VectorMismatch,
   type RangeRefusal,
@@ -73,6 +74,7 @@ import {
 } from "./native";
 import type { ViewSpec } from "./api.generated";
 import { CanceledError, isCanceled, isSuperseded, WorkerOffThread, type OffThread } from "./off-thread";
+import { paletteDefaultOf, paletteNoteFor, withPaletteDefault } from "./palette-default";
 import {
   buildGraticule,
   loadVectorLayer,
@@ -1987,9 +1989,14 @@ export class FieldglassEditorProvider
         };
       }
       // A message whose cells as stored are no picture of it is drawn on a
-      // map (#2083), and the answer says so, so the picker follows.
-      const drawnWith = onAMapWhereNeeded(options, drawn.supports);
+      // map (#2083), and the answer says so, so the picker follows. A
+      // difference or a direction the user chose no colors for is drawn in
+      // its own (#1972), and the answer's options name them.
+      let drawnWith = onAMapWhereNeeded(options, drawn.supports);
       try {
+        const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
+        const paletteNote = paletteNoteFor(drawnWith, palette);
+        drawnWith = withPaletteDefault(drawnWith, palette);
         // A difference map combines this message (A) with the chosen message
         // (B); otherwise a plain single-field render. Both return the same
         // paint-ready RGBA, so the panel displays them identically.
@@ -2002,6 +2009,7 @@ export class FieldglassEditorProvider
         drawnMessage = drawn;
         return {
           ...buildGridReadyMessage(rendered, drawn, drawnWith, { kind: "message", name: source }),
+          paletteNote,
           ...ask,
           ...picked,
           // The rider this map combined with, which the probe, the contours
@@ -2122,8 +2130,14 @@ export class FieldglassEditorProvider
       // Of the message on screen, not one picked and still on its way
       // (#1065): the probe, contours and zonal mean are of the picture.
       field: (req) => {
-        const at = onScreen().index;
-        return { index: at, field: at, target: messageTarget(at, resolveGribCompare(req)) };
+        const m = onScreen();
+        const compare = resolveGribCompare(req);
+        return {
+          index: m.index,
+          field: m.index,
+          target: messageTarget(m.index, compare),
+          palette: gribPaletteSubject(m, compare),
+        };
       },
       vectors: projectVectors,
       pick: (req) => pick(req.messageIndex),
@@ -2845,13 +2859,18 @@ export class FieldglassEditorProvider
       const grid = gridOf(reader, spec);
       // And a slice whose cells as stored are no picture of it is drawn on a
       // map instead (#2083).
-      const options: RenderOptions = onAMapWhereNeeded(
+      let options: RenderOptions = onAMapWhereNeeded(
         grid?.reprojectable || requested.projection === "source"
           ? requested
           : { ...requested, projection: "source" },
         grid?.reprojectable ? grid.supports : null,
       );
       try {
+        // A difference or a direction the user chose no colors for is drawn
+        // in its own (#1972).
+        const palette = paletteDefaultOf(loadNative(), slicePaletteSubject(renderedVar(spec), compare));
+        const paletteNote = paletteNoteFor(options, palette);
+        options = withPaletteDefault(options, palette);
         // A difference map combines this slice (A) with a second slice (B) —
         // the same or another variable at its own indices; otherwise a plain
         // single-slice render. Both return the same paint-ready RGBA.
@@ -2879,6 +2898,7 @@ export class FieldglassEditorProvider
             { kind: "variable", name: subject.source },
             held ?? [],
           ),
+          paletteNote,
           sliceGrid: sliceAnswer(grid),
           // The slice drawn, which the subtitle names (#1041), and Field B's
           // indices when it is a difference of two slices of this variable.
@@ -3038,10 +3058,12 @@ export class FieldglassEditorProvider
       // field's, not slice A's (#329, #1208).
       field: (req) => {
         const spec = specOf(req);
+        const compare = resolveNetcdfCompare(req);
         return {
           index: spec.variableIndex,
           field: sliceOf(spec),
-          target: sliceTarget(spec, resolveNetcdfCompare(req)),
+          target: sliceTarget(spec, compare),
+          palette: slicePaletteSubject(renderedVar(spec), compare),
         };
       },
       line,
@@ -3537,9 +3559,14 @@ async function projectContours(
   req: ContourRequest,
   signal: AbortSignal,
 ): Promise<ContourReadyReply | ContourErrorReply> {
-  const options = resolveRerenderOptions(req.options ?? {});
   const interval = resolveInterval(req.interval);
   try {
+    // Over the range the map was drawn with, so the automatic levels of a
+    // difference or a direction are the map's (#1972).
+    const options = withPaletteDefault(
+      resolveRerenderOptions(req.options ?? {}),
+      paletteDefaultOf(loadNative(), asked.palette),
+    );
     const c = await run.run(reader, "projectContours", [asked.target, options, { interval }], signal);
     return { type: "contourReady", messageIndex: asked.index, seq: req.seq, xy: c.xy, segLengths: c.segLengths };
   } catch (err) {
@@ -3557,7 +3584,10 @@ async function probe(
   req: ProbeRequest,
   signal: AbortSignal,
 ): Promise<ProbeResultReply> {
-  const options = resolveRerenderOptions(req.options ?? {});
+  const options = withPaletteDefault(
+    resolveRerenderOptions(req.options ?? {}),
+    paletteDefaultOf(loadNative(), asked.palette),
+  );
   const px = Math.max(0, Math.floor(req.px));
   const py = Math.max(0, Math.floor(req.py));
   try {
@@ -3874,6 +3904,11 @@ export interface GridReadyMessage {
    *  render, null included, because a Compare map takes the label of either
    *  operand (#814): the note baked into the initial HTML is field A's alone. */
   truncationNote: string | null;
+  /** Why the map is in the colors its `options` name when the user chose
+   *  none (#1972), as Rust words it ("diverging, centered on 0: difference",
+   *  "cyclic: direction"); `null` when they are the user's or the plain
+   *  default. The page shows it beside the colormap. */
+  paletteNote?: string | null;
   /** A slice panel's answer for the slice actually drawn (#822): its grid
    *  family (`null` when it could not be placed) and whether it can be
    *  reprojected. The projection picker follows it, because the picker can
@@ -4343,6 +4378,40 @@ export function resolveRerenderOptions(m: Partial<RenderOptions> & { flipY?: unk
     colormapTable,
     reverseColormap: !!m.reverseColormap,
     scaleMode,
+  };
+}
+
+/** What Rust's default-palette rule reads of a GRIB message (#1972): its
+ *  units, parameter name and fingerprint, passed as listed, and the Compare
+ *  op it is drawn with. Rust reads the fingerprint's product-template and
+ *  time-range codes itself, so a spread of a direction is no direction. */
+export function gribPaletteSubject(
+  m: Pick<MessageListing, "units" | "parameter" | "fingerprint">,
+  compare: { op: CombineOp } | undefined,
+): PaletteSubject {
+  return {
+    units: m.units,
+    parameter: m.parameter,
+    fingerprint: m.fingerprint,
+    combineOp: compare?.op ?? null,
+  };
+}
+
+/** {@link gribPaletteSubject} for a variable: its units, CF
+ *  `standard_name`, `long_name` (read when it has no standard name), valid
+ *  range (a direction over -180 to 180 is drawn over it) and CF
+ *  `cell_methods` (a standard deviation of a direction is no direction). */
+export function slicePaletteSubject(
+  v: Pick<VariableInfo, "units" | "standardName" | "longName" | "validRange" | "cellMethods">,
+  compare: { op: CombineOp } | undefined,
+): PaletteSubject {
+  return {
+    units: v.units,
+    standardName: v.standardName,
+    longName: v.longName,
+    validRange: v.validRange,
+    cellMethods: v.cellMethods,
+    combineOp: compare?.op ?? null,
   };
 }
 

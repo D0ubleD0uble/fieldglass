@@ -391,6 +391,10 @@ function savePage(patch: NonNullable<ViewRecord['page']>) {
 // (projection / resampling / flip-y / range). The cached payload
 // lets us redraw after a tab hide/show without a round-trip.
 let lastPayload: GridReadyMessage | null = null;
+// Whether the user chose the colormap (#1972). Until they do, none is
+// asked for: a difference or a direction is drawn in its own colors, as
+// Rust decides, and the picker follows the colormap each answer names.
+let colormapChosen = false;
 // Whether setDisplayAspect held the image to a shape other than the
 // raster's, so its pixels are not square on screen (#1321).
 let displayHeld = false;
@@ -1786,7 +1790,7 @@ function currentOptions(render?: boolean): PageOptions {
   // Colors. The name is a registry name the Rust side knows; reverse
   // flips the ramp end-for-end.
   const cmapEl = document.getElementById('picker-colormap');
-  if (cmapEl && cmapEl.value) options.colormap = cmapEl.value;
+  if (cmapEl && cmapEl.value && colormapChosen) options.colormap = cmapEl.value;
   options.reverseColormap = !!(document.getElementById('reverse-colormap')
     && document.getElementById('reverse-colormap')!.checked);
   // Log₁₀ scaling. Only send it when the toggle is both checked and
@@ -2372,6 +2376,7 @@ function handleGridReady(msg: GridReadyMessage) {
   // asked for in the projection the image was drawn in, and only for a
   // slice that is placed.
   applySliceAnswer(msg.sliceGrid, false);
+  followDefaultPalette(msg);
   blit(msg);
   updateLogAvailability();
   animationFrameArrived(msg);
@@ -4703,6 +4708,33 @@ function paintVectorKey(ctx: CanvasRenderingContext2D, region: number[], scale: 
   };
 }
 
+// Until the user chooses a colormap the picker shows the one the map was
+// drawn in (#1972): a difference's or a direction's own, or the
+// registry's first. The note says why, beside the picker.
+function followDefaultPalette(msg: GridReadyMessage) {
+  if (colormapChosen) return;
+  const picker = document.getElementById('picker-colormap') as HTMLSelectElement | null;
+  const drawn = msg.options && typeof msg.options.colormap === 'string'
+    ? msg.options.colormap
+    : (COLORMAPS[0] || {} as { name?: string }).name;
+  if (picker && drawn && picker.value !== drawn) {
+    picker.value = drawn;
+    syncColorbar();
+  }
+  showPaletteNote(msg.paletteNote ?? null);
+}
+
+// The note beside the colormap picker: "Balance (diverging, centered on
+// 0: difference)". Empty and hidden when the colors are the user's.
+function showPaletteNote(note: string | null) {
+  const el = document.getElementById('palette-note');
+  if (!el) return;
+  const name = (document.getElementById('picker-colormap') || {} as { value?: string }).value;
+  const entry = COLORMAPS.find((c) => c.name === name);
+  el.textContent = note && entry ? entry.label + ' (' + note + ')' : '';
+  el.hidden = !el.textContent;
+}
+
 // Repaint the legend strip in the selected colormap. The stops come from
 // the Rust registry — the same lookup table that paints the grid — so
 // the strip can't drift from the image the way a hardcoded CSS gradient
@@ -5378,7 +5410,7 @@ function snapshotState() {
     // a window reload (#1065).
     source: DATA.source || undefined,
     selection: currentSelection(saved),
-    colormap: { name: val('picker-colormap'), reverse: chk('reverse-colormap') },
+    colormap: { name: val('picker-colormap'), reverse: chk('reverse-colormap'), chosen: colormapChosen },
     scale: { log: chk('scale-log') },
     range: {
       mode: radio('range-mode'),
@@ -5721,6 +5753,11 @@ function restoreState() {
   setVal('picker-world-meridian', projection.worldMeridian);
   setVal('picker-resampling', projection.resampling);
   setVal('picker-colormap', colormap.name);
+  // A view saved before #1972 says nothing of a choice: a colormap other
+  // than the registry's first was one.
+  colormapChosen = typeof colormap.chosen === 'boolean'
+    ? colormap.chosen
+    : typeof colormap.name === 'string' && COLORMAPS.length > 0 && colormap.name !== COLORMAPS[0].name;
   setChk('reverse-colormap', colormap.reverse);
   setChk('scale-log', (s.scale || {}).log);
   setVal('compare-op', compare.op);
@@ -5866,7 +5903,11 @@ function attachControls() {
   // the Rust side for a re-render of the grid in the new colors.
   ['picker-colormap', 'reverse-colormap'].forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.addEventListener('change', () => { syncColorbar(); requestRender(); });
+    if (el) el.addEventListener('change', () => {
+      if (id === 'picker-colormap') { colormapChosen = true; showPaletteNote(null); }
+      syncColorbar();
+      requestRender();
+    });
   });
   // The log toggle only changes the value→color mapping, not the ramp,
   // so it re-renders without touching the legend gradient.

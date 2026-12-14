@@ -61,6 +61,10 @@ const GOLDEN: &[(&str, ScaleMode, u64)] = &[
     ("brbg", ScaleMode::Log10, 0xae0970038a85a0b7),
     ("coolwarm", ScaleMode::Linear, 0x0b306e8f1eeb569d),
     ("coolwarm", ScaleMode::Log10, 0xcf3ce900c0d5afbd),
+    ("balance", ScaleMode::Linear, 0xfeabcbd1f4756a95),
+    ("balance", ScaleMode::Log10, 0xf94fae7ea155269b),
+    ("phase", ScaleMode::Linear, 0x58f110b93bf49efb),
+    ("phase", ScaleMode::Log10, 0x9482d9c25fa5edb3),
 ];
 
 /// The display range each scale is exercised over. The linear minimum is below

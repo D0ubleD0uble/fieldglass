@@ -163,6 +163,13 @@
 //! `combine_ops()` lists the operations for a picker, and `op_from_wire` reads
 //! one back from its name.
 //!
+//! A difference is signed about zero, so it has a palette of its own: when
+//! the user chooses none, `default_palette` answers cmocean's diverging
+//! `balance` over a range symmetric about 0. A direction, such as the
+//! direction a wind blows from, gets the cyclic `phase` over 0–360°, on which
+//! 359° sits beside 1°. `PaletteDefault::apply_to_render` and `apply_to_palette`
+//! fill only what the user left unset (#1972).
+//!
 //! # The conformance suite
 //!
 //! `conformance/suite.json` records what every operation answers for a set of
@@ -224,6 +231,8 @@ pub mod grib1;
 // crate in its manifest (#662). Gated with the decoder it re-exports.
 #[cfg(feature = "netcdf")]
 pub mod netcdf;
+#[cfg(feature = "render")]
+mod palette_default;
 pub mod render;
 pub mod session;
 #[cfg(feature = "render")]
@@ -261,6 +270,10 @@ pub use api::{
 };
 #[cfg(feature = "analysis")]
 pub use api::{CombineOpInfo, Isoline, LonLatIsoline};
+/// The palette a difference or a direction is drawn with when the user has
+/// chosen none, and why (#1972).
+#[cfg(feature = "render")]
+pub use api::{PaletteDefault, PaletteReason};
 /// The color range every host paints over, chosen by one rule (#1155), and
 /// the contour level count both hosts space their automatic levels with, and
 /// the full-field range a display field is colored over (#1082).
@@ -307,6 +320,8 @@ pub use fieldglass_core::{Format, detect_from_bytes};
 /// A file's findings, the rules they cite, and every rule this build can
 /// cite, for [`Session::findings`] (ADR-0022, #2003).
 pub use findings::{Finding, Reference, Rule, rules};
+#[cfg(feature = "render")]
+pub use palette_default::{PaletteSubject, default_palette};
 /// The layout `render::field_csv` writes (#1075).
 #[cfg(feature = "analysis")]
 pub use render::CsvFormat;
