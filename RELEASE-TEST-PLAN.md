@@ -1256,6 +1256,10 @@ to south and eastward along each ring.
   committed `message_filter` fixtures, the `typeOfLevel` table is checked
   against eccodes for every surface type, and the conformance suite's
   `message_filter` cases replay them through both hosts.
+- **#2055, `LeftOutCause` is `#[non_exhaustive]`.** Rust API only: nothing
+  on the wire or in the extension changes. `every_core_code_has_a_wire_code_of_its_own`
+  in `crates/fieldglass/src/session.rs` checks that every code core lists
+  crosses to the wire as itself.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
