@@ -416,14 +416,21 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
     return names();
   }
 
-  /** Run `body` with warning toasts recorded and not shown. */
-  async function recordingWarnings(body: () => Thenable<unknown>): Promise<string[]> {
+  /** Run `body` with warning toasts recorded and not shown. Each toast's
+   *  Details button is pressed, and the text of the dialog it opens is
+   *  recorded in `details`. */
+  async function recordingWarnings(body: () => Thenable<unknown>, details: string[] = []): Promise<string[]> {
     const w = vscode.window as unknown as Record<string, unknown>;
     const real = w.showWarningMessage;
     const seen: string[] = [];
-    w.showWarningMessage = (m: string) => {
+    w.showWarningMessage = (m: string, ...rest: unknown[]) => {
+      const dialog = rest[0] as { modal?: boolean; detail?: string } | undefined;
+      if (dialog?.modal) {
+        details.push(dialog.detail ?? "");
+        return Promise.resolve(undefined);
+      }
       seen.push(m);
-      return Promise.resolve(undefined);
+      return Promise.resolve(rest.includes("Details") ? "Details" : undefined);
     };
     try {
       await body();
@@ -452,7 +459,10 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
   test("the Explorer menu offers it on .tif and .tiff files only", () => {
     const entry = contributes().menus["explorer/context"].find((e) => e.command === COMMAND);
     assert.ok(entry, "an explorer/context entry");
-    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.tiff?$/i");
+    // No scheme clause (orchestrator decision on #2100): a TIFF is read
+    // through `workspace.fs`, so it opens from a remote window's files too,
+    // as Open With opens it there.
+    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceExtname =~ /^\\.tiff?$/i");
     // The clause's pattern, tried on extensions as VS Code gives them.
     const pattern = /^\.tiff?$/i;
     for (const yes of [".tif", ".tiff", ".TIF", ".Tiff"]) assert.ok(pattern.test(yes), yes);
@@ -490,8 +500,12 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
     });
     try {
       const all = [uris["a.tif"], uris["notes.txt"], uris["b.tiff"], uris["folder.tif"]];
-      const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND, uris["a.tif"], all));
+      const details: string[] = [];
+      const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND, uris["a.tif"], all), details);
       assert.deepStrictEqual(await tiffTabs(2), ["a.tif", "b.tiff"], "each TIFF has a tab of its own");
+      assert.deepStrictEqual(details, [
+        `${uris["notes.txt"].fsPath} (not named .tif or .tiff)\n${uris["folder.tif"].fsPath} (a folder)`,
+      ]);
       const preview = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputCustom && t.isPreview);
       assert.deepStrictEqual(preview.map((t) => t.label), [], "no tab is a preview, which the next file opened would replace");
       assert.deepStrictEqual(seen, ["Fieldglass: skipped 2 items, which are not TIFF files. Details has which."]);

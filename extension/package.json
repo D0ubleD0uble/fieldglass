@@ -149,7 +149,7 @@
         },
         {
           "command": "fieldglass.openInFieldglass",
-          "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.tiff?$/i",
+          "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.tiff?$/i",
           "group": "navigation@51"
         }
       ],

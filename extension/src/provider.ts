@@ -493,8 +493,13 @@ export class FieldglassEditorProvider
     const uris = several ? chosen : [clicked];
     const skipped: string[] = [];
     for (const uri of uris) {
-      if (!isTiffName(uri) || (await isFolder(uri))) {
-        skipped.push(uri.scheme === "file" ? uri.fsPath : uri.toString());
+      const name = uri.scheme === "file" ? uri.fsPath : uri.toString();
+      if (!isTiffName(uri)) {
+        skipped.push(`${name} (not named .tif or .tiff)`);
+        continue;
+      }
+      if (await isFolder(uri)) {
+        skipped.push(`${name} (a folder)`);
         continue;
       }
       await vscode.commands.executeCommand("vscode.openWith", uri, FieldglassEditorProvider.viewTypeTiff);
@@ -505,7 +510,7 @@ export class FieldglassEditorProvider
         skipped.length === 1
           ? "Fieldglass: skipped 1 item, which is not a TIFF file. Details has which."
           : `Fieldglass: skipped ${skipped.length} items, which are not TIFF files. Details has which.`,
-      details: `Open in Fieldglass opens files named .tif or .tiff.\n${skipped.join("\n")}`,
+      details: skipped.join("\n"),
     });
   }
 

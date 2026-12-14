@@ -1282,6 +1282,9 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
 - [ ] **Other files and folders don't get it.** Right-click a `.nc` file, a
       `.json` file and a folder. None of the menus has the entry, and the
       command palette doesn't list *Fieldglass: Open in Fieldglass*.
+- [ ] **A folder named like a TIFF doesn't get it.** Make a folder named
+      `x.tif` and right-click it. The menu has no *Open in Fieldglass*.
+      Failure looks like the entry, which would then refuse the folder.
 - [ ] **The suffix is matched in any case.** Copy `strips_le_f32.tif` to
       `CHIRPS.TIFF` and right-click it. The entry is in the menu and opens the
       file. Failure looks like no entry (VS Code evaluates the `when` clause
@@ -1289,6 +1292,11 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
 - [ ] **A selection opens each file.** Select both fixtures, right-click one
       and choose the entry. Each opens in its own tab. Failure looks like one
       tab, the second replacing the first.
+- [ ] **A remote window offers it too.** If a Remote-SSH, WSL or Dev
+      Containers window is at hand, open the fixtures folder there and
+      right-click `strips_le_f32.tif`. The entry is in the menu and opens the
+      file, as *Open With…* does there. Failure looks like no entry. Without
+      a remote window, record this step as not run.
 
 ---
 
