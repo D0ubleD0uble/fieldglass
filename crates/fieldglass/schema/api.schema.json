@@ -1168,6 +1168,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "origin": {
+          "$ref": "#/$defs/ValueOrigin",
+          "description": "How the values came from the file (#1973): decoded, synthesized\nfrom spectral coefficients, resampled from HEALPix pixels, or\ncombined from two fields. [`crate::Session::probe`] reports it with\nevery value it reads."
+        },
         "parameter": {
           "description": "The parameter's name, as the table that resolved it states it.\n\n# The unresolved-parameter contract\n\nWhen no table in this build resolves the message's parameter codes,\nthis is `Parameter <codes>` — the numeric codes that went\nunresolved, slash-separated, outermost first:\n\n| Format | Rendering | Codes |\n|---|---|---|\n| GRIB2 | `Parameter 209/10/0` | discipline / category / number |\n| GRIB1 | `Parameter 98/128/210` | center / table version / id |\n\nThe codes rather than a bare `\"Unknown\"` because they are the only\nthing that tells a user *which* table is missing, and no other field\ncarries them all: the discipline is a Code Table 0.0 *name*, and\nonly `Discipline <n>` for a discipline no table defines. This is\nthe string every host shows — the umbrella, the\nwasm binding and the napi binding all render it from the format\ncrate's own `unresolved_parameter` (#633).\n\n`None` only when the message has no parameter codes to name at all,\nwhich is a GRIB2 product template carrying no horizontal product\ncommon (#775). [`units`](Self::units) is `None` in both cases — an\nunresolved parameter has a name to show but no unit to state.",
           "type": [
@@ -1209,6 +1213,7 @@
         "nj",
         "georef",
         "truncation",
+        "origin",
         "stats",
         "parameter",
         "units"
@@ -3164,6 +3169,10 @@
           "format": "double",
           "type": "number"
         },
+        "provenance": {
+          "$ref": "#/$defs/ProbeProvenance",
+          "description": "How `value` was obtained: the cell read, and how each field read\nthere came from the file, both fields of a combined map (#1973)."
+        },
         "value": {
           "description": "The decoded field's value at the cell — what the map shows there.\n`None` when the cell is masked.",
           "format": "double",
@@ -3179,7 +3188,8 @@
         "i",
         "j",
         "value",
-        "fullDetail"
+        "fullDetail",
+        "provenance"
       ],
       "type": "object"
     },
@@ -3624,6 +3634,10 @@
           "format": "double",
           "type": "number"
         },
+        "provenance": {
+          "$ref": "#/$defs/ProbeProvenance",
+          "description": "How `value` was obtained: the cell read and the field's origin\n(#1973)."
+        },
         "value": {
           "description": "`None` when the cell is masked.",
           "format": "double",
@@ -3638,7 +3652,72 @@
         "lon",
         "i",
         "j",
-        "value"
+        "value",
+        "provenance"
+      ],
+      "type": "object"
+    },
+    "ProbeMethod": {
+      "description": "How a probe chose the cell it read (#1973).\n\nA host should keep a fallback wording, since a later release may add a\nvariant, such as an interpolation, which may carry data.",
+      "oneOf": [
+        {
+          "const": "nearest",
+          "description": "The one cell nearest the point, its value unchanged. Every probe\nreads this way, on a map drawn with bilinear resampling too.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProbeProvenance": {
+      "description": "How a probe obtained its value (#1973): the cell it read, how it chose\nthat cell, and how each field it read came from the file. A readout\nshows this beside the value.",
+      "properties": {
+        "cell": {
+          "description": "The cell read, as `[column, row]` in the field's stored order.\n`None` when the point is outside the grid; no field was read then,\nand [`sources`](Self::sources) is empty.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/ProbeMethod",
+          "description": "How the cell was chosen."
+        },
+        "sources": {
+          "description": "The fields read at the cell: one for a single field, and for a\ncombined map read by `Session::probe_combined` or a host's\ncombined probe, two, field `a` and then field `b`.",
+          "items": {
+            "$ref": "#/$defs/ProbeSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "method",
+        "cell",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "ProbeSource": {
+      "description": "One field a probe read (#1973): how its values were obtained, and\nwhether it had a value at the cell.",
+      "properties": {
+        "masked": {
+          "description": "The field has no value at the cell read: the cell is masked, or\nits value is missing.",
+          "type": "boolean"
+        },
+        "origin": {
+          "$ref": "#/$defs/ValueOrigin",
+          "description": "How the field's values came from the file."
+        }
+      },
+      "required": [
+        "origin",
+        "masked"
       ],
       "type": "object"
     },
@@ -4749,6 +4828,77 @@
       ],
       "type": "object"
     },
+    "ValueOrigin": {
+      "description": "How a field's values came from the file (#1973): what a probe readout\nsays beside a value, so a reader knows whether the number is one the\nfile holds.\n\nA host should keep a fallback wording, since a later release may add a\nvariant.",
+      "oneOf": [
+        {
+          "description": "Decoded from the file: a present cell's value is one the file\nstores, unpacked, and not computed from other values. A NetCDF,\nZarr or GeoTIFF value with a scale and offset applied is decoded\ntoo.",
+          "properties": {
+            "kind": {
+              "const": "decoded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Synthesized from a spectral message's spherical-harmonic\ncoefficients onto the global lat/lon grid. No grid point of the\nfile holds the value: it is the sum of the waves up to\n`truncation` at the cell's point.\n\nA later release may add a field.",
+          "properties": {
+            "declared": {
+              "description": "The truncation the message declares.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "synthesized",
+              "type": "string"
+            },
+            "truncation": {
+              "description": "The truncation `T` the values carry: `declared`, or lower when\nthe map is band-limited (#637), as [`Field::truncation`] then\nsays.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "truncation",
+            "declared"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Resampled from HEALPix pixels onto the global lat/lon grid: each\ncell holds the value of the pixel its point falls in.",
+          "properties": {
+            "kind": {
+              "const": "resampled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Computed cell by cell from two fields by\n`Session::combine`. `Session::probe_combined`\nsays how each of the two was obtained (both are behind the `analysis`\nfeature, so these are not links).",
+          "properties": {
+            "kind": {
+              "const": "combined",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Values": {
       "description": "Decoded values, in whichever element type the source supports.",
       "oneOf": [
@@ -5417,6 +5567,9 @@
       "Placement",
       "Positive",
       "Probe",
+      "ProbeMethod",
+      "ProbeProvenance",
+      "ProbeSource",
       "Projection",
       "ProjectionPreset",
       "RangeEnd",
@@ -5435,6 +5588,7 @@
       "SurfaceCodes",
       "Unreadable",
       "UnstructuredGridInfo",
+      "ValueOrigin",
       "Values",
       "VariableInfo",
       "VectorMismatch",

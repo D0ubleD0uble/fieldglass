@@ -36,7 +36,9 @@
 
 use fieldglass_core::combine_fields;
 
-use crate::api::{CombineOpInfo, Field, FullDetail, SpectralTruncation, Stats, Values};
+use crate::api::{
+    CombineOpInfo, Field, FullDetail, SpectralTruncation, Stats, ValueOrigin, Values,
+};
 use crate::error::Error;
 use crate::render::Source;
 
@@ -242,6 +244,8 @@ pub(crate) fn combine_api_fields(a: &Field, b: &Field, op: CombineOp) -> Result<
         nj: a.nj,
         georef: a.georef.clone(),
         truncation: combine_truncation(a.truncation.clone(), b.truncation.clone()),
+        // Neither operand's: `Session::probe_combined` reports each (#1973).
+        origin: ValueOrigin::Combined,
         stats: Stats {
             min: (valid_count > 0).then_some(min),
             max: (valid_count > 0).then_some(max),
@@ -400,6 +404,7 @@ mod tests {
             nj: 4,
             georef,
             truncation: None,
+            origin: crate::api::ValueOrigin::Decoded,
             stats: crate::api::Stats {
                 min: Some(0.0),
                 max: Some(0.0),
@@ -448,6 +453,7 @@ mod tests {
             nj,
             georef: Georef::from_geometry(g, Scan::north_down()),
             truncation: None,
+            origin: crate::api::ValueOrigin::Decoded,
             stats: Stats {
                 min: present.iter().copied().reduce(f64::min),
                 max: present.iter().copied().reduce(f64::max),

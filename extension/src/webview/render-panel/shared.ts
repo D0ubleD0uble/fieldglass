@@ -5,7 +5,7 @@
 // run the same functions. Nothing here may touch the DOM or Node.
 
 import type { PickerColormap } from "../../color-tables";
-import type { AxisValues, GridSupport, ProbeResult } from "../../native";
+import type { AxisValues, GridSupport, ProbeProvenance, ProbeResult, ProbeSource, ValueOrigin } from "../../native";
 import type { CompareFieldOption, SlicePanelData } from "../../render-panel";
 import type { ViewSource } from "./view-record";
 
@@ -1751,6 +1751,37 @@ export function composeProbeValue(
   if (r.fullDetailValue == null) return shown;
   const truncation = r.fullDetailTruncation != null ? " (T" + r.fullDetailTruncation + ")" : "";
   return shown + " shown · " + format(r.fullDetailValue) + " at full detail" + truncation;
+}
+
+/** The point-probe readout's second line (#1973): how the value above it was
+ *  obtained, written from `ProbeResult.provenance` alone, which Rust fills
+ *  from the probe it made. The cell and how it was chosen, then how each
+ *  field read there came from the file, or that it had no value there:
+ *  `"nearest cell (i=212, j=88) · decoded"`. A combined map names its two
+ *  fields A and B. A point outside the grid read no field. A method or origin
+ *  a later release adds reads by its tag until it is worded here. */
+export function composeProbeProvenance(p: ProbeProvenance): string {
+  if (!p.cell) return "outside the grid (no data)";
+  const [i, j] = p.cell;
+  const at = "(i=" + i + ", j=" + j + ")";
+  const method = p.method === "nearest" ? "nearest cell " + at : String(p.method) + " " + at;
+  const origin = (o: ValueOrigin): string => {
+    switch (o.kind) {
+      case "decoded": return "decoded";
+      case "synthesized":
+        return o.truncation === o.declared
+          ? "synthesized at full detail (T" + o.declared + ")"
+          : "synthesized at T" + o.truncation + " of T" + o.declared;
+      case "resampled": return "resampled from HEALPix pixels";
+      case "combined": return "combined from two fields";
+      default: return String((o as { kind: unknown }).kind);
+    }
+  };
+  const source = (s: ProbeSource) => (s.masked ? "masked (no data)" : origin(s.origin));
+  const sides = p.sources.length === 2
+    ? ["A " + source(p.sources[0]), "B " + source(p.sources[1])]
+    : p.sources.map(source);
+  return [method].concat(sides).join(" · ");
 }
 
 /** The Export PNG color bar's labels, top to bottom: the max, the value the
