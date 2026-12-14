@@ -362,7 +362,10 @@ API's value is kept, and what `-jf` printed is recorded beside it
   that can't be read is refused with its reason, and so is every message
   that reads with its run, naming it, since the run's tables are
   incomplete. That covers a DX message refused for its structure or for a
-  master table other than 0, too. A lone DX message of no subsets, with
+  master table other than 0, too, and any message inside a run whose
+  section 1 can't be read (an edition other than 3 or 4, a truncated
+  section 1), since it may be one of the run's DX messages (orchestrator
+  decision). A lone DX message of no subsets, with
   no run open, is ignored, as on BUFRLIB's `readerme` path (its `readmg`
   path would clear the tables with `dxinit`). Every DX message in this
   fixture has a zeroed date.

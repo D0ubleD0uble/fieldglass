@@ -722,6 +722,45 @@ fn a_dx_message_refused_for_its_structure_or_master_table_leaves_its_run_incompl
             "{case}"
         );
     }
+    // A message whose section 1 can't be read, inside a run, may be one of
+    // its DX messages: the run is incomplete too.
+    let edition = |edition: u8| {
+        move |mut bytes: Vec<u8>| {
+            bytes[7] = edition;
+            bytes
+        }
+    };
+    let short_section_1 = |mut bytes: Vec<u8>| {
+        bytes[8..11].copy_from_slice(&[0, 0, 3]);
+        bytes
+    };
+    for (case, middle) in [
+        ("edition 5", edition(5)(tables_message(&[VALID], &[]))),
+        ("edition 1", edition(1)(tables_message(&[VALID], &[]))),
+        (
+            "section 1 of 3 octets",
+            short_section_1(tables_message(&[VALID], &[])),
+        ),
+    ] {
+        let reader = open(&[
+            tables_message(&[wider], &[]),
+            middle,
+            tables_message(&[VALID], &[]),
+            data_20.clone(),
+        ]);
+        let data = reader.message(3).expect(case);
+        assert_eq!(data.file_tables(), Some(0..=2), "{case}");
+        assert!(
+            data.refusal()
+                .expect(case)
+                .reason()
+                .contains("tables message 1 can't be read"),
+            "{case}"
+        );
+    }
+    // With no run open, it doesn't start one.
+    let reader = open(&[edition(5)(tables_message(&[VALID], &[])), data_message()]);
+    assert_eq!(reader.message(1).unwrap().file_tables(), None);
 }
 
 /// Hostile tables messages are refused, naming why. The run they are in

@@ -430,7 +430,14 @@ impl Scan {
         message: &mut Message,
     ) -> Result<(), FieldglassError> {
         let Some(identification) = message.identification.clone() else {
-            self.close();
+            // A message whose section 1 can't be read, inside a run, may be
+            // one of its DX messages: the run is incomplete. NCEP ends
+            // every run with a DX message of no subsets, so a file that
+            // reads isn't touched.
+            match self.run.as_mut() {
+                Some(run) => run.refuse(message.index),
+                None => self.close(),
+            }
             return Ok(());
         };
         // BUFRLIB's `idxmsg`: data category 11 with month, day and hour
