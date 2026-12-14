@@ -1268,6 +1268,11 @@ api_type! {
         /// `None` for every other field, including a spectral one the grid
         /// carries in full. A host shows it beside the field.
         pub truncation: Option<SpectralTruncation>,
+        /// How the values came from the file (#1973): decoded, synthesized
+        /// from spectral coefficients, resampled from HEALPix pixels, or
+        /// combined from two fields. [`crate::Session::probe`] reports it with
+        /// every value it reads.
+        pub origin: ValueOrigin,
         /// Range and count over the present cells.
         pub stats: Stats,
         /// The parameter's name, as the table that resolved it states it.
@@ -2232,6 +2237,9 @@ api_type! {
         pub j: f64,
         /// `None` when the cell is masked.
         pub value: Option<f64>,
+        /// How `value` was obtained: the cell read and the field's origin
+        /// (#1973).
+        pub provenance: ProbeProvenance,
     }
 
     /// A spectral message's full-detail value at a probed cell (#637): the sum
@@ -2250,6 +2258,89 @@ api_type! {
         /// The truncation `value` carries (`declared`) and the one the
         /// displayed value carries (`truncated_to`).
         pub truncation: SpectralTruncation,
+    }
+
+    /// How a field's values came from the file (#1973): what a probe readout
+    /// says beside a value, so a reader knows whether the number is one the
+    /// file holds.
+    ///
+    /// A host should keep a fallback wording, since a later release may add a
+    /// variant.
+    #[derive(Eq)]
+    #[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
+    pub enum ValueOrigin {
+        /// Decoded from the file: a present cell's value is one the file
+        /// stores, unpacked, and not computed from other values. A NetCDF,
+        /// Zarr or GeoTIFF value with a scale and offset applied is decoded
+        /// too.
+        Decoded,
+        /// Synthesized from a spectral message's spherical-harmonic
+        /// coefficients onto the global lat/lon grid. No grid point of the
+        /// file holds the value: it is the sum of the waves up to
+        /// `truncation` at the cell's point.
+        ///
+        /// A later release may add a field.
+        #[non_exhaustive]
+        Synthesized {
+            /// The truncation `T` the values carry: `declared`, or lower when
+            /// the map is band-limited (#637), as [`Field::truncation`] then
+            /// says.
+            truncation: u32,
+            /// The truncation the message declares.
+            declared: u32,
+        },
+        /// Resampled from HEALPix pixels onto the global lat/lon grid: each
+        /// cell holds the value of the pixel its point falls in.
+        Resampled,
+        /// Computed cell by cell from two fields by
+        /// `Session::combine`. `Session::probe_combined`
+        /// says how each of the two was obtained (both are behind the `analysis`
+        /// feature, so these are not links).
+        Combined,
+    }
+
+    /// How a probe chose the cell it read (#1973).
+    ///
+    /// A host should keep a fallback wording, since a later release may add a
+    /// variant, such as an interpolation, which may carry data.
+    #[derive(Eq)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ProbeMethod {
+        /// The one cell nearest the point, its value unchanged. Every probe
+        /// reads this way, on a map drawn with bilinear resampling too.
+        Nearest,
+    }
+
+    /// One field a probe read (#1973): how its values were obtained, and
+    /// whether it had a value at the cell.
+    #[derive(Eq)]
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+    pub struct ProbeSource {
+        /// How the field's values came from the file.
+        pub origin: ValueOrigin,
+        /// The field has no value at the cell read: the cell is masked, or
+        /// its value is missing.
+        pub masked: bool,
+    }
+
+    /// How a probe obtained its value (#1973): the cell it read, how it chose
+    /// that cell, and how each field it read came from the file. A readout
+    /// shows this beside the value.
+    #[derive(Eq)]
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+    pub struct ProbeProvenance {
+        /// How the cell was chosen.
+        pub method: ProbeMethod,
+        /// The cell read, as `[column, row]` in the field's stored order.
+        /// `None` when the point is outside the grid; no field was read then,
+        /// and [`sources`](Self::sources) is empty.
+        pub cell: Option<[u32; 2]>,
+        /// The fields read at the cell: one for a single field, and for a
+        /// combined map read by `Session::probe_combined` or a host's
+        /// combined probe, two, field `a` and then field `b`.
+        pub sources: Vec<ProbeSource>,
     }
 
     /// One point probed out of a message by index
@@ -2275,6 +2366,9 @@ api_type! {
         /// Set only when the decoded field is band-limited
         /// ([`Field::truncation`] is set): the full sum at the same cell.
         pub full_detail: Option<FullDetail>,
+        /// How `value` was obtained: the cell read, and how each field read
+        /// there came from the file, both fields of a combined map (#1973).
+        pub provenance: ProbeProvenance,
     }
 
     /// One entry of the field-combine vocabulary: what a host's Compare picker
@@ -2648,6 +2742,40 @@ impl Values {
 }
 
 /// The core label, as the wire type every host binds (#637).
+impl ValueOrigin {
+    /// Synthesized from spectral coefficients up to `truncation`, from a
+    /// message that declares `declared`.
+    #[must_use]
+    pub const fn synthesized(truncation: u32, declared: u32) -> Self {
+        Self::Synthesized {
+            truncation,
+            declared,
+        }
+    }
+}
+
+impl ProbeSource {
+    /// A field of origin `origin`, `masked` or not at the cell read.
+    #[must_use]
+    pub const fn new(origin: ValueOrigin, masked: bool) -> Self {
+        Self { origin, masked }
+    }
+}
+
+impl ProbeProvenance {
+    /// A probe by `method` of `cell`, reading `sources`. With no `cell` no
+    /// field was read, so `sources` is dropped.
+    #[must_use]
+    pub fn new(method: ProbeMethod, cell: Option<[u32; 2]>, sources: Vec<ProbeSource>) -> Self {
+        let sources = if cell.is_some() { sources } else { Vec::new() };
+        Self {
+            method,
+            cell,
+            sources,
+        }
+    }
+}
+
 impl From<fieldglass_core::sht::SpectralTruncation> for SpectralTruncation {
     fn from(t: fieldglass_core::sht::SpectralTruncation) -> Self {
         Self {

@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
 export type {
   Addressing,
@@ -47,10 +47,14 @@ export type {
   PaletteReason,
   PaletteSubject,
   Placement,
+  ProbeMethod,
+  ProbeProvenance,
+  ProbeSource,
   RangeRefusal,
   SliceRequest,
   SourceFormat,
   Unreadable,
+  ValueOrigin,
   DimensionInfo,
   VariableInfo,
   VectorMismatch,
@@ -355,6 +359,10 @@ export interface ProbeResult {
    *  `lat` and `lon` are then `null`. `false` wherever the cell has a position,
    *  for a grid nothing places, and in a reprojected view. */
   offEarth: boolean;
+  /** How `value` was obtained (#1973): the cell read and how it was chosen,
+   *  and how each field read there came from the file, a combined map's two
+   *  included. The readout's second line is written from this alone. */
+  provenance: ProbeProvenance;
 }
 
 /** One line through a variable — a vertical profile or a time series at a cell
