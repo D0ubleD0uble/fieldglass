@@ -111,7 +111,7 @@ const IN_ENTRY: u16 = 0;
 /// the directory's structure did. [`FieldglassError::Parse`] for one that is
 /// damaged: shorter than its header or than the keys it counts, a key
 /// stored twice (keys out of ascending order are read, as libgeotiff reads
-/// them), a value stored as more than one short in its entry, a
+/// them, and listed in [`Tiff::problems`](crate::Tiff::problems)), a value stored as more than one short in its entry, a
 /// value that runs past the tag it is in or is in a tag the IFD lacks or
 /// that holds no GeoKey values.
 pub(crate) fn read(geo: &GeoTags) -> Result<Option<GeoKeys>, FieldglassError> {
@@ -139,7 +139,7 @@ pub(crate) fn read(geo: &GeoTags) -> Result<Option<GeoKeys>, FieldglassError> {
     }
     let entries = &entries.as_chunks::<4>().0[..count];
     // GeoTIFF asks for the keys in ascending order; libgeotiff reads them in
-    // any order, and so does this. A key stored twice is found by sorting a
+    // any order, and so does this (the parser lists the IFD's problem). A key stored twice is found by sorting a
     // copy of the ids, so 65 535 keys cost a sort, not a quadratic scan.
     let mut ids: Vec<u16> = entries.iter().map(|e| e[0]).collect();
     ids.sort_unstable();

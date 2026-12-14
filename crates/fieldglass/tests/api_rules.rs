@@ -33,6 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+// A file's findings and the rules they cite (ADR-0022, #2003).
 use fieldglass::{
     Addressing, Affine, AxisUnits, AxisValues, ColorRange, ColormapChoice, CombineOpInfo,
     ComponentFrame, ContourOptions, CsvFormat, DecodeOptions, DimensionInfo, DisplayDecodeOptions,
@@ -47,6 +48,7 @@ use fieldglass::{
     UnstructuredGridInfo, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
     Vertical, WarpOptions, WarpTarget, Warped,
 };
+use fieldglass::{Finding, Reference, Rule};
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
@@ -197,6 +199,10 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("Error", Class::Wire, ""),
     // Where an error happened (#1072).
     ("ErrorLocation", Class::Wire, ""),
+    // --- findings.rs: what a reader found wrong (ADR-0022, #2003) ----------
+    ("Finding", Class::Wire, ""),
+    ("Rule", Class::Wire, ""),
+    ("Reference", Class::Wire, ""),
     (
         "Cause",
         Class::Engine,
@@ -340,6 +346,18 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
 /// returns, so it crosses to every host, and nothing here would have held it to
 /// a rule. The rest arrive with it.
 const FOREIGN_REEXPORTS: &[(&str, Class, &str)] = &[
+    (
+        "Severity",
+        Class::Wire,
+        "how bad a `Finding` is; `core`'s, so a reader's own match classifies \
+         its actions with no wildcard (ADR-0022)",
+    ),
+    (
+        "ReaderAction",
+        Class::Wire,
+        "what a reader did about a `Finding`; `core`'s, for the reason \
+         `Severity` is (ADR-0022)",
+    ),
     (
         "Scan",
         Class::Wire,
@@ -668,6 +686,9 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<PaletteSubject>();
     is_wire_shaped::<Error>();
     is_wire_shaped::<ErrorLocation>();
+    is_wire_shaped::<Finding>();
+    is_wire_shaped::<Rule>();
+    is_wire_shaped::<Reference>();
     is_wire_shaped::<DecodeOptions>();
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
@@ -920,6 +941,18 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<ErrorLocation>(
         "ErrorLocation",
         r#"{"messageIndex":null,"fieldInMessage":null,"byteOffset":null,"section":null,"template":null,"variable":null}"#,
+    );
+    round_trip::<Finding>(
+        "Finding",
+        r#"{"rule":"tiff.predictor","severity":"repaired","action":"ignored","location":{"messageIndex":2,"fieldInMessage":null,"byteOffset":1234,"section":null,"template":null,"variable":null},"byteLength":12,"object":"tag 317","found":"2","expected":"1","used":"1","unlisted":3,"message":"m"}"#,
+    );
+    round_trip::<Rule>(
+        "Rule",
+        r#"{"id":"tiff.ifd.chain","title":"t","references":[]}"#,
+    );
+    round_trip::<Reference>(
+        "Reference",
+        r#"{"label":"l","edition":"e","url":"https://example.org/"}"#,
     );
     round_trip::<Error>(
         "Error",
@@ -1206,6 +1239,9 @@ const ROUND_TRIPPED: &[&str] = &[
     "Raster",
     "Error",
     "ErrorLocation",
+    "Finding",
+    "Rule",
+    "Reference",
     "DecodeOptions",
     "DisplayDecodeOptions",
     "SliceRequest",
@@ -1378,6 +1414,8 @@ const MODULES: &[(&str, &str)] = &[
     ("api.rs", include_str!("../src/api.rs")),
     ("combine.rs", include_str!("../src/combine.rs")),
     ("error.rs", include_str!("../src/error.rs")),
+    // A file's findings and the rules they cite (ADR-0022, #2003).
+    ("findings.rs", include_str!("../src/findings.rs")),
     ("session.rs", include_str!("../src/session.rs")),
     // The window planner (#1083), a child module of the session's.
     (
@@ -2358,6 +2396,9 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Raster>("Raster");
     check_schema::<Error>("Error");
     check_schema::<ErrorLocation>("ErrorLocation");
+    check_schema::<Finding>("Finding");
+    check_schema::<Rule>("Rule");
+    check_schema::<Reference>("Reference");
     check_schema::<RenderOptions>("RenderOptions");
     check_schema::<DecodeOptions>("DecodeOptions");
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
@@ -2450,6 +2491,9 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Raster",
     "Error",
     "ErrorLocation",
+    "Finding",
+    "Rule",
+    "Reference",
     "RenderOptions",
     "DecodeOptions",
     "DisplayDecodeOptions",
@@ -2601,11 +2645,22 @@ const SENT: &[&str] = &[
 
 /// Wire types that are deliberately not in the schema, with the reason.
 ///
-/// Both are `core`'s, and `core` does not derive `JsonSchema` (the reason
-/// `Georef::scan` has a hand-written schema). Neither crosses as serialized
-/// JSON: the browser host builds its palette object field by field, with a
-/// `Uint8Array` lookup table, and `ScaleMode` crosses only as the string in it.
+/// Each is `core`'s, and `core` does not derive `JsonSchema` (the reason
+/// `Georef::scan` has a hand-written schema). The browser host builds its
+/// palette object field by field, with a `Uint8Array` lookup table. The
+/// enums are restated by name in `vocabulary`, as definitions the fields
+/// that carry them refer to.
 const NOT_IN_SCHEMA: &[(&str, &str)] = &[
+    (
+        "Severity",
+        "core's type; restated by name, as a definition `Finding.severity` \
+         refers to, in `vocabulary::SeveritySchema`",
+    ),
+    (
+        "ReaderAction",
+        "core's type; restated by name, as a definition `Finding.action` \
+         refers to, in `vocabulary::ReaderActionSchema`",
+    ),
     (
         "Palette",
         "core's type; the wasm host builds its palette object by hand, with typed arrays",
@@ -2807,7 +2862,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
-        Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        Error, ErrorLocation, Finding, Rule, Reference, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
         PaletteDefault, PaletteReason,
     );
     register!(returned ["fetchplan"]:

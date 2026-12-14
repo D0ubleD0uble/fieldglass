@@ -848,8 +848,10 @@ export type ApiError =
  *
  * Every field is `null` when nothing said: a GRIB reader knows the message,
  * the section and its byte offset, and for a data section the template it
- * unpacks; a session reading arrays knows the variable. The same fields say
- * where a validator's finding is (#2003). Built from the reader's
+ * unpacks; a session reading arrays knows the variable. A
+ * `Finding` says where it is with these fields too, and
+ * adds a byte length and an object beside them (ADR-0022). Built from the
+ * reader's
  * `FieldglassErrorLocation`.
  */
 export interface ErrorLocation {
@@ -971,6 +973,70 @@ export interface Field {
    * attributes state none (#775).
    */
   units: string | null;
+}
+
+/**
+ * Something a reader found wrong in a file: the rule, where, how bad, and
+ * what the reader did about it.
+ *
+ * The wire form of `Finding`.
+ */
+export interface Finding {
+  /**
+   * The `id` of the rule the file broke. Look it up in
+   * `rules` for its title and references.
+   */
+  rule: string;
+  /**
+   * How bad it is. A finding `Session::findings`
+   * returns has the severity its `action` implies
+   * (`ReaderAction::severity`).
+   */
+  severity: Severity;
+  /**
+   * What the reader did.
+   */
+  action: ReaderAction;
+  /**
+   * Where it is, in the terms an error gives a place.
+   */
+  location: ErrorLocation;
+  /**
+   * How many bytes, from the location's `byteOffset`, the finding covers.
+   * `null` when the reader does not know.
+   */
+  byteLength: number | null;
+  /**
+   * What within the location the finding is about, in the format's own
+   * terms: a TIFF tag (`tag 317`), a store key, an object's path. `null`
+   * when the location says it all.
+   */
+  object: string | null;
+  /**
+   * The value the file has, as text. `null` when there is no one value to
+   * show.
+   */
+  found: string | null;
+  /**
+   * What the rule allows there, as text. `null` when there is no one value
+   * to show.
+   */
+  expected: string | null;
+  /**
+   * What the reader read in place of `found` when it
+   * repaired. `null` otherwise, and when it does not know.
+   */
+  used: string | null;
+  /**
+   * How many more findings of this rule the reader found in the file and
+   * did not list, past the most it lists of one rule. 0 but on the last
+   * finding listed of a rule that had more.
+   */
+  unlisted: number;
+  /**
+   * What was wrong, in words.
+   */
+  message: string;
 }
 
 /**
@@ -3374,6 +3440,49 @@ export interface Raster {
 }
 
 /**
+ * What a reader did about a finding.
+ */
+export type ReaderAction =
+  /**
+   * Refused it, with an error.
+   */
+  | "refused"
+  /**
+   * Read it with a value it worked out in place of the one the file has.
+   */
+  | "repaired"
+  /**
+   * Read past it: a value, a tag or the rest of a chain left out.
+   */
+  | "ignored"
+  /**
+   * Read it as written.
+   */
+  | "read_as_written";
+
+/**
+ * One document a `Rule` cites: which part, which edition, and a link to it.
+ *
+ * The wire form of `Reference`.
+ */
+export interface Reference {
+  /**
+   * The document and its section or table, such as "TIFF 6.0 Section 2,
+   * Image File Directory".
+   */
+  label: string;
+  /**
+   * The edition or version cited.
+   */
+  edition: string;
+  /**
+   * A link to that edition's section or table, as deep as the source
+   * allows.
+   */
+  url: string;
+}
+
+/**
  * How a field should be projected and painted.
  *
  * Every choice is typed (#1075): a `Projection`, a `ProjectionPreset`, a
@@ -3549,6 +3658,32 @@ export type Resampling =
   | "bilinear";
 
 /**
+ * A rule of a file format, with the documents it comes from.
+ *
+ * The wire form of `Rule`. A `Finding` names its rule
+ * by `id`, and `rules` lists each rule once, so the title and
+ * references cross once however many findings cite them.
+ */
+export interface Rule {
+  /**
+   * The rule's stable name, lowercase and dot-separated, starting with the
+   * format: `tiff.ifd.chain`. A limit of a reader's own, not a rule of the
+   * format, starts with `fieldglass.`. An id keeps its meaning once
+   * published.
+   */
+  id: string;
+  /**
+   * The rule in one sentence.
+   */
+  title: string;
+  /**
+   * Where the rule is written down. Every rule in `rules` cites at
+   * least one document.
+   */
+  references: Reference[];
+}
+
+/**
  * `core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive
  * `JsonSchema`, so the names are restated here, and
  * `the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.
@@ -3563,6 +3698,26 @@ export type ScaleMode =
    * non-positive value paints as missing.
    */
   | "log10";
+
+/**
+ * How bad a finding is: what the reader's action implies.
+ */
+export type Severity =
+  /**
+   * The reader refused what the finding is about: the file, a message, an
+   * array. Nothing of it was read.
+   */
+  | "fatal"
+  /**
+   * The input was wrong and the reader read it anyway, by changing or
+   * leaving out part of it. What was read is not exactly what the file
+   * says.
+   */
+  | "repaired"
+  /**
+   * The input breaks a rule but was read as written.
+   */
+  | "suspicious";
 
 /**
  * Which slice of a variable a host asks for: the variable, its two image axes,

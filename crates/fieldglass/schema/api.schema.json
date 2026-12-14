@@ -969,7 +969,7 @@
       ]
     },
     "ErrorLocation": {
-      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. The same fields say\nwhere a validator's finding is (#2003). Built from the reader's\n[`fieldglass_core::FieldglassErrorLocation`].",
+      "description": "Where an error happened, as the hosts carry it (#1072).\n\nEvery field is `null` when nothing said: a GRIB reader knows the message,\nthe section and its byte offset, and for a data section the template it\nunpacks; a session reading arrays knows the variable. A\n[`Finding`](crate::Finding) says where it is with these fields too, and\nadds a byte length and an object beside them (ADR-0022). Built from the\nreader's\n[`fieldglass_core::FieldglassErrorLocation`].",
       "properties": {
         "byteOffset": {
           "description": "Where the failing part starts, within the bytes the reader was given:\nthe section's first byte when [`section`](Self::section) is known,\nelse the message's. For a reader opened on one message it counts from\nthat message's start, not the file's.",
@@ -1212,6 +1212,88 @@
         "stats",
         "parameter",
         "units"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "description": "Something a reader found wrong in a file: the rule, where, how bad, and\nwhat the reader did about it.\n\nThe wire form of [`fieldglass_core::Finding`].",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/ReaderAction",
+          "description": "What the reader did."
+        },
+        "byteLength": {
+          "description": "How many bytes, from the location's `byteOffset`, the finding covers.\n`null` when the reader does not know.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "expected": {
+          "description": "What the rule allows there, as text. `null` when there is no one value\nto show.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "found": {
+          "description": "The value the file has, as text. `null` when there is no one value to\nshow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/ErrorLocation",
+          "description": "Where it is, in the terms an error gives a place."
+        },
+        "message": {
+          "description": "What was wrong, in words.",
+          "type": "string"
+        },
+        "object": {
+          "description": "What within the location the finding is about, in the format's own\nterms: a TIFF tag (`tag 317`), a store key, an object's path. `null`\nwhen the location says it all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "The [`id`](Rule::id) of the rule the file broke. Look it up in\n[`rules`] for its title and references.",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "description": "How bad it is. A finding [`Session::findings`](crate::Session::findings)\nreturns has the severity its [`action`](Self::action) implies\n([`ReaderAction::severity`])."
+        },
+        "unlisted": {
+          "description": "How many more findings of this rule the reader found in the file and\ndid not list, past the most it lists of one rule. 0 but on the last\nfinding listed of a rule that had more.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used": {
+          "description": "What the reader read in place of [`found`](Self::found) when it\nrepaired. `null` otherwise, and when it does not know.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rule",
+        "severity",
+        "action",
+        "location",
+        "byteLength",
+        "object",
+        "found",
+        "expected",
+        "used",
+        "unlisted",
+        "message"
       ],
       "type": "object"
     },
@@ -3876,6 +3958,54 @@
       ],
       "type": "object"
     },
+    "ReaderAction": {
+      "description": "What a reader did about a finding.",
+      "oneOf": [
+        {
+          "const": "refused",
+          "description": "Refused it, with an error.",
+          "type": "string"
+        },
+        {
+          "const": "repaired",
+          "description": "Read it with a value it worked out in place of the one the file has.",
+          "type": "string"
+        },
+        {
+          "const": "ignored",
+          "description": "Read past it: a value, a tag or the rest of a chain left out.",
+          "type": "string"
+        },
+        {
+          "const": "read_as_written",
+          "description": "Read it as written.",
+          "type": "string"
+        }
+      ]
+    },
+    "Reference": {
+      "description": "One document a [`Rule`] cites: which part, which edition, and a link to it.\n\nThe wire form of [`fieldglass_core::Reference`].",
+      "properties": {
+        "edition": {
+          "description": "The edition or version cited.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The document and its section or table, such as \"TIFF 6.0 Section 2,\nImage File Directory\".",
+          "type": "string"
+        },
+        "url": {
+          "description": "A link to that edition's section or table, as deep as the source\nallows.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "edition",
+        "url"
+      ],
+      "type": "object"
+    },
     "RenderOptions": {
       "additionalProperties": false,
       "description": "How a field should be projected and painted.\n\nEvery choice is typed (#1075): a [`Projection`], a [`ProjectionPreset`], a\n[`Resampling`], an [`Orientation`], a [`ScaleMode`] and a\n[`ColormapChoice`]. A JavaScript host sends their names as strings, and a\nname that is not one is refused with the nearest suggested, never read as a\ndefault.\n\n`#[non_exhaustive]`, like every other option struct here: build one with\n[`new`](Self::new) and the `with_*` setters.\n\nA key this does not take is refused, not ignored. An unknown preset is\nanswered with the nearest of every preset, since serde reads the keys in\nthe order they come; [`ProjectionPreset::parse_for`] reads one against its\nprojection's own.",
@@ -4063,6 +4193,32 @@
         }
       ]
     },
+    "Rule": {
+      "description": "A rule of a file format, with the documents it comes from.\n\nThe wire form of [`fieldglass_core::Rule`]. A [`Finding`] names its rule\nby [`id`](Self::id), and [`rules`] lists each rule once, so the title and\nreferences cross once however many findings cite them.",
+      "properties": {
+        "id": {
+          "description": "The rule's stable name, lowercase and dot-separated, starting with the\nformat: `tiff.ifd.chain`. A limit of a reader's own, not a rule of the\nformat, starts with `fieldglass.`. An id keeps its meaning once\npublished.",
+          "type": "string"
+        },
+        "references": {
+          "description": "Where the rule is written down. Every rule in [`rules`] cites at\nleast one document.",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "type": "array"
+        },
+        "title": {
+          "description": "The rule in one sentence.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "references"
+      ],
+      "type": "object"
+    },
     "ScaleMode": {
       "description": "`core`'s `ScaleMode` as a schema consumer sees it. `core` cannot derive\n`JsonSchema`, so the names are restated here, and\n`the_restated_vocabularies_match_core` holds them to `ScaleMode::ALL`.",
       "oneOf": [
@@ -4074,6 +4230,26 @@
         {
           "const": "log10",
           "description": "Color position is `log10(value)`'s position in the range; a\nnon-positive value paints as missing.",
+          "type": "string"
+        }
+      ]
+    },
+    "Severity": {
+      "description": "How bad a finding is: what the reader's action implies.",
+      "oneOf": [
+        {
+          "const": "fatal",
+          "description": "The reader refused what the finding is about: the file, a message, an\narray. Nothing of it was read.",
+          "type": "string"
+        },
+        {
+          "const": "repaired",
+          "description": "The input was wrong and the reader read it anyway, by changing or\nleaving out part of it. What was read is not exactly what the file\nsays.",
+          "type": "string"
+        },
+        {
+          "const": "suspicious",
+          "description": "The input breaks a rule but was read as written.",
           "type": "string"
         }
       ]
@@ -5209,6 +5385,7 @@
       "Error",
       "ErrorLocation",
       "Field",
+      "Finding",
       "FullDetail",
       "Georef",
       "GridSupport",
@@ -5242,7 +5419,9 @@
       "RangeRefusalReason",
       "RangeSource",
       "Raster",
+      "Reference",
       "RenderOptions",
+      "Rule",
       "SliceRequest",
       "SourceFormat",
       "SpectralTruncation",

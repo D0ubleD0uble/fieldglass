@@ -169,3 +169,105 @@ Codes (WMO-No. 306, Vol. I.2, from `wmo-im/BUFR4` v47):
   element 0 02 001 is 6 bits, and the 0 12 101 after it is read as Table B
   gives it. eccodes 2.34.1 and 2.48.0 read 0 02 001 at 6 bits too, then
   read 0 12 101 at 6 bits with scale 0 as well, as if the 2 06 still held.
+
+## Compressed messages (#1996)
+
+Written by `tools/build_bufr_decode_fixtures.py` and read by
+`tests/decode.rs`, with a `.values.json` beside each as for #1995. A
+compressed message's values are read with the eccodes 2.48.0 Python API,
+one array per element across the subsets, and `bufr_dump -jf`, which
+prints an element that varies as a list and one that doesn't as a single
+value, is spread over the subsets to compare.
+
+The rules are the WMO Manual on Codes (WMO-No. 306), Volume I.2, 2025
+edition, Part B, FM 94 BUFR:
+
+- Regulation 94.6.3, note 2: for each element, the local reference value R0
+  at the element's width (i, ii), a 6-bit increment width NBINC (iv), then
+  one increment of NBINC bits per subset, NBINC octets for character data
+  (iv). NBINC 0 means no increments and the same value in every subset
+  (vii). An increment of all ones is missing in its subset (vi, and
+  Regulation 94.1.6). R0 of a character element that varies is all zeros
+  (i).
+- Regulation 94.1.7: "When a local reference value for a set of element
+  values for compressed data is represented as all bits set to 1, this
+  shall imply that all values in the set are missing", whatever NBINC and
+  increments follow it.
+- Regulation 94.1.5: all ones is missing for every Table B element "with
+  the exception of data description operator qualifiers in Class 31". The
+  reader applies that as ADR-0020 does, to a 1-bit element, compressed or
+  not: a 1-bit increment of 1 on 0 31 031 is the value 1, as eccodes reads
+  it. pybufrkit reads it as missing.
+
+The fixtures:
+
+- `ecmwf_tc_ensemble.bufr.values.json`: the values of #1994's compressed
+  ensemble track, one subset per ensemble member (members 5, 26 and 44).
+  2.34.1 agrees with 2.48.0 on every value.
+- `synop_compressed.bufr`: one compressed SYNOP of 13 stations (3 07 080,
+  edition 4, master table version 13) from Moscow (center 4), cut at byte
+  2961 from the GTS bulletin file
+  `Z__C_EDZW_20261213124100_bda01,synop_bufr_999999_999999__MW_598.bin` on
+  <https://opendata.dwd.de/weather/weather_reports/synoptic/international/>,
+  retrieved on 2026-12-13 and pinned by its SHA-256 in the builder (fetched
+  again on 2026-12-14 with the same hash). DWD relays it under CC BY 4.0
+  (source: Deutscher Wetterdienst); the observations are Armenian stations'
+  SYNOPs, WMO core data exchanged without restriction under the WMO Unified
+  Data Policy (Resolution 1 (Cg-Ext(2021))). Once the relay drops the
+  file, the builder reads a kept copy with `--from DIR`. 2.34.1 agrees with
+  2.48.0 on every value.
+- `compressed.bufr`: nine messages. eccodes 2.48.0 encoded three: numbers,
+  codes and text that vary, a value missing in one subset, an element
+  missing in all and one the same in all; 2 01, 2 02, 2 07 and 2 08 in
+  force; and delayed replications whose counts the subsets share. The
+  builder wrote six bit by bit: 2 05 and a 1-bit element, 2 06 before a
+  local element, 2 03, a delayed factor whose increments are all the same,
+  subsets that disagree on a delayed count, which the reader refuses, and
+  R0 all ones with increments after it.
+
+eccodes writes a compressed text that varies with R0 set to the first
+subset's text, not all zeros as note 2 (i) says, and pads a text shorter
+than the field with NUL octets rather than spaces. It stops reading a text
+at the first NUL, so the tests compare text without trailing NULs or
+spaces. The reader reads R0 as text only when NBINC is 0, as eccodes and
+BUFRLIB do, so the R0 eccodes writes reads correctly, and keeps a text as
+the message holds it.
+
+### Where eccodes is not the reference for compressed values
+
+Messages of `compressed.bufr` are counted from 1.
+
+- R0 all ones with NBINC above 0 (message 9): Regulation 94.1.7 makes every
+  value in the set missing, so the reader reads 0 12 101 and 0 01 015 as
+  missing in both subsets and steps over their increments. eccodes 2.34.1
+  and 2.48.0 add the increments to R0 and read 655.35 and 655.36, and the
+  texts "ABC" and "ABD". An encoder following note 2 doesn't write this (R0
+  of numbers is the least value present, and of varying text all zeros), so
+  it matters only for files written otherwise.
+- 2 03 YYY in a compressed message (ECC-2136, message 6): Table C says
+  "Each new reference value is represented by YYY bits in the Data
+  section", and in a compressed message every value in the data section is
+  coded as note 2 lays out: values "for each data element are grouped into
+  sets … the first value in each set shall represent a minimum value" (note
+  2 (i)), followed by NBINC (iv). The Manual makes no exception for 2 03, so
+  each new reference value is R0 at YYY bits, sign in the first, then NBINC
+  and the increments. BUFRLIB reads it so (`rdcmps` reads every numeric node
+  of the subset, the 2 03 ones included, as R0, NBINC and an increment, and
+  `ups` applies the sign), and pybufrkit does too (it asks NBINC to be 0).
+  eccodes reads the YYY bits once, with no NBINC, and since 2.45 (ECC-2136)
+  writes them that way, so this message runs it out of data: "Number of
+  bits left=68 but element size=99". A compressed message eccodes wrote
+  with 2 03 would not read here, nor in BUFRLIB.
+
+### Bad input the reader repairs
+
+- A delayed replication factor with NBINC above 0 whose increments are all
+  the same (message 7: R0 1, NBINC 2, increments 1 and 1). Note 2 (ix)
+  says the number of replications "shall be identical for each data
+  subset", and "sub-note vii shall apply when coding the number of
+  replications", so NBINC must be 0 and this message breaks a "shall". Every
+  subset's count is 2, so the reader reads it as that count rather than
+  refuse it. There is no warnings channel to say so yet. eccodes 2.34.1 and
+  2.48.0 refuse any factor with a non-zero NBINC ("Function not yet
+  implemented"); pybufrkit reads it as 2. Increments that differ are
+  refused (message 8).

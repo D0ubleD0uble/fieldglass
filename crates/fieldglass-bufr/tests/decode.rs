@@ -1,5 +1,5 @@
-//! Section 4 of uncompressed messages, read subset by subset, against each
-//! fixture's `.values.json` (#1995).
+//! Section 4 of uncompressed (#1995) and compressed (#1996) messages, read
+//! subset by subset, against each fixture's `.values.json`.
 //!
 //! The oracles are written by `tools/build_bufr_decode_fixtures.py`: eccodes
 //! 2.48.0's values at full precision for the real fixtures (which the pinned
@@ -41,6 +41,18 @@ fn fixture(name: &str) -> (&'static [u8], &'static str) {
             include_bytes!("fixtures/divergences.bufr"),
             include_str!("fixtures/divergences.bufr.values.json"),
         ),
+        "ecmwf_tc_ensemble" => (
+            include_bytes!("fixtures/ecmwf_tc_ensemble.bufr"),
+            include_str!("fixtures/ecmwf_tc_ensemble.bufr.values.json"),
+        ),
+        "synop_compressed" => (
+            include_bytes!("fixtures/synop_compressed.bufr"),
+            include_str!("fixtures/synop_compressed.bufr.values.json"),
+        ),
+        "compressed" => (
+            include_bytes!("fixtures/compressed.bufr"),
+            include_str!("fixtures/compressed.bufr.values.json"),
+        ),
         _ => panic!("no fixture {name}"),
     }
 }
@@ -76,8 +88,10 @@ fn same(entry: &ElementEntry, code: &Json, value: &Json) -> Result<(), String> {
     let ok = match (entry.value(), value) {
         (Value::Missing, Json::Null) => true,
         (Value::Text(text), Json::String(expected)) => {
-            // eccodes drops trailing spaces from what it prints.
-            text == expected || text.trim_end_matches(' ') == expected.trim_end_matches(' ')
+            // eccodes drops trailing spaces from what it prints, and pads
+            // a compressed text with NULs, which it stops reading at.
+            let trim = |t: &str| t.trim_end_matches([' ', '\0']).to_owned();
+            text == expected || trim(text) == trim(expected)
         }
         (Value::Number(number), Json::Number(expected)) => {
             // Half a unit of the last place: two different stored values
@@ -363,16 +377,159 @@ fn a_refused_message_fails_with_its_refusal() {
     }
 }
 
-/// Compressed messages are #1996's.
+/// The value of `code`'s first entry in each subset of message `index`.
+fn per_subset(name: &str, index: usize, code: u32) -> Vec<Value> {
+    let reader = reader(name);
+    let count = reader
+        .message(index)
+        .unwrap()
+        .description()
+        .unwrap()
+        .subset_count();
+    (0..usize::from(count))
+        .map(|s| {
+            let subset = reader.subset(index, s).unwrap();
+            let mut flat = Vec::new();
+            flatten(subset.entries(), &mut flat);
+            flat.iter()
+                .find(|e| e.descriptor() == d(code))
+                .unwrap()
+                .value()
+                .clone()
+        })
+        .collect()
+}
+
+/// ECMWF's ensemble cyclone track: one compressed message, a subset per
+/// ensemble member, against eccodes. Each subset is its own member.
 #[test]
-fn a_compressed_message_is_not_read_yet() {
-    let bytes = include_bytes!("fixtures/ecmwf_tc_ensemble.bufr").to_vec();
-    let reader = BufrReader::from_bytes(bytes).unwrap();
-    let error = reader.subset(0, 0).unwrap_err();
-    assert!(
-        matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
-        "{error}"
+fn the_ensemble_track_values_match_eccodes() {
+    let reader = reader("ecmwf_tc_ensemble");
+    assert!(reader.messages()[0].description().unwrap().compressed());
+    check_all("ecmwf_tc_ensemble");
+    assert_eq!(
+        per_subset("ecmwf_tc_ensemble", 0, 1091),
+        [5.0, 26.0, 44.0].map(Value::Number)
     );
+}
+
+/// A compressed SYNOP of 13 stations (3 07 080), against eccodes: station
+/// names that differ by subset, values missing in some subsets and not
+/// others, and delayed replications whose counts the subsets share.
+#[test]
+fn the_compressed_synop_values_match_eccodes() {
+    let reader = reader("synop_compressed");
+    let description = reader.messages()[0].description().unwrap();
+    assert!(description.compressed());
+    assert_eq!(description.subset_count(), 13);
+    check_all("synop_compressed");
+    let names = per_subset("synop_compressed", 0, 1015);
+    assert_eq!(names[0], Value::Text("ASHOTSK ".into()));
+    assert_eq!(names[12], Value::Text("GORIS   ".into()));
+    // 0 10 051, mean sea level pressure: reported by one station of the 13.
+    let pressures = per_subset("synop_compressed", 0, 10051);
+    assert_eq!(
+        pressures.iter().filter(|v| **v != Value::Missing).count(),
+        1
+    );
+    assert_eq!(pressures[7], Value::Number(102480.0));
+}
+
+/// Regulation 94.6.3 note 2, numbers: R0 then NBINC then the increments,
+/// all ones in an increment missing in that subset, R0 all ones with no
+/// increments missing in all, and NBINC 0 the same value in all. Text
+/// counts its NBINC in octets. eccodes encoded it.
+#[test]
+fn compressed_values_are_a_reference_and_increments() {
+    check_message("compressed", 0);
+    assert_eq!(
+        per_subset("compressed", 0, 12101),
+        [Value::Number(280.1), Value::Missing, Value::Number(270.25)]
+    );
+    assert_eq!(per_subset("compressed", 0, 12103), vec![Value::Missing; 3]);
+    assert_eq!(
+        per_subset("compressed", 0, 7004),
+        vec![Value::Number(85000.0); 3]
+    );
+    let names = per_subset("compressed", 0, 1015);
+    assert!(matches!(&names[0], Value::Text(t) if t.starts_with("ALPHA")));
+    assert_eq!(names[2], Value::Missing);
+}
+
+/// 2 01, 2 02, 2 07 and 2 08 change the width, scale and reference of
+/// each subset's value as they do uncompressed.
+#[test]
+fn compressed_values_read_under_operators() {
+    check_message("compressed", 1);
+}
+
+/// Delayed replications in a compressed message, each count shared by
+/// every subset.
+#[test]
+fn compressed_delayed_replications_share_their_counts() {
+    check_message("compressed", 2);
+}
+
+/// 2 05's characters count their NBINC in octets, and a 1-bit element is
+/// never missing: a 1-bit increment of 1 is the value 1. eccodes agrees.
+#[test]
+fn compressed_inserted_characters_and_a_one_bit_element() {
+    check_message("compressed", 3);
+    assert_eq!(
+        per_subset("compressed", 3, 31031),
+        [0.0, 1.0, 1.0].map(Value::Number)
+    );
+}
+
+/// 2 06 before a local element: its R0, NBINC and increments are stepped
+/// over in every subset.
+#[test]
+fn compressed_local_element_is_skipped() {
+    check_message("compressed", 4);
+}
+
+/// ECC-2136: 2 03 in a compressed message. Each new reference value is a
+/// field of section 4 like any other, R0 then NBINC, as BUFRLIB and
+/// pybufrkit read it. eccodes reads the 12 bits alone and runs out of data.
+#[test]
+fn compressed_new_reference_values_have_an_increment_width() {
+    check_message("compressed", 5);
+}
+
+/// A delayed factor whose increments are all the same breaks Regulation
+/// 94.6.3 note 2 (ix), which codes the count with no increments, but every
+/// subset gets one count, so the reader repairs it and reads that count.
+/// eccodes refuses any factor with increments.
+#[test]
+fn a_compressed_factor_with_equal_increments_is_one_count() {
+    check_message("compressed", 6);
+}
+
+/// A local reference value of all ones is missing in every subset, whatever
+/// increments follow it (Regulation 94.1.7), number and text alike, and the
+/// increments are stepped over. eccodes adds the increments to it.
+#[test]
+fn a_compressed_reference_of_all_ones_is_missing_in_every_subset() {
+    check_message("compressed", 8);
+}
+
+/// Subsets that disagree on a delayed replication count can't share one
+/// layout: refused as malformed, naming the factor and the counts.
+#[test]
+fn subsets_that_disagree_on_a_replication_count_are_refused() {
+    let reader = reader("compressed");
+    let oracle: Json = serde_json::from_str(fixture("compressed").1).unwrap();
+    let names = oracle["messages"][7]["refused"].as_str().unwrap();
+    for subset in 0..2 {
+        let error = reader.subset(7, subset).unwrap_err();
+        assert!(matches!(error.kind(), FieldglassError::Parse(_)), "{error}");
+        let text = error.to_string();
+        assert!(text.contains(names), "{text}");
+        assert!(
+            text.contains("subset 0 1") && text.contains("subset 1 2"),
+            "{text}"
+        );
+    }
 }
 
 /// Code and flag table meanings, for an element whose table the build has.

@@ -221,6 +221,8 @@ pub mod conformance;
 pub mod error;
 #[cfg(feature = "fetchplan")]
 pub mod fetchplan;
+// What a reader found wrong in a file, and the rules it cites (ADR-0022).
+pub mod findings;
 // The GRIB1 surface a host needs beyond `Session`: the `P1` edit, which a
 // read-only session has no shape for (#726). Gated with the decoder it uses.
 #[cfg(feature = "grib1")]
@@ -305,9 +307,16 @@ pub use fieldglass_core::projection::GridGeometry;
 /// units as the file spells them; a host that shows them typesets them with
 /// this, so two hosts cannot typeset one unit two ways.
 pub use fieldglass_core::units::normalize_units;
+/// What a reader did about a [`Finding`], how bad that is, and the most
+/// findings of one rule a session lists (ADR-0022). `core`'s own, so each
+/// reader classifies its actions with an exhaustive match.
+pub use fieldglass_core::{FINDINGS_PER_RULE, ReaderAction, Severity};
 /// Which container a buffer holds, from its leading bytes — what a host asks
 /// before choosing which handle to open, and what [`Session::open`] asks too.
 pub use fieldglass_core::{Format, detect_from_bytes};
+/// A file's findings, the rules they cite, and every rule this build can
+/// cite, for [`Session::findings`] (ADR-0022, #2003).
+pub use findings::{Finding, Reference, Rule, rules};
 #[cfg(feature = "render")]
 pub use palette_default::{PaletteSubject, default_palette};
 /// The layout `render::field_csv` writes (#1075).
@@ -369,8 +378,8 @@ pub use session::{PaletteOptions, Raster, WarpOptions};
 /// a host that holds an `ArraySource` rather than a `Session` (#172, #171).
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 pub use session::{
-    axis_values, dimensions_of, left_out_of, line_through, undecodable_of, undrawable_of,
-    variables_of, vector_mismatch_of, vector_pairing_of,
+    axis_values, dimensions_of, findings_of, left_out_of, line_through, undecodable_of,
+    undrawable_of, variables_of, vector_mismatch_of, vector_pairing_of,
 };
 
 // The seams a **host** implements, and the error they return. `Session::open`

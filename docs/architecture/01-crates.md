@@ -29,7 +29,7 @@ flowchart TD
     zarr["fieldglass-zarr<br/><i>array metadata + chunk codecs, decode only, no I/O</i>"]
     aec["fieldglass-aec<br/><i>CCSDS 121.0 (AEC) decoder; no workspace dependencies</i>"]
     geotiff["fieldglass-geotiff<br/><i>TIFF / BigTIFF / GeoTIFF structure and block decode, codecs behind a feature</i>"]
-    bufr["fieldglass-bufr<br/><i>WMO BUFR message scan, sections 0 to 3, descriptor expansion, uncompressed decode, and tables B, C, D and code tables</i>"]
+    bufr["fieldglass-bufr<br/><i>WMO BUFR message scan, sections 0 to 3, descriptor expansion, decode of uncompressed and compressed messages, and tables B, C, D and code tables</i>"]
 
     wasm --> fieldglass
     fieldglass --> grib1

@@ -16,18 +16,19 @@
 //!
 //! # Reading the data
 //!
-//! [`BufrReader::subset`] decodes one data subset, one report, of an
-//! uncompressed message into a [`Subset`]: its [`Entry`]s in descriptor
-//! order, each element with its [`Value`] and each replication with its
-//! repetitions. The Table C operators 2 01, 2 02, 2 03, 2 05, 2 06, 2 07 and
-//! 2 08 are applied, not listed, and a delayed replication's count is read
-//! from the data. Every bit set is a missing value, except in an element one
-//! bit wide. A crafted message can ask for a great many repetitions from a
-//! few bits, so a subset's decode stops at [`MAX_SUBSET_DESCRIPTORS`], and
-//! a message's at [`MAX_MESSAGE_DESCRIPTORS`].
+//! [`BufrReader::subset`] decodes one data subset, one report, of a message
+//! into a [`Subset`]: its [`Entry`]s in descriptor order, each element with
+//! its [`Value`] and each replication with its repetitions. The Table C
+//! operators 2 01, 2 02, 2 03, 2 05, 2 06, 2 07 and 2 08 are applied, not
+//! listed, and a delayed replication's count is read from the data. Every
+//! bit set is a missing value, except in an element one bit wide. A crafted
+//! message can ask for a great many repetitions from a few bits, so a
+//! subset's decode stops at [`MAX_SUBSET_DESCRIPTORS`], and a message's at
+//! [`MAX_MESSAGE_DESCRIPTORS`].
 //!
-//! Compressed messages are still to come (#1996 in the Fieldglass
-//! repository).
+//! A compressed message stores each element once for all its subsets, as a
+//! local reference value and one increment per subset. Its subsets read
+//! exactly as the same message's would uncompressed.
 //!
 //! ```
 //! use fieldglass_bufr::BufrReader;
