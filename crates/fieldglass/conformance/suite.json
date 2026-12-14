@@ -29216,6 +29216,2078 @@
       }
     },
     {
+      "id": "icon_grid_file/open",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "addressing": "messages",
+        "count": 1,
+        "format": "grib2"
+      }
+    },
+    {
+      "id": "icon_grid_file/message",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "message",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "abbreviation": "TMP",
+        "countsDisagree": null,
+        "derivedForecast": null,
+        "ensembleMember": null,
+        "fieldInMessage": 1,
+        "fingerprint": {
+          "dataPoints": 400,
+          "derivedForecast": null,
+          "dimensions": [
+            400,
+            1
+          ],
+          "discipline": 0,
+          "edition": "grib2",
+          "ensembleMember": null,
+          "ensembleType": null,
+          "firstSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 2,
+            "surfaceType": 103
+          },
+          "forecastTime": 0,
+          "forecastTimeUnit": 0,
+          "gridTemplate": 101,
+          "localCentre": null,
+          "parameterCategory": 0,
+          "parameterNumber": 0,
+          "productOctets": null,
+          "productTemplate": 0,
+          "rangeEnd": null,
+          "referenceTime": "2026-12-12T00:00:00Z",
+          "secondSurface": {
+            "scaleFactor": null,
+            "scaledValue": null,
+            "surfaceType": 255
+          },
+          "statistics": []
+        },
+        "forecast": "+0h",
+        "forecastHours": 0,
+        "grid": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "gridTurned": null,
+        "identification": {
+          "dataType": "Forecast products",
+          "discipline": "Meteorological products",
+          "edition": "grib2",
+          "productionStatus": "Operational products"
+        },
+        "index": 0,
+        "level": "2",
+        "levelType": "Specified height above ground (m)",
+        "notPlaced": null,
+        "offsetBytes": 0,
+        "originatingCentre": "Offenbach (RSMC) - DWD",
+        "originatingCentreCode": 78,
+        "packing": "simple",
+        "parameter": "Temperature",
+        "placement": "placed",
+        "referenceTime": "2026-12-12T00:00:00Z",
+        "reprojectable": true,
+        "sizeLabel": null,
+        "subCentre": "Sub-center 255",
+        "subCentreCode": 255,
+        "supports": {
+          "bilinear": false,
+          "contours": false,
+          "longCsv": true,
+          "sourceView": false,
+          "vectors": false,
+          "zonalMean": false
+        },
+        "totalLengthBytes": 969,
+        "truncation": null,
+        "units": "K",
+        "unstructuredGrid": {
+          "model": null,
+          "numberOfGridInReference": 1,
+          "numberOfGridUsed": 900,
+          "points": 400,
+          "uuid": "5e1f0a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b"
+        },
+        "uvRelativeToGrid": null
+      }
+    },
+    {
+      "id": "icon_grid_file/decode/auto",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 281.2855529785156
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 288.6210021972656
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 285.1200256347656
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 281.0399475097656
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 281.2762756347656
+          }
+        ],
+        "stats": {
+          "max": 291.0550842285156,
+          "min": 274.4046936035156,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_grid_file/decode/f32",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "f32",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 281.2855529785156
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 288.6210021972656
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 285.1200256347656
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 281.0399475097656
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 281.2762756347656
+          }
+        ],
+        "stats": {
+          "max": 291.0550842285156,
+          "min": 274.4046936035156,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_grid_file/decode/f64",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "f64",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f64",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 281.2855529785156
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 288.6210021972656
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 285.1200256347656
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 281.0399475097656
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 281.2762756347656
+          }
+        ],
+        "stats": {
+          "max": 291.0550842285156,
+          "min": 274.4046936035156,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_grid_file/warp/nearest",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": "nearest",
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "bounds": [
+          43.01875,
+          57.98125,
+          -4.0,
+          19.971530209049206
+        ],
+        "height": 16,
+        "len": 400,
+        "maskOnes": 400,
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 274.4046936035156
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 276.0077209472656
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 278.0780334472656
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 279.6815490722656
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 290.9208068847656
+          }
+        ],
+        "width": 25
+      }
+    },
+    {
+      "id": "icon_grid_file/warp/bilinear",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": "bilinear",
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "bounds": [
+          43.01875,
+          57.98125,
+          -4.0,
+          19.971530209049206
+        ],
+        "height": 16,
+        "len": 400,
+        "maskOnes": 400,
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 274.4046936035156
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 276.0077209472656
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 278.0780334472656
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 279.6815490722656
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 290.9208068847656
+          }
+        ],
+        "width": 25
+      }
+    },
+    {
+      "id": "icon_grid_file/warp/window",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": "bilinear",
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "height": 16,
+        "len": 384,
+        "maskOnes": 0,
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 96,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 192,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 288,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 383,
+            "m": 0,
+            "v": null
+          }
+        ],
+        "width": 24
+      }
+    },
+    {
+      "id": "icon_grid_file/warp/sized",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": "bilinear",
+        "bounds": null,
+        "width": 37,
+        "height": 23,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "bounds": [
+          43.01875,
+          57.98125,
+          -4.0,
+          19.971530209049206
+        ],
+        "height": 23,
+        "len": 851,
+        "maskOnes": 851,
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 274.4046936035156
+          },
+          {
+            "i": 212,
+            "m": 1,
+            "v": 284.2630920410156
+          },
+          {
+            "i": 425,
+            "m": 1,
+            "v": 284.2611389160156
+          },
+          {
+            "i": 636,
+            "m": 1,
+            "v": 281.8851623535156
+          },
+          {
+            "i": 850,
+            "m": 1,
+            "v": 290.9208068847656
+          }
+        ],
+        "width": 37
+      }
+    },
+    {
+      "id": "icon_grid_file/warp/sized_window",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "warp",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": "bilinear",
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "width": 37,
+        "height": 23,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "bounds": [
+          -20.0,
+          40.0,
+          -30.0,
+          60.0
+        ],
+        "height": 23,
+        "len": 851,
+        "maskOnes": 0,
+        "samples": [
+          {
+            "i": 0,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 212,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 425,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 636,
+            "m": 0,
+            "v": null
+          },
+          {
+            "i": 850,
+            "m": 0,
+            "v": null
+          }
+        ],
+        "width": 37
+      }
+    },
+    {
+      "id": "icon_grid_file/palette/viridis",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "palette",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "lutLen": 1024,
+        "lutSamples": [
+          {
+            "b": 68,
+            "i": 0
+          },
+          {
+            "b": 59,
+            "i": 256
+          },
+          {
+            "b": 33,
+            "i": 512
+          },
+          {
+            "b": 96,
+            "i": 768
+          },
+          {
+            "b": 255,
+            "i": 1023
+          }
+        ],
+        "maskedRgba": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "range": {
+          "above": 0,
+          "below": 0,
+          "center": null,
+          "outOfRange": "clamp",
+          "present": 400,
+          "rangeSource": "auto",
+          "total": 400,
+          "usedMax": 291.0550842285156,
+          "usedMin": 274.4046936035156
+        },
+        "scale": "linear",
+        "t0": 274.4046936035156,
+        "t1": 291.0550842285156
+      }
+    },
+    {
+      "id": "icon_grid_file/palette/log_reversed_ranged",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "palette",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "plasma",
+        "colormapTable": null,
+        "reversed": true,
+        "scale": "log10",
+        "rangeMin": 1.0,
+        "rangeMax": 1000.0,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "lutLen": 1024,
+        "lutSamples": [
+          {
+            "b": 240,
+            "i": 0
+          },
+          {
+            "b": 248,
+            "i": 256
+          },
+          {
+            "b": 203,
+            "i": 512
+          },
+          {
+            "b": 125,
+            "i": 768
+          },
+          {
+            "b": 255,
+            "i": 1023
+          }
+        ],
+        "maskedRgba": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "range": {
+          "above": 0,
+          "below": 0,
+          "center": null,
+          "outOfRange": "clamp",
+          "present": 400,
+          "rangeSource": "manual",
+          "total": 400,
+          "usedMax": 1000.0,
+          "usedMin": 1.0
+        },
+        "scale": "log10",
+        "t0": 0.0,
+        "t1": 3.0
+      }
+    },
+    {
+      "id": "icon_grid_file/render/north_up",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "render",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": "north_up",
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "icon_grid_file/render/flipped",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "render",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": "flipped",
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "icon_grid_file/probe/0_0",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": 0.0,
+        "lon": 0.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_grid_file/probe/45_-100",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": 45.0,
+        "lon": -100.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_grid_file/probe/89.5_10",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": 89.5,
+        "lon": 10.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_grid_file/probe/-89.5_-170",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "probe",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": -89.5,
+        "lon": -170.0,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": null
+    },
+    {
+      "id": "icon_grid_file/contours/auto",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "contours",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": [],
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "icon_grid_file/contours/explicit",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "contours",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": [
+          250.0,
+          275.0,
+          300.0
+        ],
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "icon_grid_file/combine/a_minus_b",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "a_minus_b",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 0.0
+          }
+        ],
+        "stats": {
+          "max": 0.0,
+          "min": 0.0,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_grid_file/combine/b_minus_a",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "b_minus_a",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 0.0
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 0.0
+          }
+        ],
+        "stats": {
+          "max": 0.0,
+          "min": 0.0,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_grid_file/combine/a_plus_b",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "a_plus_b",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 562.5711059570312
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 577.2420043945312
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 570.2400512695312
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 562.0798950195312
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 562.5525512695312
+          }
+        ],
+        "stats": {
+          "max": 582.1101684570312,
+          "min": 548.8093872070312,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_grid_file/combine/mean",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "mean",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 281.2855529785156
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 288.6210021972656
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 285.1200256347656
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 281.0399475097656
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 281.2762756347656
+          }
+        ],
+        "stats": {
+          "max": 291.0550842285156,
+          "min": 274.4046936035156,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
+      "id": "icon_grid_file/combine/ratio",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "combine",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": "ratio",
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "len": 400,
+        "maskLen": 400,
+        "maskOnes": 400,
+        "ni": 400,
+        "nj": 1,
+        "parameter": "Temperature",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 1.0
+          },
+          {
+            "i": 100,
+            "m": 1,
+            "v": 1.0
+          },
+          {
+            "i": 200,
+            "m": 1,
+            "v": 1.0
+          },
+          {
+            "i": 300,
+            "m": 1,
+            "v": 1.0
+          },
+          {
+            "i": 399,
+            "m": 1,
+            "v": 1.0
+          }
+        ],
+        "stats": {
+          "max": 1.0,
+          "min": 1.0,
+          "validCount": 400
+        },
+        "truncation": null,
+        "units": "K"
+      }
+    },
+    {
       "id": "ersst/open",
       "fixture": "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc",
       "op": "open",
@@ -36037,6 +38109,161 @@
           "numberOfGridUsed": 47,
           "points": 542040,
           "uuid": "c6b12daa-91ad-6404-5b26-c1b6452a2a20"
+        },
+        "uvRelativeToGrid": null
+      }
+    },
+    {
+      "id": "icon_grid_file/message_listing",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "messageListing",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "abbreviation": "TMP",
+        "countsDisagree": null,
+        "derivedForecast": null,
+        "ensembleMember": null,
+        "fieldInMessage": 1,
+        "fingerprint": {
+          "dataPoints": 400,
+          "derivedForecast": null,
+          "dimensions": [
+            400,
+            1
+          ],
+          "discipline": 0,
+          "edition": "grib2",
+          "ensembleMember": null,
+          "ensembleType": null,
+          "firstSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 2,
+            "surfaceType": 103
+          },
+          "forecastTime": 0,
+          "forecastTimeUnit": 0,
+          "gridTemplate": 101,
+          "localCentre": null,
+          "parameterCategory": 0,
+          "parameterNumber": 0,
+          "productOctets": null,
+          "productTemplate": 0,
+          "rangeEnd": null,
+          "referenceTime": "2026-12-12T00:00:00Z",
+          "secondSurface": {
+            "scaleFactor": null,
+            "scaledValue": null,
+            "surfaceType": 255
+          },
+          "statistics": []
+        },
+        "forecast": "+0h",
+        "forecastHours": 0,
+        "grid": {
+          "affine": null,
+          "boundsLonlat": [
+            43.01875,
+            57.98125,
+            -4.0,
+            19.971530209049206
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "unstructured_grid",
+          "ni": 400,
+          "nj": 1,
+          "periodicX": false,
+          "placement": "placed",
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": false
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": false,
+            "longCsv": true,
+            "sourceView": false,
+            "vectors": false,
+            "zonalMean": false
+          }
+        },
+        "gridTurned": null,
+        "identification": {
+          "dataType": "Forecast products",
+          "discipline": "Meteorological products",
+          "edition": "grib2",
+          "productionStatus": "Operational products"
+        },
+        "index": 0,
+        "level": "2",
+        "levelType": "Specified height above ground (m)",
+        "notPlaced": null,
+        "offsetBytes": 0,
+        "originatingCentre": "Offenbach (RSMC) - DWD",
+        "originatingCentreCode": 78,
+        "packing": "simple",
+        "parameter": "Temperature",
+        "placement": "placed",
+        "referenceTime": "2026-12-12T00:00:00Z",
+        "reprojectable": true,
+        "sizeLabel": null,
+        "subCentre": "Sub-center 255",
+        "subCentreCode": 255,
+        "supports": {
+          "bilinear": false,
+          "contours": false,
+          "longCsv": true,
+          "sourceView": false,
+          "vectors": false,
+          "zonalMean": false
+        },
+        "totalLengthBytes": 969,
+        "truncation": null,
+        "units": "K",
+        "unstructuredGrid": {
+          "model": null,
+          "numberOfGridInReference": 1,
+          "numberOfGridUsed": 900,
+          "points": 400,
+          "uuid": "5e1f0a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b"
         },
         "uvRelativeToGrid": null
       }
@@ -50894,7 +53121,148 @@
       },
       "expect": {
         "error": {
-          "code": "unsupported_format",
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/grid_file_other_grid",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid_other_uuid.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/grid_file_no_clon",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid_no_clon.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/grid_file_another_center",
+      "fixture": "fieldglass/tests/fixtures/icon_synthetic_t.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_synthetic_grid_ecmwf.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
           "hasMessage": true
         }
       }

@@ -928,6 +928,30 @@ fn build_field(
 ))]
 const DETECT_PREFIX: usize = 8;
 
+/// The container `source` holds, from its first bytes: what
+/// [`Session::open_source`] and `Session::attach_grid_source` open by.
+///
+/// Eight bytes is everything `detect_from_bytes` needs for a GRIB edition or
+/// a classic NetCDF version. `read_head` rather than a fixed read, so a
+/// source shorter than that says "no container" instead of "short read". An
+/// HDF5 signature after a userblock (#936) is past the prefix. Its offsets
+/// are a fixed handful, so this is a few small reads, not a scan.
+#[cfg(any(
+    feature = "grib1",
+    feature = "grib2",
+    feature = "netcdf",
+    feature = "geotiff"
+))]
+fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
+    let head = read_head(source, 0, DETECT_PREFIX)?;
+    let format = detect_from_bytes(&head);
+    drop(head);
+    if format == CoreFormat::Unknown && fieldglass_core::find_hdf5_signature(source)?.is_some() {
+        return Ok(CoreFormat::NetCdf);
+    }
+    Ok(format)
+}
+
 /// One slice's placement: the grid, its storage order, and its raster shape.
 ///
 /// What [`Session::place_slice`] hands back, and what
@@ -3109,19 +3133,7 @@ impl Session {
     ))]
     pub fn open_source<S: ByteSource + 'static>(source: S) -> Result<Self, Error> {
         let source: Bytes = Box::new(source);
-        // Eight bytes is everything `detect_from_bytes` needs for a GRIB
-        // edition or a classic NetCDF version. `read_head` rather than a
-        // fixed read, so a source shorter than that says "no container"
-        // instead of "short read".
-        let head = read_head(&source, 0, DETECT_PREFIX)?;
-        let mut format = detect_from_bytes(&head);
-        drop(head);
-        // An HDF5 signature after a userblock (#936) is past the prefix. Its
-        // offsets are a fixed handful, so this is a few small reads, not a scan.
-        if format == CoreFormat::Unknown && fieldglass_core::find_hdf5_signature(&source)?.is_some()
-        {
-            format = CoreFormat::NetCdf;
-        }
+        let format = detect_source(&source)?;
         Self::from_detected(format, source)
     }
 

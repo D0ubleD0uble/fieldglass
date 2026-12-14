@@ -403,7 +403,9 @@ fn units_from(attributes: &[AttributeMeta]) -> Option<String> {
 #[napi(object, use_nullable = true)]
 #[derive(Debug)]
 pub struct DatasetMeta {
-    /// `"classic"` (CDF-1/2/5) or `"hdf5"` (NetCDF-4).
+    /// `"classic"` (CDF-1/2/5) or `"hdf5"` (NetCDF-4), or `"unknown"` for a
+    /// layout a later `fieldglass-netcdf` recognizes and this build does not
+    /// describe, with `backing_label` naming it.
     pub backing: String,
     /// Human-readable label, e.g. `"NetCDF classic (CDF-1)"` or
     /// `"NetCDF-4 / HDF5"`.
@@ -411,7 +413,7 @@ pub struct DatasetMeta {
     /// `true` if dimensions / variables / attributes are populated. Always
     /// `true` for classic; `true` for HDF5 once its dimension-scale metadata
     /// resolves, and `false` (with `note` set) only when an HDF5 file uses a
-    /// layout outside the decoded subset.
+    /// layout outside the decoded subset, or when `backing` is `"unknown"`.
     ///
     /// A file with an undecodable *datatype* on one variable keeps
     /// `fully_parsed = true` and names that variable in
@@ -725,6 +727,7 @@ mod unresolved_hdf5_note_tests {
     #[test]
     fn an_unknown_backing_opens_with_its_name_and_no_metadata() {
         let meta = unknown_backing_meta("Some future layout");
+        assert_eq!(meta.backing, "unknown");
         assert!(!meta.fully_parsed);
         assert_eq!(meta.backing_label, "Some future layout");
         assert!(meta.note.expect("a note").contains("Some future layout"));

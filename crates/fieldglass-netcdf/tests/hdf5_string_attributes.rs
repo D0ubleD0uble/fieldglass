@@ -571,9 +571,9 @@ fn fixed_list_declared_longer() -> Vec<u8> {
 /// view's say it was read as its first element only. As built, the array
 /// reads whole and nothing is named.
 ///
-/// Which global attributes were read in part, by name, is not public output
-/// (`AttributesNotRead` gives the global note only), so that half lives with
-/// the lister: `hdf5::attribute::tests::a_short_fixed_list_at_the_root_is_named_read_in_part`.
+/// Which global attributes were read in part is named too, by name
+/// (`AttributesNotRead::global_names`, #2059), and the root group's listing
+/// gives the same note and names.
 #[test]
 fn a_short_fixed_length_string_array_reads_as_its_first_element() {
     let note = "attribute \"fixed_list\" read as the first element only: the file's record \
@@ -598,6 +598,10 @@ fn a_short_fixed_length_string_array_reads_as_its_first_element() {
             assert_eq!(value, AttributeValue::Opaque(r#""ab", "cde""#.into()));
             assert_eq!(unread, None);
             assert_eq!(not_read.global(), None);
+            assert_eq!(not_read.global_names(), None);
+            let root = &reader.groups().expect("the groups list")[0];
+            assert_eq!(root.attributes_not_read(), None);
+            assert_eq!(root.unread_attribute_names(), None);
             continue;
         }
         assert_eq!(fixed.value, "ab");
@@ -610,5 +614,15 @@ fn a_short_fixed_length_string_array_reads_as_its_first_element() {
         let unread = unread.expect("fixed_list is named");
         assert_eq!(unread, note);
         assert_eq!(not_read.global(), Some(note));
+        let names = not_read.global_names().expect("named with the note");
+        assert_eq!(names.read_in_part().collect::<Vec<_>>(), ["fixed_list"]);
+        assert_eq!(names.names().collect::<Vec<_>>(), ["fixed_list"]);
+        assert_eq!(names.unnamed(), 0);
+        let (_, from_metadata) = reader.hdf5_metadata_with_unread().unwrap();
+        assert_eq!(from_metadata.global_names(), Some(names));
+        let root = &reader.groups().expect("the groups list")[0];
+        assert_eq!(root.attributes_not_read(), Some(note));
+        assert_eq!(root.unread_attribute_names(), Some(names));
+        assert!(root.attributes().iter().any(|a| a.name == "fixed_list"));
     }
 }

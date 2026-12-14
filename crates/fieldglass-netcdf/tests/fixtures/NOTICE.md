@@ -691,6 +691,35 @@ qualified by the group that *defines* each dimension. Built by
 `tools/build_netcdf4_grouped_fixture.py` (run from the repo root; needs `netCDF4`);
 `tests/hdf5_nested_groups.rs` pins the resolver and the decode path against it.
 
+## NetCDF-4 group, storage-layout and fetch-plan fixture (`netcdf4_group_layouts.nc`)
+
+A small NetCDF-4 file written with the Unidata `netCDF4` library, with one
+dataset added by `h5py`, the target for the public group listing, storage
+description and fetch plans (#2059). It holds:
+
+- attributes on the root and on three nested groups, `/forecast`,
+  `/forecast/surface` and `/empty`, a group with no variables;
+- `field`, chunked 1 × 3 × 4 over an unlimited `time` axis, deflate level 4
+  behind shuffle, whose second time step is written only in its first row of
+  chunks, so two of its chunks are never stored;
+- `contig` and `/forecast/surface/elevation`, contiguous;
+- `/forecast/t2m`, chunked 3 × 8 with fletcher32, shuffle and deflate;
+- `compact_flags`, a compact dataset, which netCDF-C cannot write, added with
+  `h5py` and written with no modification time so a rebuild gives the same
+  bytes.
+
+The sibling `netcdf4_group_layouts.nc.oracle.json` is read back with both
+libraries: each group's path and attributes with netCDF4-python, and each
+dataset's shape, maximum shape, layout, chunk shape, filters and stored chunks
+(address and size, from `H5Dget_chunk_info`) with h5py. It also records, from
+netCDF4-python, the global attribute names of `ersst_v5_187001_cdf1.nc` and
+the shapes and unlimited axes of `record_mixed_cdf1.nc`. Built by
+`tools/build_netcdf4_group_layouts_fixture.py` (run from the repo root; needs
+`netCDF4`, `h5py` and `numpy`) with netCDF4 1.7.4 (libnetcdf 4.9.3, HDF5
+1.14.6) and h5py 3.16.0 (HDF5 2.0.0). Self-generated, so there is no upstream
+provenance or licensing constraint. `tests/groups_storage_plans.rs` pins the
+reader against it.
+
 ## Projected-grid fixtures (`wrf_lambert.nc`, `wrf_polar.nc`, `wrf_mercator.nc`, `wrf_latlon.nc`, `goes_geostationary.nc`, `goes_geostationary_classic.nc`, `goes_geostationary_metres.nc`)
 
 Targets for projected-grid geolocation (#168, #220, and #226; decision 0004) — regular

@@ -1099,21 +1099,22 @@ impl Handle {
     }
 
     /// Attach the cell coordinates of an unstructured grid from another file:
-    /// DWD's CLAT or CLON for an ICON grid, one file per call, in either order
-    /// (ADR-0019). Once a grid has both, every message on it is placed; list
-    /// again and its `placement` reads `"placed"`. The same call as the
-    /// browser module's `attachGrid`.
+    /// DWD's CLAT or CLON for an ICON grid, one file per call, in either order,
+    /// or the grid's NetCDF file, which holds both (ADR-0019, #1988). Once a
+    /// grid has both, every message on it is placed; list again and its
+    /// `placement` reads `"placed"`. The same call as the browser module's
+    /// `attachGrid`.
     ///
-    /// The bytes are copied. Each coordinate message must match a message in
-    /// this file on its grid UUID, grid number, reference number and point
-    /// count. Throws with `code: "invalid_option"` when one matches none (the
-    /// detail names the parts that differ), when the bytes hold no CLAT or
-    /// CLON, or when this file already has that half of that grid; with
-    /// `"unsupported"` for coordinates from a center other than DWD; with
-    /// `"unsupported_format"` for bytes that are no GRIB2 file; with
-    /// `"decode"` for coordinates that are no positions; and with
-    /// `"wrong_addressing"` on a NetCDF file or a store. A call that throws
-    /// keeps nothing.
+    /// The bytes are copied, a grid file's too. Each set of coordinates must
+    /// match a message in this file on its grid UUID, grid number, reference
+    /// number and point count. Throws with `code: "invalid_option"` when one
+    /// matches none (the detail names the parts that differ), when the bytes
+    /// hold no CLAT or CLON and are no ICON grid file, or when this file
+    /// already has that half of that grid; with `"unsupported"` for
+    /// coordinates from a center other than DWD; with `"unsupported_format"`
+    /// for bytes that are neither GRIB2 nor NetCDF; with `"decode"` for
+    /// coordinates that are no positions; and with `"wrong_addressing"` on a
+    /// NetCDF file or a store. A call that throws keeps nothing.
     #[napi(js_name = "attachGrid")]
     pub fn attach_grid_for_js(&mut self, env: Env, bytes: Uint8Array) -> napi::Result<()> {
         self.attach_grid(bytes.to_vec()).map_err(|e| e.throw(&env))

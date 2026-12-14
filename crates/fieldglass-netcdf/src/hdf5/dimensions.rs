@@ -149,6 +149,18 @@ pub struct UnsupportedVariable {
     /// [`LeftOutCause::UnsupportedCodec`], naming the filter the read
     /// refuses (#1136); 0.6.2 gave `Unsupported` there.
     pub cause: LeftOutCause,
+    /// The index [`crate::NetcdfReader::decode_variable_raw`] and the other
+    /// per-variable calls take for this dataset (#2059): its position in the
+    /// whole-file depth-first dataset list, the index space of
+    /// [`Hdf5Variable::decode_index`]. A dataset left out of
+    /// [`Hdf5Metadata::variables`] keeps its slot there, so this is the one
+    /// way to match it to that list or to ask the reader about it. Left out
+    /// for its datatype, it is refused by every call that decodes one: a
+    /// decode returns the refusal `reason` gives, as do
+    /// [`crate::NetcdfReader::variable_shape`] and the fetch plans.
+    /// [`crate::NetcdfReader::variable_storage`] reads no datatype, and
+    /// describes it.
+    pub decode_index: usize,
 }
 
 /// The fully resolved metadata for a NetCDF-4 / HDF5 file — every group,
@@ -222,31 +234,55 @@ pub struct AttributesNotRead {
     /// name (#1687). Filled with `variables`, one entry each, by
     /// [`Self::insert`].
     pub(crate) names: BTreeMap<String, UnreadAttributeNames>,
-    /// The listed variables a read cannot decode for their filter pipeline
-    /// (#1855), in name order. See [`Self::undecodable`]. Boxed, and `None`
-    /// when there are none, as for nearly every file, for the size `global`
-    /// says.
-    #[expect(
-        clippy::box_collection,
-        reason = "one pointer, not a Vec's three, keeps this struct its 0.6.1 size \
-                  (docs/performance.md)"
-    )]
-    pub(crate) undecodable: Option<Box<Vec<UnsupportedVariable>>>,
+    /// The rarer facts, boxed together and `None` when there are none, as
+    /// for nearly every file, for the size `global` says: the listed
+    /// variables a read cannot decode for their filter pipeline (#1855), and
+    /// the global attributes by name (#2059).
+    pub(crate) extra: Option<Box<NotReadExtra>>,
 }
 
-// The size it was before `undecodable`, on every target: see `global`.
+/// What [`AttributesNotRead`] holds behind one pointer: see its `extra`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NotReadExtra {
+    /// The listed variables a read cannot decode for their filter pipeline
+    /// (#1855), in name order. See [`AttributesNotRead::undecodable`].
+    pub(crate) undecodable: Vec<UnsupportedVariable>,
+    /// The global attributes not read, by name, set exactly when
+    /// [`AttributesNotRead::global`] is (#2059).
+    pub(crate) global_names: Option<UnreadAttributeNames>,
+}
+
+// The size it was before `undecodable` (now in `extra`), on every target:
+// see `global`.
 const _: () = assert!(
     size_of::<AttributesNotRead>()
         == size_of::<Option<String>>() + 2 * size_of::<BTreeMap<String, String>>()
 );
 
 impl AttributesNotRead {
-    /// None lost but the global attributes `global` names, when it is set.
-    pub(crate) fn new(global: Option<String>) -> Self {
+    /// None lost but the global attributes `global` names, when it is set,
+    /// with the note and the names together, so [`Self::global`] and
+    /// [`Self::global_names`] answer for the same attributes.
+    pub(crate) fn new(global: Option<(String, UnreadAttributeNames)>) -> Self {
+        let Some((note, names)) = global else {
+            return Self::default();
+        };
         Self {
-            global: global.map(String::into_boxed_str),
+            global: Some(note.into_boxed_str()),
+            extra: Some(Box::new(NotReadExtra {
+                global_names: Some(names),
+                ..NotReadExtra::default()
+            })),
             ..Self::default()
         }
+    }
+
+    /// Record the listed variables a read cannot decode, in name order.
+    fn set_undecodable(&mut self, undecodable: Vec<UnsupportedVariable>) {
+        if undecodable.is_empty() {
+            return;
+        }
+        self.extra.get_or_insert_default().undecodable = undecodable;
     }
 
     /// Record that `variable` was listed without some of its attributes: the
@@ -261,6 +297,16 @@ impl AttributesNotRead {
     /// one was. The file opens with the rest.
     pub fn global(&self) -> Option<&str> {
         self.global.as_deref()
+    }
+
+    /// Which global attributes were not read, by name (#2059): those left
+    /// out, those kept only as their first element
+    /// ([`UnreadAttributeNames::read_in_part`]), and a count of those whose
+    /// names were not read. What a caller decides from, rather than reading
+    /// the note. `Some` exactly when [`Self::global`] gives a note, which
+    /// says why.
+    pub fn global_names(&self) -> Option<&UnreadAttributeNames> {
+        self.extra.as_ref()?.global_names.as_ref()
     }
 
     /// Why some of `variable`'s attributes are missing, by the name the view
@@ -312,7 +358,9 @@ impl AttributesNotRead {
     /// [`Hdf5Metadata`] for the reason this type is. Not counted by
     /// [`Self::is_empty`], which is about attributes.
     pub fn undecodable(&self) -> &[UnsupportedVariable] {
-        self.undecodable.as_deref().map_or(&[], Vec::as_slice)
+        self.extra
+            .as_deref()
+            .map_or(&[], |extra| &extra.undecodable)
     }
 
     /// Whether every attribute of everything described was read.
@@ -431,12 +479,18 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
     let root = root_group_address(source, probe)?;
     let globals = attribute::message_bodies_in(source, root, probe, &mut file)?.parse(&mut text)?;
     let global_attributes = visible_attributes(&globals.attributes);
-    let global_unread = globals.unread.as_ref().map(attribute::Unread::brief_reason);
+    let global_unread = globals
+        .unread
+        .as_ref()
+        .map(|unread| (unread.brief_reason(), unread.names()));
     // Freed before the variables are walked, as the temporary it was before
     // #1604: held through the walk, the parsed listing raised the peak heap of
     // opening a NetCDF-4 file by its size (docs/performance.md).
     drop(globals);
     for child in children.iter().filter(|c| c.kind == ChildKind::Dataset) {
+        // The slot the push of `datasets` below fills, which a dataset left
+        // out keeps.
+        let decode_index = datasets.len();
         let described = match seen.get(&child.object_header_address) {
             Some(Ok(first)) => datasets[*first]
                 .clone()
@@ -449,12 +503,13 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
                         .get(&child.object_header_address)
                         .cloned()
                         .unwrap_or(LeftOutCause::Unsupported),
+                    decode_index,
                 });
                 None
             }
             None => match describe(source, probe, child.clone(), (&mut file, &mut text)) {
                 Ok((info, cut, refused)) => {
-                    seen.insert(child.object_header_address, Ok(datasets.len()));
+                    seen.insert(child.object_header_address, Ok(decode_index));
                     // A pipeline a read cannot undo names the variable
                     // undecodable, with the read's own refusal, and leaves
                     // it listed (#1855).
@@ -482,6 +537,7 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
                         name: child.name.clone(),
                         reason,
                         cause,
+                        decode_index,
                     });
                     None
                 }
@@ -603,6 +659,7 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
                 cause: LeftOutCause::UnsupportedCodec {
                     codec: super::filter::filter_name(*id),
                 },
+                decode_index,
             });
         }
         let dims = std::mem::take(&mut dimension_names[decode_index]);
@@ -645,7 +702,7 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
     }
     variables.sort_by(|a, b| a.name.cmp(&b.name));
     undecodable.sort_by(|a, b| a.name.cmp(&b.name));
-    not_read.undecodable = (!undecodable.is_empty()).then(|| Box::new(undecodable));
+    not_read.set_undecodable(undecodable);
 
     Ok((
         Hdf5Metadata {
@@ -950,6 +1007,46 @@ fn read_dimension_list<S: ByteSource + ?Sized>(
         names.push(name.clone());
     }
     Ok(names)
+}
+
+/// One group as [`group_listing`] reads it: its full path, its user
+/// attributes, and, when some were not read, why and which by name.
+pub(crate) type ListedGroup = (
+    String,
+    Vec<Hdf5Attribute>,
+    Option<(String, UnreadAttributeNames)>,
+);
+
+/// Every group in the file with its attributes (#2059): the root first, as
+/// `/`, then each nested group by its full path, in the order the dataset
+/// listing descends them.
+///
+/// Each group's attributes are read as the root's are for
+/// [`resolve_with_unread`]: the machinery attributes hidden, dense storage
+/// claimed once across the listing, string text held to one budget for the
+/// whole listing. One that does not fit, or is damaged, is named beside its
+/// group with the brief reason, as the root's are, and the group is listed
+/// with the rest. So the root's attributes and note are what
+/// [`Hdf5Metadata::global_attributes`] and [`AttributesNotRead::global`] give.
+pub(crate) fn group_listing<S: ByteSource + ?Sized>(
+    source: &S,
+    probe: &Hdf5Probe,
+) -> Result<Vec<ListedGroup>, FieldglassError> {
+    let groups = group::list_groups(source, probe)?;
+    let mut file = ClaimedRanges::default();
+    let mut text = HeapText::new(source, probe);
+    groups
+        .into_iter()
+        .map(|(path, address)| {
+            let listed = attribute::message_bodies_in(source, address, probe, &mut file)?
+                .parse(&mut text)?;
+            let unread = listed
+                .unread
+                .as_ref()
+                .map(|unread| (unread.brief_reason(), unread.names()));
+            Ok((path, visible_attributes(&listed.attributes), unread))
+        })
+        .collect()
 }
 
 /// Drop the NetCDF-4 machinery attributes, leaving user-facing metadata.
