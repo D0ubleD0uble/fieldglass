@@ -309,7 +309,7 @@ pub use fieldglass_core::units::normalize_units;
 /// before choosing which handle to open, and what [`Session::open`] asks too.
 pub use fieldglass_core::{Format, detect_from_bytes};
 #[cfg(feature = "render")]
-pub use palette_default::{PaletteSubject, default_palette};
+pub use palette_default::{PaletteSubject, default_palette, is_dispersion};
 /// The layout `render::field_csv` writes (#1075).
 #[cfg(feature = "analysis")]
 pub use render::CsvFormat;

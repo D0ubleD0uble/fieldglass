@@ -2935,10 +2935,11 @@ export type PaletteReason =
  * `standard_name`, the name its GRIB parameter table gives it, and the
  * combine that made it, each `None` when there is none.
  *
- * A host fills it from what it already holds: `MessageInfo::units` and
- * `MessageInfo::parameter` for a GRIB message, `VariableInfo::units` and
- * `VariableInfo::standard_name` for a variable, and the Compare operation's
- * wire tag when the map is a combine.
+ * A host fills it from what it already holds: `MessageInfo::units`,
+ * `MessageInfo::parameter` and `is_dispersion` of
+ * `MessageInfo::fingerprint` for a GRIB message; `VariableInfo::units`,
+ * `standard_name`, `long_name` and `valid_range` for a variable; and the
+ * Compare operation's wire tag when the map is a combine.
  *
  * `#[non_exhaustive]`: build one with `Default` and the `with_*` setters.
  */
@@ -2950,9 +2951,20 @@ export interface PaletteSubject {
    */
   combineOp?: string | null;
   /**
+   * Whether the field is a dispersion of its parameter rather than a value
+   * of it: a spread, standard deviation, RMS, variance or range, as
+   * `is_dispersion` reads a GRIB message's product template. Such a
+   * field is never a direction. `false` when absent.
+   */
+  dispersion?: boolean;
+  /**
+   * The variable's `long_name`, read in place of the `standard_name` when
+   * it has none.
+   */
+  longName?: string | null;
+  /**
    * The parameter's name, as its GRIB table gives it
-   * (`MessageInfo::parameter`). A NetCDF `long_name` is not one: it is
-   * free text, and is not read.
+   * (`MessageInfo::parameter`).
    */
   parameter?: string | null;
   /**
@@ -2963,6 +2975,12 @@ export interface PaletteSubject {
    * The field's units, as the message or the variable states them.
    */
   units?: string | null;
+  /**
+   * The variable's valid range in physical units, low end first
+   * (`VariableInfo::valid_range`). A direction whose range is one turn
+   * (−180 to 180, say) is drawn over it rather than over 0 to 360.
+   */
+  validRange?: [number, number] | null;
 }
 
 /**
@@ -3864,6 +3882,18 @@ export interface VariableInfo {
    * (#1972).
    */
   standardName: string | null;
+  /**
+   * The variable's `long_name`, trimmed, or `None` when it states none
+   * or a blank one: `PaletteSubject::long_name` (#1972).
+   */
+  longName: string | null;
+  /**
+   * The variable's valid range in physical units, low end first:
+   * `valid_range`, or `valid_min` and `valid_max`, unpacked by
+   * `scale_factor` and `add_offset` as its values are. `None` unless
+   * both ends are stated. `PaletteSubject::valid_range` (#1972).
+   */
+  validRange: [number, number] | null;
   /**
    * Which axis the file's own conventions say is latitude, when they say
    * so. `None` for a WRF or satellite file, whose horizontal axes are

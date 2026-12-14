@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageFingerprint, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
 export type {
   Addressing,
@@ -686,6 +686,11 @@ export interface FieldglassNative {
    *  browser module's `defaultPalette` answers by too. Throws
    *  `invalid_option` for an unknown `combineOp` or key. */
   defaultPalette(subject: PaletteSubject): PaletteDefault | null;
+  /** Whether a message is a spread, standard deviation, RMS, variance or
+   *  range of its parameter rather than a value of it, read from its
+   *  product-template codes (#1972): `PaletteSubject.dispersion`. Throws
+   *  `invalid_option` for anything that is not a fingerprint. */
+  isDispersion(fingerprint: MessageFingerprint): boolean;
   /** The message table's label for a `MessageInfo.packing` identifier, e.g.
    *  `"Second-order (SPD-2)"`; an identifier with no label comes back as
    *  itself. */

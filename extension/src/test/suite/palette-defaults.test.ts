@@ -8,7 +8,10 @@
 // `tools/build_palette_default_fixtures.py` writes: message 0 is a 10 m wind
 // direction, messages 1 and 2 two 2 m temperatures whose difference (1 − 2)
 // runs from −3 to 8 K; the NetCDF file holds the direction as `wdir`, with CF
-// `standard_name = "wind_from_direction"`.
+// `standard_name = "wind_from_direction"`, a current direction declared over
+// -180 to 180 as `cdir`, and a wave direction with only a `long_name` as
+// `mwd`; messages 3 to 5 are a spread, a standard deviation and a mean of the
+// direction.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -130,6 +133,60 @@ suite("Default palettes for a difference and a direction (#1972)", () => {
       assert.strictEqual(first.options.colormap, "phase");
       assert.deepStrictEqual([first.usedMin, first.usedMax], [0, 360]);
       assert.strictEqual((await panel.controls())["picker-colormap"], "phase");
+    } finally {
+      close();
+    }
+  });
+
+  test("a spread or a standard deviation of a direction is not drawn as one, and a mean is", async () => {
+    // Messages 3 (an ensemble spread, template 4.12) and 4 (a standard
+    // deviation over time, 4.8) keep the direction's parameter and units.
+    for (const messageIndex of [3, 4]) {
+      const { first, close } = await panelOn("palette_defaults.grib2", { type: "decodeGrid", messageIndex });
+      try {
+        assert.strictEqual(first.options.colormap, undefined, `message ${messageIndex}: the registry's default`);
+        assert.strictEqual(first.paletteNote, null);
+        assert.ok(first.usedMax < 61, `message ${messageIndex}: its own range, ${first.usedMin}..${first.usedMax}`);
+      } finally {
+        close();
+      }
+    }
+    // Message 5, the ensemble mean, is a direction.
+    const { first, close } = await panelOn("palette_defaults.grib2", { type: "decodeGrid", messageIndex: 5 });
+    try {
+      assert.strictEqual(first.options.colormap, "phase");
+    } finally {
+      close();
+    }
+  });
+
+  test("a NetCDF direction declared over -180 to 180 is drawn over it, and a long_name is read", async () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const variables = native.open(fs.readFileSync(fixture("palette_wind_from_direction.nc"))).variables();
+    const index = (name: string) => {
+      const v = variables.find((x) => x.name === name);
+      assert.ok(v, `the fixture has ${name}`);
+      return v.index;
+    };
+    let { first, close } = await panelOn("palette_wind_from_direction.nc", {
+      type: "renderVariable",
+      variableIndex: index("cdir"),
+    });
+    try {
+      assert.strictEqual(first.options.colormap, "phase");
+      // -18000 to 18000 at a float 0.01: -180 to 180 within a millionth of a turn.
+      assert.ok(Math.abs(first.usedMin + 180) < 1e-3 && Math.abs(first.usedMax - 180) < 1e-3, `${first.usedMin}..${first.usedMax}`);
+    } finally {
+      close();
+    }
+    ({ first, close } = await panelOn("palette_wind_from_direction.nc", {
+      type: "renderVariable",
+      variableIndex: index("mwd"),
+    }));
+    try {
+      assert.strictEqual(first.options.colormap, "phase", "Mean wave direction, by its long_name");
+      assert.deepStrictEqual([first.usedMin, first.usedMax], [0, 360]);
     } finally {
       close();
     }

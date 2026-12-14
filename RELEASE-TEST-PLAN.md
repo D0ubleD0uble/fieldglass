@@ -1366,7 +1366,8 @@ no test sees is whether the maps read well.
 
 **`F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`** (message 0
 a 10 m wind direction circling a low at 50°N 180°E; messages 1 and 2 two 2 m
-temperatures whose difference 1 − 2 runs from −3 to 8 K).
+temperatures whose difference 1 − 2 runs from −3 to 8 K; messages 3 and 4 a
+spread and a standard deviation of the direction, message 5 its mean).
 
 - [ ] **priority. The difference has a neutral middle.** Draw message 1,
       turn on Compare with A − B and Field B message 2. The picker reads
@@ -1384,6 +1385,20 @@ temperatures whose difference 1 − 2 runs from −3 to 8 K).
       draws one.
 - [ ] **A pick is kept.** Pick Plasma: the map is redrawn in Plasma and the
       note goes. Reload the window: the panel comes back in Plasma.
+- [ ] **A spread of a direction is not drawn as one.** Draw message 3. The
+      picker reads Viridis with no note, over about 5 to 60. Message 4 the
+      same. Message 5, the mean, reads Phase. Failure looks like Phase on
+      message 3 or 4.
+
+**`F: crates/fieldglass/tests/fixtures/palette_wind_from_direction.nc`**
+
+- [ ] **priority. A direction from -180 to 180 has no seam either.** Draw
+      `cdir`. The picker reads Phase and the bar runs from -180 to 180, and
+      the colors turn smoothly round the low with no flat patch where the
+      bearings are negative. Failure looks like a bar from 0 to 360 with
+      half the map in one color.
+- [ ] **A long name is enough.** Draw `mwd`. The picker reads Phase over 0
+      to 360.
 
 ---
 

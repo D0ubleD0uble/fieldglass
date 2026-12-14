@@ -354,7 +354,15 @@ impl Fields for PaletteOptions {
 }
 
 impl Fields for PaletteSubject {
-    const FIELDS: &'static [&'static str] = &["units", "standardName", "parameter", "combineOp"];
+    const FIELDS: &'static [&'static str] = &[
+        "units",
+        "standardName",
+        "parameter",
+        "longName",
+        "validRange",
+        "dispersion",
+        "combineOp",
+    ];
 }
 
 impl Fields for ContourOptions {
@@ -435,8 +443,10 @@ pub fn combine_ops() -> Result<JsValue, JsValue> {
 /// The palette a field is drawn with when the user has chosen none, or `null`
 /// when it has none of its own (#1972): a difference (`combineOp` `a_minus_b`
 /// or `b_minus_a`) gets the diverging `balance` centered on 0, and a
-/// direction (degree `units`, and a `standardName` or GRIB `parameter` name
-/// with the word "direction") the cyclic `phase` over 0 to 360.
+/// direction (degree `units`, and a `standardName`, a `longName` when there
+/// is no standard name, or a GRIB `parameter` name with the word "direction",
+/// and not a `dispersion`) the cyclic `phase` over 0 to 360, or over its
+/// `validRange` when that is one turn.
 ///
 /// `fieldglass::default_palette`'s answer, so this host and the VS Code one
 /// agree. Apply it where the user has not chosen: `colormap` when the page
@@ -451,6 +461,23 @@ pub fn default_palette(
 ) -> Result<JsValue, JsValue> {
     let subject: PaletteSubject = request(subject, "palette subject")?;
     to_js(&fieldglass::default_palette(&subject).map_err(throw)?)
+}
+
+/// Whether a message is a dispersion of its parameter (a spread, standard
+/// deviation, RMS, variance or range) rather than a value of it, read from
+/// its `fingerprint`'s product-template codes (#1972): what a page passes as
+/// `PaletteSubject.dispersion`. `fieldglass::is_dispersion`, so this host and
+/// the VS Code one agree. Throws `invalid_option` for anything that is not a
+/// `MessageFingerprint`.
+#[wasm_bindgen(js_name = isDispersion)]
+pub fn is_dispersion(
+    #[wasm_bindgen(unchecked_param_type = "MessageFingerprint")] fingerprint: JsValue,
+) -> Result<bool, JsValue> {
+    refuse_non_object(&fingerprint, "message fingerprint")?;
+    let fingerprint: fieldglass::MessageFingerprint =
+        serde_wasm_bindgen::from_value(fingerprint)
+            .map_err(|e| unreadable("message fingerprint", &e))?;
+    Ok(fieldglass::is_dispersion(&fingerprint))
 }
 
 /// An open file. Holds the bytes and the parsed message index, nothing else.

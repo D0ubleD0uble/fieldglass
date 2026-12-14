@@ -257,6 +257,14 @@ api_type! {
         /// `PaletteSubject::standard_name` for the variable's default palette
         /// (#1972).
         pub standard_name: Option<String>,
+        /// The variable's `long_name`, trimmed, or `None` when it states none
+        /// or a blank one: `PaletteSubject::long_name` (#1972).
+        pub long_name: Option<String>,
+        /// The variable's valid range in physical units, low end first:
+        /// `valid_range`, or `valid_min` and `valid_max`, unpacked by
+        /// `scale_factor` and `add_offset` as its values are. `None` unless
+        /// both ends are stated. `PaletteSubject::valid_range` (#1972).
+        pub valid_range: Option<[f64; 2]>,
         /// Which axis the file's own conventions say is latitude, when they say
         /// so. `None` for a WRF or satellite file, whose horizontal axes are
         /// projected and carry no CF axis attribute — the caller picks, which is

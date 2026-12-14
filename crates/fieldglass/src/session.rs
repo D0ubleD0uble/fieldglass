@@ -1287,6 +1287,10 @@ fn listing(
                 units: array_units(source, &v.name),
                 standard_name: array_text(source, &v.name, "standard_name")
                     .map(|s| s.trim().to_string()),
+                long_name: array_text(source, &v.name, "long_name").map(|s| s.trim().to_string()),
+                valid_range: source.array(&v.name).and_then(|d| {
+                    fieldglass_core::CfUnpacking::from_attributes(&d.attributes).valid_range()
+                }),
                 detected_y_dim: v.detected_y_dim.and_then(|d| u32::try_from(d).ok()),
                 detected_x_dim: v.detected_x_dim.and_then(|d| u32::try_from(d).ok()),
                 default_y_dim: u32::try_from(default_y).unwrap_or(u32::MAX),

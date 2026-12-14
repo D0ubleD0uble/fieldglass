@@ -7,7 +7,7 @@ tests need a direction field whose values they know, and two fields whose
 difference is signed and lopsided, so a range symmetric about 0 is not the
 data's own. No committed fixture has either.
 
-`palette_defaults.grib2`, three messages on one 5° global grid of 72 x 36
+`palette_defaults.grib2`, six messages on one 5° global grid of 72 x 36
 points (regular lat/lon, 87.5°N to 87.5°S, 0° to 355°E), simple packing
 with a decimal scale factor of 1 and 16 bits, so every value below is exact
 to the tenth:
@@ -20,11 +20,29 @@ to the tenth:
     2  temperature at 2 m: message 1 less a bump that runs from -3 K to
        +8 K, so message 1 minus message 2 is the bump, whose range (-3 to 8)
        is not symmetric about 0 and whose symmetric range is -8 to 8.
+    3  the spread of an ensemble's wind direction at 10 m (template 4.12,
+       derived forecast 4, `Spread of all members`), 5 to 60 degrees. Its
+       parameter and units are the direction's, but it is no bearing.
+    4  the standard deviation over 6 hours of the wind direction at 10 m
+       (template 4.8, statistical process 6), 5 to 60 degrees: no bearing
+       either.
+    5  the ensemble mean of the wind direction at 10 m (template 4.12,
+       derived forecast 0, averaged over 6 hours): message 0's values. A
+       mean of a direction is a direction.
 
 `palette_wind_from_direction.nc`, NetCDF classic: the same wind direction
 as `wdir(lat, lon)`, with `standard_name = "wind_from_direction"` and
 `units = "degree"`, and CF `lat` and `lon` coordinates. The direction is
 recognized there by its CF standard name rather than a GRIB table's name.
+Two more variables on the same grid:
+
+    cdir  a current direction, `sea_water_velocity_to_direction` in
+          `degree`, over -180 to 180: the same bearings, less 360 above 180,
+          stored as `short` with `scale_factor = 0.01` and a packed
+          `valid_range` of -18000 to 18000 (-180 to 180 unpacked). Its first
+          four points are -180, -179.9, 179.9 and 180.
+    mwd   a mean wave direction with no `standard_name`, only ERA5's
+          `long_name = "Mean wave direction"` and `units = "Degree true"`.
 
 Usage:  python3 tools/build_palette_default_fixtures.py
 Needs:  eccodes (the PyPI wheel, 2.48.0 was used), numpy and netCDF4.
@@ -90,10 +108,25 @@ def bump() -> list[float]:
     return out
 
 
-def grib2_message(category: int, number: int, level: int, values: list[float]) -> bytes:
+def spread() -> list[float]:
+    """5 to 60 degrees, to the tenth: a spread or a deviation of a direction."""
+    return [
+        round(32.5 + 27.5 * math.sin(math.radians(lat * 2)) * math.cos(math.radians(lon)), 1)
+        for lat in LATS
+        for lon in LONS
+    ]
+
+
+def grib2_message(
+    category: int,
+    number: int,
+    level: int,
+    values: list[float],
+    template: list[tuple[str, int]] | None = None,
+) -> bytes:
     h = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
     try:
-        for key, value in [
+        for key, value in (template or []) + [
             ("centre", 98),
             ("dataDate", 20261201),
             ("dataTime", 0),
@@ -128,6 +161,8 @@ def grib2_message(category: int, number: int, level: int, values: list[float]) -
 
 
 def write_netcdf(path: pathlib.Path, values: list[float]) -> None:
+    signed = [v - 360.0 if v > 180.0 else v for v in values]
+    signed[0:4] = [-180.0, -179.9, 179.9, 180.0]
     path.unlink(missing_ok=True)
     with netCDF4.Dataset(path, "w", format="NETCDF3_CLASSIC") as ds:
         ds.createDimension("lat", NJ)
@@ -144,6 +179,39 @@ def write_netcdf(path: pathlib.Path, values: list[float]) -> None:
         wdir.standard_name = "wind_from_direction"
         wdir.units = "degree"
         wdir[:] = np.array(values, dtype=np.float32).reshape(NJ, NI)
+        cdir = ds.createVariable("cdir", "i2", ("lat", "lon"))
+        cdir.set_auto_maskandscale(False)
+        cdir.standard_name = "sea_water_velocity_to_direction"
+        cdir.units = "degree"
+        cdir.scale_factor = np.float32(0.01)
+        cdir.valid_range = np.array([-18000, 18000], dtype=np.int16)
+        cdir[:] = np.array([round(v * 100) for v in signed], dtype=np.int16).reshape(NJ, NI)
+        mwd = ds.createVariable("mwd", "f4", ("lat", "lon"))
+        mwd.long_name = "Mean wave direction"
+        mwd.units = "Degree true"
+        mwd[:] = np.array(values, dtype=np.float32).reshape(NJ, NI)
+
+
+# Template 4.12, a derived forecast of an ensemble over a time range; the
+# range is six hours averaged.
+def derived(kind: int) -> list[tuple[str, int]]:
+    return [
+        ("productDefinitionTemplateNumber", 12),
+        ("derivedForecast", kind),
+        ("numberOfForecastsInEnsemble", 50),
+        ("typeOfStatisticalProcessing", 0),
+        ("lengthOfTimeRange", 6),
+    ]
+
+
+ENSEMBLE_SPREAD = derived(4)
+ENSEMBLE_MEAN = derived(0)
+# Template 4.8, a statistic over six hours: here the standard deviation.
+STANDARD_DEVIATION = [
+    ("productDefinitionTemplateNumber", 8),
+    ("typeOfStatisticalProcessing", 6),
+    ("lengthOfTimeRange", 6),
+]
 
 
 def main() -> None:
@@ -155,6 +223,9 @@ def main() -> None:
             grib2_message(2, 0, 10, wdir),
             grib2_message(0, 0, 2, a),
             grib2_message(0, 0, 2, b),
+            grib2_message(2, 0, 10, spread(), ENSEMBLE_SPREAD),
+            grib2_message(2, 0, 10, spread(), STANDARD_DEVIATION),
+            grib2_message(2, 0, 10, wdir, ENSEMBLE_MEAN),
         ]
     )
     (OUT / "palette_defaults.grib2").write_bytes(grib)

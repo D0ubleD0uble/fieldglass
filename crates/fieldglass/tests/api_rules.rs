@@ -770,8 +770,14 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
         .with_units("degree".into())
         .with_standard_name("wind_from_direction".into())
         .with_parameter("Wind direction".into())
+        .with_long_name("Wind direction".into())
+        .with_valid_range([-180.0, 180.0])
+        .with_dispersion(true)
         .with_combine_op("a_minus_b".into());
     assert_eq!(subject.combine_op.as_deref(), Some("a_minus_b"));
+    assert_eq!(subject.long_name.as_deref(), Some("Wind direction"));
+    assert_eq!(subject.valid_range, Some([-180.0, 180.0]));
+    assert!(subject.dispersion);
 
     let contours = ContourOptions::default()
         .with_min(1.0)
@@ -948,7 +954,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<PaletteSubject>(
         "PaletteSubject",
-        r#"{"units":"degree","standardName":"wind_from_direction","parameter":null,"combineOp":null}"#,
+        r#"{"units":"degree","standardName":"wind_from_direction","parameter":null,"longName":null,"validRange":[-180.0,180.0],"dispersion":false,"combineOp":null}"#,
     );
     round_trip::<PaletteDefault>(
         "PaletteDefault",
@@ -993,7 +999,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DimensionInfo>("DimensionInfo", r#"{"name":"time","length":12}"#);
     round_trip::<VariableInfo>(
         "VariableInfo",
-        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","standardName":"sea_surface_temperature","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
+        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","standardName":"sea_surface_temperature","longName":null,"validRange":[-2.0,40.0],"detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
     );
     round_trip::<VectorOptions>(
         "VectorOptions",

@@ -79,6 +79,7 @@ SHARED_FUNCTIONS: dict[str, str] = {
     "open": "bytes: Uint8Array",
     "combineOps": "",
     "defaultPalette": "subject: PaletteSubject",
+    "isDispersion": "fingerprint: MessageFingerprint",
     "decodeDisplayPrefix": "bytes: Uint8Array, options?: DisplayDecodeOptions | null",
 }
 

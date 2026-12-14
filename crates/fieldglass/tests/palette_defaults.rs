@@ -3,14 +3,17 @@
 //! the session lists, `default_palette`, and a render with the options the
 //! default filled in.
 //!
-//! The fixtures are `tests/fixtures/palette_defaults.grib2` (a wind direction
-//! and two temperatures whose difference runs from -3 to 8) and
-//! `palette_wind_from_direction.nc` (the same direction, named by its CF
-//! standard name), built by `tools/build_palette_default_fixtures.py`.
+//! The fixtures are `tests/fixtures/palette_defaults.grib2` (a wind direction,
+//! two temperatures whose difference runs from -3 to 8, and an ensemble
+//! spread, a standard deviation and an ensemble mean of the direction) and
+//! `palette_wind_from_direction.nc` (the same direction named by its CF
+//! standard name, a current direction over -180 to 180 by its packed
+//! `valid_range`, and a wave direction with only a `long_name`), built by
+//! `tools/build_palette_default_fixtures.py`.
 
 use fieldglass::{
     DecodeOptions, Field, Orientation, PaletteDefault, PaletteOptions, PaletteReason,
-    PaletteSubject, RangeSource, Session, default_palette,
+    PaletteSubject, RangeSource, Session, VariableInfo, default_palette, is_dispersion,
 };
 
 const GRIB: &[u8] = include_bytes!("fixtures/palette_defaults.grib2");
@@ -20,6 +23,9 @@ const NETCDF: &[u8] = include_bytes!("fixtures/palette_wind_from_direction.nc");
 const DIRECTION: u32 = 0;
 const TEMPERATURE_A: u32 = 1;
 const TEMPERATURE_B: u32 = 2;
+const DIRECTION_SPREAD: u32 = 3;
+const DIRECTION_STANDARD_DEVIATION: u32 = 4;
+const DIRECTION_MEAN: u32 = 5;
 
 fn session() -> Session {
     Session::open(GRIB.to_vec()).expect("the fixture opens")
@@ -39,7 +45,31 @@ fn message_subject(s: &Session, index: u32) -> PaletteSubject {
     if let Some(parameter) = m.parameter {
         subject = subject.with_parameter(parameter);
     }
-    subject
+    subject.with_dispersion(is_dispersion(&m.fingerprint))
+}
+
+/// The variable `name` of the NetCDF fixture, and the subject a host builds
+/// for it.
+fn variable_subject(s: &Session, name: &str) -> (VariableInfo, PaletteSubject) {
+    let v = s
+        .variables()
+        .into_iter()
+        .find(|v| v.name == name)
+        .expect("listed");
+    let mut subject = PaletteSubject::default();
+    if let Some(units) = v.units.clone() {
+        subject = subject.with_units(units);
+    }
+    if let Some(name) = v.standard_name.clone() {
+        subject = subject.with_standard_name(name);
+    }
+    if let Some(name) = v.long_name.clone() {
+        subject = subject.with_long_name(name);
+    }
+    if let Some(range) = v.valid_range {
+        subject = subject.with_valid_range(range);
+    }
+    (v, subject)
 }
 
 fn value(field: &Field, cell: usize) -> f64 {
@@ -259,4 +289,117 @@ fn a_netcdf_direction_is_recognized_by_its_standard_name() {
             );
         }
     }
+}
+
+#[test]
+fn a_spread_or_deviation_of_a_direction_is_no_direction_and_a_mean_is() {
+    let s = session();
+    for index in [DIRECTION_SPREAD, DIRECTION_STANDARD_DEVIATION] {
+        let m = s.message(index).expect("listed");
+        // The template says what it is; the parameter and units don't.
+        assert_eq!(m.parameter, s.message(DIRECTION).expect("listed").parameter);
+        assert_eq!(m.units, s.message(DIRECTION).expect("listed").units);
+        let subject = message_subject(&s, index);
+        assert!(subject.dispersion, "message {index}");
+        assert_eq!(
+            default_palette(&subject).expect("known"),
+            None,
+            "message {index}"
+        );
+    }
+    let mean = message_subject(&s, DIRECTION_MEAN);
+    assert!(!mean.dispersion);
+    assert_eq!(the_default(&mean).reason, PaletteReason::Direction);
+}
+
+#[test]
+fn a_direction_declared_over_minus_180_to_180_is_drawn_over_it() {
+    let s = Session::open(NETCDF.to_vec()).expect("opens");
+    let (var, subject) = variable_subject(&s, "cdir");
+    // The packed range, -18000 to 18000 at a `float` 0.01, unpacked: -180
+    // to 180 to a few millionths of a degree.
+    let near = |got: Option<f64>, want: f64| got.is_some_and(|g| (g - want).abs() < 1e-4);
+    let [low, high] = var.valid_range.expect("declared");
+    assert!(
+        near(Some(low), -180.0) && near(Some(high), 180.0),
+        "{low} {high}"
+    );
+    let default = the_default(&subject);
+    assert_eq!(default.colormap, "phase");
+    assert_eq!(
+        (default.range_min, default.range_max),
+        (Some(low), Some(high))
+    );
+
+    let field = s
+        .decode_slice(
+            var.index,
+            var.default_y_dim,
+            var.default_x_dim,
+            &[0, 0],
+            &DecodeOptions::default(),
+        )
+        .expect("decodes");
+    let cells = [-180.0, -179.9, 179.9, 180.0];
+    for (cell, want) in cells.iter().enumerate() {
+        assert!((value(&field, cell) - want).abs() < 1e-4, "cell {cell}");
+    }
+    let options = default.apply_to_palette(PaletteOptions::default());
+    let raster = s
+        .render(&field, &options, Orientation::NorthUp)
+        .expect("renders");
+    assert!(
+        near(raster.range.used_min, -180.0) && near(raster.range.used_max, 180.0),
+        "{:?}",
+        raster.range
+    );
+    let palette = s.palette(&field, &options).expect("a palette");
+    let near = largest_neighbor_step(&palette.lut);
+    let px = |cell| rgb(&raster.rgba, cell);
+    assert!(
+        step(px(0), px(3)) <= near,
+        "-180 vs 180: {:?} {:?}",
+        px(0),
+        px(3)
+    );
+    assert!(
+        step(px(1), px(2)) <= near,
+        "-179.9 vs 179.9: {:?} {:?}",
+        px(1),
+        px(2)
+    );
+    // Over 0 to 360, every negative bearing would take 0's color.
+    let clamped = s
+        .render(
+            &field,
+            &PaletteOptions::default()
+                .with_colormap(fieldglass::ColormapChoice::Named("phase".into()))
+                .with_min(0.0)
+                .with_max(360.0),
+            Orientation::NorthUp,
+        )
+        .expect("renders");
+    assert_eq!(
+        rgb(&clamped.rgba, 0),
+        rgb(&clamped.rgba, 1),
+        "clamped to one color"
+    );
+}
+
+#[test]
+fn a_variable_with_only_a_long_name_is_recognized_by_it() {
+    let s = Session::open(NETCDF.to_vec()).expect("opens");
+    let (var, subject) = variable_subject(&s, "mwd");
+    assert_eq!(var.standard_name, None);
+    assert_eq!(var.long_name.as_deref(), Some("Mean wave direction"));
+    assert_eq!(var.units.as_deref(), Some("Degree true"));
+    let default = the_default(&subject);
+    assert_eq!(
+        (
+            default.colormap.as_str(),
+            default.range_min,
+            default.range_max
+        ),
+        ("phase", Some(0.0), Some(360.0))
+    );
 }

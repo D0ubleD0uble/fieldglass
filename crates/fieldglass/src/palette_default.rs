@@ -9,9 +9,14 @@
 //!   largest absolute value), so 0 takes the map's neutral middle.
 //! - **A direction**, such as the direction a wind blows from. On a ramp, 359°
 //!   and 1° sit at opposite ends. It is drawn with cmocean's cyclic `phase`
-//!   over 0–360°, whose two ends are one color. Which fields are directions
-//!   is [`fieldglass_core::direction`]'s rule: degree units, and a CF
-//!   `standard_name` or GRIB parameter name with the word `direction`.
+//!   over 0–360°, or over the variable's declared valid range when that is
+//!   one turn (−180 to 180), whose two ends are one color. Which fields are
+//!   directions is [`fieldglass_core::direction`]'s rule: degree units, and a
+//!   CF `standard_name`, or a `long_name` when there is none, or a GRIB
+//!   parameter name with the word `direction`. A spread, standard deviation,
+//!   RMS, variance or range of a direction keeps the direction's units and
+//!   name, but it is no bearing: a message whose product template says it is
+//!   one ([`is_dispersion`]) is not a direction. A mean is.
 //!
 //! Every other field has no default of its own and is drawn as before. A
 //! combine other than a difference (a sum, a mean, a ratio) has none either,
@@ -25,7 +30,7 @@
 //! colormap and the range each on their own.
 
 use crate::Error;
-use crate::api::{PaletteDefault, PaletteReason};
+use crate::api::{MessageFingerprint, PaletteDefault, PaletteReason};
 use crate::render::RenderOptions;
 use crate::session::PaletteOptions;
 
@@ -33,10 +38,11 @@ use crate::session::PaletteOptions;
 /// `standard_name`, the name its GRIB parameter table gives it, and the
 /// combine that made it, each `None` when there is none.
 ///
-/// A host fills it from what it already holds: `MessageInfo::units` and
-/// `MessageInfo::parameter` for a GRIB message, `VariableInfo::units` and
-/// `VariableInfo::standard_name` for a variable, and the Compare operation's
-/// wire tag when the map is a combine.
+/// A host fills it from what it already holds: `MessageInfo::units`,
+/// `MessageInfo::parameter` and [`is_dispersion`] of
+/// `MessageInfo::fingerprint` for a GRIB message; `VariableInfo::units`,
+/// `standard_name`, `long_name` and `valid_range` for a variable; and the
+/// Compare operation's wire tag when the map is a combine.
 ///
 /// `#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -50,9 +56,21 @@ pub struct PaletteSubject {
     /// The variable's CF `standard_name`. A GRIB message has none.
     pub standard_name: Option<String>,
     /// The parameter's name, as its GRIB table gives it
-    /// (`MessageInfo::parameter`). A NetCDF `long_name` is not one: it is
-    /// free text, and is not read.
+    /// (`MessageInfo::parameter`).
     pub parameter: Option<String>,
+    /// The variable's `long_name`, read in place of the `standard_name` when
+    /// it has none.
+    pub long_name: Option<String>,
+    /// The variable's valid range in physical units, low end first
+    /// (`VariableInfo::valid_range`). A direction whose range is one turn
+    /// (−180 to 180, say) is drawn over it rather than over 0 to 360.
+    pub valid_range: Option<[f64; 2]>,
+    /// Whether the field is a dispersion of its parameter rather than a value
+    /// of it: a spread, standard deviation, RMS, variance or range, as
+    /// [`is_dispersion`] reads a GRIB message's product template. Such a
+    /// field is never a direction. `false` when absent.
+    #[serde(default)]
+    pub dispersion: bool,
     /// The combine the field came from, as one of the `value` tags
     /// `fieldglass::combine_ops` lists (`"a_minus_b"`), or `None` for a field
     /// as read. A combine's result is judged by the combine alone.
@@ -63,8 +81,37 @@ crate::vocabulary::with_setters!(PaletteSubject {
     Some units: String => with_units,
     Some standard_name: String => with_standard_name,
     Some parameter: String => with_parameter,
+    Some long_name: String => with_long_name,
+    Some valid_range: [f64; 2] => with_valid_range,
+    Set dispersion: bool => with_dispersion,
     Some combine_op: String => with_combine_op,
 });
+
+/// Whether a GRIB message is a dispersion of its parameter (a spread, a
+/// standard deviation, an RMS, a variance or a range) rather than a value of
+/// it, by its product template: a derived forecast (Code Table 4.7, templates
+/// 4.2 and 4.12) of 2 or 3 (standard deviation about the cluster mean), 4
+/// (spread), 7 (interquartile range) or 10 (variance), or a statistical
+/// process (Code Table 4.10, templates 4.8 to 4.12) of 5 (RMS), 6 (standard
+/// deviation) or 7 (covariance) at any step. A mean, a minimum or a maximum
+/// is a value, and so is every GRIB1 message, whose time-range codes this
+/// does not read.
+///
+/// What a host passes as [`PaletteSubject::dispersion`].
+#[must_use]
+pub fn is_dispersion(fingerprint: &MessageFingerprint) -> bool {
+    match fingerprint {
+        MessageFingerprint::Grib2 {
+            derived_forecast,
+            statistics,
+            ..
+        } => {
+            matches!(derived_forecast, Some(2 | 3 | 4 | 7 | 10))
+                || statistics.iter().any(|s| matches!(s.process, 5..=7))
+        }
+        MessageFingerprint::Grib1 { .. } => false,
+    }
+}
 
 /// The colormap a difference is drawn with.
 const DIFFERENCE_COLORMAP: &str = "balance";
@@ -91,19 +138,41 @@ pub fn default_palette(subject: &PaletteSubject) -> Result<Option<PaletteDefault
             note: "diverging, centered on 0: difference".to_string(),
         }));
     }
-    let direction = fieldglass_core::direction::is_direction(
-        subject.units.as_deref(),
-        subject.standard_name.as_deref(),
-        subject.parameter.as_deref(),
-    );
+    // A `long_name` stands in for a missing `standard_name`, never beside
+    // one: a standard name that says what the field is wins.
+    let long_name = subject
+        .long_name
+        .as_deref()
+        .filter(|_| subject.standard_name.is_none());
+    let named = |name: Option<&str>| {
+        fieldglass_core::direction::is_direction(
+            subject.units.as_deref(),
+            subject.standard_name.as_deref(),
+            name,
+        )
+    };
+    let direction =
+        !subject.dispersion && (named(subject.parameter.as_deref()) || named(long_name));
+    let [range_min, range_max] = subject
+        .valid_range
+        .filter(|&[low, high]| is_one_turn(low, high))
+        .unwrap_or([0.0, 360.0]);
     Ok(direction.then(|| PaletteDefault {
         colormap: DIRECTION_COLORMAP.to_string(),
         reason: PaletteReason::Direction,
-        range_min: Some(0.0),
-        range_max: Some(360.0),
+        range_min: Some(range_min),
+        range_max: Some(range_max),
         range_center: None,
         note: "cyclic: direction".to_string(),
     }))
+}
+
+/// Whether `low` to `high` is one whole turn, 360°, so a cyclic map's two
+/// ends, one color, fall on one bearing. To a millionth of the turn: a range
+/// unpacked by a `float` `scale_factor` such as 0.01 (0.0099999998) misses
+/// 360 by a few millionths of a degree.
+fn is_one_turn(low: f64, high: f64) -> bool {
+    low.is_finite() && high.is_finite() && ((high - low) - 360.0).abs() <= 360.0 * 1e-6
 }
 
 /// Whether the combine `tag` names is a difference, A − B or B − A.
@@ -272,6 +341,64 @@ mod tests {
                 (Some(0.0), Some(360.0), None)
             );
         }
+    }
+
+    #[test]
+    fn a_dispersion_of_a_direction_is_no_direction() {
+        let wdir = subject()
+            .with_units("degree true".into())
+            .with_parameter("Wind direction (from which blowing)".into());
+        assert!(
+            default_palette(&wdir.clone().with_dispersion(true))
+                .expect("no combine")
+                .is_none()
+        );
+        assert!(
+            default_palette(&wdir.with_dispersion(false))
+                .expect("no combine")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_valid_range_of_one_turn_is_the_range() {
+        let cdir = subject()
+            .with_units("degree".into())
+            .with_standard_name("sea_water_velocity_to_direction".into());
+        let range = |valid: Option<[f64; 2]>| {
+            let s = match valid {
+                Some(v) => cdir.clone().with_valid_range(v),
+                None => cdir.clone(),
+            };
+            let d = default_palette(&s)
+                .expect("no combine")
+                .expect("a direction");
+            (d.range_min, d.range_max)
+        };
+        assert_eq!(range(Some([-180.0, 180.0])), (Some(-180.0), Some(180.0)));
+        assert_eq!(range(Some([0.0, 360.0])), (Some(0.0), Some(360.0)));
+        // A range that is not one turn says where values are, not where the
+        // circle closes: 0 to 360 still.
+        for valid in [
+            [0.0, 359.0],
+            [0.0, 720.0],
+            [-90.0, 90.0],
+            [f64::NEG_INFINITY, 180.0],
+        ] {
+            assert_eq!(range(Some(valid)), (Some(0.0), Some(360.0)), "{valid:?}");
+        }
+        assert_eq!(range(None), (Some(0.0), Some(360.0)));
+    }
+
+    #[test]
+    fn a_long_name_stands_in_for_a_missing_standard_name() {
+        let mwd = subject()
+            .with_units("Degree true".into())
+            .with_long_name("Mean wave direction".into());
+        assert!(default_palette(&mwd).expect("no combine").is_some());
+        // Beside a standard name that says otherwise, it is not read.
+        let sst = mwd.with_standard_name("sea_surface_temperature".into());
+        assert!(default_palette(&sst).expect("no combine").is_none());
     }
 
     #[test]

@@ -3266,7 +3266,7 @@
     },
     "PaletteSubject": {
       "additionalProperties": false,
-      "description": "What [`default_palette`] reads about a field: its units, its CF\n`standard_name`, the name its GRIB parameter table gives it, and the\ncombine that made it, each `None` when there is none.\n\nA host fills it from what it already holds: `MessageInfo::units` and\n`MessageInfo::parameter` for a GRIB message, `VariableInfo::units` and\n`VariableInfo::standard_name` for a variable, and the Compare operation's\nwire tag when the map is a combine.\n\n`#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.",
+      "description": "What [`default_palette`] reads about a field: its units, its CF\n`standard_name`, the name its GRIB parameter table gives it, and the\ncombine that made it, each `None` when there is none.\n\nA host fills it from what it already holds: `MessageInfo::units`,\n`MessageInfo::parameter` and [`is_dispersion`] of\n`MessageInfo::fingerprint` for a GRIB message; `VariableInfo::units`,\n`standard_name`, `long_name` and `valid_range` for a variable; and the\nCompare operation's wire tag when the map is a combine.\n\n`#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.",
       "properties": {
         "combineOp": {
           "description": "The combine the field came from, as one of the `value` tags\n`fieldglass::combine_ops` lists (`\"a_minus_b\"`), or `None` for a field\nas read. A combine's result is judged by the combine alone.",
@@ -3275,8 +3275,20 @@
             "null"
           ]
         },
+        "dispersion": {
+          "default": false,
+          "description": "Whether the field is a dispersion of its parameter rather than a value\nof it: a spread, standard deviation, RMS, variance or range, as\n[`is_dispersion`] reads a GRIB message's product template. Such a\nfield is never a direction. `false` when absent.",
+          "type": "boolean"
+        },
+        "longName": {
+          "description": "The variable's `long_name`, read in place of the `standard_name` when\nit has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "parameter": {
-          "description": "The parameter's name, as its GRIB table gives it\n(`MessageInfo::parameter`). A NetCDF `long_name` is not one: it is\nfree text, and is not read.",
+          "description": "The parameter's name, as its GRIB table gives it\n(`MessageInfo::parameter`).",
           "type": [
             "string",
             "null"
@@ -3293,6 +3305,19 @@
           "description": "The field's units, as the message or the variable states them.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "validRange": {
+          "description": "The variable's valid range in physical units, low end first\n(`VariableInfo::valid_range`). A direction whose range is one turn\n(−180 to 180, say) is drawn over it rather than over 0 to 360.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
             "null"
           ]
         }
@@ -4649,6 +4674,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "longName": {
+          "description": "The variable's `long_name`, trimmed, or `None` when it states none\nor a blank one: `PaletteSubject::long_name` (#1972).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "description": "The variable's name, path-qualified for a nested group.",
           "type": "string"
@@ -4692,6 +4724,19 @@
           ],
           "description": "Why a read of this variable fails in this build, or `None` when\nits storage is one this build decodes (#1136).\n\nFound when the container is opened, from what it states about\nthe variable's storage, without reading a chunk: a Zarr array\nwhose codec chain this build does not decode, such as `bz2`, or\nan HDF5 dataset stored through a filter it does not undo, such as\nscale-offset. The variable stays in the list at its own index,\nand [`crate::Session::undecodable`] names it too. Reading a slice\nof it fails with the error `reason` gives. A host shows it in the\npicker and does not offer to draw it."
         },
+        "validRange": {
+          "description": "The variable's valid range in physical units, low end first:\n`valid_range`, or `valid_min` and `valid_max`, unpacked by\n`scale_factor` and `add_offset` as its values are. `None` unless\nboth ends are stated. `PaletteSubject::valid_range` (#1972).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "wholeNumbers": {
           "description": "Whether the variable's values are whole numbers as a reader sees\nthem (#1950): its element type is an integer and any\n`scale_factor` and `add_offset` are whole numbers, so a slice's\nvalues are integers carried as numbers. A host writes them without\ndecimals, `799` and not `799.00`. `false` for a float, and for an\ninteger with a fractional scale or offset, whose unpacked values\nare physical quantities.",
           "type": "boolean"
@@ -4705,6 +4750,8 @@
         "wholeNumbers",
         "units",
         "standardName",
+        "longName",
+        "validRange",
         "detectedYDim",
         "detectedXDim",
         "defaultYDim",

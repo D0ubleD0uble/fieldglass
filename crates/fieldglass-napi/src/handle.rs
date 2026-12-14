@@ -102,8 +102,10 @@ pub fn open_store(env: Env, path: String) -> napi::Result<Handle> {
 /// The palette a field is drawn with when the user has chosen none, or `null`
 /// when it has none of its own (#1972): a difference (`combineOp` `a_minus_b`
 /// or `b_minus_a`) gets the diverging `balance` centered on 0, and a
-/// direction (degree `units`, and a `standardName` or GRIB `parameter` name
-/// with the word "direction") the cyclic `phase` over 0 to 360.
+/// direction (degree `units`, and a `standardName`, a `longName` when there
+/// is no standard name, or a GRIB `parameter` name with the word "direction",
+/// and not a `dispersion`) the cyclic `phase` over 0 to 360, or over its
+/// `validRange` when that is one turn.
 ///
 /// `fieldglass::default_palette`'s answer, as the browser module's
 /// `defaultPalette` gives it. Apply it where the user has not chosen:
@@ -127,6 +129,27 @@ pub(crate) fn default_palette(
     refuse_unknown_keys(&subject, PALETTE_SUBJECT_FIELDS)?;
     let subject: PaletteSubject = read_request(subject, "palette subject")?;
     to_js(serde_json::to_value(fieldglass::default_palette(&subject)?))
+}
+
+/// Whether a message is a dispersion of its parameter (a spread, standard
+/// deviation, RMS, variance or range) rather than a value of it, read from
+/// its `fingerprint`'s product-template codes (#1972): what a host passes as
+/// `PaletteSubject.dispersion`. `fieldglass::is_dispersion`, as the browser
+/// module's `isDispersion` answers. Throws `invalid_option` for anything that
+/// is not a `MessageFingerprint`.
+#[napi(js_name = "isDispersion")]
+pub fn is_dispersion_for_js(
+    env: Env,
+    #[napi(ts_arg_type = "MessageFingerprint")] fingerprint: serde_json::Value,
+) -> napi::Result<bool> {
+    is_dispersion(fingerprint).map_err(|e| e.throw(&env))
+}
+
+/// See `is_dispersion_for_js`.
+pub(crate) fn is_dispersion(fingerprint: serde_json::Value) -> Result<bool, RenderError> {
+    let fingerprint: fieldglass::MessageFingerprint =
+        serde_json::from_value(fingerprint).map_err(|e| unreadable("message fingerprint", &e))?;
+    Ok(fieldglass::is_dispersion(&fingerprint))
 }
 
 /// Whether a directory looks like a Zarr store, without opening it — what a
@@ -875,7 +898,15 @@ impl RequestType for LineRequest {
 
 /// The keys a `PaletteSubject` reads, refused by name past these, as the
 /// browser module refuses them.
-const PALETTE_SUBJECT_FIELDS: &[&str] = &["units", "standardName", "parameter", "combineOp"];
+const PALETTE_SUBJECT_FIELDS: &[&str] = &[
+    "units",
+    "standardName",
+    "parameter",
+    "longName",
+    "validRange",
+    "dispersion",
+    "combineOp",
+];
 
 impl RequestType for PaletteSubject {
     fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
@@ -2241,6 +2272,25 @@ mod tests {
 
     fn code(e: &RenderError) -> Option<&'static str> {
         e.api().map(Error::code)
+    }
+
+    #[test]
+    fn is_dispersion_reads_a_listed_fingerprint() {
+        // A direction, two temperatures, an ensemble spread (4.12), a
+        // standard deviation over time (4.8) and an ensemble mean (4.12).
+        let handle = Handle::from_vec(
+            include_bytes!("../../fieldglass/tests/fixtures/palette_defaults.grib2").to_vec(),
+        )
+        .expect("opens");
+        let dispersions: Vec<bool> = (0..6)
+            .map(|i| {
+                let listing = handle.message_listing(i).expect("listed");
+                is_dispersion(listing["fingerprint"].clone()).expect("a fingerprint")
+            })
+            .collect();
+        assert_eq!(dispersions, [false, false, false, true, true, false]);
+        let e = is_dispersion(json!({ "edition": "grib3" })).expect_err("refused");
+        assert_eq!(code(&e), Some("invalid_option"), "{e}");
     }
 
     #[test]

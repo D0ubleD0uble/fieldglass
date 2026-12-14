@@ -11,8 +11,9 @@
 //! A field is a direction when both of these hold:
 //!
 //! - its units are degrees of angle ([`is_degree_unit`]): `degree`, `degrees`,
-//!   `deg` or `°`, each optionally followed by `true`, as the GRIB tables
-//!   write a bearing from true north (`degree true`, `deg true`). Latitude and
+//!   `deg`, `°` or `arc_degree`, each optionally followed by `true`, as the
+//!   GRIB tables write a bearing from true north (`degree true`, `deg true`,
+//!   and `degrees (true)` in some NetCDF files). Latitude and
 //!   longitude units such as `degrees_north` are not angles of this kind and
 //!   do not count, and neither do radians: a host draws a direction over
 //!   0–360, and a field in radians would need another range.
@@ -31,9 +32,10 @@
 //! GRIB2 crates sweep their tables with it, so a name the rule reads wrongly
 //! shows up there.
 //!
-//! A NetCDF `long_name` is not read, as `vector_pair` does not read it: it is
-//! free text. A variable that is a direction and has no `standard_name` is
-//! drawn as any other field.
+//! The caller chooses which names to pass. The `fieldglass` crate's default
+//! palette passes a NetCDF `long_name` as the second name when a variable has
+//! no `standard_name`, so ERA5's `mwd` (`Mean wave direction`, `Degree
+//! true`) is a direction.
 
 /// Words that make a name a statistic of a direction rather than a direction:
 /// a spread or a width in degrees is not a bearing, and 359 of it is not next
@@ -51,9 +53,10 @@ pub const STATISTIC_WORDS: &[&str] = &[
     "shear",
 ];
 
-/// Whether `units` are degrees of angle: `degree`, `degrees`, `deg` or `°`,
-/// each optionally followed by `true` (`degree true`, `deg true`), compared
-/// ignoring case and the spaces or underscore between the two words.
+/// Whether `units` are degrees of angle: `degree`, `degrees`, `deg`, `°` or
+/// `arc_degree`, each optionally followed by `true` (`degree true`, `deg
+/// true`, `degrees (true)`), compared ignoring case and the spaces,
+/// underscores or parentheses between the words.
 ///
 /// `degrees_north`, `degrees_east` and the other CF latitude and longitude
 /// spellings are not, and neither is `radian`.
@@ -61,8 +64,11 @@ pub const STATISTIC_WORDS: &[&str] = &[
 pub fn is_degree_unit(units: &str) -> bool {
     let lower = units.trim().to_ascii_lowercase();
     let mut words = lower
-        .split(|c: char| c.is_whitespace() || c == '_')
-        .filter(|w| !w.is_empty());
+        .split(|c: char| c.is_whitespace() || matches!(c, '_' | '(' | ')'))
+        .filter(|w| !w.is_empty())
+        .peekable();
+    // UDUNITS' `arc_degree`.
+    words.next_if_eq(&"arc");
     let Some(unit) = words.next() else {
         return false;
     };
@@ -127,6 +133,10 @@ mod tests {
             "degrees true",
             "degree_true",
             " degrees ",
+            "degrees (true)",
+            "Degree (true)",
+            "arc_degree",
+            "arc degree",
         ] {
             assert!(is_degree_unit(units), "{units:?}");
         }
@@ -142,6 +152,9 @@ mod tests {
             "m s-1",
             "degC",
             "degree true north",
+            "arc",
+            "arc_second",
+            "degrees (north)",
         ] {
             assert!(!is_degree_unit(units), "{units:?}");
         }

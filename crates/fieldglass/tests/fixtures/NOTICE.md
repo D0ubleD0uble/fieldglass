@@ -740,7 +740,7 @@ Written by `tools/build_palette_default_fixtures.py`, for the default palettes
 of a difference and a direction. Every value is computed by the script, so the
 data has no upstream source and no license constraint.
 
-`palette_defaults.grib2` holds three GRIB2 messages on one 5° global
+`palette_defaults.grib2` holds six GRIB2 messages on one 5° global
 regular lat/lon grid of 72 x 36 points, built from eccodes' own
 `regular_ll_sfc_grib2` sample (Apache 2.0) with the eccodes PyPI wheel 2.48.0,
 in simple packing at 16 bits with a decimal scale factor of 1, so each value
@@ -751,24 +751,41 @@ is exact to the tenth:
    and 360;
 1. temperature (0-0-0) at 2 m: 280 K plus a smooth pattern;
 2. temperature at 2 m: message 1 less a bump from -3 K to +8 K, so 1 minus 2
-   runs from -3 to 8.
+   runs from -3 to 8;
+3. the ensemble spread of the wind direction at 10 m: template 4.12, derived
+   forecast 4 (`Spread of all members`), 50 members averaged over 6 hours,
+   about 5 to 60 degrees;
+4. the standard deviation over 6 hours of the wind direction at 10 m:
+   template 4.8, statistical process 6, the same values;
+5. the ensemble mean of the wind direction at 10 m: template 4.12, derived
+   forecast 0, with message 0's values.
 
 eccodes 2.34.1 `grib_ls` reads them as `10wdir` (`Degree true`, minimum 0,
-maximum 360) and two `2t` (`K`), 2,592 values each, `grid_simple`; its
+maximum 360), two `2t` (`K`), and three more `10wdir`: template 12 with
+`derivedForecast` 4 (5.1 to 59.9), template 8 with
+`typeOfStatisticalProcessing` 6 (5.1 to 59.9), and template 12 with
+`derivedForecast` 0 (0 to 360); 2,592 values each, `grid_simple`. Its
 `grib_get_data` reads the direction's first four points as 0, 0.1, 359.9 and
-360.
+360. The first three messages are byte for byte those of the file's first
+version.
 
 `palette_wind_from_direction.nc` is NetCDF classic, written with the Unidata
 `netCDF4` Python library (1.7.4, netCDF-C 4.9.3, numpy 2.4.6): the same
 direction as `wdir(lat, lon)`, a 32-bit float with `standard_name =
 "wind_from_direction"` and `units = "degree"`, on CF `lat` and `lon`
-coordinates. Read by `tests/palette_defaults.rs` and the extension's
+coordinates. Beside it, `cdir(lat, lon)`, a `short` with `standard_name =
+"sea_water_velocity_to_direction"`, `units = "degree"`, `scale_factor = 0.01`
+(a `float`) and a packed `valid_range` of -18000 to 18000: the same bearings
+less 360 above 180, so -180 to 180, with its first four points -180, -179.9,
+179.9 and 180. And `mwd(lat, lon)`, the direction again with no
+`standard_name`, only `long_name = "Mean wave direction"` and `units =
+"Degree true"`, as ERA5 writes it. Read by `tests/palette_defaults.rs` and the extension's
 default-palette tests.
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `palette_defaults.grib2` | 9933 | `44d304fc628c68785e2af67b436408b25012e732a406934f0b9211b92e8dc5a6` |
-| `palette_wind_from_direction.nc` | 11188 | `29e4a1043701412bbaac50b1fa4cbbdd428dda4af933b0841a316d209f37fb89` |
+| `palette_defaults.grib2` | 20914 | `ec8a9e8d8f1f690d1b72aaad7b77668480c57194f8a6a905a3212475da4710a3` |
+| `palette_wind_from_direction.nc` | 27040 | `5627814d59a3bdc8dc15d6906d9c884714561a99eb5dc830815cd9ae153c16eb` |
 
 ## A synthetic ICON grid and its grid NetCDF files (#1988)
 
