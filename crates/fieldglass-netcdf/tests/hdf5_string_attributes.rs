@@ -237,6 +237,28 @@ fn the_attribute_listing_gives_each_string_of_a_list() {
     );
 }
 
+/// A list of 100,000 empty strings in a 100 KB file reads whole, and its
+/// first few come with the count of all, without the rest (#1733).
+#[test]
+fn a_long_list_of_empty_strings_reads_and_counts() {
+    const MANY: &[u8] = include_bytes!("fixtures/h5py_many_empty_strings.h5");
+    let meta = NetcdfReader::from_bytes(MANY.to_vec())
+        .expect("recognized HDF5")
+        .hdf5_metadata()
+        .expect("the metadata resolves");
+    let find = |name: &str| {
+        meta.global_attributes
+            .iter()
+            .find(|a| a.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let empties = find("empties");
+    assert_eq!(empties.strings().len(), 100_000);
+    assert!(empties.strings().iter().all(String::is_empty));
+    assert_eq!(empties.strings_prefix(4), (vec![String::new(); 4], 100_000));
+    assert_eq!(find("pair").strings(), ["a", "b"]);
+}
+
 /// The #1033 case: a `calendar` written as `NC_STRING` reaches the variable's
 /// attributes as text, by both writers. Before #1549 it read as absent, so a
 /// `noleap` axis was dated on the Gregorian calendar.
