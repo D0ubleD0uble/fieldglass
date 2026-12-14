@@ -282,6 +282,26 @@ function has(o: Obj, k: string): boolean {
   return Object.prototype.hasOwnProperty.call(o, k);
 }
 
+/** Whether `identity`, of `edition`, states every field {@link IDENTITY_KEYS}
+ *  names for it, none of them `null`, as Rust's `read_view` requires
+ *  (#1528). The one `null` allowed is a GRIB2 message of a product template
+ *  the reader does not parse: every field but `discipline` and
+ *  `referenceTime` is `null`, all of them, and `productOctets` holds the
+ *  template's octets, which say the parameter, level and time. */
+function statesIdentity(identity: SavedFingerprint, edition: "grib1" | "grib2"): boolean {
+  const keys: readonly string[] = IDENTITY_KEYS[edition];
+  if (!keys.every((k) => has(identity, k))) return false;
+  const nulls = keys.filter((k) => identity[k] === null);
+  if (nulls.length === 0) return true;
+  const octets = identity.productOctets;
+  return (
+    edition === "grib2" &&
+    keys.every((k) => (k === "discipline" || k === "referenceTime") !== nulls.includes(k)) &&
+    typeof octets === "string" &&
+    octets !== ""
+  );
+}
+
 /** Whether `saved` is the identity of the message whose fingerprint is
  *  `current`: of one edition, both stating every field
  *  {@link IDENTITY_KEYS} names for it, and equal on every field both have.
@@ -297,8 +317,9 @@ export function sameFingerprint(saved: SavedFingerprint, current: unknown): bool
   // another edition lacks this one's required fields in any case.
   const edition = saved.edition;
   if (edition !== "grib1" && edition !== "grib2") return false;
+  if (!statesIdentity(saved, edition)) return false;
   for (const k of IDENTITY_KEYS[edition]) {
-    if (!has(saved, k) || !has(now, k)) return false;
+    if (!has(now, k)) return false;
   }
   for (const [k, v] of Object.entries(saved)) {
     if (!has(now, k)) continue;
@@ -425,10 +446,16 @@ export function shareableView(record: ViewRecord): ViewRecord {
  *  `fieldglass::VIEW_VERSION`. */
 export const VIEW_SPEC_VERSION = 2;
 
+/** The characters of a decimal number, sign and exponent included. What
+ *  `Number` then reads of them is a decimal number or nothing. */
+const DECIMAL = /^[\d.eE+-]+$/;
+
 /** A control's text as the number it says, or `null` for an empty field or
- *  text that is not a finite number. */
+ *  text that is not a finite decimal number. */
 function numberOf(text: string | undefined): number | null {
-  if (text === undefined || text.trim() === "") return null;
+  // Decimal only: `Number` also reads `0x10`, `0b1` and `0o7`, which no
+  // control means.
+  if (text === undefined || !DECIMAL.test(text.trim())) return null;
   const n = Number(text);
   return Number.isFinite(n) ? n : null;
 }
@@ -439,11 +466,12 @@ function textOf(n: number | null | undefined): string | undefined {
 }
 
 /** Whether `identity` states its edition and every field {@link IDENTITY_KEYS}
- *  names for it, as a ViewSpec reader requires. */
+ *  names for it, `null` only as {@link statesIdentity} allows, as a ViewSpec
+ *  reader requires. */
 export function namesAMessage(identity: SavedFingerprint): boolean {
   const edition = identity.edition;
   if (edition !== "grib1" && edition !== "grib2") return false;
-  return IDENTITY_KEYS[edition].every((k) => has(identity, k));
+  return statesIdentity(identity, edition);
 }
 
 /** A message by index and identity, as a ViewSpec names one; `null` when the

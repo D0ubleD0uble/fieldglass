@@ -42,10 +42,18 @@ name their source, and a migration for the version 1 records.
    version a key may be added, a reader ignores keys it does not know, and a
    list of names (projections, colormaps, combine ops, scale modes) may grow
    but never shrink. Removing a key or changing what one means takes a new
-   version. A reader refuses a newer version with `invalid_view` and
-   `newerVersion` set, so a host says "update Fieldglass" rather than
-   "damaged". A name the reader does not know is refused, naming the value,
-   since reading it as a default would draw something else.
+   version. A writer does not keep the keys it does not know: a view read
+   and written again holds only the reader's keys, since one it kept but
+   could not check would be written as if it had been. A reader refuses a
+   newer version with `invalid_view` and `newerVersion` set, so a host says
+   "update Fieldglass" rather than "damaged". A name the reader does not
+   know is refused, naming the value, since reading it as a default would
+   draw something else. The `fieldglass` key (the writer's version) decides
+   nothing about whether a view is read, but when a view of this version is
+   refused (an unknown name, kind or variant) and its writer is newer than
+   the reader, the refusal names the writer in `newerWriter`, still as
+   `invalid_view`, and says to update: the likely cause is a name the newer
+   build added.
 
 3. **Version 1 stays the extension's own record, and migrates in the
    extension.** The page keeps writing version 1 with `setState`: it holds
@@ -70,7 +78,13 @@ name their source, and a migration for the version 1 records.
    surfaces, reference time, forecast unit and time). The extension's
    `sameFingerprint` requires the same keys on both sides before comparing,
    so one shared field no longer names a message. Fields beyond those are
-   compared when both sides have them.
+   compared when both sides have them. A required key stated as `null` is
+   refused like a missing one, with one exception the fingerprint itself
+   makes: a GRIB2 message of a product template the reader does not parse
+   has its parameter, surfaces and forecast unit and time all `null`, and
+   its template's octets, which hold them, in `productOctets`. That shape
+   is accepted whole and no other. The required list can only shrink within
+   version 2: a key added to it would refuse views that read before.
 
 6. **The rename rule.** The fingerprint's keys are keys of view version 2.
    Renaming or removing one is a new view version, as any key is. Two guards
@@ -78,7 +92,11 @@ name their source, and a migration for the version 1 records.
    editions against real messages, and the TypeScript list is typed against
    the generated `MessageFingerprint`, so a Rust rename fails to compile in
    the extension rather than loosening the match. A unit test also holds the
-   TypeScript list equal to the Rust one.
+   TypeScript list equal to the Rust one. Neither guard covers a fingerprint
+   field outside the required list: renaming one loosens matching in the
+   build that renames it (the old name and the new are each on one side
+   only, so neither is compared), and only `tools/check_release_api.py`
+   catches it, at release.
 
 7. **Values are typed.** Numbers are numbers (`null` for an empty field),
    the scale is `scaleMode`, and the projection's orientation is
@@ -104,20 +122,39 @@ name their source, and a migration for the version 1 records.
     then holds the result to the allowlist a restored panel uses: `file:`
     only, with no host other than empty or `localhost`. `vscode-remote:` is
     dropped from that list: in a remote window the extension sees the
-    remote's files as `file:`, so it never occurred.
+    remote's files as `file:`, so it never occurred. Past the allowlist, a
+    view may name any regular file on this machine, and is checked with a
+    `stat` before it is read: a folder, a device such as `/dev/zero` (read
+    without end) or a FIFO (whose read waits for a writer) is refused. No
+    prompt asks before a view opens its file: opening a file only reads and
+    draws it, which is what opening the file by hand does, and a view can
+    name nothing the user could not open themselves. The allowlist keeps it
+    off the network and other extensions' schemes, which is where a read
+    could do more than that.
+
+    An exported PNG names its source differently, because a picture is
+    shared more than a view file is: relative to the PNG's folder (with `..`
+    steps) when the two share a folder below the root of their drive, and
+    by the file's name alone otherwise. It never carries an absolute path,
+    which would carry the user's folder names, user name among them, with
+    the picture.
 
 11. **The PNG chunk.** An export carries the ViewSpec as compact JSON in one
     uncompressed `iTXt` chunk with the keyword `fieldglass:view`, written
     just before `IEND` (ISO/IEC 15948 §11.3.4.5). A second export of the same
     PNG replaces the chunk; bytes after `IEND` are kept. A reader refuses two
     view chunks, a chunk that fails its CRC, and text that is not UTF-8, and
-    calls a compressed chunk unsupported. A PNG with no view chunk has no
-    view, which is not an error.
+    calls a compressed chunk unsupported, and a compression flag other than
+    0 or 1 damaged. The compression method of an uncompressed chunk is not
+    read: the specification has a decoder ignore it (§11.3.4.5). A PNG with
+    no view chunk has no view, which is not an error.
 
 12. **The footer.** An exported PNG has a line under the map naming the
     file, the field (the heading), its level and time or slice (the line
     under the heading, less the file), the colormap with "reversed" and
-    log₁₀ when set, and the Fieldglass version.
+    log₁₀ when set, and the Fieldglass version. The footer is one line, not
+    cut: a long file or field name widens the exported canvas past the map
+    to fit it.
 
 13. **Hosts.** The Node addon binds `readView`, `writeView`, `pngWithView`
     and `viewInPng` and runs the conformance cases. The browser module
@@ -128,11 +165,14 @@ name their source, and a migration for the version 1 records.
 14. **Conformance.** The suite gains `readView`, `viewInPng` and
     `pngWithView` cases over committed documents and PNGs
     (`tools/build_view_fixtures.py`), with each refusal once:
-    newer, version 1, an unknown name, a short identity, a cut document, a
-    cut PNG, a file that is not a PNG, and a view refused on its way into a
-    PNG. The committed documents are the append-only collection of saved
-    views the design notes asked for: a new version adds files and never
-    edits one.
+    newer, a newer writer, version 1, an unknown name, a short identity, a
+    cut document, a cut PNG, a file that is not a PNG, a view chunk that is
+    damaged, doubled, compressed or not UTF-8, and a view refused on its way
+    into a PNG. The committed documents and PNGs are the append-only
+    collection of saved views the design notes asked for: a new version adds
+    files and never edits one. A test pins each by SHA-256 and requires every
+    file in the folder to be pinned, and the builder writes only files that
+    are missing and refuses to change one that is there.
 
 15. **What the ViewSpec does not hold yet.** A content hash of the field as
     its identity was considered and left out: it would need the values

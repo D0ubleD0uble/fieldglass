@@ -163,6 +163,46 @@ suite("Saved view record (#1065)", () => {
     assert.ok(!sameFingerprint({ ...g2, forecastTime: 6 }, g2), "another time");
   });
 
+  test("a required field stated as null names no message, but for a template the reader does not parse (#1528)", () => {
+    const g2: Record<string, unknown> = {
+      edition: "grib2",
+      discipline: 0,
+      parameterCategory: 1,
+      parameterNumber: 1,
+      firstSurface: { surfaceType: 100, scaleFactor: 0, scaledValue: 200 },
+      secondSurface: { surfaceType: 255, scaleFactor: 0, scaledValue: 0 },
+      referenceTime: "2026-09-04T00:00:00Z",
+      forecastTimeUnit: 1,
+      forecastTime: 0,
+      productOctets: null,
+    };
+    const asNull = (base: Record<string, unknown>, keys: readonly string[]) =>
+      Object.fromEntries(Object.entries(base).map(([k, v]) => [k, keys.includes(k) ? null : v]));
+    const selection = (identity: Record<string, unknown>) =>
+      viewSpecOf({ version: 1, selection: { kind: "message", index: 0, key: identity } }, null).selection;
+    assert.ok(selection(g2), "every field stated");
+    for (const k of IDENTITY_KEYS.grib2) {
+      const one = asNull(g2, [k]);
+      assert.strictEqual(selection(one), undefined, `${k} null`);
+      assert.ok(!sameFingerprint(one, one), `${k} null matches nothing, itself included`);
+    }
+    assert.strictEqual(selection(asNull(g2, IDENTITY_KEYS.grib2)), undefined, "all null");
+    // An unparsed template: the six it cannot read are null together, and
+    // its octets say them.
+    const unread = IDENTITY_KEYS.grib2.filter((k) => k !== "discipline" && k !== "referenceTime");
+    const unparsed = { ...asNull(g2, unread), productOctets: "0a0b0c" };
+    assert.ok(selection(unparsed));
+    assert.ok(sameFingerprint(unparsed, unparsed));
+    assert.strictEqual(selection({ ...unparsed, productOctets: null }), undefined, "no octets");
+    assert.strictEqual(selection({ ...unparsed, productOctets: "" }), undefined, "empty octets");
+    assert.strictEqual(selection({ ...unparsed, forecastTime: 0 }), undefined, "five of the six");
+    assert.strictEqual(selection({ ...unparsed, referenceTime: null }), undefined, "and the time");
+    const g1: Record<string, unknown> = Object.fromEntries(IDENTITY_KEYS.grib1.map((k) => [k, 1]));
+    g1.edition = "grib1";
+    assert.ok(selection(g1));
+    assert.strictEqual(selection({ ...g1, parameter: null, productOctets: "0a" }), undefined, "GRIB1 has no such template");
+  });
+
   test("the required fields are Rust's IDENTITY_KEYS", () => {
     const rust = fs.readFileSync(path.join(REPO, "crates/fieldglass/src/view.rs"), "utf8");
     const block = rust.slice(rust.indexOf("pub const IDENTITY_KEYS"));
@@ -391,6 +431,14 @@ suite("A saved record as a ViewSpec (#1528)", () => {
     const spec = viewSpecOf({ version: 1, selection: { kind: "message", index: 2, key: null }, range: { mode: "manual", min: "", max: "abc" } }, null);
     assert.strictEqual(spec.selection, undefined);
     assert.deepStrictEqual(spec.range, { mode: "manual", min: null, max: null });
+    // Only a decimal number: `Number` would read these as others.
+    for (const text of ["0x10", "0b1", "0o7", "Infinity", "1_000", "1,5", "."]) {
+      const r = viewSpecOf({ version: 1, range: { mode: "manual", min: text, max: " -2.5e3 " } }, null).range;
+      assert.deepStrictEqual(r, { mode: "manual", min: null, max: -2500 }, text);
+    }
+    for (const [text, n] of [["10", 10], ["+.5", 0.5], ["3.", 3], ["1E-2", 0.01]] as const) {
+      assert.strictEqual(viewSpecOf({ version: 1, range: { mode: "manual", min: text } }, null).range?.min, n, text);
+    }
   });
 
   test("a slice panel's Field B is the same variable at its held indices, by name", () => {

@@ -496,11 +496,12 @@ fn refusal(e: &RenderError) -> Value {
                 error["candidates"] = json!(candidates);
             }
             // And whether a newer Fieldglass wrote a refused view (#1528), as
-            // the thrown error's `newerVersion` carries it.
+            // the thrown error's `newerVersion` and `newerWriter` carry it.
             if let fieldglass::Error::InvalidView { .. } = api
                 && let Ok(wire) = serde_json::to_value(api)
             {
                 error["newerVersion"] = wire["newerVersion"].clone();
+                error["newerWriter"] = wire["newerWriter"].clone();
             }
             json!({ "error": error })
         }

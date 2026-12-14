@@ -1032,7 +1032,9 @@ pub fn combine_ops() -> Vec<CombineOpInfo> {
 /// A document this build does not read throws `invalid_view`: not JSON, no
 /// version, version 1 (the extension's own record, which it moves itself), a
 /// newer version (with `newerVersion` set, so a caller can say "update"), a
-/// name no list holds, or a value out of range.
+/// name no list holds, or a value out of range. A refusal of a view of this
+/// version that a newer Fieldglass wrote has `newerWriter` set to its version,
+/// and `help` says to update.
 #[napi(ts_return_type = "ViewSpec")]
 pub fn read_view(env: Env, text: String) -> napi::Result<serde_json::Value> {
     view_of_text(&text).map_err(|e| e.throw(&env))

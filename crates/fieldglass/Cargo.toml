@@ -74,6 +74,9 @@ serde_json = { workspace = true, optional = true }
 # feature, so nothing a host links carries it.
 fieldglass-core = { path = "../fieldglass-core", version = "=0.6.2", default-features = false, features = ["serde", "testing"] }
 serde_json = { workspace = true }
+# The committed views collection is append-only (ADR-0023): `tests/view_spec.rs`
+# pins every file in it by SHA-256.
+sha2 = { workspace = true }
 # This crate itself, with `schema`, so the schema tests run under `cargo test`
 # although the feature is off by default (#927); a test behind it would
 # otherwise be skipped by the gate and pass while checking nothing. A

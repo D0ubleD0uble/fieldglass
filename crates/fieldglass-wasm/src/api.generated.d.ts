@@ -863,6 +863,14 @@ export type ApiError =
      * `null` for every other refusal.
      */
     newerVersion: number | null;
+    /**
+     * The Fieldglass version the document says wrote it, when the
+     * document is of a version this build reads but is refused, and that
+     * writer is newer than this build: a name or a kind the newer one
+     * added is the likely cause, and updating may read it. `null` for
+     * every other refusal.
+     */
+    newerWriter: string | null;
   };
 
 /**
@@ -4759,7 +4767,11 @@ export interface ViewSpec {
   compare?: ViewCompare | null;
   /**
    * The version of Fieldglass that wrote it, such as `0.7.0`, for a
-   * reader to say where a view came from. Never read to decide anything.
+   * reader to say where a view came from. It decides nothing about
+   * whether a view is read. When `read_view` refuses a view of this
+   * version and its writer is newer than this build, the refusal names
+   * the writer (`newer_writer`) so a
+   * host can say to update.
    */
   fieldglass?: string | null;
   /**

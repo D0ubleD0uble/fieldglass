@@ -14,7 +14,7 @@ import * as vscode from "vscode";
 
 import type { ViewSpec } from "../../api.generated";
 import { loadNative } from "../../native";
-import { FieldglassEditorProvider, isLocalFile, relativeSource, resolveViewSource } from "../../provider";
+import { FieldglassEditorProvider, isLocalFile, pngSource, relativeSource, resolveViewSource } from "../../provider";
 import { extensionPath, isType, type Msg, openEditor, openReal, provider, type RealPanel, waitUntil } from "./real-panel";
 
 /** The extension's one-message GRIB2 fixture as parameter `number`, with its
@@ -197,7 +197,19 @@ suite("A view as a document (#1528)", function () {
       const done = await savingTo(target, () => press(panel, "export-png", "exportPngDone"));
       assert.deepStrictEqual(done.outcome, { status: "saved", path: target.fsPath });
       const native = loadNative()!;
-      assert.deepStrictEqual(native.viewInPng(fs.readFileSync(target.fsPath)), view, "the PNG reads back to the view");
+      const bytes = fs.readFileSync(target.fsPath);
+      assert.deepStrictEqual(
+        native.viewInPng(bytes),
+        { ...view, source: { kind: "file", uri: "one.grib2" } },
+        "the PNG reads back to the view, its file named beside it",
+      );
+      // No path to the file is carried with the picture: not the folder it
+      // sits in, not the user's home, not the user's name.
+      const chunk = bytes.toString("latin1");
+      for (const leak of [dir, os.homedir(), os.userInfo().username, "file:"]) {
+        // A name of one or two letters could be any two bytes of the image.
+        if (leak.length > 2) assert.ok(!chunk.includes(leak), `the PNG carries ${JSON.stringify(leak)}`);
+      }
       const footer = (await panel.drive([])).exportedFooter;
       const version = JSON.parse(fs.readFileSync(path.join(extensionPath(), "package.json"), "utf8")).version;
       for (const part of ["one.grib2", "Colormap Viridis", `Fieldglass ${version}`]) {
@@ -239,6 +251,30 @@ suite("A view as a document (#1528)", function () {
     assert.strictEqual(relativeSource(vscode.Uri.file(path.join(dir, "a b.grib2")).toString(), at), "a%20b.grib2");
     const outside = vscode.Uri.file(path.join(os.tmpdir(), "elsewhere.grib2")).toString();
     assert.strictEqual(relativeSource(outside, at), outside);
+  });
+
+  test("a PNG names its file relative to itself, or by its name alone, never by a path from the root", () => {
+    const png = vscode.Uri.file("/home/someone/maps/out/map.png");
+    const named = (p: string) => pngSource(vscode.Uri.file(p).toString(), png);
+    assert.strictEqual(named("/home/someone/maps/out/t.grib2"), "t.grib2");
+    assert.strictEqual(named("/home/someone/maps/out/sub/t x.grib2"), "sub/t%20x.grib2");
+    assert.strictEqual(named("/home/someone/data/t.grib2"), "../../data/t.grib2");
+    // Sharing only the root: the name alone, not ../../../../srv/...
+    assert.strictEqual(named("/srv/t.grib2"), "t.grib2");
+    assert.strictEqual(named("/t.grib2"), "t.grib2");
+    assert.strictEqual(pngSource("file://localhost/home/someone/maps/out/t.grib2", png), "t.grib2");
+    // Another drive, or sharing only a drive's root.
+    const win = vscode.Uri.file("c:/Users/someone/map.png");
+    assert.strictEqual(pngSource(vscode.Uri.file("d:/data/t.grib2").toString(), win), "t.grib2");
+    assert.strictEqual(pngSource(vscode.Uri.file("c:/data/t.grib2").toString(), win), "t.grib2");
+    assert.strictEqual(pngSource(vscode.Uri.file("c:/Users/someone/t.grib2").toString(), win), "t.grib2");
+    assert.strictEqual(pngSource(vscode.Uri.file("c:/Users/other/t.grib2").toString(), win), "../other/t.grib2");
+    // Not a local file: its name, and never the host.
+    assert.strictEqual(pngSource("file://server/share/t.grib2", png), "t.grib2");
+    assert.strictEqual(pngSource("not a uri", png), "not%20a%20uri");
+    // What it writes opens beside the PNG again.
+    const back = resolveViewSource(named("/home/someone/data/t.grib2"), png);
+    assert.strictEqual(back, vscode.Uri.file("/home/someone/data/t.grib2").toString());
   });
 
   test("a view file the reader refuses is said, and opens nothing", async () => {

@@ -54510,7 +54510,8 @@
         "error": {
           "code": "invalid_view",
           "hasMessage": true,
-          "newerVersion": 3
+          "newerVersion": 3,
+          "newerWriter": null
         }
       }
     },
@@ -54556,7 +54557,8 @@
         "error": {
           "code": "invalid_view",
           "hasMessage": true,
-          "newerVersion": null
+          "newerVersion": null,
+          "newerWriter": null
         }
       }
     },
@@ -54602,7 +54604,8 @@
         "error": {
           "code": "invalid_view",
           "hasMessage": true,
-          "newerVersion": null
+          "newerVersion": null,
+          "newerWriter": null
         }
       }
     },
@@ -54648,7 +54651,55 @@
         "error": {
           "code": "invalid_view",
           "hasMessage": true,
-          "newerVersion": null
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/newer_writer",
+      "fixture": "fieldglass/tests/fixtures/views/newer_writer.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": "99.0.0"
         }
       }
     },
@@ -54694,7 +54745,8 @@
         "error": {
           "code": "invalid_view",
           "hasMessage": true,
-          "newerVersion": null
+          "newerVersion": null,
+          "newerWriter": null
         }
       }
     },
@@ -54952,6 +55004,190 @@
         "error": {
           "code": "decode",
           "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/error/png/bad_crc",
+      "fixture": "fieldglass/tests/fixtures/views/view_bad_crc.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "decode",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/error/png/two_views",
+      "fixture": "fieldglass/tests/fixtures/views/two_views.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/png/compressed",
+      "fixture": "fieldglass/tests/fixtures/views/compressed_view.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/error/png/not_utf8",
+      "fixture": "fieldglass/tests/fixtures/views/view_not_utf8.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
         }
       }
     },
@@ -55244,7 +55480,8 @@
         "error": {
           "code": "invalid_view",
           "hasMessage": true,
-          "newerVersion": null
+          "newerVersion": null,
+          "newerWriter": null
         }
       }
     }

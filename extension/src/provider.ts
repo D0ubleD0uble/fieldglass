@@ -1291,18 +1291,6 @@ export class FieldglassEditorProvider
       void vscode.window.showErrorMessage(`Fieldglass: ${reason}`);
       return { status: "failed", reason };
     }
-    // The view drawn goes into the PNG (#1528), so the picture can be opened
-    // again as it was. One the addon refuses still leaves a picture to save,
-    // and the user is told it carries no view rather than left to find out.
-    if (msg.view !== undefined) {
-      const native = loadNative();
-      try {
-        if (!native) throw new Error(`the native module ${nativeBinaryName()} could not be loaded`);
-        buffer = Buffer.from(native.pngWithView(buffer, msg.view as ViewSpec));
-      } catch (err) {
-        void vscode.window.showWarningMessage(`Fieldglass: the PNG is exported without its view: ${errorText(err)}`);
-      }
-    }
     const name = sanitizePngName(
       typeof msg.defaultName === "string" ? msg.defaultName : "render.png"
     );
@@ -1318,6 +1306,23 @@ export class FieldglassEditorProvider
     if (!current()) {
       refuseChangedExport();
       return { status: "failed", reason: "the file changed while the export was waiting. Export again." };
+    }
+    // The view drawn goes into the PNG (#1528), so the picture can be opened
+    // again as it was. Its source is named relative to the PNG, or by its
+    // file name alone, never by a path that would carry the user's folders
+    // with a picture they share. One the addon refuses still leaves a
+    // picture to save, and the user is told it carries no view rather than
+    // left to find out.
+    if (typeof msg.view === "object" && msg.view !== null) {
+      const view = msg.view as ViewSpec;
+      const source = view.source ? { ...view.source, uri: pngSource(view.source.uri, dest) } : view.source;
+      const native = loadNative();
+      try {
+        if (!native) throw new Error(`the native module ${nativeBinaryName()} could not be loaded`);
+        buffer = Buffer.from(native.pngWithView(buffer, { ...view, source }));
+      } catch (err) {
+        void vscode.window.showWarningMessage(`Fieldglass: the PNG is exported without its view: ${errorText(err)}`);
+      }
     }
     try {
       await vscode.workspace.fs.writeFile(dest, buffer);
@@ -1506,7 +1511,12 @@ export class FieldglassEditorProvider
     }
     const native = loadNative();
     if (!native) return refuse(`The Fieldglass native module ${nativeBinaryName()} could not be loaded.`);
-    let uri = vscode.Uri.parse(record.source.uri);
+    let uri: vscode.Uri;
+    try {
+      uri = vscode.Uri.parse(record.source.uri);
+    } catch (err) {
+      return refuse(`This panel's view names its file as ${JSON.stringify(record.source.uri)}, which is not a URI: ${errorText(err)}`);
+    }
     const name = sourceName(uri);
     // Only a file on the machine the extension runs on: a saved view is
     // data, and one naming a web address, another extension's scheme or
@@ -1524,6 +1534,24 @@ export class FieldglassEditorProvider
       );
     }
     uri = localFile(uri);
+    // A view may name any regular file on this machine (ADR-0023 decision
+    // 10), and nothing else: a device such as /dev/zero would be read
+    // without end, and a FIFO would hang the read. A store is a folder.
+    let type: vscode.FileType | undefined;
+    try {
+      type = (await vscode.workspace.fs.stat(uri)).type;
+    } catch {
+      // Gone or unreadable: the read below says so in its own words.
+      type = undefined;
+    }
+    const wanted = record.source.kind === "store" ? vscode.FileType.Directory : vscode.FileType.File;
+    if (type !== undefined && (type & wanted) === 0) {
+      return refuse(
+        record.source.kind === "store"
+          ? `This panel's view names ${name} as a Zarr store, and it is not a folder.`
+          : `This panel's view names ${name}, which is not a regular file, and Fieldglass opens a view only from one.`,
+      );
+    }
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] };
     if (record.source.kind === "store") {
       const key = uri.toString();
@@ -2811,7 +2839,11 @@ export class FieldglassEditorProvider
       initialVar = opened;
       initial = defaultSliceSpec(opened);
       slice = { variables, initial };
-      refusal = same ? null : `${name} is no longer in the ${subject.noun}, so nothing was drawn. Pick a variable to draw.`;
+      refusal = same
+        ? null
+        : name === ""
+          ? `The view names no variable of this ${subject.noun}, so nothing was drawn. Pick a variable to draw.`
+          : `${name} is no longer in the ${subject.noun}, so nothing was drawn. Pick a variable to draw.`;
       lost = same ? null : name;
       const grid = gridOf(current, initial);
       shown = { meta: sliceField(opened, grid), grid };
@@ -3635,13 +3667,21 @@ interface LastDrawn {
 
 /** The variable a saved view's selection names (#1065), among `variables`:
  *  its index when the file holds a readable variable of that name, else
- *  the name it no longer holds (`lost`). Both empty when the view names no
- *  variable. */
+ *  the name it no longer holds (`lost`). A view that names no variable (no
+ *  selection, or a GRIB message's) is lost too, with `lost` empty and `why`
+ *  saying so: the panel asks for a pick rather than drawing a variable the
+ *  view did not name, as a GRIB panel asks for a message (#1528). */
 export function restoredVariableIndex(
   variables: readonly VariableInfo[],
   selection: ViewSelection | undefined,
 ): { index: number | null; lost?: string; why?: string } {
-  if (!selection || selection.kind !== "variable") return { index: null };
+  if (!selection || selection.kind !== "variable") {
+    return {
+      index: null,
+      lost: "",
+      why: selection ? "This view names a GRIB message, not a variable" : "This view names no variable",
+    };
+  }
   const v = variables.find((x) => x.name === selection.variable && readable(x));
   if (!v) return { index: null, lost: selection.variable };
   // A step the file no longer has is not drawn as another one: the view
@@ -3708,6 +3748,39 @@ export function relativeSource(source: string, viewFile: vscode.Uri): string {
   const rel = path.posix.relative(path.posix.dirname(viewFile.path), uri.path);
   if (rel === "" || rel.startsWith("..") || path.posix.isAbsolute(rel)) return source;
   return rel.split("/").map(encodeURIComponent).join("/");
+}
+
+/** `source` as a PNG exported to `pngFile` names it (#1528): a path
+ *  relative to the PNG's folder, `..` steps allowed, when the two share a
+ *  folder below the root of their drive; else the file's name alone. Never
+ *  an absolute path or URI, which would carry the user's folder names (and
+ *  so their user name) with a picture they share. A source that is not a
+ *  local file is named by the last part of its path. */
+export function pngSource(source: string, pngFile: vscode.Uri): string {
+  let uri: vscode.Uri | undefined;
+  try {
+    uri = vscode.Uri.parse(source, true);
+  } catch {
+    uri = undefined;
+  }
+  const base = (p: string) => encodeURIComponent(path.posix.basename(p));
+  if (!uri) return base(source);
+  if (!isLocalFile(uri) || !isLocalFile(pngFile)) return base(uri.path);
+  const from = path.posix.dirname(pngFile.path).split("/").filter((x) => x !== "");
+  const to = uri.path.split("/").filter((x) => x !== "");
+  // The folders both lie in, from the root down; the file's own name is
+  // never one.
+  let shared = 0;
+  const folders = to.slice(0, -1).values();
+  for (const part of from) {
+    const next = folders.next();
+    if (next.done || next.value !== part) break;
+    shared++;
+  }
+  // Only a folder below a drive's root: `/c:` alone is a root on Windows.
+  const roots = /^[A-Za-z]:$/.test(to[0] ?? "") ? 1 : 0;
+  if (shared <= roots) return base(uri.path);
+  return [...from.slice(shared).map(() => ".."), ...to.slice(shared)].map(encodeURIComponent).join("/");
 }
 
 /** A view's `source.uri` as an absolute URI string: a URI with a scheme as

@@ -10,9 +10,12 @@
 //!
 //! [`ViewSpec::version`] is [`VIEW_VERSION`] for everything this build writes.
 //! Within a version a key may be added, and a reader ignores a key it does not
-//! know. A list of names (the colormaps, the map targets) may grow within a
+//! know. A writer does not keep one either: a view read and written again
+//! holds only the keys this build knows. A list of names (the colormaps, the map targets) may grow within a
 //! version; a reader that meets a name it does not know refuses the view,
-//! naming the value, rather than drawing something else. Removing a key,
+//! naming the value, rather than drawing something else; when the view's
+//! [`fieldglass`](ViewSpec::fieldglass) names a newer writer, the refusal
+//! says so, so a host can say to update. Removing a key,
 //! renaming one, or changing what one means takes a new version. A
 //! [`MessageFingerprint`](crate::MessageFingerprint) field is a key of the
 //! view too, because [`ViewSelection::Message`] carries one: renaming one
@@ -30,8 +33,14 @@
 //! identity, and uses the index only to choose between two messages of one
 //! identity. Since views are shared, an identity has to say which parameter,
 //! level and time it is: [`read_view`] refuses one that leaves out a key
-//! [`IDENTITY_KEYS`] names for its edition, and a host matching one compares
-//! at least those keys.
+//! [`IDENTITY_KEYS`] names for its edition, or states one as `null`, and a
+//! host matching one compares at least those keys. The one `null` allowed is
+//! a GRIB2 message of a product template the reader does not parse: its
+//! fingerprint states every key but `discipline` and `referenceTime` as
+//! `null`, all of them, and holds the template's octets, parameter, level
+//! and time among them, in `productOctets`. The list can only shrink within
+//! a version, since a key added to it would refuse views that were read
+//! before.
 
 use std::collections::BTreeMap;
 
@@ -54,7 +63,8 @@ pub const VIEW_PNG_KEYWORD: &str = "fieldglass:view";
 /// The keys a message identity must hold, by its `edition`: the parameter,
 /// the level and the time. A host matching a saved identity against a file's
 /// messages compares at least these, and a view whose identity leaves one out
-/// is refused when it is read (#1528).
+/// or states it as `null` is refused when it is read (#1528), but for the
+/// GRIB2 template the module docs describe.
 ///
 /// The names are [`MessageFingerprint`](crate::MessageFingerprint)'s wire
 /// names, and the test `identity_keys_are_fingerprint_keys` holds them to it.
@@ -106,7 +116,11 @@ pub struct ViewSpec {
     /// The document's version: [`VIEW_VERSION`] for one this build writes.
     pub version: u32,
     /// The version of Fieldglass that wrote it, such as `0.7.0`, for a
-    /// reader to say where a view came from. Never read to decide anything.
+    /// reader to say where a view came from. It decides nothing about
+    /// whether a view is read. When [`read_view`] refuses a view of this
+    /// version and its writer is newer than this build, the refusal names
+    /// the writer ([`newer_writer`](Error::InvalidView::newer_writer)) so a
+    /// host can say to update.
     pub fieldglass: Option<String>,
     /// The file or store the field is in.
     pub source: Option<ViewSource>,
@@ -576,7 +590,22 @@ fn check_selection(key: &str, selection: &ViewSelection) -> Result<(), Error> {
                     ),
                 ));
             }
-            Ok(())
+            let null: Vec<&str> = keys
+                .iter()
+                .copied()
+                .filter(|k| identity.get(*k).is_some_and(Value::is_null))
+                .collect();
+            if null.is_empty() || unparsed_template(edition, keys, &null, identity) {
+                return Ok(());
+            }
+            Err(refused(
+                key,
+                format_args!(
+                    "names a message whose identity states {} as null: a shared view has to say \
+                     which parameter, level and time it is",
+                    null.join(", ")
+                ),
+            ))
         }
         ViewSelection::Variable { variable, y, x, .. } => {
             if variable.is_empty() {
@@ -596,6 +625,26 @@ fn check_selection(key: &str, selection: &ViewSelection) -> Result<(), Error> {
     }
 }
 
+/// Whether `null`, the required keys an identity states as `null`, are those
+/// of a GRIB2 message of a product template the reader does not parse: every
+/// required key but `discipline` and `referenceTime`, with the template's
+/// octets in `productOctets`, which then say the parameter, level and time.
+fn unparsed_template(
+    edition: &str,
+    keys: &[&str],
+    null: &[&str],
+    identity: &Map<String, Value>,
+) -> bool {
+    edition == "grib2"
+        && keys
+            .iter()
+            .all(|k| matches!(*k, "discipline" | "referenceTime") != null.contains(k))
+        && identity
+            .get("productOctets")
+            .and_then(Value::as_str)
+            .is_some_and(|octets| !octets.is_empty())
+}
+
 /// Read `text`, a view document, as a view of this version.
 ///
 /// The version is read first, so a view a newer Fieldglass wrote is refused
@@ -609,7 +658,9 @@ fn check_selection(key: &str, selection: &ViewSelection) -> Result<(), Error> {
 /// not a whole number, version 1 (the VS Code extension's own record), a
 /// newer version (with [`newer_version`](Error::InvalidView::newer_version)
 /// set), a value of the wrong type, a name no list holds, or a value
-/// [`ViewSpec::check`] refuses.
+/// [`ViewSpec::check`] refuses. A refusal of the last kinds names the
+/// writer in [`newer_writer`](Error::InvalidView::newer_writer) when the
+/// view's `fieldglass` is a version newer than this build.
 pub fn read_view(text: &str) -> Result<ViewSpec, Error> {
     let value: Value = serde_json::from_str(text)
         .map_err(|e| Error::invalid_view(format!("the view is not JSON: {e}")))?;
@@ -638,10 +689,46 @@ pub fn read_view(text: &str) -> Result<ViewSpec, Error> {
              the extension reads; open it there and save the view again"
         )));
     }
-    let view: ViewSpec =
-        serde_json::from_value(value).map_err(|e| Error::invalid_view(e.to_string()))?;
-    view.check()?;
-    Ok(view)
+    let writer = newer_writer(object);
+    let read = serde_json::from_value::<ViewSpec>(value)
+        .map_err(|e| Error::invalid_view(e.to_string()))
+        .and_then(|view| view.check().map(|()| view));
+    read.map_err(|e| match (e, writer) {
+        (Error::InvalidView { detail, .. }, Some(writer)) => Error::InvalidView {
+            detail: format!(
+                "{detail}; it was written by Fieldglass {writer}, newer than this build ({}), \
+                 which may know what this one does not: update Fieldglass to read it",
+                env!("CARGO_PKG_VERSION")
+            ),
+            newer_version: None,
+            newer_writer: Some(writer),
+        },
+        (e, _) => e,
+    })
+}
+
+/// The `fieldglass` version `object` says wrote it, when that is newer than
+/// this build's. `None` when it names none, or one that is not
+/// `MAJOR.MINOR.PATCH` (a pre-release suffix is set aside), or one this
+/// build's is as new as.
+fn newer_writer(object: &serde_json::Map<String, Value>) -> Option<String> {
+    let writer = object.get("fieldglass")?.as_str()?;
+    let theirs = release_of(writer)?;
+    let ours = release_of(env!("CARGO_PKG_VERSION"))?;
+    (theirs > ours).then(|| writer.to_string())
+}
+
+/// `MAJOR.MINOR.PATCH` of a version, with any pre-release or build suffix
+/// set aside.
+fn release_of(version: &str) -> Option<(u64, u64, u64)> {
+    let core = version.split(['-', '+']).next()?;
+    let mut parts = core.split('.').map(|p| {
+        (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| p.parse::<u64>().ok())
+            .flatten()
+    });
+    let release = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(release)
 }
 
 /// `view` as the document [`read_view`] reads: pretty-printed JSON with a
@@ -762,6 +849,13 @@ fn view_text<'a>(chunk: &Chunk<'a>) -> Result<Option<&'a [u8]>, Error> {
             "the PNG's view chunk ends before its compression flag".to_string(),
         ));
     };
+    // The method is not read for uncompressed text: "decoders shall ignore
+    // it" (§11.3.4.5).
+    if *flag > 1 {
+        return Err(Error::decode(format!(
+            "the PNG's view chunk states compression flag {flag}, which is neither 0 nor 1"
+        )));
+    }
     if *flag != 0 {
         return Err(Error::unsupported(
             "the PNG's view chunk is compressed; Fieldglass writes and reads it uncompressed"

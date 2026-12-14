@@ -986,7 +986,11 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<Error>(
         "Error",
-        r#"{"code":"invalid_view","detail":"x","newerVersion":3}"#,
+        r#"{"code":"invalid_view","detail":"x","newerVersion":3,"newerWriter":null}"#,
+    );
+    round_trip::<Error>(
+        "Error",
+        r#"{"code":"invalid_view","detail":"x","newerVersion":null,"newerWriter":"0.8.0"}"#,
     );
     // A view (#1528): the two committed documents state every group, and
     // each group and tagged variant is stated alone as well.

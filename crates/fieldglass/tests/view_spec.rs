@@ -183,6 +183,75 @@ fn a_name_no_list_holds_is_refused_with_the_nearest() {
     );
 }
 
+/// A view of this version that a newer Fieldglass wrote, refused for a name,
+/// a kind or a variant this build does not know, says so, so a host can say
+/// to update (#1528). The code stays `invalid_view`.
+#[test]
+fn a_refusal_names_a_newer_writer() {
+    let ours = env!("CARGO_PKG_VERSION");
+    let refused = |writer: &str, rest: &str| {
+        read_view(&format!(
+            "{{\"version\": 2, \"fieldglass\": \"{writer}\", {rest}}}"
+        ))
+        .expect_err("the view is refused")
+    };
+    let newer = |e: &Error| match e {
+        Error::InvalidView { newer_writer, .. } => newer_writer.clone(),
+        other => panic!("{other:?}"),
+    };
+    for rest in [
+        "\"scaleMode\": \"cube_root\"",
+        "\"source\": {\"kind\": \"kernel\", \"uri\": \"x\"}",
+        "\"projection\": {\"preset\": \"dymaxion\"}",
+        "\"selection\": {\"kind\": \"station\", \"id\": \"x\"}",
+    ] {
+        for writer in ["999.0.0", "999.0.0-beta.1", "0.999.0"] {
+            let e = refused(writer, rest);
+            assert_eq!(e.code(), "invalid_view");
+            assert_eq!(newer(&e).as_deref(), Some(writer), "{rest}");
+            assert!(
+                e.message()
+                    .contains(&format!("written by Fieldglass {writer}, newer than")),
+                "{}",
+                e.message()
+            );
+            assert_eq!(e.help().as_deref(), Some("update Fieldglass to read it"));
+            let wire = serde_json::to_value(&e).unwrap();
+            assert_eq!(wire["newerWriter"], writer);
+            assert_eq!(wire["newerVersion"], serde_json::Value::Null);
+        }
+        // Not newer, or not a version: the refusal is the plain one.
+        for writer in [ours, "0.0.1", "next", "1.2", "1.2.3.4", "1.x.0", "+1.0.0"] {
+            let e = refused(writer, rest);
+            assert_eq!(newer(&e), None, "{writer}");
+            assert_eq!(e.help(), None, "{writer}");
+            assert!(!e.message().contains("written by"), "{}", e.message());
+        }
+    }
+    let e = read_view(&text("newer_writer.fgview.json")).unwrap_err();
+    assert_eq!(newer(&e).as_deref(), Some("99.0.0"));
+    // A view no rule refuses reads whoever wrote it.
+    assert!(read_view("{\"version\": 2, \"fieldglass\": \"999.0.0\"}").is_ok());
+    // And a newer version is said as one, not as a newer writer.
+    let e = read_view("{\"version\": 3, \"fieldglass\": \"999.0.0\"}").unwrap_err();
+    assert!(matches!(
+        e,
+        Error::InvalidView {
+            newer_version: Some(3),
+            newer_writer: None,
+            ..
+        }
+    ));
+}
+
+/// A writer keeps no key this build does not know: a view read and written
+/// again holds only its own keys (ADR-0023 decision 2).
+#[test]
+fn a_key_no_reader_knows_is_not_written_back() {
+    let again = write_view(&read_view(&text("extra_keys.fgview.json")).unwrap()).unwrap();
+    assert_eq!(again, write_view(&whole()).unwrap());
+}
+
 #[test]
 fn an_identity_has_to_say_which_parameter_level_and_time() {
     refused_with(&text("short_identity.fgview.json"), "leaves out discipline");
@@ -209,6 +278,57 @@ fn an_identity_has_to_say_which_parameter_level_and_time() {
             );
         }
     }
+    // Each key stated as null, alone or all together, is refused by its name.
+    let filled = |edition: &str, keys: &[&str], null: &[&str], extra: &[(&str, &str)]| {
+        let mut identity = serde_json::Map::new();
+        identity.insert("edition".into(), edition.into());
+        for k in keys {
+            let v = if null.contains(k) {
+                serde_json::Value::Null
+            } else {
+                serde_json::json!(1)
+            };
+            identity.insert((*k).into(), v);
+        }
+        for (k, v) in extra {
+            identity.insert((*k).into(), (*v).into());
+        }
+        with(&serde_json::Value::Object(identity).to_string())
+    };
+    for (edition, keys) in IDENTITY_KEYS {
+        assert!(read_view(&filled(edition, keys, &[], &[])).is_ok());
+        for null in *keys {
+            refused_with(
+                &filled(edition, keys, &[null], &[]),
+                &format!("states {null} as null"),
+            );
+        }
+        refused_with(&filled(edition, keys, keys, &[]), "as null");
+    }
+    // A GRIB2 message of a template the reader does not parse states the
+    // six it cannot read as null, together, and its octets say them.
+    let (_, grib2) = IDENTITY_KEYS.iter().find(|(e, _)| *e == "grib2").unwrap();
+    let unread: Vec<&str> = grib2
+        .iter()
+        .copied()
+        .filter(|k| !matches!(*k, "discipline" | "referenceTime"))
+        .collect();
+    let octets = [("productOctets", "0a0b0c")];
+    assert!(read_view(&filled("grib2", grib2, &unread, &octets)).is_ok());
+    refused_with(&filled("grib2", grib2, &unread, &[]), "as null");
+    refused_with(
+        &filled("grib2", grib2, &unread, &[("productOctets", "")]),
+        "as null",
+    );
+    refused_with(&filled("grib2", grib2, &unread[1..], &octets), "as null");
+    let mut and_time = unread.clone();
+    and_time.push("referenceTime");
+    refused_with(&filled("grib2", grib2, &and_time, &octets), "referenceTime");
+    let (_, grib1) = IDENTITY_KEYS.iter().find(|(e, _)| *e == "grib1").unwrap();
+    refused_with(
+        &filled("grib1", grib1, &["parameter"], &octets),
+        "states parameter as null",
+    );
     // The same rule holds for Field B and the v component.
     let mut view = whole();
     let field_b = |view: &mut ViewSpec| view.compare.as_mut().unwrap().field_b.clone();
@@ -533,6 +653,18 @@ fn a_damaged_or_doubled_view_chunk_is_refused() {
     // Compressed, which Fieldglass does not write.
     let e = view_in_png(&with_chunk(&plain, b"iTXt", &view_chunk(1, b"x"))).unwrap_err();
     assert_eq!(e.code(), "unsupported");
+    // A flag that is neither: damaged.
+    let e = view_in_png(&with_chunk(&plain, b"iTXt", &view_chunk(2, b"x"))).unwrap_err();
+    assert_eq!(e.code(), "decode");
+    assert!(e.message().contains("flag 2"), "{}", e.message());
+    // Uncompressed with a method other than 0 is read: the specification
+    // has a decoder ignore the method of uncompressed text (§11.3.4.5).
+    let mut method = view_chunk(0, doc.as_bytes());
+    method[VIEW_PNG_KEYWORD.len() + 2] = 8;
+    assert_eq!(
+        view_in_png(&with_chunk(&plain, b"iTXt", &method)).unwrap(),
+        Some(whole())
+    );
 
     // A view that is not one.
     let e = view_in_png(&with_chunk(
@@ -688,5 +820,96 @@ fn the_schema_names_every_key_a_view_is_written_with() {
             .unwrap_or(0),
         0,
         "every key of a view may be left out; read_view requires the version itself"
+    );
+}
+
+/// The committed views are append-only (ADR-0023 decision 14): a view a
+/// released Fieldglass wrote has to keep opening, so each file is pinned by
+/// SHA-256 and may never change. A new case is a new file, added here with
+/// its hash; every file in the folder has to be listed.
+#[test]
+fn the_committed_views_never_change() {
+    use sha2::{Digest, Sha256};
+    const PINNED: &[(&str, &str)] = &[
+        (
+            "compressed_view.png",
+            "069370fc97d3a64a057ae7208a33d9676ca79f6284cda37dc1d44d8f8155ffdd",
+        ),
+        (
+            "extra_keys.fgview.json",
+            "d38d178f31ecf9cd8afa9c8313400d9acc454e19258747549e6e634ac4263096",
+        ),
+        (
+            "message.fgview.json",
+            "ecc0afbc4c3508fec4dc117fbcf99a40c01b028550baae1b6214a2db761d47cf",
+        ),
+        (
+            "minimal.fgview.json",
+            "6d3540bc7d86dd55e93ec1caacc93b90118bf57e1a67e36f93f2ecb56c3670a4",
+        ),
+        (
+            "newer.fgview.json",
+            "3e31bdd61524a01eff3689ceb60eb1d1af9caf1cb3eea615bcc858b625fb66ed",
+        ),
+        (
+            "newer_writer.fgview.json",
+            "5ddbf23c93f9ffd92e7d9df7b247010e1009687722bfa4f1b414f76db2f8ad6b",
+        ),
+        (
+            "no_view.png",
+            "3d27b4ed2fdfdb12b533f2ddf6e113f5f6ad516b1acd9ebb3ed1de5476ec51c6",
+        ),
+        (
+            "record_v1.fgview.json",
+            "e8498b1b04756254ad6b6ab7ac77e64f8740d3881d959bd5583471c0cfcc69b0",
+        ),
+        (
+            "short_identity.fgview.json",
+            "de33b7964f1a3647e26dbb7484fcf06165f77babf4df369e6196aae4ccbc12ba",
+        ),
+        (
+            "two_views.png",
+            "93bcd5b1435c26730e982c0feec23a0fce5ad8d47bc1a646d62e2e0c84656a3f",
+        ),
+        (
+            "unknown_target.fgview.json",
+            "22ae8adf6b190f2f8b8827cd0ee5d8fb2df7dfda373692acb1bc6a3c329019e0",
+        ),
+        (
+            "variable.fgview.json",
+            "8f403e56f36f462ef56a73c3704d823c81f622907683b3395e5461ff923543ce",
+        ),
+        (
+            "view_bad_crc.png",
+            "e3db7f9a5daeb42c5d608f6191516fcc17bff24aaf6f347e13adc326241abb9c",
+        ),
+        (
+            "view_not_utf8.png",
+            "d580405d8ebd92c136078866c4cff797283bd9e290b5f40d9d27f22d6282509e",
+        ),
+        (
+            "with_view.png",
+            "6fd0f79033adaea6dbcc612bccfc379fe9404c6597d5fce5449b502e21ec36bc",
+        ),
+    ];
+    for (name, pinned) in PINNED {
+        let hash: String = Sha256::digest(fixture(name))
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            &hash, pinned,
+            "{name} changed; the views collection is append-only, so add a new file instead"
+        );
+    }
+    let mut on_disk: Vec<String> = std::fs::read_dir("tests/fixtures/views")
+        .expect("the views folder")
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    on_disk.sort();
+    let listed: Vec<&str> = PINNED.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        on_disk, listed,
+        "list every committed view here with its SHA-256"
     );
 }

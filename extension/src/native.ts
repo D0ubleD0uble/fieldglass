@@ -705,7 +705,8 @@ export interface FieldglassNative {
   typesetUnits(units: string): string;
   /** Read a `.fgview.json` document (#1528), every key present. Throws
    *  with `code: "invalid_view"` for one this build does not read, with
-   *  `newerVersion` set when a newer Fieldglass wrote it. */
+   *  `newerVersion` set when it is of a newer version, and `newerWriter`
+   *  when a newer Fieldglass wrote one of this version that is refused. */
   readView(text: string): ViewSpec;
   /** `view` as the text of a `.fgview.json` file, which `readView` reads
    *  back to the same view. Throws `invalid_view` for one it would refuse. */

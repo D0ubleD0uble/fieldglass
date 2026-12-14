@@ -2206,6 +2206,7 @@ fn view_cases() -> Vec<Case> {
         read("error/read/record_v1", "record_v1.fgview.json"),
         read("error/read/unknown_target", "unknown_target.fgview.json"),
         read("error/read/short_identity", "short_identity.fgview.json"),
+        read("error/read/newer_writer", "newer_writer.fgview.json"),
         case(
             "error/read/not_json",
             "message.fgview.json",
@@ -2230,6 +2231,30 @@ fn view_cases() -> Vec<Case> {
                 truncate: Some(60),
                 ..Args::default()
             },
+        ),
+        case(
+            "error/png/bad_crc",
+            "view_bad_crc.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "error/png/two_views",
+            "two_views.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "error/png/compressed",
+            "compressed_view.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "error/png/not_utf8",
+            "view_not_utf8.png",
+            Op::ViewInPng,
+            Args::default(),
         ),
         case(
             "error/png/not_a_png",
@@ -2953,8 +2978,15 @@ fn error_value(e: &Error) -> Value {
     }
     // Whether a newer Fieldglass wrote the view, which a host words as
     // "update" rather than "damaged" (#1528).
-    if let Error::InvalidView { newer_version, .. } = e {
+    // And whether a newer Fieldglass wrote one refused at this version.
+    if let Error::InvalidView {
+        newer_version,
+        newer_writer,
+        ..
+    } = e
+    {
         error["newerVersion"] = json!(newer_version);
+        error["newerWriter"] = json!(newer_writer);
     }
     json!({ "error": error })
 }

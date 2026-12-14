@@ -215,6 +215,13 @@ pub enum Error {
         /// `null` for every other refusal.
         #[serde(default, rename = "newerVersion")]
         newer_version: Option<u32>,
+        /// The Fieldglass version the document says wrote it, when the
+        /// document is of a version this build reads but is refused, and that
+        /// writer is newer than this build: a name or a kind the newer one
+        /// added is the likely cause, and updating may read it. `null` for
+        /// every other refusal.
+        #[serde(default, rename = "newerWriter")]
+        newer_writer: Option<String>,
     },
 }
 
@@ -476,6 +483,7 @@ impl Error {
         Self::InvalidView {
             detail: detail.into(),
             newer_version: None,
+            newer_writer: None,
         }
     }
 
@@ -489,6 +497,7 @@ impl Error {
                  version {reads}"
             ),
             newer_version: Some(version),
+            newer_writer: None,
         }
     }
 
@@ -565,6 +574,10 @@ impl Error {
             }
             Self::InvalidView {
                 newer_version: Some(_),
+                ..
+            }
+            | Self::InvalidView {
+                newer_writer: Some(_),
                 ..
             } => Some("update Fieldglass to read it".to_string()),
             _ => None,

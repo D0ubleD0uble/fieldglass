@@ -11,11 +11,18 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
     record_v1.fgview.json  a version 1 record, the VS Code extension's own
     unknown_target.fgview.json  a map target no list holds
     short_identity.fgview.json  a message identity with only its edition
+    newer_writer.fgview.json  version 2 with a scale mode this build does
+                           not know, written by a newer Fieldglass
     no_view.png            a 2 x 2 RGB picture with no view chunk
     with_view.png          no_view.png with message.fgview.json in an iTXt
                            chunk, written here rather than by the code under
                            test, so the bytes `png_with_view` writes are
                            checked against a second writer
+    view_bad_crc.png       with_view.png with its view chunk's CRC wrong
+    two_views.png          with_view.png with a second view chunk
+    compressed_view.png    no_view.png with a compressed view chunk
+    view_not_utf8.png      no_view.png with a view chunk whose text is not
+                           UTF-8
 
 The documents are written as `serde_json::to_string_pretty` writes a
 `ViewSpec`: the struct's keys in declaration order, two-space indents, and
@@ -30,6 +37,12 @@ as `Session::message(0).fingerprint` serializes them.
 
 The PNG chunk is checked with Pillow, an independent reader, when it is
 installed: `Image.open(...).text` must hold the view under its keyword.
+
+The collection is append-only (ADR-0023 decision 14): a view a released
+Fieldglass wrote has to keep opening, so a file once committed never changes.
+This script writes only the files that are missing, and refuses to run when
+one already there would come out different. `tests/view_spec.rs` pins every
+committed file by SHA-256 as well. A new case is a new file, with a new name.
 
 Usage:  python3 tools/build_view_fixtures.py
 """
@@ -204,6 +217,14 @@ SHORT_IDENTITY = {
     "selection": {"kind": "message", "index": 0, "identity": {"edition": "grib2"}},
 }
 
+NEWER_WRITER = {
+    "version": 2,
+    "fieldglass": "99.0.0",
+    "source": {"kind": "file", "uri": "gfs_0p25_rh_2mb.grib2"},
+    "selection": message(0, GRIB2_IDENTITY),
+    "scaleMode": "cube_root",
+}
+
 
 def chunk(kind: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -221,8 +242,33 @@ def png(view_text: str | None) -> bytes:
     return out + chunk(b"IEND", b"")
 
 
+def itxt(flag: int, text: bytes) -> bytes:
+    """The data of a view chunk: keyword, flag, method 0, no language tag or
+    translated keyword, and `text` as it stands."""
+    return KEYWORD.encode("latin-1") + bytes([0, flag, 0, 0, 0]) + text
+
+
+def before_iend(picture: bytes, extra: bytes) -> bytes:
+    """`picture` with the chunk bytes `extra` placed just before its IEND."""
+    return picture[:-12] + extra + picture[-12:]
+
+
 def pretty(doc: dict) -> str:
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+
+
+def write_new(name: str, data: bytes) -> None:
+    """Write `data` to `name` when it is missing; refuse to change one there."""
+    path = OUT / name
+    if path.exists():
+        if path.read_bytes() != data:
+            raise SystemExit(
+                f"{name} is committed and would change; the views collection is append-only "
+                "(ADR-0023), so add a new file instead"
+            )
+        return
+    path.write_bytes(data)
+    print(f"wrote {name}")
 
 
 def main() -> None:
@@ -236,12 +282,29 @@ def main() -> None:
         "record_v1.fgview.json": RECORD_V1,
         "unknown_target.fgview.json": UNKNOWN_TARGET,
         "short_identity.fgview.json": SHORT_IDENTITY,
+        "newer_writer.fgview.json": NEWER_WRITER,
     }
-    for name, doc in docs.items():
-        (OUT / name).write_text(pretty(doc), encoding="utf-8")
     compact = json.dumps(MESSAGE, separators=(",", ":"), ensure_ascii=False)
-    (OUT / "no_view.png").write_bytes(png(None))
-    (OUT / "with_view.png").write_bytes(png(compact))
+    files = {name: pretty(doc).encode("utf-8") for name, doc in docs.items()}
+    files["no_view.png"] = png(None)
+    files["with_view.png"] = png(compact)
+    # The refusals a reader of the chunk gives, one PNG each.
+    damaged = bytearray(files["with_view.png"])
+    damaged[-12 - 4] ^= 0x01
+    files["view_bad_crc.png"] = bytes(damaged)
+    files["two_views.png"] = before_iend(files["with_view.png"], chunk(b"iTXt", itxt(0, compact.encode("utf-8"))))
+    files["compressed_view.png"] = before_iend(
+        files["no_view.png"], chunk(b"iTXt", itxt(1, zlib.compress(compact.encode("utf-8"), 9)))
+    )
+    files["view_not_utf8.png"] = before_iend(files["no_view.png"], chunk(b"iTXt", itxt(0, b"\xff\xfe")))
+    # Every file is compared before any is written, so a refusal leaves the
+    # collection as it was.
+    for name, data in files.items():
+        path = OUT / name
+        if path.exists() and path.read_bytes() != data:
+            write_new(name, data)
+    for name, data in files.items():
+        write_new(name, data)
     try:
         from PIL import PngImagePlugin
     except ImportError:

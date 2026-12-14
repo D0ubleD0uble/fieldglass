@@ -432,12 +432,18 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "uv_mismatch_grib2/vector_mismatch/u_past_the_end",
     // A view document or PNG each host must refuse alike (#1528): newer,
     // version 1, a name no list holds, an identity that does not say which
-    // field, a cut document, a cut or foreign PNG, and a view refused on its
-    // way into a PNG.
+    // field, a newer writer's name, a cut document, a cut or foreign PNG, a
+    // view chunk damaged, doubled, compressed or not UTF-8, and a view
+    // refused on its way into a PNG.
+    "view/error/png/bad_crc",
+    "view/error/png/compressed",
     "view/error/png/not_a_png",
+    "view/error/png/not_utf8",
     "view/error/png/truncated",
+    "view/error/png/two_views",
     "view/error/png/write_refused",
     "view/error/read/newer",
+    "view/error/read/newer_writer",
     "view/error/read/not_json",
     "view/error/read/record_v1",
     "view/error/read/short_identity",

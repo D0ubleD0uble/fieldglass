@@ -1525,8 +1525,10 @@ place, the messages' wording, and whether the footer reads well.
       gray line names the file, the parameter, the level and time, the
       colormap (with "reversed" when set) and `Fieldglass` with this
       version. Nothing overlaps the color bar. Then run Open View… and pick
-      the PNG: it opens the same view. Failure looks like a cut-off footer,
-      or "carries no Fieldglass view".
+      the PNG: it opens the same view. Export once more to a folder beside
+      the file's (`../exports/`) and open that PNG too: it still finds the
+      file. Failure looks like a cut-off footer, "carries no Fieldglass
+      view", or "could not be read".
 
 ---
 
