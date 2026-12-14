@@ -3,6 +3,7 @@
 
 use crate::Descriptor;
 use crate::message::{Refusal, RefusalKind};
+use crate::operators::Operators;
 use crate::tables;
 
 /// How deep Table D sequences and replications may nest inside each other,
@@ -106,12 +107,6 @@ fn is_delayed_factor(descriptor: Descriptor) -> bool {
     descriptor.f() == 0 && descriptor.x() == 31 && matches!(descriptor.y(), 0 | 1 | 2 | 11 | 12)
 }
 
-/// The operators the reader applies: 2 01, 2 02, 2 03, 2 05, 2 06, 2 07 and
-/// 2 08 (ADR-0020 decision 1).
-fn operator_in_scope(x: u8) -> bool {
-    matches!(x, 1..=3 | 5..=8)
-}
-
 /// What a walk makes of the descriptors it accepts: the tree, or nothing,
 /// when only the refusal and the count are wanted.
 trait Build {
@@ -171,8 +166,10 @@ struct Walk {
     version: u8,
     /// Descriptors so far, counted as [`MAX_EXPANDED_DESCRIPTORS`] counts.
     count: u64,
-    /// A 2 06 YYY that the next descriptor, an element, answers to.
-    pending_local_width: Option<Descriptor>,
+    /// The operators in force, walking the list once as the first subset
+    /// reads it. Its 2 06 is the one the next descriptor, an element,
+    /// answers to.
+    ops: Operators,
     /// The first cause found that stops a decode but not the expansion.
     refusal: Option<Refusal>,
     /// The innermost Table D sequence whose members are being walked, when
@@ -230,12 +227,12 @@ fn walk<B: Build>(
     let mut walk = Walk {
         version,
         count: 0,
-        pending_local_width: None,
+        ops: Operators::default(),
         refusal: None,
         within: None,
     };
     let nodes = expand_list::<B>(descriptors, 0, 1, &mut walk)?;
-    if let Some(operator) = walk.pending_local_width {
+    if let Some(operator) = walk.ops.local_width {
         return Err(Refusal::malformed(format!(
             "operator {operator} ends the descriptors, with no element after it to describe"
         ))
@@ -256,7 +253,7 @@ fn expand_list<B: Build>(
     let mut nodes = B::List::default();
     let mut i = 0;
     while let Some(&descriptor) = list.get(i) {
-        if let Some(operator) = walk.pending_local_width
+        if let Some(operator) = walk.ops.local_width
             && descriptor.f() != 0
         {
             return Err(Refusal::malformed(format!(
@@ -267,10 +264,13 @@ fn expand_list<B: Build>(
         match descriptor.f() {
             0 => {
                 walk.add(times)?;
-                if walk.pending_local_width.take().is_none()
-                    && tables::element(descriptor, walk.version).is_none()
-                {
+                let element = tables::element(descriptor, walk.version);
+                if walk.ops.local_width.is_none() && element.is_none() {
                     walk.note(undefined_element(descriptor, walk.version, walk.within));
+                } else if let Err(refusal) = walk.ops.coding(descriptor, element) {
+                    // A width the operators make impossible, which every
+                    // subset meets here.
+                    walk.note(refusal);
                 }
                 B::element(&mut nodes, descriptor);
                 i += 1;
@@ -318,7 +318,7 @@ fn expand_list<B: Build>(
                 let members = nested(depth, descriptor, walk, |walk| {
                     expand_list::<B>(&list[start..end], depth + 1, repeat, walk)
                 })?;
-                if let Some(operator) = walk.pending_local_width {
+                if let Some(operator) = walk.ops.local_width {
                     return Err(Refusal::malformed(format!(
                         "operator {operator} ends the descriptors replication {descriptor} repeats, with no element after it to describe"
                     ))
@@ -329,12 +329,10 @@ fn expand_list<B: Build>(
             }
             2 => {
                 walk.add(times)?;
-                let x = descriptor.x();
-                if !operator_in_scope(x) {
-                    walk.note(operator_out_of_scope(descriptor));
-                }
-                if x == 6 {
-                    walk.pending_local_width = Some(descriptor);
+                // An operator out of scope, or one Table C's nesting rule
+                // forbids here.
+                if let Err(refusal) = walk.ops.apply(descriptor) {
+                    walk.note(refusal);
                 }
                 B::operator(&mut nodes, descriptor);
                 i += 1;
@@ -421,15 +419,4 @@ fn table_fault(refusal: Refusal, sequence: Descriptor, version: u8) -> Refusal {
         refusal.reason
     ))
     .naming(sequence)
-}
-
-fn operator_out_of_scope(descriptor: Descriptor) -> Refusal {
-    let reason = match tables::operator(descriptor) {
-        Some(op) => format!(
-            "operator {descriptor} ({}) is not one this reader applies",
-            op.name()
-        ),
-        None => format!("operator {descriptor} is not in Table C"),
-    };
-    Refusal::unsupported(reason).naming(descriptor)
 }

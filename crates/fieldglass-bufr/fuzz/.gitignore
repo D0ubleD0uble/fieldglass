@@ -1,6 +1,6 @@
-# cargo-fuzz build output and run artifacts. The seed corpus under
-# corpus/scan/ is committed; libFuzzer-discovered inputs and crash artifacts
-# are not.
+# cargo-fuzz build output and run artifacts. The seed corpora under
+# corpus/scan/ and corpus/decode/ are committed; libFuzzer-discovered inputs
+# and crash artifacts are not.
 /target
 /artifacts
 /coverage
@@ -9,3 +9,4 @@
 # while making every input libFuzzer discovers invisible to `git add` (#635).
 # A deliberate new seed is added with `git add -f`.
 /corpus/scan/*
+/corpus/decode/*

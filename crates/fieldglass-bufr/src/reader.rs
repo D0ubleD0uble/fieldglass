@@ -1,12 +1,14 @@
-//! [`BufrReader`]: the message scan, sections 0 to 3, and the descriptor
-//! expansion.
+//! [`BufrReader`]: the message scan, sections 0 to 3, the descriptor
+//! expansion, and section 4's subsets.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use fieldglass_core::bytes::{FileCursor, find_forward, read_at, read_head};
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 
 use crate::Descriptor;
+use crate::decode::{Decoder, Subset};
 use crate::expand::{self, Expansion};
 use crate::message::{DataDescription, Identification, Message, Refusal, TypicalTime, Year};
 
@@ -31,11 +33,29 @@ const TABLES_CATEGORY: u8 = 11;
 ///
 /// Opening it scans the source for `BUFR`, reads sections 0 to 3 of each
 /// message found, and expands its descriptors to see whether anything stands
-/// in the way of a decode. Section 4's data isn't read.
+/// in the way of a decode. Section 4's data is read when a subset is asked
+/// for.
 #[derive(Debug)]
 pub struct BufrReader<S = Vec<u8>> {
     source: S,
     messages: Vec<Message>,
+    /// Where each message's subsets start, found the first time one of its
+    /// subsets is read (ADR-0020 decision 5).
+    starts: Vec<OnceLock<Starts>>,
+}
+
+/// Where an uncompressed message's subsets start in section 4, as far as
+/// they could be read.
+#[derive(Debug)]
+struct Starts {
+    /// Each subset's first bit, from the start of section 4's data, and
+    /// what the subsets before it visited.
+    at: Vec<(u64, u64)>,
+    /// The first bit after the last subset, when every subset was read.
+    end: Option<u64>,
+    /// The first subset that couldn't be read, and why. `at` holds its
+    /// start, and no later one.
+    failure: Option<(usize, Refusal)>,
 }
 
 impl BufrReader<Vec<u8>> {
@@ -65,7 +85,12 @@ impl<S: ByteSource> BufrReader<S> {
     /// opens with no messages. The only error is one the source returns.
     pub fn from_source(source: S) -> Result<Self, FieldglassError> {
         let messages = scan(&source)?;
-        Ok(Self { source, messages })
+        let starts = messages.iter().map(|_| OnceLock::new()).collect();
+        Ok(Self {
+            source,
+            messages,
+            starts,
+        })
     }
 
     /// Where the reader's bytes come from.
@@ -130,6 +155,135 @@ impl<S: ByteSource> BufrReader<S> {
             .map(|(expansion, _)| expansion)
             .map_err(|refusal| located(refusal.to_error()))
     }
+
+    /// Subset `subset` of message `index`, counting both from 0: one
+    /// report, as its entries.
+    ///
+    /// The first call for a message reads its section 4 once through, to
+    /// find where each subset starts, and keeps those places, so a later
+    /// call reads only its own subset's bits.
+    ///
+    /// An error when the message has a [`refusal`](Message::refusal), when
+    /// it is compressed (not read yet), when `subset` is not below its
+    /// subset count ([`FieldglassError::OutOfRange`]), and when its data
+    /// can't be read: section 4 ends inside a subset, an operator gives an
+    /// element a width the reader can't read, or the replications resolve
+    /// past [`MAX_SUBSET_DESCRIPTORS`](crate::MAX_SUBSET_DESCRIPTORS) or
+    /// [`MAX_MESSAGE_DESCRIPTORS`](crate::MAX_MESSAGE_DESCRIPTORS). A subset
+    /// after one that can't be read can't be found, and fails with that
+    /// subset's cause.
+    pub fn subset(&self, index: usize, subset: usize) -> Result<Subset, FieldglassError> {
+        let message = self.message(index)?;
+        let located = |e: FieldglassError| {
+            e.at(FieldglassErrorLocation::message(index).at_offset(message.offset))
+        };
+        if let Some(error) = message.refusal_error() {
+            return Err(error);
+        }
+        let (Some(identification), Some(description), Some(data)) = (
+            &message.identification,
+            &message.description,
+            message.data_section,
+        ) else {
+            return Err(located(FieldglassError::Parse(
+                "sections 1 to 4 were not read".into(),
+            )));
+        };
+        if description.compressed {
+            return Err(located(FieldglassError::UnsupportedSection(
+                "the message is compressed, which this reader doesn't decode yet".into(),
+            )));
+        }
+        let count = usize::from(description.subset_count);
+        if subset >= count {
+            return Err(FieldglassError::OutOfRange {
+                index: subset,
+                bound: count,
+            });
+        }
+        // A message with no refusal names master table 0, and its
+        // descriptors expand: `content_refusal` found nothing.
+        let (Some(version), Some(descriptors)) = (
+            identification.master_table_version_used(),
+            description.descriptors(),
+        ) else {
+            return Err(located(FieldglassError::Parse(
+                "section 3 was not read".into(),
+            )));
+        };
+        let (expansion, _) =
+            expand::expand(descriptors, version).map_err(|refusal| located(refusal.to_error()))?;
+        // Section 4's data, after its four-octet header.
+        let data = ByteRange::new(data.start + 4, data.len.saturating_sub(4));
+        let starts = match self.starts[index].get() {
+            Some(starts) => starts,
+            None => {
+                let bytes = read_at(&self.source, data.start, checked(data.len)?)?;
+                let found = find_starts(&bytes, &expansion, version, count);
+                self.starts[index].get_or_init(|| found)
+            }
+        };
+        let Some(&(start, spent)) = starts.at.get(subset) else {
+            let (failed, refusal) = starts
+                .failure
+                .as_ref()
+                .expect("a subset is missing only after one that failed");
+            return Err(located(subset_error(
+                subset,
+                &format!(
+                    "it comes after subset {failed}, which can't be read: {}",
+                    refusal.reason
+                ),
+                refusal,
+            )));
+        };
+        // Only this subset's octets: up to where the next starts, or to the
+        // end of the section for the last, or one that failed.
+        let end = match (starts.at.get(subset + 1), starts.end) {
+            (Some(&(next, _)), _) => next,
+            (None, Some(end)) if starts.failure.is_none() => end,
+            _ => data.len * 8,
+        };
+        let first = start / 8;
+        let bytes = read_at(
+            &self.source,
+            data.start + first,
+            checked(end.div_ceil(8) - first)?,
+        )?;
+        Decoder::new(&bytes, start % 8, version, spent)
+            .subset::<true>(&expansion)
+            .map_err(|refusal| located(subset_error(subset, &refusal.reason, &refusal)))
+    }
+}
+
+/// Walk an uncompressed message's `count` subsets through `data`, section
+/// 4 after its header, to find where each starts.
+fn find_starts(data: &[u8], expansion: &Expansion, version: u8, count: usize) -> Starts {
+    let mut at = Vec::new();
+    let mut decoder = Decoder::new(data, 0, version, 0);
+    for subset in 0..count {
+        at.push((decoder.position(), decoder.spent()));
+        if let Err(refusal) = decoder.subset::<false>(expansion) {
+            return Starts {
+                at,
+                end: None,
+                failure: Some((subset, refusal)),
+            };
+        }
+    }
+    Starts {
+        at,
+        end: Some(decoder.position()),
+        failure: None,
+    }
+}
+
+/// A subset's refusal as the error its read fails with, `reason` prefixed
+/// by the subset.
+fn subset_error(subset: usize, reason: &str, refusal: &Refusal) -> FieldglassError {
+    let mut refusal = refusal.clone();
+    refusal.reason = format!("subset {subset}: {reason}");
+    refusal.to_error()
 }
 
 /// Every message in `source`, in order.
