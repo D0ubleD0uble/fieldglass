@@ -1678,10 +1678,10 @@ netcdf/cf_projected_mappings.nc#lcc_km_f32	combine/a_minus_b/render/source/neare
 netcdf/cf_projected_mappings.nc#lcc_km_f32	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear,source_view	f01bb8c3aa175c1c
 netcdf/cf_projected_mappings.nc#lcc_km_f32	render/equirectangular/nearest	ok w=720 h=540 opaque=207356	ffc438baa57e6170
 netcdf/cf_projected_mappings.nc#lcc_km_f32	render/source/nearest	ok w=4 h=3 opaque=12	cc30e7fbdcd1ec9e
-netcdf/cf_projected_mappings.nc#lcc_nan_axis	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
-netcdf/cf_projected_mappings.nc#lcc_nan_axis	meta	family=unresolved err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
-netcdf/cf_projected_mappings.nc#lcc_nan_axis	render/equirectangular/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
-netcdf/cf_projected_mappings.nc#lcc_nan_axis	render/source/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	4425a8b396321c88
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "lcc_nan_axis")	b665862ef56c808f
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	meta	family=unresolved err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "lcc_nan_axis")	b665862ef56c808f
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	render/equirectangular/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "lcc_nan_axis")	b665862ef56c808f
+netcdf/cf_projected_mappings.nc#lcc_nan_axis	render/source/nearest	err: parse error: coordinate "x_lcc_nan_axis" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "lcc_nan_axis")	b665862ef56c808f
 netcdf/cf_projected_mappings.nc#lcc_no_earth	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
 netcdf/cf_projected_mappings.nc#lcc_no_earth	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
 netcdf/cf_projected_mappings.nc#lcc_no_earth	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
@@ -1747,10 +1747,10 @@ netcdf/fill_only_at_field_cap.nc#t	meta	family=source ni=8192 nj=8192 reprojecta
 netcdf/fill_only_at_field_cap.nc#t	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/fill_only_at_field_cap.nc#t	render/source/nearest	ok w=8192 h=8192 opaque=0	df8c98f9b84e6e6d
 netcdf/fill_only_past_field_cap.nc	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/fill_only_past_field_cap.nc#t	combine/a_minus_b/render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	d00ccbe2daa2c550
+netcdf/fill_only_past_field_cap.nc#t	combine/a_minus_b/render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "t")	f0f0f17a78793ccc
 netcdf/fill_only_past_field_cap.nc#t	meta	family=source ni=10000 nj=10000 reprojectable=false supports=source_view	3130de22f3ed15a7
-netcdf/fill_only_past_field_cap.nc#t	render/equirectangular/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	d00ccbe2daa2c550
-netcdf/fill_only_past_field_cap.nc#t	render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	d00ccbe2daa2c550
+netcdf/fill_only_past_field_cap.nc#t	render/equirectangular/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "t")	f0f0f17a78793ccc
+netcdf/fill_only_past_field_cap.nc#t	render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "t")	f0f0f17a78793ccc
 netcdf/goes16_abi_cmip.nc	file	parsed=true fields=2	fc2e429795c3205d
 netcdf/goes16_abi_cmip.nc#CMI	combine/a_minus_b/render/source/nearest	ok w=24 h=24 opaque=576	7ddb2ca0fd393cfe
 netcdf/goes16_abi_cmip.nc#CMI	meta	family=space_view ni=24 nj=24 reprojectable=true supports=bilinear,source_view	4938413ed20bb3e4
@@ -1841,39 +1841,39 @@ netcdf/hdf5_btree_k_sb2.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_btreev2_multilevel.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_child_indirect.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_chunk_past_ceiling.h5	file	parsed=true fields=4	fc2e3c9795c3162b
-netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_bomb	combine/a_minus_b/render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine.	e0f7264f5fb559e2
+netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_bomb	combine/a_minus_b/render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine. (at variable "deflate_f#_bomb")	baa4c04652d0ea57
 netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_bomb	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_bomb	render/equirectangular/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine.	e0f7264f5fb559e2
-netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_bomb	render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine.	e0f7264f5fb559e2
+netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_bomb	render/equirectangular/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine. (at variable "deflate_f#_bomb")	baa4c04652d0ea57
+netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_bomb	render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine. (at variable "deflate_f#_bomb")	baa4c04652d0ea57
 netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_unwritten	combine/a_minus_b/render/source/nearest	ok w=4 h=4 opaque=16	c85d78f87223edf8
 netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_unwritten	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
 netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_unwritten	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_chunk_past_ceiling.h5#deflate_f8_unwritten	render/source/nearest	ok w=4 h=4 opaque=16	c85d78f87223edf8
-netcdf/hdf5_chunk_past_ceiling.h5#zstd_f4_past_field_cap	combine/a_minus_b/render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	95543af488efa36c
+netcdf/hdf5_chunk_past_ceiling.h5#zstd_f4_past_field_cap	combine/a_minus_b/render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "zstd_f#_past_field_cap")	a46698a94c724342
 netcdf/hdf5_chunk_past_ceiling.h5#zstd_f4_past_field_cap	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_chunk_past_ceiling.h5#zstd_f4_past_field_cap	render/equirectangular/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	95543af488efa36c
-netcdf/hdf5_chunk_past_ceiling.h5#zstd_f4_past_field_cap	render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	95543af488efa36c
-netcdf/hdf5_chunk_past_ceiling.h5#zstd_f8_past_ceiling	combine/a_minus_b/render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine.	e0f7264f5fb559e2
+netcdf/hdf5_chunk_past_ceiling.h5#zstd_f4_past_field_cap	render/equirectangular/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "zstd_f#_past_field_cap")	a46698a94c724342
+netcdf/hdf5_chunk_past_ceiling.h5#zstd_f4_past_field_cap	render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "zstd_f#_past_field_cap")	a46698a94c724342
+netcdf/hdf5_chunk_past_ceiling.h5#zstd_f8_past_ceiling	combine/a_minus_b/render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine. (at variable "zstd_f#_past_ceiling")	068abc5fadc403ce
 netcdf/hdf5_chunk_past_ceiling.h5#zstd_f8_past_ceiling	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_chunk_past_ceiling.h5#zstd_f8_past_ceiling	render/equirectangular/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine.	e0f7264f5fb559e2
-netcdf/hdf5_chunk_past_ceiling.h5#zstd_f8_past_ceiling	render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine.	e0f7264f5fb559e2
+netcdf/hdf5_chunk_past_ceiling.h5#zstd_f8_past_ceiling	render/equirectangular/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine. (at variable "zstd_f#_past_ceiling")	068abc5fadc403ce
+netcdf/hdf5_chunk_past_ceiling.h5#zstd_f8_past_ceiling	render/source/nearest	err: this variable is stored in chunks that decode to #.# MiB each, and a chunk is decoded whole: more than the #.# MiB one chunk may decode to. The file itself is fine. (at variable "zstd_f#_past_ceiling")	068abc5fadc403ce
 netcdf/hdf5_codec_bombs.h5	file	parsed=true fields=4	fc2e3c9795c3162b
-netcdf/hdf5_codec_bombs.h5#deflate_bomb	combine/a_minus_b/render/source/nearest	err: parse error: deflate chunk decompresses past the chunk's #-byte length	f83fa6368a7a246a
+netcdf/hdf5_codec_bombs.h5#deflate_bomb	combine/a_minus_b/render/source/nearest	err: parse error: deflate chunk decompresses past the chunk's #-byte length (at variable "deflate_bomb")	9c8d47f66fc8ae21
 netcdf/hdf5_codec_bombs.h5#deflate_bomb	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_codec_bombs.h5#deflate_bomb	render/equirectangular/nearest	err: parse error: deflate chunk decompresses past the chunk's #-byte length	f83fa6368a7a246a
-netcdf/hdf5_codec_bombs.h5#deflate_bomb	render/source/nearest	err: parse error: deflate chunk decompresses past the chunk's #-byte length	f83fa6368a7a246a
-netcdf/hdf5_codec_bombs.h5#deflate_short_stream	combine/a_minus_b/render/source/nearest	err: parse error: chunk decoded to # bytes, expected #	39750f46d71cd7a8
+netcdf/hdf5_codec_bombs.h5#deflate_bomb	render/equirectangular/nearest	err: parse error: deflate chunk decompresses past the chunk's #-byte length (at variable "deflate_bomb")	9c8d47f66fc8ae21
+netcdf/hdf5_codec_bombs.h5#deflate_bomb	render/source/nearest	err: parse error: deflate chunk decompresses past the chunk's #-byte length (at variable "deflate_bomb")	9c8d47f66fc8ae21
+netcdf/hdf5_codec_bombs.h5#deflate_short_stream	combine/a_minus_b/render/source/nearest	err: parse error: chunk decoded to # bytes, expected # (at variable "deflate_short_stream")	aa2966afa1844e58
 netcdf/hdf5_codec_bombs.h5#deflate_short_stream	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_codec_bombs.h5#deflate_short_stream	render/equirectangular/nearest	err: parse error: chunk decoded to # bytes, expected #	39750f46d71cd7a8
-netcdf/hdf5_codec_bombs.h5#deflate_short_stream	render/source/nearest	err: parse error: chunk decoded to # bytes, expected #	39750f46d71cd7a8
-netcdf/hdf5_codec_bombs.h5#zstd_bomb	combine/a_minus_b/render/source/nearest	err: parse error: zstd chunk decompresses past the chunk's #-byte length	1bb2e970be00ea69
+netcdf/hdf5_codec_bombs.h5#deflate_short_stream	render/equirectangular/nearest	err: parse error: chunk decoded to # bytes, expected # (at variable "deflate_short_stream")	aa2966afa1844e58
+netcdf/hdf5_codec_bombs.h5#deflate_short_stream	render/source/nearest	err: parse error: chunk decoded to # bytes, expected # (at variable "deflate_short_stream")	aa2966afa1844e58
+netcdf/hdf5_codec_bombs.h5#zstd_bomb	combine/a_minus_b/render/source/nearest	err: parse error: zstd chunk decompresses past the chunk's #-byte length (at variable "zstd_bomb")	21340b69651d3961
 netcdf/hdf5_codec_bombs.h5#zstd_bomb	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_codec_bombs.h5#zstd_bomb	render/equirectangular/nearest	err: parse error: zstd chunk decompresses past the chunk's #-byte length	1bb2e970be00ea69
-netcdf/hdf5_codec_bombs.h5#zstd_bomb	render/source/nearest	err: parse error: zstd chunk decompresses past the chunk's #-byte length	1bb2e970be00ea69
-netcdf/hdf5_codec_bombs.h5#zstd_short_stream	combine/a_minus_b/render/source/nearest	err: parse error: chunk decoded to # bytes, expected #	39750f46d71cd7a8
+netcdf/hdf5_codec_bombs.h5#zstd_bomb	render/equirectangular/nearest	err: parse error: zstd chunk decompresses past the chunk's #-byte length (at variable "zstd_bomb")	21340b69651d3961
+netcdf/hdf5_codec_bombs.h5#zstd_bomb	render/source/nearest	err: parse error: zstd chunk decompresses past the chunk's #-byte length (at variable "zstd_bomb")	21340b69651d3961
+netcdf/hdf5_codec_bombs.h5#zstd_short_stream	combine/a_minus_b/render/source/nearest	err: parse error: chunk decoded to # bytes, expected # (at variable "zstd_short_stream")	02c72f3e8a24847f
 netcdf/hdf5_codec_bombs.h5#zstd_short_stream	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_codec_bombs.h5#zstd_short_stream	render/equirectangular/nearest	err: parse error: chunk decoded to # bytes, expected #	39750f46d71cd7a8
-netcdf/hdf5_codec_bombs.h5#zstd_short_stream	render/source/nearest	err: parse error: chunk decoded to # bytes, expected #	39750f46d71cd7a8
+netcdf/hdf5_codec_bombs.h5#zstd_short_stream	render/equirectangular/nearest	err: parse error: chunk decoded to # bytes, expected # (at variable "zstd_short_stream")	02c72f3e8a24847f
+netcdf/hdf5_codec_bombs.h5#zstd_short_stream	render/source/nearest	err: parse error: chunk decoded to # bytes, expected # (at variable "zstd_short_stream")	02c72f3e8a24847f
 netcdf/hdf5_conflicting_chunk_records.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_conflicting_chunk_records_swapped.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_deep_group_chain.h5	file	parsed=true fields=0	fc2e409795c31cf7
@@ -1919,10 +1919,10 @@ netcdf/hdf5_duplicate_chunk_records.h5	file	parsed=true fields=0	fc2e409795c31cf
 netcdf/hdf5_ea_chunk_index.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_ea_filtered.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_fixed_array_huge_count.h5	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/hdf5_fixed_array_huge_count.h5#v	combine/a_minus_b/render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	c21eb2cf6788fbe2
+netcdf/hdf5_fixed_array_huge_count.h5#v	combine/a_minus_b/render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "v")	6620675af7b4ad80
 netcdf/hdf5_fixed_array_huge_count.h5#v	meta	family=source ni=131072 nj=131072 reprojectable=false supports=source_view	b28112ffb715b55d
-netcdf/hdf5_fixed_array_huge_count.h5#v	render/equirectangular/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	c21eb2cf6788fbe2
-netcdf/hdf5_fixed_array_huge_count.h5#v	render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine.	c21eb2cf6788fbe2
+netcdf/hdf5_fixed_array_huge_count.h5#v	render/equirectangular/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "v")	6620675af7b4ad80
+netcdf/hdf5_fixed_array_huge_count.h5#v	render/source/nearest	err: this read asks for # values at once, more than the # one field may hold. The file itself is fine. (at variable "v")	6620675af7b4ad80
 netcdf/hdf5_fixed_point_precision.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_fletcher32.h5	file	parsed=true fields=5	fc2e3b9795c31478
 netcdf/hdf5_fletcher32.h5#f32_deflate	combine/a_minus_b/render/source/nearest	ok w=8 h=8 opaque=64	7143bcea0fd69304
@@ -1981,31 +1981,31 @@ netcdf/hdf5_implicit_index.h5#implicit_partial	render/source/nearest	ok w=7 h=5 
 netcdf/hdf5_local_heap_short.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_local_heap_unterminated.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_lz4_chunks.h5	file	parsed=true fields=3	fc2e419795c31eaa
-netcdf/hdf5_lz4_chunks.h5#lz4	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_chunks.h5#lz4	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#")	06041efdf2fbd947
 netcdf/hdf5_lz4_chunks.h5#lz4	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/hdf5_lz4_chunks.h5#lz4	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_chunks.h5#lz4	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_chunks.h5#lz4_btree	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_chunks.h5#lz4	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#")	06041efdf2fbd947
+netcdf/hdf5_lz4_chunks.h5#lz4	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#")	06041efdf2fbd947
+netcdf/hdf5_lz4_chunks.h5#lz4_btree	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#_btree")	0e57c12c57cfddb8
 netcdf/hdf5_lz4_chunks.h5#lz4_btree	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/hdf5_lz4_chunks.h5#lz4_btree	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_chunks.h5#lz4_btree	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_chunks.h5#lz4_btree	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#_btree")	0e57c12c57cfddb8
+netcdf/hdf5_lz4_chunks.h5#lz4_btree	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#_btree")	0e57c12c57cfddb8
+netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#_unlimited")	81fda88c8951c885
 netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#_unlimited")	81fda88c8951c885
+netcdf/hdf5_lz4_chunks.h5#lz4_unlimited	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "lz#_unlimited")	81fda88c8951c885
 netcdf/hdf5_lz4_first_chunk_skipped.h5	file	parsed=true fields=3	fc2e419795c31eaa
-netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "bt_first_skipped")	9735015354976876
 netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "bt_first_skipped")	9735015354976876
+netcdf/hdf5_lz4_first_chunk_skipped.h5#bt_first_skipped	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "bt_first_skipped")	9735015354976876
+netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "ea_first_skipped")	3e0765b399947c2a
 netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "ea_first_skipped")	3e0765b399947c2a
+netcdf/hdf5_lz4_first_chunk_skipped.h5#ea_first_skipped	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "ea_first_skipped")	3e0765b399947c2a
+netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "fa_first_skipped")	d8bf52dde6a2fa85
 netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
-netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	fba47398def1bdd3
+netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "fa_first_skipped")	d8bf52dde6a2fa85
+netcdf/hdf5_lz4_first_chunk_skipped.h5#fa_first_skipped	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "fa_first_skipped")	d8bf52dde6a2fa85
 netcdf/hdf5_no_userblock_earliest.h5	file	parsed=true fields=2	fc2e429795c3205d
 netcdf/hdf5_no_userblock_earliest.h5#c	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
 netcdf/hdf5_no_userblock_earliest.h5#c	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
@@ -2058,10 +2058,10 @@ netcdf/hdf5_scale_offset_listing.h5#field	combine/a_minus_b/render/source/neares
 netcdf/hdf5_scale_offset_listing.h5#field	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
 netcdf/hdf5_scale_offset_listing.h5#field	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_scale_offset_listing.h5#field	render/source/nearest	ok w=6 h=4 opaque=24	0b42cc52a8b11983
-netcdf/hdf5_scale_offset_listing.h5#packed	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_scale_offset_listing.h5#packed	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "packed")	70d6f2f5c7d2d9c5
 netcdf/hdf5_scale_offset_listing.h5#packed	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/hdf5_scale_offset_listing.h5#packed	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_scale_offset_listing.h5#packed	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_scale_offset_listing.h5#packed	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "packed")	70d6f2f5c7d2d9c5
+netcdf/hdf5_scale_offset_listing.h5#packed	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "packed")	70d6f2f5c7d2d9c5
 netcdf/hdf5_scale_offset_listing.h5#skipped	combine/a_minus_b/render/source/nearest	ok w=6 h=4 opaque=24	1d8ae2b073ae64f0
 netcdf/hdf5_scale_offset_listing.h5#skipped	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
 netcdf/hdf5_scale_offset_listing.h5#skipped	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
@@ -2082,10 +2082,10 @@ netcdf/hdf5_shared_chunk_records_masks.h5#v	meta	family=source ni=1 nj=16 reproj
 netcdf/hdf5_shared_chunk_records_masks.h5#v	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_shared_chunk_records_masks.h5#v	render/source/nearest	ok w=1 h=16 opaque=16	a07f2c7f72630bf0
 netcdf/hdf5_shared_chunk_records_sizes.h5	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/hdf5_shared_chunk_records_sizes.h5#v	combine/a_minus_b/render/source/nearest	err: parse error: chunk index names the stored chunk at # twice with different storage (size # and #, filter mask #x# and #x#)	e6836df65d91c779
+netcdf/hdf5_shared_chunk_records_sizes.h5#v	combine/a_minus_b/render/source/nearest	err: parse error: chunk index names the stored chunk at # twice with different storage (size # and #, filter mask #x# and #x#) (at variable "v")	1a1b79734ad3060f
 netcdf/hdf5_shared_chunk_records_sizes.h5#v	meta	family=source ni=1 nj=16 reprojectable=false supports=source_view	1a0b08cac35af317
-netcdf/hdf5_shared_chunk_records_sizes.h5#v	render/equirectangular/nearest	err: parse error: chunk index names the stored chunk at # twice with different storage (size # and #, filter mask #x# and #x#)	e6836df65d91c779
-netcdf/hdf5_shared_chunk_records_sizes.h5#v	render/source/nearest	err: parse error: chunk index names the stored chunk at # twice with different storage (size # and #, filter mask #x# and #x#)	e6836df65d91c779
+netcdf/hdf5_shared_chunk_records_sizes.h5#v	render/equirectangular/nearest	err: parse error: chunk index names the stored chunk at # twice with different storage (size # and #, filter mask #x# and #x#) (at variable "v")	1a1b79734ad3060f
+netcdf/hdf5_shared_chunk_records_sizes.h5#v	render/source/nearest	err: parse error: chunk index names the stored chunk at # twice with different storage (size # and #, filter mask #x# and #x#) (at variable "v")	1a1b79734ad3060f
 netcdf/hdf5_shared_continuation.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_shared_group_name.h5	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/hdf5_shared_huge_attribute.h5	file	parsed=true fields=0	fc2e409795c31cf7
@@ -2186,54 +2186,54 @@ netcdf/hdf5_szip2_cross_le.h5#Fletcher_float_data_le	combine/a_minus_b/render/so
 netcdf/hdf5_szip2_cross_le.h5#Fletcher_float_data_le	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
 netcdf/hdf5_szip2_cross_le.h5#Fletcher_float_data_le	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_szip2_cross_le.h5#Fletcher_float_data_le	render/source/nearest	ok w=6 h=7 opaque=42	e2ad22383e9a6c0f
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_char_data_be")	84816a3ed4f41d82
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_be	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_char_data_be")	84816a3ed4f41d82
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_char_data_be")	84816a3ed4f41d82
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_char_data_le")	19617a2ceddbd734
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_le	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_char_data_le")	19617a2ceddbd734
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_char_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_char_data_le")	19617a2ceddbd734
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_double_data_be")	accb95f0ffe10cf5
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_be	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_double_data_be")	accb95f0ffe10cf5
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_double_data_be")	accb95f0ffe10cf5
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_double_data_le")	86387d7ee36bcc2b
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_le	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_double_data_le")	86387d7ee36bcc2b
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_double_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_double_data_le")	86387d7ee36bcc2b
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_float_data_be")	7cd58339d1c8ebab
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_be	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_float_data_be")	7cd58339d1c8ebab
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_float_data_be")	7cd58339d1c8ebab
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_float_data_le")	a3689babee3e2c75
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_le	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_float_data_le")	a3689babee3e2c75
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_float_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_float_data_le")	a3689babee3e2c75
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_int_data_be")	107e56a462751f92
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_be	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_int_data_be")	107e56a462751f92
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_int_data_be")	107e56a462751f92
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_int_data_le")	4fb2e69764144e84
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_le	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_int_data_le")	4fb2e69764144e84
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_int_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_int_data_le")	4fb2e69764144e84
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_long_long_data_be")	aac418292d1b62ac
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_be	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_long_long_data_be")	aac418292d1b62ac
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_long_long_data_be")	aac418292d1b62ac
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_long_long_data_le")	964367b2021fdf0a
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_le	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_long_long_data_le")	964367b2021fdf0a
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_long_long_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_long_long_data_le")	964367b2021fdf0a
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_be	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_short_data_be")	cad9ebf88c7235bb
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_be	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_be	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_short_data_be")	cad9ebf88c7235bb
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_be	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_short_data_be")	cad9ebf88c7235bb
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_le	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_short_data_le")	f16d446aa8e7e345
 netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_le	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
-netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	e971ee75a5645d54
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_le	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_short_data_le")	f16d446aa8e7e345
+netcdf/hdf5_szip2_cross_le.h5#Scale_offset_short_data_le	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "Scale_offset_short_data_le")	f16d446aa8e7e345
 netcdf/hdf5_szip2_cross_le.h5#Shuffle_float_data_be	combine/a_minus_b/render/source/nearest	ok w=6 h=7 opaque=42	9e03d8936428a762
 netcdf/hdf5_szip2_cross_le.h5#Shuffle_float_data_be	meta	family=source ni=6 nj=7 reprojectable=false supports=source_view	75d3690d8079fbbd
 netcdf/hdf5_szip2_cross_le.h5#Shuffle_float_data_be	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
@@ -2266,19 +2266,19 @@ netcdf/hdf5_szip_hand.h5#rsi1_i2	meta	family=source ni=5 nj=8 reprojectable=fals
 netcdf/hdf5_szip_hand.h5#rsi1_i2	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_szip_hand.h5#rsi1_i2	render/source/nearest	ok w=5 h=8 opaque=40	bacfc58e75dee153
 netcdf/hdf5_szip_hostile.h5	file	parsed=true fields=2	fc2e429795c3205d
-netcdf/hdf5_szip_hostile.h5#szip_deflate_bomb	combine/a_minus_b/render/source/nearest	err: parse error: deflate chunk decompresses past the #-byte ceiling	e986ff9e94849f6e
+netcdf/hdf5_szip_hostile.h5#szip_deflate_bomb	combine/a_minus_b/render/source/nearest	err: parse error: deflate chunk decompresses past the #-byte ceiling (at variable "szip_deflate_bomb")	d16e3ae1607d937f
 netcdf/hdf5_szip_hostile.h5#szip_deflate_bomb	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_szip_hostile.h5#szip_deflate_bomb	render/equirectangular/nearest	err: parse error: deflate chunk decompresses past the #-byte ceiling	e986ff9e94849f6e
-netcdf/hdf5_szip_hostile.h5#szip_deflate_bomb	render/source/nearest	err: parse error: deflate chunk decompresses past the #-byte ceiling	e986ff9e94849f6e
-netcdf/hdf5_szip_hostile.h5#szip_short_stream	combine/a_minus_b/render/source/nearest	err: parse error: szip chunk declares # bytes, but its #-byte stream can decode to at most # bytes	f1f71bdaee3b5349
+netcdf/hdf5_szip_hostile.h5#szip_deflate_bomb	render/equirectangular/nearest	err: parse error: deflate chunk decompresses past the #-byte ceiling (at variable "szip_deflate_bomb")	d16e3ae1607d937f
+netcdf/hdf5_szip_hostile.h5#szip_deflate_bomb	render/source/nearest	err: parse error: deflate chunk decompresses past the #-byte ceiling (at variable "szip_deflate_bomb")	d16e3ae1607d937f
+netcdf/hdf5_szip_hostile.h5#szip_short_stream	combine/a_minus_b/render/source/nearest	err: parse error: szip chunk declares # bytes, but its #-byte stream can decode to at most # bytes (at variable "szip_short_stream")	283280af76d1491f
 netcdf/hdf5_szip_hostile.h5#szip_short_stream	meta	family=source ni=4 nj=4 reprojectable=false supports=source_view	60658c3436d6772f
-netcdf/hdf5_szip_hostile.h5#szip_short_stream	render/equirectangular/nearest	err: parse error: szip chunk declares # bytes, but its #-byte stream can decode to at most # bytes	f1f71bdaee3b5349
-netcdf/hdf5_szip_hostile.h5#szip_short_stream	render/source/nearest	err: parse error: szip chunk declares # bytes, but its #-byte stream can decode to at most # bytes	f1f71bdaee3b5349
+netcdf/hdf5_szip_hostile.h5#szip_short_stream	render/equirectangular/nearest	err: parse error: szip chunk declares # bytes, but its #-byte stream can decode to at most # bytes (at variable "szip_short_stream")	283280af76d1491f
+netcdf/hdf5_szip_hostile.h5#szip_short_stream	render/source/nearest	err: parse error: szip chunk declares # bytes, but its #-byte stream can decode to at most # bytes (at variable "szip_short_stream")	283280af76d1491f
 netcdf/hdf5_szip_long_stream.h5	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/hdf5_szip_long_stream.h5#f8_long_stream	combine/a_minus_b/render/source/nearest	err: parse error: szip decompress failed: an szip output of # bytes is shorter than its stream of #- or #-bit pixels: # bytes are left after the last pixel	21b7b0239821cc8d
+netcdf/hdf5_szip_long_stream.h5#f8_long_stream	combine/a_minus_b/render/source/nearest	err: parse error: szip decompress failed: an szip output of # bytes is shorter than its stream of #- or #-bit pixels: # bytes are left after the last pixel (at variable "f#_long_stream")	c3a5c0593bc98bb4
 netcdf/hdf5_szip_long_stream.h5#f8_long_stream	meta	family=source ni=8 nj=4 reprojectable=false supports=source_view	4f724a884f0bbd8f
-netcdf/hdf5_szip_long_stream.h5#f8_long_stream	render/equirectangular/nearest	err: parse error: szip decompress failed: an szip output of # bytes is shorter than its stream of #- or #-bit pixels: # bytes are left after the last pixel	21b7b0239821cc8d
-netcdf/hdf5_szip_long_stream.h5#f8_long_stream	render/source/nearest	err: parse error: szip decompress failed: an szip output of # bytes is shorter than its stream of #- or #-bit pixels: # bytes are left after the last pixel	21b7b0239821cc8d
+netcdf/hdf5_szip_long_stream.h5#f8_long_stream	render/equirectangular/nearest	err: parse error: szip decompress failed: an szip output of # bytes is shorter than its stream of #- or #-bit pixels: # bytes are left after the last pixel (at variable "f#_long_stream")	c3a5c0593bc98bb4
+netcdf/hdf5_szip_long_stream.h5#f8_long_stream	render/source/nearest	err: parse error: szip decompress failed: an szip output of # bytes is shorter than its stream of #- or #-bit pixels: # bytes are left after the last pixel (at variable "f#_long_stream")	c3a5c0593bc98bb4
 netcdf/hdf5_userblock_earliest.h5	file	parsed=true fields=2	fc2e429795c3205d
 netcdf/hdf5_userblock_earliest.h5#c	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
 netcdf/hdf5_userblock_earliest.h5#c	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
@@ -2422,10 +2422,10 @@ netcdf/hdf5_zstd.h5#zstd_high	meta	family=source ni=8 nj=8 reprojectable=false s
 netcdf/hdf5_zstd.h5#zstd_high	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/hdf5_zstd.h5#zstd_high	render/source/nearest	ok w=8 h=8 opaque=64	1ad2ce3f8a709449
 netcdf/hdf5_zstd_wide_window.h5	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/hdf5_zstd_wide_window.h5#zstd_wide_window	combine/a_minus_b/render/source/nearest	err: this variable's zstd chunks ask to keep #.# MiB of history while they decode, more than the #.# MiB this reader keeps for a chunk this size. The file itself is fine.	a029e08357098233
+netcdf/hdf5_zstd_wide_window.h5#zstd_wide_window	combine/a_minus_b/render/source/nearest	err: this variable's zstd chunks ask to keep #.# MiB of history while they decode, more than the #.# MiB this reader keeps for a chunk this size. The file itself is fine. (at variable "zstd_wide_window")	aa952a19d3fc32aa
 netcdf/hdf5_zstd_wide_window.h5#zstd_wide_window	meta	family=source ni=64 nj=64 reprojectable=false supports=source_view	033734aeba3a8df9
-netcdf/hdf5_zstd_wide_window.h5#zstd_wide_window	render/equirectangular/nearest	err: this variable's zstd chunks ask to keep #.# MiB of history while they decode, more than the #.# MiB this reader keeps for a chunk this size. The file itself is fine.	a029e08357098233
-netcdf/hdf5_zstd_wide_window.h5#zstd_wide_window	render/source/nearest	err: this variable's zstd chunks ask to keep #.# MiB of history while they decode, more than the #.# MiB this reader keeps for a chunk this size. The file itself is fine.	a029e08357098233
+netcdf/hdf5_zstd_wide_window.h5#zstd_wide_window	render/equirectangular/nearest	err: this variable's zstd chunks ask to keep #.# MiB of history while they decode, more than the #.# MiB this reader keeps for a chunk this size. The file itself is fine. (at variable "zstd_wide_window")	aa952a19d3fc32aa
+netcdf/hdf5_zstd_wide_window.h5#zstd_wide_window	render/source/nearest	err: this variable's zstd chunks ask to keep #.# MiB of history while they decode, more than the #.# MiB this reader keeps for a chunk this size. The file itself is fine. (at variable "zstd_wide_window")	aa952a19d3fc32aa
 netcdf/mirs_swath_n21.nc	file	parsed=true fields=4	fc2e3c9795c3162b
 netcdf/mirs_swath_n21.nc#RR	combine/a_minus_b/render/source/nearest	ok w=96 h=100 opaque=0	0285790c11576b23
 netcdf/mirs_swath_n21.nc#RR	meta	family=curvilinear ni=96 nj=100 reprojectable=true supports=contours,vectors,long_csv,source_view	399e0179f2585a6e
@@ -2513,10 +2513,10 @@ netcdf/missing_value_nc4.nc#temp	meta	family=source ni=3 nj=2 reprojectable=fals
 netcdf/missing_value_nc4.nc#temp	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/missing_value_nc4.nc#temp	render/source/nearest	ok w=3 h=2 opaque=3	1cca4adeddf2c6ba
 netcdf/netcdf4_bzip2_chunks.nc	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/netcdf4_bzip2_chunks.nc#bz	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	110dedfe6b862078
+netcdf/netcdf4_bzip2_chunks.nc#bz	combine/a_minus_b/render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "bz")	bed939a566bfb71d
 netcdf/netcdf4_bzip2_chunks.nc#bz	meta	family=source ni=6 nj=4 reprojectable=false supports=source_view	62a98410185f5f73
-netcdf/netcdf4_bzip2_chunks.nc#bz	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	110dedfe6b862078
-netcdf/netcdf4_bzip2_chunks.nc#bz	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded)	110dedfe6b862078
+netcdf/netcdf4_bzip2_chunks.nc#bz	render/equirectangular/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "bz")	bed939a566bfb71d
+netcdf/netcdf4_bzip2_chunks.nc#bz	render/source/nearest	err: unsupported: HDF# filter id # is not supported (only deflate, shuffle, fletcher#, zstd, and szip are decoded) (at variable "bz")	bed939a566bfb71d
 netcdf/netcdf4_damaged_text.nc	file	parsed=true fields=1	fc2e3f9795c31b44
 netcdf/netcdf4_damaged_text.nc#temperature	combine/a_minus_b/render/source/nearest	ok w=3 h=2 opaque=6	75878199f6c707a8
 netcdf/netcdf4_damaged_text.nc#temperature	meta	family=latlon ni=3 nj=2 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear,source_view	2a461ac06dd70660
@@ -2532,14 +2532,6 @@ netcdf/netcdf4_dimscale.nc#temperature	meta	family=latlon ni=4 nj=3 reprojectabl
 netcdf/netcdf4_dimscale.nc#temperature	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	afb5ea18c163dd3c
 netcdf/netcdf4_dimscale.nc#temperature	render/source/nearest	ok w=4 h=3 opaque=12	e2e879f6ca5b2244
 netcdf/netcdf4_group_layouts.nc	file	parsed=true fields=4	fc2e3c9795c3162b
-netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
-netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
-netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
-netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	render/source/nearest	ok w=8 h=6 opaque=48	a8ab633ceef054f0
-netcdf/netcdf4_group_layouts.nc#/forecast/t2m	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
-netcdf/netcdf4_group_layouts.nc#/forecast/t2m	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
-netcdf/netcdf4_group_layouts.nc#/forecast/t2m	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
-netcdf/netcdf4_group_layouts.nc#/forecast/t2m	render/source/nearest	ok w=8 h=6 opaque=48	d6a32d539e7300e0
 netcdf/netcdf4_group_layouts.nc#contig	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
 netcdf/netcdf4_group_layouts.nc#contig	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
 netcdf/netcdf4_group_layouts.nc#contig	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
@@ -2548,23 +2540,31 @@ netcdf/netcdf4_group_layouts.nc#field	combine/a_minus_b/render/source/nearest	ok
 netcdf/netcdf4_group_layouts.nc#field	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
 netcdf/netcdf4_group_layouts.nc#field	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/netcdf4_group_layouts.nc#field	render/source/nearest	ok w=8 h=6 opaque=48	8093e88ed2174c29
+netcdf/netcdf4_group_layouts.nc#forecast/surface/elevation	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
+netcdf/netcdf4_group_layouts.nc#forecast/surface/elevation	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
+netcdf/netcdf4_group_layouts.nc#forecast/surface/elevation	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_group_layouts.nc#forecast/surface/elevation	render/source/nearest	ok w=8 h=6 opaque=48	a8ab633ceef054f0
+netcdf/netcdf4_group_layouts.nc#forecast/t2m	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
+netcdf/netcdf4_group_layouts.nc#forecast/t2m	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
+netcdf/netcdf4_group_layouts.nc#forecast/t2m	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_group_layouts.nc#forecast/t2m	render/source/nearest	ok w=8 h=6 opaque=48	d6a32d539e7300e0
 netcdf/netcdf4_grouped.nc	file	parsed=true fields=4	fc2e3c9795c3162b
-netcdf/netcdf4_grouped.nc#/PRODUCT/SUPPORT_DATA/surface_altitude	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
-netcdf/netcdf4_grouped.nc#/PRODUCT/SUPPORT_DATA/surface_altitude	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
-netcdf/netcdf4_grouped.nc#/PRODUCT/SUPPORT_DATA/surface_altitude	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
-netcdf/netcdf4_grouped.nc#/PRODUCT/SUPPORT_DATA/surface_altitude	render/source/nearest	ok w=4 h=3 opaque=12	d1ecc498c68c3248
-netcdf/netcdf4_grouped.nc#/PRODUCT/latitude	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
-netcdf/netcdf4_grouped.nc#/PRODUCT/latitude	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
-netcdf/netcdf4_grouped.nc#/PRODUCT/latitude	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
-netcdf/netcdf4_grouped.nc#/PRODUCT/latitude	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
-netcdf/netcdf4_grouped.nc#/PRODUCT/longitude	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
-netcdf/netcdf4_grouped.nc#/PRODUCT/longitude	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
-netcdf/netcdf4_grouped.nc#/PRODUCT/longitude	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
-netcdf/netcdf4_grouped.nc#/PRODUCT/longitude	render/source/nearest	ok w=4 h=3 opaque=12	f4625bba5ffe2d5f
-netcdf/netcdf4_grouped.nc#/PRODUCT/qa_value	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
-netcdf/netcdf4_grouped.nc#/PRODUCT/qa_value	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
-netcdf/netcdf4_grouped.nc#/PRODUCT/qa_value	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
-netcdf/netcdf4_grouped.nc#/PRODUCT/qa_value	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
+netcdf/netcdf4_grouped.nc#PRODUCT/SUPPORT_DATA/surface_altitude	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/netcdf4_grouped.nc#PRODUCT/SUPPORT_DATA/surface_altitude	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
+netcdf/netcdf4_grouped.nc#PRODUCT/SUPPORT_DATA/surface_altitude	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_grouped.nc#PRODUCT/SUPPORT_DATA/surface_altitude	render/source/nearest	ok w=4 h=3 opaque=12	d1ecc498c68c3248
+netcdf/netcdf4_grouped.nc#PRODUCT/latitude	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/netcdf4_grouped.nc#PRODUCT/latitude	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
+netcdf/netcdf4_grouped.nc#PRODUCT/latitude	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_grouped.nc#PRODUCT/latitude	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
+netcdf/netcdf4_grouped.nc#PRODUCT/longitude	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/netcdf4_grouped.nc#PRODUCT/longitude	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
+netcdf/netcdf4_grouped.nc#PRODUCT/longitude	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_grouped.nc#PRODUCT/longitude	render/source/nearest	ok w=4 h=3 opaque=12	f4625bba5ffe2d5f
+netcdf/netcdf4_grouped.nc#PRODUCT/qa_value	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
+netcdf/netcdf4_grouped.nc#PRODUCT/qa_value	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1
+netcdf/netcdf4_grouped.nc#PRODUCT/qa_value	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_grouped.nc#PRODUCT/qa_value	render/source/nearest	ok w=4 h=3 opaque=12	77b0b29e0e26ce58
 netcdf/netcdf4_hdf5_dummy.nc	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/netcdf4_huge_attributes.nc	file	parsed=true fields=0	fc2e409795c31cf7
 netcdf/netcdf4_large_sparse.nc	file	parsed=true fields=1	fc2e3f9795c31b44
@@ -2647,10 +2647,10 @@ netcdf/netcdf_values_no_degrees.nc#XLONG	combine/a_minus_b/render/source/nearest
 netcdf/netcdf_values_no_degrees.nc#XLONG	meta	family=lambert ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,bilinear,source_view	e9d635f999f695be
 netcdf/netcdf_values_no_degrees.nc#XLONG	render/equirectangular/nearest	ok w=720 h=540 opaque=384585	02309b2a25cd5a59
 netcdf/netcdf_values_no_degrees.nc#XLONG	render/source/nearest	ok w=4 h=3 opaque=12	c2c13d4697840605
-netcdf/netcdf_values_no_degrees.nc#attributed	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
-netcdf/netcdf_values_no_degrees.nc#attributed	meta	family=unresolved err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
-netcdf/netcdf_values_no_degrees.nc#attributed	render/equirectangular/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
-netcdf/netcdf_values_no_degrees.nc#attributed	render/source/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to #	d29412baa428b914
+netcdf/netcdf_values_no_degrees.nc#attributed	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to # (at variable "attributed")	01cf772276cc8b11
+netcdf/netcdf_values_no_degrees.nc#attributed	meta	family=unresolved err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to # (at variable "attributed")	01cf772276cc8b11
+netcdf/netcdf_values_no_degrees.nc#attributed	render/equirectangular/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to # (at variable "attributed")	01cf772276cc8b11
+netcdf/netcdf_values_no_degrees.nc#attributed	render/source/nearest	err: parse error: coordinate "lat" holds latitudes from # to #, past the poles, so the slices it spans cannot be placed: a latitude lies within -# to # (at variable "attributed")	01cf772276cc8b11
 netcdf/netcdf_values_no_degrees.nc#bare	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
 netcdf/netcdf_values_no_degrees.nc#bare	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	7a776d8cde9dfe1d
 netcdf/netcdf_values_no_degrees.nc#bare	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
@@ -2668,36 +2668,36 @@ netcdf/netcdf_values_no_degrees.nc#section	meta	family=source ni=3 nj=2 reprojec
 netcdf/netcdf_values_no_degrees.nc#section	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
 netcdf/netcdf_values_no_degrees.nc#section	render/source/nearest	ok w=3 h=2 opaque=6	f9db1517210ba71f
 netcdf/non_finite_coordinates.nc	file	parsed=true fields=5	fc2e3b9795c31478
-netcdf/non_finite_coordinates.nc#all_nan	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	d8379ffc5b669e40
-netcdf/non_finite_coordinates.nc#all_nan	meta	family=unresolved err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	d8379ffc5b669e40
-netcdf/non_finite_coordinates.nc#all_nan	render/equirectangular/nearest	err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	d8379ffc5b669e40
-netcdf/non_finite_coordinates.nc#all_nan	render/source/nearest	err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	d8379ffc5b669e40
-netcdf/non_finite_coordinates.nc#hole	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	e2058a08da84ff71
-netcdf/non_finite_coordinates.nc#hole	meta	family=unresolved err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	e2058a08da84ff71
-netcdf/non_finite_coordinates.nc#hole	render/equirectangular/nearest	err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	e2058a08da84ff71
-netcdf/non_finite_coordinates.nc#hole	render/source/nearest	err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	e2058a08da84ff71
-netcdf/non_finite_coordinates.nc#infinite_end	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	3f44359d57ec293f
-netcdf/non_finite_coordinates.nc#infinite_end	meta	family=unresolved err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	3f44359d57ec293f
-netcdf/non_finite_coordinates.nc#infinite_end	render/equirectangular/nearest	err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	3f44359d57ec293f
-netcdf/non_finite_coordinates.nc#infinite_end	render/source/nearest	err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	3f44359d57ec293f
-netcdf/non_finite_coordinates.nc#masked	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	1285698b98e7af8d
-netcdf/non_finite_coordinates.nc#masked	meta	family=unresolved err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	1285698b98e7af8d
-netcdf/non_finite_coordinates.nc#masked	render/equirectangular/nearest	err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	1285698b98e7af8d
-netcdf/non_finite_coordinates.nc#masked	render/source/nearest	err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite	1285698b98e7af8d
+netcdf/non_finite_coordinates.nc#all_nan	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "all_nan")	01dff76ef89e6f73
+netcdf/non_finite_coordinates.nc#all_nan	meta	family=unresolved err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "all_nan")	01dff76ef89e6f73
+netcdf/non_finite_coordinates.nc#all_nan	render/equirectangular/nearest	err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "all_nan")	01dff76ef89e6f73
+netcdf/non_finite_coordinates.nc#all_nan	render/source/nearest	err: parse error: coordinate "lat_nan" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "all_nan")	01dff76ef89e6f73
+netcdf/non_finite_coordinates.nc#hole	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "hole")	23380d8be052d3de
+netcdf/non_finite_coordinates.nc#hole	meta	family=unresolved err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "hole")	23380d8be052d3de
+netcdf/non_finite_coordinates.nc#hole	render/equirectangular/nearest	err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "hole")	23380d8be052d3de
+netcdf/non_finite_coordinates.nc#hole	render/source/nearest	err: parse error: coordinate "lat_hole" holds NaN at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "hole")	23380d8be052d3de
+netcdf/non_finite_coordinates.nc#infinite_end	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "infinite_end")	76ee09b2efbb205c
+netcdf/non_finite_coordinates.nc#infinite_end	meta	family=unresolved err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "infinite_end")	76ee09b2efbb205c
+netcdf/non_finite_coordinates.nc#infinite_end	render/equirectangular/nearest	err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "infinite_end")	76ee09b2efbb205c
+netcdf/non_finite_coordinates.nc#infinite_end	render/source/nearest	err: parse error: coordinate "lon_inf" holds inf at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "infinite_end")	76ee09b2efbb205c
+netcdf/non_finite_coordinates.nc#masked	combine/a_minus_b/render/source/nearest	err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "masked")	9ae9ca7d4a58381b
+netcdf/non_finite_coordinates.nc#masked	meta	family=unresolved err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "masked")	9ae9ca7d4a58381b
+netcdf/non_finite_coordinates.nc#masked	render/equirectangular/nearest	err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "masked")	9ae9ca7d4a58381b
+netcdf/non_finite_coordinates.nc#masked	render/source/nearest	err: parse error: coordinate "lat_fill" holds a fill value at index #, so the slices it spans cannot be placed: a coordinate's values must all be present and finite (at variable "masked")	9ae9ca7d4a58381b
 netcdf/non_finite_coordinates.nc#placed	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	792595dbd880602e
 netcdf/non_finite_coordinates.nc#placed	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear,source_view	e6afd50a7ec472bb
 netcdf/non_finite_coordinates.nc#placed	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	855ac7094b356c90
 netcdf/non_finite_coordinates.nc#placed	render/source/nearest	ok w=4 h=3 opaque=12	43e28532cb232182
 netcdf/numrecs_huge_cdf1.nc	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/numrecs_huge_cdf1.nc#v	combine/a_minus_b/render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size #	d04cab31f57436d1
+netcdf/numrecs_huge_cdf1.nc#v	combine/a_minus_b/render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size # (at variable "v")	196ea6b649d8db6f
 netcdf/numrecs_huge_cdf1.nc#v	meta	family=source ni=1 nj=60000000 reprojectable=false supports=source_view	b813fb8879c337f7
-netcdf/numrecs_huge_cdf1.nc#v	render/equirectangular/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size #	d04cab31f57436d1
-netcdf/numrecs_huge_cdf1.nc#v	render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size #	d04cab31f57436d1
+netcdf/numrecs_huge_cdf1.nc#v	render/equirectangular/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size # (at variable "v")	196ea6b649d8db6f
+netcdf/numrecs_huge_cdf1.nc#v	render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size # (at variable "v")	196ea6b649d8db6f
 netcdf/numrecs_huge_cdf5.nc	file	parsed=true fields=1	fc2e3f9795c31b44
-netcdf/numrecs_huge_cdf5.nc#v	combine/a_minus_b/render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size #	0179d451082c9fac
+netcdf/numrecs_huge_cdf5.nc#v	combine/a_minus_b/render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size # (at variable "v")	bc0ebf06f779fa36
 netcdf/numrecs_huge_cdf5.nc#v	meta	family=source ni=1 nj=60000000 reprojectable=false supports=source_view	b813fb8879c337f7
-netcdf/numrecs_huge_cdf5.nc#v	render/equirectangular/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size #	0179d451082c9fac
-netcdf/numrecs_huge_cdf5.nc#v	render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size #	0179d451082c9fac
+netcdf/numrecs_huge_cdf5.nc#v	render/equirectangular/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size # (at variable "v")	bc0ebf06f779fa36
+netcdf/numrecs_huge_cdf5.nc#v	render/source/nearest	err: parse error: variable "v": the region ends at byte #, which exceeds source size # (at variable "v")	bc0ebf06f779fa36
 netcdf/numrecs_streaming_cdf1.nc	file	parsed=true fields=1	fc2e3f9795c31b44
 netcdf/numrecs_streaming_cdf1.nc#v	combine/a_minus_b/render/source/nearest	ok w=1 h=2 opaque=2	c0144a6192cc6d04
 netcdf/numrecs_streaming_cdf1.nc#v	meta	family=source ni=1 nj=2 reprojectable=false supports=source_view	f1b3dd2807ac3ee1

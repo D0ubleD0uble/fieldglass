@@ -142,10 +142,11 @@ or `Grib2File`; a `NetcdfFile`; or the addon's own `ZarrStore`, not
 are one type, `GribFile<B>`, whose `bytes` are what an edition keeps beside the
 session: GRIB1 its file, for the `setP1` edit, and GRIB2 nothing (#1933). A
 GRIB file is a `fieldglass::Session` plus the
-value memo the extension's repaint loop needs (ADR-0011), bounded as the NetCDF
-and Zarr memos are (#1803); a NetCDF file keeps
-its own reader and dataset view, a plane memo and the curvilinear index cache;
-a Zarr store is a `Session` plus a slice memo (#1273). Each also keeps a
+value memo the extension's repaint loop needs (ADR-0011), bounded as the Zarr
+memo is (#1803); a Zarr store is a `Session` plus a slice memo (#1273); and a
+NetCDF file is a Zarr store's handle over its own `Session`, plus the header
+reader its `metadata()` page reads (#1807). The session and the reader share
+one copy of the bytes. Each also keeps a
 `fieldglass::WarpMemo`, the last warp's pixel-to-cell map, so a repaint that
 changes only the colors, or the field on the same grid, does not warp again
 (#1233), and a probe reads the cell from it (#1313). A probe that map does not
@@ -172,15 +173,17 @@ classDiagram
         -B bytes
     }
     class NetcdfFile {
-        -DatasetView view
-        -Mutex~PlaneMemo~ planes
+        -NetcdfReader reader
     }
-    class ZarrStore
+    class ZarrStore {
+        -Mutex~SliceMemo~ slices
+    }
     Handle *-- GribFile
     Handle *-- NetcdfFile
     Handle *-- ZarrStore
     GribFile *-- Session
     ZarrStore *-- Session
+    NetcdfFile *-- ZarrStore
     NetcdfFile *-- NetcdfReader
     Handle ..> DecodedGrid : decode, decodeSlice
     Handle ..> RenderedGrid : renderGrid

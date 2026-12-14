@@ -52191,6 +52191,124 @@
       }
     },
     {
+      "id": "curvilinear/decode_slice/south_to_north",
+      "fixture": "fieldglass-netcdf/tests/fixtures/rtofs_tripolar_arctic.nc",
+      "op": "decodeSlice",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": 0,
+        "yDim": 1,
+        "xDim": 2,
+        "sliceIndices": [
+          0,
+          0,
+          0
+        ],
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "dtype": "f32",
+        "georef": {
+          "affine": null,
+          "boundsLonlat": [
+            81.96804809570314,
+            89.97772216796568,
+            29.119995117187514,
+            299.1199951171875
+          ],
+          "corners": null,
+          "kind": "lookup",
+          "label": "curvilinear",
+          "ni": 260,
+          "nj": 200,
+          "periodicX": false,
+          "placement": "placed",
+          "pointsPerRow": null,
+          "proj4": "+proj=longlat +R=6371229 +no_defs",
+          "reprojectable": true,
+          "scan": {
+            "iNegative": false,
+            "jConsecutive": false,
+            "jPositive": true
+          },
+          "supports": {
+            "bilinear": false,
+            "contours": true,
+            "longCsv": true,
+            "sourceView": true,
+            "vectors": true,
+            "zonalMean": false
+          }
+        },
+        "len": 52000,
+        "maskLen": 52000,
+        "maskOnes": 52000,
+        "ni": 260,
+        "nj": 200,
+        "parameter": "ice_coverage",
+        "samples": [
+          {
+            "i": 0,
+            "m": 1,
+            "v": 0.9966973066329956
+          },
+          {
+            "i": 13000,
+            "m": 1,
+            "v": 0.9942335486412048
+          },
+          {
+            "i": 26000,
+            "m": 1,
+            "v": 0.9963133931159973
+          },
+          {
+            "i": 39000,
+            "m": 1,
+            "v": 0.9983091950416565
+          },
+          {
+            "i": 51999,
+            "m": 1,
+            "v": 0.9984438419342041
+          }
+        ],
+        "stats": {
+          "max": 1.0,
+          "min": 0.9750781655311584,
+          "validCount": 52000
+        },
+        "truncation": null,
+        "units": null
+      }
+    },
+    {
       "id": "ersst/decode_slice/short_slice_indices",
       "fixture": "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc",
       "op": "decodeSlice",

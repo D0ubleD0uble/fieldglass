@@ -2002,6 +2002,25 @@ pub fn cases() -> Vec<Case> {
         },
     });
 
+    // A curvilinear slice whose rows run south to north: RTOFS sea ice on its
+    // tripolar grid, latitudes rising with the row index. Its georef's `scan`
+    // says so (`jPositive: true`), read from the cell centers, and every host
+    // is held to it: the extension's NetCDF view flipped these alone until
+    // #1807.
+    out.push(Case {
+        id: "curvilinear/decode_slice/south_to_north".to_string(),
+        fixture: format!("{NC}rtofs_tripolar_arctic.nc"),
+        op: Op::DecodeSlice,
+        args: Args {
+            dtype: Some(Dtype::Auto),
+            variable: Some(0),
+            y_dim: Some(1),
+            x_dim: Some(2),
+            slice_indices: Some(vec![0, 0, 0]),
+            ..Args::default()
+        },
+    });
+
     // The two ways a slice request is refused on a file that has the variable
     // mode. One position per dimension, always: a short list is refused rather
     // than padded with zeros, which is how a viewer shows the first time step

@@ -161,9 +161,9 @@ pub struct SlicePlacement {
     /// CF projected domain has absorbed its direction into signed spacings and
     /// corner pinning, and a cell list has no axis to read an order from — for
     /// those this is `None`, which is a different answer from "north-down" and
-    /// the reason it is an `Option`. A host reporting the row order should say
-    /// nothing rather than guess, even though both spellings drive the same
-    /// north-down default downstream.
+    /// the reason it is an `Option`. `slice_placement` reads no order from a
+    /// cell list; the `fieldglass` session reads a lookup grid's row order
+    /// from its cell centers and states it there.
     pub scan: Option<Scan>,
 }
 
