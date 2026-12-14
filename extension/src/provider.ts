@@ -18,6 +18,11 @@ import {
   formatByteSize,
   inventoryHtml,
   reasonLine,
+  isStringList,
+  STRING_LIST_CSS,
+  stringListHtml,
+  type AttributeStrings,
+  visibleTextHtml,
   type Inventory,
   type InventoryRow,
   type InventorySection,
@@ -40,6 +45,7 @@ import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from
 import {
   loadNative,
   nativeBinaryName,
+  type AttributeMeta,
   type AxisValues,
   type CombineOp,
   type ColorRange,
@@ -4451,6 +4457,12 @@ function renderContentsBody(inv: Inventory): string {
   return parts.join("\n");
 }
 
+/** An attribute's strings as the pages show them (#1733). Guarded, as a
+ *  page written from an older addon's metadata has no such fields. */
+function attributeStrings(a: AttributeMeta): AttributeStrings {
+  return { elements: a.elements ?? [], count: a.elementCount ?? 0 };
+}
+
 function renderDatasetBody(d: DatasetMeta): string {
   // Long attribute strings are common in CF-Convention NetCDF files, and a
   // `history` can run to thousands of characters. A row shows the first
@@ -4464,22 +4476,33 @@ function renderDatasetBody(d: DatasetMeta): string {
   // A value past ATTR_FULL_LIMIT is cut there, and a note gives the size of
   // the whole: its UTF-8 size as shown here (a number array is its decimal
   // text, a multi-string its CDL form), not necessarily the file's bytes (#1572).
-  const fullText = (s: string): string => {
-    if (s.length <= ATTR_FULL_LIMIT) return escapeHtml(s);
-    return escapeHtml(cutAtCharacter(s, ATTR_FULL_LIMIT))
+  const fullText = (s: string, html: (t: string) => string): string => {
+    if (s.length <= ATTR_FULL_LIMIT) return html(s);
+    return html(cutAtCharacter(s, ATTR_FULL_LIMIT))
       + `<span class="long-value-cut">… (${formatByteSize(Buffer.byteLength(s, "utf8"))} in all)</span>`;
   };
-  const previewAttr = (s: string): string => {
-    if (!isLong(s)) return escapeHtml(s);
+  // An attribute's text (`marks`) has its invisible characters drawn, as a
+  // list's strings do (#1733), and a newline still breaks the line where the
+  // view wraps.
+  const previewAttr = (s: string, marks = false): string => {
+    const html = marks ? (t: string): string => visibleTextHtml(t, true) : escapeHtml;
+    if (!isLong(s)) return html(s);
     return `<details class="long-value"><summary>`
       + `<span class="long-value-less">Show less</span>`
-      + `<span class="long-value-preview">${escapeHtml(cutAtCharacter(s, ATTR_PREVIEW_LIMIT))}…</span></summary>`
-      + `<div class="long-value-full">${fullText(s)}</div></details>`;
+      + `<span class="long-value-preview">${html(cutAtCharacter(s, ATTR_PREVIEW_LIMIT))}…</span></summary>`
+      + `<div class="long-value-full">${fullText(s, html)}</div></details>`;
   };
   // The title a value's cell carries: the value itself, as before, for a short
   // one. A long one has none, which would only repeat a cut-off copy of what
   // opening the cell shows.
   const titleAttr = (s: string): string => (isLong(s) ? "" : ` title="${escapeHtml(s)}"`);
+  // An attribute's value: a list of several strings one element at a time
+  // (#1733), its one-line form, as `ncdump` prints it, kept for the cell's
+  // title; any other value as above.
+  const attrValue = (a: AttributeMeta): string => {
+    const strings = attributeStrings(a);
+    return isStringList(strings) ? stringListHtml(strings, true) : previewAttr(a.value, true);
+  };
   // How many of a variable's attributes its row lists before the rest go
   // behind "+N more", which opens to them.
   const ATTRS_PREVIEWED = 3;
@@ -4536,7 +4559,7 @@ function renderDatasetBody(d: DatasetMeta): string {
       <tr>
         <td>${escapeHtml(a.name)}</td>
         <td>${escapeHtml(a.ncType)}</td>
-        <td${titleAttr(a.value)}>${previewAttr(a.value)}</td>
+        <td${titleAttr(a.value)}>${attrValue(a)}</td>
       </tr>`).join("");
     sections.push(`
       <h2>Global attributes</h2>
@@ -4554,7 +4577,7 @@ function renderDatasetBody(d: DatasetMeta): string {
       const dims = v.dimensions.length > 0
         ? v.dimensions.map(escapeHtml).join(", ")
         : "—";
-      const attr = (a: { name: string; value: string }) => `${escapeHtml(a.name)}=${previewAttr(a.value)}`;
+      const attr = (a: AttributeMeta) => `${escapeHtml(a.name)}=${attrValue(a)}`;
       const rest = v.attributes.slice(ATTRS_PREVIEWED);
       const attrPreview = v.attributes.length === 0
         ? "—"
@@ -4860,9 +4883,9 @@ export function sliceInventory(
     const dimList = meta?.dimensions ?? info?.dims.map((d) => d.name) ?? [];
     const type = meta?.ncType ?? info?.dtype ?? null;
     const units = meta?.units ?? info?.units ?? null;
-    const details: Array<[string, string]> = [];
+    const details: Array<[string, string, AttributeStrings?]> = [];
     if (units) details.push(["Units", units]);
-    for (const a of meta?.attributes ?? []) details.push([a.name, a.value]);
+    for (const a of meta?.attributes ?? []) details.push([a.name, a.value, attributeStrings(a)]);
     // Listed, but a variable this build cannot read offers no Draw button:
     // every render of it would fail. It says which codec, and the read's
     // refusal is in its Details (#1136, #2057).
@@ -4929,6 +4952,7 @@ export function sliceInventory(
         target: null,
         name: a.name,
         meta: a.value,
+        strings: attributeStrings(a),
         reason: null,
         details: [],
       })),
@@ -5194,6 +5218,7 @@ export function renderHtml(
     .long-value-preview { white-space: normal; overflow-wrap: anywhere; }
     .long-value-cut { color: var(--vscode-descriptionForeground); }
     .long-value-less { color: var(--vscode-textLink-foreground); }
+    ${STRING_LIST_CSS}
     .long-value-full { white-space: pre-wrap; overflow-wrap: anywhere; width: 0; min-width: 100%; margin-top: 0.25rem; }
     /* Inline, so the "+N more" lines size against the cell, not the summary.
        Zero wide with min-width 100%, they wrap inside the column instead of
