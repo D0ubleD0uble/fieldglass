@@ -82,6 +82,49 @@ fn strides(values: usize) -> usize {
     values.div_ceil(STRIDE)
 }
 
+/// The sections of a GRIB2 message: (number, byte range).
+fn sections(message: &[u8]) -> Vec<(u8, std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let mut at = 16;
+    while &message[at..at + 4] != b"7777" {
+        let len = u32::from_be_bytes(message[at..at + 4].try_into().unwrap()) as usize;
+        out.push((message[at + 4], at..at + len));
+        at += len;
+    }
+    out
+}
+
+/// A one-message GRIB2 file of template 3.0 and 5.4 (IEEE 32-bit), with no
+/// bitmap, restated on an `ni x nj` grid: §3's point count, `Ni` and `Nj`, §5's
+/// value count, and a §7 of `ni * nj` values `0, 1, 2, ...`.
+fn restated_ieee32(message: &[u8], ni: u32, nj: u32) -> Vec<u8> {
+    let points = ni * nj;
+    let mut out = message[..16].to_vec();
+    for (n, range) in sections(message) {
+        let mut body = message[range.start + 5..range.end].to_vec();
+        match n {
+            3 => {
+                body[1..5].copy_from_slice(&points.to_be_bytes());
+                body[25..29].copy_from_slice(&ni.to_be_bytes());
+                body[29..33].copy_from_slice(&nj.to_be_bytes());
+            }
+            5 => {
+                assert_eq!(&body[4..6], &4u16.to_be_bytes(), "template 5.4");
+                body[0..4].copy_from_slice(&points.to_be_bytes());
+            }
+            7 => body = (0..points).flat_map(|v| (v as f32).to_be_bytes()).collect(),
+            _ => {}
+        }
+        out.extend_from_slice(&(body.len() as u32 + 5).to_be_bytes());
+        out.push(n);
+        out.extend_from_slice(&body);
+    }
+    out.extend_from_slice(b"7777");
+    let total = out.len() as u64;
+    out[8..16].copy_from_slice(&total.to_be_bytes());
+    out
+}
+
 /// Decode message 0 of a GRIB file; the count and the field.
 fn message(path: &str) -> (usize, Field) {
     let session = Session::open(fixture(path)).expect("opens");
@@ -150,6 +193,19 @@ fn grib2_checks_once_a_decode_and_once_a_run_of_values() {
         let (n, f) = message(&at(name));
         assert_eq!(n, 2 + strides((f.ni * f.nj) as usize), "{name}");
     }
+    // Fields of more than STRIDE values, so a block sized wrongly (in bytes
+    // rather than values, or many strides long) changes the count: the 32-bit
+    // IEEE fixture restated on a 100 x 50 grid, and a RAP JPEG 2000 field of
+    // 451 x 337.
+    let ieee = restated_ieee32(&fixture(&at("ieee32_regular_latlon.grib2")), 100, 50);
+    let session = Session::open(ieee).expect("opens");
+    let n = checks("IEEE 100 x 50", || {
+        session.decode(0, &DecodeOptions::default())
+    });
+    assert_eq!(n, 1 + strides(5000), "IEEE 100 x 50");
+    let (n, f) = message(&at("rap_jpeg2000_lambert.grib2"));
+    assert!(f.ni * f.nj > 16 * STRIDE as u32, "{} x {}", f.ni, f.nj);
+    assert_eq!(n, 2 + strides((f.ni * f.nj) as usize), "RAP JPEG 2000");
     // Run length: the start, the levels read, and the runs.
     assert_eq!(
         message(&at("runlength_regular_latlon.grib2")).0,
