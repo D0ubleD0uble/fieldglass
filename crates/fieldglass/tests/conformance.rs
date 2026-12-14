@@ -215,6 +215,22 @@ fn every_error_code_is_both_listed_and_reachable() {
 /// `latlon/decode_slice` asks a GRIB file the variable one, and the two `ersst`
 /// slices are a short `slice_indices` and a variable past the end of the list.
 const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
+    // Every refusal of `attach_grid`, one case each (#2083): GRIB2 with no
+    // coordinates, coordinates for no field here, one half twice in a file
+    // and across two calls, bytes that are not GRIB2 (junk, GRIB1, NetCDF),
+    // another center's, coordinates that place nothing, and a session over
+    // a container of variables (NetCDF, GeoTIFF).
+    "attach_grid/another_center",
+    "attach_grid/geotiff_session",
+    "attach_grid/grib1",
+    "attach_grid/junk_bytes",
+    "attach_grid/netcdf",
+    "attach_grid/netcdf_session",
+    "attach_grid/no_coordinates",
+    "attach_grid/no_matching_field",
+    "attach_grid/one_half_attached_twice",
+    "attach_grid/one_half_twice_in_a_file",
+    "attach_grid/places_nothing",
     // A call on a closed handle (#1203).
     "closed/decode",
     "closed/variables",
@@ -293,6 +309,13 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "icon/warp/sized",
     "icon/warp/sized_window",
     "icon/warp/window",
+    // The same field placed by its CLAT and CLON (#2083): one row of cells is
+    // a list, so its cells as stored are no picture and it has no cells to
+    // join. It warps (`icon_attached/warp/*`) and probes.
+    "icon_attached/contours/auto",
+    "icon_attached/contours/explicit",
+    "icon_attached/render/flipped",
+    "icon_attached/render/north_up",
     "latlon/decode_line",
     "latlon/decode_slice",
     // A slice over a 1-D coordinate holding NaN places nothing and is refused
@@ -585,6 +608,34 @@ fn assert_support_agrees(session: &fieldglass::Session, field: &fieldglass::Fiel
         zonal.as_ref().err(),
     );
     assert_bilinear_agrees(&source, &values, field, what);
+    // The cells as stored, through the session and through the pipeline the
+    // Node addon paints its `source` target with (#2083).
+    let painted = session.render(
+        field,
+        &fieldglass::PaletteOptions::default(),
+        fieldglass::Orientation::NorthUp,
+    );
+    assert_eq!(
+        supports.source_view,
+        Some(painted.is_ok()),
+        "{what}: supports.source_view = {:?} but render gave {:?}",
+        supports.source_view,
+        painted.as_ref().err(),
+    );
+    if field.georef.check_drawable().is_ok() {
+        let projected = fieldglass::render::project(
+            &source,
+            &values,
+            &fieldglass::render::RenderOptions::default(),
+        );
+        assert_eq!(
+            supports.source_view,
+            Some(projected.is_ok()),
+            "{what}: supports.source_view = {:?} but the source target gave {:?}",
+            supports.source_view,
+            projected.as_ref().err(),
+        );
+    }
 }
 
 /// `supports.bilinear` says whether choosing bilinear changes the map (#1225):
@@ -661,7 +712,7 @@ fn grid_support_agrees_with_the_operations_for_every_field_in_the_suite() {
     use conformance::Op;
 
     let mut seen = std::collections::BTreeSet::new();
-    let mut tally = [[0usize; 2]; 5];
+    let mut tally = [[0usize; 2]; 6];
     for case in cases() {
         // The corrupt-input cases address a field that does not open.
         if case.args.truncate.is_some() || case.args.short_read.is_some() {
@@ -670,9 +721,21 @@ fn grid_support_agrees_with_the_operations_for_every_field_in_the_suite() {
         let Ok(bytes) = read(&case.fixture) else {
             continue;
         };
-        let Ok(session) = fieldglass::Session::open(bytes) else {
+        let Ok(mut session) = fieldglass::Session::open(bytes) else {
             continue;
         };
+        // The files a case attaches place its field (#420), and a case that
+        // attaches none of its own grid is the unplaced field's.
+        let mut attached = String::new();
+        for more in case.args.attach.iter().flatten() {
+            attached.push_str(&format!("+{more}"));
+            if session
+                .attach_grid(read(more).expect("an attached fixture"))
+                .is_err()
+            {
+                attached.push('!');
+            }
+        }
         let options = fieldglass::DecodeOptions::new(fieldglass::Dtype::F64);
         let (key, field) = match case.op {
             Op::DecodeSlice => {
@@ -691,7 +754,7 @@ fn grid_support_agrees_with_the_operations_for_every_field_in_the_suite() {
                 )
             }
             _ if session.addressing() == fieldglass::Addressing::Messages => {
-                let key = format!("{}#{}", case.fixture, case.args.index);
+                let key = format!("{}{attached}#{}", case.fixture, case.args.index);
                 (key, session.decode(case.args.index, &options))
             }
             _ => continue,
@@ -712,9 +775,16 @@ fn grid_support_agrees_with_the_operations_for_every_field_in_the_suite() {
         }
         assert_support_agrees(&session, &field, &key);
         let s = field.georef.supports;
-        for (k, on) in [s.contours, s.vectors, s.long_csv, s.zonal_mean, s.bilinear]
-            .into_iter()
-            .enumerate()
+        for (k, on) in [
+            s.contours,
+            s.vectors,
+            s.long_csv,
+            s.zonal_mean,
+            s.bilinear,
+            s.source_view == Some(true),
+        ]
+        .into_iter()
+        .enumerate()
         {
             tally[k][usize::from(on)] += 1;
         }
@@ -724,9 +794,16 @@ fn grid_support_agrees_with_the_operations_for_every_field_in_the_suite() {
         "only {} fields in the suite decoded",
         seen.len()
     );
-    for (k, name) in ["contours", "vectors", "long_csv", "zonal_mean", "bilinear"]
-        .iter()
-        .enumerate()
+    for (k, name) in [
+        "contours",
+        "vectors",
+        "long_csv",
+        "zonal_mean",
+        "bilinear",
+        "source_view",
+    ]
+    .iter()
+    .enumerate()
     {
         assert!(
             tally[k][0] > 0 && tally[k][1] > 0,
@@ -780,6 +857,8 @@ fn a_space_view_is_placed_and_takes_no_point_operation() {
         // view is a formula grid, not a list of cell centers (#1225).
         let mut blends_only = fieldglass::GridSupport::default();
         blends_only.bilinear = true;
+        // And it paints as stored, in its own scan angles.
+        blends_only.source_view = Some(true);
         assert_eq!(field.georef.supports, blends_only, "{file}");
         assert_support_agrees(&session, &field, file);
         assert_refusals_name_the_family(&session, &field, file);

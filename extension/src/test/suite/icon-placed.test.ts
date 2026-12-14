@@ -12,7 +12,7 @@ import * as os from "os";
 import * as path from "path";
 
 import { loadNative } from "../../native";
-import { extensionPath, isType, openEditor, openReal, provider } from "./real-panel";
+import { extensionPath, isType, openEditor, openReal, pageNumberOf, provider } from "./real-panel";
 
 const FIXTURES = path.join(extensionPath(), "..", "crates", "fieldglass-grib2", "tests", "fixtures");
 
@@ -33,6 +33,8 @@ suite("An ICON field with its coordinates in the file is drawn (#420)", () => {
     handle.attachGrid(fixture("icon_d2_clon.grib2"));
     const info = handle.message(0);
     assert.strictEqual(info.placement, "placed");
+    // Its cells as stored are no picture of it (#2083).
+    assert.strictEqual(info.supports.sourceView, false);
     assert.strictEqual(info.grid?.kind, "lookup");
     const geometry = (info.grid as unknown as { geometry: Record<string, unknown> }).geometry;
     assert.strictEqual(geometry.kind, "unstructured");
@@ -61,11 +63,40 @@ suite("An ICON field with its coordinates in the file is drawn (#420)", () => {
       );
       const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 2 }));
       try {
-        await panel.waitSent(isType("gridReady"), 0, "the ICON field's render");
+        const ready = await panel.waitSent(isType("gridReady"), 0, "the ICON field's render");
         assert.ok(
           !panel.sent.some((m) => m && m.type === "gridError"),
           `no refusal: ${JSON.stringify(panel.sent.find((m) => m && m.type === "gridError"))}`,
         );
+        // Its cells as stored are a list, not a picture (#2083), so it is
+        // drawn on a map, sized from its cell count and extent rather than
+        // as one row of 542,040 pixels.
+        assert.strictEqual(ready.options.projection, "equirectangular");
+        assert.deepStrictEqual([ready.width, ready.height], [941, 576]);
+        assert.ok(
+          !panel.html().includes('<option value="source">'),
+          "the picker offers no source view for a list of cells",
+        );
+        // A page that asks for the source view all the same, as one restored
+        // from a state saved on another field would, is drawn on the map.
+        const from = panel.sent.length;
+        await panel.sendAsPage({
+          type: "rerenderRequest",
+          page: pageNumberOf(panel.html()),
+          seq: 901,
+          options: { projection: "source" },
+        });
+        const asked = await panel.waitSent(
+          (m) => m && (m.type === "gridReady" || m.type === "gridError") && m.seq === 901,
+          from,
+          "the render asked for in the source view",
+        );
+        assert.strictEqual(asked.type, "gridReady", `no refusal: ${JSON.stringify(asked.error)}`);
+        assert.strictEqual(asked.options.projection, "equirectangular");
+        // And the picker shows the map it is drawn on, selected.
+        const page = await panel.drive([]);
+        assert.strictEqual(page.projection, "equirectangular", "the picker shows the map it is drawn in");
+        assert.ok(!page.projectionOffers.includes("source"), "and offers no source view");
       } finally {
         panel.dispose();
       }

@@ -465,7 +465,10 @@ fn polar_stereo_on_an_earth_of(radius_m: u32) -> Vec<u8> {
 /// one cell of the declared Earth, not somewhere the edit moved it.
 #[test]
 fn a_polar_grid_on_an_earth_smaller_than_one_cell_is_unplaceable() {
-    let none = fieldglass::GridSupport::default();
+    // No operation that needs a position; its cells as stored still paint
+    // in its own grid coordinates.
+    let mut none = fieldglass::GridSupport::default();
+    none.source_view = Some(true);
     let session = Session::open(polar_stereo_on_an_earth_of(80_000)).expect("opens");
     let info = session.message(0).expect("message 0");
     let grid = info.grid.as_ref().expect("a GRIB2 message declares a grid");

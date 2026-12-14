@@ -433,8 +433,15 @@ export const MAP_PROJECTIONS: ReadonlyArray<{ value: string; label: string }> = 
   { value: "equal_earth", label: "Equal Earth" },
 ];
 
-/** The projection picker's options: the source view always, and the map
- *  targets only for a field that can be reprojected.
+/** The projection picker's options: the source view, and the map targets
+ *  only for a field that can be reprojected.
+ *
+ *  The source view is left out for a field whose cells as stored are no
+ *  picture of it (`supports.sourceView` is `false`), such as an ICON field
+ *  placed by its CLAT and CLON, which is a list of cells (#2083). Such a
+ *  field reprojects, so the maps are offered in its place. A field that can't
+ *  be reprojected keeps the source view whatever it says, so the picker is
+ *  never empty.
  *
  *  Built here for the panel's first HTML and again by the panel script each
  *  time a slice render says the answer changed (#822), so the two cannot offer
@@ -443,12 +450,20 @@ export const MAP_PROJECTIONS: ReadonlyArray<{ value: string; label: string }> = 
 export function projectionOptionsHtml(
   targets: ReadonlyArray<{ value: string; label: string }>,
   reprojectable: boolean,
+  sourceView: boolean | null | undefined = true,
 ): string {
-  let html = '<option value="source">Source projection</option>';
+  let html = offersSourceView(reprojectable, sourceView) ? '<option value="source">Source projection</option>' : "";
   if (reprojectable) {
     for (const t of targets) html += '<option value="' + t.value + '">' + t.label + "</option>";
   }
   return html;
+}
+
+/** Whether the picker offers the source view: every field but one that
+ *  reprojects and whose cells as stored are no picture of it (#2083). A
+ *  `sourceView` that is not stated is taken as offered. */
+export function offersSourceView(reprojectable: boolean, sourceView: boolean | null | undefined): boolean {
+  return sourceView !== false || !reprojectable;
 }
 
 /** The projection `<select>`, moved to a slice render's answer to whether it
@@ -460,21 +475,33 @@ export function projectionOptionsHtml(
  *  line (#1036), and holds the target it moved off for the next slice that
  *  takes it (#1099).
  *
+ *  They are rebuilt too when the source view comes or goes: a field whose
+ *  cells as stored are a list (`supports.sourceView` is `false`, #2083) offers
+ *  the maps alone, and a selection on the source view moves to the first map,
+ *  which is what the provider drew it in.
+ *
  *  Returns the new `offered`, and whether the selection moved. Takes its
  *  element as an argument, so a test can run it against a stand-in. */
 export function applyReprojectable(
   projection: { value: string; innerHTML: string; options: ArrayLike<{ value: string }> } | null,
-  sliceGrid: { reprojectable: boolean },
+  sliceGrid: { reprojectable: boolean; supports?: { sourceView?: boolean | null } | null },
   offered: boolean,
   targets: ReadonlyArray<{ value: string; label: string }>,
 ): { offered: boolean; moved: boolean } {
   const reprojectable = sliceGrid.reprojectable === true;
+  const sourceView = sliceGrid.supports?.sourceView;
   let moved = false;
-  if (projection && reprojectable !== offered) {
+  // The source view comes and goes with a field that is a list of cells
+  // (#2083), which the select says by holding it or not.
+  const sourceOffered = projection !== null && Array.from(projection.options).some((o) => o.value === "source");
+  if (projection && (reprojectable !== offered || offersSourceView(reprojectable, sourceView) !== sourceOffered)) {
     const keep = projection.value;
-    projection.innerHTML = projectionOptionsHtml(targets, reprojectable);
-    const still = Array.from(projection.options).some((o) => o.value === keep);
-    projection.value = still ? keep : "source";
+    projection.innerHTML = projectionOptionsHtml(targets, reprojectable, sourceView);
+    const options = Array.from(projection.options);
+    const still = options.some((o) => o.value === keep);
+    // What the provider drew it in: the source view where it is offered,
+    // otherwise the first map.
+    projection.value = still ? keep : options.some((o) => o.value === "source") ? "source" : options[0]?.value ?? "source";
     moved = !still;
   }
   return { offered: reprojectable, moved };

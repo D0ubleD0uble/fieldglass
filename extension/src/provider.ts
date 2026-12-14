@@ -1783,11 +1783,14 @@ export class FieldglassEditorProvider
           handleGone: true,
         };
       }
+      // A message whose cells as stored are no picture of it is drawn on a
+      // map (#2083), and the answer says so, so the picker follows.
+      const drawnWith = onAMapWhereNeeded(options, drawn.supports);
       try {
         // A difference map combines this message (A) with the chosen message
         // (B); otherwise a plain single-field render. Both return the same
         // paint-ready RGBA, so the panel displays them identically.
-        const rendered = await this.renderOnce(lastDrawn, reader, messageTarget(drawn.index, compare), options, signal);
+        const rendered = await this.renderOnce(lastDrawn, reader, messageTarget(drawn.index, compare), drawnWith, signal);
         // The panel may have closed meanwhile, and its title is then gone.
         signal.throwIfAborted();
         // Named again once the file can be read (#1388).
@@ -1795,7 +1798,7 @@ export class FieldglassEditorProvider
         setTitle(title);
         drawnMessage = drawn;
         return {
-          ...buildGridReadyMessage(rendered, drawn, options, { kind: "message", name: source }),
+          ...buildGridReadyMessage(rendered, drawn, drawnWith, { kind: "message", name: source }),
           ...ask,
           ...picked,
           // The rider this map combined with, which the probe, the contours
@@ -2637,10 +2640,14 @@ export class FieldglassEditorProvider
       // onto it — is drawn in the source view, and the answer goes back with
       // the render so the picker follows.
       const grid = gridOf(reader, spec);
-      const options: RenderOptions =
+      // And a slice whose cells as stored are no picture of it is drawn on a
+      // map instead (#2083).
+      const options: RenderOptions = onAMapWhereNeeded(
         grid?.reprojectable || requested.projection === "source"
           ? requested
-          : { ...requested, projection: "source" };
+          : { ...requested, projection: "source" },
+        grid?.reprojectable ? grid.supports : null,
+      );
       try {
         // A difference map combines this slice (A) with a second slice (B) —
         // the same or another variable at its own indices; otherwise a plain
@@ -3802,6 +3809,17 @@ export interface OverlayLayerPayload {
  * hands in a `Buffer` (a test, a future host) cannot reintroduce that. Pinned
  * by `render.test.ts`.
  */
+/** `options`, drawn on the first map in place of the source view when the
+ *  field's cells as stored are no picture of it: a list of cells, such as an
+ *  ICON field placed by its CLAT and CLON, whose source view Rust refuses
+ *  (`supports.sourceView` is `false`, #2083). Such a field reprojects. Any
+ *  other request is returned as it is. */
+export function onAMapWhereNeeded(options: RenderOptions, supports: GridSupport | null | undefined): RenderOptions {
+  return options.projection === "source" && supports?.sourceView === false
+    ? { ...options, projection: "equirectangular" }
+    : options;
+}
+
 /** The closed set of projection strings the picker can emit and the Rust
  *  side accepts. Pinned by `resolveRerenderOptions` so adding a target to
  *  the picker without listing it here can't silently snap back to `source`. */
