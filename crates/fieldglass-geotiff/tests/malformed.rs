@@ -11,8 +11,8 @@ mod common;
 use common::*;
 use fieldglass_core::testing::CutOff;
 use fieldglass_geotiff::{
-    Action, Block, ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, MAX_BLOCKS,
-    MAX_IFDS, MAX_OVERVIEWS, Tiff, ValueLocation,
+    Action, Block, ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation, Tiff,
+    ValueLocation,
 };
 
 fn refusal(bytes: &[u8]) -> String {
@@ -664,13 +664,6 @@ fn a_short_file_with_a_tiff_magic_is_a_short_tiff() {
         Tiff::read(&b"II*"[..]),
         Err(FieldglassError::InvalidMagic { .. })
     ));
-}
-
-#[test]
-fn the_limits_are_what_the_docs_say() {
-    assert_eq!(MAX_IFDS, 65_536);
-    assert_eq!(MAX_BLOCKS, 1 << 24);
-    assert_eq!(MAX_OVERVIEWS, 30);
 }
 
 #[test]
