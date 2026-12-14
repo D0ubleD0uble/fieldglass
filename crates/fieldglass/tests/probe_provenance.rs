@@ -111,31 +111,19 @@ fn a_spectral_field_is_synthesized_at_the_truncation_it_carries() {
     for (path, origin) in [
         (
             format!("{GRIB1}/spectral_simple_t63.grib1"),
-            ValueOrigin::Synthesized {
-                truncation: 63,
-                declared: 63,
-            },
+            ValueOrigin::synthesized(63, 63),
         ),
         (
             format!("{GRIB2}/spectral_complex_t63.grib2"),
-            ValueOrigin::Synthesized {
-                truncation: 63,
-                declared: 63,
-            },
+            ValueOrigin::synthesized(63, 63),
         ),
         (
             format!("{GRIB1}/spectral_simple_t383.grib1"),
-            ValueOrigin::Synthesized {
-                truncation: 359,
-                declared: 383,
-            },
+            ValueOrigin::synthesized(359, 383),
         ),
         (
             format!("{GRIB2}/spectral_simple_t383.grib2"),
-            ValueOrigin::Synthesized {
-                truncation: 359,
-                declared: 383,
-            },
+            ValueOrigin::synthesized(359, 383),
         ),
     ] {
         let s = session(&path);
@@ -153,7 +141,7 @@ fn a_spectral_field_is_synthesized_at_the_truncation_it_carries() {
         // grid carries does not.
         assert_eq!(
             probe.full_detail.is_some(),
-            matches!(probe.provenance.sources[0].origin, ValueOrigin::Synthesized { truncation, declared } if truncation < declared),
+            matches!(probe.provenance.sources[0].origin, ValueOrigin::Synthesized { truncation, declared, .. } if truncation < declared),
             "{path}"
         );
     }
@@ -282,10 +270,7 @@ fn a_combined_probe_says_how_each_side_was_obtained() {
         .probe_combined(0, 0, CombineOp::Difference, lat, lon)
         .expect("aligned")
         .expect("hit");
-    let synthesized = ValueOrigin::Synthesized {
-        truncation: 359,
-        declared: 383,
-    };
+    let synthesized = ValueOrigin::synthesized(359, 383);
     assert_eq!(
         probe.provenance.sources,
         vec![

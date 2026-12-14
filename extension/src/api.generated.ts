@@ -3456,7 +3456,7 @@ export interface Probe {
  * How a probe chose the cell it read (#1973).
  *
  * A host should keep a fallback wording, since a later release may add a
- * variant, such as an interpolation.
+ * variant, such as an interpolation, which may carry data.
  */
 export type ProbeMethod =
   /**
@@ -4459,6 +4459,8 @@ export type ValueOrigin =
    * coefficients onto the global lat/lon grid. No grid point of the
    * file holds the value: it is the sum of the waves up to
    * `truncation` at the cell's point.
+   *
+   * A later release may add a field.
    */
   | {
     kind: "synthesized";

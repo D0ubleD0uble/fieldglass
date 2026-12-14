@@ -3350,11 +3350,12 @@ impl Session {
     fn origin_at(&self, i: usize) -> ValueOrigin {
         // The truncation the map carries: the declared one, or the band
         // limit `message_truncation` names when it is lower.
-        let synthesized = |declared: u32| ValueOrigin::Synthesized {
-            truncation: self
-                .message_truncation(i)
-                .map_or(declared, |t| t.truncated_to),
-            declared,
+        let synthesized = |declared: u32| {
+            ValueOrigin::synthesized(
+                self.message_truncation(i)
+                    .map_or(declared, |t| t.truncated_to),
+                declared,
+            )
         };
         match &self.reader {
             #[cfg(feature = "grib1")]

@@ -2260,6 +2260,9 @@ api_type! {
         /// coefficients onto the global lat/lon grid. No grid point of the
         /// file holds the value: it is the sum of the waves up to
         /// `truncation` at the cell's point.
+        ///
+        /// A later release may add a field.
+        #[non_exhaustive]
         Synthesized {
             /// The truncation `T` the values carry: `declared`, or lower when
             /// the map is band-limited (#637), as [`Field::truncation`] then
@@ -2281,8 +2284,8 @@ api_type! {
     /// How a probe chose the cell it read (#1973).
     ///
     /// A host should keep a fallback wording, since a later release may add a
-    /// variant, such as an interpolation.
-    #[derive(Copy, Eq)]
+    /// variant, such as an interpolation, which may carry data.
+    #[derive(Eq)]
     #[serde(rename_all = "snake_case")]
     pub enum ProbeMethod {
         /// The one cell nearest the point, its value unchanged. Every probe
@@ -2670,6 +2673,18 @@ impl Values {
 }
 
 /// The core label, as the wire type every host binds (#637).
+impl ValueOrigin {
+    /// Synthesized from spectral coefficients up to `truncation`, from a
+    /// message that declares `declared`.
+    #[must_use]
+    pub const fn synthesized(truncation: u32, declared: u32) -> Self {
+        Self::Synthesized {
+            truncation,
+            declared,
+        }
+    }
+}
+
 impl ProbeSource {
     /// A field of origin `origin`, `masked` or not at the cell read.
     #[must_use]

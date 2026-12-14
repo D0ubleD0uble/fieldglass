@@ -186,8 +186,8 @@ suite("Every probe readout says how its value was obtained (#1973)", function ()
     const cell = "nearest cell (i=212, j=88)";
     assert.strictEqual(composeProbeProvenance(at([{ origin: { kind: "decoded" }, masked: false }])), `${cell} · decoded`);
     assert.strictEqual(
-      composeProbeProvenance(at([{ origin: { kind: "synthesized", truncation: 639, declared: 639 }, masked: false }])),
-      `${cell} · synthesized at full detail (T639)`,
+      composeProbeProvenance(at([{ origin: { kind: "synthesized", truncation: 63, declared: 63 }, masked: false }])),
+      `${cell} · synthesized at full detail (T63)`,
     );
     assert.strictEqual(
       composeProbeProvenance(at([{ origin: { kind: "synthesized", truncation: 359, declared: 7999 }, masked: false }])),

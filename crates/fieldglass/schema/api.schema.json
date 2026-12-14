@@ -3432,7 +3432,7 @@
       "type": "object"
     },
     "ProbeMethod": {
-      "description": "How a probe chose the cell it read (#1973).\n\nA host should keep a fallback wording, since a later release may add a\nvariant, such as an interpolation.",
+      "description": "How a probe chose the cell it read (#1973).\n\nA host should keep a fallback wording, since a later release may add a\nvariant, such as an interpolation, which may carry data.",
       "oneOf": [
         {
           "const": "nearest",
@@ -4525,7 +4525,7 @@
           "type": "object"
         },
         {
-          "description": "Synthesized from a spectral message's spherical-harmonic\ncoefficients onto the global lat/lon grid. No grid point of the\nfile holds the value: it is the sum of the waves up to\n`truncation` at the cell's point.",
+          "description": "Synthesized from a spectral message's spherical-harmonic\ncoefficients onto the global lat/lon grid. No grid point of the\nfile holds the value: it is the sum of the waves up to\n`truncation` at the cell's point.\n\nA later release may add a field.",
           "properties": {
             "declared": {
               "description": "The truncation the message declares.",

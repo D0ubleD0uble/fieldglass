@@ -5141,7 +5141,7 @@ fn probe_provenance(
             fieldglass::ProbeSource::new(origin.clone(), !present)
         })
         .collect();
-    let provenance = fieldglass::ProbeProvenance::new(probe.method, cell, sources);
+    let provenance = fieldglass::ProbeProvenance::new(probe.method.clone(), cell, sources);
     serde_json::to_value(provenance).expect("a probe's provenance serializes")
 }
 
