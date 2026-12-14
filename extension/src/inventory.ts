@@ -58,6 +58,11 @@ export interface InventoryRow {
   /** What tells it from its neighbors: the level and time of a message, the
    *  dimensions and type of a variable, an attribute's value. */
   meta: string;
+  /** For an attribute, its strings (#1733): a list of several, which the row
+   *  shows one at a time in place of `meta`, their one-line form, or a
+   *  `count` below 2, whose `meta` has its invisible characters drawn as a
+   *  list's strings do. Absent for any row that is no attribute. */
+  strings?: AttributeStrings;
   /** Why the row cannot be drawn, as a sentence fragment; `null` for a row
    *  that can be, and for an attribute, which is not a field. */
   reason: string | null;
@@ -68,8 +73,9 @@ export interface InventoryRow {
    *  Details, where a keyboard reaches it (#2057). Absent for none. */
   fullReason?: string | null;
   /** Everything else known of it, shown when its details are opened: every
-   *  column of the old message table, a variable's attributes. */
-  details: ReadonlyArray<readonly [string, string]>;
+   *  column of the old message table, a variable's attributes. A third item
+   *  says the row is an attribute, with its strings, shown as `strings` is. */
+  details: ReadonlyArray<readonly [label: string, value: string, strings?: AttributeStrings]>;
   /** A note under the details, such as the attributes the reader could not
    *  read (#1604); `null` for none. */
   note?: string | null;
@@ -101,17 +107,191 @@ export interface Inventory {
 const PREVIEW_LIMIT = 120;
 
 /** A value as the list shows it: whole when short, else a preview that opens
- *  to the value cut at {@link ATTR_FULL_LIMIT} with a note of its size. */
-function valueHtml(s: string): string {
-  if (s.length <= PREVIEW_LIMIT) return escapeHtml(s);
+ *  to the value cut at {@link ATTR_FULL_LIMIT} with a note of its size. An
+ *  attribute's text (`marks`) has its invisible characters drawn by
+ *  {@link visibleTextHtml}, as a list's strings do, and a newline still
+ *  breaks the line where the view wraps. */
+function valueHtml(s: string, marks = false): string {
+  const html = marks ? (t: string): string => visibleTextHtml(t, true) : escapeHtml;
+  if (s.length <= PREVIEW_LIMIT) return html(s);
   const full = s.length <= ATTR_FULL_LIMIT
-    ? escapeHtml(s)
-    : escapeHtml(cutAtCharacter(s, ATTR_FULL_LIMIT))
+    ? html(s)
+    : html(cutAtCharacter(s, ATTR_FULL_LIMIT))
       + `<span class="long-value-cut">… (${formatByteSize(Buffer.byteLength(s, "utf8"))} in all)</span>`;
   return `<details class="long-value"><summary>`
-    + `<span class="long-value-preview">${escapeHtml(cutAtCharacter(s, PREVIEW_LIMIT))}…</span></summary>`
+    + `<span class="long-value-preview">${html(cutAtCharacter(s, PREVIEW_LIMIT))}…</span></summary>`
     + `<div class="long-value-full">${full}</div></details>`;
 }
+
+/** The characters that would break a line, vanish or reorder the text around
+ *  them, each with the mark drawn in its place and the name a screen reader
+ *  and a hover give it (#1733). An ASCII control not named here is drawn as
+ *  its Unicode control picture, and a C1 control as its code. */
+const INVISIBLE = new Map<number, readonly [mark: string, name: string]>([
+  [0x08, ["␈", "backspace"]],
+  [0x09, ["→", "tab"]],
+  [0x0a, ["⏎", "newline"]],
+  [0x0b, ["␋", "vertical tab"]],
+  [0x0c, ["␌", "form feed"]],
+  [0x0d, ["␍", "carriage return"]],
+  [0x1b, ["␛", "escape"]],
+  [0x7f, ["␡", "delete"]],
+  [0x85, ["NEL", "next line"]],
+  [0x200b, ["ZWSP", "zero width space"]],
+  [0x2028, ["LS", "line separator"]],
+  [0x2029, ["PS", "paragraph separator"]],
+  [0x202a, ["LRE", "left-to-right embedding"]],
+  [0x202b, ["RLE", "right-to-left embedding"]],
+  [0x202c, ["PDF", "pop directional formatting"]],
+  [0x202d, ["LRO", "left-to-right override"]],
+  [0x202e, ["RLO", "right-to-left override"]],
+  [0x2066, ["LRI", "left-to-right isolate"]],
+  [0x2067, ["RLI", "right-to-left isolate"]],
+  [0x2068, ["FSI", "first strong isolate"]],
+  [0x2069, ["PDI", "pop directional isolate"]],
+  [0xfeff, ["BOM", "zero width no-break space"]],
+]);
+
+/** The mark and name for `code` when it is a character {@link INVISIBLE}
+ *  names, another ASCII control or a C1 control; `undefined` for any other. */
+function invisible(code: number): readonly [string, string] | undefined {
+  const named = INVISIBLE.get(code);
+  if (named) return named;
+  const hex = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  if (code < 0x20) return [String.fromCharCode(0x2400 + code), `control character ${hex}`];
+  if (code >= 0x80 && code <= 0x9f) return [hex, `control character ${hex}`];
+  return undefined;
+}
+
+/** `s` as HTML, each character that would break a line, vanish or reorder
+ *  the text drawn as a mark instead (#1733): a newline as `⏎`, a tab as `→`,
+ *  another ASCII control as its Unicode control picture (`␀` to `␟`, `␡`),
+ *  and a C1 control, a line or paragraph separator, a bidirectional
+ *  embedding, override or isolate, a zero width space or a byte order mark as
+ *  a short name in a box, such as `NEL`, `RLO` or `ZWSP`. The mark is set
+ *  apart in color and names the character to a screen reader and on hover,
+ *  so `line1⏎line2` reads as one string holding a newline.
+ *
+ *  The joiners (ZWJ, ZWNJ) and the direction marks (LRM, RLM, ALM) are left
+ *  as they are: emoji, Persian and Indic spelling and right-to-left text need
+ *  them to show as written.
+ *
+ *  With `breaks`, a newline also breaks the line after its mark, so a value
+ *  of several lines, such as a `history`, shows one line each where the view
+ *  wraps. A list's strings are drawn without it, one line each. */
+export function visibleTextHtml(s: string, breaks = false): string {
+  let out = "";
+  let plain = "";
+  for (const c of s) {
+    const mark = invisible(c.codePointAt(0) ?? 0);
+    if (!mark) {
+      plain += c;
+      continue;
+    }
+    out += escapeHtml(plain);
+    plain = "";
+    const boxed = mark[0].length > 1 ? " str-abbr" : "";
+    out += `<span class="str-ctl${boxed}" role="img" aria-label="${mark[1]}" title="${mark[1]}">${mark[0]}</span>`;
+    if (breaks && c === "\n") out += "\n";
+  }
+  return out + escapeHtml(plain);
+}
+
+/** An attribute's strings (#1733): when it holds two or more, the first of
+ *  them, as many as the host sent, and how many there are in all. `count` is
+ *  below 2 for any other attribute. */
+export interface AttributeStrings {
+  elements: readonly string[];
+  count: number;
+}
+
+/** Whether `strings` is a list the page shows one string at a time. */
+export function isStringList(strings: AttributeStrings | undefined): strings is AttributeStrings {
+  return !!strings && strings.count > 1 && strings.elements.length > 0;
+}
+
+/** What each string of a list counts for against a limit besides its own
+ *  characters: its box. So a list of empty strings is bounded too. */
+const BOX_COST = 8;
+
+/** The most strings of one list the page shows, opened. The Node addon sends
+ *  no more than this (`MAX_ELEMENTS_SENT`). */
+export const MAX_LIST_SHOWN = 512;
+
+/** A list of strings as the metadata pages show it (#1733): each string in a
+ *  box of its own, with no quotes or escapes, its invisible characters drawn
+ *  by {@link visibleTextHtml}, and an empty one labeled `empty`. A comma or a
+ *  quote inside a string is plainly part of it, where the one-line form
+ *  (`"a, b", "c"`, as `ncdump` prints it) needs quotes and escapes to say so.
+ *
+ *  Each string counts for its characters and {@link BOX_COST} more. As a long
+ *  value is, a long list is a preview of the strings that fit in
+ *  {@link PREVIEW_LIMIT}, the last cut where the limit falls, and the count
+ *  of the rest. It opens to the strings that fit in {@link ATTR_FULL_LIMIT},
+ *  at most {@link MAX_LIST_SHOWN}, cut the same way, and past that a note of
+ *  how many more there are, with the size of the whole when the host sent
+ *  every string. `showLess` adds the file page's "Show less" to an open
+ *  list's summary. */
+export function stringListHtml(list: AttributeStrings, showLess = false): string {
+  const { elements } = list;
+  const count = Math.max(list.count, elements.length);
+  const item = (s: string, room: number): string => {
+    if (s.length === 0) {
+      return `<span class="str-item" role="listitem"><span class="str-ctl str-empty" role="img" aria-label="empty string" title="empty string">empty</span></span>`;
+    }
+    const cut = s.length > room;
+    return `<span class="str-item" role="listitem">${visibleTextHtml(cut ? cutAtCharacter(s, Math.max(room, 1)) : s)}`
+      + `${cut ? `<span class="long-value-cut">…</span>` : ""}</span>`;
+  };
+  const html = (items: string[]): string => `<span class="str-list" role="list">${items.join("")}</span>`;
+  // The strings that start within `limit`, at most `most` of them, the last
+  // cut where the limit falls.
+  const fitting = (limit: number, most: number): string[] => {
+    const shown: string[] = [];
+    let used = 0;
+    for (const s of elements) {
+      if (used >= limit || shown.length >= most) break;
+      shown.push(item(s, limit - used));
+      used += s.length + BOX_COST;
+    }
+    return shown;
+  };
+  const cost = elements.reduce((n, s) => n + s.length + BOX_COST, 0);
+  if (count === elements.length && cost <= PREVIEW_LIMIT) {
+    return html(elements.map((s) => item(s, PREVIEW_LIMIT)));
+  }
+  const preview = fitting(PREVIEW_LIMIT, MAX_LIST_SHOWN);
+  const more = count - preview.length;
+  const full = fitting(ATTR_FULL_LIMIT, MAX_LIST_SHOWN);
+  const notShown = count - full.length;
+  const size = count === elements.length
+    ? `${formatByteSize(elements.reduce((n, s) => n + Buffer.byteLength(s, "utf8"), 0))} in all`
+    : "";
+  const cutNote = notShown > 0 || cost > ATTR_FULL_LIMIT
+    ? `<span class="long-value-cut">… (${[notShown > 0 ? `${notShown} more` : "", size].filter((p) => p).join(", ")})</span>`
+    : "";
+  return `<details class="long-value"><summary>`
+    + (showLess ? `<span class="long-value-less">Show less</span>` : "")
+    + `<span class="long-value-preview">${html(preview)}${more > 0 ? ` <span class="str-more">+${more} more</span>` : ""}</span></summary>`
+    + `<div class="long-value-full">${html(full)}${cutNote}</div></details>`;
+}
+
+/** The styles of {@link stringListHtml} and {@link visibleTextHtml}, on the
+ *  file page and in the editor's list. */
+export const STRING_LIST_CSS = `
+    .str-list { display: inline-flex; flex-wrap: wrap; gap: 0.2rem; vertical-align: top; max-width: 100%; }
+    .str-item {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      min-width: 0.6rem;
+      padding: 0 0.3rem;
+      border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.45));
+      border-radius: 3px;
+    }
+    .str-ctl, .str-more { color: var(--vscode-descriptionForeground); }
+    .str-abbr { font-size: 0.75em; padding: 0 0.15em; margin: 0 0.1em; border: 1px dotted currentColor; border-radius: 2px; }
+    .str-empty { font-style: italic; }
+`;
 
 /** The line a row that can't be drawn shows: `Can't be drawn: ` and its
  *  reason, or for a variable this build cannot read, its mark alone,
@@ -136,14 +316,17 @@ function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: In
       + (row.meta ? `<span class="inv-meta">${escapeHtml(cut ? `${cutAtCharacter(row.meta, PREVIEW_LIMIT)}…` : row.meta)}</span>` : "")
       + `</button>`
     : (() => {
-      const label = name + (row.meta ? `<span class="inv-meta">${valueHtml(row.meta)}</span>` : "");
+      const value = isStringList(row.strings)
+        ? stringListHtml(row.strings)
+        : row.meta ? valueHtml(row.meta, row.strings !== undefined) : "";
+      const label = name + (value ? `<span class="inv-meta">${value}</span>` : "");
       return section === "attributes"
         ? `<div class="inv-static">${label}</div>`
         : `<div class="inv-static">${label}</div><div class="inv-reason">${escapeHtml(reasonLine(row))}</div>`;
     })();
   // The full reason is in the Details, not a tooltip, which neither a
   // keyboard nor a screen reader reaches (#2057).
-  const rows: ReadonlyArray<readonly [string, string]> = [
+  const rows: InventoryRow["details"] = [
     ...(cut ? [["Summary", row.meta] as const] : []),
     ...(row.fullReason ? [["Reason", row.fullReason] as const] : []),
     ...row.details,
@@ -151,7 +334,8 @@ function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: In
   const details = rows.length > 0 || row.note
     ? `<details class="inv-details"><summary aria-label="Details of ${escapeHtml(row.name)}">Details</summary>`
       + (rows.length > 0
-        ? `<dl>${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${valueHtml(v)}</dd>`).join("")}</dl>`
+        ? `<dl>${rows.map(([k, v, list]) => `<dt>${escapeHtml(k)}</dt>`
+          + `<dd>${isStringList(list) ? stringListHtml(list) : valueHtml(v, list !== undefined)}</dd>`).join("")}</dl>`
         : "")
       + (row.note ? `<div class="inv-note">${escapeHtml(row.note)}</div>` : "")
       + `</details>`
@@ -260,4 +444,4 @@ export const INVENTORY_CSS = `
     .long-value[open] .long-value-preview { display: none; }
     .long-value-full { white-space: pre-wrap; overflow-wrap: anywhere; }
     .long-value-cut { color: var(--vscode-descriptionForeground); }
-`;
+${STRING_LIST_CSS}`;

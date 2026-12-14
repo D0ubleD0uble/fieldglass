@@ -71,6 +71,10 @@ const FIXTURES: &[(&str, &[u8])] = &[
         include_bytes!("fixtures/goes_geostationary_metres.nc"),
     ),
     (
+        "h5py_many_empty_strings.h5",
+        include_bytes!("fixtures/h5py_many_empty_strings.h5"),
+    ),
+    (
         "h5py_string_attributes.h5",
         include_bytes!("fixtures/h5py_string_attributes.h5"),
     ),
