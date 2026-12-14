@@ -2352,11 +2352,13 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
           : r)),
       })),
     };
-    const ordered = inventoryHtml(withAttrs, null);
-    const reasonAt = ordered.indexOf("<dt>Reason</dt>");
-    assert.ok(reasonAt >= 0, "the refusal is in the Details");
-    assert.ok(reasonAt < ordered.indexOf("<dt>Units</dt>"), "before the units");
-    assert.ok(reasonAt < ordered.indexOf("<dt>long_name</dt>"), "and before the attributes");
+    // packed's Details only: `x` is unreadable too and listed first.
+    const all = inventoryHtml(withAttrs, null);
+    const from = all.indexOf('aria-label="Details of packed"');
+    assert.ok(from >= 0, "packed has Details");
+    const ordered = all.slice(from, all.indexOf("</details>", from));
+    const terms = [...ordered.matchAll(/<dt>([^<]*)<\/dt>/g)].map((m) => m[1]);
+    assert.deepStrictEqual(terms, ["Reason", "Units", "long_name"], "the refusal comes before the units and attributes");
     handle.close();
   });
 
