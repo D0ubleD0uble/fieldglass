@@ -2607,6 +2607,119 @@ mod tests {
         assert_eq!(code(&e), Some("no_such_message"), "{e}");
     }
 
+    /// A list of several strings reaches the metadata page element by
+    /// element (#1733), beside the one-line CDL `value`, through the handle
+    /// the extension opens a file with. A single string and a number have no
+    /// elements, nor has a classic file's text.
+    #[test]
+    fn the_metadata_gives_each_string_of_a_list() {
+        fn attribute(
+            meta: &crate::DatasetMeta,
+            object: Option<&str>,
+            name: &str,
+        ) -> (String, Vec<String>) {
+            let attributes = match object {
+                None => &meta.global_attributes,
+                Some(v) => {
+                    &meta
+                        .variables
+                        .iter()
+                        .find(|var| var.name == v)
+                        .unwrap_or_else(|| panic!("no variable {v}"))
+                        .attributes
+                }
+            };
+            let a = attributes
+                .iter()
+                .find(|a| a.name == name)
+                .unwrap_or_else(|| panic!("no attribute {name}"));
+            (a.value.clone(), a.elements.clone())
+        }
+        let netcdf4 =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc");
+        let meta = Handle::from_vec(netcdf4.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let (value, elements) = attribute(&meta, Some("temperature"), "flag_meanings_list");
+        assert_eq!(value, r#""good", "suspect, flagged", "quoted \"bad\"""#);
+        assert_eq!(elements, ["good", "suspect, flagged", r#"quoted "bad""#]);
+        assert_eq!(
+            attribute(&meta, Some("time"), "calendar"),
+            ("noleap".to_string(), vec![]),
+            "one string is its value"
+        );
+        assert_eq!(
+            attribute(&meta, None, "keywords").1,
+            ["one", "two"],
+            "a global list too"
+        );
+
+        let h5py =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5");
+        let meta = Handle::from_vec(h5py.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let (value, elements) = attribute(&meta, None, "control_list");
+        assert_eq!(value, r#""line1\nline2", "tab\there""#);
+        assert_eq!(elements, ["line1\nline2", "tab\there"]);
+        assert_eq!(
+            attribute(&meta, None, "one_element"),
+            ("solo".to_string(), vec![])
+        );
+
+        let control = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "control_list")
+            .unwrap();
+        assert_eq!(control.element_count, 2);
+
+        // A list longer than the page shows: the first strings, and the
+        // count of all (#1733).
+        let many =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/h5py_many_empty_strings.h5");
+        let meta = Handle::from_vec(many.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let empties = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "empties")
+            .expect("empties");
+        assert_eq!(empties.elements.len(), crate::MAX_ELEMENTS_SENT);
+        assert!(empties.elements.iter().all(String::is_empty));
+        assert_eq!(empties.element_count, 100_000);
+        let pair = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "pair")
+            .expect("pair");
+        assert_eq!(
+            (pair.elements.clone(), pair.element_count),
+            (vec!["a".to_string(), "b".into()], 2)
+        );
+
+        let classic =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf_classic_dummy.nc");
+        let meta = Handle::from_vec(classic.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let every = || {
+            meta.global_attributes
+                .iter()
+                .chain(meta.variables.iter().flat_map(|v| &v.attributes))
+        };
+        assert!(every().count() > 0, "the classic file has attributes");
+        assert!(
+            every().all(|a| a.elements.is_empty() && a.element_count == 0),
+            "a classic attribute is never a list"
+        );
+    }
+
     /// A NetCDF-4 file's variables in nested groups: each position resolves to
     /// the file's own variable, whose view name carries the group path with a
     /// leading `/`, and decodes to what `Session` decodes at that position.

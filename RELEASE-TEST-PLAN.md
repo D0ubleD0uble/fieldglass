@@ -289,6 +289,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
 | `B: samples/rtofs_ice.nc` | 16, 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
+| `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
 
 ---
 
@@ -1394,7 +1396,49 @@ global tripolar grid, its rows stored south to north).
       chunk may, and names `variable "deflate_f8_bomb"`. Failure looks like a
       refusal that names no variable.
 
-## 25. A difference is drawn diverging about 0, a direction in a colormap that wraps (#1972)
+## 25. A list of strings is shown one string at a time (#1733)
+
+What each list holds, element by element, is held against netCDF4-python
+and h5py by `the_attribute_listing_gives_each_string_of_a_list`, and the
+boxes, marks and one-line title in a real webview by
+`string-list-attributes.test.ts`. What no test judges is whether the page
+reads well.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`**
+(Open With, Fieldglass Viewer; it has nothing to draw, so it opens on the
+file page).
+
+- [ ] **A newline and a tab are marks inside their string.** In Global
+      attributes, `control_list` shows two boxes, `line1⏎line2` and
+      `tab→here`, each on one line. The `⏎` and `→` are dimmer than the text
+      around them, and hovering over one names it, newline or tab. Hovering
+      over the cell shows `"line1\nline2", "tab\there"`. Failure looks like
+      that quoted form in the cell, or a box broken over two lines.
+- [ ] **A list of one string is that string.** `one_element` reads `solo`,
+      with no box. `vlen_list` shows `x` and `yz`, and `fixed_list` `ab` and
+      `cde`, each in its own box.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/netcdf4_string_attributes.nc`**
+(opens on the map, with the list beside it).
+
+- [ ] **A comma and quotes are inside their string.** Open `temperature`'s
+      Details in the list. `flag_meanings_list` shows three boxes: `good`,
+      `suspect, flagged` and `quoted "bad"`, with no backslash. Failure looks
+      like `"good", "suspect, flagged", "quoted \"bad\""`, or
+      `suspect, flagged` split over two boxes.
+- [ ] **The file's own attributes too.** Under Attributes, `keywords` shows
+      `one` and `two` in two boxes.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/h5py_many_empty_strings.h5`**
+(opens on the file page).
+
+- [ ] **A list of 100,000 empty strings stays small.** `empties` shows a few
+      boxes reading `empty` in italics and `+N more` after them. Opened, it
+      shows 512 boxes and `… (99488 more)`, and the page scrolls without
+      stalling. `pair` shows `a` and `b`. Failure looks like the page hanging
+      as it opens, or an empty box with nothing in it.
+
+## 26. A difference is drawn diverging about 0, a direction in a colormap that wraps (#1972)
 
 That the range is ±max|value| with 0 at the middle color, that 0° and 360°
 (and 0.1° and 359.9°) get neighboring colors, and that a picked colormap or
