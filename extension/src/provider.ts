@@ -4482,9 +4482,10 @@ function renderDatasetBody(d: DatasetMeta): string {
       + `<span class="long-value-cut">… (${formatByteSize(Buffer.byteLength(s, "utf8"))} in all)</span>`;
   };
   // An attribute's text (`marks`) has its invisible characters drawn, as a
-  // list's strings do (#1733).
+  // list's strings do (#1733), and a newline still breaks the line where the
+  // view wraps.
   const previewAttr = (s: string, marks = false): string => {
-    const html = marks ? visibleTextHtml : escapeHtml;
+    const html = marks ? (t: string): string => visibleTextHtml(t, true) : escapeHtml;
     if (!isLong(s)) return html(s);
     return `<details class="long-value"><summary>`
       + `<span class="long-value-less">Show less</span>`

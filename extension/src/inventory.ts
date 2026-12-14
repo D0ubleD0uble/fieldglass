@@ -109,9 +109,10 @@ const PREVIEW_LIMIT = 120;
 /** A value as the list shows it: whole when short, else a preview that opens
  *  to the value cut at {@link ATTR_FULL_LIMIT} with a note of its size. An
  *  attribute's text (`marks`) has its invisible characters drawn by
- *  {@link visibleTextHtml}, as a list's strings do. */
+ *  {@link visibleTextHtml}, as a list's strings do, and a newline still
+ *  breaks the line where the view wraps. */
 function valueHtml(s: string, marks = false): string {
-  const html = marks ? visibleTextHtml : escapeHtml;
+  const html = marks ? (t: string): string => visibleTextHtml(t, true) : escapeHtml;
   if (s.length <= PREVIEW_LIMIT) return html(s);
   const full = s.length <= ATTR_FULL_LIMIT
     ? html(s)
@@ -136,12 +137,7 @@ const INVISIBLE = new Map<number, readonly [mark: string, name: string]>([
   [0x1b, ["␛", "escape"]],
   [0x7f, ["␡", "delete"]],
   [0x85, ["NEL", "next line"]],
-  [0x061c, ["ALM", "Arabic letter mark"]],
   [0x200b, ["ZWSP", "zero width space"]],
-  [0x200c, ["ZWNJ", "zero width non-joiner"]],
-  [0x200d, ["ZWJ", "zero width joiner"]],
-  [0x200e, ["LRM", "left-to-right mark"]],
-  [0x200f, ["RLM", "right-to-left mark"]],
   [0x2028, ["LS", "line separator"]],
   [0x2029, ["PS", "paragraph separator"]],
   [0x202a, ["LRE", "left-to-right embedding"]],
@@ -170,12 +166,20 @@ function invisible(code: number): readonly [string, string] | undefined {
 /** `s` as HTML, each character that would break a line, vanish or reorder
  *  the text drawn as a mark instead (#1733): a newline as `⏎`, a tab as `→`,
  *  another ASCII control as its Unicode control picture (`␀` to `␟`, `␡`),
- *  and a C1 control, a line or paragraph separator, a bidirectional control
- *  or a zero-width character as a short name in a box, such as `NEL`, `RLO`
- *  or `ZWSP`. The mark is set apart in color and names the character to a
- *  screen reader and on hover, so `line1⏎line2` reads as one string holding a
- *  newline. */
-export function visibleTextHtml(s: string): string {
+ *  and a C1 control, a line or paragraph separator, a bidirectional
+ *  embedding, override or isolate, a zero width space or a byte order mark as
+ *  a short name in a box, such as `NEL`, `RLO` or `ZWSP`. The mark is set
+ *  apart in color and names the character to a screen reader and on hover,
+ *  so `line1⏎line2` reads as one string holding a newline.
+ *
+ *  The joiners (ZWJ, ZWNJ) and the direction marks (LRM, RLM, ALM) are left
+ *  as they are: emoji, Persian and Indic spelling and right-to-left text need
+ *  them to show as written.
+ *
+ *  With `breaks`, a newline also breaks the line after its mark, so a value
+ *  of several lines, such as a `history`, shows one line each where the view
+ *  wraps. A list's strings are drawn without it, one line each. */
+export function visibleTextHtml(s: string, breaks = false): string {
   let out = "";
   let plain = "";
   for (const c of s) {
@@ -188,6 +192,7 @@ export function visibleTextHtml(s: string): string {
     plain = "";
     const boxed = mark[0].length > 1 ? " str-abbr" : "";
     out += `<span class="str-ctl${boxed}" role="img" aria-label="${mark[1]}" title="${mark[1]}">${mark[0]}</span>`;
+    if (breaks && c === "\n") out += "\n";
   }
   return out + escapeHtml(plain);
 }

@@ -45,6 +45,11 @@ interface ShownList {
   title: string | null;
 }
 
+/** The text of each opened long value (`.long-value-full`) on the page
+ *  {@link shownLists} read last, as rendered: a newline in it is a line
+ *  break only where the view keeps it as one. */
+let shownFulls: string[] = [];
+
 /** Every `.str-list` on `page`, read in a real webview. */
 async function shownLists(page: string): Promise<ShownList[]> {
   const panel = vscode.window.createWebviewPanel("fieldglass.test1733", "lists", vscode.ViewColumn.One, {
@@ -57,6 +62,7 @@ async function shownLists(page: string): Promise<ShownList[]> {
     panel.webview.onDidReceiveMessage((m) => {
       if (m && m.type === "test:lists") {
         got = m.lists;
+        shownFulls = m.fulls;
         done();
       }
     });
@@ -96,7 +102,10 @@ async function shownLists(page: string): Promise<ShownList[]> {
             marks: Array.from(l.querySelectorAll('.str-ctl')).map((c) => c.getAttribute('aria-label')),
             title: (l.closest('td') || {}).title || null,
           }));
-        api.postMessage({ type: 'test:lists', lists });
+        const fulls = Array.from(document.querySelectorAll('.long-value-full'))
+          .filter((f) => f.getClientRects().length > 0)
+          .map((f) => f.innerText);
+        api.postMessage({ type: 'test:lists', lists, fulls });
       });
     </script>`;
     panel.webview.html = page.replace("<head>", `<head>${memo}`).replace("</body>", `${reader}</body>`);
@@ -214,22 +223,75 @@ suite("A list of strings is shown one element at a time (#1733)", function () {
     assert.ok(["␀", "␁", "␍", "␛", "␡"].every((m) => html.includes(m)), html);
     assert.strictEqual(visibleTextHtml("plain, \"text\" température"), "plain, &quot;text&quot; température");
     // Past ASCII: a C1 control, the line and paragraph separators, the
-    // bidirectional controls and the zero-width characters.
+    // bidirectional embeddings, overrides and isolates, the zero width space
+    // and the byte order mark.
     const unseen = String.fromCodePoint(
       0x0080, 0x0085, 0x009f, 0x2028, 0x2029, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069,
-      0x200e, 0x200f, 0x061c, 0x200b, 0x200c, 0x200d, 0xfeff,
+      0x200b, 0xfeff,
     );
     assert.deepStrictEqual(marksOf(visibleTextHtml(unseen)), [
       "control character U+0080", "next line", "control character U+009F", "line separator",
       "paragraph separator", "left-to-right embedding", "right-to-left embedding",
       "pop directional formatting", "left-to-right override", "right-to-left override",
       "left-to-right isolate", "right-to-left isolate", "first strong isolate",
-      "pop directional isolate", "left-to-right mark", "right-to-left mark", "Arabic letter mark",
-      "zero width space", "zero width non-joiner", "zero width joiner", "zero width no-break space",
+      "pop directional isolate", "zero width space", "zero width no-break space",
     ]);
     // None of the characters is left in the page to act on the text.
     const drawn = visibleTextHtml(unseen);
     assert.ok(![...unseen].some((c) => drawn.includes(c)), drawn);
+  });
+
+  test("text that needs a joiner or a direction mark shows as written, and an override is still marked", () => {
+    // A family emoji joined by ZWJ, Persian "reports" with a ZWNJ, Hebrew
+    // "shalom" ending in an RLM, and Arabic digits around an ALM and an LRM.
+    const family = String.fromCodePoint(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467);
+    const persian = String.fromCodePoint(0x06af, 0x0632, 0x0627, 0x0631, 0x0634, 0x200c, 0x0647, 0x0627);
+    const hebrew = String.fromCodePoint(0x05e9, 0x05dc, 0x05d5, 0x05dd, 0x200f);
+    const arabic = String.fromCodePoint(0x061c, 0x0661, 0x200e, 0x0032);
+    for (const text of [family, persian, hebrew, arabic]) {
+      assert.strictEqual(visibleTextHtml(text), text, "as written");
+      assert.ok(stringListHtml(all([text, "x"])).includes(`role="listitem">${text}</span>`), "in a list too");
+    }
+    const override = `a${String.fromCodePoint(0x202e)}b`;
+    assert.deepStrictEqual(marksOf(visibleTextHtml(override)), ["right-to-left override"]);
+    assert.ok(!visibleTextHtml(override).includes(String.fromCodePoint(0x202e)));
+  });
+
+  test("a history of several lines opens to one line each, a list's string to one line", async () => {
+    const entries = [
+      "Mon Jan  1 00:00:00 2024: ncks -O -d time,0,10 a.nc b.nc",
+      "Tue Jan  2 00:00:00 2024: ncatted -a units,temperature,o,c,K b.nc",
+      "Wed Jan  3 00:00:00 2024: ncrename -v temp,temperature b.nc c.nc",
+    ];
+    const meta = {
+      backing: "hdf5", backingLabel: "NetCDF-4 / HDF5", fullyParsed: true, note: null,
+      dimensions: [], variables: [], hdf5SuperblockVersion: null, unsupportedVariables: [],
+      globalAttributesNotRead: null,
+      globalAttributes: [
+        { name: "history", ncType: "string", value: entries.join("\n"), elements: [], elementCount: 0 },
+        { name: "pair", ncType: "string", value: '"a\\nb", "c"', elements: ["a\nb", "c"], elementCount: 2 },
+      ],
+    };
+    const page = renderHtml(fakeWebview(), "netcdf", H5PY, undefined, meta as unknown as DatasetMeta, undefined, false);
+    const lists = await shownLists(page);
+    const history = shownFulls.find((f) => f.includes("ncks"));
+    assert.ok(history, `the opened history: ${JSON.stringify(shownFulls)}`);
+    assert.deepStrictEqual(history.split("\n"), [`${entries[0]}⏎`, `${entries[1]}⏎`, entries[2]]);
+    // A list's string keeps its newline as a mark, on one line.
+    assert.deepStrictEqual(listOf(lists, "pair").items, ["a⏎b", "c"]);
+    separateBoxes(listOf(lists, "pair"));
+    // The editor's list opens it the same way, in its pre-wrap view.
+    const inventory = inventoryHtml({
+      label: "x",
+      note: null,
+      sections: [{
+        id: "attributes",
+        title: "Attributes",
+        rows: [{ target: null, name: "history", meta: entries.join("\n"), strings: { elements: [], count: 0 }, reason: null, details: [] }],
+      }],
+    }, null);
+    const full = /<div class="long-value-full">([\s\S]*?)<\/div>/.exec(inventory)?.[1] ?? "";
+    assert.strictEqual(full.split("\n").length, 3, full);
   });
 
   test("one string's tab or newline is marked as a list's are", () => {
