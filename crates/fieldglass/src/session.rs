@@ -3042,7 +3042,8 @@ impl Session {
             CoreFormat::Zip => {
                 let objects = fieldglass_zarr::ZipObjects::new(source)?;
                 let root_name = objects.root_folder().unwrap_or_default().to_string();
-                let store = fieldglass_zarr::ZarrStore::open_named(objects, &root_name)?;
+                let store =
+                    session_store(fieldglass_zarr::ZarrStore::open_named(objects, &root_name)?);
                 Reader::Arrays(Box::new(Arrays::new(Box::new(store), SourceFormat::Zarr)))
             }
             #[cfg(not(feature = "zarr"))]
@@ -3217,7 +3218,7 @@ impl Session {
         objects: O,
         root_name: &str,
     ) -> Result<Self, Error> {
-        let store = fieldglass_zarr::ZarrStore::open_named(objects, root_name)?;
+        let store = session_store(fieldglass_zarr::ZarrStore::open_named(objects, root_name)?);
         Ok(Self {
             reader: Reader::Arrays(Box::new(Arrays::new(Box::new(store), SourceFormat::Zarr))),
             reduced_hover: ReducedHover::default(),
@@ -7282,6 +7283,29 @@ pub use lookup::{KeyCondition, MessageFilter, variable_named};
 // compiles exactly what it did before.
 #[cfg(feature = "zarr")]
 mod window;
+
+// The GRIB decode behind kerchunk's `grib` codec, handed to every store a
+// session opens (#2065).
+#[cfg(all(feature = "zarr", any(feature = "grib1", feature = "grib2")))]
+mod kerchunk_grib;
+
+/// A store as a session reads it: with the decode behind kerchunk's `grib`
+/// codec when this build has a GRIB reader (#2065). Without one, an array of
+/// that codec is listed as undecodable, naming it.
+#[cfg(feature = "zarr")]
+fn session_store<O: ObjectSource>(
+    store: fieldglass_zarr::ZarrStore<O>,
+) -> fieldglass_zarr::ZarrStore<O> {
+    // Built only for a store that names the codec, so opening any other
+    // allocates nothing for it.
+    #[cfg(any(feature = "grib1", feature = "grib2"))]
+    let store = if store.needs_grib_decoder() {
+        store.with_grib_decoder(std::sync::Arc::new(kerchunk_grib::KerchunkGrib))
+    } else {
+        store
+    };
+    store
+}
 
 // Coordinates for GRIB2 §3.101 grids, which carry none (ADR-0019, #420).
 #[cfg(feature = "grib2")]

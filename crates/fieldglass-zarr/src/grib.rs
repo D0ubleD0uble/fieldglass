@@ -1,0 +1,367 @@
+//! kerchunk's `grib` codec (#2065): a chunk that is one whole GRIB message.
+//!
+//! kerchunk's `scan_grib` describes a GRIB file as a Zarr v2 group without
+//! copying it. Each message's field becomes an array whose one chunk is the
+//! message itself, a `[url, offset, length]` range of the original file, and
+//! the array's `filters` hold this codec to turn the message back into
+//! numbers. Its options are those of `kerchunk.codecs.GRIBCodec` (read at
+//! kerchunk 0.2.10):
+//!
+//! * `var`, required. `"latitude"` and `"longitude"` ask for the grid's
+//!   coordinates at every point, which `scan_grib` writes for a projected
+//!   grid such as Lambert; any other name asks for the field's values.
+//! * `dtype`, the element type the decode is cast to. Absent or `null`, it is
+//!   `float32` for values and `float64` for a coordinate.
+//!
+//! The Zarr v3 spelling, `{"name": "grib", "configuration": {...}}`
+//! (kerchunk's `GRIBZarrCodec`), carries the same two options.
+//!
+//! **This crate reads no GRIB.** A format crate does not depend on another
+//! (ADR-0010 decision 6), so the codec is parsed here and the message is
+//! decoded by a [`GribDecode`] the caller hands
+//! [`ZarrStore::with_grib_decoder`](crate::ZarrStore::with_grib_decoder). The
+//! `fieldglass` umbrella hands it one built on its own GRIB1 and GRIB2
+//! readers. A store given none lists such an array as undecodable, naming the
+//! codec.
+
+use std::fmt;
+
+use fieldglass_core::FieldglassError;
+use fieldglass_core::quoted;
+use serde_json::Value;
+
+use crate::dtype::{DType, ScalarKind};
+
+/// What a `grib` chunk is decoded to: the codec's `var`, read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GribOutput {
+    /// The field's values, one per grid point. `None` where the message's
+    /// bitmap (or its packing's missing-value management) says a point is
+    /// missing.
+    Values,
+    /// The latitude of every grid point, in degrees north. `None` for a point
+    /// the grid's projection cannot place.
+    Latitudes,
+    /// The longitude of every grid point, in degrees east, likewise.
+    Longitudes,
+}
+
+/// kerchunk's `grib` codec, as an array's metadata states it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GribCodec {
+    var: String,
+    output: GribOutput,
+    dtype: DType,
+}
+
+impl GribCodec {
+    /// The codec's `var`, as the metadata spells it.
+    #[must_use]
+    pub fn var(&self) -> &str {
+        &self.var
+    }
+
+    /// What a chunk decodes to, read from [`var`](Self::var).
+    #[must_use]
+    pub fn output(&self) -> GribOutput {
+        self.output
+    }
+
+    /// The element type the decoded numbers are cast to: the codec's `dtype`,
+    /// or kerchunk's default for [`output`](Self::output) when it states none.
+    #[must_use]
+    pub fn dtype(&self) -> DType {
+        self.dtype
+    }
+
+    /// Read the codec's options: a v2 codec object, or a v3 codec's
+    /// `configuration`. `v2` says which, so the `id` key is allowed in one and
+    /// not the other.
+    pub(crate) fn from_options(options: Option<&Value>, v2: bool) -> Result<Self, FieldglassError> {
+        let empty = serde_json::Map::new();
+        let options = match options {
+            None | Some(Value::Null) => &empty,
+            Some(Value::Object(map)) => map,
+            Some(_) => {
+                return Err(FieldglassError::Parse(
+                    "kerchunk's `grib` codec states a configuration that is not an object"
+                        .to_string(),
+                ));
+            }
+        };
+        // `GRIBCodec(**config)` raises on a name it does not take, so an
+        // option kerchunk would refuse is refused here too, by name, rather
+        // than decoded as though it were not there.
+        if let Some(unknown) = options
+            .keys()
+            .find(|key| !matches!(key.as_str(), "var" | "dtype") && !(v2 && key.as_str() == "id"))
+        {
+            return Err(FieldglassError::UnsupportedSection(format!(
+                "kerchunk's `grib` codec option {} is not read (`var` and `dtype` are, \
+                 which are the options kerchunk's codec takes)",
+                quoted(unknown)
+            )));
+        }
+        let var = match options.get("var") {
+            Some(Value::String(var)) => var.clone(),
+            None | Some(Value::Null) => {
+                return Err(FieldglassError::Parse(
+                    "kerchunk's `grib` codec states no `var`, so nothing says whether a \
+                     chunk is the field's values or its coordinates"
+                        .to_string(),
+                ));
+            }
+            Some(other) => {
+                return Err(FieldglassError::Parse(format!(
+                    "kerchunk's `grib` codec states `var` {other}, which is not a name"
+                )));
+            }
+        };
+        let output = match var.as_str() {
+            "latitude" => GribOutput::Latitudes,
+            "longitude" => GribOutput::Longitudes,
+            _ => GribOutput::Values,
+        };
+        let dtype = match options.get("dtype") {
+            // kerchunk's defaults: `float64` for a coordinate, `float32` for
+            // values.
+            None | Some(Value::Null) => DType::parse_v3(match output {
+                GribOutput::Values => "float32",
+                _ => "float64",
+            })?,
+            Some(Value::String(spelled)) => DType::parse_v3(spelled)
+                .or_else(|_| DType::parse_v2(spelled))
+                .map_err(|_| {
+                    FieldglassError::Parse(format!(
+                        "kerchunk's `grib` codec states `dtype` {}, which is not a NumPy \
+                         float type",
+                        quoted(spelled)
+                    ))
+                })?,
+            Some(other) => {
+                return Err(FieldglassError::Parse(format!(
+                    "kerchunk's `grib` codec states `dtype` {other}, which is not a type name"
+                )));
+            }
+        };
+        if dtype.kind != ScalarKind::Float {
+            return Err(FieldglassError::UnsupportedSection(format!(
+                "kerchunk's `grib` codec states `dtype` of {}-byte {:?} elements; a GRIB \
+                 message decodes to floats, and only `float32` and `float64` are read",
+                dtype.size, dtype.kind
+            )));
+        }
+        Ok(Self { var, output, dtype })
+    }
+
+    /// Refuse the codec over an array of `array` elements it does not decode
+    /// to.
+    ///
+    /// zarr-python views the codec's output as the array's type without
+    /// converting it, so a codec that casts to `float32` over a `float64`
+    /// array reads half the chunk's length of nonsense there. Refused here
+    /// rather than converted: the reference is inconsistent, and kerchunk
+    /// itself cannot read it.
+    pub(crate) fn check_array(&self, array: DType) -> Result<(), FieldglassError> {
+        if array.kind != ScalarKind::Float || array.size != self.dtype.size {
+            return Err(FieldglassError::Parse(format!(
+                "kerchunk's `grib` codec (`var` {}) decodes to {}-byte floats, but the \
+                 array holds {}-byte {:?} elements, which kerchunk's own read cannot \
+                 reinterpret it as",
+                quoted(&self.var),
+                self.dtype.size,
+                array.size,
+                array.kind
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// One chunk of kerchunk's `grib` codec to decode: the message, what to decode
+/// it to, and the grid the array declares for it.
+///
+/// The shape is `(rows, columns)`, kerchunk's `(Nj, Ni)`: the last two axes
+/// of the chunk, after any leading axes of length one. A [`GribDecode`]
+/// compares it with the grid the message states *before* it decodes, so a
+/// small chunk that states a huge grid is refused without the cost of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GribRequest<'a> {
+    message: &'a [u8],
+    output: GribOutput,
+    rows: usize,
+    columns: usize,
+}
+
+impl<'a> GribRequest<'a> {
+    /// A request to decode `message` to `output`, on a grid of `rows` by
+    /// `columns` points.
+    #[must_use]
+    pub fn new(message: &'a [u8], output: GribOutput, rows: usize, columns: usize) -> Self {
+        Self {
+            message,
+            output,
+            rows,
+            columns,
+        }
+    }
+
+    /// The chunk's bytes, which should be exactly one GRIB message.
+    #[must_use]
+    pub fn message(&self) -> &'a [u8] {
+        self.message
+    }
+
+    /// What the codec's `var` asks for.
+    #[must_use]
+    pub fn output(&self) -> GribOutput {
+        self.output
+    }
+
+    /// The grid the array declares for the message, as `(rows, columns)`:
+    /// kerchunk's `(Nj, Ni)`.
+    #[must_use]
+    pub fn shape(&self) -> (usize, usize) {
+        (self.rows, self.columns)
+    }
+}
+
+/// What a [`GribDecode`] read from one message: a number for every point, and
+/// the grid they lie on.
+///
+/// The shape is the decoder's own reading of the message, so a reader checks
+/// it against the shape it asked for: two grids of the same count, such as a
+/// message's columns read as rows, are refused rather than read into the
+/// wrong places.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct GribDecoded {
+    values: Vec<Option<f64>>,
+    rows: usize,
+    columns: usize,
+}
+
+impl GribDecoded {
+    /// The `values`, row by row, of a grid of `rows` by `columns` points.
+    /// `None` is a point the message says is missing, or a coordinate the
+    /// grid cannot place.
+    #[must_use]
+    pub fn new(values: Vec<Option<f64>>, rows: usize, columns: usize) -> Self {
+        Self {
+            values,
+            rows,
+            columns,
+        }
+    }
+
+    /// The numbers, row by row.
+    #[must_use]
+    pub fn values(&self) -> &[Option<f64>] {
+        &self.values
+    }
+
+    /// The numbers, row by row, without copying them.
+    #[must_use]
+    pub fn into_values(self) -> Vec<Option<f64>> {
+        self.values
+    }
+
+    /// The grid the numbers lie on, as `(rows, columns)`.
+    #[must_use]
+    pub fn shape(&self) -> (usize, usize) {
+        (self.rows, self.columns)
+    }
+}
+
+/// Decodes the GRIB message a `grib` chunk holds.
+///
+/// This crate reads no GRIB, so the decode is handed in
+/// ([`ZarrStore::with_grib_decoder`](crate::ZarrStore::with_grib_decoder),
+/// [`ChunkDecoder::decode_grib`](crate::ChunkDecoder::decode_grib)). The
+/// `fieldglass` umbrella implements it over its GRIB1 and GRIB2 readers;
+/// another implementation, over eccodes say, plugs in the same way.
+///
+/// `RefUnwindSafe` because a store holds one, and a `ZarrStore` was
+/// unwind-safe before it could.
+pub trait GribDecode: fmt::Debug + Send + Sync + std::panic::RefUnwindSafe {
+    /// Decode the request's message to what its output asks for: one entry
+    /// per grid point, row by row. Rows and the points within a row come in
+    /// the order the message scans them; a message that stores columns
+    /// (`j` consecutive) is read back into rows.
+    ///
+    /// An implementation should refuse a message whose grid is not the
+    /// request's [`shape`](GribRequest::shape) before it decodes anything,
+    /// since the message's own counts are what it would allocate for. The
+    /// caller still checks the [`shape`](GribDecoded::shape) returned.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not one whole GRIB message of one field, a grid other
+    /// than the one requested, a message the implementation cannot decode,
+    /// and coordinates asked of a grid it cannot place.
+    fn decode(&self, request: GribRequest<'_>) -> Result<GribDecoded, FieldglassError>;
+}
+
+/// The `(rows, columns)` of the grid one `grib` chunk holds: the chunk's last
+/// two axes, or one row of a one-axis chunk. Every other axis must be one
+/// long, since a chunk is one message and so one grid.
+pub(crate) fn grib_plane(chunk_shape: &[usize]) -> Result<(usize, usize), FieldglassError> {
+    let plane = match chunk_shape {
+        [columns] => Some((1, *columns)),
+        [leading @ .., rows, columns] if leading.iter().all(|&n| n == 1) => Some((*rows, *columns)),
+        _ => None,
+    };
+    plane.ok_or_else(|| {
+        FieldglassError::Parse(format!(
+            "a chunk of kerchunk's `grib` codec is one message's grid, and a chunk of shape \
+             {chunk_shape:?} is not one grid"
+        ))
+    })
+}
+
+/// Whether an array's codec configuration names kerchunk's `grib` codec
+/// anywhere: a v2 filter or compressor `id`, or a v3 codec `name`. Read from
+/// the JSON alone, so a store asks it of every array without building a
+/// chain or allocating.
+pub(crate) fn names_grib(source: &crate::CodecSource) -> bool {
+    let named = |value: &Value, key: &str| value.get(key).and_then(Value::as_str) == Some("grib");
+    match source {
+        crate::CodecSource::V2 {
+            compressor,
+            filters,
+            ..
+        } => {
+            compressor.as_ref().is_some_and(|c| named(c, "id"))
+                || filters
+                    .as_ref()
+                    .and_then(Value::as_array)
+                    .is_some_and(|list| list.iter().any(|f| named(f, "id")))
+        }
+        crate::CodecSource::V3 { codecs } => codecs
+            .as_array()
+            .is_some_and(|list| list.iter().any(|c| named(c, "name"))),
+    }
+}
+
+/// What [`ChunkDecoder::decode`](crate::ChunkDecoder::decode) refuses a
+/// `grib` chain with: it has no decoder to ask.
+pub(crate) fn decode_without_grib() -> FieldglassError {
+    FieldglassError::UnsupportedSection(
+        "kerchunk's `grib` codec stores each chunk as a GRIB message, which this crate \
+         does not decode: decode it with `ChunkDecoder::decode_grib` and a `GribDecode`"
+            .to_string(),
+    )
+}
+
+/// What a `grib` chunk read with no [`GribDecode`] refuses with.
+pub(crate) const NO_GRIB_DECODER: &str = "kerchunk's `grib` codec stores each chunk as a GRIB \
+     message, and this store was given no GRIB decoder (`ZarrStore::with_grib_decoder`; \
+     the `fieldglass` umbrella gives one when it is built with `grib1` or `grib2`)";
+
+/// The refusal [`NO_GRIB_DECODER`] words.
+pub(crate) fn no_grib_decoder() -> FieldglassError {
+    FieldglassError::UnsupportedSection(NO_GRIB_DECODER.to_string())
+}
