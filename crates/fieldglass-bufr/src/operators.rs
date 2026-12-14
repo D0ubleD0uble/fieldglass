@@ -138,7 +138,7 @@ impl Operators {
     pub(crate) fn coding(
         &mut self,
         descriptor: Descriptor,
-        element: Option<&'static Element>,
+        element: Option<&Element>,
     ) -> Result<Coding, Refusal> {
         if let Some(local) = self.local_width.take() {
             let width = u32::from(local.y());
