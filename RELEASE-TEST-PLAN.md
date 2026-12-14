@@ -1534,6 +1534,54 @@ two lines read on the page.
       have values it reads `A decoded · B decoded`. Failure looks like a
       blank map point whose line says both sides are decoded.
 
+## 30. The pages follow the color theme: controls, focus, icons, motion, map colors (#1056)
+
+`extension/src/test/suite/theme-complete.test.ts` holds the computed colors
+of a select, a checkbox, a radio button, a slider and a color picker to the
+theme's in Light Modern, Dark Modern, High Contrast and High Contrast Light,
+the focus ring on each, the codicon font loading with no CSP violation, the
+busy bar and playback under `workbench.reduceMotion`, and a customized
+graticule color drawn on the map. What no test sees is how it looks: an open
+select's list, the check marks, the slider, and the icons.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc` and
+`crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`.**
+
+- [ ] **Every control in four themes.** Open the NetCDF file and open each
+      section of the drawer. Switch through Light Modern, Dark Modern, High
+      Contrast and High Contrast Light (Preferences: Color Theme). In each,
+      open the Projection select: the list is drawn in the theme's colors,
+      not white on a dark theme or black on a light one. The checkboxes and
+      radio buttons are boxes and circles in the theme's input colors, with a
+      tick or dot when on; the color pickers are framed like the number
+      boxes. Failure looks like a white select or a browser-gray checkbox in
+      Dark Modern or High Contrast, or a tick you cannot see.
+- [ ] **Focus ring.** Press Tab through the drawer: every select, checkbox,
+      radio button, color picker and button shows a 2px ring in the theme's
+      focus color when it has the focus. In High Contrast, a control under
+      the pointer has a dashed outline. Failure looks like a control that
+      takes the focus with no ring.
+- [ ] **Icons.** The Controls button ends in a chevron, the Contents button
+      in the editor starts with one, and the zoom buttons are magnifiers with
+      `+` and `-`. Narrow the panel until the drawer moves under the map: the
+      chevron turns to point down. Failure looks like an empty box or a
+      missing glyph, which would mean the font did not load.
+- [ ] **Reduced motion.** On `B: samples/0.6.0/ncep_air_daily_2024.nc`,
+      `air`, press play, then set `workbench.reduceMotion` to `on`: playback
+      pauses. Press play again: it plays. Change the colormap while it
+      draws: the busy bar in the corner is a still bar, not a moving one.
+      Failure looks like playback running on when the setting comes on, or a
+      bar that still slides.
+- [ ] **Map colors from the theme.** Open the GRIB2 file, tick Coastlines and
+      Graticule, then add `"workbench.colorCustomizations":
+      { "fieldglass.mapGraticule": "#ff00ff", "fieldglass.mapCoastlines":
+      "#00ff00" }` to the user settings: the lines turn magenta and green,
+      and their color pickers follow. Pick a color in the panel: it stays
+      when the theme changes. Export PNG: the lines in the PNG are the
+      colors on screen, and the title and color bar labels are dark on white
+      as before. Remove the setting: the lines go back to the theme's
+      foreground.
+
 ---
 
 ## 28. Copy View, Save View, Open View and the PNG footer (#1528)

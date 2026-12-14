@@ -111,6 +111,10 @@ const editable = DATA.editable;
     }
   }
   window.addEventListener('resize', size);
+  // The codicon font (#1056) arrives after the first layout. Its glyphs can
+  // move the columns about while the table keeps its width, which the
+  // observer above does not see, so the copy is sized again once it is in.
+  if (document.fonts) document.fonts.ready.then(size);
 })();
 
 function attach() {
