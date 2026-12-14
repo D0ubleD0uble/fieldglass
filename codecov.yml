@@ -105,6 +105,10 @@ flag_management:
 #    lookups that read them are in `tables/mod.rs`, and
 #    `tests/wmo_tables.rs` and `tests/code_flag_tables.rs` check every entry
 #    at every master table version against the generated oracle.
+#  - `crates/fieldglass-bufr/src/tables/tables_local.rs`: DWD's and ECMWF's
+#    local BUFR tables (from `tools/gen_bufr_local_tables.py`). Constant
+#    slices only; `tests/local_tables.rs` checks every key's lookup against
+#    the vendored eccodes source text.
 #  - `crates/fieldglass/src/session/lookup/type_of_level_table.rs`: eccodes'
 #    `typeOfLevel` concept entries (from `tools/gen_type_of_level.py`).
 #    Constant slices only; the evaluation that reads them is in
@@ -133,5 +137,6 @@ ignore:
   - "crates/fieldglass-bufr/src/tables/tables_wmo.rs"
   - "crates/fieldglass-bufr/src/tables/tables_eccodes.rs"
   - "crates/fieldglass-bufr/src/tables/tables_code_flag.rs"
+  - "crates/fieldglass-bufr/src/tables/tables_local.rs"
   - "**/tests/**"
   - "**/examples/**"

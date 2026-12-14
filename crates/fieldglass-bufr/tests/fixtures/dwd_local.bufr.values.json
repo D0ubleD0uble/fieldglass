@@ -1,0 +1,5 @@
+{
+ "messages": [
+  {"name":"local table version 8: 0 20 237 to 239 present, and elements with a scale or reference value","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[20237,5000],[20238,1200],[20239,70000],[7231,350],[11192,-3.7],[1243,123400]]]}
+ ]
+}
