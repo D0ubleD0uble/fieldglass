@@ -3126,6 +3126,56 @@
         }
       ]
     },
+    "PaletteDefault": {
+      "description": "The palette a field is drawn with when the user has chosen none, and\nwhy: what [`crate::default_palette`] answers (#1972).\n\nA host applies it only where the user has not chosen: the colormap\nwhen none is picked, and the range when neither end and no center is\ngiven. [`PaletteDefault::apply_to_render`] and\n[`PaletteDefault::apply_to_palette`] are that rule for each options type.",
+      "properties": {
+        "colormap": {
+          "description": "The colormap's name, one of `fieldglass::colormaps()`.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Why, worded for the legend beside the map's name: `diverging,\ncentered on 0: difference` or `cyclic: direction`. Display\nwording, which can change in any release; branch on\n[`reason`](Self::reason).",
+          "type": "string"
+        },
+        "rangeCenter": {
+          "description": "The value the range is centered on, or `null` for none: `0` for a\ndifference, so the range is symmetric about it and its middle\ncolor sits on \"no change\".",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rangeMax": {
+          "description": "The high end, as [`range_min`](Self::range_min). `360` for a\ndirection.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rangeMin": {
+          "description": "The low end of the range to draw over, or `null` to take it from\nthe data. `0` for a direction.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/PaletteReason",
+          "description": "Why the field has a default of its own."
+        }
+      },
+      "required": [
+        "colormap",
+        "reason",
+        "rangeMin",
+        "rangeMax",
+        "rangeCenter",
+        "note"
+      ],
+      "type": "object"
+    },
     "PaletteOptions": {
       "additionalProperties": false,
       "description": "Color, decided once in Rust and exported as data.",
@@ -3195,6 +3245,56 @@
           ],
           "default": "linear",
           "description": "Linear or log10. Left out or `null`, linear."
+        }
+      },
+      "type": "object"
+    },
+    "PaletteReason": {
+      "description": "Why a field has a default palette of its own (#1972).\n\nA host shows it beside the legend, so a user who sees a map they did\nnot choose knows why. A later release may add a reason, as the full\nclassifier of #1063 would; a host keeps a wording for one it does not\nknow.",
+      "oneOf": [
+        {
+          "const": "difference",
+          "description": "A difference of two fields, A − B or B − A: signed about zero, so\nit is drawn diverging, centered on 0.",
+          "type": "string"
+        },
+        {
+          "const": "direction",
+          "description": "A direction, such as the direction a wind blows from: an angle on\na circle, so it is drawn with a cyclic map, on which 359° sits\nbeside 1°.",
+          "type": "string"
+        }
+      ]
+    },
+    "PaletteSubject": {
+      "additionalProperties": false,
+      "description": "What [`default_palette`] reads about a field: its units, its CF\n`standard_name`, the name its GRIB parameter table gives it, and the\ncombine that made it, each `None` when there is none.\n\nA host fills it from what it already holds: `MessageInfo::units` and\n`MessageInfo::parameter` for a GRIB message, `VariableInfo::units` and\n`VariableInfo::standard_name` for a variable, and the Compare operation's\nwire tag when the map is a combine.\n\n`#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.",
+      "properties": {
+        "combineOp": {
+          "description": "The combine the field came from, as one of the `value` tags\n`fieldglass::combine_ops` lists (`\"a_minus_b\"`), or `None` for a field\nas read. A combine's result is judged by the combine alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parameter": {
+          "description": "The parameter's name, as its GRIB table gives it\n(`MessageInfo::parameter`). A NetCDF `long_name` is not one: it is\nfree text, and is not read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standardName": {
+          "description": "The variable's CF `standard_name`. A GRIB message has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "units": {
+          "description": "The field's units, as the message or the variable states them.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -4567,6 +4667,13 @@
             "null"
           ]
         },
+        "standardName": {
+          "description": "The variable's CF `standard_name`, trimmed, or `None` when it\nstates none or a blank one. What a host passes as\n`PaletteSubject::standard_name` for the variable's default palette\n(#1972).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "units": {
           "description": "Units from the variable's own attributes, or `None` when it states\nnone (#775).",
           "type": [
@@ -4597,6 +4704,7 @@
         "dtype",
         "wholeNumbers",
         "units",
+        "standardName",
         "detectedYDim",
         "detectedXDim",
         "defaultYDim",
@@ -5051,7 +5159,10 @@
       "MessageProbe",
       "Orientation",
       "OutOfRange",
+      "PaletteDefault",
       "PaletteOptions",
+      "PaletteReason",
+      "PaletteSubject",
       "Placement",
       "Positive",
       "Probe",

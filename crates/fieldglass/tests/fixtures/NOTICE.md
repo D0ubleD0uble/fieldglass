@@ -731,3 +731,41 @@ values.
 
 The headers are DWD's data: CC BY 4.0, "Source: Deutscher Wetterdienst".
 Modified as described.
+
+## Built default-palette fixtures (#1972)
+
+### `palette_defaults.grib2`, `palette_wind_from_direction.nc`
+
+Written by `tools/build_palette_default_fixtures.py`, for the default palettes
+of a difference and a direction. Every value is computed by the script, so the
+data has no upstream source and no license constraint.
+
+`palette_defaults.grib2` holds three GRIB2 messages on one 5° global
+regular lat/lon grid of 72 x 36 points, built from eccodes' own
+`regular_ll_sfc_grib2` sample (Apache 2.0) with the eccodes PyPI wheel 2.48.0,
+in simple packing at 16 bits with a decimal scale factor of 1, so each value
+is exact to the tenth:
+
+0. wind direction (0-2-0, WDIR) at 10 m: the bearing a wind circling a low at
+   50°N 180°E blows from, with its first four points set to 0, 0.1, 359.9
+   and 360;
+1. temperature (0-0-0) at 2 m: 280 K plus a smooth pattern;
+2. temperature at 2 m: message 1 less a bump from -3 K to +8 K, so 1 minus 2
+   runs from -3 to 8.
+
+eccodes 2.34.1 `grib_ls` reads them as `10wdir` (`Degree true`, minimum 0,
+maximum 360) and two `2t` (`K`), 2,592 values each, `grid_simple`; its
+`grib_get_data` reads the direction's first four points as 0, 0.1, 359.9 and
+360.
+
+`palette_wind_from_direction.nc` is NetCDF classic, written with the Unidata
+`netCDF4` Python library (1.7.4, netCDF-C 4.9.3, numpy 2.4.6): the same
+direction as `wdir(lat, lon)`, a 32-bit float with `standard_name =
+"wind_from_direction"` and `units = "degree"`, on CF `lat` and `lon`
+coordinates. Read by `tests/palette_defaults.rs` and the extension's
+default-palette tests.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `palette_defaults.grib2` | 9933 | `44d304fc628c68785e2af67b436408b25012e732a406934f0b9211b92e8dc5a6` |
+| `palette_wind_from_direction.nc` | 11188 | `29e4a1043701412bbaac50b1fa4cbbdd428dda4af933b0841a316d209f37fb89` |

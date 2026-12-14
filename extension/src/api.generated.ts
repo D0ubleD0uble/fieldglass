@@ -3146,6 +3146,49 @@ export type OutOfRange =
   | "clamp";
 
 /**
+ * The palette a field is drawn with when the user has chosen none, and
+ * why: what `default_palette` answers (#1972).
+ *
+ * A host applies it only where the user has not chosen: the colormap
+ * when none is picked, and the range when neither end and no center is
+ * given. `PaletteDefault::apply_to_render` and
+ * `PaletteDefault::apply_to_palette` are that rule for each options type.
+ */
+export interface PaletteDefault {
+  /**
+   * The colormap's name, one of `fieldglass::colormaps()`.
+   */
+  colormap: string;
+  /**
+   * Why the field has a default of its own.
+   */
+  reason: PaletteReason;
+  /**
+   * The low end of the range to draw over, or `null` to take it from
+   * the data. `0` for a direction.
+   */
+  rangeMin: number | null;
+  /**
+   * The high end, as `range_min`. `360` for a
+   * direction.
+   */
+  rangeMax: number | null;
+  /**
+   * The value the range is centered on, or `null` for none: `0` for a
+   * difference, so the range is symmetric about it and its middle
+   * color sits on "no change".
+   */
+  rangeCenter: number | null;
+  /**
+   * Why, worded for the legend beside the map's name: `diverging,
+   * centered on 0: difference` or `cyclic: direction`. Display
+   * wording, which can change in any release; branch on
+   * `reason`.
+   */
+  note: string;
+}
+
+/**
  * Color, decided once in Rust and exported as data.
  */
 export interface PaletteOptions {
@@ -3183,6 +3226,62 @@ export interface PaletteOptions {
    * Linear or log10. Left out or `null`, linear.
    */
   scale?: ScaleMode | null;
+}
+
+/**
+ * Why a field has a default palette of its own (#1972).
+ *
+ * A host shows it beside the legend, so a user who sees a map they did
+ * not choose knows why. A later release may add a reason, as the full
+ * classifier of #1063 would; a host keeps a wording for one it does not
+ * know.
+ */
+export type PaletteReason =
+  /**
+   * A difference of two fields, A − B or B − A: signed about zero, so
+   * it is drawn diverging, centered on 0.
+   */
+  | "difference"
+  /**
+   * A direction, such as the direction a wind blows from: an angle on
+   * a circle, so it is drawn with a cyclic map, on which 359° sits
+   * beside 1°.
+   */
+  | "direction";
+
+/**
+ * What `default_palette` reads about a field: its units, its CF
+ * `standard_name`, the name its GRIB parameter table gives it, and the
+ * combine that made it, each `None` when there is none.
+ *
+ * A host fills it from what it already holds: `MessageInfo::units` and
+ * `MessageInfo::parameter` for a GRIB message, `VariableInfo::units` and
+ * `VariableInfo::standard_name` for a variable, and the Compare operation's
+ * wire tag when the map is a combine.
+ *
+ * `#[non_exhaustive]`: build one with `Default` and the `with_*` setters.
+ */
+export interface PaletteSubject {
+  /**
+   * The combine the field came from, as one of the `value` tags
+   * `fieldglass::combine_ops` lists (`"a_minus_b"`), or `None` for a field
+   * as read. A combine's result is judged by the combine alone.
+   */
+  combineOp?: string | null;
+  /**
+   * The parameter's name, as its GRIB table gives it
+   * (`MessageInfo::parameter`). A NetCDF `long_name` is not one: it is
+   * free text, and is not read.
+   */
+  parameter?: string | null;
+  /**
+   * The variable's CF `standard_name`. A GRIB message has none.
+   */
+  standardName?: string | null;
+  /**
+   * The field's units, as the message or the variable states them.
+   */
+  units?: string | null;
 }
 
 /**
@@ -4422,6 +4521,13 @@ export interface VariableInfo {
    * none (#775).
    */
   units: string | null;
+  /**
+   * The variable's CF `standard_name`, trimmed, or `None` when it
+   * states none or a blank one. What a host passes as
+   * `PaletteSubject::standard_name` for the variable's default palette
+   * (#1972).
+   */
+  standardName: string | null;
   /**
    * Which axis the file's own conventions say is latitude, when they say
    * so. `None` for a WRF or satellite file, whose horizontal axes are

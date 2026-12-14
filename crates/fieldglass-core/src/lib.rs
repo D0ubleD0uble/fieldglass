@@ -100,6 +100,8 @@
 //!   for display, so `kg m-2` and `kg/m2` both read `kg m⁻²`.
 //! - [`vector_pair`], a type and functions that read two fields' parameter
 //!   names to tell whether they are the two halves of one wind or current.
+//! - [`direction`], functions that read a field's units and name to tell
+//!   whether it is a direction, which a host draws with a cyclic colormap.
 //!
 //! # The traits
 //!
@@ -188,6 +190,10 @@ mod data_notices;
 #[cfg(all(test, feature = "render"))]
 mod data_notices_tests;
 pub mod detect;
+// Whether a field is a direction, read from its units and name (#1972).
+// Ungated and dependency free, like `vector_pair`; the umbrella asks it for
+// the default palette, and the GRIB crates sweep their tables with it.
+pub mod direction;
 pub mod error;
 pub mod global_grid;
 pub mod healpix;

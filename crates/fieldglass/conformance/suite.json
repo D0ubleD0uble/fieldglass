@@ -29329,6 +29329,7 @@
           "name": "sst",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": "sea_surface_temperature",
           "units": "degree_C",
           "unreadable": null,
           "wholeNumbers": false
@@ -29364,6 +29365,7 @@
           "name": "ssta",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "degree_C",
           "unreadable": null,
           "wholeNumbers": false
@@ -30547,6 +30549,7 @@
           "name": "ice",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "%",
           "unreadable": null,
           "wholeNumbers": false
@@ -30582,6 +30585,7 @@
           "name": "sst",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "Celsius",
           "unreadable": null,
           "wholeNumbers": false
@@ -31533,6 +31537,7 @@
           "name": "band_data",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": null,
           "wholeNumbers": false
@@ -32449,6 +32454,7 @@
           "name": "band_data",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": null,
           "wholeNumbers": false
@@ -40471,6 +40477,7 @@
         "name": "forecast/t2m",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "K",
         "unreadable": null,
         "wholeNumbers": false
@@ -40537,6 +40544,7 @@
         "name": "analysis/t2m",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "K",
         "unreadable": null,
         "wholeNumbers": false
@@ -40603,6 +40611,7 @@
         "name": "msl",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "Pa",
         "unreadable": null,
         "wholeNumbers": false
@@ -40669,6 +40678,7 @@
         "name": "msl",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "Pa",
         "unreadable": null,
         "wholeNumbers": false
@@ -40829,6 +40839,7 @@
         "name": "PRODUCT/SUPPORT_DATA/surface_altitude",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": null,
         "units": "m",
         "unreadable": null,
         "wholeNumbers": false
@@ -40903,6 +40914,7 @@
         "name": "sst",
         "notPlaced": null,
         "placedByName": null,
+        "standardName": "sea_surface_temperature",
         "units": "degree_C",
         "unreadable": null,
         "wholeNumbers": false
@@ -48630,6 +48642,7 @@
           "name": "all_nan",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -48657,6 +48670,7 @@
           "name": "hole",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -48684,6 +48698,7 @@
           "name": "infinite_end",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -48711,6 +48726,7 @@
           "name": "placed",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -48738,6 +48754,7 @@
           "name": "masked",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -49130,6 +49147,7 @@
           "name": "pr",
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
+          "standardName": null,
           "units": "mm",
           "unreadable": null,
           "wholeNumbers": false
@@ -49161,6 +49179,7 @@
           "name": "tas",
           "notPlaced": null,
           "placedByName": "\"y\" is read as latitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -1000 to 1000, past the poles, so the field is not placed on the map by it; \"x\" is read as longitude from its name alone: its attributes \"standard_name\", \"units\" were not read, and its values run from -2000 to 2000, more than twice around the globe, so the field is not placed on the map by it",
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -49375,6 +49394,7 @@
           "name": "t",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -49406,6 +49426,7 @@
           "name": "u",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -49437,6 +49458,7 @@
           "name": "v",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": "K",
           "unreadable": null,
           "wholeNumbers": false
@@ -49718,6 +49740,7 @@
           "name": "dset_szip",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": null,
           "wholeNumbers": true
@@ -49786,6 +49809,7 @@
           "name": "bz",
           "notPlaced": null,
           "placedByName": null,
+          "standardName": null,
           "units": null,
           "unreadable": {
             "cause": {

@@ -39,12 +39,13 @@ use fieldglass::{
     DisplayField, Dtype, Error, ErrorLocation, Field, FullDetail, Georef, GridSupport,
     Identification, Isoline, KeyCondition, LeftOutArray, LeftOutCause, Line, LineRequest,
     ListedGrid, LonLatIsoline, MessageFilter, MessageFingerprint, MessageInfo, MessageListing,
-    MessageProbe, Orientation, OutOfRange, PaletteOptions, PixelProbe, Placement, Positive, Probe,
-    Projected, Projection, ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason,
-    RangeSource, Raster, ReadB, RenderOptions, Resampling, ResolvedOptions, ScaleMode,
-    SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats, SurfaceCodes,
-    TargetKind, Unreadable, UnstructuredGridInfo, Values, VariableInfo, VectorMismatch,
-    VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
+    MessageProbe, Orientation, OutOfRange, PaletteDefault, PaletteOptions, PaletteReason,
+    PaletteSubject, PixelProbe, Placement, Positive, Probe, Projected, Projection,
+    ProjectionPreset, RangeEnd, RangeRefusal, RangeRefusalReason, RangeSource, Raster, ReadB,
+    RenderOptions, Resampling, ResolvedOptions, ScaleMode, SliceRequest, SourceFormat,
+    SpectralTruncation, StatisticalStep, Stats, SurfaceCodes, TargetKind, Unreadable,
+    UnstructuredGridInfo, Values, VariableInfo, VectorMismatch, VectorOptions, VectorPairing,
+    Vertical, WarpOptions, WarpTarget, Warped,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -187,6 +188,11 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("RangeRefusal", Class::Wire, ""),
     ("RangeRefusalReason", Class::Wire, ""),
     ("RangeEnd", Class::Wire, ""),
+    // The palette a difference or a direction gets when the user chose none
+    // (#1972), and what it is chosen from.
+    ("PaletteDefault", Class::Wire, ""),
+    ("PaletteReason", Class::Wire, ""),
+    ("PaletteSubject", Class::Wire, ""),
     // --- error.rs -----------------------------------------------------------
     ("Error", Class::Wire, ""),
     // Where an error happened (#1072).
@@ -657,6 +663,9 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<RangeRefusal>();
     is_wire_shaped::<RangeRefusalReason>();
     is_wire_shaped::<RangeEnd>();
+    is_wire_shaped::<PaletteDefault>();
+    is_wire_shaped::<PaletteReason>();
+    is_wire_shaped::<PaletteSubject>();
     is_wire_shaped::<Error>();
     is_wire_shaped::<ErrorLocation>();
     is_wire_shaped::<DecodeOptions>();
@@ -756,6 +765,13 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
     assert_eq!(palette.scale, ScaleMode::Log10);
     assert!(palette.reversed);
     assert_eq!((palette.min, palette.max), (Some(1.0), Some(1000.0)));
+
+    let subject = PaletteSubject::default()
+        .with_units("degree".into())
+        .with_standard_name("wind_from_direction".into())
+        .with_parameter("Wind direction".into())
+        .with_combine_op("a_minus_b".into());
+    assert_eq!(subject.combine_op.as_deref(), Some("a_minus_b"));
 
     let contours = ContourOptions::default()
         .with_min(1.0)
@@ -930,6 +946,15 @@ fn every_wire_type_round_trips_through_json() {
         "ContourOptions",
         r#"{"min":1.0,"max":null,"center":null,"scale":"log10"}"#,
     );
+    round_trip::<PaletteSubject>(
+        "PaletteSubject",
+        r#"{"units":"degree","standardName":"wind_from_direction","parameter":null,"combineOp":null}"#,
+    );
+    round_trip::<PaletteDefault>(
+        "PaletteDefault",
+        r#"{"colormap":"balance","reason":"difference","rangeMin":null,"rangeMax":null,"rangeCenter":0.0,"note":"diverging, centered on 0: difference"}"#,
+    );
+    round_trip::<PaletteReason>("PaletteReason", r#""direction""#);
     round_trip::<PaletteOptions>(
         "PaletteOptions",
         r#"{"colormap":"viridis","colormapTable":null,"reversed":false,"min":null,"max":null,"center":0.0,"scale":"linear"}"#,
@@ -968,7 +993,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DimensionInfo>("DimensionInfo", r#"{"name":"time","length":12}"#);
     round_trip::<VariableInfo>(
         "VariableInfo",
-        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
+        r#"{"index":0,"name":"/g/sst","dims":[{"name":"lat","length":2}],"dtype":"float","wholeNumbers":false,"units":"K","standardName":"sea_surface_temperature","detectedYDim":0,"detectedXDim":1,"defaultYDim":0,"defaultXDim":1,"detectedTimeDim":null,"attributesNotRead":"attribute `long_name` not read: the file's record of the text is damaged","placedByName":null,"notPlaced":null,"coordinatesNotWritten":null,"unreadable":{"reason":"unsupported: Zarr numcodecs id \"bz2\" is not decoded","cause":{"code":"unsupported_codec","codec":"bz2"}}}"#,
     );
     round_trip::<VectorOptions>(
         "VectorOptions",
@@ -1183,6 +1208,9 @@ const ROUND_TRIPPED: &[&str] = &[
     "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
+    "PaletteSubject",
+    "PaletteDefault",
+    "PaletteReason",
     "ContourOptions",
     "Projection",
     "ProjectionPreset",
@@ -1371,6 +1399,12 @@ const MODULES: &[(&str, &str)] = &[
     // a host sends (#1081). The planner's own types are scanned from its files,
     // through `PLANNER_MODULES`.
     ("fetchplan.rs", include_str!("../src/fetchplan.rs")),
+    // The default palette of a difference or a direction (#1972), which
+    // declares the `PaletteSubject` a host sends.
+    (
+        "palette_default.rs",
+        include_str!("../src/palette_default.rs"),
+    ),
 ];
 
 /// Rules a declaration can break, as a message naming the type and the rule.
@@ -2327,6 +2361,9 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<KeyCondition>("KeyCondition");
     check_schema::<WarpOptions>("WarpOptions");
     check_schema::<PaletteOptions>("PaletteOptions");
+    check_schema::<PaletteSubject>("PaletteSubject");
+    check_schema::<PaletteDefault>("PaletteDefault");
+    check_schema::<PaletteReason>("PaletteReason");
     check_schema::<ContourOptions>("ContourOptions");
     check_schema::<Projection>("Projection");
     check_schema::<ProjectionPreset>("ProjectionPreset");
@@ -2416,6 +2453,9 @@ const SCHEMA_CHECKED: &[&str] = &[
     "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
+    "PaletteSubject",
+    "PaletteDefault",
+    "PaletteReason",
     "ContourOptions",
     "Projection",
     "ProjectionPreset",
@@ -2544,6 +2584,7 @@ const SENT: &[&str] = &[
     "KeyCondition",
     "WarpOptions",
     "PaletteOptions",
+    "PaletteSubject",
     "ContourOptions",
     "RenderOptions",
     "VectorOptions",
@@ -2761,6 +2802,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
         Error, ErrorLocation, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
+        PaletteDefault, PaletteReason,
     );
     register!(returned ["fetchplan"]:
         PlanItem, PlanRange, Address, Expectation, ParameterId, LevelSpec, Surface, Candidate,
@@ -2768,6 +2810,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
     register!(sent ["always"]:
         DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
+        PaletteSubject,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);
     register!(sent ["zarr"]: WindowRequest);

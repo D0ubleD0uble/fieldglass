@@ -1261,6 +1261,8 @@ fn listing(
                 dtype: dtype_name(&v.element_type),
                 whole_numbers: whole_numbers(source, &v),
                 units: array_units(source, &v.name),
+                standard_name: array_text(source, &v.name, "standard_name")
+                    .map(|s| s.trim().to_string()),
                 detected_y_dim: v.detected_y_dim.and_then(|d| u32::try_from(d).ok()),
                 detected_x_dim: v.detected_x_dim.and_then(|d| u32::try_from(d).ok()),
                 default_y_dim: u32::try_from(default_y).unwrap_or(u32::MAX),

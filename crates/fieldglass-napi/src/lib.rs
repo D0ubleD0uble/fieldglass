@@ -43,7 +43,7 @@ mod directory_store;
 mod handle;
 pub use handle::{
     ContourSpacing, Handle, Polylines, SliceAxes, VectorPair, decode_display_prefix_for_js,
-    is_store, open, open_store, wire_dispose,
+    default_palette_for_js, is_store, open, open_store, wire_dispose,
 };
 
 // This host, run through the ADR-0006 conformance suite that ships in
