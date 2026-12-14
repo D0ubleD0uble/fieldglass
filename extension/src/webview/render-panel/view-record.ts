@@ -89,7 +89,9 @@ export interface ViewRecord {
   version: typeof VIEW_RECORD_VERSION;
   source?: ViewSource;
   selection?: ViewSelection;
-  colormap?: { name?: string; reverse?: boolean };
+  /** `chosen`: whether the user picked the colormap (#1972); a record
+   *  without it was saved before a field could have colors of its own. */
+  colormap?: { name?: string; reverse?: boolean; chosen?: boolean };
   scale?: { log?: boolean };
   /** The color range: automatic or manual, each end's whole value, the text
    *  each field showed (#1460), and which ends the page filled (#1475). */

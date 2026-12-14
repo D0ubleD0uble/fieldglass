@@ -139,7 +139,9 @@
 //! fifth, `testing`, is off and only tests turn it on.
 //!
 //! - `render` adds reprojecting, coloring and placing lines on a picture
-//!   (`warp`, `overlay`, `colormap` and `color_table`). Map projections
+//!   (`warp`, `overlay`, `colormap` and `color_table`), and `direction`,
+//!   which tells a direction by its units and name so it can be drawn with a
+//!   cyclic colormap. Map projections
 //!   themselves are always available.
 //! - `analysis` adds contours, CSV export and combining two fields (`contour`,
 //!   `csv` and `combine`). It doesn't need `render`.
@@ -189,6 +191,12 @@ mod data_notices;
 #[cfg(all(test, feature = "render"))]
 mod data_notices_tests;
 pub mod detect;
+// Whether a field is a direction, read from its units and name (#1972).
+// Behind `render` with `colormap`, as it only chooses a field's colors: the
+// umbrella asks it for the default palette, and the GRIB crates' tests sweep
+// their tables with it.
+#[cfg(feature = "render")]
+pub mod direction;
 pub mod error;
 pub mod global_grid;
 pub mod healpix;

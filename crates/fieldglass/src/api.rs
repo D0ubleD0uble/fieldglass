@@ -252,6 +252,24 @@ api_type! {
         /// Units from the variable's own attributes, or `None` when it states
         /// none (#775).
         pub units: Option<String>,
+        /// The variable's CF `standard_name`, trimmed, or `None` when it
+        /// states none or a blank one. What a host passes as
+        /// `PaletteSubject::standard_name` for the variable's default palette
+        /// (#1972).
+        pub standard_name: Option<String>,
+        /// The variable's `long_name`, trimmed, or `None` when it states none
+        /// or a blank one: `PaletteSubject::long_name` (#1972).
+        pub long_name: Option<String>,
+        /// The variable's valid range in physical units, low end first:
+        /// `valid_range`, or `valid_min` and `valid_max`, unpacked by
+        /// `scale_factor` and `add_offset` as its values are. `None` unless
+        /// both ends are stated. `PaletteSubject::valid_range` (#1972).
+        pub valid_range: Option<[f64; 2]>,
+        /// The variable's CF `cell_methods` (§7.3) as written, trimmed, or
+        /// `None` when it states none or a blank one: what was done to make
+        /// its values, such as `time: mean`. `PaletteSubject::cell_methods`
+        /// (#1972).
+        pub cell_methods: Option<String>,
         /// Which axis the file's own conventions say is latitude, when they say
         /// so. `None` for a WRF or satellite file, whose horizontal axes are
         /// projected and carry no CF axis attribute — the caller picks, which is
@@ -2447,6 +2465,57 @@ api_type! {
         /// on the scale at all (zero or negative under log10) is not clamped:
         /// it paints like a missing cell and is in neither count.
         Clamp,
+    }
+
+    /// Why a field has a default palette of its own (#1972).
+    ///
+    /// A host shows it beside the legend, so a user who sees a map they did
+    /// not choose knows why. A later release may add a reason, as the full
+    /// classifier of #1063 would; a host keeps a wording for one it does not
+    /// know.
+    #[cfg(feature = "render")]
+    #[derive(Copy, Eq)]
+    #[serde(rename_all = "snake_case")]
+    pub enum PaletteReason {
+        /// A difference of two fields, A − B or B − A: signed about zero, so
+        /// it is drawn diverging, centered on 0.
+        Difference,
+        /// A direction, such as the direction a wind blows from: an angle on
+        /// a circle, so it is drawn with a cyclic map, on which 359° sits
+        /// beside 1°.
+        Direction,
+    }
+
+    /// The palette a field is drawn with when the user has chosen none, and
+    /// why: what [`crate::default_palette`] answers (#1972).
+    ///
+    /// A host applies it only where the user has not chosen: the colormap
+    /// when none is picked, and the range when neither end and no center is
+    /// given and the scale is linear. [`PaletteDefault::apply_to_render`] and
+    /// [`PaletteDefault::apply_to_palette`] are that rule for each options type.
+    #[cfg(feature = "render")]
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
+    pub struct PaletteDefault {
+        /// The colormap's name, one of `fieldglass::colormaps()`.
+        pub colormap: String,
+        /// Why the field has a default of its own.
+        pub reason: PaletteReason,
+        /// The low end of the range to draw over, or `null` to take it from
+        /// the data. `0` for a direction.
+        pub range_min: Option<f64>,
+        /// The high end, as [`range_min`](Self::range_min). `360` for a
+        /// direction.
+        pub range_max: Option<f64>,
+        /// The value the range is centered on, or `null` for none: `0` for a
+        /// difference, so the range is symmetric about it and its middle
+        /// color sits on "no change".
+        pub range_center: Option<f64>,
+        /// Why, worded for the legend beside the map's name: `diverging,
+        /// centered on 0: difference` or `cyclic: direction`. Display
+        /// wording, which can change in any release; branch on
+        /// [`reason`](Self::reason).
+        pub note: String,
     }
 
     /// Why a color range was refused, as fields a host can act on: which
