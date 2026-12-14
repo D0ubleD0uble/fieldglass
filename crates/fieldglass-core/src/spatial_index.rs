@@ -402,9 +402,10 @@ impl SpatialIndex {
     /// warp will: whether any center lies within the cutoff of the meridian
     /// halfway across the widest gap, so that [`nearest`](Self::nearest)
     /// answers somewhere on it. If one does, the grid is drawn on that
-    /// meridian and covers every meridian. A grid round the globe answers
-    /// this whatever its shape: a belt tilted to the equator, a swath from
-    /// pole to pole, a global ocean grid with land masked out.
+    /// meridian and covers every meridian. A belt round the globe answers
+    /// this whatever its tilt to the equator, and so does a global ocean grid
+    /// with land masked out. A grid that holds a pole answers it when it
+    /// reaches more than four cutoffs past the pole, as below.
     ///
     /// Within the cutoff of a pole, every center is within the cutoff of
     /// every meridian, and that says nothing about whether the grid goes round
@@ -415,9 +416,14 @@ impl SpatialIndex {
     /// about 28°. With a narrower gap, a center by the pole has its nearest
     /// point on the meridian more than four cutoffs out, and the box is the
     /// full 360°: the warp draws across the gap where it is narrower than the
-    /// cutoff, and leaves the rest of it empty. A cap holding the pole whose
-    /// rows all lie within four cutoffs of it keeps the arc it reported
-    /// before.
+    /// cutoff, and leaves the rest of it empty.
+    ///
+    /// A grid that holds a pole but reaches less than four cutoffs past it,
+    /// on the side away from the rest of the grid, keeps the arc it reported
+    /// before, with its seam where the widest gap falls. That is a cap whose
+    /// rows all lie within four cutoffs of the pole, or a swath that passes
+    /// over the pole, or close beside it, and extends less than four cutoffs
+    /// beyond it.
     pub fn lonlat_bbox(&self) -> Option<LonLatBox> {
         let mut lat_min = f64::INFINITY;
         let mut lat_max = f64::NEG_INFINITY;
