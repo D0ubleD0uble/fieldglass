@@ -146,10 +146,26 @@
           "command": "fieldglass.openZarrStore",
           "when": "explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.zarr$/i",
           "group": "navigation@50"
+        },
+        {
+          "command": "fieldglass.openInFieldglass",
+          "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.tiff?$/i",
+          "group": "navigation@51"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "fieldglass.openInFieldglass",
+          "when": "false"
         }
       ]
     },
     "commands": [
+      {
+        "command": "fieldglass.openInFieldglass",
+        "title": "Open in Fieldglass",
+        "category": "Fieldglass"
+      },
       {
         "command": "fieldglass.openZarrStore",
         "title": "Open Zarr Store\u2026",
