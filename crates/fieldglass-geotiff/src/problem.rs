@@ -134,6 +134,46 @@ impl fmt::Display for Problem {
     }
 }
 
+/// The problems a reader keeps: at most
+/// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of each rule, in
+/// the order found, and a count of the rest by rule. A problem past the cap
+/// is counted and never built, so a crafted file of a million faults costs
+/// what the cap allows, not a record per fault.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Kept {
+    pub(crate) problems: Vec<Problem>,
+    /// Each rule's problems so far, kept or not, by the rule's address.
+    counts: Vec<(&'static Rule, u64)>,
+}
+
+impl Kept {
+    /// Keep the problem `build` makes, if `rule` has room; count it either
+    /// way.
+    pub(crate) fn offer(&mut self, rule: &'static Rule, build: impl FnOnce() -> Problem) {
+        let i = match self.counts.iter().position(|(r, _)| std::ptr::eq(*r, rule)) {
+            Some(i) => i,
+            None => {
+                self.counts.push((rule, 0));
+                self.counts.len() - 1
+            }
+        };
+        self.counts[i].1 += 1;
+        if self.counts[i].1 <= fieldglass_core::FINDINGS_PER_RULE as u64 {
+            self.problems.push(build());
+        }
+    }
+
+    /// How many problems of `rule` were found and not kept.
+    pub(crate) fn dropped(&self, rule: &Rule) -> u64 {
+        self.counts
+            .iter()
+            .find(|(r, _)| std::ptr::eq(*r, rule))
+            .map_or(0, |(_, n)| {
+                n.saturating_sub(fieldglass_core::FINDINGS_PER_RULE as u64)
+            })
+    }
+}
+
 /// What the reader did about a [`Problem`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -258,8 +298,8 @@ pub(crate) static TAG_ORDER: Rule = Rule::new(
 /// A tag with more than one entry in an IFD.
 pub(crate) static DUPLICATE_TAG: Rule = Rule::new(
     "tiff.ifd.duplicate-tag",
-    "An IFD holds one entry for a tag: its entries are sorted in strictly \
-     ascending order by tag",
+    "An IFD holds one entry for a tag (inferred: TIFF defines each tag's \
+     value once and sorts entries by tag)",
     &[TIFF_ENTRY],
 );
 

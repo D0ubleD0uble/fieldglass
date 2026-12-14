@@ -4114,9 +4114,8 @@ impl Session {
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
-            Reader::Arrays(a) => a
-                .source
-                .findings()
+            // Capped again here, so the promise holds for any source.
+            Reader::Arrays(a) => fieldglass_core::capped(a.source.findings())
                 .iter()
                 .map(crate::Finding::from)
                 .collect(),

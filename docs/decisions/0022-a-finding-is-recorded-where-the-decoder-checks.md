@@ -188,13 +188,17 @@ In decoder mode, the code that checks a rule is the code that reports it:
   reader that repairs or reads past something pushes a finding naming its
   `Rule` at that point, as GeoTIFF already pushes its `Problem`s, and the
   normal open keeps them. `Session::findings` returns what the open
-  recorded. A clean file costs nothing; a damaged one costs a record per
-  fault, kept in the reader's own form (GeoTIFF's `Problem`). Findings are
-  built from those records when a host asks, not on open, so a session
-  holds no second copy. To bound what a crafted file produces, at most
-  `FINDINGS_PER_RULE` (100) findings of one rule are listed, and the last
-  of them counts the rest in `unlisted`, so nothing is dropped unsaid
-  (`fieldglass_core::listed`). A reader also keeps one record for a fault
+  recorded. A clean file costs nothing. A damaged one costs a record per
+  fault, kept in the reader's own form (GeoTIFF's `Problem`), up to
+  `FINDINGS_PER_RULE` (100 today, a value that may change in any release)
+  of one rule; the reader counts the rest by rule and builds no record for
+  them. Findings are built from those records when a host asks, not on
+  open, so a session holds no second copy. The last finding listed of a
+  rule counts the rest in `unlisted`, so nothing is dropped unsaid
+  (`fieldglass_core::listed`), and `Session::findings` applies the same cap
+  again (`fieldglass_core::capped`) so it holds for any source. On the
+  review's crafted 786 KB TIFF of 65,526 bad entries the open peaks at
+  9 MB, where master, which kept every problem, peaked at 24 MB. A reader also keeps one record for a fault
   that repeats within a unit where one says it all: one per repeated tag in
   an IFD, one per IFD for entries out of order.
 - **Refusals are the same check, continued.** With validation asked for, a
@@ -307,8 +311,9 @@ FillOrder of 3 read as 1, a byte count of 0 and the count computed in its place)
 ### 9. What ships now, and what each later step adds
 
 Built with this record (#2003): core's `Rule`, `Reference`, `Finding`,
-`ReaderAction`, `Severity`, `FINDINGS_PER_RULE`, `listed` and
-`ArraySource::findings`; GeoTIFF's rules, `Problem::rule`,
+`ReaderAction`, `Severity`, `FINDINGS_PER_RULE`, `listed`, `capped` and
+`ArraySource::findings`; GeoTIFF's capped problem store and
+`Tiff::problems_not_kept`, its rules, `Problem::rule`,
 `Problem::finding`, `Action::reader_action` and `RULES`, and its three
 silent repairs made `Problem`s; the umbrella's `Finding`, `Rule`,
 `Reference` and `rules()`; `Session::findings`, which returns a GeoTIFF's
@@ -366,7 +371,12 @@ Each later step adds to that and changes none of it:
 - The entry point for a file a `Session` can't open (a free function over
   bytes, or a `Session` opened in a validating mode): #2004 picks one.
 - Whether a host shows a `suspicious` finding by default.
-- Whether 100 findings of a rule is the right cap. It is one constant.
+- Whether 100 findings of a rule is the right cap. It is one constant, and
+  its doc says it may change in any release.
+- Whether a reader's own limit should be a finding at all. Today the
+  65,536-IFD cap is one, under `fieldglass.tiff.ifd-limit`, so the chain
+  ending there is never unexplained; a host could instead learn of reader
+  limits some other way.
 
 ## References
 

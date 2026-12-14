@@ -755,10 +755,11 @@ impl Severity {
     }
 }
 
-/// The most findings of one rule a reader lists for one file (ADR-0022). The
-/// last one listed says how many more there were
-/// ([`Finding::unlisted`]), so a crafted file of a million faults costs a
-/// hundred records, and nothing is dropped without being counted.
+/// The most findings of one rule a reader lists for one file (ADR-0022): the
+/// current cap, which may change in any release. The last one listed says
+/// how many more there were ([`Finding::unlisted`]), so a crafted file of
+/// many faults costs a bounded number of records, and nothing is dropped
+/// without being counted.
 pub const FINDINGS_PER_RULE: usize = 100;
 
 /// Something a reader found wrong in a file: the [`Rule`] it broke, where,
@@ -841,6 +842,15 @@ impl Finding {
     #[must_use]
     pub fn with_used(mut self, used: impl Into<String>) -> Self {
         self.used = Some(used.into());
+        self
+    }
+
+    /// This finding, counting `n` more findings of its rule that were found
+    /// and not listed. For the last finding a reader lists of a rule, when
+    /// it found more than it kept.
+    #[must_use]
+    pub fn with_unlisted(mut self, n: u64) -> Self {
+        self.unlisted = n;
         self
     }
 
@@ -945,6 +955,37 @@ pub fn listed<T>(
             finding.unlisted = total[&key] - FINDINGS_PER_RULE as u64;
         }
         out.push(finding);
+    }
+    out
+}
+
+/// `findings` with at most [`FINDINGS_PER_RULE`] of each rule, in their
+/// order. Each one dropped is counted, with the findings it already counted
+/// in its own [`Finding::unlisted`], in the `unlisted` of the last one kept
+/// of its rule. A list already within the cap comes back as it was.
+#[must_use]
+pub fn capped(findings: Vec<Finding>) -> Vec<Finding> {
+    use std::collections::HashMap;
+    // By the rule's address: one static is one rule. The value is how many
+    // are kept and the index in `out` of the last kept.
+    let mut kept: HashMap<*const Rule, (usize, usize)> = HashMap::new();
+    let mut out: Vec<Finding> = Vec::new();
+    for finding in findings {
+        let key = std::ptr::from_ref(finding.rule);
+        match kept.get_mut(&key) {
+            Some((n, last)) if *n == FINDINGS_PER_RULE => {
+                out[*last].unlisted += 1 + finding.unlisted;
+            }
+            Some((n, last)) => {
+                *n += 1;
+                *last = out.len();
+                out.push(finding);
+            }
+            None => {
+                kept.insert(key, (1, out.len()));
+                out.push(finding);
+            }
+        }
     }
     out
 }
@@ -1173,5 +1214,37 @@ mod tests {
         );
         assert_eq!(out.len(), FINDINGS_PER_RULE);
         assert!(out.iter().all(|f| f.unlisted() == 0));
+    }
+
+    /// `capped` keeps the first `FINDINGS_PER_RULE` of a rule and adds each
+    /// one dropped, with what it already counted, to the last one kept.
+    #[test]
+    fn capped_counts_what_it_drops_on_the_last_kept() {
+        let one = |unlisted: u64| {
+            Finding::new(
+                &ONE,
+                ReaderAction::Ignored,
+                FieldglassErrorLocation::default(),
+                "x",
+            )
+            .with_unlisted(unlisted)
+        };
+        let two = Finding::new(
+            &TWO,
+            ReaderAction::Repaired,
+            FieldglassErrorLocation::default(),
+            "y",
+        );
+        let mut items: Vec<Finding> = (0..FINDINGS_PER_RULE).map(|_| one(0)).collect();
+        items.insert(3, two.clone());
+        items.push(one(0));
+        items.push(one(5));
+        let out = capped(items);
+        assert_eq!(out.len(), FINDINGS_PER_RULE + 1);
+        assert_eq!(out[3], two);
+        assert_eq!(out.last().unwrap().unlisted(), 1 + 1 + 5);
+        // Within the cap, nothing changes.
+        let small = vec![one(0), two.clone(), one(7)];
+        assert_eq!(capped(small.clone()), small);
     }
 }

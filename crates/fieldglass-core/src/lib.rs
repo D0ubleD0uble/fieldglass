@@ -245,7 +245,7 @@ pub use detect::detect_from_bytes;
 pub use detect::{DETECT_WINDOW, HDF5_SIGNATURE, HDF5_SIGNATURE_OFFSETS, find_hdf5_signature};
 pub use error::{
     FINDINGS_PER_RULE, FieldglassError, FieldglassErrorLocation, Finding, ReaderAction, Reference,
-    Rule, Severity, listed, printable_bytes, quoted,
+    Rule, Severity, capped, listed, printable_bytes, quoted,
 };
 pub use global_grid::{GlobalGrid, SynthesizedField};
 #[cfg(feature = "render")]

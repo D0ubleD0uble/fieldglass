@@ -17,7 +17,7 @@ use crate::gdal_metadata;
 use crate::ifd::{
     BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, TiffVariant, ValueLocation,
 };
-use crate::problem::{self, Action, FoundUsed, Problem};
+use crate::problem::{self, Action, FoundUsed, Kept, Problem};
 use crate::tag;
 
 /// The most IFDs [`Tiff::read`](crate::Tiff::read) follows in one chain.
@@ -220,10 +220,14 @@ pub(crate) fn read_header<S: ByteSource + ?Sized>(source: &S) -> Result<Header, 
 /// a [`Problem`] saying why, as GDAL's scan stops there: an IFD that can't be
 /// read, one already read (a loop), or one past [`MAX_IFDS`]. The read budget,
 /// too many blocks and a failing source are refused wherever they happen.
+///
+/// The problems are kept as [`Kept`] keeps them: at most
+/// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a rule, the
+/// rest counted.
 pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
     source: &S,
     header: &Header,
-) -> Result<(Vec<Ifd>, Vec<Problem>), FieldglassError> {
+) -> Result<(Vec<Ifd>, Kept), FieldglassError> {
     if header.first_ifd == 0 {
         return Err(parse_error(
             "the header's first IFD offset is 0, so the file holds no image".to_owned(),
@@ -231,7 +235,7 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
         .at(header_location()));
     }
     let mut ifds: Vec<Ifd> = Vec::new();
-    let mut problems = Vec::new();
+    let mut problems = Kept::default();
     let mut seen = BTreeSet::new();
     let budget = Budget::for_size(source.size());
     let mut next = header.first_ifd;
@@ -251,20 +255,19 @@ pub(crate) fn read_ifds<S: ByteSource + ?Sized>(
         };
         let outcome = match why {
             Some(why) => Err(Stop::Malformed(why)),
-            None => read_ifd(source, header, &budget, ifds.len(), next),
+            None => read_ifd(source, header, &budget, ifds.len(), next, &mut problems),
         };
         let here = ifd_location(ifds.len(), next);
         match outcome {
-            Ok((ifd, found)) => {
+            Ok(ifd) => {
                 next = ifd.next_offset;
-                problems.extend(found);
                 ifds.push(ifd);
             }
             Err(Stop::Fatal(err)) => return Err(err.at(here)),
             Err(Stop::Malformed(message)) => match ifds.last() {
                 None => return Err(parse_error(message).at(here)),
                 Some(last) => {
-                    problems.push(Problem {
+                    problems.offer(rule, || Problem {
                         ifd: last.index,
                         offset: last.offset,
                         tag: None,
@@ -360,7 +363,8 @@ fn read_ifd<S: ByteSource + ?Sized>(
     budget: &Budget,
     index: usize,
     at: u64,
-) -> Result<(Ifd, Vec<Problem>), Stop> {
+    kept: &mut Kept,
+) -> Result<Ifd, Stop> {
     let size = source.size();
     let e = Endian(header.order);
     let shape = Shape::of(header.variant);
@@ -451,28 +455,43 @@ fn read_ifd<S: ByteSource + ?Sized>(
         Fault::Source(err) => Stop::Fatal(err),
     })?;
     let entries_at = count_range.start + shape.count;
-    let problems = found
-        .into_iter()
-        .map(|f| {
-            // The entry it is about: the one the check named, or else the
-            // tag's first, which is the one the typed fields read.
-            let entry = f
-                .entry
-                .or_else(|| f.tag.and_then(|t| entries.iter().position(|e| e.tag == t)))
-                .map(|i| (entries_at + i as u64 * shape.entry, shape.entry as u8));
-            Problem {
+    let place = |i: usize| (entries_at + i as u64 * shape.entry, shape.entry as u8);
+    // Every entry whose values run past the end: the ones the image needs
+    // refused the file above, so what is left is ignored, and said so once.
+    // Offered one at a time, so an entry past the cap costs no message.
+    for (i, entry) in entries.iter().enumerate() {
+        if let ValueLocation::PastEnd(range) = entry.location {
+            kept.offer(&problem::ENTRY_VALUE, || Problem {
                 ifd: index,
                 offset: at,
-                tag: f.tag,
-                action: f.action,
-                rule: f.rule,
-                entry,
-                values: f.values,
-                message: f.message,
-            }
-        })
-        .collect();
-    Ok((ifd, problems))
+                tag: Some(entry.tag),
+                action: Action::TagIgnored,
+                rule: &problem::ENTRY_VALUE,
+                entry: Some(place(i)),
+                values: None,
+                message: past_end(entry, range, size),
+            });
+        }
+    }
+    for f in found {
+        // The entry it is about: the one the check named, or else the tag's
+        // first, which is the one the typed fields read.
+        let entry = f
+            .entry
+            .or_else(|| f.tag.and_then(|t| entries.iter().position(|e| e.tag == t)))
+            .map(place);
+        kept.offer(f.rule, || Problem {
+            ifd: index,
+            offset: at,
+            tag: f.tag,
+            action: f.action,
+            rule: f.rule,
+            entry,
+            values: f.values,
+            message: f.message,
+        });
+    }
+    Ok(ifd)
 }
 
 /// The tags whose values are read when the IFD is.
@@ -1217,26 +1236,9 @@ fn build_ifd<S: ByteSource + ?Sized>(
         }
     }
 
-    // Every entry whose values run past the end: the ones the image needs
-    // refused the file above, so what is left is ignored, and said so once.
-    let mut problems: Vec<Found> = v
-        .entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, entry)| match entry.location {
-            ValueLocation::PastEnd(range) => Some(
-                Found::new(
-                    entry.tag,
-                    Action::TagIgnored,
-                    &problem::ENTRY_VALUE,
-                    past_end(entry, range, size),
-                )
-                .at_entry(i),
-            ),
-            _ => None,
-        })
-        .collect();
-    problems.extend(entry_order(v.entries));
+    // The entries past the end of the file come first; `read_ifd` lists
+    // them, one at a time.
+    let mut problems = entry_order(v.entries);
     if let Some(dir) = ifd.geo.key_directory() {
         problems.extend(geokey_order(v.entries, dir));
     }

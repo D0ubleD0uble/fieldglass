@@ -1361,3 +1361,57 @@ fn an_ignored_predictor_says_what_it_found_and_used() {
     assert_eq!(finding.byte_length(), Some(12));
     assert_eq!(finding.object(), Some("tag 317"));
 }
+
+/// A classic little-endian file of one 1 x 1 image and `extra` private tags
+/// whose values run past the end, each one `tiff.ifd.entry-value` problem.
+fn past_end_entries(extra: u16) -> Vec<u8> {
+    let mut entries: Vec<(u16, u16, u32, u32)> = vec![
+        (256, 4, 1, 1),
+        (257, 4, 1, 1),
+        (273, 4, 1, 8),
+        (279, 4, 1, 1),
+    ];
+    for i in 0..extra {
+        entries.push((50_000 + i, 4, 3, u32::MAX - 16));
+    }
+    let mut out = b"II*\0".to_vec();
+    out.extend(10u32.to_le_bytes());
+    out.extend([7, 0]);
+    out.extend((entries.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        out.extend(tag.to_le_bytes());
+        out.extend(kind.to_le_bytes());
+        out.extend(count.to_le_bytes());
+        out.extend(value.to_le_bytes());
+    }
+    out.extend(0u32.to_le_bytes());
+    out
+}
+
+/// The reader keeps at most `FINDINGS_PER_RULE` problems of a rule, the
+/// first found, and counts the rest, so a crafted file can't make it keep a
+/// record per fault.
+#[test]
+fn the_reader_keeps_a_hundred_problems_of_a_rule_and_counts_the_rest() {
+    let cap = fieldglass_core::FINDINGS_PER_RULE;
+    let tiff = read(&past_end_entries(250));
+    assert_eq!(tiff.problems().len(), cap);
+    assert_eq!(tiff.problems()[0].tag(), Some(50_000));
+    assert_eq!(
+        tiff.problems()[cap - 1].tag(),
+        Some(50_000 + cap as u16 - 1)
+    );
+    let rule = tiff.problems()[0].rule();
+    assert_eq!(rule.id(), "tiff.ifd.entry-value");
+    assert_eq!(tiff.problems_not_kept(rule), 250 - cap as u64);
+    // Another rule's count is its own.
+    let other = fieldglass_geotiff::RULES
+        .iter()
+        .find(|r| r.id() == "tiff.ifd.chain")
+        .unwrap();
+    assert_eq!(tiff.problems_not_kept(other), 0);
+    // At the cap, every one is kept and none counted.
+    let at = read(&past_end_entries(cap as u16));
+    assert_eq!(at.problems().len(), cap);
+    assert_eq!(at.problems_not_kept(rule), 0);
+}

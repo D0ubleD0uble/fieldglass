@@ -1341,8 +1341,11 @@ pub trait ArraySource {
 
     /// What the reader found wrong in the container and read anyway, each
     /// with the [`Rule`](crate::Rule) it broke (ADR-0022), at most
-    /// [`FINDINGS_PER_RULE`](crate::FINDINGS_PER_RULE) of a rule as
-    /// [`listed`](crate::listed) keeps them.
+    /// [`FINDINGS_PER_RULE`](crate::FINDINGS_PER_RULE) of a rule (the
+    /// current cap, which may change in any release) as
+    /// [`listed`](crate::listed) keeps them. A caller that needs the cap to
+    /// hold whatever the implementation returns applies
+    /// [`capped`](crate::capped).
     ///
     /// Built when asked, from what the reader kept when it opened the
     /// container. Empty by default, which a container returns until its

@@ -102,7 +102,7 @@
           "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
         }
       ],
-      "title": "An IFD holds one entry for a tag: its entries are sorted in strictly ascending order by tag"
+      "title": "An IFD holds one entry for a tag (inferred: TIFF defines each tag's value once and sorts entries by tag)"
     },
     {
       "id": "tiff.ifd.entry-value",

@@ -270,7 +270,9 @@ fn past_end_entries(extra: u16) -> Vec<u8> {
 fn findings_of_one_rule_stop_at_the_cap_and_count_the_rest() {
     let extra = 250u16;
     let bytes = past_end_entries(extra);
-    assert_eq!(problems(&bytes).len(), usize::from(extra));
+    // The reader keeps the first hundred and counts the rest; the findings
+    // carry the count.
+    assert_eq!(problems(&bytes).len(), FINDINGS_PER_RULE);
     let found = findings(&bytes);
     assert_eq!(found.len(), FINDINGS_PER_RULE, "{:?}", found.last());
     assert!(found.iter().all(|f| f.rule() == "tiff.ifd.entry-value"));
