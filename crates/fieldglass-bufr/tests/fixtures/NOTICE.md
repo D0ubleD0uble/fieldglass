@@ -96,3 +96,76 @@ A message that names one of them is refused as unsupported, with a reason
 that names the Table D entry and the version, not as malformed: the fault
 is in the table, not in the message. `hostile.rs`
 `a_fault_in_a_bundled_table_entry_is_not_the_messages` holds both.
+
+## The decoder's fixtures (#1995)
+
+Written by `tools/build_bufr_decode_fixtures.py` and read by
+`tests/decode.rs`. Each `.bufr` has a `.values.json` beside it: every
+subset of every message as eccodes flattens it with `bufr_dump -jf`, one
+`[code, value]` pair per entry, a delayed replication factor included and
+a reference value 2 03 defines left out. `"text"` is the code `-jf` gives
+the characters of 2 05, and `{"skipped": n}` marks the bits 2 06 lets a
+reader skip.
+
+`bufr_dump -jf` prints a number with `%g`, six significant digits, which
+can't tell two stored values apart. So the values are read with the eccodes
+2.48.0 Python API (the `eccodes` wheel from PyPI), at full precision, and
+the builder checks that each `bufr_dump -jf` agrees with them as far as it
+prints. A message's `values_from` says where its values come from, and an
+`eccodes_<version>_jf` member records what that version printed where it
+doesn't agree.
+
+- `dwd_temp.bufr.values.json` and `ecmwf_tc_tracks.bufr.values.json`: the
+  values of the #1994 fixtures, from eccodes 2.48.0, which the pinned 2.34.1
+  agrees with on every value.
+- `operators.bufr`: seven messages of one subset each, edition 4, master
+  table version 38. eccodes 2.48.0 encoded five of them: 2 01 and 2 02
+  cancelled one at a time with a missing value at the changed width
+  (ECC-2189), 2 03 defining and cancelling reference values, 2 07, 2 08,
+  and missing values of each kind. The builder wrote two bit by bit, since
+  eccodes can't encode them: 2 05, and 2 06 before a local element that no
+  table defines and before one that Table B does.
+- `replications.bufr`: seven messages encoded by eccodes 2.48.0. Fixed
+  replication nested in fixed replication (ECC-971), each of 0 31 000, 001
+  and 002, a descriptor after a delayed replication inside Table D entry
+  3 06 017 (ECC-2195), a delayed factor of 0 followed by more descriptors
+  (ECC-2300), delayed replications nested two and three deep with an empty
+  inner one (ECC-2153), and three subsets with their own factors.
+- `divergences.bufr`: three messages written bit by bit, whose values are
+  the specification's; see below.
+
+eccodes 2.48.0 is the value oracle for the hand-built cases it encodes,
+not the pinned 2.34.1, because the ECC numbers above are fixes made after
+2.34.1 (in 2.45 to 2.48). 2.34.1 agrees with 2.48.0 on all of them but one:
+in the three-deep nested replication it stops reading after the empty
+inner replication, and loses the rest of the subset (ECC-2153).
+
+eccodes keeps a text's trailing spaces in the data and drops them when it
+prints, so the tests compare text without trailing spaces. It writes a
+missing text as zero octets rather than all ones, and reads one back as
+missing; the reader reads a text whose every bit is clear as missing too
+(`Value::Missing`).
+
+### Where eccodes is not the reference for values
+
+The three messages of `divergences.bufr`, each against the WMO Manual on
+Codes (WMO-No. 306, Vol. I.2, from `wmo-im/BUFR4` v47):
+
+- Table C note 10, "Data description operators shall not be applied to
+  Table B, Class 31 entries": a 0 31 001 factor read while 2 01 130 is in
+  force is 8 bits. eccodes 2.34.1 widens it and runs out of data; 2.48.0
+  reads it as the note says. ADR-0020 decision 9 expected eccodes to differ here, as
+  2.34.1 does.
+- Table B note 127, on 0 31 011: "the value of the single element defined
+  by the following descriptor is repeated N times". For a single element,
+  as under the message's 0 31 011, reading it once and repeating it is the
+  note's value. The note doesn't cover a delayed repetition of several
+  descriptors, as under the message's 0 31 012 (0 07 004 and 0 12 103):
+  reading those once and repeating them is this reader's generalization of
+  it, not a value the specification gives. eccodes 2.34.1 and 2.48.0 read
+  both as a replication, once per repetition, and run out of data.
+- Table C, 2 06 YYY: "YYY bits of data are described by the immediately
+  following descriptor", one descriptor. After 2 06 006, the code table
+  element 0 02 001 is 6 bits, and the 0 12 101 after it is read as Table B
+  gives it. eccodes 2.34.1 and 2.48.0 read 0 02 001 at 6 bits too, then
+  read 0 12 101 at 6 bits with scale 0 as well, as if the 2 06 still held.

@@ -387,6 +387,19 @@ and this reader follows Table C note 10 and doesn't. eccodes can't be the
 value oracle for that case, so #1995 needs a hand-built fixture for it, with
 the note and the case recorded as for every divergence.
 
+The decoder (#1995) found the cases that stand, with a fixture each in
+`crates/fieldglass-bufr/tests/fixtures/divergences.bufr` and the evidence
+in that directory's `NOTICE.md`. The one above holds for the pinned 2.34.1
+only: eccodes 2.48.0 reads a factor under 2 01 at its Table B width, as
+note 10 says. Two more hold for both. Under 0 31 011 and 0 31 012 eccodes
+reads the data once per repetition. Table B note 127 says the value of "the
+single element defined by the following descriptor" is repeated, so for one
+element this reader reads it once and repeats it, as the note says. For
+several descriptors the note says nothing, and reading them once is this
+reader's generalization of it. And after 2 06 YYY and a code table element it describes,
+eccodes reads the next element at YYY bits too, where Table C says 2 06
+describes "the immediately following descriptor" only.
+
 Fixtures are real DWD SYNOP and TEMP
 files (license to confirm), an ECMWF tropical-cyclone track (CC BY 4.0, only
 available while a storm is active), and hand-built cases encoded with
