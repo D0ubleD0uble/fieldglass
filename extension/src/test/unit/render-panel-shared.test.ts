@@ -8,13 +8,16 @@
 import * as assert from "assert";
 
 import {
+  applyReprojectable,
   colorbarLabels,
   composeRangeText,
   composeSubtitle,
   displayAspect,
   isWorldProjection,
+  MAP_PROJECTIONS,
   nextFrame,
   niceTicks,
+  projectionOptionsHtml,
   typesetMinus,
   unavailableItemsHtml,
   unavailableSummary,
@@ -23,7 +26,54 @@ import {
 
 const MINUS = "−";
 
+/** The values of a picker's `<option>`s, in order. */
+function optionValues(html: string): string[] {
+  return Array.from(html.matchAll(/<option value="([^"]+)">/g), (m) => m[1]);
+}
+
+/** A projection `<select>` stand-in: its options follow its `innerHTML`. */
+function select(html: string, value: string) {
+  return {
+    value,
+    options: optionValues(html).map((v) => ({ value: v })),
+    set innerHTML(next: string) {
+      this.options = optionValues(next).map((v) => ({ value: v }));
+    },
+    get innerHTML(): string {
+      return "";
+    },
+  };
+}
+
 suite("Render panel page logic, without Electron (#1809)", () => {
+  test("a list of cells offers the maps and no source view; a field that can't reproject keeps it (#2083)", () => {
+    const maps = MAP_PROJECTIONS.map((t) => t.value);
+    assert.deepStrictEqual(optionValues(projectionOptionsHtml(MAP_PROJECTIONS, true, false)), maps);
+    assert.deepStrictEqual(optionValues(projectionOptionsHtml(MAP_PROJECTIONS, true, true)), ["source", ...maps]);
+    // Not stated, as from an older host: offered.
+    assert.deepStrictEqual(optionValues(projectionOptionsHtml(MAP_PROJECTIONS, true, null)), ["source", ...maps]);
+    // Never an empty picker.
+    assert.deepStrictEqual(optionValues(projectionOptionsHtml(MAP_PROJECTIONS, false, false)), ["source"]);
+  });
+
+  test("the picker moves off the source view onto a map for a list of cells, and back (#2083)", () => {
+    const picker = select(projectionOptionsHtml(MAP_PROJECTIONS, true), "source");
+    const list = { reprojectable: true, supports: { sourceView: false } };
+    let next = applyReprojectable(picker, list, true, MAP_PROJECTIONS);
+    assert.deepStrictEqual(next, { offered: true, moved: true });
+    assert.strictEqual(picker.value, "equirectangular");
+    assert.ok(!picker.options.some((o) => o.value === "source"));
+    // A map the user chose stays chosen across it.
+    picker.value = "mollweide";
+    next = applyReprojectable(picker, { reprojectable: true, supports: { sourceView: true } }, true, MAP_PROJECTIONS);
+    assert.deepStrictEqual(next, { offered: true, moved: false });
+    assert.strictEqual(picker.value, "mollweide");
+    assert.strictEqual(picker.options[0].value, "source");
+    next = applyReprojectable(picker, list, true, MAP_PROJECTIONS);
+    assert.deepStrictEqual(next, { offered: true, moved: false });
+    assert.strictEqual(picker.value, "mollweide");
+  });
+
   test("only the lat/lon targets take a bounds window, and only the world maps a central meridian", () => {
     assert.strictEqual(warpsLatLon("equirectangular"), true);
     assert.strictEqual(warpsLatLon("web_mercator"), true);

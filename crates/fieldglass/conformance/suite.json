@@ -178,6 +178,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -206,6 +207,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -294,6 +296,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -418,6 +421,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -542,6 +546,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -1751,6 +1756,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -1875,6 +1881,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -1999,6 +2006,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -2123,6 +2131,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -2247,6 +2256,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -2454,6 +2464,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -2482,6 +2493,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -2570,6 +2582,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -2694,6 +2707,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -2818,6 +2832,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -3996,6 +4011,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -4120,6 +4136,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -4244,6 +4261,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -4368,6 +4386,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -4492,6 +4511,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -4764,6 +4784,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -4792,6 +4813,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -4945,6 +4967,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -5134,6 +5157,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -5323,6 +5347,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -6603,6 +6628,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -6792,6 +6818,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -6981,6 +7008,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -7170,6 +7198,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -7359,6 +7388,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -7566,6 +7596,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -7594,6 +7625,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -7682,6 +7714,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -7806,6 +7839,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -7930,6 +7964,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -9143,6 +9178,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -9267,6 +9303,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -9391,6 +9428,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -9515,6 +9553,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -9639,6 +9678,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -9846,6 +9886,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -9874,6 +9915,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -9962,6 +10004,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -10086,6 +10129,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -10210,6 +10254,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -11419,6 +11464,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -11543,6 +11589,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -11667,6 +11714,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -11791,6 +11839,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -11915,6 +11964,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -12122,6 +12172,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -12150,6 +12201,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -12238,6 +12290,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -12362,6 +12415,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -12486,6 +12540,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -13652,6 +13707,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -13776,6 +13832,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -13900,6 +13957,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -14024,6 +14082,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -14148,6 +14207,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -14339,6 +14399,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -14367,6 +14428,7 @@
           "bilinear": false,
           "contours": false,
           "longCsv": false,
+          "sourceView": true,
           "vectors": false,
           "zonalMean": false
         },
@@ -14439,6 +14501,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -14547,6 +14610,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -14655,6 +14719,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -15636,6 +15701,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -15744,6 +15810,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -15852,6 +15919,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -15960,6 +16028,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -16068,6 +16137,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -16256,6 +16326,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -16284,6 +16355,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -16372,6 +16444,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -16496,6 +16569,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -16620,6 +16694,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -17847,6 +17922,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -17971,6 +18047,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -18095,6 +18172,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -18219,6 +18297,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -18343,6 +18422,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -18531,6 +18611,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -18559,6 +18640,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -18647,6 +18729,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -18771,6 +18854,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -18895,6 +18979,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -20120,6 +20205,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -20244,6 +20330,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -20368,6 +20455,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -20492,6 +20580,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -20616,6 +20705,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -20807,6 +20897,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -20835,6 +20926,7 @@
           "bilinear": false,
           "contours": false,
           "longCsv": false,
+          "sourceView": false,
           "vectors": false,
           "zonalMean": false
         },
@@ -20913,6 +21005,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -21021,6 +21114,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -21129,6 +21223,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -21984,6 +22079,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -22092,6 +22188,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -22200,6 +22297,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -22308,6 +22406,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -22416,6 +22515,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -22613,6 +22713,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -22639,6 +22740,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -22727,6 +22829,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -22851,6 +22954,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -22975,6 +23079,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -24176,6 +24281,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -24300,6 +24406,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -24424,6 +24531,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -24548,6 +24656,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -24672,6 +24781,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -24869,6 +24979,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -24895,6 +25006,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -24983,6 +25095,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -25107,6 +25220,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -25231,6 +25345,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -26432,6 +26547,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -26556,6 +26672,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -26680,6 +26797,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -26804,6 +26922,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -26928,6 +27047,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -27130,6 +27250,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -27158,6 +27279,7 @@
           "bilinear": false,
           "contours": false,
           "longCsv": true,
+          "sourceView": false,
           "vectors": false,
           "zonalMean": false
         },
@@ -27244,6 +27366,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -27360,6 +27483,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -27476,6 +27600,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -27570,9 +27695,9 @@
           -4.1616363525390625,
           20.544418334960938
         ],
-        "height": 1,
-        "len": 542040,
-        "maskOnes": 0,
+        "height": 576,
+        "len": 542016,
+        "maskOnes": 433437,
         "samples": [
           {
             "i": 0,
@@ -27580,27 +27705,27 @@
             "v": null
           },
           {
-            "i": 135510,
+            "i": 135504,
             "m": 0,
             "v": null
           },
           {
-            "i": 271020,
+            "i": 271008,
             "m": 0,
             "v": null
           },
           {
-            "i": 406530,
+            "i": 406512,
             "m": 0,
             "v": null
           },
           {
-            "i": 542039,
+            "i": 542015,
             "m": 0,
             "v": null
           }
         ],
-        "width": 542040
+        "width": 941
       }
     },
     {
@@ -27651,9 +27776,9 @@
           -4.1616363525390625,
           20.544418334960938
         ],
-        "height": 1,
-        "len": 542040,
-        "maskOnes": 0,
+        "height": 576,
+        "len": 542016,
+        "maskOnes": 433437,
         "samples": [
           {
             "i": 0,
@@ -27661,27 +27786,27 @@
             "v": null
           },
           {
-            "i": 135510,
+            "i": 135504,
             "m": 0,
             "v": null
           },
           {
-            "i": 271020,
+            "i": 271008,
             "m": 0,
             "v": null
           },
           {
-            "i": 406530,
+            "i": 406512,
             "m": 0,
             "v": null
           },
           {
-            "i": 542039,
+            "i": 542015,
             "m": 0,
             "v": null
           }
         ],
-        "width": 542040
+        "width": 941
       }
     },
     {
@@ -27737,8 +27862,8 @@
           -30.0,
           60.0
         ],
-        "height": 1,
-        "len": 542040,
+        "height": 601,
+        "len": 542102,
         "maskOnes": 0,
         "samples": [
           {
@@ -27747,27 +27872,27 @@
             "v": null
           },
           {
-            "i": 135510,
+            "i": 135525,
             "m": 0,
             "v": null
           },
           {
-            "i": 271020,
+            "i": 271051,
             "m": 0,
             "v": null
           },
           {
-            "i": 406530,
+            "i": 406575,
             "m": 0,
             "v": null
           },
           {
-            "i": 542039,
+            "i": 542101,
             "m": 0,
             "v": null
           }
         ],
-        "width": 542040
+        "width": 902
       }
     },
     {
@@ -28153,68 +28278,10 @@
         "name": null
       },
       "expect": {
-        "height": 1,
-        "opaque": 525072,
-        "pixels": [
-          {
-            "i": 0,
-            "rgba": [
-              0,
-              0,
-              0,
-              0
-            ]
-          },
-          {
-            "i": 135510,
-            "rgba": [
-              45,
-              175,
-              126,
-              255
-            ]
-          },
-          {
-            "i": 271020,
-            "rgba": [
-              34,
-              160,
-              135,
-              255
-            ]
-          },
-          {
-            "i": 406530,
-            "rgba": [
-              57,
-              86,
-              139,
-              255
-            ]
-          },
-          {
-            "i": 542039,
-            "rgba": [
-              42,
-              120,
-              142,
-              255
-            ]
-          }
-        ],
-        "range": {
-          "above": 0,
-          "below": 0,
-          "center": null,
-          "outOfRange": "clamp",
-          "present": 525072,
-          "rangeSource": "auto",
-          "total": 542040,
-          "usedMax": 290.491455078125,
-          "usedMin": 253.847900390625
-        },
-        "rgbaLen": 2168160,
-        "width": 542040
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {
@@ -28259,68 +28326,10 @@
         "name": null
       },
       "expect": {
-        "height": 1,
-        "opaque": 525072,
-        "pixels": [
-          {
-            "i": 0,
-            "rgba": [
-              0,
-              0,
-              0,
-              0
-            ]
-          },
-          {
-            "i": 135510,
-            "rgba": [
-              45,
-              175,
-              126,
-              255
-            ]
-          },
-          {
-            "i": 271020,
-            "rgba": [
-              34,
-              160,
-              135,
-              255
-            ]
-          },
-          {
-            "i": 406530,
-            "rgba": [
-              57,
-              86,
-              139,
-              255
-            ]
-          },
-          {
-            "i": 542039,
-            "rgba": [
-              42,
-              120,
-              142,
-              255
-            ]
-          }
-        ],
-        "range": {
-          "above": 0,
-          "below": 0,
-          "center": null,
-          "outOfRange": "clamp",
-          "present": 525072,
-          "rangeSource": "auto",
-          "total": 542040,
-          "usedMax": 290.491455078125,
-          "usedMin": 253.847900390625
-        },
-        "rgbaLen": 2168160,
-        "width": 542040
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {
@@ -28537,29 +28546,10 @@
         "name": null
       },
       "expect": {
-        "levelCount": 8,
-        "levels": [
-          255.0,
-          260.0,
-          265.0,
-          270.0,
-          275.0,
-          280.0,
-          285.0,
-          290.0
-        ],
-        "lonLatFirstSegment": null,
-        "lonLatSegmentCounts": null,
-        "segmentCounts": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ]
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {
@@ -28608,19 +28598,10 @@
         "name": null
       },
       "expect": {
-        "levelCount": 3,
-        "levels": [
-          250.0,
-          275.0,
-          300.0
-        ],
-        "lonLatFirstSegment": null,
-        "lonLatSegmentCounts": null,
-        "segmentCounts": [
-          0,
-          0,
-          0
-        ]
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
       }
     },
     {
@@ -28693,6 +28674,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -28809,6 +28791,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -28925,6 +28908,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -29041,6 +29025,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -29157,6 +29142,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -29607,6 +29593,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -29982,6 +29969,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -30823,6 +30811,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -31084,6 +31073,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -31738,6 +31728,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -31866,6 +31857,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -31994,6 +31986,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -32651,6 +32644,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -34167,6 +34161,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -34195,6 +34190,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -34321,6 +34317,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -34349,6 +34346,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -34475,6 +34473,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -34503,6 +34502,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -34629,6 +34629,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -34657,6 +34658,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -34783,6 +34785,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -34811,6 +34814,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -34937,6 +34941,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -34965,6 +34970,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -35075,6 +35081,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -35103,6 +35110,7 @@
           "bilinear": false,
           "contours": false,
           "longCsv": false,
+          "sourceView": true,
           "vectors": false,
           "zonalMean": false
         },
@@ -35210,6 +35218,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -35238,6 +35247,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -35345,6 +35355,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -35373,6 +35384,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -35483,6 +35495,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -35511,6 +35524,7 @@
           "bilinear": false,
           "contours": false,
           "longCsv": false,
+          "sourceView": false,
           "vectors": false,
           "zonalMean": false
         },
@@ -35633,6 +35647,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -35659,6 +35674,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -35775,6 +35791,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -35801,6 +35818,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": false
         },
@@ -35919,6 +35937,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -35947,6 +35966,7 @@
           "bilinear": false,
           "contours": false,
           "longCsv": true,
+          "sourceView": false,
           "vectors": false,
           "zonalMean": false
         },
@@ -36060,6 +36080,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -36088,6 +36109,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -36217,6 +36239,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -36245,6 +36268,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -36371,6 +36395,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -36399,6 +36424,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -38138,6 +38164,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -38164,6 +38191,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -38281,6 +38309,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -38307,6 +38336,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -41004,6 +41034,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -41032,6 +41063,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -41123,6 +41155,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -44142,6 +44175,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -44262,6 +44296,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -44821,6 +44856,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -44941,6 +44977,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -47451,6 +47488,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -47477,6 +47515,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -47594,6 +47633,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -47620,6 +47660,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -47747,6 +47788,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -47775,6 +47817,7 @@
           "bilinear": true,
           "contours": true,
           "longCsv": true,
+          "sourceView": true,
           "vectors": true,
           "zonalMean": true
         },
@@ -47850,6 +47893,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
+            "sourceView": true,
             "vectors": false,
             "zonalMean": false
           }
@@ -48297,6 +48341,7 @@
             "bilinear": true,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": true
           }
@@ -49243,6 +49288,7 @@
             "bilinear": false,
             "contours": true,
             "longCsv": true,
+            "sourceView": true,
             "vectors": true,
             "zonalMean": false
           }
@@ -49867,6 +49913,524 @@
       "expect": {
         "error": {
           "code": "closed",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/no_coordinates",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/no_matching_field",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_d2_clat_other_grid.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/one_half_twice_in_a_file",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_d2_clat_twice.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/one_half_attached_twice",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/junk_bytes",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/htj2k_4x8_cleanup.j2k"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported_format",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/grib1",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib1/tests/fixtures/j_consecutive_latlon.grib1"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported_format",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/netcdf",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported_format",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/another_center",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_d2_clat_ecmwf.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/places_nothing",
+      "fixture": "fieldglass-grib2/tests/fixtures/icon_d2_t_2m.grib2",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass/tests/fixtures/icon_d2_coordinates_constant.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "decode",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/netcdf_session",
+      "fixture": "fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "wrong_addressing",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "attach_grid/geotiff_session",
+      "fixture": "fieldglass-geotiff/tests/fixtures/nodata_nan_f32.tif",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": [
+          "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2"
+        ],
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "wrong_addressing",
           "hasMessage": true
         }
       }

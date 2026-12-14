@@ -77,6 +77,21 @@ fn assert_agrees(geometry: &GridGeometry, ni: u32, nj: u32) -> GridSupport {
         zonal_mean(&src, &values, None, None).is_ok(),
         "zonal mean"
     );
+    // The cells as stored (#2083).
+    let painted = fieldglass::render::project(
+        &src,
+        &values,
+        &RenderOptions::new(
+            fieldglass::Projection::Source,
+            fieldglass::Resampling::Nearest,
+        ),
+    );
+    assert_eq!(
+        supports.source_view,
+        Some(painted.is_ok()),
+        "source view: {:?}",
+        painted.as_ref().err()
+    );
     supports
 }
 
@@ -92,6 +107,8 @@ fn a_list_of_cells_refuses_contours_and_arrows_with_a_reason() {
             "{ni} x {nj}: the long CSV needs positions only"
         );
         assert!(!supports.zonal_mean, "{ni} x {nj}");
+        // Its cells as stored are a list, not a picture (#2083).
+        assert_eq!(supports.source_view, Some(false), "{ni} x {nj}");
 
         let src = source(&geometry, ni, nj);
         let values = ramp(12);
@@ -122,6 +139,7 @@ fn a_2d_curvilinear_lookup_keeps_contours_and_arrows() {
     let geometry = lookup(4, 3);
     let supports = assert_agrees(&geometry, 4, 3);
     assert!(supports.contours && supports.vectors && supports.long_csv);
+    assert_eq!(supports.source_view, Some(true));
 }
 
 /// A regular lat/lon grid of `ni x nj` cells.
@@ -146,6 +164,8 @@ fn a_one_row_or_one_column_latlon_grid_refuses_both_and_places_its_points() {
         // Its points are placed, so the long CSV has a row for each and the
         // zonal mean has a latitude for each row.
         assert!(supports.zonal_mean, "{ni} x {nj}");
+        // A row of a raster is still a picture of it.
+        assert_eq!(supports.source_view, Some(true), "{ni} x {nj}");
         let src = source(&geometry, ni, nj);
         let csv = fieldglass::render::field_csv(&src, &ramp(12), fieldglass::CsvFormat::Long)
             .expect("long CSV");

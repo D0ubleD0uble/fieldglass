@@ -821,7 +821,7 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<Placement>("Placement", r#""predefined_unresolved""#);
     round_trip::<GridSupport>(
         "GridSupport",
-        r#"{"contours":true,"vectors":true,"longCsv":true,"zonalMean":false,"bilinear":true}"#,
+        r#"{"contours":true,"vectors":true,"longCsv":true,"zonalMean":false,"bilinear":true,"sourceView":true}"#,
     );
     round_trip::<Identification>("Identification", r#"{"edition":"grib1","p1Octet":null}"#);
     round_trip::<Identification>(
@@ -1113,11 +1113,11 @@ const SOURCE_SPEC_JSON: &str = r#"{"keyPattern":"gfs.{yyyy}{mm}{dd}/{HH}/atmos/g
 /// A `Georef` as it crosses the wire. `geometry` is `core`'s tagged enum and is
 /// described loosely to a schema consumer on purpose, so the smallest real
 /// variant stands in for it here.
-const GEOREF_JSON: &str = r#"{"geometry":{"kind":"unsupported","label":"whatever"},"kind":"latlon","label":"latlon","ni":2,"nj":2,"boundsLonlat":[-1.0,1.0,-2.0,2.0],"corners":[1.0,-1.0,-2.0,2.0],"placement":"placed","reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true},"pointsPerRow":null,"proj4":"+proj=longlat","affine":{"x0":0.0,"y0":1.0,"dx":1.0,"dy":-1.0,"units":"degrees"},"periodicX":false,"scan":{"iNegative":false,"jPositive":true,"jConsecutive":false}}"#;
+const GEOREF_JSON: &str = r#"{"geometry":{"kind":"unsupported","label":"whatever"},"kind":"latlon","label":"latlon","ni":2,"nj":2,"boundsLonlat":[-1.0,1.0,-2.0,2.0],"corners":[1.0,-1.0,-2.0,2.0],"placement":"placed","reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true,"sourceView":true},"pointsPerRow":null,"proj4":"+proj=longlat","affine":{"x0":0.0,"y0":1.0,"dx":1.0,"dy":-1.0,"units":"degrees"},"periodicX":false,"scan":{"iNegative":false,"jPositive":true,"jConsecutive":false}}"#;
 
 /// `GEOREF_JSON`'s grid as a listing carries it: the same keys less `geometry`
 /// and `pointsPerRow` (#811).
-const LISTED_GRID_JSON: &str = r#"{"kind":"latlon","label":"latlon","ni":2,"nj":2,"boundsLonlat":[-1.0,1.0,-2.0,2.0],"corners":[1.0,-1.0,-2.0,2.0],"placement":"placed","reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true},"proj4":"+proj=longlat","affine":{"x0":0.0,"y0":1.0,"dx":1.0,"dy":-1.0,"units":"degrees"},"periodicX":false,"scan":{"iNegative":false,"jPositive":true,"jConsecutive":false}}"#;
+const LISTED_GRID_JSON: &str = r#"{"kind":"latlon","label":"latlon","ni":2,"nj":2,"boundsLonlat":[-1.0,1.0,-2.0,2.0],"corners":[1.0,-1.0,-2.0,2.0],"placement":"placed","reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true,"sourceView":true},"proj4":"+proj=longlat","affine":{"x0":0.0,"y0":1.0,"dx":1.0,"dy":-1.0,"units":"degrees"},"periodicX":false,"scan":{"iNegative":false,"jPositive":true,"jConsecutive":false}}"#;
 
 /// A `Field`, with the smallest raster that still has a mask and statistics.
 const LINE_JSON: &str = r#"{"values":{"dtype":"f64","data":[6.0,18.0]},"mask":[1,1],"stats":{"min":6.0,"max":18.0,"validCount":2},"variable":"temperature","units":"K","dimension":"time","coordinates":[0.0,6.0],"coordinateUnits":"hours since 2020-01-01 00:00:00","coordinateCalendar":"360_day","coordinateVertical":null,"coordinateNotDated":null,"coordinateCalendarNotDated":null,"coordinateDates":["2020-01-01T00:00:00","2020-01-01T06:00:00"]}"#;
@@ -1137,7 +1137,7 @@ const UNSTRUCTURED_GRID_JSON: &str = r#"{"uuid":"c6b12daa-91ad-6404-5b26-c1b6452
 
 /// A `MessageInfo` with every optional field present, so none of them is pinned
 /// only in its absent form.
-const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","unstructuredGrid":UNSTRUCTURED,"reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"countsDisagree":"§5 declares 100 values where truncation T63 holds 4160. The coefficients were read by the truncation.","ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
+const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","unstructuredGrid":UNSTRUCTURED,"reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true,"sourceView":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"countsDisagree":"§5 declares 100 values where truncation T63 holds 4160. The coefficients were read by the truncation.","ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
 
 /// A `RenderOptions` with every field stated. `width`/`height` carry real
 /// numbers rather than `null`, so the document pins them as JSON *integers*: a
@@ -3049,8 +3049,9 @@ fn every_returned_field_is_required_in_the_schema() {
 /// `StatisticalStep`'s `increment`, `incrementType` and `incrementUnit`
 /// (#1636) and `MessageInfo.derivedForecast` (#1850), added in 0.6.2, and
 /// `MessageInfo.fieldInMessage` (#1840), `MessageInfo.subCentreCode`
-/// (#1684), `MessageInfo.unstructuredGrid` (#420) and
-/// `MessageInfo.countsDisagree` (#2062), added in 0.7.0. Every marked
+/// (#1684), `MessageInfo.unstructuredGrid` (#420),
+/// `MessageInfo.countsDisagree` (#2062) and `GridSupport.sourceView` (#2083),
+/// added in 0.7.0. Every marked
 /// key, at any depth of any definition (a struct variant's field, an object
 /// nested inline), admits `null` (what this version sends for a `None`), names
 /// a release, and is out of `required`.
@@ -3069,6 +3070,7 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
         marked,
         [
             "Expectation.fieldInMessage",
+            "GridSupport.sourceView",
             "MessageInfo.countsDisagree",
             "MessageInfo.derivedForecast",
             "MessageInfo.fieldInMessage",
@@ -3097,8 +3099,10 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
             "",
         )
         .replace("GEOREF", GEOREF_JSON)
-        .replace("FINGERPRINT", MESSAGE_FINGERPRINT_GRIB2_JSON);
+        .replace("FINGERPRINT", MESSAGE_FINGERPRINT_GRIB2_JSON)
+        .replace(",\"sourceView\":true", "");
     assert!(!older.contains("originatingCentreCode"));
+    assert!(!older.contains("sourceView"));
     assert!(!older.contains("subCentreCode"));
     assert!(!older.contains("unstructuredGrid"));
     assert!(!older.contains("fieldInMessage"));
@@ -3109,6 +3113,11 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
     assert_eq!(info.unstructured_grid, None);
     assert_eq!(info.derived_forecast, None);
     assert_eq!(info.field_in_message, None);
+    assert_eq!(info.supports.source_view, None);
+    assert_eq!(
+        info.grid.as_ref().map(|g| g.supports.source_view),
+        Some(None)
+    );
     assert_eq!(info.forecast_hours, Some(6));
 }
 

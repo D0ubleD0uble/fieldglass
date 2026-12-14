@@ -1140,6 +1140,17 @@ suite's `icon_attached` subject, and the render panel by
       temperature near the colors around it. Contours and Arrows read "not
       available". Failure looks like a refusal, a single row of colors, or a
       field off the coast of Africa (latitudes and longitudes swapped).
+- [ ] **priority** **It opens on a map, and the picker has no source view**
+      (#2083). With `#2` still open, the Projection picker reads
+      Equirectangular and lists the maps but no "Source projection". The
+      first draw fills the domain as a map about 941 by 576 pixels, not a
+      strip one pixel tall. Choose Mollweide, then Equirectangular again:
+      each draws the field, and none shows a refusal. Failure looks like a
+      thin band of colors, "Source projection" in the list, or an
+      `unsupported` refusal on the first draw. The default size and the
+      refusals are held by `crates/fieldglass/tests/unstructured_attach.rs`
+      and the conformance suite's `icon_attached` and `attach_grid` cases;
+      what no test sees is that the map looks right.
 
 ## 16. A zipped Zarr store opens in the editor (#2066)
 
