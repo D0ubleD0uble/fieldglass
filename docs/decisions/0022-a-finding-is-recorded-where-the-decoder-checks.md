@@ -1,0 +1,318 @@
+# 0022 — A finding is recorded where the decoder checks
+
+**Status:** Proposed, 2026-12-14. #2003, part of the format validator epic
+#1971. Decision 4, decoder mode rather than a separate pass, waits for the
+owner's confirmation on #1971 before the GRIB2 rules (#2004) start. The
+other decisions are this design's, built in the same pull request, for the
+owner to judge.
+
+## Context
+
+The epic #1971 asks Fieldglass to say, for a whole file, which format rules
+it breaks, where, how badly, and what Fieldglass did about each. Three owner
+decisions bound the design (2026-12-10, on #1971):
+
+1. Go, starting late in 0.7.0 with this design and the GRIB2 rules, after
+   #1072's error type.
+2. Decoder mode or separate pass: recommended here, confirmed by the owner.
+3. Every repair produces a finding, severity `repaired`, including the
+   repairs that are silent today. A repair without a finding is a bug, and a
+   minor oddity is `suspicious`, never silence. This applies the project's
+   rule to repair bad input visibly and never drop it silently.
+
+What the readers do today, measured on master at `197829f0`:
+
+- **GRIB2 refuses the whole file at the first bad message.**
+  `Grib2Reader::from_source` runs `scan_messages`
+  (`crates/fieldglass-grib2/src/reader.rs`), which returns the first
+  message's error with `?`. A file with one damaged message among a thousand
+  opens as nothing. The checks themselves are spread through the section
+  parsers: 193 `Parse(` refusals outside test modules in
+  `fieldglass-grib2/src`, and 565 more across the GRIB1, NetCDF, Zarr and
+  GeoTIFF readers.
+- **GeoTIFF already records what it reads past, inside the decoder.**
+  `read_ifds` (`crates/fieldglass-geotiff/src/parse.rs`) collects a
+  `Problem { ifd, offset, tag, action, message }` at each place it reads past
+  a fault, with `Action` one of `TagIgnored`, `ChainEnded`,
+  `ByteCountsComputed` and `TagRepaired`, and `Tiff::problems()` returns them.
+  The crate is not yet published (it publishes at the 0.7.0 tag).
+- **Zarr records three repairs as strings, also inside the decoder**, and
+  keeps them crate-private until this design exists
+  (`ZarrStore::metadata_repairs`, `crates/fieldglass-zarr/src/store.rs`, from
+  #1970): a v2 consolidated key with a leading `/` is stripped, as
+  zarr-python's `normalize_storage_path` does; of two consolidated keys that
+  collide, the plain spelling wins and the slashed one is ignored; a non-root
+  group whose attributes are not a JSON object opens with its attributes
+  unread. Two more losses are silent (#2028's review): a v3 node whose
+  `node_type` is unknown falls to `_ => Node::Group` in `v3_node`, so an array
+  spelled `"Array"` vanishes without a `left_out` entry, and unknown keys in a
+  codec's `configuration` are ignored.
+- **NetCDF and HDF5 report repairs as one-off notes** on the array seam:
+  `ArraySource::left_out`, `undecodable` and `attributes_not_read`
+  (`crates/fieldglass-core/src/array.rs`), each its own shape.
+- **One check is a separate pass already:** `verify_message`
+  (`crates/fieldglass/src/fetchplan.rs`) holds a decoded message to its
+  `.idx` record. It checks consistency with a sidecar, not the format, and
+  is out of scope here.
+
+The project has paid for two derivations of one answer before. ADR-0011
+found that two of three host and format pairs had silently gone without a
+placement memo because each host derived it on its own, and
+`left_out_of` (`crates/fieldglass/src/session.rs`) exists because the Node
+addon's own copy of the left-out list could disagree with the browser's.
+
+#1072 gave errors a stable `code`, a cause chain, and a location: message
+index, field in the message, byte offset, section, template, variable. Its
+docs said the same location would say where a validator's finding is, but
+it has one byte offset and no length and no object. The owner asked this
+design to keep that promise or soften it (#2003, after #2012).
+
+## Decision
+
+### 1. A finding
+
+A `Finding` (in `fieldglass`, `crates/fieldglass/src/findings.rs`) is one
+thing a reader found wrong, as plain data every host returns as is:
+
+| field | wire key | what it holds |
+| --- | --- | --- |
+| rule | `rule` | the `Rule` broken, whole (decision 2) |
+| severity | `severity` | `fatal`, `repaired` or `suspicious` (decision 3) |
+| action | `action` | what the reader did: `refused`, `repaired`, `ignored`, `read_as_written` |
+| location | `location` | an `ErrorLocation`, the same type an error carries |
+| byte length | `byteLength` | how many bytes from the location's `byteOffset` it covers, or `null` |
+| object | `object` | what within the location it is about, in the format's terms: a TIFF tag (`tag 317`), a store key, an HDF5 path; or `null` |
+| found | `found` | the value the file has, as text, or `null` |
+| expected | `expected` | what the rule allows there, as text, or `null` |
+| used | `used` | what the reader read in place of `found` when it repaired, or `null` |
+| message | `message` | the reader's words |
+
+The type is `#[non_exhaustive]` with private fields, built by
+`Finding::new(rule, action, location, message)` and `with_*` setters, and
+read through getters. It follows the npm output-type rules: every key is
+present, `null` for nothing known, and later fields only add.
+
+The location is `ErrorLocation` plus two fields beside it, not a wider
+`ErrorLocation`. `Error` is 120 bytes today (measured), and clippy's
+`result_large_err` fails a `Result` whose error passes 128 bytes, which is
+why `ErrorLocation::field_in_message` is a `u16`. An `Option<u64>` length
+would take `Error` to 136. A refusal does not need a length or an object,
+and a finding does, so they live on the finding. Both `ErrorLocation` docs
+now say this, which keeps #2012's sentence true rather than softening it.
+
+### 2. A rule, and its references
+
+A rule is a stable id, a title in one sentence, and at least one reference.
+A reference has a label (the document and its section or table, so the
+citation reads without the link), the edition it cites, and a URL to that
+edition's section or table, as deep as the source allows: an HTML anchor, or
+a PDF page (`#page=15`). Ids are lowercase and dot-separated, starting with
+the format (`tiff.ifd.chain`, `grib2.section.length`). An id keeps its
+meaning once published; a rule that splits gets new ids.
+
+A rule is declared once, as a `fieldglass_core::Rule` static, in the crate
+whose code checks it, beside that code. Core's `Rule` and `Reference` are
+const-built from `&'static str`, live in core's `error` module beside the
+error a refusal returns, and add no dependency, so a format crate taken
+alone still links nothing new. Each format crate lists its rules as one
+`RULES` slice. The umbrella's `Rule` and `Reference` are their wire form,
+and `fieldglass::rules()` is the one rule table: every rule this build's
+readers can cite, in id order. A finding carries its rule whole, so a host
+needs no second lookup; findings of one rule share it.
+
+`crates/fieldglass/schema/rules.json` records the table, held to the code by
+`tests/findings.rs` (`FIELDGLASS_UPDATE_RULES=1` rewrites it), so the links
+can be checked without building Rust. `tools/rule_links.py` checks that
+every reference names an edition and that every link resolves. Wiring it
+into CI is the owner's, since it is a gate file; the pull request drafts it.
+
+### 3. Severity follows what the reader did
+
+| action | severity | example |
+| --- | --- | --- |
+| `refused` | `fatal` | a GRIB2 section length past the message |
+| `repaired` | `repaired` | byte counts computed, a no-data value rounded |
+| `ignored` | `repaired` | a tag left out, the rest of an IFD chain dropped |
+| `read_as_written` | `suspicious` | legal but unusual, read as the file says |
+
+The constructor takes the action and derives the severity
+(`ReaderAction::severity`), so a finding can't be `fatal` and `ignored` at
+once. Ignoring is a repair: what was read is not what the file says.
+
+### 4. Decoder mode, not a separate pass (owner to confirm)
+
+The test from #1971: pick the design in which a rule the decoder enforces
+and the validator does not, or the reverse, can't happen. A separate pass
+fails it by construction. It would restate the 193 GRIB2 refusals and the
+565 others as a second set, and the two sets would drift exactly as the host
+copies in ADR-0011 and `left_out_of` did. It would also miss the repairs,
+which are not checks a pass can repeat from outside: a repair is a branch
+inside a parser that picks a value and goes on (GeoTIFF's computed byte
+counts, Zarr's stripped `/`), and a second pass would have to know every one
+of them to report it.
+
+In decoder mode, the code that checks a rule is the code that reports it:
+
+- **Repairs and oddities are recorded on the normal path, always.** A
+  reader that repairs or reads past something pushes a finding naming its
+  `Rule` at that point, as GeoTIFF already pushes its `Problem`s, and the
+  normal open keeps them. `Session::findings` returns what the open
+  recorded. A clean file costs nothing; a damaged one costs a record per
+  fault. To bound a crafted file, a reader keeps at most a fixed number of
+  findings per rule and counts the rest in one more finding of that rule.
+- **Refusals are the same check, continued.** With validation asked for, a
+  reader that refuses a unit the format lets it step over (a message, an
+  object, a node, an IFD) records the refusal as a `fatal` finding and moves
+  to the next unit instead of returning the error. Only the continuation
+  differs between the two modes, never which checks run, so the two can't
+  drift. Decision 6 names the unit for each format.
+- **The rule travels with the error.** A refusal that a rule check raises
+  names that rule's static (decision 5), so the finding built from it cites
+  the rule the decoder enforced. There is no table mapping error text to
+  rules, which would be a second copy.
+
+The GeoTIFF reader is the working example: `Action::rule` is an exhaustive
+match inside the crate, so a new action does not compile without its rule,
+and `Problem` maps onto a `Finding` in the umbrella
+(`findings::from_tiff_problem`).
+
+### 5. A fatal finding and a refusal are one thing seen two ways
+
+A refusal is the first fatal finding with the reader stopping there; a
+fatal finding is a refusal the validator stepped past. They carry the same
+facts: the rule, the place, the reader's words. #2004 makes that exact:
+
+- `FieldglassError::Located` gains the rule its check names, as an optional
+  `&'static Rule` beside the location, set by a helper at the check site
+  (`#[non_exhaustive]` variants take a new field compatibly).
+- The umbrella's `Error::Decode` gains a `rule` key with the rule's id,
+  `null` when none is named; a new key on a thrown type is allowed by the
+  npm output rules. `Finding::refused(&Error)` builds the fatal finding from
+  it: the rule from `rules()`, the location from the error's, the message
+  from `Error::message`, action `refused`.
+- `unsupported`, `short_read`, `not_fetched` and the caller's own errors
+  (`invalid_option`, `no_such_message`, …) are not findings. They say the
+  build, the transport or the call fell short, not that the file broke a
+  rule.
+
+### 6. Collect, don't stop
+
+Where a format lets a reader find the next unit after a bad one, a
+validating read reports the bad one and goes on:
+
+| format | unit | where the next one starts |
+| --- | --- | --- |
+| GRIB1, GRIB2 | message | the next `GRIB` marker after the bad message's start, searched as `scan_messages` already searches past garbage |
+| NetCDF classic | none past the header | the header is one unit; a bad header is the one fatal finding |
+| HDF5, NetCDF-4 | object | the next object the listing reaches; the listing already reads past an object it can't read (`left_out`) |
+| Zarr | node | the next metadata document; a node is read alone |
+| TIFF | IFD | the chain ends at a bad link, as `ChainEnded` does now |
+
+Each validating entry point keeps the same caps the normal reader keeps
+(message counts, listing caps, the chain's 65,536 IFDs), so validation is
+never the cheaper way to make a reader do unbounded work.
+
+### 7. How a repair can't be missed
+
+There is no static guarantee that every repair is reported, since a repair
+is ordinary code that picks a value. Four things make a missing one a
+visible bug rather than a silent one:
+
+1. A repair reports through one helper that takes the `&'static Rule`, so
+   the rule is named where the value is picked.
+2. Each rule has a committed failing fixture that produces it (the epic's
+   acceptance), and its test asserts the finding, so a repair that stops
+   reporting fails.
+3. Each format's step of #1971 starts with an inventory of its silent
+   repairs, by reading its readers, and lists them in its issue. The ones
+   known today: the three Zarr repairs and the unknown `node_type` above,
+   and unknown codec `configuration` keys; a NetCDF attribute of the wrong
+   type skipped (`attributes_not_read`); a stale GRIB point count.
+4. Review asks of every new default or fallback whether it is a repair, as
+   the worker rules already ask of every fallback.
+
+### 8. GeoTIFF's `Problem` maps onto `Finding`
+
+`Problem` stays, as the GeoTIFF crate's own typed view (an IFD index, a tag
+number), and is not a second vocabulary: each `Action` maps to one rule and
+one `ReaderAction`, and the umbrella converts each problem to a finding.
+
+| `Action` | rule | action |
+| --- | --- | --- |
+| `TagIgnored` | `tiff.ifd.entry-value` (TIFF 6.0 Section 2, IFD Entry; Section 14, Predictor) | `ignored` |
+| `ChainEnded` | `tiff.ifd.chain` (TIFF 6.0 Section 2, Image File Directory) | `ignored` |
+| `ByteCountsComputed` | `tiff.ifd.byte-counts` (TIFF 6.0 Section 8, StripByteCounts; Section 15, TileByteCounts) | `repaired` |
+| `TagRepaired` | `gdal.tiff.metadata-tags` (GDAL 3.12 GeoTIFF driver, Metadata and Nodata value) | `repaired` |
+
+The location is the problem's: the IFD's index as `messageIndex` and the
+IFD's first byte as `byteOffset`, the terms a GeoTIFF error already gives a
+place. The tag is the `object`. An `Action` the umbrella does not know yet
+maps to `repaired`, since every problem is input the reader read anyway.
+
+### 9. What ships now, and what each later step adds
+
+Built with this record (#2003): core's `Rule` and `Reference`; GeoTIFF's
+rules, `Action::rule`, `Problem::rule` and `RULES`; the umbrella's
+`Finding`, `Rule`, `Reference`, `Severity`, `ReaderAction` and `rules()`;
+`Session::findings`, which returns a GeoTIFF's problems and an empty list for
+every other format; the schema, both hosts' generated types, and a
+`findings` op in the conformance suite with five cases. Neither JavaScript
+host binds `findings()` yet: a method both hosts share is first added to
+`tools/check_js_api.py`'s `SHARED` list, which is the owner's file. Both
+suite runners skip the op and say so.
+
+Each later step adds to that and changes none of it:
+
+- #2004, GRIB2: the rule statics beside the GRIB2 checks, decision 5's rule
+  on the error, a validating scan that steps to the next message, and the
+  entry point that runs it on bytes a `Session` could not open.
+- GRIB1, Zarr, NetCDF and HDF5: their rules and inventories, in #1971's
+  order. Zarr's `metadata_repairs` becomes findings there.
+- The extension's findings panel and section map, and the hosts' bindings.
+
+## What was rejected
+
+- **A separate validation pass.** Fails decision 4's test, and can't see
+  repairs.
+- **Widening `ErrorLocation` with a length and an object.** Pushes `Error`
+  past clippy's 128-byte `result_large_err` limit for fields a refusal
+  never sets.
+- **The rule table in the umbrella**, mapped from each reader's own types.
+  It puts the rule away from its check, and a non-exhaustive enum from
+  another crate can only be mapped with a catch-all, which is where a new
+  case would go unnamed.
+- **One problem type per format crate**, each mapped in the umbrella. That
+  is the second vocabulary the owner asked this design to prevent (#2003,
+  after #2016 and #2021); the shared parts are core's `Rule` and the
+  umbrella's `Finding`.
+- **Severity as a free field beside the action.** Lets the two disagree.
+
+## Consequences
+
+- A rule, its references and its check sit in one file, and a host gets the
+  rule's text and links with every finding.
+- Every rule a build can cite is in one recorded table, so a dead link is
+  found without building the crate.
+- A reader that repairs anything owes a rule static and a fixture for it.
+  That is more work per repair, and it is the point.
+- `Session::findings` returning an empty list does not mean a file is
+  clean until its format's rules land. Its doc says so.
+
+## Not settled here
+
+- The entry point for a file a `Session` can't open (a free function over
+  bytes, or a `Session` opened in a validating mode): #2004 picks one.
+- Whether a host shows a `suspicious` finding by default.
+- How many findings per rule a reader keeps before counting the rest.
+
+## References
+
+- #1971 (epic), #2003 (this record), #2004 (GRIB2 rules), #1072 (the error
+  type), #1970 and #2028 (the Zarr repairs), #2016 and #2021 (GeoTIFF's
+  `Problem`).
+- ADR-0006 (hosts are bindings over plain data), ADR-0011 (where a memo
+  lives), ADR-0018 (what a patch may change).
+- TIFF Revision 6.0, Final, June 3, 1992:
+  <https://download.osgeo.org/libtiff/doc/TIFF6.pdf>.
+- GDAL 3.12 GeoTIFF driver:
+  <https://gdal.org/en/release-3.12/drivers/raster/gtiff.html>.
