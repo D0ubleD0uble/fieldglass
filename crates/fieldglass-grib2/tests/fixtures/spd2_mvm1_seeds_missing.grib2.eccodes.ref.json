@@ -1,0 +1,130 @@
+{
+  "messages": [
+    {
+      "discipline": 0,
+      "editionNumber": 2,
+      "totalLength": 467,
+      "centre": 98,
+      "subCentre": 0,
+      "significanceOfReferenceTime": 1,
+      "dataDate": 20070323,
+      "dataTime": 1200,
+      "productionStatusOfProcessedData": 0,
+      "typeOfProcessedData": 2,
+      "gridDefinitionTemplateNumber": 0,
+      "shapeOfTheEarth": 6,
+      "numberOfDataPoints": 200,
+      "Ni": 20,
+      "Nj": 10,
+      "latitudeOfFirstGridPointInDegrees": 45,
+      "longitudeOfFirstGridPointInDegrees": 0,
+      "latitudeOfLastGridPointInDegrees": 0,
+      "longitudeOfLastGridPointInDegrees": 38,
+      "iDirectionIncrementInDegrees": 2,
+      "jDirectionIncrementInDegrees": 5,
+      "jPointsAreConsecutive": 0,
+      "alternativeRowScanning": 0,
+      "productDefinitionTemplateNumber": 0,
+      "parameterCategory": 0,
+      "parameterNumber": 0,
+      "typeOfGeneratingProcess": 0,
+      "indicatorOfUnitOfTimeRange": 1,
+      "forecastTime": 0,
+      "typeOfFirstFixedSurface": 1,
+      "scaleFactorOfFirstFixedSurface": null,
+      "scaledValueOfFirstFixedSurface": null,
+      "typeOfSecondFixedSurface": 255,
+      "scaleFactorOfSecondFixedSurface": null,
+      "scaledValueOfSecondFixedSurface": null,
+      "dataRepresentationTemplateNumber": 3,
+      "referenceValue": 259.47,
+      "binaryScaleFactor": -6,
+      "decimalScaleFactor": 0,
+      "bitsPerValue": 10,
+      "bitMapIndicator": 255
+    }
+  ],
+  "values": [
+    {
+      "count": 200,
+      "numberOfMissing": 3,
+      "minimum": 259.47,
+      "maximum": 301.767,
+      "average": 279.36,
+      "sample": [
+        [
+          0,
+          null
+        ],
+        [
+          12,
+          281.408
+        ],
+        [
+          24,
+          299.923
+        ],
+        [
+          36,
+          278.142
+        ],
+        [
+          48,
+          291.095
+        ],
+        [
+          60,
+          282.126
+        ],
+        [
+          72,
+          272.673
+        ],
+        [
+          84,
+          287.923
+        ],
+        [
+          96,
+          267.97
+        ],
+        [
+          108,
+          278.658
+        ],
+        [
+          120,
+          272.204
+        ],
+        [
+          132,
+          262.751
+        ],
+        [
+          144,
+          284.72
+        ],
+        [
+          156,
+          262.923
+        ],
+        [
+          168,
+          279.595
+        ],
+        [
+          180,
+          278.845
+        ],
+        [
+          192,
+          269.392
+        ],
+        [
+          199,
+          278.704
+        ]
+      ]
+    }
+  ]
+}
