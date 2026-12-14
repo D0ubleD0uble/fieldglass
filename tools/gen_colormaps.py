@@ -7,9 +7,12 @@ colormap set; do not hand-edit the generated file.
 
     python3 tools/gen_colormaps.py
 
-Needs matplotlib (``pip install matplotlib``), which is the upstream for every
-table here. The colormaps are *data*, not code, and each one's license is
-recorded in the generated file's header and in the repository README:
+Needs matplotlib (``pip install matplotlib``), the upstream for most tables
+here, and cmocean at exactly ``CMOCEAN_VERSION`` (``pip install
+cmocean==4.0.3``), the upstream for ``balance`` and ``phase``. The script
+refuses another cmocean, so a regenerated table cannot drift with it. The
+colormaps are *data*, not code, and each one's license is recorded in the
+generated file's header and in each package's NOTICE:
 
   * viridis, plasma, cividis  — CC0 / public domain (matplotlib "new"
     colormaps, by Nathaniel J. Smith, Stefan van der Walt, Eric Firing, and
@@ -19,11 +22,16 @@ recorded in the generated file's header and in the repository README:
   * turbo — Apache-2.0, Copyright 2019 Google LLC (Anton Mikhailov).
   * RdBu, BrBG — Apache-style license, Copyright Cynthia Brewer, Mark
     Harrower, and The Pennsylvania State University (ColorBrewer).
+  * balance, phase — MIT, Copyright (c) 2015 Kristen M. Thyng (cmocean,
+    https://github.com/matplotlib/cmocean). ``balance`` is diverging and
+    ``phase`` cyclic: its two ends are the same color, so a direction of 359°
+    sits beside one of 1° (#1972).
   * grayscale — trivial black-to-white ramp defined here, not derived.
 
 The Apache-licensed sources require an attribution notice in end-user
-documentation, and ParaView's BSD license asks that a binary reproduce its
-copyright notice, conditions and disclaimer. Those notices live in the
+documentation, ParaView's BSD license asks that a binary reproduce its
+copyright notice, conditions and disclaimer, and cmocean's MIT license asks
+that its notice be included in all copies. Those notices live in the
 README's license section and in each package's NOTICE: the npm package's, the
 extension's and this crate's own. A new colormap needs
 an entry in ``crates/fieldglass-core/src/data_notices.rs``, whose tests fail
@@ -52,6 +60,23 @@ try:
 except ImportError:  # pragma: no cover - developer tooling
     sys.exit("matplotlib is required: pip install matplotlib")
 
+# The cmocean release the `balance` and `phase` tables are sampled from.
+# cmocean's own `__version__` attribute is stale in some releases (4.0.3 reports
+# v3.0.3), so the installed distribution's metadata is what is checked.
+CMOCEAN_VERSION = "4.0.3"
+
+try:
+    import cmocean.cm
+except ImportError:  # pragma: no cover - developer tooling
+    sys.exit(f"cmocean is required: pip install cmocean=={CMOCEAN_VERSION}")
+from importlib.metadata import version as dist_version
+
+if dist_version("cmocean") != CMOCEAN_VERSION:  # pragma: no cover - developer tooling
+    sys.exit(
+        f"cmocean {dist_version('cmocean')} is installed; the tables are pinned to "
+        f"{CMOCEAN_VERSION}: pip install cmocean=={CMOCEAN_VERSION}"
+    )
+
 OUT = Path(__file__).resolve().parent.parent / "crates/fieldglass-core/src/colormap_tables.rs"
 
 # The upstream indices the committed viridis anchors were sampled at. Pinned so
@@ -61,7 +86,8 @@ VIRIDIS_INDICES = [0, 25, 51, 76, 102, 128, 153, 179, 204, 230, 255]
 # Anchor count for every other colormap.
 ANCHORS_N = 33
 
-# (rust_const, id, label, kind, upstream matplotlib name, license tag)
+# (rust_const, id, label, kind, upstream name, license tag). An upstream name
+# with a `cmocean.` prefix is read from cmocean, any other from matplotlib.
 SPECS = [
     ("VIRIDIS", "viridis", "Viridis", "Sequential", "viridis", "CC0"),
     ("PLASMA", "plasma", "Plasma", "Sequential", "plasma", "CC0"),
@@ -71,12 +97,22 @@ SPECS = [
     ("RD_BU", "rdbu", "Red–Blue", "Diverging", "RdBu", "Apache-style (ColorBrewer)"),
     ("BR_BG", "brbg", "Brown–Teal", "Diverging", "BrBG", "Apache-style (ColorBrewer)"),
     ("COOLWARM", "coolwarm", "Cool–Warm", "Diverging", "coolwarm", "BSD (ParaView, Kitware Inc.)"),
+    ("BALANCE", "balance", "Balance", "Diverging", "cmocean.balance", "MIT (cmocean, Kristen M. Thyng)"),
+    ("PHASE", "phase", "Phase", "Cyclic", "cmocean.phase", "MIT (cmocean, Kristen M. Thyng)"),
 ]
 
 
-def sample(mpl_name: str, n: int) -> list[list[float]]:
+def upstream(name: str):
+    """The upstream colormap `name` names: cmocean's for a `cmocean.` prefix,
+    matplotlib's otherwise."""
+    if name.startswith("cmocean."):
+        return getattr(cmocean.cm, name.removeprefix("cmocean."))
+    return plt.get_cmap(name)
+
+
+def sample(name: str, n: int) -> list[list[float]]:
     """Sample `n` evenly spaced anchor stops from an upstream colormap."""
-    cmap = plt.get_cmap(mpl_name)
+    cmap = upstream(name)
     return [[round(c, 6) for c in cmap(i / (n - 1))[:3]] for i in range(n)]
 
 
@@ -140,17 +176,21 @@ def main() -> None:
 //! - `rdbu`, `brbg` — Apache-style license, Copyright Cynthia Brewer, Mark
 //!   Harrower and The Pennsylvania State University. Color specifications and
 //!   designs developed by Cynthia Brewer (<https://colorbrewer2.org/>).
+//! - `balance`, `phase` — MIT, Copyright (c) 2015 Kristen M. Thyng, from
+//!   cmocean (<https://github.com/matplotlib/cmocean>) {CMOCEAN_VERSION}.
+//!   `phase` is cyclic: its first and last anchors are the same color.
 //! - `grayscale` — a plain black-to-white ramp, not derived from any source.
 //!
 //! The Apache-licensed sources ask for an attribution notice in end-user
-//! documentation, and ParaView's BSD license asks that a binary reproduce its
-//! copyright notice, conditions and disclaimer. Those notices are in the
+//! documentation, ParaView's BSD license asks that a binary reproduce its
+//! copyright notice, conditions and disclaimer, and cmocean's MIT license asks
+//! that its notice travel with every copy. Those notices are in the
 //! README's license section and in each package's `NOTICE`: the npm package's,
 //! the extension's and this crate's own.
 //! `data_notices.rs` lists every table's notice, and its tests fail until a
 //! new colormap has an entry there.
 //!
-//! Generated against matplotlib {matplotlib.__version__}.
+//! Generated against matplotlib {matplotlib.__version__} and cmocean {CMOCEAN_VERSION}.
 
 use std::borrow::Cow;
 

@@ -131,6 +131,19 @@ pub(crate) const DATA_NOTICES: &[DataNotice] = &[
         ),
         terms: Some(PARAVIEW_LICENSE),
     },
+    // cmocean 4.0.3 (`tools/gen_colormaps.py`), MIT. Its `LICENSE.txt` asks
+    // that the notice "be included in all copies or substantial portions of
+    // the Software", so the text itself travels (#1972).
+    DataNotice {
+        tables: &["balance", "phase"],
+        packages: &[NPM, EXTENSION, CORE],
+        credit: Some(
+            "The balance and phase colormaps are from cmocean \
+             (https://github.com/matplotlib/cmocean), © 2015 Kristen M. Thyng, \
+             licensed under the MIT License. That license is below.",
+        ),
+        terms: Some(CMOCEAN_LICENSE),
+    },
     // A black-to-white ramp defined in `tools/gen_colormaps.py`.
     DataNotice {
         tables: &["grayscale"],
@@ -378,6 +391,32 @@ THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+";
+
+/// `LICENSE.txt` from cmocean 4.0.3 (github.com/matplotlib/cmocean), as the
+/// PyPI distribution ships it, verbatim but for the final newline it lacks.
+const CMOCEAN_LICENSE: &str = "\
+The MIT License (MIT)
+
+Copyright (c) 2015 Kristen M. Thyng
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the \"Software\"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ";
 
 /// `LICENSE.md` from `wmo-im/GRIB2` at tag `v37`, verbatim. `wmo-im/CCT` at tag
