@@ -23,7 +23,7 @@ pub mod isolated;
 pub mod real;
 
 use std::hint::black_box;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fieldglass::{DecodeOptions, Field, PaletteOptions, Session, WarpOptions};
 use fieldglass_core::bytes::{FIRST_WINDOW_BYTES, MemoryObjects};
@@ -326,8 +326,9 @@ impl Prepared {
             (Op::Open, State::Bytes(bytes)) => {
                 let pending = matches!(self.recorder, Recorder::Pending);
                 let session = if pending {
-                    let recording = Rc::new(Recording::new(bytes));
-                    self.recorder = Recorder::Ranges(Rc::clone(&recording) as Rc<dyn io::RangeLog>);
+                    let recording = Arc::new(Recording::new(bytes));
+                    self.recorder =
+                        Recorder::Ranges(Arc::clone(&recording) as Arc<dyn io::RangeLog>);
                     Session::open_source(SharedBytes(recording))
                 } else {
                     Session::open_source(bytes)
@@ -338,8 +339,8 @@ impl Prepared {
             }
             (Op::Open, State::Objects(objects)) => {
                 let session = if matches!(self.recorder, Recorder::Pending) {
-                    let recording = Rc::new(Recording::new(objects));
-                    self.recorder = Recorder::Objects(Rc::clone(&recording));
+                    let recording = Arc::new(Recording::new(objects));
+                    self.recorder = Recorder::Objects(Arc::clone(&recording));
                     Session::open_store(SharedObjects(recording))
                 } else {
                     Session::open_store(objects)
@@ -475,14 +476,14 @@ fn open(corpus: &Corpus, name: &str, via: Via, recorder: &mut Recorder) -> Sessi
     let opened = match (corpus.format(name), via) {
         ("zarr", Via::Memory) => Session::open_store(corpus.objects(name)),
         ("zarr", Via::Recorded) => {
-            let recording = Rc::new(Recording::new(corpus.objects(name)));
-            *recorder = Recorder::Objects(Rc::clone(&recording));
+            let recording = Arc::new(Recording::new(corpus.objects(name)));
+            *recorder = Recorder::Objects(Arc::clone(&recording));
             Session::open_store(SharedObjects(recording))
         }
         (_, Via::Memory) => Session::open_source(corpus.bytes(name)),
         (_, Via::Recorded) => {
-            let recording = Rc::new(Recording::new(corpus.bytes(name)));
-            *recorder = Recorder::Ranges(Rc::clone(&recording) as Rc<dyn io::RangeLog>);
+            let recording = Arc::new(Recording::new(corpus.bytes(name)));
+            *recorder = Recorder::Ranges(Arc::clone(&recording) as Arc<dyn io::RangeLog>);
             Session::open_source(SharedBytes(recording))
         }
     };

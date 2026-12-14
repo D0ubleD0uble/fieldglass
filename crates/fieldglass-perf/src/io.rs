@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fieldglass_core::FieldglassError;
 use fieldglass_core::bytes::{ByteRange, ByteSource, MemoryObjects, ObjectSource, SourceIdentity};
@@ -24,12 +24,11 @@ pub struct Io {
 /// source.
 ///
 /// A session owns what it is given, and core forwards the seams only through
-/// `&S`, which a `'static` session cannot hold, and `Arc`, which asks for a
-/// `Sync` the recording's `RefCell`s are not. `Rc` is the sharing that fits a
-/// single-threaded harness, and these two newtypes are the forwarding that makes
-/// an `Rc` a source. Every method forwards, so the recording sees exactly what
-/// the reader asked.
-pub(crate) struct SharedBytes<S = Vec<u8>>(pub(crate) Rc<Recording<S>>);
+/// `&S`, which a `'static` session cannot hold, and `Arc`. A session's source
+/// must be `Send + Sync` (#1527), so the sharing is an `Arc`, and these two
+/// newtypes are the forwarding that makes an `Arc` a source. Every method
+/// forwards, so the recording sees exactly what the reader asked.
+pub(crate) struct SharedBytes<S = Vec<u8>>(pub(crate) Arc<Recording<S>>);
 
 impl<S: ByteSource> ByteSource for SharedBytes<S> {
     fn size(&self) -> u64 {
@@ -50,7 +49,7 @@ impl<S: ByteSource> ByteSource for SharedBytes<S> {
 }
 
 /// [`SharedBytes`] for a keyed store.
-pub(crate) struct SharedObjects(pub(crate) Rc<Recording<MemoryObjects>>);
+pub(crate) struct SharedObjects(pub(crate) Arc<Recording<MemoryObjects>>);
 
 impl ObjectSource for SharedObjects {
     fn get(&self, key: &str) -> Result<Option<Cow<'_, [u8]>>, FieldglassError> {
@@ -110,9 +109,9 @@ pub(crate) enum Recorder {
     /// An open scenario prepared for recording, whose source does not exist yet.
     Pending,
     /// A single-object source, recorded by range.
-    Ranges(Rc<dyn RangeLog>),
+    Ranges(Arc<dyn RangeLog>),
     /// A keyed store, recorded by key.
-    Objects(Rc<Recording<MemoryObjects>>),
+    Objects(Arc<Recording<MemoryObjects>>),
 }
 
 impl Recorder {
@@ -278,8 +277,8 @@ mod tests {
 
     #[test]
     fn a_recorded_read_before_a_prefetch_is_counted() {
-        let recording = Rc::new(Recording::new(vec![0u8; 200]));
-        let recorder = Recorder::Ranges(Rc::clone(&recording) as Rc<dyn RangeLog>);
+        let recording = Arc::new(Recording::new(vec![0u8; 200]));
+        let recorder = Recorder::Ranges(Arc::clone(&recording) as Arc<dyn RangeLog>);
         recording.read(ByteRange::new(0, 10)).unwrap();
         recording.prefetch(&[ByteRange::new(0, 100)]).unwrap();
         recording.read(ByteRange::new(20, 10)).unwrap();
@@ -291,8 +290,8 @@ mod tests {
         // Two operations over one recording, each reading a header and then
         // batching: the second header read came after the first batch, but
         // only the second batch covers it.
-        let recording = Rc::new(Recording::new(vec![0u8; 200]));
-        let recorder = Recorder::Ranges(Rc::clone(&recording) as Rc<dyn RangeLog>);
+        let recording = Arc::new(Recording::new(vec![0u8; 200]));
+        let recorder = Recorder::Ranges(Arc::clone(&recording) as Arc<dyn RangeLog>);
         for start in [0, 100] {
             recording.read(ByteRange::new(start, 10)).unwrap();
             recording.prefetch(&[ByteRange::new(start, 100)]).unwrap();
@@ -310,8 +309,8 @@ mod tests {
     #[test]
     fn a_get_only_a_later_batch_covers_is_a_request() {
         let store = MemoryObjects::from_iter([("a", vec![0; 3]), ("b", vec![0; 5])]);
-        let recording = Rc::new(Recording::new(store));
-        let recorder = Recorder::Objects(Rc::clone(&recording));
+        let recording = Arc::new(Recording::new(store));
+        let recorder = Recorder::Objects(Arc::clone(&recording));
         recording.get("b").unwrap();
         recording.prefetch(&["a"]).unwrap();
         recording.get("a").unwrap();
