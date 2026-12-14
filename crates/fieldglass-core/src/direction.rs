@@ -177,12 +177,23 @@ pub fn cell_methods(attribute: &str) -> Vec<String> {
 
 /// Whether a CF `cell_methods` attribute leaves a direction a bearing: every
 /// method it names is one of [`BEARING_CELL_METHODS`]. An attribute that
-/// names no method (blank, or only comments) leaves it one.
+/// names no method (blank, or only comments) leaves it one. One with a
+/// comment left unclosed does not: what follows the `(` may be a method
+/// [`cell_methods`] cannot see, so it fails closed.
 #[must_use]
 pub fn cell_methods_keep_a_bearing(attribute: &str) -> bool {
-    cell_methods(attribute)
-        .iter()
-        .all(|m| BEARING_CELL_METHODS.contains(&m.as_str()))
+    let mut depth = 0usize;
+    for c in attribute.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth == 0
+        && cell_methods(attribute)
+            .iter()
+            .all(|m| BEARING_CELL_METHODS.contains(&m.as_str()))
 }
 
 #[cfg(test)]
@@ -333,6 +344,8 @@ mod tests {
             "time: root_mean_square",
             "time: mean area: standard_deviation",
             "time: something_new",
+            // An unclosed comment may hide a method: fail closed.
+            "time: mean (interval: 1 hr area: standard_deviation",
         ] {
             assert!(!cell_methods_keep_a_bearing(lost), "{lost:?}");
         }

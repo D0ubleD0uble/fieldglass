@@ -27,10 +27,20 @@
 //!   of 0, 1, 6, 8 or 9, and a product template that is not a probability
 //!   (4.5, 4.9). Any other code, an unknown one included, is not a bearing.
 //!   For GRIB1 it is a time range (ON388 Table 5) other than an accumulation
-//!   (4, 114, 116, 124), a difference (5), a variance or covariance (118) or
-//!   a standard deviation (119, 125). For a NetCDF or Zarr variable it is a
+//!   (4, 114, 116, 124), an average of accumulations (128, 129, 137, 139),
+//!   a difference (5), a variance or covariance (118), a standard deviation
+//!   (119, 125, 135, 136) or an RMS difference (134). The averages (3, 6, 7,
+//!   51, 113, 115, 117, 123, 130 to 133, 138, 140) and the codes Table 5
+//!   does not list stay directions. For a NetCDF or Zarr variable it is a
 //!   `cell_methods` whose every method is on
 //!   [`BEARING_CELL_METHODS`](fieldglass_core::direction::BEARING_CELL_METHODS).
+//!
+//!   Two statistics are not read, and stay directions when their name and
+//!   units say so: a GRIB1 ensemble product coded only in the PDS extension
+//!   (NCEP's ensemble identification, ECMWF's local `es` spread), which the
+//!   fingerprint carries as octets it does not parse; and a GRIB message
+//!   read through a kerchunk reference as a Zarr variable, which has neither
+//!   a fingerprint nor `cell_methods`.
 //!
 //! Every other field has no default of its own and is drawn as before. A
 //! combine other than a difference (a sum, a mean, a ratio) has none either,
@@ -143,9 +153,10 @@ fn is_a_value_of_its_parameter(subject: &PaletteSubject) -> bool {
                     .iter()
                     .all(|step| matches!(step.process, 0 | 2 | 3 | 13 | 101))
         }
-        Some(MessageFingerprint::Grib1 { time_range, .. }) => {
-            !matches!(time_range, 4 | 5 | 114 | 116 | 118 | 119 | 124 | 125)
-        }
+        Some(MessageFingerprint::Grib1 { time_range, .. }) => !matches!(
+            time_range,
+            4 | 5 | 114 | 116 | 118 | 119 | 124 | 125 | 128 | 129 | 134..=137 | 139
+        ),
         None => true,
     };
     by_codes
@@ -495,11 +506,24 @@ mod tests {
             (0, true),
             (3, true),
             (113, true),
+            (123, true),
+            (130, true),
+            (133, true),
+            (138, true),
+            (140, true),
+            (200, true),
             (4, false),
             (5, false),
             (118, false),
             (119, false),
             (125, false),
+            (128, false),
+            (129, false),
+            (134, false),
+            (135, false),
+            (136, false),
+            (137, false),
+            (139, false),
         ] {
             let s = wdir.clone().with_fingerprint(grib1(time_range));
             assert_eq!(
