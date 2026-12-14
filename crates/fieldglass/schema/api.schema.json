@@ -3463,7 +3463,7 @@
           "description": "How the cell was chosen."
         },
         "sources": {
-          "description": "The fields read at the cell: one for a single field, and for a\ncombined map read by [`crate::Session::probe_combined`] or a host's\ncombined probe, two, field `a` and then field `b`.",
+          "description": "The fields read at the cell: one for a single field, and for a\ncombined map read by `Session::probe_combined` or a host's\ncombined probe, two, field `a` and then field `b`.",
           "items": {
             "$ref": "#/$defs/ProbeSource"
           },
@@ -4565,7 +4565,7 @@
           "type": "object"
         },
         {
-          "description": "Computed cell by cell from two fields by\n[`crate::Session::combine`]. [`crate::Session::probe_combined`]\nsays how each of the two was obtained.",
+          "description": "Computed cell by cell from two fields by\n`Session::combine`. `Session::probe_combined`\nsays how each of the two was obtained (both are behind the `analysis`\nfeature, so these are not links).",
           "properties": {
             "kind": {
               "const": "combined",

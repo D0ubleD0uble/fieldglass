@@ -3817,7 +3817,8 @@ export type ValueOrigin =
   /**
    * Computed cell by cell from two fields by
    * `Session::combine`. `Session::probe_combined`
-   * says how each of the two was obtained.
+   * says how each of the two was obtained (both are behind the `analysis`
+   * feature, so these are not links).
    */
   | {
     kind: "combined";

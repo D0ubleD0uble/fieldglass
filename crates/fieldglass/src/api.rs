@@ -2271,8 +2271,9 @@ api_type! {
         /// cell holds the value of the pixel its point falls in.
         Resampled,
         /// Computed cell by cell from two fields by
-        /// [`crate::Session::combine`]. [`crate::Session::probe_combined`]
-        /// says how each of the two was obtained.
+        /// `Session::combine`. `Session::probe_combined`
+        /// says how each of the two was obtained (both are behind the `analysis`
+        /// feature, so these are not links).
         Combined,
     }
 
@@ -2315,7 +2316,7 @@ api_type! {
         /// and [`sources`](Self::sources) is empty.
         pub cell: Option<[u32; 2]>,
         /// The fields read at the cell: one for a single field, and for a
-        /// combined map read by [`crate::Session::probe_combined`] or a host's
+        /// combined map read by `Session::probe_combined` or a host's
         /// combined probe, two, field `a` and then field `b`.
         pub sources: Vec<ProbeSource>,
     }
