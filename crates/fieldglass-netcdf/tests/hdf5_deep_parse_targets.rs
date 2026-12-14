@@ -21,7 +21,7 @@ fn probe_superblock(bytes: &[u8]) -> u8 {
         .expect("HDF5 file is recognized")
         .backing()
     {
-        NetcdfBacking::Hdf5(p) => p.superblock_version,
+        NetcdfBacking::Hdf5(p) => p.superblock_version(),
         other => panic!("expected HDF5 backing, got {:?}", other.label()),
     }
 }
