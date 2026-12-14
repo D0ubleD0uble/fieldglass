@@ -921,26 +921,45 @@ fn with_lookup_row_order(mut placement: SlicePlacement) -> SlicePlacement {
 /// of its first and last rows; `None` when there is nothing to compare, or
 /// when the two differ by less than half the mean step between neighboring
 /// rows' means. See [`with_lookup_row_order`].
+///
+/// A row's mean is taken over at most [`ROW_ORDER_COLUMNS`] evenly spaced
+/// columns, the first and last among them, so the rule costs the same on a
+/// 15-million-cell grid as on one a hundredth its size. The end rows are read
+/// first, and a grid with nothing to compare stops there.
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 fn rows_run_south_to_north(index: &fieldglass_core::SpatialIndex) -> Option<bool> {
     let (ni, nj) = index.dims();
     if nj < 2 || ni == 0 {
         return None;
     }
+    let sampled = ni.min(ROW_ORDER_COLUMNS);
+    let column = |k: u32| {
+        if sampled == 1 {
+            0
+        } else {
+            // Evenly spaced from 0 to ni - 1, both ends included.
+            u32::try_from(u64::from(k) * u64::from(ni - 1) / u64::from(sampled - 1))
+                .unwrap_or(ni - 1)
+        }
+    };
     let row_mean = |j: u32| {
-        let (sum, n) = (0..ni)
-            .filter_map(|i| index.center(i, j))
+        let (sum, n) = (0..sampled)
+            .filter_map(|k| index.center(column(k), j))
             .fold((0.0, 0u32), |(sum, n), (lat, _)| (sum + lat, n + 1));
         (n > 0).then(|| sum / f64::from(n))
     };
+    let (first, last) = (row_mean(0)?, row_mean(nj - 1)?);
     // Rows with no finite center are passed over, not compared.
     let means: Vec<f64> = (0..nj).filter_map(row_mean).collect();
-    let (first, last) = (row_mean(0)?, row_mean(nj - 1)?);
     let steps = means.windows(2).map(|w| (w[1] - w[0]).abs());
     let mean_step = steps.sum::<f64>() / (means.len() - 1) as f64;
     let rise = last - first;
     (rise != 0.0 && rise.abs() >= 0.5 * mean_step).then_some(rise > 0.0)
 }
+
+/// How many columns of a row [`rows_run_south_to_north`] averages at most.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+const ROW_ORDER_COLUMNS: u32 = 256;
 
 /// What counts as a value, decided once: mask the absent and the non-finite
 /// cells, range the rest, and pack them at the requested width.
