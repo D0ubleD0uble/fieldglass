@@ -45,10 +45,10 @@ by expanding its descriptor list through Tables D and C and reading each
 element at the width Table B gives it, and those widths depend on the table
 version the message names.
 
-A missing value is an element with every bit set (the WMO binary guide,
-"Guide binary 1B"; the wording of the regulation itself in WMO-No. 306 was
-not checked for this record). There are exceptions, and eccodes 2.45.0 is the
-oracle for them here (`grib_bufr_descriptor_can_be_missing` in
+A missing value is an element with every bit set (WMO-No. 306, Vol. I.2,
+Regulation 94.1.5, which makes an exception of "data description operator
+qualifiers in Class 31"). The reader draws the exception as eccodes 2.45.0
+does (`grib_bufr_descriptor_can_be_missing` in
 `src/eccodes/grib_bufr_descriptor.cc`): a 1-bit element and 0 31 031 (data
 present indicator) are never missing, because all ones is a real value for
 them.
@@ -57,10 +57,13 @@ One message carries one or more data subsets, each one report: a station's
 observation, one sounding, one ensemble member's track. In a compressed
 message the values are stored element by element across subsets (a reference
 value at the element's width, a 6-bit increment width, then one increment per
-subset at that width) rather than subset by subset. When the increment width
-is not zero, a subset whose increment is all ones is missing. When it is
-zero, no increments follow, every subset has the reference value, and all of
-them are missing if the reference is all ones. The two exceptions above
+subset at that width) rather than subset by subset (Regulation 94.6.3,
+note 2). A subset whose increment is all ones is missing (Regulation
+94.1.6). When the increment width is zero, no increments follow and every
+subset has the reference value. A reference of all ones is missing in every
+subset, whatever increment width and increments follow it (Regulation
+94.1.7; eccodes adds the increments to it, a divergence recorded in the
+fixtures' `NOTICE.md`). The two exceptions above
 hold here too: a 1-bit element and 0 31 031 are never missing. A character
 element counts its
 increment width in octets rather than bits (eccodes
@@ -210,9 +213,14 @@ The crate reads through `ByteSource` like the GRIB readers (ADR-0005) and
 finds messages by the same scan-for-marker rule (#1974). It records what it
 finds as it goes (ADR-0005 decision 4): each message's offset and section
 ranges, and, once a message is walked, where each subset starts in an
-uncompressed message and where each element's increments start in a
-compressed one. So reading one subset again costs that subset, not the
-message.
+uncompressed message. So reading one subset again costs that subset, not the
+message. A compressed message's subsets share one layout, so #1996 walks it
+once to check it (every replication count included) and keeps only how far
+a subset's walk goes. A subset's read then walks the descriptors again and
+steps over the other subsets' increments by arithmetic, without reading
+them. It does take section 4 whole from the source each time, since the
+subset's increments are spread across it; recording where each element's
+increments start would not change that.
 
 Its public types follow ADR-0018: `#[non_exhaustive]`, private fields with
 accessors. Table D recursion depth, the expanded descriptor count,
@@ -400,6 +408,29 @@ reader's generalization of it. And after 2 06 YYY and a code table element it de
 eccodes reads the next element at YYY bits too, where Table C says 2 06
 describes "the immediately following descriptor" only.
 
+Compressed messages (#1996) add two, in
+`crates/fieldglass-bufr/tests/fixtures/compressed.bufr`, and one repair. A
+2 03 new reference value is "represented by YYY bits in the Data section"
+(Table C), and in a compressed message the data section holds each
+element's values as a set whose "first value … shall represent a minimum
+value", followed by an increment width (Regulation 94.6.3, note 2 (i) and
+(iv)). The Manual makes no exception for 2 03, so in a compressed message a
+new reference value has R0 at YYY bits and an increment width, as BUFRLIB
+(NCEPLIBS-bufr `rdcmps`) and pybufrkit read it. eccodes reads and writes the
+YYY bits once, with no increment width (ECC-2136 added the writing in 2.45);
+that is the divergence. And a reference value of all ones with increments
+after it is missing in every subset (Regulation 94.1.7), where eccodes adds
+the increments.
+
+The repair: note 2 (ix) requires the number of replications to be
+identical in every subset, coded with an increment width of 0. A delayed
+replication factor with a non-zero increment width whose increments are all
+the same breaks that "shall", but its subsets still agree on one count, so
+the reader reads that count rather than refuse the message (repair bad
+input and say so). There is no warnings channel to say so yet. eccodes
+refuses any factor with a non-zero increment width; increments that differ
+are refused here too.
+
 Fixtures are real DWD SYNOP and TEMP
 files (license to confirm), an ECMWF tropical-cyclone track (CC BY 4.0, only
 available while a storm is active), and hand-built cases encoded with
@@ -512,6 +543,9 @@ change, not to relax the check.
 - WMO-No. 306, Manual on Codes, Volume I.2, FM 94 BUFR. Table B, notes 5 and
   6 (local use), as published in BUFR/CREX Table B v33.0.0:
   <https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/WMO306_vI2_BUFRCREX_TableB_en_v33.0.0.pdf>
+- WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition, Part B, FM 94
+  BUFR: Regulations 94.1.5 to 94.1.7 (missing values), 94.6.3 note 2
+  (compression) and Table C (2 03).
 - `wmo-im/BUFR4` v47 (MIT), the CSV working copy of the tables:
   `BUFR_TableC_en.csv` and `notes/BUFR_TableC_notes.csv` (operator
   definitions, note 12), `BUFR_TableA_en.csv` (data categories):
