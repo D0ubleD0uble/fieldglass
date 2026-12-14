@@ -178,7 +178,7 @@ fn a_non_ieee_float_is_declined_in_words() {
         .expect("declined");
     assert_eq!(
         nbit.reason,
-        "unsupported section: HDF5 floating-point datatype with a non-IEEE layout: \
+        "unsupported: HDF5 floating-point datatype with a non-IEEE layout: \
          a float of 20 bits in a 32-bit element, with an exponent of 6 bits, a \
          mantissa of 13 bits and exponent bias 31"
     );

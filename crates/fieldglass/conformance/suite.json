@@ -46426,7 +46426,7 @@
             "dtype": "compound"
           },
           "name": "station_info",
-          "reason": "unsupported section: HDF5 datatype class 6 (compound)"
+          "reason": "unsupported: HDF5 datatype class 6 (compound)"
         },
         {
           "cause": {
@@ -46434,7 +46434,7 @@
             "dtype": "variable-length"
           },
           "name": "visits",
-          "reason": "unsupported section: HDF5 datatype class 9 (variable-length)"
+          "reason": "unsupported: HDF5 datatype class 9 (variable-length)"
         }
       ]
     },
@@ -49164,7 +49164,7 @@
               "code": "unsupported_codec",
               "codec": "BZIP2"
             },
-            "reason": "unsupported section: HDF5 filter id 307 is not supported (only deflate, shuffle, fletcher32, zstd, and szip are decoded)"
+            "reason": "unsupported: HDF5 filter id 307 is not supported (only deflate, shuffle, fletcher32, zstd, and szip are decoded)"
           },
           "wholeNumbers": false
         }

@@ -1374,7 +1374,7 @@ fn a_reduced_grid_whose_list_is_unusable_keeps_the_generic_refusal() {
 /// fewer points than the list adds up to.
 fn part_circle_decode(family: &str, stored: u32, listed: u32) -> String {
     format!(
-        "unsupported section: the {family:?} grid covers only part of a circle of \
+        "unsupported: the {family:?} grid covers only part of a circle of \
          latitude, and this build cannot yet decode a reduced grid that does when its \
          list counts each full circle (Code Table 3.11 code 1): it stores {stored} of \
          the {listed} points the list adds up to (at message 0)"
@@ -1425,7 +1425,7 @@ fn an_area_cut_whose_list_counts_full_circles_is_refused_as_not_yet_decoded() {
     assert_eq!(refusal.code(), "unsupported");
     assert_eq!(
         refusal.message(),
-        "unsupported section: the \"reduced_gaussian\" grid covers only part of a circle \
+        "unsupported: the \"reduced_gaussian\" grid covers only part of a circle \
          of latitude, and this build cannot yet decode a reduced grid that does when its \
          list counts each full circle: its values do not fill the 6114 points the list \
          adds up to (BDS holds 1586 values but 6114 are required) (at message 0, \
@@ -1439,7 +1439,7 @@ fn an_area_cut_whose_list_counts_full_circles_is_refused_as_not_yet_decoded() {
     assert_eq!(refusal.code(), "unsupported");
     assert_eq!(
         refusal.message(),
-        "unsupported section: the \"reduced_gaussian\" grid covers only part of a circle \
+        "unsupported: the \"reduced_gaussian\" grid covers only part of a circle \
          of latitude, and this build cannot yet decode a reduced grid that does when its \
          list counts each full circle: its values do not fill the 6114 points the list \
          adds up to (BMS holds 1586 bits but the grid has 6114 points) (at message 0, \

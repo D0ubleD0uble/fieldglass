@@ -61,10 +61,12 @@ export interface InventoryRow {
   /** Why the row cannot be drawn, as a sentence fragment; `null` for a row
    *  that can be, and for an attribute, which is not a field. */
   reason: string | null;
-  /** The reason in full, as the reader gave it, shown as the reason's
-   *  tooltip where `reason` is short: a variable this build cannot read
-   *  (#1136). Absent for none. */
-  reasonTitle?: string | null;
+  /** For a variable this build cannot read (#1136), the read's refusal in
+   *  full, as the reader gave it. Its `reason` is then the short mark,
+   *  `can't be read in this build: bz2`, which says by itself why the row
+   *  has no Draw button ({@link reasonLine}), and this is the first of its
+   *  Details, where a keyboard reaches it (#2057). Absent for none. */
+  fullReason?: string | null;
   /** Everything else known of it, shown when its details are opened: every
    *  column of the old message table, a variable's attributes. */
   details: ReadonlyArray<readonly [string, string]>;
@@ -111,6 +113,14 @@ function valueHtml(s: string): string {
     + `<div class="long-value-full">${full}</div></details>`;
 }
 
+/** The line a row that can't be drawn shows: `Can't be drawn: ` and its
+ *  reason, or for a variable this build cannot read, its mark alone,
+ *  `Can't be read in this build: bz2`, which already says it (#2057). */
+export function reasonLine(row: InventoryRow): string {
+  const reason = row.reason ?? "this can't be drawn.";
+  return row.fullReason ? reason.charAt(0).toUpperCase() + reason.slice(1) : `Can't be drawn: ${reason}`;
+}
+
 function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: InventorySection["id"]): string {
   const t = row.target;
   const isCurrent = !!t && !!current && t.kind === current.kind && t.index === current.index;
@@ -129,9 +139,15 @@ function rowHtml(row: InventoryRow, current: InventoryTarget | null, section: In
       const label = name + (row.meta ? `<span class="inv-meta">${valueHtml(row.meta)}</span>` : "");
       return section === "attributes"
         ? `<div class="inv-static">${label}</div>`
-        : `<div class="inv-static">${label}</div><div class="inv-reason"${row.reasonTitle ? ` title="${escapeHtml(row.reasonTitle)}"` : ""}>Can't be drawn: ${escapeHtml(row.reason ?? "this can't be drawn.")}</div>`;
+        : `<div class="inv-static">${label}</div><div class="inv-reason">${escapeHtml(reasonLine(row))}</div>`;
     })();
-  const rows: ReadonlyArray<readonly [string, string]> = cut ? [["Summary", row.meta], ...row.details] : row.details;
+  // The full reason is in the Details, not a tooltip, which neither a
+  // keyboard nor a screen reader reaches (#2057).
+  const rows: ReadonlyArray<readonly [string, string]> = [
+    ...(cut ? [["Summary", row.meta] as const] : []),
+    ...(row.fullReason ? [["Reason", row.fullReason] as const] : []),
+    ...row.details,
+  ];
   const details = rows.length > 0 || row.note
     ? `<details class="inv-details"><summary aria-label="Details of ${escapeHtml(row.name)}">Details</summary>`
       + (rows.length > 0
