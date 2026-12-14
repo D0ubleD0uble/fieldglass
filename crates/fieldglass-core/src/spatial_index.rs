@@ -387,8 +387,43 @@ impl SpatialIndex {
     /// cells surround a pole reaches every meridian, so its widest gap is just
     /// the local spacing and the arc it yields is arbitrary — it would leave a
     /// sliver of the map unpainted at whichever meridian happened to have the
-    /// largest one. `meridians_have_a_real_gap` decides which case this is,
-    /// and a grid covering every meridian reports the full 360° instead.
+    /// largest one. Two checks decide which case this is, and a grid covering
+    /// every meridian reports the full 360°, from -180 to 180, instead.
+    ///
+    /// The first, `meridians_have_a_real_gap`, compares the widest gap with
+    /// the median one, which is enough for a grid whose columns repeat their
+    /// longitudes. It is not enough for a grid whose longitudes all differ:
+    /// the gaps between neighbors on a sorted list of millions are tiny and
+    /// uneven, so the widest is many times the median without being any hole
+    /// in the data. ICON's global grid, a curvilinear ocean grid and a swath
+    /// over a pole all fail it, and reported a 360° arc whose seam fell
+    /// wherever the largest of those tiny gaps did, 108° west of the
+    /// antimeridian for ICON (#2058). So the second asks the question the
+    /// warp will: whether any center lies within the cutoff of the meridian
+    /// halfway across the widest gap, so that [`nearest`](Self::nearest)
+    /// answers somewhere on it. If one does, the grid is drawn on that
+    /// meridian and covers every meridian. A belt round the globe answers
+    /// this whatever its tilt to the equator, and so does a global ocean grid
+    /// with land masked out. A grid that holds a pole answers it when it
+    /// reaches more than four cutoffs past the pole, as below.
+    ///
+    /// Within the cutoff of a pole, every center is within the cutoff of
+    /// every meridian, and that says nothing about whether the grid goes round
+    /// the pole or reaches it from one side, as a window whose edge runs
+    /// through the pole does. So a center counts only if its nearest point on
+    /// the meridian is more than four cutoffs from either pole. A grid that
+    /// reaches the pole from one side keeps its arc when its gap is wider than
+    /// about 28°. With a narrower gap, a center by the pole has its nearest
+    /// point on the meridian more than four cutoffs out, and the box is the
+    /// full 360°: the warp draws across the gap where it is narrower than the
+    /// cutoff, and leaves the rest of it empty.
+    ///
+    /// A grid that holds a pole but reaches less than four cutoffs past it,
+    /// on the side away from the rest of the grid, keeps the arc it reported
+    /// before, with its seam where the widest gap falls. That is a cap whose
+    /// rows all lie within four cutoffs of the pole, or a swath that passes
+    /// over the pole, or close beside it, and extends less than four cutoffs
+    /// beyond it.
     pub fn lonlat_bbox(&self) -> Option<LonLatBox> {
         let mut lat_min = f64::INFINITY;
         let mut lat_max = f64::NEG_INFINITY;
@@ -406,7 +441,49 @@ impl SpatialIndex {
             return Some(LonLatBox::new(lat_min, lat_max, -180.0, 180.0));
         }
         let (lon_min, lon_max) = crate::projection::enclosing_lon_arc(&mut lons);
+        // The gap is the arc's complement, so its middle is half of it past
+        // the arc's eastern end.
+        let gap = 360.0 - (lon_max - lon_min);
+        if self.reaches_meridian(lon_max + gap / 2.0) {
+            return Some(LonLatBox::new(lat_min, lat_max, -180.0, 180.0));
+        }
         Some(LonLatBox::new(lat_min, lat_max, lon_min, lon_max))
+    }
+
+    /// Whether some center lies within the cutoff of the meridian `lon`, the
+    /// half great circle from pole to pole, with its nearest point on that
+    /// meridian more than `POLE_CUTOFFS` cutoffs from either pole.
+    ///
+    /// `false` when the zone this leaves out round the poles takes in the
+    /// whole meridian, under a cutoff of 22.5° or more. That includes the
+    /// infinite cutoff of a grid of one searchable cell, which is infinite
+    /// because the grid has no spacing to measure, not because it reaches
+    /// everywhere.
+    fn reaches_meridian(&self, lon: f64) -> bool {
+        /// Cutoffs from a pole inside which a point of the meridian does not
+        /// count. A grid reaching the pole from one side keeps its arc when
+        /// its gap is wider than 2·acot(`POLE_CUTOFFS`), about 28°.
+        const POLE_CUTOFFS: f64 = 4.0;
+        // The cutoff as an angle. A chord past the sphere's diameter, the
+        // infinite one included, is taken as half a turn.
+        let cutoff = 2.0 * (self.max_chord.min(2.0) / 2.0).asin();
+        let pole_zone = POLE_CUTOFFS * cutoff;
+        if pole_zone >= std::f64::consts::FRAC_PI_2 {
+            return false;
+        }
+        let (sin_lon, cos_lon) = lon.to_radians().sin_cos();
+        let (reach, outside_pole_zone) = (cutoff.cos(), pole_zone.cos());
+        self.tree.iter().any(|&slot| {
+            let [x, y, z] = self.xyz[slot as usize];
+            // The center's component toward the meridian's side of the axis.
+            // A center on the other side is nearest the meridian at a pole.
+            let toward = x * cos_lon + y * sin_lon;
+            // Its nearest point on the meridian is (toward, z) scaled to unit
+            // length. `norm` is the cosine of the angle to that point, and
+            // `|z| / norm` the sine of that point's latitude.
+            let norm = (toward * toward + z * z).sqrt();
+            toward > 0.0 && norm >= reach && z.abs() < outside_pole_zone * norm
+        })
     }
 
     /// The 95th percentile of the distance from a sampled center to its nearest

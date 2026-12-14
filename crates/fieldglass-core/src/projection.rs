@@ -1966,10 +1966,111 @@ impl GridGeometry {
     /// domain surrounds the projection pole and the enclosing longitude arc
     /// therefore degenerates.
     ///
+    /// The families whose box is walked from the grid's edge (rotated
+    /// lat/lon, Lambert conformal, Lambert azimuthal, transverse Mercator and
+    /// geostationary) cannot see a pole inside the grid from there, nor tell
+    /// an edge that circles the globe from one that does not. So each is asked
+    /// two more questions through [`inverse_at`](Self::inverse_at): whether
+    /// either pole lies inside its raster, which takes that side of the box
+    /// to ±90°, and whether any point of the meridian halfway across the
+    /// widest gap its edge leaves lies on the raster, which means it covers
+    /// every meridian and takes the box to the full 360°, from -180 to 180
+    /// (#2058). A pole on the raster's edge does not count: the grid reaches
+    /// it from one side only. Before, a rotated grid over a pole reported a
+    /// box that stopped short of it, and a rotated global grid one 180° wide.
+    ///
     /// The antimeridian convention on [`LonLatBox`] applies: `lon_min` may
     /// fall below -180 (or `lon_max` above 180) to describe a window spanning
     /// it, and normalizing either into range collapses the span.
     pub fn lonlat_bbox(&self) -> Option<LonLatBox> {
+        let extent = self.edge_lonlat_bbox()?;
+        Some(match self {
+            Self::RotatedLatLon(_)
+            | Self::Lambert(_)
+            | Self::LambertAzimuthal(_)
+            | Self::TransverseMercator(_)
+            | Self::Geostationary(_) => self.widened_over_what_the_edge_hides(extent),
+            // The corner-pinned families state their extent, a lookup grid
+            // measures its own (`SpatialIndex::lonlat_bbox`), and a polar
+            // stereographic grid checks its pole exactly, in the plane.
+            _ => extent,
+        })
+    }
+
+    /// `extent`, a box walked from the grid's edge, taken to a pole inside
+    /// the raster, and to the full 360° when a point of the meridian halfway
+    /// across the gap the box leaves lies on the raster. See
+    /// [`lonlat_bbox`](Self::lonlat_bbox).
+    ///
+    /// A grid with no point on that meridian has a real gap there. One with a
+    /// point on it either holds a pole, or circles the globe as a belt whose
+    /// edge, walked, leaves no gap wider than the walk's own spacing.
+    ///
+    /// So the poles are asked first, two calls, and the meridian is sampled
+    /// only when the gap is under half a turn. A grid holding neither pole
+    /// reaches the meridian in its gap only where its edge crosses that
+    /// meridian, which the walk sees unless the crossing falls between two
+    /// of its points; a gap the walk leaves that way is as wide as one of its
+    /// steps, not half the globe. A regional grid's gap is the rest of the
+    /// globe, so it pays for two inverses here, not two thousand.
+    fn widened_over_what_the_edge_hides(&self, extent: LonLatBox) -> LonLatBox {
+        /// Points tried along the meridian between the poles, after a first
+        /// pass of [`COARSE_SAMPLES`] that finds a wide belt sooner. A belt
+        /// the meridian crosses for less than 180° / 2048, about 0.09° of
+        /// latitude, can fall between two of them.
+        const MERIDIAN_SAMPLES: u32 = 2048;
+        /// The first, coarse pass along the meridian.
+        const COARSE_SAMPLES: u32 = 64;
+        /// How far inside the raster, in cells, a pole must be to count as
+        /// held: a grid whose edge runs through the pole reaches it from one
+        /// side only and covers no more than half the meridians.
+        const POLE_INSET: f64 = 1e-6;
+        let Some((ni, nj)) = self.dims() else {
+            return extent;
+        };
+        let (last_i, last_j) = (f64::from(ni) - 1.0, f64::from(nj) - 1.0);
+        // A grid whose columns close on themselves has no edge across its
+        // columns: the step from the last column back to the first is as much
+        // the grid as any other.
+        let periodic = self.is_periodic_x();
+        let inverse = self.inverse_at();
+        // On the raster itself, not in the half cell past its edge that the
+        // inverse also answers for, so a point beside the edge is not taken
+        // for one on the grid.
+        let on_grid = |lat: f64, lon: f64, inset: f64| {
+            inverse(lat, lon).is_some_and(|g| {
+                (periodic || (g.i >= inset && g.i <= last_i - inset))
+                    && g.j >= inset
+                    && g.j <= last_j - inset
+            })
+        };
+        let gap = 360.0 - (extent.lon_max - extent.lon_min);
+        let middle = extent.lon_max + gap / 2.0;
+        let north = on_grid(90.0, middle, POLE_INSET);
+        let south = on_grid(-90.0, middle, POLE_INSET);
+        let crosses = |samples: u32| {
+            (1..samples).any(|k| {
+                let lat = -90.0 + 180.0 * f64::from(k) / f64::from(samples);
+                on_grid(lat, middle, 0.0)
+            })
+        };
+        let every_meridian = north
+            || south
+            || (gap < 180.0 && (crosses(COARSE_SAMPLES) || crosses(MERIDIAN_SAMPLES)));
+        if !every_meridian {
+            return extent;
+        }
+        LonLatBox::new(
+            if south { -90.0 } else { extent.lat_min },
+            if north { 90.0 } else { extent.lat_max },
+            -180.0,
+            180.0,
+        )
+    }
+
+    /// [`lonlat_bbox`](Self::lonlat_bbox) as each family measures it, before
+    /// a family walked from its edge is asked what the edge hides.
+    fn edge_lonlat_bbox(&self) -> Option<LonLatBox> {
         match self {
             // The geographic families state their own corners, so the box is
             // the corners — unwrapped through `eastward_lon_span` so a grid
