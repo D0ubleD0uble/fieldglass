@@ -356,6 +356,50 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     }
   });
 
+  test("a NetCDF pair held on the map's slice but on another grid is refused in the alignment's words", async () => {
+    // t2m is placed by 2-D coordinates of its own, off u10's and v10's lat
+    // and lon: the same axes, so the pair is held on its slice, and another
+    // grid, which Rust refuses as a combine is (#793).
+    const lat = [-10, 0, 10];
+    const lon = [0, 90, 180, 270];
+    const cells = 12;
+    const field = (name: string, standard: string, attrs: Record<string, string> = {}) =>
+      ({ name, dims: ["lat", "lon"], attrs: { standard_name: standard, units: "m s-1", ...attrs }, values: Array.from({ length: cells }, (_, i) => i + 1) });
+    const bytes = classicNetcdf([["lat", 3], ["lon", 4]], [
+      { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: lat },
+      { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: lon },
+      { name: "glat", dims: ["lat", "lon"], attrs: { units: "degrees_north", standard_name: "latitude" }, values: Array.from({ length: cells }, (_, i) => lat[Math.floor(i / 4)] + 1) },
+      { name: "glon", dims: ["lat", "lon"], attrs: { units: "degrees_east", standard_name: "longitude" }, values: Array.from({ length: cells }, (_, i) => lon[i % 4] + 3) },
+      field("t2m", "air_temperature", { units: "K", coordinates: "glat glon" }),
+      field("u10", "eastward_wind"),
+      field("v10", "northward_wind"),
+    ]);
+    const nc = file("other_grid.nc", bytes);
+    const native = loadNative()!;
+    const names = new Map(native.open(bytes).variables().map((v) => [v.name, v.index] as [string, number]));
+    const p = await provider();
+    const editor = await openEditor(p, nc);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: names.get("t2m") }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "t2m");
+      const off = await driveArrows(
+        panel,
+        [
+          { id: "vector-field-u", value: String(names.get("u10")) },
+          { id: "vector-field-v", value: String(names.get("v10")) },
+          { id: "overlay-vectors", checked: true },
+        ],
+        "a pair on another grid",
+      );
+      assert.match(off.result.error ?? "", /^the two fields are on different grids and cannot be combined: their grid differs \(A: curvilinear 4x3, B: latlon 4x3/);
+      assert.strictEqual((await panel.drive([])).vectorStatus, `Vectors: ${off.result.error}`);
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(path.dirname(nc), { recursive: true, force: true });
+    }
+  });
+
   test("a Zarr panel draws arrows from two variables on the slice it draws", async () => {
     const d = windVariables();
     const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1048-")), "wind.zarr");
