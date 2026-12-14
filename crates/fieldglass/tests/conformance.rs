@@ -257,6 +257,12 @@ fn every_error_code_is_both_listed_and_reachable() {
     // suite gains a store subject, the entry goes and a case covers it.
     const CODES_NEEDING_A_STORE: [&str; 1] = ["not_fetched"];
     seen.extend(CODES_NEEDING_A_STORE.map(str::to_string));
+    // `canceled` needs a call run under a cancel flag that another thread
+    // sets, which no suite case does: a case is one call, run to its end.
+    // It is proved reachable through `Session` by `tests/cancel.rs`, and
+    // through the addon by `fieldglass-napi`'s `off_thread.rs` tests (#1527).
+    const CODES_NEEDING_A_CANCEL: [&str; 1] = ["canceled"];
+    seen.extend(CODES_NEEDING_A_CANCEL.map(str::to_string));
     seen.sort();
     seen.dedup();
     assert_eq!(

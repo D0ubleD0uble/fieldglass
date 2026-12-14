@@ -240,6 +240,9 @@ impl<'a> Kernel<'a> {
                     self.reader.align_to_byte();
                 }
             }
+            if blocks_in_rsi == 0 && sink.stopped() {
+                return Err(AecError::Stopped { decoded: produced });
+            }
             // With preprocessing, the first sample of each interval is a
             // reference sample, sent as it is.
             let has_ref = preprocessed && blocks_in_rsi == 0;

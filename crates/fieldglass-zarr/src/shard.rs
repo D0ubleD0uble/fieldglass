@@ -606,6 +606,8 @@ impl ShardLayout {
         let index_end = at.end().unwrap_or(u64::MAX);
 
         for entry in index.as_chunks::<ENTRY_LEN>().0 {
+            // Once an inner chunk (#1527).
+            fieldglass_core::cancel::check()?;
             let read = |at: usize| {
                 let word: [u8; 8] = entry[at..at + 8].try_into().expect("eight bytes");
                 if big_endian {

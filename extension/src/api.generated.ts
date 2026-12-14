@@ -999,6 +999,16 @@ export type ApiError =
      * `Session::variables` lists them.
      */
     candidates: string[];
+  }
+  /**
+   * The host canceled the call before it finished (#1527).
+   *
+   * Not a failure of the file: the same call made again, uncanceled, can
+   * succeed. Only a host that runs calls under a cancel flag, such as the
+   * Node addon's off-thread calls, can produce this.
+   */
+  | {
+    code: "canceled";
   };
 
 /**

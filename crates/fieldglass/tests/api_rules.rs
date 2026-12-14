@@ -1274,6 +1274,7 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
         Error::not_fetched(Vec::new()),
         Error::no_such_variable(String::new()),
         Error::ambiguous_variable(String::new(), Vec::new()),
+        Error::Canceled,
     ];
     let mut codes: Vec<String> = every_variant.iter().map(|e| e.code().to_string()).collect();
     codes.sort();
@@ -1310,6 +1311,7 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
                 | Error::NotFetched { .. }
                 | Error::NoSuchVariable { .. }
                 | Error::AmbiguousVariable { .. }
+                | Error::Canceled
         );
         assert!(named, "an Error variant this test does not name: {e:?}");
     }

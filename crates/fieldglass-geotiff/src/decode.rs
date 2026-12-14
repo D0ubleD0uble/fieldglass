@@ -1011,6 +1011,8 @@ fn read_region_typed<T: Sample, S: ByteSource + ?Sized>(
     }
     let mut out = vec![T::default(); count];
     for (index, at, range) in jobs {
+        // Once a tile or strip (#1527).
+        fieldglass_core::cancel::check()?;
         let decoded = match range {
             Some(range) => plan.decode::<T>(&read_exact(source, range)?, &at, index)?,
             None => {

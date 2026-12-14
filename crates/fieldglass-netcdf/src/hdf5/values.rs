@@ -513,7 +513,8 @@ fn decode_elements(
     read: impl Fn(&[u8]) -> Option<f64>,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     let mut out = Vec::with_capacity(total);
-    for chunk in raw.chunks_exact(elem).take(total) {
+    for (i, chunk) in raw.chunks_exact(elem).take(total).enumerate() {
+        fieldglass_core::cancel::check_every(i)?;
         let v = read(chunk)
             .ok_or_else(|| FieldglassError::Parse("dataset element decode failed".into()))?;
         out.push(if fills.contains(&v) { None } else { Some(v) });
@@ -605,6 +606,8 @@ fn assemble_raw<S: ByteSource + ?Sized>(
                 source.prefetch(&plan)?;
                 let mut at = 0usize;
                 for range in &plan {
+                    // Once a run (#1527).
+                    fieldglass_core::cancel::check()?;
                     // Each run is part of the region, whose bytes fit `raw`.
                     let len = range.len as usize;
                     let data = read_at(source, range.start, len).map_err(|_| {
@@ -1086,6 +1089,8 @@ fn assemble_chunked<S: ByteSource + ?Sized>(
     source.prefetch(&plan)?;
 
     for (group, hit) in groups.into_iter().zip(held) {
+        // Once a chunk (#1527).
+        fieldglass_core::cancel::check()?;
         let chunk = group[0];
         let expanded = match hit {
             Some(hit) => hit,

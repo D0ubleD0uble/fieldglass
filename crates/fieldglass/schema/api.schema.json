@@ -965,6 +965,19 @@
             "candidates"
           ],
           "type": "object"
+        },
+        {
+          "description": "The host canceled the call before it finished (#1527).\n\nNot a failure of the file: the same call made again, uncanceled, can\nsucceed. Only a host that runs calls under a cancel flag, such as the\nNode addon's off-thread calls, can produce this.",
+          "properties": {
+            "code": {
+              "const": "canceled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
         }
       ]
     },

@@ -37,6 +37,7 @@ and Zarr data are read, placed and described the same way:
 | `byte_shuffle` | Undoing the byte shuffle HDF5 and Zarr apply before compressing |
 | `output_limits` | Limiting how much a decompressor can produce so a damaged file can't run away |
 | `detect` | Recognizing a file's format from its first bytes |
+| `cancel` | Stopping a long read at its next row or chunk when the caller asks |
 <!-- /parsing-surface -->
 
 On top of that, with features on, it holds the drawing layer (reprojecting a

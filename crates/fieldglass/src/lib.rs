@@ -374,6 +374,9 @@ pub use session::{
 // host implements the seam whether or not it paints.
 pub use fieldglass_core::FieldglassError;
 pub use fieldglass_core::FieldglassErrorLocation;
+// Cancel a long call from another thread (#1527): run it under
+// `cancel::scope`, and it fails with `Error::Canceled` at its next row or
+// chunk once the flag is set. Ungated: every format's decode checks it.
 /// How a value maps onto a colormap: the scale a render, a palette and
 /// contours take (#1075).
 #[cfg(any(feature = "render", feature = "analysis"))]
@@ -385,6 +388,7 @@ pub use fieldglass_core::ScaleMode;
 pub use fieldglass_core::UnknownName;
 pub use fieldglass_core::bytes::ByteRange;
 pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, PrefetchedObjects};
+pub use fieldglass_core::cancel;
 /// `core`'s color palette table reader (#236). A host parses an imported
 /// `.cpt` once, keeps the lookup table [`ColorTable::lut`] compiles, and sends
 /// it as a [`ColormapChoice::Table`].

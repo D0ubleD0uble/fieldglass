@@ -5,6 +5,7 @@
   },
   "errorCodes": [
     "ambiguous_variable",
+    "canceled",
     "closed",
     "decode",
     "invalid_option",

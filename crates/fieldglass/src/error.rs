@@ -199,6 +199,12 @@ pub enum Error {
         /// [`crate::Session::variables`] lists them.
         candidates: Vec<String>,
     },
+    /// The host canceled the call before it finished (#1527).
+    ///
+    /// Not a failure of the file: the same call made again, uncanceled, can
+    /// succeed. Only a host that runs calls under a cancel flag, such as the
+    /// Node addon's off-thread calls, can produce this.
+    Canceled,
 }
 
 /// Where an error happened, as the hosts carry it (#1072).
@@ -542,6 +548,7 @@ impl Error {
             Self::NotFetched { .. } => "not_fetched",
             Self::NoSuchVariable { .. } => "no_such_variable",
             Self::AmbiguousVariable { .. } => "ambiguous_variable",
+            Self::Canceled => "canceled",
         }
     }
 
@@ -636,6 +643,7 @@ impl std::fmt::Display for Error {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::Canceled => "canceled".to_string(),
         };
         f.write_str(&text)
     }
@@ -700,6 +708,7 @@ impl From<FieldglassError> for Error {
                 location,
             },
             FieldglassError::NotFetched { keys, .. } => Self::NotFetched { keys, location },
+            FieldglassError::Canceled => Self::Canceled,
             refused @ FieldglassError::Array(
                 fieldglass_core::array::ArrayError::VariableTooLarge { .. }
                 | fieldglass_core::array::ArrayError::FieldTooLarge { .. }
@@ -778,6 +787,7 @@ mod tests {
             Error::not_fetched(vec!["t/0.0".into()]),
             Error::no_such_variable("t2m"),
             Error::ambiguous_variable("t2m", vec!["a/t2m".into(), "b/t2m".into()]),
+            Error::Canceled,
         ];
         for e in &all {
             match e {
@@ -791,7 +801,8 @@ mod tests {
                 | Error::InvalidOption { .. }
                 | Error::NotFetched { .. }
                 | Error::NoSuchVariable { .. }
-                | Error::AmbiguousVariable { .. } => {}
+                | Error::AmbiguousVariable { .. }
+                | Error::Canceled => {}
             }
         }
         all

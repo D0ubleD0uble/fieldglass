@@ -1982,6 +1982,8 @@ fn warp_field(
         with_warp_target(source, &sample, target_kind, resolved, |grid, built| {
             built.warp(grid, resolved.resampling)
         })?;
+    // A canceled warp stops partway (#1527).
+    fieldglass_core::cancel::check()?;
     Ok(Projected {
         values: warped.values,
         mask: warped.mask,
@@ -2334,6 +2336,8 @@ impl WarpMemo {
         let Some((plan, built)) = plan else {
             return Ok(None);
         };
+        // A canceled plan is short: never kept, never sampled (#1527).
+        fieldglass_core::cancel::check()?;
         self.planned
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let planned = std::sync::Arc::new(PlannedWarp {
@@ -3634,6 +3638,8 @@ fn contours_through(
     } else {
         contour_segments(values, ni as usize, nj as usize, &levels)
     };
+    // A canceled march stops partway (#1527).
+    fieldglass_core::cancel::check()?;
     // The source view of a lookup grid takes the traced vertices as they are.
     // They are already its pixels, and the way back from `(lat, lon)` there is
     // the nearest cell, which would put every vertex on a whole cell center and
@@ -4107,6 +4113,8 @@ fn vectors_through(
     // and its share of a full-length arrow.
     let mut planned: Vec<PlannedArrow> = Vec::new();
     for &(i, j) in &sampled {
+        // Once an arrow: there are thousands, not millions (#1527).
+        fieldglass_core::cancel::check()?;
         let index = j * ni as usize + i;
         let (Some(u), Some(v)) = (u[index], v[index]) else {
             continue;
@@ -4844,6 +4852,8 @@ pub fn zonal_mean(
     let mut means = Vec::with_capacity(nj);
     let mut latitudes = Vec::with_capacity(nj);
     for j in 0..nj {
+        // Once a row (#1527).
+        fieldglass_core::cancel::check()?;
         // Every point on a row shares its latitude, so the first names it.
         let Some(lat) = row_latitude(&place, j) else {
             return Err(Error::unsupported(format!(
@@ -4929,7 +4939,7 @@ pub fn field_csv(
     // with the stated shape, not with `values` (#913).
     require_values_for_shape(source, values)?;
     let (ni, nj) = (source.ni, source.nj);
-    match format {
+    let csv = match format {
         CsvFormat::Matrix => Ok(field_to_csv_matrix(values, ni as usize, nj as usize)),
         CsvFormat::Long => {
             let geo = require_forward_geolocation(
@@ -4954,7 +4964,10 @@ pub fn field_csv(
                 _ => field_to_csv_long(values, ni, nj, |i, j| geo(i as u32, j as u32)),
             })
         }
-    }
+    };
+    // A canceled export stops partway (#1527).
+    fieldglass_core::cancel::check()?;
+    csv
 }
 
 /// [`field_csv`]'s text under a `#` line naming the band limit, when the map

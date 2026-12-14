@@ -364,6 +364,8 @@ fn decode_complex(
     let mut out = Vec::with_capacity(n_values);
 
     for zonal in 0..=t {
+        // One row of coefficients at a time (#1527).
+        fieldglass_core::cancel::check()?;
         let mut degree = zonal;
         // Coefficients of this row inside the sub-truncation: degree m..=KS.
         // None once the row itself starts above KS.

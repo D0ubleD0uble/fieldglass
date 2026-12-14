@@ -257,7 +257,8 @@ pub(crate) fn decode(
     let mut group_lengths: Vec<u32> = Vec::with_capacity(num_groups);
     {
         let mut r = BitReader::new(&bds[byte_cursor..byte_cursor + lengths_bytes]);
-        for _ in 0..num_groups {
+        for g in 0..num_groups {
+            fieldglass_core::cancel::check_every(g)?;
             group_lengths.push(r.read_bits(width_of_lengths)?);
         }
     }

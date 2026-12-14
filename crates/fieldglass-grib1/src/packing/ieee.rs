@@ -89,7 +89,8 @@ impl Grib1Packing for IeeePacking {
         }
 
         let mut decoded = Vec::with_capacity(present);
-        for chunk in data.chunks_exact(width).take(present) {
+        for (i, chunk) in data.chunks_exact(width).take(present).enumerate() {
+            fieldglass_core::cancel::check_every(i)?;
             let value = match width {
                 4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
                 _ => f64::from_be_bytes([

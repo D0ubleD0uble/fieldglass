@@ -874,6 +874,7 @@ pub fn evaluate_spherical_harmonic(
         &[latitude_deg],
         &[longitude_deg],
     );
+    crate::cancel::check()?;
     Ok(value[0])
 }
 
@@ -920,13 +921,17 @@ fn synthesize_within(
         )));
     }
     check_coefficients(coefficients, truncation)?;
-    Ok(synthesize_unchecked(
+    let out = synthesize_unchecked(
         coefficients,
         truncation,
         limit,
         latitudes_deg,
         longitudes_deg,
-    ))
+    );
+    // The kernel stops early when canceled, leaving the output part-summed;
+    // it is refused here rather than returned (#1527).
+    crate::cancel::check()?;
+    Ok(out)
 }
 
 /// How many output cells the spread writes per latitude block: rows are
@@ -987,6 +992,10 @@ fn synthesize_unchecked(
     // stored, and `n = m..=L` are read.
     let mut start = 0usize;
     for m in 0..=l {
+        // Once a column: the caller refuses what a canceled run returns.
+        if crate::cancel::is_canceled() {
+            return out;
+        }
         let mf = m as f64;
         let column = &coefficients[2 * start..2 * (start + l - m + 1)];
         ab.clear();
@@ -1020,6 +1029,10 @@ fn synthesize_unchecked(
     }
     let block_rows = (SPREAD_BLOCK_CELLS / nlon).max(1);
     for (b, block) in out.chunks_mut(block_rows * nlon).enumerate() {
+        // Once a block of rows, as above.
+        if crate::cancel::is_canceled() {
+            break;
+        }
         let first = b * block_rows;
         for m in 0..=l {
             let column = &sums[m * nlat + first..];
