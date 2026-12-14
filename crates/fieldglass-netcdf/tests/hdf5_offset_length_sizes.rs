@@ -71,9 +71,12 @@ fn mismatched_sizes_list_resolve_and_decode() {
         };
         // The fixture is what it claims: an earliest-format superblock with
         // the two sizes the builder asked for.
-        assert_eq!(probe.superblock_version, 0, "{source}");
+        assert_eq!(probe.superblock_version(), 0, "{source}");
         assert_eq!(
-            (u64::from(probe.offset_size), u64::from(probe.length_size)),
+            (
+                u64::from(probe.offset_size()),
+                u64::from(probe.length_size())
+            ),
             (
                 oracle["size_of_offsets"].as_u64().unwrap(),
                 oracle["size_of_lengths"].as_u64().unwrap()
@@ -138,7 +141,7 @@ fn mismatched_sizes_list_resolve_and_decode() {
         // the decoded value with a 64-bit all-ones `H5S_UNLIMITED`. The reader
         // takes all ones at the stated width as unlimited either way.
         let time_max = datasets["time"]["maxshape"][0].as_i64().unwrap();
-        let all_ones = (1i64 << (8 * probe.length_size.min(7))) - 1;
+        let all_ones = (1i64 << (8 * probe.length_size().min(7))) - 1;
         assert!(
             time_max == -1 || time_max == all_ones,
             "{source}: {time_max}"

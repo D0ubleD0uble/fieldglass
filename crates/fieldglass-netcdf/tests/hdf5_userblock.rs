@@ -73,7 +73,7 @@ fn base_address(reader: &NetcdfReader) -> u64 {
     let NetcdfBacking::Hdf5(probe) = reader.backing() else {
         panic!("expected HDF5");
     };
-    probe.base_address
+    probe.base_address()
 }
 
 #[test]

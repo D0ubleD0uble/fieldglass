@@ -89,14 +89,20 @@
 
 #![forbid(unsafe_code)]
 
-// The two modules still public. `fieldglass-fetchplan`'s kerchunk reader
-// decodes inline `base64:` chunks with `base64` rather than carrying a second
-// decoder (see the module's own documentation), and `blosc::decompress` is the
-// codec on its own, which `fieldglass-perf`'s codec-ceiling row measures with
-// nothing of the chain around it. Every other module is an implementation
-// detail behind the names re-exported below (#1076).
+// Two modules other workspace crates reach, so `pub`, but hidden from the
+// docs and not part of this crate's API: a release may change or remove them
+// (#2085). `fieldglass-fetchplan`'s kerchunk reader decodes inline `base64:`
+// chunks with `base64` rather than carrying a second decoder (see the module's
+// own documentation); fetchplan is published, so `pub(crate)` would cut it
+// off. `blosc::decompress` is the codec on its own, which `fieldglass-perf`'s
+// codec-ceiling row measures with nothing of the chain around it; routing that
+// row through `ChunkDecoder` would copy the stored bytes and move its exact
+// peak-heap figure. Every other module is an implementation detail behind the
+// names re-exported below (#1076).
+#[doc(hidden)]
 pub mod base64;
 #[cfg(feature = "codecs")]
+#[doc(hidden)]
 pub mod blosc;
 
 // The decode half. Behind `codecs` (on by default) so a consumer that only
@@ -495,8 +501,9 @@ struct ReadmeSnippet;
 /// about the internal name rather than about a typo beside it.
 /// Collected only by `cargo test --doc`, like [`ReadmeSnippet`].
 ///
-/// The codecs other than blosc are internal: a chunk decodes through
-/// `ChunkDecoder`.
+/// The codecs are internal: a chunk decodes through `ChunkDecoder`. (`base64`
+/// and `blosc` stay reachable for two sibling crates, hidden from the docs;
+/// see the comment on their `mod` lines.)
 ///
 /// ```compile_fail,E0603
 /// use fieldglass_zarr::zstd::decompress;
