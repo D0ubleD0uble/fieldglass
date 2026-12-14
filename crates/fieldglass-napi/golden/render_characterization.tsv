@@ -1446,6 +1446,21 @@ grib2/southern_lambert.grib2#00	combine/a_minus_b/render/source/nearest	ok w=6 h
 grib2/southern_lambert.grib2#00	meta	family=lambert ni=6 nj=5 reprojectable=true supports=contours,vectors,long_csv,bilinear,source_view	6f2dace3340c7b5c
 grib2/southern_lambert.grib2#00	render/equirectangular/nearest	ok w=720 h=600 opaque=364173	63a8130b7b5c9e04
 grib2/southern_lambert.grib2#00	render/source/nearest	ok w=6 h=5 opaque=30	2da570419e1becd0
+grib2/spd1_mvm1_seed_missing.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spd1_mvm1_seed_missing.grib2#00	combine/a_minus_b/render/source/nearest	ok w=20 h=10 opaque=198	7e253b757744c4b9
+grib2/spd1_mvm1_seed_missing.grib2#00	meta	family=latlon ni=20 nj=10 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear,source_view	f3f7e99c9f9e675e
+grib2/spd1_mvm1_seed_missing.grib2#00	render/equirectangular/nearest	ok w=720 h=360 opaque=257300	f6ecf635470b0f3b
+grib2/spd1_mvm1_seed_missing.grib2#00	render/source/nearest	ok w=20 h=10 opaque=198	4f9f1dc5d653bab2
+grib2/spd2_bitmap_leading_masked.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spd2_bitmap_leading_masked.grib2#00	combine/a_minus_b/render/source/nearest	ok w=20 h=10 opaque=196	1ff9ca63b329fe1b
+grib2/spd2_bitmap_leading_masked.grib2#00	meta	family=latlon ni=20 nj=10 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear,source_view	f3f7e99c9f9e675e
+grib2/spd2_bitmap_leading_masked.grib2#00	render/equirectangular/nearest	ok w=720 h=360 opaque=255780	9f0b96837ea54679
+grib2/spd2_bitmap_leading_masked.grib2#00	render/source/nearest	ok w=20 h=10 opaque=196	92ff7cdb9ce55f74
+grib2/spd2_mvm1_seeds_missing.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
+grib2/spd2_mvm1_seeds_missing.grib2#00	combine/a_minus_b/render/source/nearest	ok w=20 h=10 opaque=197	c26172ff2391479e
+grib2/spd2_mvm1_seeds_missing.grib2#00	meta	family=latlon ni=20 nj=10 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear,source_view	f3f7e99c9f9e675e
+grib2/spd2_mvm1_seeds_missing.grib2#00	render/equirectangular/nearest	ok w=720 h=360 opaque=256580	b256e3dba338c13c
+grib2/spd2_mvm1_seeds_missing.grib2#00	render/source/nearest	ok w=20 h=10 opaque=197	c11675493e5e8b2c
 grib2/spectral_complex_t63.grib2	file	parsed=true fields=1	fc2e3f9795c31b44
 grib2/spectral_complex_t63.grib2#00	combine/a_minus_b/render/source/nearest	ok w=720 h=361 opaque=259920	a65cc554138dee23
 grib2/spectral_complex_t63.grib2#00	meta	family=latlon ni=720 nj=361 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear,source_view	899daf779ddc26e7
