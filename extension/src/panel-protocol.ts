@@ -37,7 +37,7 @@
 import type * as vscode from "vscode";
 
 import type { AxisValues, GridField, GridTarget, Handle, LineResult, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
-import type { GridErrorMessage, GridReadyMessage, OverlayLayerPayload, PngExportOutcome } from "./provider";
+import type { GridErrorMessage, GridReadyMessage, OverlayLayerPayload, PngExportOutcome, ViewOutcome } from "./provider";
 import type { SliceSpec } from "./render-panel";
 
 // ---------------------------------------------------------------------------
@@ -189,6 +189,16 @@ export interface ExportPngRequest extends FromPage {
   type: "exportPng";
   dataUrl?: unknown;
   defaultName?: unknown;
+  /** The view drawn, as a ViewSpec, which the PNG carries (#1528). */
+  view?: unknown;
+}
+
+/** `copyView` and `saveView` (#1528): the view on screen as a ViewSpec, to
+ *  put on the clipboard as JSON or to save as a `.fgview.json` file. The
+ *  host writes it through `writeView`, which refuses one a reader would. */
+export interface ViewRequest extends FromPage {
+  type: "copyView" | "saveView";
+  view?: unknown;
 }
 
 /** A request that reads the panel's field and is answered from its handle. */
@@ -208,6 +218,7 @@ export type PanelRequest =
   | PickMessageRequest
   | ExportCsvRequest
   | ExportPngRequest
+  | ViewRequest
   | CancelRequest;
 
 // Keyed by every request type, so a type added to `PanelRequest` and left out
@@ -226,6 +237,8 @@ const REQUEST_TYPE_SET = {
   exportCsv: true,
   exportSliceCsv: true,
   exportPng: true,
+  copyView: true,
+  saveView: true,
   cancel: true,
 } as const satisfies Record<PanelRequest["type"], true>;
 
@@ -345,6 +358,13 @@ export interface ExportPngDoneReply {
   outcome: PngExportOutcome;
 }
 
+/** `viewDone`: how a Copy View or Save View ended (#1528), for the page's
+ *  status line. */
+export interface ViewDoneReply {
+  type: "viewDone";
+  outcome: ViewOutcome;
+}
+
 /** Everything the provider posts to a render panel's page. */
 export type PanelReply =
   | GridReadyMessage
@@ -358,7 +378,8 @@ export type PanelReply =
   | ZonalResultReply
   | LineResultReply
   | AxisResultReply
-  | ExportPngDoneReply;
+  | ExportPngDoneReply
+  | ViewDoneReply;
 
 /** The answer to `req` when its field cannot be read: `reason` says why, as
  *  an error or, for the kinds whose empty answer is an ordinary state (a

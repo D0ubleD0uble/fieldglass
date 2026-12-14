@@ -151,6 +151,11 @@
           "command": "fieldglass.openInFieldglass",
           "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.tiff?$/i",
           "group": "navigation@51"
+        },
+        {
+          "command": "fieldglass.openView",
+          "when": "!explorerResourceIsFolder && resourceFilename =~ /\\.fgview\\.json$/i",
+          "group": "navigation@52"
         }
       ],
       "commandPalette": [
@@ -174,6 +179,11 @@
       {
         "command": "fieldglass.importColorTable",
         "title": "Import Color Table\u2026",
+        "category": "Fieldglass"
+      },
+      {
+        "command": "fieldglass.openView",
+        "title": "Open View\u2026",
         "category": "Fieldglass"
       }
     ]

@@ -37,7 +37,9 @@ import {
   GRID_RELATIVE_NOTE,
   INVENTORY_HIDE_TITLE,
   INVENTORY_SHOW_TITLE,
+  EXPORT_FOOTER_H,
   exportCanvasWidth,
+  exportFooter,
   exportColumnHeight,
   exportLabelBoxes,
   exportMapScale,
@@ -82,6 +84,7 @@ import type {
   ContourErrorReply,
   ContourReadyReply,
   ExportPngDoneReply,
+  ViewDoneReply,
   LineResultReply,
   OverlayErrorReply,
   OverlayReadyReply,
@@ -90,21 +93,24 @@ import type {
   ZonalResultReply,
 } from "../../panel-protocol";
 import type { GridErrorMessage, GridReadyMessage, SliceAnswer } from "../../provider";
-import type { GridSupport, LeftOutCause, RangeRefusal } from "../../api.generated";
+import type { GridSupport, LeftOutCause, RangeRefusal, ViewSpec } from "../../api.generated";
 import type { CompareFieldOption, SliceSpec } from "../../render-panel";
 import {
   type DrawerState,
   type InventoryState,
   readFingerprint,
   readViewRecord,
+  recordOfView,
   sameFingerprint,
   type SavedLayer,
   shareableView,
   sliceFromSelection,
   sliceSelection,
   VIEW_RECORD_VERSION,
+  VIEW_SPEC_VERSION,
   type ViewRecord,
   type ViewSelection,
+  viewSpecOf,
 } from "./view-record";
 
 /** The API VS Code gives a webview's page. */
@@ -134,6 +140,8 @@ interface PanelElements {
   "drawer-toggle": HTMLButtonElement;
   "export-csv": HTMLButtonElement;
   "export-png": HTMLButtonElement;
+  "copy-view": HTMLButtonElement;
+  "save-view": HTMLButtonElement;
   "flip-y": HTMLInputElement;
   "graticule-spacing": HTMLInputElement;
   "line-axis": HTMLSelectElement;
@@ -360,7 +368,15 @@ function withoutUndefined(state: ViewRecord): ViewRecord {
 // view the editor saved (#1055), until it saves one of its own. The page
 // restores it as it restores its own: each value only where it fits a
 // control here.
-if (DATA.seed && !api.getState()) api.setState(DATA.seed);
+// A panel opened from a saved view (#1528) starts from that view, a
+// ViewSpec, read into a record against this page's own variables, so a
+// slice's Field B is held at the indices it names.
+if (DATA.seed && !api.getState()) {
+  const seed = DATA.seed as { version?: unknown };
+  api.setState(seed.version === VIEW_SPEC_VERSION
+    ? withoutUndefined(recordOfView(seed as ViewSpec, DATA.slice ? DATA.slice.variables : undefined))
+    : DATA.seed);
+}
 // Save `patch` into the page's own part of its saved view, beside the
 // rest: a key set to undefined is taken out.
 function savePage(patch: NonNullable<ViewRecord['page']>) {
@@ -4835,12 +4851,28 @@ function exportPng() {
     labelW = 64;
   }
   const mapBlockW = margin + W + (keyLines.length ? gap + keyW : cbLabels.length ? gap + cbW + labelW : 0) + margin;
+  // The line under the map (#1528): file, field, level and time,
+  // colormap and the Fieldglass version that drew it.
+  const cmapName = (document.getElementById('picker-colormap') || {} as { value?: string }).value;
+  const cmapEntry = COLORMAPS.find((c) => c.name === cmapName);
+  const footer = exportFooter({
+    source: SOURCE_NAME,
+    title: TITLE_LINE,
+    subLine: SUB_LINE,
+    colormap: cmapEntry ? cmapEntry.label : cmapName || '',
+    reversed: !!(document.getElementById('reverse-colormap') && document.getElementById('reverse-colormap')!.checked),
+    log: isLog10Active(),
+    version: DATA.fieldglassVersion,
+  });
+  const footerH = EXPORT_FOOTER_H;
   // Measure the header with the exact fonts fillText will use below;
-  // the title is bold 18px and the subtitle 12px.
+  // the title is bold 18px and the subtitle 12px, the footer 11px.
   let headerW = 0;
   if (measure) {
+    measure.font = '11px sans-serif';
+    headerW = measure.measureText(footer).width;
     measure.font = '600 18px sans-serif';
-    headerW = measure.measureText(TITLE_LINE).width;
+    headerW = Math.max(headerW, measure.measureText(TITLE_LINE).width);
     if (SUB_LINE) {
       measure.font = '12px sans-serif';
       headerW = Math.max(headerW, measure.measureText(SUB_LINE).width);
@@ -4849,7 +4881,7 @@ function exportPng() {
   const outW = Math.ceil(exportCanvasWidth(mapBlockW, headerW, margin));
   // The bar's column, at least tall enough for its labels (#1842).
   const colH = exportColumnHeight(H, cbLabels.length > 0 || keyLines.length > 0);
-  const outH = margin + titleH + colH + margin;
+  const outH = margin + titleH + colH + footerH + margin;
   const out = document.createElement('canvas');
   out.width = outW; out.height = outH;
   const g = out.getContext('2d');
@@ -4948,6 +4980,12 @@ function exportPng() {
   } catch {
     // The colorbar is best-effort; the map still exports without it.
   }
+  g.fillStyle = '#555555';
+  g.font = '11px sans-serif';
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  g.fillText(footer, margin, mapY + colH + footerH - 4);
+  document.body.dataset.exportedFooter = footer;
   const dataUrl = out.toDataURL('image/png');
   document.body.dataset.exportedKey = exportedKey ? JSON.stringify(exportedKey) : '';
   // The color bar labels it wrote, top first, which a reader of the
@@ -4960,7 +4998,9 @@ function exportPng() {
   // (#1463), empty otherwise.
   document.body.dataset.exportedContourKey = keyText;
   document.body.dataset.exportedContourKeyLines = keyLines.length ? JSON.stringify(keyLines) : '';
-  vscode.postMessage({ type: 'exportPng', dataUrl: dataUrl, defaultName: DEFAULT_PNG_NAME });
+  // The view drawn goes with it, for the host to write into the PNG
+  // (#1528).
+  vscode.postMessage({ type: 'exportPng', dataUrl: dataUrl, defaultName: DEFAULT_PNG_NAME, view: currentViewSpec() });
   setExportStatus('Exporting PNG…');
 }
 
@@ -4968,6 +5008,37 @@ function exportPng() {
 // panel only learns how the export ended from this reply. Resolve the
 // "Exporting PNG…" status either way — a cancel is not an error, but
 // leaving it pending reads as one.
+// The view on screen as a ViewSpec (#1528): what Copy View, Save View and
+// the PNG export carry. The page's own part stays with the page.
+function currentViewSpec(): ViewSpec {
+  snapshotState();
+  const saved = vscode.getState();
+  return viewSpecOf(
+    saved ? shareableView(saved) : { version: VIEW_RECORD_VERSION },
+    DATA.fieldglassVersion || null,
+    SLICE ? SLICE.variables : undefined,
+  );
+}
+
+// Copy View as JSON and Save View… (#1528). The host writes the view and
+// answers with `viewDone`.
+function sendView(type: 'copyView' | 'saveView') {
+  if (awaitingPick) {
+    setExportStatus(pickBeforeExport('a view'));
+    return;
+  }
+  vscode.postMessage({ type, view: currentViewSpec(), defaultName: DEFAULT_PNG_NAME });
+  setExportStatus(type === 'copyView' ? 'Copying the view…' : 'Saving the view…');
+}
+
+function handleViewDone(msg: ViewDoneReply) {
+  const outcome = msg.outcome || {};
+  if (outcome.status === 'copied') setExportStatus('Copied the view as JSON.');
+  else if (outcome.status === 'saved') setExportStatus('Saved the view to ' + outcome.path);
+  else if (outcome.status === 'canceled') setExportStatus('Save View canceled.');
+  else setExportStatus('Export failed: ' + (outcome.reason || 'unknown error'));
+}
+
 function handleExportPngDone(msg: ExportPngDoneReply) {
   const outcome = msg.outcome || {};
   if (outcome.status === 'saved') {
@@ -6203,6 +6274,11 @@ function attachControls() {
         : { type: 'exportCsv', fieldA: fieldA });
     });
   }
+  // Copy View as JSON and Save View… (#1528).
+  const copyViewBtn = document.getElementById('copy-view');
+  if (copyViewBtn) copyViewBtn.addEventListener('click', () => sendView('copyView'));
+  const saveViewBtn = document.getElementById('save-view');
+  if (saveViewBtn) saveViewBtn.addEventListener('click', () => sendView('saveView'));
   const exportPngBtn = document.getElementById('export-png');
   if (exportPngBtn) {
     exportPngBtn.addEventListener('click', exportPng);
@@ -6262,6 +6338,7 @@ window.addEventListener('message', (event) => {
   else if (msg.type === 'zonalResult') handleZonalResult(msg);
   else if (msg.type === 'contourError') handleContourError(msg);
   else if (msg.type === 'exportPngDone') handleExportPngDone(msg);
+  else if (msg.type === 'viewDone') handleViewDone(msg);
   // An export clicked while a render was on its way goes ahead once
   // the last request is answered (#1374), and its lines with it (#1379).
   exportAnswered();

@@ -31,6 +31,7 @@ import {
 export { ATTR_FULL_LIMIT, cutAtCharacter, formatByteSize } from "./inventory";
 import { type EditorPageData, refreshedP1Value } from "./webview/editor/shared";
 import {
+  recordOfView,
   readSelection,
   readViewRecord,
   sameFingerprint,
@@ -70,6 +71,7 @@ import {
   type RenderedGrid,
   type RenderOptions,
 } from "./native";
+import type { ViewSpec } from "./api.generated";
 import { CanceledError, isCanceled, isSuperseded, WorkerOffThread, type OffThread } from "./off-thread";
 import {
   buildGraticule,
@@ -465,6 +467,11 @@ export class FieldglassEditorProvider
         vscode.commands.registerCommand(IMPORT_COLOR_TABLE_COMMAND, () =>
           provider.promptImportColorTable(),
         ),
+        // Open a saved view (#1528): a `.fgview.json` file from the Explorer,
+        // or one picked, or a PNG Fieldglass exported.
+        vscode.commands.registerCommand(FieldglassEditorProvider.openViewCommand, (file?: unknown) =>
+          provider.openViewFile(file),
+        ),
       ],
     };
   }
@@ -477,6 +484,10 @@ export class FieldglassEditorProvider
    *  Kept here beside the view type it opens with, and checked against
    *  `package.json` by `geotiff.test.ts`. */
   public static readonly openInFieldglassCommand = "fieldglass.openInFieldglass";
+
+  /** Open View… (#1528): a saved `.fgview.json`, or a PNG's view. Checked
+   *  against `package.json` by `view-file.test.ts`. */
+  public static readonly openViewCommand = "fieldglass.openView";
 
   /** Open the TIFF the Explorer menu was used on with the TIFF view type, or
    *  each TIFF in the selection when the clicked file is one of several
@@ -1259,7 +1270,7 @@ export class FieldglassEditorProvider
     // file's parent; a Zarr panel passes the store, because a store *is* a
     // directory and that is where a user expects an export to land.
     exportDir: vscode.Uri,
-    msg: { dataUrl?: unknown; defaultName?: unknown },
+    msg: { dataUrl?: unknown; defaultName?: unknown; view?: unknown },
     // Whether the image still comes from the file the panel shows (#1315).
     // Omitted for a source that cannot be reverted.
     current: () => boolean = () => true,
@@ -1277,6 +1288,18 @@ export class FieldglassEditorProvider
       const reason = "could not decode the exported image.";
       void vscode.window.showErrorMessage(`Fieldglass: ${reason}`);
       return { status: "failed", reason };
+    }
+    // The view drawn goes into the PNG (#1528), so the picture can be opened
+    // again as it was. One the addon refuses still leaves a picture to save,
+    // and the user is told it carries no view rather than left to find out.
+    if (msg.view !== undefined) {
+      const native = loadNative();
+      try {
+        if (!native) throw new Error(`the native module ${nativeBinaryName()} could not be loaded`);
+        buffer = Buffer.from(native.pngWithView(buffer, msg.view as ViewSpec));
+      } catch (err) {
+        void vscode.window.showWarningMessage(`Fieldglass: the PNG is exported without its view: ${errorText(err)}`);
+      }
     }
     const name = sanitizePngName(
       typeof msg.defaultName === "string" ? msg.defaultName : "render.png"
@@ -1303,6 +1326,118 @@ export class FieldglassEditorProvider
     }
     void vscode.window.showInformationMessage(`Fieldglass: exported PNG to ${dest.fsPath}`);
     return { status: "saved", path: dest.fsPath };
+  }
+
+  /** Copy View as JSON and Save View… (#1528): the view the page sent, a
+   *  ViewSpec, written through the addon's `writeView`, which refuses one a
+   *  reader would, so what lands on the clipboard or on disk always opens.
+   *
+   *  A saved view names its source relative to the view file when the
+   *  source sits in the view's folder or below it, so a folder holding both
+   *  can be moved or shared whole. Anything else keeps its full URI.
+   *
+   *  `defaultName` is the PNG name the page offers, with its extension
+   *  swapped. */
+  public async handleViewRequest(
+    kind: "copyView" | "saveView",
+    dir: vscode.Uri,
+    msg: { view?: unknown; defaultName?: unknown },
+  ): Promise<ViewOutcome> {
+    const fail = (reason: string): ViewOutcome => {
+      void vscode.window.showErrorMessage(`Fieldglass: ${reason}`);
+      return { status: "failed", reason };
+    };
+    const native = loadNative();
+    if (!native) return fail(`the native module ${nativeBinaryName()} could not be loaded.`);
+    if (typeof msg.view !== "object" || msg.view === null) return fail("the panel sent no view to write.");
+    const view = msg.view as ViewSpec;
+    const write = (v: ViewSpec): string | ViewOutcome => {
+      try {
+        return native.writeView(v);
+      } catch (err) {
+        return fail(`the view could not be written: ${errorText(err)}`);
+      }
+    };
+    if (kind === "copyView") {
+      const text = write(view);
+      if (typeof text !== "string") return text;
+      await vscode.env.clipboard.writeText(text);
+      void vscode.window.showInformationMessage("Fieldglass: copied the view as JSON.");
+      return { status: "copied" };
+    }
+    const png = typeof msg.defaultName === "string" ? msg.defaultName : "view";
+    const name = sanitizeExportName(png.replace(/\.png$/i, ""), "fgview.json");
+    const dest = await saveDestination(
+      await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(dir, name),
+        filters: { "Fieldglass view": ["json"] },
+        saveLabel: "Save View",
+      }),
+      "fgview.json",
+    );
+    if (!dest) return { status: "canceled" };
+    const source = view.source ? { ...view.source, uri: relativeSource(view.source.uri, dest) } : view.source;
+    const text = write({ ...view, source });
+    if (typeof text !== "string") return text;
+    try {
+      await vscode.workspace.fs.writeFile(dest, Buffer.from(text, "utf8"));
+    } catch (err) {
+      return fail(`could not write the view: ${errorText(err)}`);
+    }
+    void vscode.window.showInformationMessage(`Fieldglass: saved the view to ${dest.fsPath}`);
+    return { status: "saved", path: dest.fsPath };
+  }
+
+  /** Open View… (#1528): open a `.fgview.json` file, or the view a PNG
+   *  exported by Fieldglass carries, in a render panel of its own, drawn as
+   *  it was saved. `file` is the Explorer's clicked file; without one, a
+   *  picker asks.
+   *
+   *  The view is untrusted data. Its source is read through the same
+   *  allowlist as a panel restored after a reload, a relative source is
+   *  resolved against the view file's folder, and a refusal is said in a
+   *  message, never acted on. Returns the panel opened, for a test, or
+   *  nothing when none was. */
+  public async openViewFile(file?: unknown): Promise<vscode.WebviewPanel | undefined> {
+    let uri = file instanceof vscode.Uri ? file : undefined;
+    if (!uri) {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        filters: { "Fieldglass view": ["json", "png"] },
+        openLabel: "Open View",
+      });
+      uri = picked?.[0];
+    }
+    if (!uri) return undefined;
+    const refuse = (reason: string): undefined => {
+      void vscode.window.showErrorMessage(`Fieldglass: ${reason}`);
+      return undefined;
+    };
+    const native = loadNative();
+    if (!native) return refuse(`the native module ${nativeBinaryName()} could not be loaded.`);
+    const name = path.posix.basename(uri.path);
+    let spec: ViewSpec | null;
+    try {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      spec = /\.png$/i.test(uri.path) ? native.viewInPng(bytes) : native.readView(Buffer.from(bytes).toString("utf8"));
+    } catch (err) {
+      return refuse(`${name} could not be opened as a view: ${errorText(err)}`);
+    }
+    if (!spec) return refuse(`${name} carries no Fieldglass view.`);
+    if (!spec.source) return refuse(`the view in ${name} does not say which file it draws.`);
+    const resolved = resolveViewSource(spec.source.uri, uri);
+    if (typeof resolved !== "string") return refuse(`the view in ${name} ${resolved.reason}`);
+    const shown: ViewSpec = { ...spec, source: { ...spec.source, uri: resolved } };
+    const panel = vscode.window.createWebviewPanel(
+      FieldglassEditorProvider.renderViewType,
+      name,
+      { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] },
+    );
+    // The provider finds the file and the field from the record; the page
+    // takes the ViewSpec itself, which it reads against its own variables.
+    await this.restoreRenderPanel(panel, recordOfView(shown), shown);
+    return panel;
   }
 
   /**
@@ -1345,7 +1480,7 @@ export class FieldglassEditorProvider
    *  a panel does whose file changed under it. A view that cannot be opened
    *  at all (no file, a file that no longer reads, a view saved by a newer
    *  Fieldglass) leaves a page that says why, never an empty one. */
-  public async restoreRenderPanel(panel: vscode.WebviewPanel, state: unknown): Promise<void> {
+  public async restoreRenderPanel(panel: vscode.WebviewPanel, state: unknown, seed?: object): Promise<void> {
     const refuse = (reason: string): void => {
       panel.webview.options = { enableScripts: false, localResourceRoots: [] };
       panel.webview.html = unrestorableHtml(reason);
@@ -1369,18 +1504,24 @@ export class FieldglassEditorProvider
     }
     const native = loadNative();
     if (!native) return refuse(`The Fieldglass native module ${nativeBinaryName()} could not be loaded.`);
-    const uri = vscode.Uri.parse(record.source.uri);
+    let uri = vscode.Uri.parse(record.source.uri);
     const name = sourceName(uri);
-    // Only a file on this machine or on the remote the window is connected
-    // to: a saved view is data, and one naming a web address or another
-    // extension's scheme is not opened on its say-so. A store is opened by
-    // its path, which only a file URI has.
+    // Only a file on the machine the extension runs on: a saved view is
+    // data, and one naming a web address, another extension's scheme or
+    // another host's share is not opened on its say-so (#1528). A store is
+    // opened by its path, which only a file URI has.
     const schemes = record.source.kind === "store" ? STORE_SCHEMES : FILE_SCHEMES;
     if (!schemes.includes(uri.scheme)) {
       return refuse(
         `This panel's view names ${record.source.kind === "store" ? "a Zarr store" : "a file"} at ${JSON.stringify(record.source.uri)}, and Fieldglass opens a view again only from ${schemes.map((x) => `${x}:`).join(" or ")}.`,
       );
     }
+    if (!isLocalFile(uri)) {
+      return refuse(
+        `This panel's view names ${record.source.kind === "store" ? "a Zarr store" : "a file"} on the host ${JSON.stringify(uri.authority)}, and Fieldglass opens a view again only from a file on this machine.`,
+      );
+    }
+    uri = localFile(uri);
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] };
     if (record.source.kind === "store") {
       const key = uri.toString();
@@ -1406,7 +1547,7 @@ export class FieldglassEditorProvider
         ? (readables.length === 1 ? readables[0].index : null)
         : at.index ?? readables[0]?.index ?? null;
       if (index !== null || viewer) {
-        this.openZarrRenderPanel(uri, index, { viewer, panel, lost: viewer ? undefined : at.lost, why: at.why });
+        this.openZarrRenderPanel(uri, index, { viewer, panel, lost: viewer ? undefined : at.lost, why: at.why, seed });
       }
       if (!this._panelsByStore.get(key)?.has(panel)) {
         if (!this._panelsByStore.has(key)) this._zarrHandlesByStore.delete(key);
@@ -1454,7 +1595,7 @@ export class FieldglassEditorProvider
         return refuse(`The file ${name} no longer has a message to draw.`);
       }
       panel.title = gribTabTitle(shown, name);
-      this.serveGribPanel(document, panel, handle, { shown, gone: again === undefined });
+      this.serveGribPanel(document, panel, handle, { shown, gone: again === undefined, seed });
       return;
     }
     const sliced = sliceFile(format);
@@ -1475,7 +1616,7 @@ export class FieldglassEditorProvider
         },
         handle,
         at.index ?? variables.find(readable)?.index ?? null,
-        { panel, lost: at.lost, why: at.why },
+        { panel, lost: at.lost, why: at.why, seed },
       );
       if (!done) {
         if (!this._netcdfHandlesByDoc.has(key)) handle.close();
@@ -3022,6 +3163,14 @@ export class FieldglassEditorProvider
         case "exportSliceCsv":
           subject.exportCsv(m);
           return;
+        case "copyView":
+        case "saveView":
+          // Copy View as JSON and Save View… (#1528). A view is saved
+          // beside the PNG an export would write.
+          void this.handleViewRequest(m.type, subject.exportPng.dir, m).then((outcome) =>
+            post({ type: "viewDone", outcome }),
+          );
+          return;
         case "exportPng":
           // The Export PNG button lives in the panel HTML both render panels
           // share, so both answer it: a GRIB panel once did not, and the
@@ -3491,11 +3640,78 @@ export function sliceMisfit(v: VariableInfo, selection: Extract<ViewSelection, {
 }
 
 /** The URI schemes a saved view's file may be opened again from after a
- *  window reload (#1065): a file on this machine, or on the remote a window
- *  is connected to. */
-const FILE_SCHEMES: readonly string[] = ["file", "vscode-remote"];
+ *  window reload (#1065) or from a view file (#1528): a file on the machine
+ *  the extension runs on. In a remote window that is the remote, whose
+ *  files the extension also sees as `file:`, so `vscode-remote:` is not
+ *  needed and is no longer taken (#1528). */
+const FILE_SCHEMES: readonly string[] = ["file"];
 /** A store's: a file URI only, as a store is opened by its path. */
 const STORE_SCHEMES: readonly string[] = ["file"];
+
+/** Whether a `file:` URI names a file on this machine: no host, or
+ *  `localhost`. A view is data, and `file://server/share/t.grib2` would
+ *  have Windows reach a network share on its say-so (#1528). */
+export function isLocalFile(uri: vscode.Uri): boolean {
+  return uri.scheme === "file" && (uri.authority === "" || uri.authority.toLowerCase() === "localhost");
+}
+
+/** `uri` with a `localhost` host dropped: the same file, whose `fsPath` is
+ *  then a local path rather than a UNC one. */
+export function localFile(uri: vscode.Uri): vscode.Uri {
+  return uri.authority === "" ? uri : uri.with({ authority: "" });
+}
+
+/** How Copy View, Save View and PNG export ended (#1528). */
+export type ViewOutcome = PngExportOutcome | { status: "copied" };
+
+/** `source` as a saved view at `viewFile` names it: relative to the view's
+ *  folder when the source is a local file in that folder or below it, else
+ *  unchanged. */
+export function relativeSource(source: string, viewFile: vscode.Uri): string {
+  let uri: vscode.Uri;
+  try {
+    uri = vscode.Uri.parse(source, true);
+  } catch {
+    return source;
+  }
+  if (!isLocalFile(uri) || !isLocalFile(viewFile)) return source;
+  const rel = path.posix.relative(path.posix.dirname(viewFile.path), uri.path);
+  if (rel === "" || rel.startsWith("..") || path.posix.isAbsolute(rel)) return source;
+  return rel.split("/").map(encodeURIComponent).join("/");
+}
+
+/** A view's `source.uri` as an absolute URI string: a URI with a scheme as
+ *  it stands, and a relative path (no scheme) resolved against the folder
+ *  of `viewFile`. The result is held to the allowlist a restored panel is:
+ *  a scheme this build opens, and for `file:` this machine. Otherwise the
+ *  reason, worded to follow "the view in <name>". */
+export function resolveViewSource(source: string, viewFile: vscode.Uri): string | { reason: string } {
+  const named = JSON.stringify(source);
+  let uri: vscode.Uri;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(source)) {
+    try {
+      uri = vscode.Uri.parse(source, true);
+    } catch {
+      return { reason: `names its file as ${named}, which is not a URI.` };
+    }
+  } else {
+    let rel: string;
+    try {
+      rel = decodeURIComponent(source);
+    } catch {
+      return { reason: `names its file as ${named}, which is not a path.` };
+    }
+    if (rel.startsWith("/")) return { reason: `names its file as ${named}, an absolute path rather than a URI.` };
+    uri = vscode.Uri.joinPath(viewFile, "..", rel);
+  }
+  if (!FILE_SCHEMES.includes(uri.scheme)) {
+    return { reason: `names its file at ${named}, and Fieldglass opens a view only from file:.` };
+  }
+  if (!isLocalFile(uri)) {
+    return { reason: `names its file on the host ${JSON.stringify(uri.authority)}, and Fieldglass opens a view only from a file on this machine.` };
+  }
+  return localFile(uri).toString();
+}
 
 /** Whether `uri` is named as a TIFF, `.tif` or `.tiff` in any case: the
  *  names the TIFF view type is registered for, and the Explorer menu's

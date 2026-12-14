@@ -425,7 +425,11 @@ suite("Views survive a window reload (#1065)", function () {
       [{ version: 1, source: { kind: "kernel", notebook: "a.ipynb" } }, /source of kind "kernel"/],
       [{ version: 1 }, /does not say which file it drew/],
       // A saved view is data: one naming a web address is not fetched.
-      [{ version: 1, source: { kind: "file", uri: "https://example.com/t.grib2" } }, /names a file at "https:\/\/example\.com\/t\.grib2", and Fieldglass opens a view again only from file: or vscode-remote:/],
+      [{ version: 1, source: { kind: "file", uri: "https://example.com/t.grib2" } }, /names a file at "https:\/\/example\.com\/t\.grib2", and Fieldglass opens a view again only from file:\./],
+      // Nor one on another host's share (#1528), or one from a remote
+      // window's own scheme, which the extension sees as file:.
+      [{ version: 1, source: { kind: "file", uri: "file://server/share/t.grib2" } }, /names a file on the host "server", and Fieldglass opens a view again only from a file on this machine/],
+      [{ version: 1, source: { kind: "file", uri: "vscode-remote://ssh-remote%2Bhost/t.grib2" } }, /only from file:\./],
       // A store is opened by its path, which only a file URI has.
       [{ version: 1, source: { kind: "store", uri: "vscode-remote://ssh-remote%2Bhost/data/t.zarr" } }, /names a Zarr store at .*only from file:\./],
       [{ version: "1" }, /could not be read/],

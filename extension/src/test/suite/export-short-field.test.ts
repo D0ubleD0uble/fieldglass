@@ -15,7 +15,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { exportColumnHeight, exportLabelBoxes } from "../../render-panel";
+import { EXPORT_FOOTER_H, exportColumnHeight, exportLabelBoxes } from "../../render-panel";
 import {
   classicNetcdf,
   decodePng,
@@ -104,13 +104,13 @@ suite("Export PNG of a very short field (#1842)", function () {
         `label ${i} starts at ${boxes[i][0]}, over label ${i - 1}, which ends at ${boxes[i - 1][1]}`,
       );
     }
-    assert.ok(boxes[0][0] >= MARGIN + TITLE_H && boxes[2][1] <= e.png.height - MARGIN, "the labels are inside the PNG");
-    assert.strictEqual(e.png.height, MARGIN + TITLE_H + exportColumnHeight(12, true) + MARGIN, "the image holds the column");
+    assert.ok(boxes[0][0] >= MARGIN + TITLE_H && boxes[2][1] <= e.png.height - MARGIN - EXPORT_FOOTER_H, "the labels are inside the PNG's column");
+    assert.strictEqual(e.png.height, MARGIN + TITLE_H + exportColumnHeight(12, true) + EXPORT_FOOTER_H + MARGIN, "the image holds the column and the footer");
     // And the picture agrees: the label column's dark ink falls in three
     // separate bands of rows, not one smeared run.
     const x0 = MARGIN + 73 + 16 + 18 + 5;
     const rows: boolean[] = [];
-    for (let y = MARGIN + TITLE_H; y < e.png.height - MARGIN; y++) {
+    for (let y = MARGIN + TITLE_H; y < e.png.height - MARGIN - EXPORT_FOOTER_H; y++) {
       let dark = false;
       for (let x = x0; x < x0 + 30 && x < e.png.width; x++) {
         const i = (y * e.png.width + x) * 4;
@@ -124,7 +124,7 @@ suite("Export PNG of a very short field (#1842)", function () {
 
   test("a field tall enough for its labels exports at its own height", async () => {
     const e = await exported("tall");
-    assert.strictEqual(e.png.height, MARGIN + TITLE_H + 60 + MARGIN);
+    assert.strictEqual(e.png.height, MARGIN + TITLE_H + 60 + EXPORT_FOOTER_H + MARGIN);
   });
 
   test("the column is the raster's height once the labels fit", () => {
