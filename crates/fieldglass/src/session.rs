@@ -1113,13 +1113,88 @@ fn left_out_wire(l: fieldglass_core::LeftOut) -> LeftOutArray {
         Core::TooFewDimensions { rank } => LeftOutCause::TooFewDimensions { rank },
         Core::Coordinate => LeftOutCause::Coordinate,
         Core::UnsupportedCodec { codec } => LeftOutCause::UnsupportedCodec { codec },
-        // No wildcard: core's enum is exhaustive so that a new code fails to
-        // build here, where its wire spelling has to be decided.
+        // Required because core's enum is `#[non_exhaustive]` (#2055). With
+        // the workspace's `=` pins this arm should never run: the guard is
+        // `left_out_wire_tests`, which fails for any core code with no arm
+        // here. Were one to reach it, it would cross as the general code,
+        // with the reader's own words still in `reason`.
+        _ => LeftOutCause::Unsupported,
     };
     LeftOutArray {
         name: l.name,
         reason: l.reason,
         cause,
+    }
+}
+
+#[cfg(all(test, any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
+mod left_out_wire_tests {
+    use super::left_out_wire;
+    use fieldglass_core::{LeftOut, LeftOutCause};
+
+    /// Every code core lists crosses to the wire as a code of its own, with
+    /// its payload, and the name and reason unchanged (#2055).
+    ///
+    /// Core's enum is `#[non_exhaustive]`, so `left_out_wire` has a fallback
+    /// arm and no longer fails to build when core gains a code. This is the
+    /// guard that took its place: a code in `LeftOutCause::one_of_each` with
+    /// no arm of its own crosses as `unsupported` and fails here.
+    #[test]
+    fn every_core_code_has_a_wire_code_of_its_own() {
+        let mut seen = std::collections::BTreeSet::new();
+        for cause in LeftOutCause::one_of_each() {
+            let core = serde_json::to_value(&cause).expect("core code serializes");
+            let wire = left_out_wire(LeftOut {
+                name: "group/t2m".to_string(),
+                reason: "the reader's words".to_string(),
+                cause,
+            });
+            assert_eq!(wire.name, "group/t2m");
+            assert_eq!(wire.reason, "the reader's words");
+            let wire_cause = serde_json::to_value(&wire.cause).expect("wire code serializes");
+            assert_eq!(wire_cause, core, "core code {core} crossed as {wire_cause}");
+            let code = wire_cause["code"].as_str().expect("tagged by `code`");
+            assert!(
+                seen.insert(code.to_string()),
+                "two core codes share `{code}`"
+            );
+        }
+    }
+
+    /// `LeftOutCause::one_of_each` lists every code core has (#2055).
+    ///
+    /// Core's exhaustive `match` in `one_of_each` fails to build for a code
+    /// it does not name, but a code named there and left out of the list
+    /// would build, skip the test above, and cross as `unsupported`. serde's
+    /// derive knows every variant, and its error for an unknown tag lists
+    /// them. This reads that error's text, which is not a stable format;
+    /// inside a test that is fine, since a change to it fails here rather
+    /// than passing quietly.
+    #[test]
+    fn one_of_each_lists_every_code_serde_knows() {
+        let error = serde_json::from_str::<LeftOutCause>(r#"{"code":"\u0000none"}"#)
+            .expect_err("no code is spelled with a NUL");
+        let message = error.to_string();
+        let (_, expected) = message
+            .split_once("expected one of ")
+            .unwrap_or_else(|| panic!("serde's unknown-variant error changed: {message}"));
+        let known: std::collections::BTreeSet<String> = expected
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect();
+        let listed: std::collections::BTreeSet<String> = LeftOutCause::one_of_each()
+            .iter()
+            .map(|cause| {
+                serde_json::to_value(cause).expect("core code serializes")["code"]
+                    .as_str()
+                    .expect("tagged by `code`")
+                    .to_string()
+            })
+            .collect();
+        assert!(!known.is_empty(), "no codes parsed from: {message}");
+        assert_eq!(listed, known, "one_of_each against serde's codes");
     }
 }
 
