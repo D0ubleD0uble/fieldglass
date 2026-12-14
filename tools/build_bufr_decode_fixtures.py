@@ -35,8 +35,10 @@ clause, as a divergence:
     replication factor read while 2 01 is in force keeps its Table B width.
     eccodes 2.34.1 widens it; 2.48.0 no longer does.
   * Table B note 127: under 0 31 011 and 0 31 012, a delayed descriptor and
-    data repetition, the data is read once and repeated. eccodes reads it
-    once per repetition, as for a replication.
+    data repetition, the value of a single element is read once and
+    repeated. Several descriptors are read once and repeated as well, which
+    generalizes the note. eccodes reads them once per repetition, as for a
+    replication.
   * Table C, 2 06: "YYY bits of data are described by the immediately
     following descriptor", one descriptor. eccodes reads the element after
     a described code table element at the 2 06 width as well.
@@ -448,7 +450,7 @@ def cases() -> dict[str, list[dict]]:
             [[[31001, 2], [12101, 287.12], [12101, 287.13], [7004, 85000]]],
         ),
         hand(
-            "Table B note 127: 0 31 011 and 0 31 012 read the data once and repeat it",
+            "Table B note 127: one element read once and repeated; two, generalizing the note",
             [101000, 31011, 12101, 102000, 31012, 7004, 12103, 11001],
             Bits().put(3, 8).put(28712, 16).put(2, 16).put(8500, 14).put(27050, 16).put(90, 9),
             [

@@ -1,7 +1,7 @@
 {
  "messages": [
   {"name":"Table C note 10: a delayed factor read under 2 01 keeps its Table B width","built_by":"hand","values_from":"specification","subsets":[[[31001,2],[12101,287.12],[12101,287.13],[7004,85000]]],"eccodes_2_34_1_jf":"ECCODES ERROR   :  BUFR data decoding: Number of bits left=0 but element size=18"},
-  {"name":"Table B note 127: 0 31 011 and 0 31 012 read the data once and repeat it","built_by":"hand","values_from":"specification","subsets":[[[31011,3],[12101,287.12],[12101,287.12],[12101,287.12],[31012,2],[7004,85000],[12103,270.5],[7004,85000],[12103,270.5],[11001,90]]],"eccodes_2_48_0_jf":"ECCODES ERROR   :  BUFR data decoding: Number of bits left=8 but element size=14","eccodes_2_34_1_jf":"ECCODES ERROR   :  BUFR data decoding: Number of bits left=8 but element size=14"},
+  {"name":"Table B note 127: one element read once and repeated; two, generalizing the note","built_by":"hand","values_from":"specification","subsets":[[[31011,3],[12101,287.12],[12101,287.12],[12101,287.12],[31012,2],[7004,85000],[12103,270.5],[7004,85000],[12103,270.5],[11001,90]]],"eccodes_2_48_0_jf":"ECCODES ERROR   :  BUFR data decoding: Number of bits left=8 but element size=14","eccodes_2_34_1_jf":"ECCODES ERROR   :  BUFR data decoding: Number of bits left=8 but element size=14"},
   {"name":"Table C, 2 06: it describes one descriptor, a code table element here","built_by":"hand","values_from":"specification","subsets":[[[2001,3],[12101,287.12]]],"eccodes_2_48_0_jf":[[[2001,3],[12101,28]]],"eccodes_2_34_1_jf":[[[2001,3],[12101,28]]]}
  ]
 }

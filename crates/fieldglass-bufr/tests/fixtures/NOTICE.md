@@ -157,9 +157,13 @@ Codes (WMO-No. 306, Vol. I.2, from `wmo-im/BUFR4` v47):
   reads it as the note says. ADR-0020 decision 9 expected eccodes to differ here, as
   2.34.1 does.
 - Table B note 127, on 0 31 011: "the value of the single element defined
-  by the following descriptor is repeated N times". The data under 0 31 011
-  and 0 31 012 is read once and repeated. eccodes 2.34.1 and 2.48.0 read it
-  as a replication, once per repetition, and run out of data.
+  by the following descriptor is repeated N times". For a single element,
+  as under the message's 0 31 011, reading it once and repeating it is the
+  note's value. The note doesn't cover a delayed repetition of several
+  descriptors, as under the message's 0 31 012 (0 07 004 and 0 12 103):
+  reading those once and repeating them is this reader's generalization of
+  it, not a value the specification gives. eccodes 2.34.1 and 2.48.0 read
+  both as a replication, once per repetition, and run out of data.
 - Table C, 2 06 YYY: "YYY bits of data are described by the immediately
   following descriptor", one descriptor. After 2 06 006, the code table
   element 0 02 001 is 6 bits, and the 0 12 101 after it is read as Table B

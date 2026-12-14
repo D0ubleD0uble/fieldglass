@@ -332,8 +332,9 @@ fn a_replication_factor_keeps_its_width_under_201() {
     check_message("divergences", 0);
 }
 
-/// Table B note 127: 0 31 011 and 0 31 012 read the data once and repeat
-/// it. eccodes reads them as replications, the data once per repetition.
+/// Table B note 127: 0 31 011 reads its single element once and repeats
+/// it. 0 31 012 does the same for two descriptors, which generalizes the
+/// note. eccodes reads them as replications, the data once per repetition.
 #[test]
 fn delayed_repetition_reads_the_data_once() {
     check_message("divergences", 1);

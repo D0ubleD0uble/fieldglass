@@ -392,8 +392,11 @@ The decoder (#1995) found the cases that stand, with a fixture each in
 in that directory's `NOTICE.md`. The one above holds for the pinned 2.34.1
 only: eccodes 2.48.0 reads a factor under 2 01 at its Table B width, as
 note 10 says. Two more hold for both. Under 0 31 011 and 0 31 012 eccodes
-reads the data once per repetition, where Table B note 127 says it is read
-once and repeated. And after 2 06 YYY and a code table element it describes,
+reads the data once per repetition. Table B note 127 says the value of "the
+single element defined by the following descriptor" is repeated, so for one
+element this reader reads it once and repeats it, as the note says. For
+several descriptors the note says nothing, and reading them once is this
+reader's generalization of it. And after 2 06 YYY and a code table element it describes,
 eccodes reads the next element at YYY bits too, where Table C says 2 06
 describes "the immediately following descriptor" only.
 

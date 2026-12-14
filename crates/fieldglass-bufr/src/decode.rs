@@ -443,7 +443,8 @@ impl<'a> Decoder<'a> {
                     let mut repetitions = Vec::new();
                     if data_repeats {
                         // Table B note 127: the data is read once, and
-                        // repeated.
+                        // repeated. The note speaks of a single element;
+                        // several descriptors are read the same way.
                         if count > 0 {
                             let before = self.budget.subset;
                             let mut once = Vec::new();
