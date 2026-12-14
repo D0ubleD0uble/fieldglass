@@ -9,6 +9,7 @@
 // `Inventory` of plain rows, and this writes the HTML, so every value from
 // the file passes through `escapeHtml` in one place.
 
+import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { escapeHtml, FOCUS_RING_CSS } from "./html";
 import { INVENTORY_HIDE_TITLE } from "./webview/render-panel/shared";
 
@@ -285,7 +286,7 @@ export const STRING_LIST_CSS = `
       overflow-wrap: anywhere;
       min-width: 0.6rem;
       padding: 0 0.3rem;
-      border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.45));
+      border: 1px solid var(--vscode-panel-border);
       border-radius: 3px;
     }
     .str-ctl, .str-more { color: var(--vscode-descriptionForeground); }
@@ -390,17 +391,18 @@ export const INVENTORY_CSS = `
     }
     .inventory.closed { width: auto; }
     .inv-head { display: flex; margin-bottom: 0.3rem; }
-    #inventory-toggle::before { content: '‹ '; }
-    #inventory-toggle[aria-expanded="false"]::before { content: '› '; }
+    /* The way the list goes: a codicon chevron (#1056). */
+    #inventory-toggle::before { content: ${codiconContent("chevron-left")}; ${CODICON_FONT_CSS} margin-right: 0.25em; }
+    #inventory-toggle[aria-expanded="false"]::before { content: ${codiconContent("chevron-right")}; }
     @container viewer (max-width: 44rem) {
       .viewer { grid-template-columns: minmax(0, 1fr); }
       .inventory, .inventory.closed { position: static; width: auto; max-height: 40vh; }
-      #inventory-toggle::before { content: '▾ '; }
-      #inventory-toggle[aria-expanded="false"]::before { content: '▸ '; }
+      #inventory-toggle::before { content: ${codiconContent("chevron-down")}; }
+      #inventory-toggle[aria-expanded="false"]::before { content: ${codiconContent("chevron-right")}; }
     }
     .inv-label { font-weight: 600; margin-bottom: 0.2rem; overflow-wrap: anywhere; }
     .inv-hint, .inv-note { color: var(--vscode-descriptionForeground); font-size: 0.8rem; margin: 0 0 0.3rem; }
-    .inv-section { border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35)); padding: 0.2rem 0; }
+    .inv-section { border-top: 1px solid var(--vscode-panel-border); padding: 0.2rem 0; }
     .inv-section > summary { cursor: pointer; font-weight: 600; color: var(--vscode-descriptionForeground); padding: 0.1rem 0; }
     .inv-section > summary:focus-visible, .inv-details > summary:focus-visible, .long-value > summary:focus-visible { ${FOCUS_RING_CSS} }
     .inv-count { font-weight: normal; }
@@ -424,11 +426,17 @@ export const INVENTORY_CSS = `
       cursor: pointer;
       font: inherit;
     }
-    button.inv-draw:hover { background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.15)); }
+    button.inv-draw:hover { background: var(--vscode-list-hoverBackground); }
     button.inv-draw:focus-visible { ${FOCUS_RING_CSS} }
     button.inv-draw[aria-current="true"] {
       background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-inactiveSelectionBackground));
       color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+    }
+    /* A high-contrast theme marks the picked row with a line in the contrast
+       color, as VS Code's own lists do, rather than with a fill (#1056). */
+    body.vscode-high-contrast button.inv-draw[aria-current="true"]:not(:focus-visible) {
+      outline: 1px solid var(--vscode-contrastActiveBorder);
+      outline-offset: -1px;
     }
     .inv-static { padding: 0.15rem 0.3rem; color: var(--vscode-descriptionForeground); }
     .inv-name { display: block; overflow-wrap: anywhere; }
