@@ -148,5 +148,39 @@ struct ReadmeSnippet;
 /// ```
 /// use fieldglass_netcdf::ClassicHeader;
 /// ```
+///
+/// An `Hdf5Probe`'s superblock fields are read through getters (#2085).
+///
+/// ```compile_fail,E0616
+/// fn offsets(probe: &fieldglass_netcdf::Hdf5Probe) -> u8 {
+///     probe.offset_size
+/// }
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// fn offsets(probe: &fieldglass_netcdf::Hdf5Probe) -> u8 {
+///     probe.offset_size()
+/// }
+/// ```
+///
+/// And a caller can't make one: only a superblock read does.
+///
+/// ```compile_fail,E0599
+/// let probe = fieldglass_netcdf::Hdf5Probe::default();
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_netcdf::{Hdf5Probe, NetcdfBacking, NetcdfReader};
+/// fn probe(reader: &NetcdfReader) -> Option<&Hdf5Probe> {
+///     match reader.backing() {
+///         NetcdfBacking::Hdf5(probe) => Some(probe),
+///         _ => None,
+///     }
+/// }
+/// ```
 #[cfg(doctest)]
 struct InternalApi;
