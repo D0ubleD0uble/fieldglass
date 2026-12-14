@@ -26,12 +26,13 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, ComponentFrame, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
 export type {
   Addressing,
   AxisValues,
   ColorRange,
+  ComponentFrame,
   Georef,
   GridSupport,
   Identification,
@@ -262,13 +263,16 @@ export interface ParsedColorTable {
  *  speed, since arrows are one on-screen length per speed (#1159); `null`
  *  when no arrow is drawn. `pairing` says whether the two messages are a u/v pair at all, by
  *  the parameter each names (#1049), or `"unknown"` when a parameter has no
- *  name to read (#1142); the arrows are drawn either way. */
+ *  name to read (#1142); the arrows are drawn either way. `componentFrame`
+ *  is the frame they were drawn in: the one the pair states, a message by its
+ *  flag and a variable by its `standard_name`, or the one asked for (#1048). */
 export interface ProjectedVectors {
   xy: Float64Array;
   segLengths: Uint32Array;
   referenceSpeed: number | null;
   referenceLength: number | null;
   pairing: VectorPairing;
+  componentFrame: ComponentFrame;
 }
 
 export interface RenderedGrid {

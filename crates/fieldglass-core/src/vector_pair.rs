@@ -414,9 +414,69 @@ pub fn pairing_of_standard_names(u: Option<&str>, v: Option<&str>) -> VectorPair
     )
 }
 
+/// Whether a CF standard name is a component along the grid's own axes
+/// rather than east or north: `Some(true)` for an `x_*` or `y_*` name
+/// (`x_wind`, `sea_water_x_velocity`) and for one that says `grid` beside its
+/// direction (`grid_eastward_wind`), `Some(false)` for any other component
+/// (`eastward_wind`), and `None` for a name that is not a component, is a
+/// statistic of one, or is not one standard name with at most one modifier.
+///
+/// CF defines the `x` and `y` names as components along the grid's `x` and
+/// `y` axes, which on a projected grid turn away from east and north, so
+/// arrows drawn from them must be rotated as GRIB's grid-relative pairs are
+/// (#1048).
+///
+/// ```
+/// use fieldglass_core::vector_pair::standard_name_along_grid;
+///
+/// assert_eq!(standard_name_along_grid("x_wind"), Some(true));
+/// assert_eq!(standard_name_along_grid("grid_northward_wind"), Some(true));
+/// assert_eq!(standard_name_along_grid("eastward_wind"), Some(false));
+/// assert_eq!(standard_name_along_grid("air_temperature"), None);
+/// ```
+#[must_use]
+pub fn standard_name_along_grid(attribute: &str) -> Option<bool> {
+    let component = read_standard_name(attribute)??;
+    Some(component.words.iter().any(|w| match w {
+        Word::Direction(spelling) => *spelling == Spelling::Xy,
+        Word::Other(word) => word == "grid",
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standard_names_along_the_grid() {
+        for name in [
+            "x_wind",
+            "y_wind",
+            "grid_eastward_wind",
+            "grid_northward_wind",
+            "sea_water_x_velocity",
+            "sea_ice_y_velocity",
+            "surface_downward_x_stress",
+        ] {
+            assert_eq!(standard_name_along_grid(name), Some(true), "{name}");
+        }
+        for name in [
+            "eastward_wind",
+            "northward_sea_water_velocity",
+            "surface_downward_eastward_stress",
+        ] {
+            assert_eq!(standard_name_along_grid(name), Some(false), "{name}");
+        }
+        for name in [
+            "air_temperature",
+            "x_wind standard_error",
+            "square_of_eastward_wind",
+            "x wind",
+            "",
+        ] {
+            assert_eq!(standard_name_along_grid(name), None, "{name}");
+        }
+    }
 
     fn names(u: &str, v: &str) -> VectorPairing {
         pairing_of_parameter_names(Some(u), Some(v))

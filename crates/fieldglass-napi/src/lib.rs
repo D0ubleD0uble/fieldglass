@@ -1164,6 +1164,12 @@ pub struct ProjectedVectors {
     /// can't be read.
     #[napi(ts_type = "VectorPairing")]
     pub pairing: String,
+    /// The frame the components were drawn in (#1048): the one the pair
+    /// states, a GRIB message by its flag and a variable by its
+    /// `standard_name`, or the one asked for. What a host says beside arrows
+    /// it rotated to true north.
+    #[napi(ts_type = "ComponentFrame")]
+    pub component_frame: String,
 }
 
 impl ProjectedVectors {
@@ -1177,6 +1183,7 @@ impl ProjectedVectors {
             reference_speed: a.reference_speed,
             reference_length: a.reference_length,
             pairing: pairing.as_str().to_string(),
+            component_frame: a.component_frame.as_str().to_string(),
         }
     }
 }
@@ -2994,15 +3001,30 @@ impl ZarrStore {
             self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &s.slice_indices)
         };
         let (su, sv) = (read(u)?, read(v)?);
-        // `u` against `v` is `vector_polylines`' own check, in
-        // `project_vectors_impl`. The map's own grid is asked of its
-        // placement alone: the arrows read none of its values.
+        // Two grids are the more basic mismatch, so they are named first, as
+        // the GRIB handles name them.
+        fieldglass::aligned(&su.placed.source(), &sv.placed.source()).into_refusal()?;
+        // The map's own grid is asked of its placement alone: the arrows read
+        // none of its values.
         if let Some(over) = over {
             let placed = self.place(over.variable, over.y_dim, over.x_dim)?;
             fieldglass::aligned(&placed.source(), &su.placed.source()).into_refusal()?;
         }
+        // Each variable's frame is the one its `standard_name` states: along
+        // the grid's axes for `x_wind` and its kind, east and north for
+        // `eastward_wind` (#1048). A pair that states two is refused, as a
+        // GRIB pair whose flags differ is (#805).
+        let variables = self.session.variables();
+        let stated = |index: u32| {
+            variables
+                .iter()
+                .find(|var| var.index == index)
+                .and_then(|var| var.standard_name.as_deref())
+                .and_then(fieldglass::ComponentFrame::of_standard_name)
+        };
         let component_frame =
-            fieldglass::component_frame(None, None, component_frame).into_refusal()?;
+            fieldglass::component_frame(stated(u.variable), stated(v.variable), component_frame)
+                .into_refusal()?;
         let pairing = self
             .session
             .vector_pairing(u.variable, v.variable)

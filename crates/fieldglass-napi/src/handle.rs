@@ -3670,6 +3670,190 @@ mod tests {
         assert_eq!(code(&e), Some("wrong_addressing"), "{e}");
     }
 
+    /// A classic NetCDF file on a CF Lambert conformal grid (the `lcc`
+    /// mapping of `cf_projected_mappings.nc`, 3 x 4 cells of 1000 km), with
+    /// one wind given twice: as `x_wind` / `y_wind`, along the grid's axes,
+    /// and as `eastward_wind` / `northward_wind`. Built here because no
+    /// committed file has components on a projected grid.
+    fn lambert_winds() -> Vec<u8> {
+        enum Value<'a> {
+            Text(&'a str),
+            Doubles(&'a [f64]),
+        }
+        fn name(b: &mut Vec<u8>, s: &str) {
+            b.extend(u32::try_from(s.len()).expect("short").to_be_bytes());
+            b.extend(s.as_bytes());
+            b.resize(b.len().next_multiple_of(4), 0);
+        }
+        fn attributes(b: &mut Vec<u8>, attrs: &[(&str, Value)]) {
+            b.extend(0x0Cu32.to_be_bytes());
+            b.extend(u32::try_from(attrs.len()).expect("few").to_be_bytes());
+            for (n, v) in attrs {
+                name(b, n);
+                match v {
+                    Value::Text(t) => {
+                        b.extend(2u32.to_be_bytes());
+                        name(b, t);
+                    }
+                    Value::Doubles(d) => {
+                        b.extend(6u32.to_be_bytes());
+                        b.extend(u32::try_from(d.len()).expect("few").to_be_bytes());
+                        for x in *d {
+                            b.extend(x.to_be_bytes());
+                        }
+                    }
+                }
+            }
+        }
+        let wind = |standard: &'static str| {
+            vec![
+                ("standard_name", Value::Text(standard)),
+                ("units", Value::Text("m s-1")),
+                ("grid_mapping", Value::Text("crs")),
+            ]
+        };
+        // A wind of 10 along the grid's x axis everywhere, so its arrows lie
+        // along grid x, which leans away from east off the central meridian.
+        let along_x = vec![10.0; 12];
+        let zero = vec![0.0; 12];
+        /// A variable: its name, dimension ids, attributes and values.
+        type Variable<'a> = (&'a str, Vec<u32>, Vec<(&'a str, Value<'a>)>, Vec<f64>);
+        let vars: Vec<Variable> = vec![
+            (
+                "x",
+                vec![1],
+                vec![
+                    ("standard_name", Value::Text("projection_x_coordinate")),
+                    ("units", Value::Text("m")),
+                ],
+                vec![0.0, 1.0e6, 2.0e6, 3.0e6],
+            ),
+            (
+                "y",
+                vec![0],
+                vec![
+                    ("standard_name", Value::Text("projection_y_coordinate")),
+                    ("units", Value::Text("m")),
+                ],
+                vec![0.0, 1.0e6, 2.0e6],
+            ),
+            (
+                "crs",
+                vec![],
+                vec![
+                    ("grid_mapping_name", Value::Text("lambert_conformal_conic")),
+                    ("standard_parallel", Value::Doubles(&[33.0, 45.0])),
+                    ("longitude_of_central_meridian", Value::Doubles(&[-97.0])),
+                    ("latitude_of_projection_origin", Value::Doubles(&[40.0])),
+                    ("false_easting", Value::Doubles(&[500_000.0])),
+                    ("false_northing", Value::Doubles(&[300_000.0])),
+                    ("earth_radius", Value::Doubles(&[6_371_229.0])),
+                ],
+                vec![0.0],
+            ),
+            ("gx", vec![0, 1], wind("x_wind"), along_x.clone()),
+            ("gy", vec![0, 1], wind("y_wind"), zero.clone()),
+            ("ue", vec![0, 1], wind("eastward_wind"), along_x),
+            ("vn", vec![0, 1], wind("northward_wind"), zero),
+        ];
+        let mut head = b"CDF\x01".to_vec();
+        head.extend(0u32.to_be_bytes());
+        head.extend(0x0Au32.to_be_bytes());
+        head.extend(2u32.to_be_bytes());
+        for (n, len) in [("y", 3u32), ("x", 4)] {
+            name(&mut head, n);
+            head.extend(len.to_be_bytes());
+        }
+        head.extend([0u8; 8]); // no global attributes
+        head.extend(0x0Bu32.to_be_bytes());
+        head.extend(u32::try_from(vars.len()).expect("few").to_be_bytes());
+        // Each variable's `begin`, written once the header's length is known.
+        let mut begins = Vec::new();
+        for (n, dims, attrs, values) in &vars {
+            name(&mut head, n);
+            head.extend(u32::try_from(dims.len()).expect("few").to_be_bytes());
+            for d in dims {
+                head.extend(d.to_be_bytes());
+            }
+            attributes(&mut head, attrs);
+            head.extend(6u32.to_be_bytes()); // NC_DOUBLE
+            head.extend(
+                u32::try_from(values.len() * 8)
+                    .expect("small")
+                    .to_be_bytes(),
+            );
+            begins.push(head.len());
+            head.extend(0u32.to_be_bytes());
+        }
+        let mut at = head.len();
+        let mut data = Vec::new();
+        for ((_, _, _, values), slot) in vars.iter().zip(begins) {
+            head[slot..slot + 4].copy_from_slice(&u32::try_from(at).expect("small").to_be_bytes());
+            for v in values {
+                data.extend(v.to_be_bytes());
+            }
+            at += values.len() * 8;
+        }
+        head.extend(data);
+        head
+    }
+
+    /// CF's `x_wind` and `y_wind` run along the grid's axes (#1048): on a
+    /// Lambert grid they are drawn rotated to true north, as the same pair
+    /// asked for in the grid-relative frame is, and not as east and north.
+    /// `eastward_wind` and `northward_wind` stay east and north, and a pair
+    /// of one of each is refused as a GRIB pair whose flags differ is.
+    #[test]
+    fn x_and_y_winds_are_drawn_along_a_lambert_grid() {
+        let handle = Handle::from_vec(lambert_winds()).expect("opens");
+        let listed = handle.variables().expect("lists");
+        let at = |name: &str| {
+            listed
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.index)
+                .expect("listed")
+        };
+        let slice = |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] });
+        let draw = |u: &str, v: &str, frame: Option<&str>| {
+            handle.project_vectors(
+                VectorPair {
+                    u: slice(u),
+                    v: slice(v),
+                    over: Some(slice("ue")),
+                    spacing: Some(1),
+                    component_frame: frame.map(str::to_string),
+                },
+                opts("source"),
+            )
+        };
+        let grid = draw("gx", "gy", None).expect("x_wind and y_wind");
+        assert_eq!(grid.pairing, "recognized");
+        assert_eq!(grid.component_frame, "grid_relative");
+        let asked = draw("gx", "gy", Some("grid_relative")).expect("asked grid-relative");
+        assert_eq!(
+            grid.xy.to_vec(),
+            asked.xy.to_vec(),
+            "drawn as the grid-relative frame draws them"
+        );
+        let east = draw("ue", "vn", None).expect("eastward and northward");
+        assert_eq!(east.component_frame, "earth_relative");
+        let asked = draw("gx", "gy", Some("earth_relative")).expect("asked earth-relative");
+        assert_eq!(east.xy.to_vec(), asked.xy.to_vec());
+        assert_ne!(
+            grid.xy.to_vec(),
+            east.xy.to_vec(),
+            "grid x is not east on this grid"
+        );
+        let e = draw("gx", "vn", None).expect_err("two frames");
+        assert_eq!(code(&e), Some("unsupported"), "{e}");
+        assert!(
+            e.to_string()
+                .contains("their component frame differs (u: grid-relative, v: earth-relative)"),
+            "{e}"
+        );
+    }
+
     /// Arrows from two variables of a store, on the slice the map draws
     /// (#1048): their own `pairing`, the map's grid checked, and a message
     /// index refused as on every slice call.
@@ -3744,6 +3928,12 @@ mod tests {
                 "{e}"
             );
         }
+        // A v on another grid is named before the map's, as the GRIB handles
+        // name it: u is A, v is B.
+        let e = handle
+            .project_vectors(pair("u10", "far", Some("far")), opts("source"))
+            .expect_err("v and the map on another grid");
+        assert!(e.to_string().contains("(A: 2x2, B: 3x3)"), "{e}");
         let e = handle
             .project_vectors(
                 VectorPair {
