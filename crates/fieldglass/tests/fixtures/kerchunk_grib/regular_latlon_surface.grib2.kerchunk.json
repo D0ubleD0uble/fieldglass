@@ -1,0 +1,35 @@
+{
+ "refs": {
+  ".zattrs": "{\"GRIB_edition\":2,\"GRIB_centre\":\"ecmf\",\"GRIB_centreDescription\":\"European Centre for Medium-Range Weather Forecasts\",\"GRIB_subCentre\":0,\"institution\":\"European Centre for Medium-Range Weather Forecasts\",\"coordinates\":\"heightAboveGround latitude longitude step time valid_time\"}",
+  ".zgroup": "{\"zarr_format\":2}",
+  "heightAboveGround/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "heightAboveGround/.zattrs": "{\"units\":\"m\",\"positive\":\"up\",\"long_name\":\"height above the surface\",\"standard_name\":\"height\",\"_ARRAY_DIMENSIONS\":[]}",
+  "heightAboveGround/0": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000@",
+  "latitude/.zarray": "{\"shape\":[31],\"chunks\":[31],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "latitude/.zattrs": "{\"units\":\"degrees_north\",\"standard_name\":\"latitude\",\"long_name\":\"latitude\",\"_ARRAY_DIMENSIONS\":[\"latitude\"]}",
+  "latitude/0": "\u0000\u0000\u0000\u0000\u0000\u0000N@\u0000\u0000\u0000\u0000\u0000\u0000M@\u0000\u0000\u0000\u0000\u0000\u0000L@\u0000\u0000\u0000\u0000\u0000\u0000K@\u0000\u0000\u0000\u0000\u0000\u0000J@\u0000\u0000\u0000\u0000\u0000\u0000I@\u0000\u0000\u0000\u0000\u0000\u0000H@\u0000\u0000\u0000\u0000\u0000\u0000G@\u0000\u0000\u0000\u0000\u0000\u0000F@\u0000\u0000\u0000\u0000\u0000\u0000E@\u0000\u0000\u0000\u0000\u0000\u0000D@\u0000\u0000\u0000\u0000\u0000\u0000C@\u0000\u0000\u0000\u0000\u0000\u0000B@\u0000\u0000\u0000\u0000\u0000\u0000A@\u0000\u0000\u0000\u0000\u0000\u0000@@\u0000\u0000\u0000\u0000\u0000\u0000>@\u0000\u0000\u0000\u0000\u0000\u0000<@\u0000\u0000\u0000\u0000\u0000\u0000:@\u0000\u0000\u0000\u0000\u0000\u00008@\u0000\u0000\u0000\u0000\u0000\u00006@\u0000\u0000\u0000\u0000\u0000\u00004@\u0000\u0000\u0000\u0000\u0000\u00002@\u0000\u0000\u0000\u0000\u0000\u00000@\u0000\u0000\u0000\u0000\u0000\u0000,@\u0000\u0000\u0000\u0000\u0000\u0000(@\u0000\u0000\u0000\u0000\u0000\u0000$@\u0000\u0000\u0000\u0000\u0000\u0000 @\u0000\u0000\u0000\u0000\u0000\u0000\u0018@\u0000\u0000\u0000\u0000\u0000\u0000\u0010@\u0000\u0000\u0000\u0000\u0000\u0000\u0000@\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+  "longitude/.zarray": "{\"shape\":[16],\"chunks\":[16],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "longitude/.zattrs": "{\"units\":\"degrees_east\",\"standard_name\":\"longitude\",\"long_name\":\"longitude\",\"_ARRAY_DIMENSIONS\":[\"longitude\"]}",
+  "longitude/0": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000@\u0000\u0000\u0000\u0000\u0000\u0000\u0010@\u0000\u0000\u0000\u0000\u0000\u0000\u0018@\u0000\u0000\u0000\u0000\u0000\u0000 @\u0000\u0000\u0000\u0000\u0000\u0000$@\u0000\u0000\u0000\u0000\u0000\u0000(@\u0000\u0000\u0000\u0000\u0000\u0000,@\u0000\u0000\u0000\u0000\u0000\u00000@\u0000\u0000\u0000\u0000\u0000\u00002@\u0000\u0000\u0000\u0000\u0000\u00004@\u0000\u0000\u0000\u0000\u0000\u00006@\u0000\u0000\u0000\u0000\u0000\u00008@\u0000\u0000\u0000\u0000\u0000\u0000:@\u0000\u0000\u0000\u0000\u0000\u0000<@\u0000\u0000\u0000\u0000\u0000\u0000>@",
+  "step/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<i8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "step/.zattrs": "{\"units\":\"hours\",\"standard_name\":\"forecast_period\",\"long_name\":\"time since forecast_reference_time\",\"dtype\":\"timedelta64[ns]\",\"_ARRAY_DIMENSIONS\":[]}",
+  "step/0": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+  "t2m/.zarray": "{\"shape\":[31,16],\"chunks\":[31,16],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":[{\"id\":\"grib\",\"var\":\"t2m\",\"dtype\":\"float64\"}],\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "t2m/.zattrs": "{\"GRIB_paramId\":167,\"GRIB_dataType\":\"an\",\"GRIB_numberOfPoints\":496,\"GRIB_typeOfLevel\":\"heightAboveGround\",\"GRIB_stepUnits\":1,\"GRIB_stepType\":\"instant\",\"GRIB_gridType\":\"regular_ll\",\"GRIB_uvRelativeToGrid\":0,\"GRIB_shortName\":\"2t\",\"GRIB_units\":\"K\",\"GRIB_name\":\"2 metre temperature\",\"GRIB_cfName\":\"air_temperature\",\"GRIB_cfVarName\":\"t2m\",\"GRIB_missingValue\":3.4028234663852886e+38,\"GRIB_NV\":0,\"GRIB_gridDefinitionDescription\":\"Latitude\\/longitude\",\"GRIB_Nx\":16,\"GRIB_iDirectionIncrementInDegrees\":2.0,\"GRIB_iScansNegatively\":0,\"GRIB_longitudeOfFirstGridPointInDegrees\":0.0,\"GRIB_longitudeOfLastGridPointInDegrees\":30.0,\"GRIB_Ny\":31,\"GRIB_jDirectionIncrementInDegrees\":2.0,\"GRIB_jPointsAreConsecutive\":0,\"GRIB_jScansPositively\":0,\"GRIB_latitudeOfFirstGridPointInDegrees\":60.0,\"GRIB_latitudeOfLastGridPointInDegrees\":0.0,\"long_name\":\"2 metre temperature\",\"units\":\"K\",\"standard_name\":\"air_temperature\",\"_ARRAY_DIMENSIONS\":[\"latitude\",\"longitude\"]}",
+  "t2m/0.0": [
+   "{{u}}",
+   0,
+   1188
+  ],
+  "time/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<i8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "time/.zattrs": "{\"units\":\"seconds since 1970-01-01T00:00:00\",\"calendar\":\"proleptic_gregorian\",\"standard_name\":\"forecast_reference_time\",\"long_name\":\"initial time of forecast\",\"_ARRAY_DIMENSIONS\":[]}",
+  "time/0": "base64:QKGpRwAAAAA=",
+  "valid_time/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<i8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "valid_time/.zattrs": "{\"units\":\"seconds since 1970-01-01T00:00:00\",\"calendar\":\"proleptic_gregorian\",\"standard_name\":\"time\",\"long_name\":\"time\",\"_ARRAY_DIMENSIONS\":[]}",
+  "valid_time/0": "base64:QKGpRwAAAAA="
+ },
+ "templates": {
+  "u": "regular_latlon_surface.grib2"
+ },
+ "version": 1
+}

@@ -218,6 +218,15 @@ the array's attributes, and a GeoTIFF answers for the bands the region
 covers, from `GDAL_METADATA`. `Session` asks `unpacking` wherever it unpacks, so the
 NetCDF and Zarr arrays read as they did.
 
+`GribDecode` is a seam inside `ZarrStore` (#2065). kerchunk's `grib` codec
+stores a chunk as one whole GRIB message, and `fieldglass-zarr` reads no GRIB,
+since no format crate depends on another. So it parses the codec and asks a
+`GribDecode` it is handed (`ZarrStore::with_grib_decoder`) for the message's
+values or its grid's coordinates. The umbrella's `KerchunkGrib` implements it
+over the GRIB1 and GRIB2 readers, and `Session::open_store` hands it to every
+store when the build has one. A store with none lists such an array as
+undecodable, naming `grib`.
+
 `fieldglass-netcdf`'s `hdf5::Addressed` is a `ByteSource` over another one,
 shifted by the HDF5 [superblock](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsec_fmt3_boot_super)'s base address, so a file that begins with a
 userblock is walked with the addresses it states (#936). It is the one place
@@ -268,6 +277,14 @@ classDiagram
     ArraySource <|.. NetcdfArrays
     ArraySource <|.. GeoTiffArrays
     ZarrStore ..> ObjectSource : reads through
+
+    class GribDecode {
+        <<trait, #2065>>
+        one GRIB message to values or coordinates
+        +decode(message, output) values
+    }
+    GribDecode <|.. KerchunkGrib
+    ZarrStore ..> GribDecode : kerchunk grib chunks
 ```
 
 ## Fetch planning

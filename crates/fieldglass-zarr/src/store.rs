@@ -146,7 +146,19 @@ pub struct ZarrStore<O> {
     /// arrays and their metadata do not change under an open store, and a
     /// session asks on every listing and placement (#1136).
     undecodable: std::sync::OnceLock<Vec<LeftOut>>,
+    /// What decodes a chunk of kerchunk's `grib` codec (#2065), when the
+    /// caller gave one (`ZarrStore::with_grib_decoder`). Nothing, without
+    /// the `codecs` feature that decodes a chunk at all.
+    grib: Grib,
 }
+
+/// What a store holds to decode kerchunk's `grib` codec with.
+#[cfg(feature = "codecs")]
+type Grib = Option<&'static dyn crate::GribDecode>;
+/// Without `codecs` no chunk is decoded, so there is nothing to hold: the
+/// type is always `None`.
+#[cfg(not(feature = "codecs"))]
+type Grib = Option<std::convert::Infallible>;
 
 /// What the walk found wrong in documents it still opened, rather than an
 /// array it left out (#1970).
@@ -259,7 +271,25 @@ impl<O: ObjectSource> ZarrStore<O> {
             problems,
             notes,
             undecodable: std::sync::OnceLock::new(),
+            grib: Grib::default(),
         })
+    }
+
+    /// This store, reading the chunks of kerchunk's `grib` codec through
+    /// `decoder` (#2065).
+    ///
+    /// Such a chunk is a whole GRIB message, which this crate does not
+    /// decode. Without a decoder an array that uses the codec stays listed,
+    /// and [`ArraySource::undecodable`] names it with
+    /// [`LeftOutCause::UnsupportedCodec`] `grib`. The `fieldglass` umbrella's
+    /// `Session::open_store` gives one when it is built with a GRIB reader.
+    #[cfg(feature = "codecs")]
+    #[must_use]
+    pub fn with_grib_decoder(mut self, decoder: &'static dyn crate::GribDecode) -> Self {
+        self.grib = Some(decoder);
+        // Asked before the decoder was given, the answer would be stale.
+        self.undecodable = std::sync::OnceLock::new();
+        self
     }
 
     /// The metadata keys the walk repaired or ignored, each as a sentence
@@ -379,7 +409,7 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
                 self.arrays
                     .iter()
                     .filter_map(|(name, stored)| {
-                        let refusal = decode_refusal(&stored.meta)?;
+                        let refusal = decode_refusal(&stored.meta, self.grib)?;
                         Some(LeftOut {
                             name: name.clone(),
                             reason: refusal.to_string(),
@@ -430,7 +460,7 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
         array: &str,
         region: &[Range<u64>],
     ) -> Result<Vec<Option<f64>>, FieldglassError> {
-        read(&self.objects, self.stored(array)?, region)
+        read(&self.objects, self.stored(array)?, region, self.grib)
     }
 }
 
@@ -1311,14 +1341,23 @@ fn element_count(extents: &[u64]) -> Result<usize, FieldglassError> {
 /// What a read of the array `meta` describes refuses before it fetches a
 /// chunk, for [`ArraySource::undecodable`] (#1136): the decode side not
 /// building, which [`read`] builds first. `None` when it builds.
+///
+/// A chain of kerchunk's `grib` codec builds, and still refuses when the
+/// store holds no decoder for it (#2065).
 #[cfg(feature = "codecs")]
-fn decode_refusal(meta: &ArrayMetadata) -> Option<FieldglassError> {
-    crate::ChunkDecoder::from_metadata(meta).err()
+fn decode_refusal(meta: &ArrayMetadata, grib: Grib) -> Option<FieldglassError> {
+    match crate::ChunkDecoder::from_metadata(meta) {
+        Err(refusal) => Some(refusal),
+        Ok(decoder) if decoder.chain().grib().is_some() && grib.is_none() => {
+            Some(crate::grib::no_grib_decoder())
+        }
+        Ok(_) => None,
+    }
 }
 
 /// Without `codecs` every read refuses, with [`no_codecs`].
 #[cfg(not(feature = "codecs"))]
-fn decode_refusal(_meta: &ArrayMetadata) -> Option<FieldglassError> {
+fn decode_refusal(_meta: &ArrayMetadata, _grib: Grib) -> Option<FieldglassError> {
     Some(no_codecs())
 }
 
@@ -1329,6 +1368,15 @@ fn refusal_cause(refusal: &FieldglassError, meta: &ArrayMetadata) -> LeftOutCaus
     #[cfg(feature = "codecs")]
     if let Some(codec) = crate::codec::refused_codec(refusal, meta.codecs()) {
         return LeftOutCause::UnsupportedCodec { codec };
+    }
+    // The codec is read, but its chunks are not decoded without a decoder,
+    // which to a host is the same thing: this build cannot read `grib`.
+    #[cfg(feature = "codecs")]
+    if matches!(refusal.kind(), FieldglassError::UnsupportedSection(m) if m == crate::grib::NO_GRIB_DECODER)
+    {
+        return LeftOutCause::UnsupportedCodec {
+            codec: "grib".to_string(),
+        };
     }
     #[cfg(not(feature = "codecs"))]
     let _ = meta;
@@ -1343,6 +1391,7 @@ fn read<O: ObjectSource>(
     objects: &O,
     array: &StoredArray,
     region: &[Range<u64>],
+    grib: Grib,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     use crate::ChunkDecoder;
 
@@ -1363,6 +1412,12 @@ fn read<O: ObjectSource>(
     // this array's failure, and a store full of arrays nobody reads should not
     // pay to build every chain.
     let decoder = ChunkDecoder::from_metadata(meta)?;
+    // A chunk of kerchunk's `grib` codec is a GRIB message (#2065), decoded
+    // by what the caller gave the store. Refused before anything is fetched.
+    let grib = match decoder.chain().grib() {
+        Some(_) => Some(grib.ok_or_else(crate::grib::no_grib_decoder)?),
+        None => None,
+    };
     let chunk_shape = grid.chunk_shape();
     let chunk_len = element_count(chunk_shape)?;
     let fill = meta.fill_value();
@@ -1413,7 +1468,9 @@ fn read<O: ObjectSource>(
         let Some(stored) = objects.get(key)? else {
             continue;
         };
-        let block = if decoder.is_sharded() {
+        let block = if let Some(grib) = grib {
+            decoder.decode_grib(&stored, grib)?
+        } else if decoder.is_sharded() {
             shard_block(&decoder, &stored, chunk_shape, fill)?
         } else {
             decoder
@@ -1486,6 +1543,7 @@ fn read<O: ObjectSource>(
     _objects: &O,
     _array: &StoredArray,
     _region: &[Range<u64>],
+    _grib: Grib,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     Err(no_codecs())
 }

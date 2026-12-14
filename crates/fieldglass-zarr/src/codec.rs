@@ -28,6 +28,7 @@
 
 use crate::dtype::{DType, Endian, ScalarKind};
 use crate::fixedscaleoffset::FixedScaleOffset;
+use crate::grib::GribCodec;
 use crate::shard::Sharding;
 use crate::{blosc, crc32c, deflate, lz4, shuffle, zstd};
 use fieldglass_core::FieldglassError;
@@ -107,6 +108,13 @@ pub enum Codec {
     /// [`Sharding`](Self::Sharding) is, so that every other step stays as
     /// small as it was.
     FixedScaleOffset(Box<FixedScaleOffset>),
+    /// kerchunk's `grib` codec (#2065): the stored chunk is one whole GRIB
+    /// message, which a [`GribDecode`](crate::GribDecode) the caller hands
+    /// in turns into the array's values or the grid's coordinates. It stands
+    /// alone in its chain: [`ChunkDecoder`](crate::ChunkDecoder) refuses one
+    /// beside any other codec. Read from a Zarr v2 array's `filters` and from
+    /// a v3 `codecs` list. Boxed, as [`Sharding`](Self::Sharding) is.
+    Grib(Box<GribCodec>),
 }
 
 /// What numcodecs' `Shuffle` does with no `elementsize`: `__init__(elementsize=4)`,
@@ -151,6 +159,13 @@ impl Codec {
                         })?,
                 },
             }),
+            // kerchunk writes it as the one filter, with no compressor, but
+            // the chain is checked for that where it is assembled, so the
+            // refusal can say what else it found.
+            "grib" => Ok(Self::Grib(Box::new(GribCodec::from_options(
+                Some(value),
+                true,
+            )?))),
             // Read by `CodecChain::from_v2` from the filters, where the
             // element type it is handed is known (#1823). As the compressor,
             // which must be bytes→bytes, it is refused.
@@ -223,6 +238,9 @@ impl Codec {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Self::Transpose { order })
             }
+            "grib" => Ok(Self::Grib(Box::new(GribCodec::from_options(
+                config, false,
+            )?))),
             "sharding_indexed" => Ok(Self::Sharding(Box::new(Sharding::from_v3(
                 config.ok_or_else(|| {
                     FieldglassError::Parse(
@@ -244,7 +262,7 @@ impl Codec {
 fn unsupported(name: &str, kind: &str, also: &str) -> FieldglassError {
     FieldglassError::UnsupportedSection(format!(
         "Zarr {kind} {name} is not decoded (blosc, zlib, gzip, zstd, lz4, shuffle, \
-         bytes, transpose, crc32c and sharding_indexed are{also})",
+         bytes, transpose, crc32c, sharding_indexed and kerchunk's grib are{also})",
         name = quoted(name)
     ))
 }
@@ -379,6 +397,19 @@ impl CodecChain {
             .any(|step| matches!(step, Codec::FixedScaleOffset(_)))
     }
 
+    /// kerchunk's `grib` codec, when it is this chain's one step (#2065).
+    ///
+    /// A chain that holds it beside another codec answers `None` here, and
+    /// [`ChunkDecoder::from_metadata`](crate::ChunkDecoder::from_metadata)
+    /// refuses that chain.
+    #[must_use]
+    pub fn grib(&self) -> Option<&GribCodec> {
+        match self.steps.as_slice() {
+            [Codec::Grib(codec)] => Some(codec),
+            _ => None,
+        }
+    }
+
     /// The `sharding_indexed` codec at the end of this chain, if there is one.
     ///
     /// Only a sharding codec with nothing after it makes the array's chunks
@@ -507,6 +538,10 @@ impl CodecChain {
         self.steps.iter().find_map(|step| match step {
             Codec::Bytes { endian } => *endian,
             Codec::Sharding(spec) => spec.inner_endian(),
+            // The decode hands back numbers, not bytes, so no stored order
+            // reaches them; little is the one `read_values` is then never
+            // asked to apply.
+            Codec::Grib(_) => Some(Endian::Little),
             _ => None,
         })
     }
@@ -700,6 +735,9 @@ fn undo(
             // undoes the filters between the runs. Nothing else hands one
             // here: a sharding codec has none on either side.
             Codec::FixedScaleOffset(filter) => filter.decode(&data)?,
+            // A GRIB message decodes through `ChunkDecoder::decode_grib`,
+            // which is handed the decoder this crate does not have.
+            Codec::Grib(_) => return Err(crate::grib::no_grib_decoder()),
         };
     }
     Ok(data)
@@ -732,6 +770,7 @@ pub(crate) fn check_after_sharding(after: &[Codec]) -> Result<(), FieldglassErro
                 | Codec::Transpose { .. }
                 | Codec::Sharding(_)
                 | Codec::FixedScaleOffset(_)
+                | Codec::Grib(_)
         )
     }) {
         Some(step) => Err(FieldglassError::Parse(format!(
@@ -755,7 +794,7 @@ const CHAIN_SLACK: usize = 4096;
 
 impl Codec {
     /// The codec's name as the metadata spells it, for a refusal.
-    fn name(&self) -> &'static str {
+    pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Blosc => "`blosc`",
             Self::Zlib => "`zlib`",
@@ -768,6 +807,7 @@ impl Codec {
             Self::Transpose { .. } => "`transpose`",
             Self::Sharding(_) => "`sharding_indexed`",
             Self::FixedScaleOffset(_) => "`fixedscaleoffset`",
+            Self::Grib(_) => "`grib`",
         }
     }
 
@@ -807,6 +847,9 @@ impl Codec {
             Self::FixedScaleOffset(filter) => len
                 .div_ceil(filter.dtype.size as u64)
                 .saturating_mul(filter.astype.size as u64),
+            // Never a step a byte chain undoes: `undo` refuses it, and
+            // `ChunkDecoder` admits it only alone.
+            Self::Grib(_) => len,
         }
     }
 }
