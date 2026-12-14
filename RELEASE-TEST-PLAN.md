@@ -972,7 +972,7 @@ test sees is the panel's own toggles.
 
 ---
 
-## 13. A file opens as one tab, with its fields listed beside the map (#1055)
+## 14. A file opens as one tab, with its fields listed beside the map (#1055)
 
 Which page opens, what a pick keeps, the keyboard and Open in New Panel are
 held by `extension/src/test/suite/one-editor.test.ts`; the list's markup by
@@ -1035,7 +1035,7 @@ Zarr store **`F: crates/fieldglass-zarr/tests/fixtures/stores/cf_v2`**
 
 ---
 
-## 14. A variable this build can't read is shown, not hidden (#1136)
+## 15. A variable this build can't read is shown, not hidden (#1136)
 
 Which variables are marked, and with what, is held by
 `crates/fieldglass/tests/unreadable_variables.rs`, the conformance cases
@@ -1067,7 +1067,7 @@ doesn't decode; `field` reads.
 
 ---
 
-## 15. Views come back after a window reload (#1065)
+## 16. Views come back after a window reload (#1065)
 
 `extension/src/test/suite/view-reload.test.ts` opens panels and editors again
 the way VS Code does after a reload, from the state the page saved, and holds
@@ -1124,7 +1124,7 @@ tripolar grid that takes seconds to draw on an orthographic map).
 
 ---
 
-## 16. An ICON field with its CLAT and CLON in the file is drawn (#420)
+## 17. An ICON field with its CLAT and CLON in the file is drawn (#420)
 
 Pairing, the four-part match, the refusals and the placed probe are held by
 `crates/fieldglass/tests/unstructured_attach.rs`, both hosts by the conformance
@@ -1156,7 +1156,7 @@ suite's `icon_attached` subject, and the render panel by
       and the conformance suite's `icon_attached` and `attach_grid` cases;
       what no test sees is that the map looks right.
 
-## 16. A zipped Zarr store opens in the editor (#2066)
+## 18. A zipped Zarr store opens in the editor (#2066)
 
 That the archive reads as its unzipped store does, value by value, is held by
 `crates/fieldglass-zarr/tests/zipped_stores.rs` and
@@ -1191,7 +1191,7 @@ left out) and `sub/inner`.
 
 ---
 
-## 17. 16-bit floats are drawn, HDF5 and GeoTIFF (#2064)
+## 19. 16-bit floats are drawn, HDF5 and GeoTIFF (#2064)
 
 The HDF5 values, both byte orders, the chunked fill and the `_FillValue` mask
 are held by `crates/fieldglass-netcdf/tests/hdf5_float16.rs` against h5py,
@@ -1231,7 +1231,7 @@ the floating-point predictor; the sea is no-data.
 
 ---
 
-## 18. A HEALPix grid stated off 45° is drawn turned, and says so (#2061, #2103)
+## 20. A HEALPix grid stated off 45° is drawn turned, and says so (#2061, #2103)
 
 That every point of the resample grid reads the pixel healpy puts there is
 held by `crates/fieldglass-grib2/tests/healpix_rotation.rs`, and the probe by
@@ -1268,7 +1268,7 @@ to south and eastward along each ring.
 
 ---
 
-## 19. Open Zarr Store from the Explorer menu (#2063)
+## 21. Open Zarr Store from the Explorer menu (#2063)
 
 `extension/src/test/suite/zarr-store.test.ts` holds that the command given a
 folder opens it without the picker, and that the menu entry is contributed for
@@ -1292,7 +1292,7 @@ folder opens it without the picker, and that the menu entry is contributed for
 
 ---
 
-## 20. Open in Fieldglass from the Explorer menu for TIFF files (#1980)
+## 22. Open in Fieldglass from the Explorer menu for TIFF files (#1980)
 
 `extension/src/test/suite/geotiff.test.ts` holds that the command given a
 file opens it in the TIFF editor, that a selection opens each TIFF in it and
@@ -1327,7 +1327,7 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
 
 ---
 
-## 21. A grid round every longitude opens centered on the prime meridian (#2058)
+## 23. A grid round every longitude opens centered on the prime meridian (#2058)
 
 That the boxes are -180° to 180° is held by
 `crates/fieldglass/tests/lookup_grid_extent.rs` on these fixtures, and the
@@ -1393,7 +1393,7 @@ test sees is the first view the extension draws from that box.
   ICON work belongs to; neither changes what a user sees beyond section 12.
 - **#1987, cited by the #420 entry.** It is the extension's Choose grid file...
   picker, still to come; the entry names it only to say the extension can't
-  pick CLAT and CLON from their own files yet. Section 16 covers what #420
+  pick CLAT and CLON from their own files yet. Section 17 covers what #420
   changes in the extension.
 - **#1988, an ICON grid NetCDF file as the coordinates.** API only until
   #1987: the extension has no way yet to hand a file to `attachGrid`.
@@ -1497,9 +1497,11 @@ test sees is the first view the extension draws from that box.
   `axisValues`.
 - **#1061, `unsupported` for a section Fieldglass doesn't read.** Mostly a
   change to the code a thrown error carries, which the extension does not
-  show: it prints the error's `.message`, which is unchanged except that an
-  error that moved between kinds starts `parse error:` where it said
-  `unsupported:`, or the other way round. Two things do show. The
+  show: it prints the error's `.message`, whose prefix changed: every
+  `unsupported` error now starts `unsupported:` where it said `unsupported
+  section:` (#2057), and an error that moved between kinds starts
+  `parse error:` where it said `unsupported section:`, or the other way
+  round. Two things do show. The
   extension branches on `unsupported` for a variable with a dimension of
   length 0, so a compare whose other variable has such a dimension, and whose
   failure is a filter or layout Fieldglass doesn't read, now says "nothing to
