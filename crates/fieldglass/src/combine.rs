@@ -463,7 +463,7 @@ mod tests {
     fn the_op_vocabulary_is_cores_own_list() {
         let ops = combine_ops();
         assert_eq!(ops.len(), CombineOp::ALL.len());
-        for (info, op) in ops.iter().zip(CombineOp::ALL) {
+        for (info, op) in ops.iter().zip(CombineOp::ALL.iter().copied()) {
             assert_eq!(info.value, op.as_str());
             assert_eq!(info.label, op.label());
             assert_eq!(CombineOp::from_wire(&info.value), Some(op));
@@ -474,7 +474,7 @@ mod tests {
     /// message that names all five — the message both hosts now report.
     #[test]
     fn an_unknown_op_is_refused_by_name() {
-        for op in CombineOp::ALL {
+        for op in CombineOp::ALL.iter().copied() {
             assert_eq!(op_from_wire(op.as_str()), Ok(op));
         }
         let e = op_from_wire("product").expect_err("not an op");
