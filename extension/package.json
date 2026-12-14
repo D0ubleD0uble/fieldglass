@@ -143,6 +143,11 @@
     "menus": {
       "explorer/context": [
         {
+          "command": "fieldglass.openZarrStore",
+          "when": "explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.zarr$/i",
+          "group": "navigation@50"
+        },
+        {
           "command": "fieldglass.openInFieldglass",
           "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.tiff?$/i",
           "group": "navigation@51"
