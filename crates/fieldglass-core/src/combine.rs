@@ -77,7 +77,7 @@ impl CombineOp {
     /// validation set, and the tests all derive their op vocabulary from here
     /// rather than repeating it — a new op added to the enum flows out
     /// automatically.
-    pub const ALL: [CombineOp; 5] = [
+    pub const ALL: &'static [CombineOp] = &[
         CombineOp::Difference,
         CombineOp::ReverseDifference,
         CombineOp::Sum,
@@ -115,7 +115,11 @@ impl std::str::FromStr for CombineOp {
     /// [`UnknownName`](crate::UnknownName) that suggests the nearest tag.
     fn from_str(tag: &str) -> Result<Self, Self::Err> {
         Self::from_wire(tag).ok_or_else(|| {
-            crate::UnknownName::new("combine op", tag, &Self::ALL.map(|op| op.as_str()))
+            crate::UnknownName::new(
+                "combine op",
+                tag,
+                &Self::ALL.iter().map(|op| op.as_str()).collect::<Vec<_>>(),
+            )
         })
     }
 }
@@ -161,6 +165,16 @@ pub fn combine_cell(a: Option<f64>, b: Option<f64>, op: CombineOp) -> Option<f64
 
 #[cfg(test)]
 mod tests {
+    // `ALL` is a slice: a count in its type would make a new variant a
+    // breaking change (#2082). The bound is on the exact type, so an
+    // array, which `&[T]` would accept by coercion, fails to compile.
+    const _: () = {
+        trait Slice {}
+        impl<E> Slice for &'static [E] {}
+        const fn pin<S: Slice + Copy>(_: S) {}
+        pin(CombineOp::ALL);
+    };
+
     use super::*;
 
     #[test]
@@ -252,7 +266,7 @@ mod tests {
 
     #[test]
     fn wire_tags_round_trip() {
-        for op in CombineOp::ALL {
+        for op in CombineOp::ALL.iter().copied() {
             assert_eq!(CombineOp::from_wire(op.as_str()), Some(op));
         }
         assert_eq!(CombineOp::from_wire("product"), None);
@@ -270,7 +284,7 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn the_serde_tag_is_the_wire_tag() {
-        for op in CombineOp::ALL {
+        for &op in CombineOp::ALL {
             let json = serde_json::to_string(&op).expect("serializes");
             assert_eq!(json, format!("\"{}\"", op.as_str()), "{op:?}");
             let back: CombineOp = serde_json::from_str(&json).expect("round trips");
@@ -287,7 +301,7 @@ mod tests {
         // unique wire tag and menu label.
         let mut tags = std::collections::HashSet::new();
         let mut labels = std::collections::HashSet::new();
-        for op in CombineOp::ALL {
+        for &op in CombineOp::ALL {
             assert!(!op.as_str().is_empty(), "{op:?} has an empty wire tag");
             assert!(!op.label().is_empty(), "{op:?} has an empty label");
             assert!(

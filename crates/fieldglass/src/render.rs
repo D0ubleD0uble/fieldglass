@@ -5776,7 +5776,7 @@ mod resolved_options_tests {
         );
         // Every preset of the right kind is taken, and none is refused for a
         // target that reads no preset.
-        for p in ProjectionPreset::ALL {
+        for p in ProjectionPreset::ALL.iter().copied() {
             let polar = matches!(p, ProjectionPreset::North | ProjectionPreset::South);
             let target = if polar {
                 "polar_stereographic"
@@ -5804,11 +5804,11 @@ mod resolved_options_tests {
                 assert_eq!(serde_json::from_value::<T>(wire).expect("reads"), v);
             }
         }
-        check(&Projection::ALL, Projection::as_str);
-        check(&ProjectionPreset::ALL, ProjectionPreset::as_str);
-        check(&Orientation::ALL, Orientation::as_str);
-        check(&crate::ComponentFrame::ALL, crate::ComponentFrame::as_str);
-        check(&crate::Dtype::ALL, crate::Dtype::as_str);
+        check(Projection::ALL, Projection::as_str);
+        check(ProjectionPreset::ALL, ProjectionPreset::as_str);
+        check(Orientation::ALL, Orientation::as_str);
+        check(crate::ComponentFrame::ALL, crate::ComponentFrame::as_str);
+        check(crate::Dtype::ALL, crate::Dtype::as_str);
     }
 
     /// The analysis choices typed in slice 2 of #1075: each name a host sends
@@ -5862,10 +5862,10 @@ mod resolved_options_tests {
         // Every name each vocabulary lists reads back as itself.
         #[cfg(feature = "analysis")]
         {
-            for v in CsvFormat::ALL {
+            for v in CsvFormat::ALL.iter().copied() {
                 assert_eq!(v.as_str().parse::<CsvFormat>(), Ok(v));
             }
-            for v in crate::ReadB::ALL {
+            for v in crate::ReadB::ALL.iter().copied() {
                 assert_eq!(v.as_str().parse::<crate::ReadB>(), Ok(v));
             }
         }
