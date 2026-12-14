@@ -123,7 +123,15 @@ pub use gds::{
     SpaceViewTemplate, SphericalHarmonicTemplate, TransverseMercatorTemplate, UnstructuredTemplate,
 };
 pub use ids::IdentificationSection;
-pub use is::{INDICATOR_SECTION_LEN, IndicatorSection, parse_indicator};
+pub use is::IndicatorSection;
+// The §0 parser and its length are `pub` for one sibling, hidden from the docs
+// and not part of this crate's API (#2085): the `fieldglass` crate's
+// `Session::decode_display_prefix` reads §0 to tell a whole message from a
+// prefix of one. The umbrella is published, so `pub(crate)` would cut it off;
+// it pins this crate's exact version, so it can rely on an item outside the
+// API. A caller reads a message's §0 through `Grib2Message::is`.
+#[doc(hidden)]
+pub use is::{INDICATOR_SECTION_LEN, parse_indicator};
 pub use pds::{
     ConstituentTemplate, EnsembleBlock, FixedSurface, HorizontalProductCommon,
     ProductDefinitionSection, ProductTemplate, ScaledLimit, SharedLayoutTemplate,

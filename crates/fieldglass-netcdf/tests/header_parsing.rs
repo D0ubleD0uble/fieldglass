@@ -90,20 +90,20 @@ fn hdf5_fixture_probes_to_a_versioned_superblock() {
         NetcdfBacking::Hdf5(probe) => {
             // Versions 0..=3 are the only documented superblock layouts.
             assert!(
-                probe.superblock_version <= 3,
+                probe.superblock_version() <= 3,
                 "got superblock version {}",
-                probe.superblock_version
+                probe.superblock_version()
             );
             // Practical files use 8-byte offsets and lengths.
             assert!(
-                probe.offset_size == 4 || probe.offset_size == 8,
+                probe.offset_size() == 4 || probe.offset_size() == 8,
                 "got offset_size {}",
-                probe.offset_size
+                probe.offset_size()
             );
             assert!(
-                probe.length_size == 4 || probe.length_size == 8,
+                probe.length_size() == 4 || probe.length_size() == 8,
                 "got length_size {}",
-                probe.length_size
+                probe.length_size()
             );
         }
         _ => panic!("expected HDF5 backing for the NetCDF-4 fixture"),

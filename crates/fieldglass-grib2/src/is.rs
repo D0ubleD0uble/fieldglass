@@ -1,6 +1,7 @@
 use fieldglass_core::FieldglassError;
 
 /// Length, in bytes, of the GRIB2 Indicator Section (Section 0).
+#[doc(hidden)]
 pub const INDICATOR_SECTION_LEN: usize = 16;
 
 /// Trailing 4-byte End Section "7777" marker.
@@ -35,6 +36,7 @@ pub struct IndicatorSection {
 ///
 /// Returns an error if the slice is shorter than 16 bytes, the magic bytes
 /// don't match `GRIB`, or the edition byte isn't `2`.
+#[doc(hidden)]
 pub fn parse_indicator(bytes: &[u8]) -> Result<IndicatorSection, FieldglassError> {
     if bytes.len() < INDICATOR_SECTION_LEN {
         return Err(FieldglassError::Parse(format!(
