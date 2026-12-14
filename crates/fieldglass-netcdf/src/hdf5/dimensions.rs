@@ -139,7 +139,7 @@ pub struct UnsupportedVariable {
     pub name: String,
     /// Why it was skipped, or, in [`AttributesNotRead::undecodable`], why a
     /// read of it fails, as the decoder phrased it (e.g.
-    /// `"unsupported section: HDF5 datatype class 6 (compound)"`, or the
+    /// `"unsupported: HDF5 datatype class 6 (compound)"`, or the
     /// `"HDF5 filter id 6 is not supported …"` a scale-offset dataset gives).
     pub reason: String,
     /// Why, as a code a host can word for itself (#1129). In
@@ -302,8 +302,8 @@ impl AttributesNotRead {
     /// filter this build does not decode, such as HDF5's n-bit or
     /// scale-offset, or an szip whose parameters it does not take. Each is still in
     /// [`Hdf5Metadata::variables`] and the view, so every index is as it
-    /// was; a host should not offer to draw one, and should show it with
-    /// the variables it does not decode.
+    /// was; a host should not offer to draw one, and should show it in its
+    /// place, saying why it can't be read.
     ///
     /// Found from each dataset's header and, for a filter it may refuse, the
     /// first block of its chunk index, without reading a chunk. A variable

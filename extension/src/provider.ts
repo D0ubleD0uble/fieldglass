@@ -17,6 +17,7 @@ import {
   cutAtCharacter,
   formatByteSize,
   inventoryHtml,
+  reasonLine,
   type Inventory,
   type InventoryRow,
   type InventorySection,
@@ -4424,9 +4425,9 @@ function renderContentsBody(inv: Inventory): string {
     }
     if (section.rows.length === 0) continue;
     const rows = section.rows.map((r) => {
-      const why = r.reason == null ? "" : escapeHtml(`Can't be drawn: ${r.reason}`);
-      const full = r.reasonTitle && r.reasonTitle !== r.reason
-        ? `<div class="contents-reason">${escapeHtml(r.reasonTitle)}</div>`
+      const why = r.reason == null ? "" : escapeHtml(reasonLine(r));
+      const full = r.fullReason && r.fullReason !== r.reason
+        ? `<div class="contents-reason">${escapeHtml(r.fullReason)}</div>`
         : "";
       return `
       <tr class="contents-row">
@@ -4567,9 +4568,22 @@ function renderDatasetBody(d: DatasetMeta): string {
       const notReadLine = notRead
         ? `<div class="render-legend attrs-not-read">${escapeHtml(notRead)}</div>`
         : "";
+      // A variable this build cannot read is listed with the others, and
+      // says so as the editor's list does, with the read's refusal in full
+      // under it, as text rather than a tooltip (#2057).
+      const unreadableLines = v.unreadable
+        ? `<div class="render-legend unreadable-mark">${escapeHtml(reasonLine({
+          target: null,
+          name: v.name,
+          meta: "",
+          reason: unreadableReason(v.unreadable.cause),
+          fullReason: v.unreadable.reason,
+          details: [],
+        }))}</div><div class="render-legend unreadable-reason">${previewAttr(v.unreadable.reason)}</div>`
+        : "";
       return `
       <tr>
-        <td>${escapeHtml(v.name)}</td>
+        <td>${escapeHtml(v.name)}${unreadableLines}</td>
         <td>${escapeHtml(v.ncType)}</td>
         <td>${previewAttr(v.units || "—")}</td>
         <td>${dims}</td>
@@ -4808,9 +4822,14 @@ export function sliceInventory(
   const byName = new Map(drawable.map((v) => [v.name, v]));
   const reasons = new Map<string, string>();
   for (const u of read(() => handle.undrawable())) reasons.set(u.name, u.reason);
-  // A variable a read cannot decode is still listed, and its read's refusal
-  // is why it can't be drawn (#1855).
-  for (const u of read(() => handle.undecodable())) reasons.set(u.name, u.reason);
+  // A variable a read cannot decode is still listed (#1855), and marked with
+  // the codec by name (#1136). The handle's list names a coordinate or other
+  // array the picker does not offer as well as a variable, so each is marked
+  // from it, whatever section it is in, on a NetCDF file and a Zarr store
+  // alike (#2057).
+  const undecodable = new Map(read(() => handle.undecodable()).map((u) => [u.name, u]));
+  const unreadableOf = (name: string): { reason: string; cause: LeftOutCause } | null =>
+    byName.get(name)?.unreadable ?? undecodable.get(name) ?? null;
   const metas = new Map((dataset?.variables ?? []).map((v) => [v.name, v]));
   // The file's own order where it has one, else the handle's.
   const names = dataset
@@ -4832,8 +4851,8 @@ export function sliceInventory(
     for (const a of meta?.attributes ?? []) details.push([a.name, a.value]);
     // Listed, but a variable this build cannot read offers no Draw button:
     // every render of it would fail. It says which codec, and the read's
-    // refusal is the tooltip (#1136).
-    const unreadable = info?.unreadable ?? null;
+    // refusal is in its Details (#1136, #2057).
+    const unreadable = unreadableOf(name);
     const drawn = info && !unreadable ? info : undefined;
     const row: InventoryRow = {
       target: drawn ? { kind: "variable", index: drawn.index } : null,
@@ -4846,7 +4865,7 @@ export function sliceInventory(
       reason: unreadable
         ? unreadableReason(unreadable.cause)
         : info ? null : reasons.get(name) ?? "this array can't be drawn.",
-      reasonTitle: unreadable?.reason ?? null,
+      fullReason: unreadable?.reason ?? null,
       details,
       note: noteLine(meta?.attributesNotRead ?? null),
     };
@@ -4865,16 +4884,14 @@ export function sliceInventory(
   for (const u of leftOut) {
     if (seen.has(u.name)) continue;
     seen.add(u.name);
-    // A NetCDF-4 file's description lists a variable this build cannot
-    // read with the ones it does not decode, so it is said here, as its
-    // variable's row would say it (#1136).
-    const unreadable = byName.get(u.name)?.unreadable ?? null;
+    // Marked as a variable's row is, should one of these be unreadable too.
+    const unreadable = unreadableOf(u.name);
     notRead.push({
       target: null,
       name: u.name,
       meta: "",
       reason: unreadable ? unreadableReason(unreadable.cause) : u.reason,
-      reasonTitle: unreadable?.reason ?? null,
+      fullReason: unreadable?.reason ?? null,
       details: [],
     });
   }
