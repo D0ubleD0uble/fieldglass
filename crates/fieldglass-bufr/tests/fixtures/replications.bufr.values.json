@@ -1,0 +1,11 @@
+{
+ "messages": [
+  {"name":"fixed replication, nested (ECC-971)","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[7004,85000],[12101,280.1],[12101,279.1],[7004,70000],[12101,270.1],[12101,269.1],[12103,260.5]]]},
+  {"name":"delayed replication: 0 31 000, 0 31 001 and 0 31 002","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[31000,1],[12101,280.5],[31001,3],[7004,100000],[7004,85000],[7004,70000],[31002,5],[11001,10],[11001,20],[11001,30],[11001,40],[11001,50]]]},
+  {"name":"a descriptor after a delayed replication in one sequence (ECC-2195)","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[2032,1],[8034,2],[31002,2],[7065,100000],[8080,1],[33050,1],[22045,290.125],[8080,2],[33050,1],[7065,200000],[8080,3],[33050,2],[22045,289.5],[8080,4],[33050,2],[8034,3]]]},
+  {"name":"a delayed factor of 0, then more descriptors (ECC-2300)","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[31001,0],[7004,85000],[12103,270.5]]]},
+  {"name":"nested delayed replications, an inner factor 0 (ECC-2153)","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[31001,3],[7004,100000],[31001,2],[12101,280.1],[12101,280.2],[7004,85000],[31001,0],[7004,70000],[31001,1],[12101,270.1],[12103,250.5]]]},
+  {"name":"three levels of delayed replication, the innermost 0 under a middle 1 (ECC-2153)","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[31001,2],[7004,100000],[31001,1],[12101,280.1],[31001,0],[7004,85000],[31001,1],[12101,270.1],[31001,1],[12103,260.5],[11001,90]]],"eccodes_2_34_1_jf":[[[31001,2],[7004,100000],[31001,1],[12101,280.1],[31001,0],[11001,265]]]},
+  {"name":"three subsets, with their own delayed factors, and 2 01 left in force at the end","built_by":"eccodes 2.48.0","values_from":"eccodes 2.48.0","subsets":[[[31001,2],[12101,280.1],[12101,280.2],[7004,100000],[12103,250.5]],[[31001,0],[7004,85000],[12103,251.5]],[[31001,1],[12101,270.1],[7004,70000],[12103,252.5]]]}
+ ]
+}

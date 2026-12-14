@@ -29,7 +29,7 @@ flowchart TD
     zarr["fieldglass-zarr<br/><i>array metadata + chunk codecs, decode only, no I/O</i>"]
     aec["fieldglass-aec<br/><i>CCSDS 121.0 (AEC) decoder; no workspace dependencies</i>"]
     geotiff["fieldglass-geotiff<br/><i>TIFF / BigTIFF / GeoTIFF structure and block decode, codecs behind a feature</i>"]
-    bufr["fieldglass-bufr<br/><i>WMO BUFR message scan, sections 0 to 3, descriptor expansion, and tables B, C, D and code tables</i>"]
+    bufr["fieldglass-bufr<br/><i>WMO BUFR message scan, sections 0 to 3, descriptor expansion, uncompressed decode, and tables B, C, D and code tables</i>"]
 
     wasm --> fieldglass
     fieldglass --> grib1
@@ -271,9 +271,11 @@ which the reader needs and so sits behind, and the code and flag tables in
 by the master table version a message names
 ([ADR-0020](../decisions/0020-bufr-reads-as-features-and-reports.md) decision
 2). Tables are compiled-in data, so they add no dependency, and
-`cargo tree -p fieldglass-bufr` shows only `core`. Decoding section 4 is #1995
-and #1996, and the umbrella takes the crate behind a `bufr` feature (#1997),
-with `default-features = false` and the features each host wants named.
+`cargo tree -p fieldglass-bufr` shows only `core`. It decodes section 4 of an
+uncompressed message one subset at a time (#1995), through the same operator
+state the expansion checks the descriptors with; compressed messages are
+#1996. The umbrella takes the crate behind a `bufr` feature (#1997), with
+`default-features = false` and the features each host wants named.
 
 **`grib2 --> aec` and `netcdf --> aec` are codec edges, not format crates
 depending on another.**
