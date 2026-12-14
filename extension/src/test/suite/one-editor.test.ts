@@ -304,6 +304,18 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       await panel.waitSent(drawnOrRefused, 0, "the first answer");
       const row = (i: number) => `#inventory button.inv-draw[data-message-index="${i}"]`;
       const from = panel.sent.length;
+      // The order the provider heard the page's requests and sent its
+      // answers in, which neither list keeps alone.
+      const heard: Array<{ asked?: Msg; answered?: Msg }> = [];
+      const record = (list: Msg[], entry: (m: Msg) => { asked?: Msg; answered?: Msg }) => {
+        const push = list.push.bind(list);
+        list.push = (...ms: Msg[]) => {
+          for (const m of ms) heard.push(entry(m));
+          return push(...ms);
+        };
+      };
+      record(panel.received, (m) => ({ asked: m }));
+      record(panel.sent, (m) => ({ answered: m }));
       // Both clicks in one turn of the page, before either is answered.
       await panel.drive([{ selector: row(1), click: true }, { selector: row(2), click: true }]);
       const drawn = await panel.waitSent((m) => isType("gridReady")(m) && m.messageIndex === 2, from, "message 2 drawn");
@@ -311,7 +323,18 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       // Long enough for an answer to the first to have come.
       await panel.pageTimer(500);
       const answers = panel.sent.slice(from).filter(drawnOrRefused);
-      assert.deepStrictEqual(answers.map((m) => [m.type, m.messageIndex]), [["gridReady", 2]], "only the second is answered");
+      assert.strictEqual(answers[answers.length - 1], drawn, "the second is answered last");
+      // The first is not answered once the second has reached the provider,
+      // which drops it then. It may be drawn before, as `answerToRender`
+      // says an older answer may: the two picks reach the provider as two
+      // messages, and the full suite on VS Code 1.85 saw the first answered
+      // as well. The page drops that answer by its seq, as below (#2125).
+      const second = heard.findIndex((e) => e.asked?.seq === drawn.seq);
+      assert.ok(second >= 0, "the second request is heard");
+      for (const early of answers.slice(0, -1)) {
+        assert.strictEqual(early.messageIndex, 1, "only the first is answered besides");
+        assert.ok(heard.findIndex((e) => e.answered === early) < second, "and only before the second is heard");
+      }
       const state = await panel.drive([]);
       assert.match(state.title, /^Message 2\b/);
       assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [false, false, true]);

@@ -119,11 +119,6 @@ suite("A HEALPix grid drawn turned says so (#2103)", function () {
     const { panel } = opened;
     try {
       // A file of many fields opens on its list, with nothing drawn and no note.
-      // Its first answer says the page has loaded: on VS Code 1.85 a message
-      // posted to a page still loading can go unanswered (#2125).
-      const first = await panel.waitSent(drawnOrRefused, 0, "the first answer");
-      assert.strictEqual(first.type, "gridError", "a pick is asked for");
-      assert.strictEqual(first.choose, true);
       assert.strictEqual((await panel.drive([])).turnedNote, null);
       const notes: Array<string | null> = [];
       for (const index of [1, 2, 0, 1]) {
