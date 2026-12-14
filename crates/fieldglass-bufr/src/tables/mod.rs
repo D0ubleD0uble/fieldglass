@@ -37,10 +37,17 @@
 #[cfg(feature = "wmo-tables")]
 mod tables_eccodes;
 #[cfg(feature = "wmo-tables")]
+mod tables_local;
+#[cfg(feature = "wmo-tables")]
 mod tables_wmo;
 
 #[cfg(feature = "code-tables")]
 mod tables_code_flag;
+
+#[cfg(feature = "wmo-tables")]
+use std::collections::HashMap;
+#[cfg(feature = "wmo-tables")]
+use std::sync::Arc;
 
 pub use crate::descriptor::Descriptor;
 #[cfg(feature = "wmo-tables")]
@@ -107,17 +114,57 @@ pub enum ValueKind {
 
 /// One Table B element: what a descriptor `0 XX YYY` names and how to read
 /// its value.
+///
+/// The definition is the WMO's, a bundled local table's (see
+/// [`local_table`]), or one a file's own tables message gave; see
+/// [`is_local`](Self::is_local).
 #[cfg(feature = "wmo-tables")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Element {
     descriptor: Descriptor,
     kind: ValueKind,
     scale: i8,
-    reference: i32,
+    reference: i64,
     width: u16,
-    name: &'static str,
-    unit: &'static str,
+    name: Text,
+    unit: Text,
+    local: bool,
+}
+
+/// A table's text: compiled in, or read from a file's tables message.
+#[cfg(feature = "wmo-tables")]
+#[derive(Debug, Clone)]
+enum Text {
+    Static(&'static str),
+    Shared(Arc<str>),
+}
+
+#[cfg(feature = "wmo-tables")]
+impl Text {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Static(text) => text,
+            Self::Shared(text) => text,
+        }
+    }
+}
+
+#[cfg(feature = "wmo-tables")]
+impl PartialEq for Text {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+#[cfg(feature = "wmo-tables")]
+impl Eq for Text {}
+
+#[cfg(feature = "wmo-tables")]
+impl std::hash::Hash for Text {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
 }
 
 #[cfg(feature = "wmo-tables")]
@@ -128,14 +175,21 @@ impl Element {
     }
 
     /// The element's name, as the table words it.
-    pub fn name(&self) -> &'static str {
-        self.name
+    pub fn name(&self) -> &str {
+        self.name.as_str()
     }
 
     /// The unit, as the table spells it: `K`, `m s-1`, `Code table`,
     /// `CCITT IA5`.
-    pub fn unit(&self) -> &'static str {
-        self.unit
+    pub fn unit(&self) -> &str {
+        self.unit.as_str()
+    }
+
+    /// Whether the definition is a local table's, a bundled one or a file's
+    /// own, rather than the WMO's. A local element has no code or flag table
+    /// here: [`code_table`] holds the WMO's only.
+    pub fn is_local(&self) -> bool {
+        self.local
     }
 
     /// What kind of value the element holds.
@@ -150,7 +204,7 @@ impl Element {
 
     /// The reference value, added to the stored integer before scaling.
     pub fn reference(&self) -> i64 {
-        i64::from(self.reference)
+        self.reference
     }
 
     /// The data width in bits.
@@ -174,10 +228,59 @@ const fn e(
         descriptor: d(descriptor),
         kind,
         scale,
-        reference,
+        reference: reference as i64,
         width,
-        name,
-        unit,
+        name: Text::Static(name),
+        unit: Text::Static(unit),
+        local: false,
+    }
+}
+
+/// Shorthand for the generated rows of a bundled local Table B.
+#[cfg(feature = "wmo-tables")]
+const fn le(
+    descriptor: u32,
+    kind: ValueKind,
+    scale: i8,
+    reference: i32,
+    width: u16,
+    name: &'static str,
+    unit: &'static str,
+) -> Element {
+    let mut element = e(descriptor, kind, scale, reference, width, name, unit);
+    element.local = true;
+    element
+}
+
+#[cfg(feature = "wmo-tables")]
+impl Element {
+    /// An element a file's tables message defines.
+    pub(crate) fn from_file(
+        descriptor: Descriptor,
+        kind: ValueKind,
+        scale: i8,
+        reference: i64,
+        width: u16,
+        name: Arc<str>,
+        unit: Arc<str>,
+    ) -> Self {
+        Self {
+            descriptor,
+            kind,
+            scale,
+            reference,
+            width,
+            name: Text::Shared(name),
+            unit: Text::Shared(unit),
+            local: true,
+        }
+    }
+
+    /// Whether `other` reads a value exactly as this does: the same kind,
+    /// scale, reference value and width.
+    pub(crate) fn same_coding(&self, other: &Element) -> bool {
+        (self.kind, self.scale, self.reference, self.width)
+            == (other.kind, other.scale, other.reference, other.width)
     }
 }
 
@@ -236,6 +339,251 @@ pub fn sequence(descriptor: Descriptor, master_table_version: u8) -> Option<&'st
         .binary_search_by_key(&descriptor, |(d, _)| *d)
         .ok()
         .map(|i| latest[i].1)
+}
+
+/// One center's local Table B and Table D, as one local table version gives
+/// them. See [`local_table`].
+#[cfg(feature = "wmo-tables")]
+#[derive(Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct LocalTable {
+    elements: &'static [Element],
+    sequences: &'static [(u32, &'static [Descriptor])],
+}
+
+/// Shorthand for the generated local tables.
+#[cfg(feature = "wmo-tables")]
+const fn local(
+    elements: &'static [Element],
+    sequences: &'static [(u32, &'static [Descriptor])],
+) -> LocalTable {
+    LocalTable {
+        elements,
+        sequences,
+    }
+}
+
+#[cfg(feature = "wmo-tables")]
+impl LocalTable {
+    /// The table's definition of the element `descriptor`, if it has one.
+    pub fn element(&self, descriptor: Descriptor) -> Option<&'static Element> {
+        let elements = self.elements;
+        elements
+            .binary_search_by_key(&descriptor, |e| e.descriptor)
+            .ok()
+            .map(|i| &elements[i])
+    }
+
+    /// The members of the table's sequence `descriptor`, if it has one.
+    pub fn sequence(&self, descriptor: Descriptor) -> Option<&'static [Descriptor]> {
+        let sequences = self.sequences;
+        sequences
+            .binary_search_by_key(&descriptor.fxxyyy(), |(d, _)| *d)
+            .ok()
+            .map(|i| sequences[i].1)
+    }
+
+    /// Every element the table defines, sorted by descriptor.
+    pub fn elements(&self) -> &'static [Element] {
+        self.elements
+    }
+
+    /// Every sequence the table defines, with its members, sorted by
+    /// descriptor.
+    pub fn sequences(&self) -> impl Iterator<Item = (Descriptor, &'static [Descriptor])> + use<> {
+        self.sequences
+            .iter()
+            .map(|(code, members)| (d(*code), *members))
+    }
+}
+
+/// The local table a message reads with when section 1 names
+/// `master_table_version`, `local_table_version`, `center` and `sub_center`,
+/// if this crate bundles it.
+///
+/// The key is eccodes' own (`definitions/bufr/section.3.def`): local table
+/// version, center and sub-center exactly, with no fallback to another
+/// sub-center, and master table version 19 apart, whose local tables are
+/// keyed by both versions. The master table version is the one the message
+/// names, not the one [`master_table_version_used`] reads it with.
+///
+/// The bundled tables are DWD's (center 78) and ECMWF's (center 98), from
+/// eccodes' definitions. `None` for any other center, and for a version or
+/// sub-center eccodes has no table for.
+///
+/// A message reads an element or sequence from its local table before the
+/// master tables, as eccodes does, where the two differ: some local tables
+/// define descriptors in the WMO's range too.
+#[cfg(feature = "wmo-tables")]
+pub fn local_table(
+    master_table_version: u8,
+    local_table_version: u8,
+    center: u16,
+    sub_center: u16,
+) -> Option<&'static LocalTable> {
+    let master = (master_table_version == 19).then_some(19);
+    let key = (master, local_table_version, center, sub_center);
+    let keys = tables_local::KEYS;
+    keys.binary_search_by_key(&key, |&(m, v, c, s, _)| (m, v, c, s))
+        .ok()
+        .map(|i| &tables_local::TABLES[keys[i].4])
+}
+
+/// Table B and Table D entries that a file's own tables messages (data
+/// category 11) define, which the messages after them read with.
+#[cfg(feature = "wmo-tables")]
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct FileTables {
+    pub(crate) elements: HashMap<Descriptor, Arc<Element>>,
+    pub(crate) sequences: HashMap<Descriptor, Vec<Descriptor>>,
+    /// The tables messages these came from: the first and last index.
+    pub(crate) messages: (usize, usize),
+    /// The center of those messages. Only that center's later messages
+    /// read with these tables.
+    pub(crate) center: u16,
+}
+
+/// Where a message's descriptors are looked up: the master tables of the
+/// version used, under a bundled local table and a file's own tables when
+/// either applies. A file's tables come first, then the local table, then
+/// the master tables.
+#[cfg(feature = "wmo-tables")]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Lookup<'t> {
+    /// The master table version used.
+    pub(crate) version: u8,
+    pub(crate) local: Option<&'static LocalTable>,
+    pub(crate) file: Option<&'t FileTables>,
+    /// The message's center, sub-center and local table version, to name
+    /// in a refusal when a local descriptor is in no table.
+    pub(crate) origin: Option<(u16, u16, u8)>,
+}
+
+#[cfg(feature = "wmo-tables")]
+impl<'t> Lookup<'t> {
+    /// The master tables of `version` alone.
+    pub(crate) fn master(version: u8) -> Self {
+        Self {
+            version,
+            local: None,
+            file: None,
+            origin: None,
+        }
+    }
+
+    /// Element `descriptor`. A local definition that reads a value exactly
+    /// as the master's does gives way to the master's, so the element keeps
+    /// the WMO's name and code table.
+    pub(crate) fn element(&self, descriptor: Descriptor) -> Option<ElementRef> {
+        let master = element(descriptor, self.version);
+        let file = self.file.and_then(|file| file.elements.get(&descriptor));
+        let local = self.local.and_then(|local| local.element(descriptor));
+        let defined: Option<&Element> = file.map(|e| &**e).or(local);
+        match (defined, master) {
+            (Some(defined), Some(master)) if defined.same_coding(master) => {
+                Some(ElementRef::Static(master))
+            }
+            (Some(_), _) => Some(match file {
+                Some(element) => ElementRef::Shared(Arc::clone(element)),
+                None => ElementRef::Static(local.expect("defined is the file's or the local's")),
+            }),
+            (None, master) => master.map(ElementRef::Static),
+        }
+    }
+
+    /// Sequence `descriptor`'s members, and which table gave them.
+    pub(crate) fn sequence(&self, descriptor: Descriptor) -> Option<(&'t [Descriptor], Source)> {
+        self.file
+            .and_then(|file| file.sequences.get(&descriptor))
+            .map(|members| (members.as_slice(), Source::File))
+            .or_else(|| {
+                self.local
+                    .and_then(|local| local.sequence(descriptor))
+                    .map(|members| (members, Source::Local))
+            })
+            .or_else(|| sequence(descriptor, self.version).map(|m| (m, Source::Master)))
+    }
+
+    /// A table, as a refusal names it: "master table version 31".
+    pub(crate) fn name(&self, source: Source) -> String {
+        match (source, self.file, self.origin) {
+            (Source::File, Some(file), _) => match file.messages {
+                (first, last) if first == last => {
+                    format!("the tables message {first} of this file")
+                }
+                (first, last) => format!("the tables messages {first} to {last} of this file"),
+            },
+            (Source::Local, _, Some((center, sub_center, version))) => {
+                format!("local table version {version} of center {center}, sub-center {sub_center}")
+            }
+            _ => format!("master table version {}", self.version),
+        }
+    }
+
+    /// The tables a refusal of a descriptor none of them defines names. For
+    /// one in the WMO's part of its table, the master table version. For
+    /// one in the part reserved for local use (`local`), the local tables
+    /// read as well, "master table version 31 or local table version 8 of
+    /// center 78, sub-center 0", or, with none to read, the local table
+    /// version this reader doesn't have.
+    pub(crate) fn names(&self, local: bool) -> String {
+        let mut text = self.name(Source::Master);
+        if local {
+            if self.file.is_some() {
+                text += &format!(" or {}", self.name(Source::File));
+            }
+            if self.local.is_some() {
+                text += &format!(" or {}", self.name(Source::Local));
+            }
+            text += ": it is reserved for local use";
+            if let Some((center, sub_center, version)) = self.origin
+                && self.local.is_none()
+                && self.file.is_none()
+            {
+                text += &format!(
+                    ", and this reader has no local table version {version} of center {center}, sub-center {sub_center}"
+                );
+            }
+        }
+        text
+    }
+}
+
+/// An element definition an entry keeps: one compiled in, or one a file's
+/// tables message gave.
+#[cfg(feature = "wmo-tables")]
+#[derive(Debug, Clone)]
+pub(crate) enum ElementRef {
+    Static(&'static Element),
+    Shared(Arc<Element>),
+}
+
+#[cfg(feature = "wmo-tables")]
+impl std::ops::Deref for ElementRef {
+    type Target = Element;
+
+    fn deref(&self) -> &Element {
+        match self {
+            Self::Static(element) => element,
+            Self::Shared(element) => element,
+        }
+    }
+}
+
+#[cfg(feature = "wmo-tables")]
+impl PartialEq for ElementRef {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+/// Which table a definition came from.
+#[cfg(feature = "wmo-tables")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Source {
+    Master,
+    Local,
+    File,
 }
 
 /// One Table C operator.

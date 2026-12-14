@@ -10,7 +10,7 @@ use crate::Descriptor;
 use crate::expand::{Expansion, Node, ReplicationCount};
 use crate::message::Refusal;
 use crate::operators::{Coding, Operators};
-use crate::tables::{self, Element};
+use crate::tables::{self, Element, ElementRef, Lookup};
 
 /// How many descriptors one subset's decode may visit: each element,
 /// operator and replication counted each time it is read, and each repetition
@@ -73,7 +73,7 @@ pub enum Entry {
 #[non_exhaustive]
 pub struct ElementEntry {
     descriptor: Descriptor,
-    element: Option<&'static Element>,
+    element: Option<ElementRef>,
     width: u32,
     scale: i32,
     reference: i64,
@@ -87,11 +87,13 @@ impl ElementEntry {
         self.descriptor
     }
 
-    /// The element's Table B entry, at the message's master table version.
-    /// `None` for 2 05's characters, and for an element the tables don't
-    /// define, which only a 2 06 before it lets the reader step over.
-    pub fn element(&self) -> Option<&'static Element> {
-        self.element
+    /// The element's Table B entry: the master table version's, or the
+    /// local one the message reads with where that defines the element (see
+    /// [`Element::is_local`]). `None` for 2 05's characters, and for an
+    /// element the tables don't define, which only a 2 06 before it lets
+    /// the reader step over.
+    pub fn element(&self) -> Option<&Element> {
+        self.element.as_deref()
     }
 
     /// The element's width in bits, with the operators in force applied:
@@ -123,14 +125,18 @@ impl ElementEntry {
     /// figure, or the entry for each flag set, bit 1 being the most
     /// significant of the element's width. Empty for an element that isn't a
     /// code or flag table, a missing value, a value its table doesn't list,
-    /// and an element whose table the WMO publishes elsewhere (see
-    /// [`tables::code_table`]).
+    /// an element whose table the WMO publishes elsewhere (see
+    /// [`tables::code_table`]), and a local element, whose code tables
+    /// aren't bundled.
     #[cfg(feature = "code-tables")]
     pub fn meanings(&self) -> Vec<&'static tables::CodeEntry> {
         use tables::{Figure, ValueKind};
-        let (Some(element), Value::Number(number)) = (self.element, &self.value) else {
+        let (Some(element), Value::Number(number)) = (self.element(), &self.value) else {
             return Vec::new();
         };
+        if element.is_local() {
+            return Vec::new();
+        }
         let Some(table) = tables::code_table(self.descriptor) else {
             return Vec::new();
         };
@@ -418,21 +424,27 @@ impl Budget {
 pub(crate) struct Decoder<'a> {
     bits: Bits<'a>,
     layout: Layout,
-    version: u8,
+    lookup: Lookup<'a>,
     ops: Operators,
     budget: Budget,
 }
 
 impl<'a> Decoder<'a> {
     /// A decoder at bit `at` of `data`, section 4 after its header, laid out
-    /// as `layout`, for a message read with master table version `version`.
+    /// as `layout`, for a message whose descriptors `lookup` finds.
     /// `spent` is what the subsets before this one visited, counted against
     /// [`MAX_MESSAGE_DESCRIPTORS`].
-    pub(crate) fn new(data: &'a [u8], at: u64, layout: Layout, version: u8, spent: u64) -> Self {
+    pub(crate) fn new(
+        data: &'a [u8],
+        at: u64,
+        layout: Layout,
+        lookup: Lookup<'a>,
+        spent: u64,
+    ) -> Self {
         Self {
             bits: Bits::new(data, at),
             layout,
-            version,
+            lookup,
             ops: Operators::default(),
             budget: Budget {
                 subset: 0,
@@ -682,11 +694,10 @@ impl<'a> Decoder<'a> {
     /// entry whatever operators are in force (Table C note 10), and never
     /// missing.
     fn factor(&mut self, descriptor: Descriptor) -> Result<ElementEntry, Refusal> {
-        let element = tables::element(descriptor, self.version);
-        let Some(element) = element else {
+        let Some(element) = self.lookup.element(descriptor) else {
             return Err(Refusal::unsupported(format!(
-                "replication factor {descriptor} is not in Table B of master table version {}",
-                self.version
+                "replication factor {descriptor} is not in Table B of {}",
+                self.lookup.names(false)
             ))
             .naming(descriptor));
         };
@@ -697,9 +708,9 @@ impl<'a> Decoder<'a> {
         let count = raw as i128 + i128::from(reference);
         Ok(ElementEntry {
             descriptor,
+            scale: element.scale(),
             element: Some(element),
             width,
-            scale: element.scale(),
             reference,
             value: Value::Number(count.max(0) as f64),
         })
@@ -710,18 +721,18 @@ impl<'a> Decoder<'a> {
         descriptor: Descriptor,
         out: &mut Vec<Entry>,
     ) -> Result<(), Refusal> {
-        let element = tables::element(descriptor, self.version);
+        let element = self.lookup.element(descriptor);
         let entry = |width, scale, reference, value| {
             Entry::Element(ElementEntry {
                 descriptor,
-                element,
+                element: element.clone(),
                 width,
                 scale,
                 reference,
                 value,
             })
         };
-        match self.ops.coding(descriptor, element)? {
+        match self.ops.coding(descriptor, element.as_deref())? {
             Coding::Number {
                 width,
                 scale,
@@ -786,12 +797,14 @@ impl<'a> Decoder<'a> {
             Coding::Skip { width } => {
                 // A character element counts its increments in octets, as
                 // when it is read.
-                let octets = element.is_some_and(|e| e.kind() == tables::ValueKind::Character);
+                let octets = element
+                    .as_ref()
+                    .is_some_and(|e| e.kind() == tables::ValueKind::Character);
                 self.skip(width, octets, descriptor)?;
                 if BUILD {
                     out.push(Entry::Element(ElementEntry {
                         descriptor,
-                        element,
+                        element: element.clone(),
                         width,
                         scale: 0,
                         reference: 0,

@@ -2,7 +2,7 @@
 //! expansion, and section 4's subsets.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use fieldglass_core::bytes::{FileCursor, find_forward, read_at, read_head};
 use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
@@ -10,7 +10,9 @@ use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLoc
 use crate::Descriptor;
 use crate::decode::{Decoder, Layout, Subset};
 use crate::expand::{self, Expansion};
+use crate::file_tables::{self, Run};
 use crate::message::{DataDescription, Identification, Message, Refusal, TypicalTime, Year};
+use crate::tables::{self, FileTables, Lookup};
 
 /// Section 0's length: `BUFR`, the total length in three octets, the edition.
 const SECTION_0_LEN: usize = 8;
@@ -138,7 +140,10 @@ impl<S: ByteSource> BufrReader<S> {
 
     /// Message `index`'s descriptors after Table D expansion, read with the
     /// master table version the message names, as
-    /// [`Identification::master_table_version_used`] resolves it.
+    /// [`Identification::master_table_version_used`] resolves it, the
+    /// bundled local table its center, sub-center and local table version
+    /// name, when there is one (see [`tables::local_table`]), and the
+    /// file's own tables it reads with (see [`Message::file_tables`]).
     ///
     /// An error when there is no list to expand, or it can't be expanded: a
     /// message whose section 3 wasn't read (see
@@ -168,10 +173,10 @@ impl<S: ByteSource> BufrReader<S> {
                 }));
             }
         };
-        let Some(version) = identification.master_table_version_used() else {
+        let Some(lookup) = lookup(identification, message.file_tables.as_deref()) else {
             return Err(located(master_table_refusal(identification).to_error()));
         };
-        expand::expand(descriptors, version)
+        expand::expand(descriptors, lookup)
             .map(|(expansion, _)| expansion)
             .map_err(|refusal| located(refusal.to_error()))
     }
@@ -229,8 +234,8 @@ impl<S: ByteSource> BufrReader<S> {
         }
         // A message with no refusal names master table 0, and its
         // descriptors expand: `content_refusal` found nothing.
-        let (Some(version), Some(descriptors)) = (
-            identification.master_table_version_used(),
+        let (Some(lookup), Some(descriptors)) = (
+            lookup(identification, message.file_tables.as_deref()),
             description.descriptors(),
         ) else {
             return Err(located(FieldglassError::Parse(
@@ -238,7 +243,7 @@ impl<S: ByteSource> BufrReader<S> {
             )));
         };
         let (expansion, _) =
-            expand::expand(descriptors, version).map_err(|refusal| located(refusal.to_error()))?;
+            expand::expand(descriptors, lookup).map_err(|refusal| located(refusal.to_error()))?;
         // Section 4's data, after its four-octet header.
         let data = ByteRange::new(data.start + 4, data.len.saturating_sub(4));
         let walked = match self.walked[index].get() {
@@ -246,9 +251,9 @@ impl<S: ByteSource> BufrReader<S> {
             None => {
                 let bytes = read_at(&self.source, data.start, checked(data.len)?)?;
                 let found = if description.compressed {
-                    Walked::Compressed(check_compressed(&bytes, &expansion, version, count))
+                    Walked::Compressed(check_compressed(&bytes, &expansion, lookup, count))
                 } else {
-                    Walked::Uncompressed(find_starts(&bytes, &expansion, version, count))
+                    Walked::Uncompressed(find_starts(&bytes, &expansion, lookup, count))
                 };
                 self.walked[index].get_or_init(|| found)
             }
@@ -267,7 +272,7 @@ impl<S: ByteSource> BufrReader<S> {
                 };
                 // Each subset before this one walks as far.
                 let spent = shared.walk.saturating_mul(subset as u64);
-                return Decoder::new(&bytes, 0, layout, version, spent)
+                return Decoder::new(&bytes, 0, layout, lookup, spent)
                     .subset::<true>(&expansion)
                     .map_err(|refusal| located(subset_error(subset, &refusal.reason, &refusal)));
             }
@@ -299,7 +304,7 @@ impl<S: ByteSource> BufrReader<S> {
             data.start + first,
             checked(end.div_ceil(8) - first)?,
         )?;
-        Decoder::new(&bytes, start % 8, Layout::Uncompressed, version, spent)
+        Decoder::new(&bytes, start % 8, Layout::Uncompressed, lookup, spent)
             .subset::<true>(&expansion)
             .map_err(|refusal| located(subset_error(subset, &refusal.reason, &refusal)))
     }
@@ -310,13 +315,18 @@ impl<S: ByteSource> BufrReader<S> {
 /// every delayed replication factor's are read to check the subsets agree.
 /// The subsets share every count, so what this walk reads is what each
 /// subset's does.
-fn check_compressed(data: &[u8], expansion: &Expansion, version: u8, count: usize) -> Shared {
+fn check_compressed(
+    data: &[u8],
+    expansion: &Expansion,
+    lookup: Lookup<'_>,
+    count: usize,
+) -> Shared {
     let layout = Layout::Compressed {
         subsets: count as u64,
         subset: 0,
         check: true,
     };
-    let mut decoder = Decoder::new(data, 0, layout, version, 0);
+    let mut decoder = Decoder::new(data, 0, layout, lookup, 0);
     let failure = decoder.subset::<false>(expansion).err();
     Shared {
         walk: decoder.spent_on_subset(),
@@ -326,9 +336,9 @@ fn check_compressed(data: &[u8], expansion: &Expansion, version: u8, count: usiz
 
 /// Walk an uncompressed message's `count` subsets through `data`, section
 /// 4 after its header, to find where each starts.
-fn find_starts(data: &[u8], expansion: &Expansion, version: u8, count: usize) -> Starts {
+fn find_starts(data: &[u8], expansion: &Expansion, lookup: Lookup<'_>, count: usize) -> Starts {
     let mut at = Vec::new();
-    let mut decoder = Decoder::new(data, 0, Layout::Uncompressed, version, 0);
+    let mut decoder = Decoder::new(data, 0, Layout::Uncompressed, lookup, 0);
     for subset in 0..count {
         at.push((decoder.position(), decoder.spent()));
         if let Err(refusal) = decoder.subset::<false>(expansion) {
@@ -357,14 +367,214 @@ fn subset_error(subset: usize, reason: &str, refusal: &Refusal) -> FieldglassErr
 /// Every message in `source`, in order.
 fn scan<S: ByteSource + ?Sized>(source: &S) -> Result<Vec<Message>, FieldglassError> {
     let mut messages = Vec::new();
-    let mut expanded = Expanded::default();
+    let mut scan = Scan::default();
     let mut from = 0u64;
     while let Some(offset) = find_forward(source, from, 4, |w| w == b"BUFR")? {
-        let (message, next) = read_message(source, offset, messages.len(), &mut expanded)?;
+        let (mut message, next) = read_message(source, offset, messages.len())?;
+        scan.content(source, &mut message)?;
         messages.push(message);
         from = next;
     }
     Ok(messages)
+}
+
+/// What the scan carries from one message to the next.
+#[derive(Default)]
+struct Scan {
+    expanded: Expanded,
+    /// The run of tables messages being read, while the messages are
+    /// tables messages of one center.
+    run: Option<Run>,
+    /// The tables of the latest run that ended, and its number among the
+    /// runs, which the cache keys on.
+    tables: Option<(Arc<FileTables>, usize)>,
+    runs: usize,
+}
+
+impl Scan {
+    /// End the run being read: its tables replace the last run's, as
+    /// BUFRLIB clears its tables when a run starts.
+    fn close(&mut self) {
+        if let Some(run) = self.run.take() {
+            self.runs += 1;
+            self.tables = run.tables().map(|tables| (Arc::new(tables), self.runs));
+        }
+    }
+
+    /// What a message whose sections were read shows: whether anything in
+    /// section 1 or the descriptors stands in the way of a decode, and, for
+    /// a tables message, what it defines.
+    fn content<S: ByteSource + ?Sized>(
+        &mut self,
+        source: &S,
+        message: &mut Message,
+    ) -> Result<(), FieldglassError> {
+        let (Some(identification), Some(description)) =
+            (message.identification.clone(), message.description.as_ref())
+        else {
+            self.close();
+            return Ok(());
+        };
+        let category_11 = identification.data_category == TABLES_CATEGORY;
+        // A tables message of no subsets ends its run, as any other message
+        // does.
+        let adds = category_11 && description.subset_count > 0 && message.refusal.is_none();
+        let same_run = self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.center == identification.center);
+        if !adds || !same_run {
+            self.close();
+        }
+        if message.refusal.is_some() {
+            return Ok(());
+        }
+        let Some(descriptors) = description.descriptors() else {
+            return Ok(());
+        };
+        let Some(version) = identification.master_table_version_used() else {
+            message.refusal = Some(master_table_refusal(&identification));
+            return Ok(());
+        };
+        if category_11 {
+            if adds {
+                let refusal = match read_tables(source, message, version)? {
+                    Ok(definitions) => self
+                        .run
+                        .get_or_insert_with(|| Run::new(identification.center))
+                        .add(message.index, definitions)
+                        .err(),
+                    Err(refusal) => {
+                        // It still starts a run, which it adds nothing to.
+                        self.run
+                            .get_or_insert_with(|| Run::new(identification.center));
+                        Some(refusal)
+                    }
+                };
+                message.refusal = refusal.map(|mut refusal| {
+                    refusal.reason = format!(
+                        "the message carries BUFR tables (data category 11) that can't be read: {}",
+                        refusal.reason
+                    );
+                    refusal
+                });
+            }
+            return Ok(());
+        }
+        let file = self
+            .tables
+            .as_ref()
+            .filter(|(tables, _)| tables.center == identification.center);
+        message.file_tables = file.map(|(tables, _)| Arc::clone(tables));
+        let key = (
+            identification.master_table_version,
+            identification.center,
+            identification.sub_center,
+            identification.local_table_version,
+            file.map(|&(_, run)| run),
+        );
+        let lists = self.expanded.entry(key).or_default();
+        if let Some(refusal) = lists.get(descriptors) {
+            message.refusal = refusal.clone();
+            return Ok(());
+        }
+        let Some(lookup) = lookup(&identification, message.file_tables.as_deref()) else {
+            message.refusal = Some(master_table_refusal(&identification));
+            return Ok(());
+        };
+        let refusal = expand::check(descriptors, lookup);
+        lists.insert(descriptors.to_vec(), refusal.clone());
+        message.refusal = refusal;
+        Ok(())
+    }
+}
+
+/// Where a message's descriptors are looked up: the master table version
+/// it uses, the bundled local table it names, and `file`, the file's own
+/// tables it reads with. `None` for a master table other than 0.
+fn lookup<'t>(identification: &Identification, file: Option<&'t FileTables>) -> Option<Lookup<'t>> {
+    let version = identification.master_table_version_used()?;
+    let (center, sub_center, local_version) = (
+        identification.center,
+        identification.sub_center,
+        identification.local_table_version,
+    );
+    Some(Lookup {
+        version,
+        local: tables::local_table(
+            identification.master_table_version,
+            local_version,
+            center,
+            sub_center,
+        ),
+        file,
+        origin: Some((center, sub_center, local_version)),
+    })
+}
+
+/// Decode every subset of tables message `message` with master table
+/// version `version` alone, and read the entries they define. The outer
+/// error is the source's; the inner says why the message can't be read.
+fn read_tables<S: ByteSource + ?Sized>(
+    source: &S,
+    message: &Message,
+    version: u8,
+) -> Result<Result<file_tables::Definitions, Refusal>, FieldglassError> {
+    let (Some(description), Some(data)) = (&message.description, message.data_section) else {
+        return Ok(Err(Refusal::malformed("sections 1 to 4 were not read")));
+    };
+    let Some(descriptors) = description.descriptors() else {
+        return Ok(Err(Refusal::malformed("section 3 was not read")));
+    };
+    let lookup = Lookup::master(version);
+    let expansion = match expand::expand(descriptors, lookup) {
+        Ok((_, Some(refusal))) | Err(refusal) => return Ok(Err(refusal)),
+        Ok((expansion, None)) => expansion,
+    };
+    // Section 4's data, after its four-octet header.
+    let data = ByteRange::new(data.start + 4, data.len.saturating_sub(4));
+    let bytes = read_at(source, data.start, checked(data.len)?)?;
+    let count = usize::from(description.subset_count);
+    Ok(definitions(
+        &bytes,
+        &expansion,
+        lookup,
+        description.compressed,
+        count,
+    ))
+}
+
+/// The entries the `count` subsets of a tables message's section 4 data
+/// define, decoded one at a time, so only one is held at once.
+fn definitions(
+    bytes: &[u8],
+    expansion: &Expansion,
+    lookup: Lookup<'_>,
+    compressed: bool,
+    count: usize,
+) -> Result<file_tables::Definitions, Refusal> {
+    let mut out = file_tables::Definitions::default();
+    if compressed {
+        let shared = check_compressed(bytes, expansion, lookup, count);
+        if let Some(refusal) = shared.failure {
+            return Err(refusal);
+        }
+        for subset in 0..count {
+            let layout = Layout::Compressed {
+                subsets: count as u64,
+                subset: subset as u64,
+                check: false,
+            };
+            let spent = shared.walk.saturating_mul(subset as u64);
+            out.read(&Decoder::new(bytes, 0, layout, lookup, spent).subset::<true>(expansion)?)?;
+        }
+    } else {
+        let mut decoder = Decoder::new(bytes, 0, Layout::Uncompressed, lookup, 0);
+        for _ in 0..count {
+            out.read(&decoder.subset::<true>(expansion)?)?;
+        }
+    }
+    Ok(out)
 }
 
 /// The message whose `BUFR` is at `offset`, and where the scan goes on.
@@ -372,7 +582,6 @@ fn read_message<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
     index: usize,
-    expanded: &mut Expanded,
 ) -> Result<(Message, u64), FieldglassError> {
     let size = source.size();
     let resync = offset + 4;
@@ -386,6 +595,7 @@ fn read_message<S: ByteSource + ?Sized>(
         local_section: None,
         data_section: None,
         refusal: None,
+        file_tables: None,
     };
     let head = read_head(source, offset, SECTION_0_LEN)?;
     if head.len() < SECTION_0_LEN {
@@ -462,7 +672,6 @@ fn read_message<S: ByteSource + ?Sized>(
                 .collect(),
         );
     }
-    message.refusal = content_refusal(&message, expanded);
     Ok((message, next))
 }
 
@@ -630,32 +839,12 @@ fn identification(s: &[u8], edition: u8) -> Identification {
     }
 }
 
-/// What a well-formed message's section 1 and descriptors show that stops
-/// a decode.
-fn content_refusal(message: &Message, expanded: &mut Expanded) -> Option<Refusal> {
-    let identification = message.identification.as_ref()?;
-    let descriptors = message.description.as_ref()?.descriptors()?;
-    let Some(version) = identification.master_table_version_used() else {
-        return Some(master_table_refusal(identification));
-    };
-    if identification.data_category == TABLES_CATEGORY {
-        return Some(Refusal::unsupported(
-            "the message carries BUFR tables (data category 11), which this reader lists and does not apply",
-        ));
-    }
-    let lists = expanded.entry(version).or_default();
-    if let Some(refusal) = lists.get(descriptors) {
-        return refusal.clone();
-    }
-    let refusal = expand::check(descriptors, version);
-    lists.insert(descriptors.to_vec(), refusal.clone());
-    refusal
-}
-
-/// What expanding a descriptor list with a version's tables found, by
-/// version and then list, kept for the scan: a file's messages mostly share
-/// one list, so it is walked once.
-type Expanded = HashMap<u8, HashMap<Vec<Descriptor>, Option<Refusal>>>;
+/// What expanding a descriptor list found, by the tables it was read with
+/// (the master table version named, the center, sub-center and local table
+/// version, and the run of the file's tables) and then the list, kept for
+/// the scan: a file's messages mostly share one list, so it is walked once.
+type Expanded =
+    HashMap<(u8, u16, u16, u8, Option<usize>), HashMap<Vec<Descriptor>, Option<Refusal>>>;
 
 fn master_table_refusal(identification: &Identification) -> Refusal {
     Refusal::unsupported(format!(

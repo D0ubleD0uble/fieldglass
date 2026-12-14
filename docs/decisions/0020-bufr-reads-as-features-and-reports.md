@@ -128,6 +128,12 @@ Out of scope, and so a reason rather than a decode:
 
 So 2 04 is out although it falls in the range 2 01 to 2 08.
 
+Amended by #2054: local tables are now read. The crate bundles DWD's and
+ECMWF's local Table B and D, generated from eccodes' definitions, and
+applies a file's own tables messages (data category 11) to the messages
+after them, as NCEP's BUFRLIB applies its DX tables. Decisions 8 and 9 say
+what that changes. Edition 2 and PrepBUFR's own structure stay in #2000.
+
 ### 2. Each message decodes with the table version it names (owner decision 2, 2026-12-10)
 
 The crate ships the latest WMO master tables plus a generated table of older
@@ -328,14 +334,21 @@ Valid and out of scope, refused as `unsupported`:
 
 - an operator out of scope, named: 2 04 and 2 22 to 2 37 (decision 1), and 2
   21 and 2 41 to 2 43 (this record's call, pending the owner);
-- a descriptor the build's tables don't define, with no 2 06 before it, which
-  covers every local descriptor (class 48 to 63, or entry 192 to 255). This
+- a descriptor the build's tables don't define, with no 2 06 before it. This
   replaces "a descriptor the message's table version doesn't define", which
   decision 2's generated data can't answer: it records how a defined entry
   changed, not which version first defined it (this record's call, pending the
-  owner);
-- a tables message, data category 11, which lists and is not applied (this
-  record's call, pending the owner);
+  owner). Since #2054 the tables are the master tables, the bundled local
+  table that section 1's center, sub-center and local table version name
+  (keyed as eccodes keys it), and the file's own tables. A local descriptor
+  (class 48 to 63, or entry 192 to 255) that none of them defines is
+  refused with a reason naming the center, sub-center and local table
+  version the reader has no table for;
+- a tables message, data category 11, that can't be read: an entry that
+  isn't a descriptor, a field that isn't a number, a width of 0, a scale
+  that doesn't fit in one octet, or an entry defined twice differently
+  within a run. It adds nothing. Until #2054 every tables message was
+  refused, listed and not applied;
 - an edition other than 3 or 4, which lists as an unsupported edition (this
   record's call, pending the owner). An edition 2 message states its total
   length in octets 5 to 7 and is stepped over by it. An edition 0 or 1 message
@@ -430,6 +443,26 @@ the reader reads that count rather than refuse the message (repair bad
 input and say so). There is no warnings channel to say so yet. eccodes
 refuses any factor with a non-zero increment width; increments that differ
 are refused here too.
+
+Local tables (#2054) add one divergence and two calls, in
+`crates/fieldglass-bufr/tests/fixtures/ncep_dx.bufr` and the evidence in
+that directory's `NOTICE.md`. eccodes applies no tables message, so the
+oracle for NCEP's data messages is eccodes 2.48.0 given the file's own
+tables as a local table, which is what BUFRLIB applies. The divergence:
+NCEP's tables define 3 60 001 to 3 60 004 as a delayed replication and its
+factor alone, so the replication repeats the descriptor after the sequence
+where it is used. BUFRLIB reads that; eccodes expands each sequence on its
+own and refuses it. Nothing found in the Guide to FM 94 BUFR or Table C
+forbids it, so this reader follows BUFRLIB, but only where the replication
+and its factor are the last members of their sequence (#2054's call,
+pending the owner). A replication a sequence holds part of its descriptors
+for, as in version 6's 3 13 043, stays a fault of the table. The calls: a
+run of tables messages applies only to its own center's later messages,
+and a Table D entry with no members (NCEP lists 3 03 051 and 3 03 054 so)
+defines nothing, so the master table's definition stays. A local entry
+that reads a value exactly as the master's does gives way to the master's,
+so the element keeps the WMO's name and code table; otherwise the local
+entry wins, as in eccodes.
 
 Fixtures are real DWD SYNOP and TEMP
 files (license to confirm), an ECMWF tropical-cyclone track (CC BY 4.0, only
