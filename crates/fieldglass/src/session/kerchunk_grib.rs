@@ -258,55 +258,49 @@ fn grib1(request: GribRequest<'_>) -> Result<GribDecoded, FieldglassError> {
 mod tests {
     //! Run by every build with `zarr` and a GRIB edition, so an edition the
     //! build leaves out is refused by name there: the pre-push hook runs the
-    //! library's tests with `grib2,zarr`. The reads over kerchunk's own
-    //! references are `tests/kerchunk_grib.rs`.
+    //! library's tests with `grib2,zarr`. The decodes over real messages,
+    //! and kerchunk's own references, are `tests/kerchunk_grib.rs`; the
+    //! inputs here are written inline, because a published crate's library
+    //! tests cannot reach another crate's fixtures.
 
     use super::*;
 
-    const GRIB1: &[u8] =
-        include_bytes!("../../../fieldglass-grib1/tests/fixtures/ecmwf_lfpw_msg0.grib1");
-    const GRIB2: &[u8] =
-        include_bytes!("../../../fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2");
-
-    /// `message` decoded as the values of an array of `rows` by `columns`.
-    fn decode(message: &[u8], rows: usize, columns: usize) -> Result<GribDecoded, FieldglassError> {
-        let chunks = fieldglass_zarr::ChunkDecoder::from_v2_metadata(&format!(
-            r#"{{"zarr_format": 2, "shape": [{rows}, {columns}], "chunks": [{rows}, {columns}],
-                "dtype": "<f8", "fill_value": null, "order": "C", "compressor": null,
-                "filters": [{{"id": "grib", "var": "v", "dtype": "float64"}}]}}"#
-        ))
-        .expect("the metadata builds");
-        let codec = chunks.chain().grib().expect("the grib codec");
-        KerchunkGrib.decode(GribRequest::new(message, codec, rows, columns))
+    /// The start of a GRIB message of `edition`: what detection reads, and
+    /// nothing a reader can decode.
+    fn header(edition: u8) -> [u8; 16] {
+        let mut bytes = [0; 16];
+        bytes[..4].copy_from_slice(b"GRIB");
+        bytes[7] = edition;
+        bytes
     }
 
-    /// Each edition decodes when this build has its reader, and is refused
-    /// naming the edition when it does not.
+    /// `message` asked for as the values of a 2 by 3 array.
+    fn decode(message: &[u8]) -> Result<GribDecoded, FieldglassError> {
+        let chunks = fieldglass_zarr::ChunkDecoder::from_v2_metadata(
+            r#"{"zarr_format": 2, "shape": [2, 3], "chunks": [2, 3],
+                "dtype": "<f8", "fill_value": null, "order": "C", "compressor": null,
+                "filters": [{"id": "grib", "var": "v", "dtype": "float64"}]}"#,
+        )
+        .expect("the metadata builds");
+        let codec = chunks.chain().grib().expect("the grib codec");
+        KerchunkGrib.decode(GribRequest::new(message, codec, 2, 3))
+    }
+
+    /// An edition this build has no reader for is refused naming it; one it
+    /// has goes to its reader, which refuses a bare header for what it is.
     #[test]
-    fn each_edition_decodes_or_is_refused_by_name() {
-        for (edition, message, rows, columns, compiled) in [
-            ("GRIB1", GRIB1, 121, 240, cfg!(feature = "grib1")),
-            ("GRIB2", GRIB2, 31, 16, cfg!(feature = "grib2")),
+    fn an_edition_without_its_reader_is_refused_by_name() {
+        for (edition, number, compiled) in [
+            ("GRIB1", 1, cfg!(feature = "grib1")),
+            ("GRIB2", 2, cfg!(feature = "grib2")),
         ] {
-            match decode(message, rows, columns) {
-                Ok(decoded) => {
-                    assert!(compiled, "{edition} decoded without its reader");
-                    assert_eq!(decoded.shape(), (rows, columns), "{edition}");
-                    assert_eq!(decoded.values().len(), rows * columns, "{edition}");
-                }
-                Err(err) => {
-                    let expected = format!(
-                        "is a {edition} message, and this build of fieldglass has no reader \
-                         for that edition"
-                    );
-                    assert!(!compiled, "{edition}: {err}");
-                    assert!(
-                        matches!(&err, FieldglassError::UnsupportedSection(said)
-                            if said.contains(&expected)),
-                        "{edition}: {err}"
-                    );
-                }
-            }
+            let err = decode(&header(number)).expect_err("a bare header does not decode");
+            let refused = matches!(&err, FieldglassError::UnsupportedSection(said)
+            if said.contains(&format!(
+                "is a {edition} message, and this build of fieldglass has no reader \
+                 for that edition"
+            )));
+            assert_eq!(refused, !compiled, "{edition}: {err}");
         }
     }
 }
