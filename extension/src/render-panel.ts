@@ -1682,7 +1682,7 @@ ${drawerSectionOpen("projection")}
     <div class="toolbar-row" id="view-row">
       <span id="cross-section-note" class="picker-note" hidden></span>
       <label id="projection-control"${hides("projection") ? " hidden" : ""}>Projection
-        <select id="picker-projection">${projectionOptionsHtml(MAP_PROJECTIONS, meta.reprojectable)}</select>
+        <select id="picker-projection">${projectionOptionsHtml(MAP_PROJECTIONS, meta.reprojectable, supports.sourceView)}</select>
       </label>
       <span id="preset-ortho" hidden>
         <label>Center lon

@@ -826,11 +826,14 @@ impl Handle {
     /// lonMin, lonMax], width?: number, height?: number }` — a window at a pixel size,
     /// which is what a map view asks for (#465). Send `width` and `height`
     /// together or not at all; one alone throws `invalid_option`, as does a
-    /// zero. With neither, the output is the source `ni × nj`, as before. A
-    /// grid nothing places throws `unsupported`, with `bounds` or without, as
-    /// the render path refuses it (#843). A key it does not take, `bilinear`
-    /// among them, throws `invalid_option`, as does an unknown resampling name,
-    /// with the nearest one (#1075).
+    /// zero. With neither, the output is the source `ni × nj`, except for a
+    /// lookup grid with a single row or column, a list of cells such as an
+    /// ICON field placed by its CLAT and CLON: that one is about one pixel a
+    /// cell in the window's proportions, 941 × 576 for ICON-D2 over its own
+    /// extent (#2083). A grid nothing places throws `unsupported`, with
+    /// `bounds` or without, as the render path refuses it (#843). A key it
+    /// does not take, `bilinear` among them, throws `invalid_option`, as does
+    /// an unknown resampling name, with the nearest one (#1075).
     #[wasm_bindgen(
         unchecked_return_type = "{ values: Float32Array; mask: Uint8Array; width: number; height: number; bounds: [number, number, number, number] }"
     )]
@@ -959,6 +962,11 @@ impl Handle {
     /// The range follows `Handle.palette`'s rule, and a field with no
     /// present cell paints fully transparent rather than throwing, with a
     /// `null` `usedMin` and `usedMax`.
+    ///
+    /// A lookup grid with a single row or column, a list of cells such as an
+    /// ICON field placed by its CLAT and CLON, throws `unsupported`: its cells
+    /// in the order stored are no picture of the grid, and `warp` draws it
+    /// (#2083). Its `supports.sourceView` is `false` beforehand.
     #[wasm_bindgen(js_name = render, unchecked_return_type = "RenderedRaster")]
     pub fn render(
         &self,

@@ -288,17 +288,167 @@ fn a_placed_field_warps_onto_a_lat_lon_window_as_cdo_remapnn_does() {
         differ.len(),
         &differ[..differ.len().min(10)]
     );
+}
+
+/// The cells of a warp with data, and its size.
+fn with_data(warped: &fieldglass::Warped) -> (u32, u32, usize) {
+    let cells = warped.mask.iter().filter(|m| **m == 1).count();
+    (warped.width, warped.height, cells)
+}
+
+/// A warp of a placed ICON field that names no size has data in it (#2083).
+///
+/// Its `ni × nj` is 542,040 × 1, a cell count by one, and a raster of that
+/// shape (or any one or two rows tall) puts its rows on the edges of the
+/// grid's extent and samples nothing inside it: 0 cells with data on master.
+/// The default is as many pixels as it has cells, in the proportions of its
+/// extent: 941 × 576 over 24.7° by 15.1°, and about as many in the
+/// proportions of a named window.
+#[test]
+fn a_placed_list_of_cells_warps_with_no_size_at_its_cell_count_in_its_extent() {
+    let session = attached();
     let field = session
         .decode(0, &DecodeOptions::default())
         .expect("decodes");
-    let raster = session
-        .render(
-            &field,
-            &fieldglass::PaletteOptions::default(),
-            fieldglass::Orientation::NorthUp,
+    for resampling in fieldglass::Resampling::ALL.iter().copied() {
+        let options = fieldglass::WarpOptions::new(resampling);
+        let (width, height, cells) = with_data(&session.warp(&field, &options).expect("warps"));
+        assert_eq!((width, height), (941, 576), "{resampling:?}");
+        let pixels = u64::from(width) * u64::from(height);
+        assert!(pixels.abs_diff(u64::from(D2_CELLS)) < 1000, "{pixels}");
+        // The extent's corners are off the domain, and its rim is masked.
+        assert!(cells > 400_000, "{resampling:?}: {cells} cells with data");
+    }
+    // A window inside the domain: every pixel has a cell, and the raster
+    // is about as many pixels as cells in the window's 9° by 7°.
+    let mut options = fieldglass::WarpOptions::new(fieldglass::Resampling::Nearest);
+    options.bounds = Some([47.0, 54.0, 6.0, 15.0]);
+    let (width, height, cells) = with_data(&session.warp(&field, &options).expect("warps"));
+    assert_eq!((width, height), (835, 649));
+    assert_eq!(cells, 835 * 649, "every pixel inside the domain has data");
+    // A size the caller names is the size, as for any grid.
+    options.width = Some(37);
+    options.height = Some(23);
+    let (width, height, cells) = with_data(&session.warp(&field, &options).expect("warps"));
+    assert_eq!((width, height, cells), (37, 23, 37 * 23));
+}
+
+/// A curvilinear grid with rows of its own keeps its `ni × nj` default: the
+/// rule is for a list of cells, and only for one.
+#[test]
+fn a_curvilinear_grid_with_rows_keeps_its_own_shape_by_default() {
+    let bytes = std::fs::read("../fieldglass-netcdf/tests/fixtures/mirs_swath_n21.nc")
+        .expect("the MiRS swath");
+    let session = Session::open(bytes).expect("opens");
+    let variable = session
+        .variables()
+        .into_iter()
+        .find(|v| v.dims.len() >= 2)
+        .expect("a variable to draw");
+    let rank = u32::try_from(variable.dims.len()).expect("a handful of axes");
+    let field = session
+        .decode_slice(
+            variable.index,
+            rank - 2,
+            rank - 1,
+            &vec![0; variable.dims.len()],
+            &DecodeOptions::default(),
         )
-        .expect("renders");
-    assert_eq!((raster.width, raster.height), (D2_CELLS, 1));
+        .expect("decodes");
+    assert_eq!(field.georef.kind, "lookup");
+    assert!(field.ni >= 2 && field.nj >= 2);
+    let warped = session
+        .warp(
+            &field,
+            &fieldglass::WarpOptions::new(fieldglass::Resampling::Nearest),
+        )
+        .expect("warps");
+    assert_eq!((warped.width, warped.height), (field.ni, field.nj));
+    assert_eq!(field.georef.supports.source_view, Some(true));
+}
+
+/// A placed ICON field's cells as stored are a list, not a picture: the
+/// render, the `source` target of the Node addon's pipeline, and a probe or
+/// an overlay on that target are refused as `unsupported`, and `supports`
+/// says so beforehand (#2083). The map targets draw it, sized from its cell
+/// count and extent rather than from 542,040 × 1.
+#[test]
+fn a_placed_list_of_cells_is_not_painted_as_stored() {
+    use fieldglass::render::{RenderOptions, overlay_polylines, probe_pixel, project};
+
+    let session = attached();
+    let field = session
+        .decode(0, &DecodeOptions::default())
+        .expect("decodes");
+    assert_eq!(field.georef.supports.source_view, Some(false));
+    assert_eq!(
+        session.message(0).expect("message").supports.source_view,
+        Some(false)
+    );
+    let palette = fieldglass::PaletteOptions::default();
+    let e = session
+        .render(&field, &palette, fieldglass::Orientation::NorthUp)
+        .expect_err("not a picture");
+    assert_eq!(e.code(), "unsupported", "{e}");
+    assert!(e.to_string().contains("warp it onto a map"), "{e}");
+
+    let source = field.source();
+    let values: Vec<Option<f64>> = (0..field.mask.len())
+        .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
+        .collect();
+    let on = |projection: fieldglass::Projection| {
+        RenderOptions::new(projection, fieldglass::Resampling::Nearest)
+    };
+    let source_view = on(fieldglass::Projection::Source);
+    let e = project(&source, &values, &source_view).expect_err("not a picture");
+    assert_eq!(e.code(), "unsupported", "{e}");
+    let e = probe_pixel(&source, &values, &source_view, 0, 0).expect_err("no picture to probe");
+    assert_eq!(e.code(), "unsupported", "{e}");
+    let e = overlay_polylines(&source, &source_view, &[50.0, 10.0, 51.0, 11.0], &[2])
+        .expect_err("no picture to draw on");
+    assert_eq!(e.code(), "unsupported", "{e}");
+
+    // The map targets size from the grid's cell count and extent.
+    let map = project(
+        &source,
+        &values,
+        &on(fieldglass::Projection::Equirectangular),
+    )
+    .expect("draws on a map");
+    assert_eq!((map.width, map.height), (941, 576));
+    assert!(map.mask.iter().filter(|m| **m == 1).count() > 400_000);
+    let world =
+        project(&source, &values, &on(fieldglass::Projection::Mollweide)).expect("draws on a map");
+    assert!(
+        u64::from(world.width) * u64::from(world.height) < 4 * u64::from(D2_CELLS),
+        "{} x {}: sized from the cells, not from 542,040 x 1",
+        world.width,
+        world.height
+    );
+}
+
+/// Contours on a placed ICON field are refused, in grid space and on the
+/// map, with one code and one reason: one row has no cells to join (#2083).
+/// Grid space used to answer every level with no segment.
+#[test]
+fn contours_on_a_placed_list_of_cells_are_refused_in_grid_space_and_on_the_map() {
+    let session = attached();
+    let field = session
+        .decode(0, &DecodeOptions::default())
+        .expect("decodes");
+    assert!(!field.georef.supports.contours);
+    let options = fieldglass::ContourOptions::default();
+    for levels in [&[][..], &[280.0, 285.0][..]] {
+        let grid = session
+            .contours(&field, levels, &options)
+            .expect_err("refused in grid space");
+        let map = session
+            .contours_lonlat(&field, levels, &options)
+            .expect_err("refused on the map");
+        assert_eq!((grid.code(), map.code()), ("unsupported", "unsupported"));
+        assert!(grid.to_string().contains("single row or column"), "{grid}");
+        assert_eq!(grid.to_string(), map.to_string());
+    }
 }
 
 /// Across the domain's northern rim, 56-59.5° N, 8-14° E, where the field

@@ -4163,7 +4163,7 @@ pub struct SliceGrid {
 /// `fieldglass::GridSupport::of` a slice's geometry, in the wire form the
 /// API's `GridSupport` declares.
 fn grid_support(geometry: &GridGeometry) -> serde_json::Value {
-    serde_json::to_value(fieldglass::GridSupport::of(geometry)).expect("five booleans serialize")
+    serde_json::to_value(fieldglass::GridSupport::of(geometry)).expect("six booleans serialize")
 }
 
 impl SliceGrid {
@@ -5282,7 +5282,7 @@ mod planar_offer_needs_a_placeable_projection_tests {
     fn a_slice_says_which_point_operations_its_grid_takes() {
         let none = serde_json::json!({
             "contours": false, "vectors": false, "longCsv": false, "zonalMean": false,
-            "bilinear": true
+            "bilinear": true, "sourceView": true
         });
         let geos = geos_meta(&cf_geostationary());
         assert!(geos.reprojectable);
@@ -5291,7 +5291,7 @@ mod planar_offer_needs_a_placeable_projection_tests {
             lambert_meta(&wrf_lambert()).supports,
             serde_json::json!({
                 "contours": true, "vectors": true, "longCsv": true, "zonalMean": false,
-                "bilinear": true
+                "bilinear": true, "sourceView": true
             }),
             "a Lambert grid's rows are not circles of latitude"
         );
