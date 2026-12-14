@@ -289,7 +289,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
 | `B: samples/rtofs_ice.nc` | 16, 24 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
-| `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc` | 25 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
 
 ---
 
@@ -1427,6 +1427,15 @@ file page).
       `suspect, flagged` split over two boxes.
 - [ ] **The file's own attributes too.** Under Attributes, `keywords` shows
       `one` and `two` in two boxes.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/h5py_many_empty_strings.h5`**
+(opens on the file page).
+
+- [ ] **A list of 100,000 empty strings stays small.** `empties` shows a few
+      boxes reading `empty` in italics and `+N more` after them. Opened, it
+      shows 512 boxes and `… (99488 more)`, and the page scrolls without
+      stalling. `pair` shows `a` and `b`. Failure looks like the page hanging
+      as it opens, or an empty box with nothing in it.
 
 ---
 
