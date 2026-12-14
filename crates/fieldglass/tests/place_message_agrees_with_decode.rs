@@ -34,11 +34,17 @@
 //! so it survives the corpus growing. A message outside those families that
 //! places but will not decode is a real disagreement and fails.
 //!
-//! The one other case is a message damaged on purpose after its headers: a
-//! data section cut short of what its packing needs (#2062). Its grid is
-//! whole, so `place_message`, which reads headers only, places it, and
-//! `decode` refuses it for the data section. Those fixtures are pinned by
-//! name, and their refusal must point at the data section.
+//! Another is a message damaged on purpose after its headers: a data section
+//! cut short of what its packing needs (#2062). Its grid is whole, so
+//! `place_message`, which reads headers only, places it, and `decode` refuses
+//! it for the data section. Those fixtures are pinned by name, and their
+//! refusal must point at the data section.
+//!
+//! The last is a message whose reader refuses to place it, such as a HEALPix
+//! grid whose `Lo` is coded missing (#2103, #2119). `place_message` answers
+//! with the placement that says so, `refused` or `unsupported`, and `decode`
+//! refuses it. Its refusal must be the one
+//! `MessageInfo::placement_refusal` gives.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -131,7 +137,7 @@ const SHORT_DATA_SECTIONS: [&str; 4] = [
 fn the_placement_is_the_georef_decode_puts_on_the_field() {
     let mut wrong: Vec<String> = Vec::new();
     let (mut files, mut messages, mut synthesized, mut carved_out) = (0, 0, 0, 0);
-    let mut short = 0;
+    let (mut short, mut refused) = (0, 0);
 
     for (label, path) in corpus() {
         let bytes = std::fs::read(&path).expect("fixture bytes");
@@ -244,7 +250,23 @@ fn the_placement_is_the_georef_decode_puts_on_the_field() {
                         .location()
                         .and_then(|l| l.section)
                         .is_some_and(|s| s == 4 || s == 7);
-                    if MULTI_VALUE_PACKINGS.contains(&packing.as_str()) {
+                    let refusal = session.message(i).ok().and_then(|m| m.placement_refusal);
+                    if let Some(why) = refusal {
+                        if d.message().contains(&why)
+                            && matches!(
+                                placed.placement,
+                                fieldglass::Placement::Refused | fieldglass::Placement::Unsupported
+                            )
+                        {
+                            refused += 1;
+                        } else {
+                            wrong.push(format!(
+                                "  {label}#{i} is placed {:?} and refused for {why:?}, \
+                                 but decode said {d:?}",
+                                placed.placement
+                            ));
+                        }
+                    } else if MULTI_VALUE_PACKINGS.contains(&packing.as_str()) {
                         carved_out += 1;
                     } else if SHORT_DATA_SECTIONS.contains(&label.as_str()) && data_section {
                         short += 1;
@@ -283,6 +305,11 @@ fn the_placement_is_the_georef_decode_puts_on_the_field() {
         "the corpus must still hold a message whose values are not one per grid \
          point, or MULTI_VALUE_PACKINGS is excusing nothing"
     );
+    assert!(
+        refused > 0,
+        "the corpus must still hold a message whose placement is refused, or \
+         that carve-out is excusing nothing"
+    );
     assert_eq!(
         short,
         SHORT_DATA_SECTIONS.len(),
@@ -293,6 +320,83 @@ fn the_placement_is_the_georef_decode_puts_on_the_field() {
         "{files} files, {messages} messages agree \
          ({synthesized} synthesized, {carved_out} placed but not a single field)"
     );
+}
+
+/// Every message the list calls `unplaceable` decodes, so it still renders in
+/// its own grid coordinates, as `Placement::Unplaceable` has promised since
+/// 0.6 (#2119).
+///
+/// A message whose placement is refused, such as a HEALPix grid whose `Lo` is
+/// coded missing, is `refused` instead, says why in `placement_refusal`, and
+/// does not decode. The count of each is asserted, so a corpus that stopped
+/// holding either would say so rather than pass on nothing.
+#[test]
+fn every_unplaceable_message_decodes() {
+    use fieldglass::Placement::{Refused, Unplaceable};
+    let mut wrong: Vec<String> = Vec::new();
+    let (mut unplaceable, mut refused) = (0, 0);
+    for (label, path) in corpus() {
+        let bytes = std::fs::read(&path).expect("fixture bytes");
+        let Ok(session) = Session::open(bytes) else {
+            continue;
+        };
+        for i in 0..session.count() {
+            let info = session.message(i).expect("a message inside count");
+            let decoded = session.decode(i, &DecodeOptions::default());
+            match info.placement {
+                Unplaceable => {
+                    unplaceable += 1;
+                    if info.placement_refusal.is_some() || info.supports.source_view == Some(false)
+                    {
+                        wrong.push(format!(
+                            "  {label}#{i} is unplaceable but says it is refused ({:?}) or \
+                             has no source view ({:?})",
+                            info.placement_refusal, info.supports.source_view
+                        ));
+                    }
+                    if let Err(e) = decoded {
+                        wrong.push(format!(
+                            "  {label}#{i} is unplaceable and does not decode: {e}"
+                        ));
+                    }
+                }
+                Refused => {
+                    refused += 1;
+                    if info.placement_refusal.is_none() || decoded.is_ok() {
+                        wrong.push(format!(
+                            "  {label}#{i} is refused, with reason {:?}, and decode {}",
+                            info.placement_refusal,
+                            if decoded.is_ok() {
+                                "succeeds"
+                            } else {
+                                "refuses"
+                            }
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(
+        refused >= 2,
+        "the refused HEALPix fixture is in the corpus: {refused}"
+    );
+    // Today a polar stereographic grid stating a zero grid step and a
+    // Gaussian band whose rows the reader refuses to place.
+    assert!(
+        unplaceable >= 2,
+        "the corpus must still hold unplaceable messages, or this test checks \
+         nothing: {unplaceable}"
+    );
+    assert!(
+        wrong.is_empty(),
+        "{} unplaceable message(s) that do not render in their own grid \
+         coordinates:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    eprintln!("{unplaceable} unplaceable messages decode");
 }
 
 /// Placing reads far less of the file than decoding it.

@@ -801,9 +801,9 @@ api_type! {
         /// values are synthesized onto a global lat/lon raster, even though the
         /// grid it declares is `no_raster`. A HEALPix message whose template
         /// places its pixels some way this build does not is not placed, and
-        /// is [`Unplaceable`](Self::Unplaceable) or
-        /// [`Unsupported`](Self::Unsupported) there, never this:
-        /// [`MessageInfo::not_placed`] says why (#2103).
+        /// is [`Refused`](Self::Refused) or [`Unsupported`](Self::Unsupported)
+        /// there, never this: [`MessageInfo::placement_refusal`] says why
+        /// (#2103, #2119).
         NoRaster,
         /// There is a raster, and nothing places any of it on the Earth: a
         /// polar stereographic grid stating a zero grid step, a Lambert cone
@@ -813,16 +813,6 @@ api_type! {
         /// a NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The
         /// grid still renders in its own grid coordinates; it has no position on
         /// a map.
-        ///
-        /// One exception, reported on a [`MessageInfo`] and by
-        /// `Session::place_message`: a GRIB2 HEALPix message whose template
-        /// states a value its code table reserves or codes missing (a `Lo`
-        /// of all ones, a grid point position or scanning-mode bit the table
-        /// reserves). The file is damaged where it says where the pixels go,
-        /// and a list of pixels has no grid coordinates to render in, so
-        /// nothing draws it and `Session::decode` refuses it.
-        /// [`MessageInfo::not_placed`] says why, and
-        /// [`GridSupport::source_view`] is `false` (#2103).
         Unplaceable,
         /// The message declares a grid in a template this build does not model
         /// (a GRIB2 §3 template such as 3.4, a GRIB1 data representation type
@@ -840,7 +830,7 @@ api_type! {
         /// pixel centers, or a scanning mode other than 0. `fieldglass-grib2`
         /// decodes its values, and `Session::decode` refuses them, since
         /// placing them needs support for that value.
-        /// [`MessageInfo::not_placed`] says which value (#2103).
+        /// [`MessageInfo::placement_refusal`] says which value (#2103).
         Unsupported,
         /// A GRIB1 message with no grid description, identified only by a
         /// predefined grid number (WMO ON388 Table B) this build does not have
@@ -866,6 +856,29 @@ api_type! {
         /// [`Placed`](Self::Placed) instead (#420), and
         /// [`MessageInfo::unstructured_grid`] names the grid either way.
         GridUnresolved,
+        /// The message states where its grid points go, and the statement is
+        /// damaged: a value its code table reserves or codes missing. So
+        /// nothing places it, nothing draws it, not even in its own grid
+        /// coordinates, and `Session::decode` refuses it.
+        /// [`MessageInfo::placement_refusal`] says why, in the words of that
+        /// refusal, and [`GridSupport::source_view`] is `false` (#2119).
+        ///
+        /// Unlike [`Unplaceable`](Self::Unplaceable), nothing renders it in
+        /// its own grid coordinates either: a HEALPix grid is a list of
+        /// pixels, with no rows and columns of its own. Unlike
+        /// [`Unsupported`](Self::Unsupported), the statement is not a valid
+        /// one this build does not model, so support for more of the format
+        /// would not place it; the file is wrong.
+        ///
+        /// Today only a GRIB2 HEALPix message (§3.150) is reported so, on a
+        /// [`MessageInfo`] and by `Session::place_message`: its `Lo` is all
+        /// ones, or its grid point position or a scanning-mode bit is one its
+        /// table reserves or codes missing. Its declared
+        /// [`MessageInfo::grid`] is still the HEALPix one, `no_raster`, and
+        /// its `supports` is empty too. A grid point position in code table
+        /// 3.8's range for local use (192-254) is a defined value, so it is
+        /// [`Unsupported`](Self::Unsupported), not this.
+        Refused,
     }
 
     /// Which of the operations that need a position for each grid point this
@@ -937,7 +950,9 @@ api_type! {
         /// ICON field placed by its CLAT and CLON: its cells are a list in the
         /// order the grid gives them, so a host draws it on a map instead
         /// (#2083). `false` too for a grid nothing has placed yet
-        /// ([`Placement::GridUnresolved`]), which nothing draws.
+        /// ([`Placement::GridUnresolved`]), which nothing draws, and for a
+        /// message with a [`MessageInfo::placement_refusal`], which nothing
+        /// draws either (#2103, #2119).
         ///
         /// Always set by this release. `None` only in an object written by
         /// one before 0.7.0, which did not say.
@@ -1076,6 +1091,12 @@ api_type! {
         /// Computed from [`geometry`](Self::geometry), the same geometry that
         /// fills `bounds_lonlat`, and never from the corners a container
         /// reports. Never [`Placement::PredefinedUnresolved`].
+        ///
+        /// One exception: `Session::place_message` on a message whose
+        /// reader refuses to place it reports the
+        /// [`MessageInfo::placement`] that message has,
+        /// [`Placement::Refused`] or [`Placement::Unsupported`], whatever its
+        /// geometry says (#2103, #2119).
         pub placement: Placement,
         /// Whether the grid can be reprojected: a host may offer map targets
         /// other than the grid's own coordinates, and the warp will place it.
@@ -1489,8 +1510,9 @@ api_type! {
         /// HEALPix message declares a `no_raster` grid, and its values land on
         /// a global lat/lon one, so this is [`Placement::Placed`]. A HEALPix
         /// message whose template places its pixels some way this build does
-        /// not is [`Placement::Unplaceable`] or [`Placement::Unsupported`]
-        /// instead, and [`not_placed`](Self::not_placed) says why (#2103).
+        /// not is [`Placement::Refused`] or [`Placement::Unsupported`]
+        /// instead, and [`placement_refusal`](Self::placement_refusal) says
+        /// why (#2103, #2119).
         /// Always the
         /// [`Georef::placement`] [`crate::Session::place_message`] reports when
         /// that call succeeds; `place_message_agrees_with_decode.rs` holds the
@@ -1582,10 +1604,11 @@ api_type! {
         /// in the words the refusal uses (#2103). A host shows it in place of
         /// a render.
         ///
-        /// Not every message that is not placed has one, nor every message
-        /// `decode` refuses. A grid whose values decode and that still
-        /// renders in its own grid coordinates, such as a Gaussian band whose
-        /// rows the reader refuses to place, is
+        /// Set for every message whose [`placement`](Self::placement) is
+        /// [`Placement::Refused`]. Not every message that is not placed has
+        /// one, nor every message `decode` refuses. A grid whose values
+        /// decode and that still renders in its own grid coordinates, such as
+        /// a Gaussian band whose rows the reader refuses to place, is
         /// [`Placement::Unplaceable`] with this `None`; a bi-Fourier message,
         /// which `decode` refuses for its packing, has it `None` too.
         ///
@@ -1593,12 +1616,11 @@ api_type! {
         /// template places its pixels some way this build does not: a `Lo`
         /// coded missing, a grid point position other than the pixel
         /// centers, or a scanning mode other than 0.
-        /// [`placement`](Self::placement) is then
-        /// [`Placement::Unplaceable`] when the value is one its code table
-        /// reserves or codes missing, so the file is damaged, and
-        /// [`Placement::Unsupported`] when it is a defined value this build
-        /// does not place. The reader's prose, for showing; it may be
-        /// reworded.
+        /// [`placement`](Self::placement) is then [`Placement::Refused`] when
+        /// the value is one its code table reserves or codes missing, so the
+        /// file is damaged, and [`Placement::Unsupported`] when it is a
+        /// defined value this build does not place (#2119). The reader's
+        /// prose, for showing; it may be reworded.
         ///
         /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
         /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
@@ -1606,7 +1628,7 @@ api_type! {
         /// [`originating_centre_code`](Self::originating_centre_code).
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
-        pub not_placed: Option<String>,
+        pub placement_refusal: Option<String>,
         /// Set when the message's values are drawn turned from where the
         /// standard form of its grid would put them, which nothing on a map
         /// shows (#2103). A host shows it beside the map.
@@ -1619,9 +1641,9 @@ api_type! {
         /// eccodes GRIB2 sample often state 0 by mistake, and that such data
         /// belongs on the standard grid. `None` for a grid placed as the
         /// standard one, for one that is not placed
-        /// ([`not_placed`](Self::not_placed) says why), and for every message
-        /// that is not HEALPix. The reader's prose, for showing; it may be
-        /// reworded.
+        /// ([`placement_refusal`](Self::placement_refusal) says why), and for
+        /// every message that is not HEALPix. The reader's prose, for
+        /// showing; it may be reworded.
         ///
         /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
         /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
@@ -1869,8 +1891,8 @@ api_type! {
         pub truncation: Option<SpectralTruncation>,
         /// As [`MessageInfo::counts_disagree`]. Added in 0.7.0.
         pub counts_disagree: Option<String>,
-        /// As [`MessageInfo::not_placed`]. Added in 0.7.0.
-        pub not_placed: Option<String>,
+        /// As [`MessageInfo::placement_refusal`]. Added in 0.7.0.
+        pub placement_refusal: Option<String>,
         /// As [`MessageInfo::grid_turned`]. Added in 0.7.0.
         pub grid_turned: Option<String>,
         /// As [`MessageInfo::ensemble_member`].
@@ -2843,6 +2865,7 @@ impl Placement {
         Self::Unsupported,
         Self::PredefinedUnresolved,
         Self::GridUnresolved,
+        Self::Refused,
     ];
 
     /// Whether `geom` can be placed, and why not — what
@@ -2920,8 +2943,8 @@ impl Placement {
 
     /// The wire spelling, for a host that maps this into a DTO of its own
     /// rather than serializing it: `"placed"`, `"no_raster"`, `"unplaceable"`,
-    /// `"unsupported"`, `"predefined_unresolved"` or `"grid_unresolved"`. A
-    /// test holds it to the serde tag.
+    /// `"unsupported"`, `"predefined_unresolved"`, `"grid_unresolved"` or
+    /// `"refused"`. A test holds it to the serde tag.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Placed => "placed",
@@ -2930,6 +2953,7 @@ impl Placement {
             Self::Unsupported => "unsupported",
             Self::PredefinedUnresolved => "predefined_unresolved",
             Self::GridUnresolved => "grid_unresolved",
+            Self::Refused => "refused",
         }
     }
 }
@@ -3000,7 +3024,7 @@ impl From<MessageInfo> for MessageListing {
             size_label,
             truncation,
             counts_disagree,
-            not_placed,
+            placement_refusal,
             grid_turned,
             ensemble_member,
             derived_forecast,
@@ -3034,7 +3058,7 @@ impl From<MessageInfo> for MessageListing {
             size_label,
             truncation,
             counts_disagree,
-            not_placed,
+            placement_refusal,
             grid_turned,
             ensemble_member,
             derived_forecast,
@@ -3671,17 +3695,23 @@ mod tests {
     /// serde tag every other host reads, for every variant.
     #[test]
     fn placement_as_str_is_the_serde_tag() {
+        // Exhaustive, so a new variant must be given its place in declaration
+        // order here, and `ALL` must then hold it there or the assertion below
+        // fails, rather than the variant going missing from a host's union.
+        let rank = |p: Placement| match p {
+            Placement::Placed => 0,
+            Placement::NoRaster => 1,
+            Placement::Unplaceable => 2,
+            Placement::Unsupported => 3,
+            Placement::PredefinedUnresolved => 4,
+            Placement::GridUnresolved => 5,
+            Placement::Refused => 6,
+        };
+        // How many arms the match above has. Bump it with any new arm.
+        const VARIANTS: usize = 7;
+        let ranks: Vec<usize> = Placement::ALL.iter().map(|&p| rank(p)).collect();
+        assert_eq!(ranks, (0..VARIANTS).collect::<Vec<_>>());
         for p in Placement::ALL.iter().copied() {
-            // Exhaustive, so a variant added without joining `ALL` fails to
-            // compile here rather than going missing from a host's union.
-            match p {
-                Placement::Placed
-                | Placement::NoRaster
-                | Placement::Unplaceable
-                | Placement::Unsupported
-                | Placement::PredefinedUnresolved
-                | Placement::GridUnresolved => {}
-            }
             assert_eq!(
                 serde_json::to_value(p).expect("serializes"),
                 serde_json::Value::String(p.as_str().to_string()),
