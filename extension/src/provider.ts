@@ -447,6 +447,12 @@ export class FieldglassEditorProvider
             ? provider.openZarrStoresFromExplorer(folder, selected)
             : provider.promptOpenZarrStore(),
         ),
+        // "Open in Fieldglass" on a TIFF in the Explorer (owner decision 2
+        // on #1975): TIFF is offered at `option` priority, so without this a
+        // GeoTIFF is opened in Fieldglass only through Open With.
+        vscode.commands.registerCommand(FieldglassEditorProvider.openInFieldglassCommand, (clicked?: unknown, selected?: unknown) =>
+          provider.openTiffsFromExplorer(clicked, selected),
+        ),
         // Import a color palette table (#236). A command for the same reason
         // as the one above: it acts on no document.
         vscode.commands.registerCommand(IMPORT_COLOR_TABLE_COMMAND, () =>
@@ -459,6 +465,54 @@ export class FieldglassEditorProvider
   /** The command id, in one place so `package.json` and the registration cannot
    *  disagree — `extension.test.ts` asserts they match. */
   public static readonly openStoreCommand = "fieldglass.openZarrStore";
+
+  /** The Explorer's "Open in Fieldglass" on a `.tif` or `.tiff` file (#1980).
+   *  Kept here beside the view type it opens with, and checked against
+   *  `package.json` by `geotiff.test.ts`. */
+  public static readonly openInFieldglassCommand = "fieldglass.openInFieldglass";
+
+  /** Open the TIFF the Explorer menu was used on with the TIFF view type, or
+   *  each TIFF in the selection when the clicked file is one of several
+   *  selected (#1980), as "Open Zarr Store" does for folders (#2063).
+   *
+   *  Anything in the selection that is not named `.tif` or `.tiff`, or is a
+   *  folder, is skipped, and one message names what was. Called with no
+   *  file at all, which the menu never does, it says so rather than doing
+   *  nothing.
+   */
+  public async openTiffsFromExplorer(clicked: unknown, selected: unknown): Promise<void> {
+    if (!(clicked instanceof vscode.Uri)) {
+      await reportProblem("warning", {
+        summary: "Fieldglass: Open in Fieldglass needs a file. Right-click a .tif or .tiff file in the Explorer.",
+        details: "The command was run without a file, which only the Explorer menu passes it.",
+      });
+      return;
+    }
+    const chosen = Array.isArray(selected) ? selected.filter((u): u is vscode.Uri => u instanceof vscode.Uri) : [];
+    const several = chosen.length > 1 && chosen.some((u) => u.toString() === clicked.toString());
+    const uris = several ? chosen : [clicked];
+    const skipped: string[] = [];
+    for (const uri of uris) {
+      const name = uri.scheme === "file" ? uri.fsPath : uri.toString();
+      if (!isTiffName(uri)) {
+        skipped.push(`${name} (not named .tif or .tiff)`);
+        continue;
+      }
+      if (await isFolder(uri)) {
+        skipped.push(`${name} (a folder)`);
+        continue;
+      }
+      await vscode.commands.executeCommand("vscode.openWith", uri, FieldglassEditorProvider.viewTypeTiff);
+    }
+    if (skipped.length === 0) return;
+    await reportProblem("warning", {
+      summary:
+        skipped.length === 1
+          ? "Fieldglass: skipped 1 item, which is not a TIFF file. Details has which."
+          : `Fieldglass: skipped ${skipped.length} items, which are not TIFF files. Details has which.`,
+      details: skipped.join("\n"),
+    });
+  }
 
   /** Ask for a folder, and open it if it is a Zarr store.
    *
@@ -3434,6 +3488,24 @@ export function sliceMisfit(v: VariableInfo, selection: Extract<ViewSelection, {
 const FILE_SCHEMES: readonly string[] = ["file", "vscode-remote"];
 /** A store's: a file URI only, as a store is opened by its path. */
 const STORE_SCHEMES: readonly string[] = ["file"];
+
+/** Whether `uri` is named as a TIFF, `.tif` or `.tiff` in any case: the
+ *  names the TIFF view type is registered for, and the Explorer menu's
+ *  `resourceExtname` pattern (#1980). */
+function isTiffName(uri: vscode.Uri): boolean {
+  return /\.tiff?$/i.test(uri.path);
+}
+
+/** Whether `uri` is a folder. A selection in the Explorer can hold a folder
+ *  named like a TIFF, which no editor opens. */
+async function isFolder(uri: vscode.Uri): Promise<boolean> {
+  try {
+    return ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0;
+  } catch {
+    // Gone or unreadable: the editor reports that when it opens the file.
+    return false;
+  }
+}
 
 /** The page of a render panel that could not be opened again after a
  *  window reload (#1065): what happened, in place of an empty panel. No
