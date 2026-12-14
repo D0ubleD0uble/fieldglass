@@ -2606,10 +2606,10 @@ fn plane_key(variable: usize, y_dim: usize, x_dim: usize, slice_indices: &[u32])
 #[derive(Debug)]
 pub struct ZarrStore {
     session: fieldglass::Session,
-    /// Each variable's name and `units`, in `Session::variables` order: what
-    /// a kept slice is labeled with. Listed once, when the first slice is
-    /// read, since a store's listing asks which coordinate chunks exist.
-    names: std::sync::OnceLock<Vec<(String, Option<String>)>>,
+    /// Each variable's index, name and `units`, from `Session::variables`:
+    /// what a kept slice is labeled with. Listed once, when the first slice
+    /// is read, since a store's listing asks which coordinate chunks exist.
+    names: std::sync::OnceLock<Vec<(u32, String, Option<String>)>>,
     /// The last warp's pixel-to-cell map (#1233), as the other handles keep.
     warps: fieldglass::WarpMemo,
     /// The last few slices decoded (#1273), as a GRIB handle keeps its
@@ -3330,11 +3330,12 @@ impl ZarrStore {
                 self.session
                     .variables()
                     .into_iter()
-                    .map(|v| (v.name, v.units))
+                    .map(|v| (v.index, v.name, v.units))
                     .collect()
             })
-            .get(variable_index as usize)
-            .map_or((None, None), |(name, units)| {
+            .iter()
+            .find(|(index, ..)| *index == variable_index)
+            .map_or((None, None), |(_, name, units)| {
                 (Some(name.clone()), units.clone())
             })
     }
