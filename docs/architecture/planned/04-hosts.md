@@ -82,9 +82,12 @@ Until then the extension runs its long calls as napi `AsyncTask`s through
 one internal method, `Handle.runOffThread(method, args, signal)` (#1527),
 which replaced the `worker_threads` worker of #1060. The call runs on a libuv
 pool thread on the handle the host opened, so no file is opened or held
-twice. The handle holds its container behind an `Arc<RwLock<…>>`: a call
-takes the read lock once, `attachGrid` is the one writer, and `close` lets go
-of the handle's share at once while a call in flight keeps its own. The
+twice. The handle holds its container behind an `Arc<RwLock<…>>`, and a call
+takes the read lock once. napi-rs holds a borrow of the handle until an
+`AsyncTask` settles, and a `&mut self` method throws during it. So `close`
+takes `&self`: it lets go of the handle's share at once, and the call in
+flight keeps its own. `attachGrid`, the one writer, stays `&mut self` and
+throws while a call runs; the extension never calls it. The
 arguments are read on the host's thread as the synchronous method reads
 them, and a refusal is thrown on it through the same code, so it rejects
 with the fields the synchronous call throws.
@@ -92,12 +95,14 @@ with the fields the synchronous call throws.
 The provider reaches it through one interface,
 `OffThread.run(handle, method, args, signal)` (`AsyncOffThread`), with the
 same `{ signal }` rules. A call that a newer one of the same kind replaced
-is left to finish, and its answer is dropped. Cancel rejects at once with
-`signal.reason` and sets a `fieldglass_core::cancel` flag the Rust work runs
+is left to run, and its answer is dropped, until a later cancel stops it
+too. Cancel rejects at once with `signal.reason` and sets a
+`fieldglass_core::cancel` flag the Rust work runs
 under: every format's decode checks it once a row, chunk, record, tile or
 strip, and the warp, contour, arrow, zonal mean and CSV loops once a row, so
 the work fails as `canceled` soon after. napi itself cancels only work that
-has not started, which is why the flag is needed. Listing a file (`count`,
+has not started, which is why the flag is needed. A signal already aborted
+when the call is made sets the flag before the work starts. Listing a file (`count`,
 `messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on the
 host's thread, reading what the handle indexed when it opened.
 
