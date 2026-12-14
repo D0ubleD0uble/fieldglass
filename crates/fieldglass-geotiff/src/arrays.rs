@@ -86,7 +86,7 @@ pub const BAND_DATA: &str = "band_data";
 /// ([`Ifd::grid_geometry`]), ahead of any CF rule
 /// ([`ArraySource::stated_placement`]). A CRS or transform the crate does
 /// not place is drawn in its own raster, labeled
-/// [`SOURCE_ONLY`](fieldglass_core::cf::SOURCE_ONLY); tags that are damaged
+/// [`SOURCE_ONLY`](crate::SOURCE_ONLY); tags that are damaged
 /// are the placement's error. An image with no model tags, and any other
 /// pair of axes, is left to CF, which places nothing here.
 pub struct GeoTiffArrays<S = Vec<u8>> {
