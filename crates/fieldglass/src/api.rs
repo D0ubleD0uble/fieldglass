@@ -863,11 +863,12 @@ api_type! {
         /// [`MessageInfo::placement_refusal`] says why, in the words of that
         /// refusal, and [`GridSupport::source_view`] is `false` (#2119).
         ///
-        /// Unlike [`Unplaceable`](Self::Unplaceable), there is nothing to
-        /// render: the grid has no rows and columns of its own. Unlike
+        /// Unlike [`Unplaceable`](Self::Unplaceable), nothing renders it in
+        /// its own grid coordinates either: a HEALPix grid is a list of
+        /// pixels, with no rows and columns of its own. Unlike
         /// [`Unsupported`](Self::Unsupported), the statement is not a valid
-        /// one this build does not model, so no later build will place it;
-        /// the file needs repair.
+        /// one this build does not model, so support for more of the format
+        /// would not place it; the file is wrong.
         ///
         /// Today only a GRIB2 HEALPix message (§3.150) is reported so, on a
         /// [`MessageInfo`] and by `Session::place_message`: its `Lo` is all
@@ -1632,9 +1633,9 @@ api_type! {
         /// eccodes GRIB2 sample often state 0 by mistake, and that such data
         /// belongs on the standard grid. `None` for a grid placed as the
         /// standard one, for one that is not placed
-        /// ([`placement_refusal`](Self::placement_refusal) says why), and for every message
-        /// that is not HEALPix. The reader's prose, for showing; it may be
-        /// reworded.
+        /// ([`placement_refusal`](Self::placement_refusal) says why), and for
+        /// every message that is not HEALPix. The reader's prose, for
+        /// showing; it may be reworded.
         ///
         /// Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
         /// `MessageInfo` back to `verifyMessage`: so the key may be absent on
@@ -2812,8 +2813,7 @@ impl Placement {
     /// The wire spelling, for a host that maps this into a DTO of its own
     /// rather than serializing it: `"placed"`, `"no_raster"`, `"unplaceable"`,
     /// `"unsupported"`, `"predefined_unresolved"`, `"grid_unresolved"` or
-    /// `"refused"`. A
-    /// test holds it to the serde tag.
+    /// `"refused"`. A test holds it to the serde tag.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Placed => "placed",
