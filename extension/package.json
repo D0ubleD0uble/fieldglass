@@ -140,7 +140,27 @@
         "priority": "option"
       }
     ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "fieldglass.openInFieldglass",
+          "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.tiff?$/i",
+          "group": "navigation@51"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "fieldglass.openInFieldglass",
+          "when": "false"
+        }
+      ]
+    },
     "commands": [
+      {
+        "command": "fieldglass.openInFieldglass",
+        "title": "Open in Fieldglass",
+        "category": "Fieldglass"
+      },
       {
         "command": "fieldglass.openZarrStore",
         "title": "Open Zarr Store\u2026",

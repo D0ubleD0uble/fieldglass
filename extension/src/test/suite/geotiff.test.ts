@@ -372,3 +372,159 @@ suite("GeoTIFF in the editor (#1980)", function () {
     }
   });
 });
+
+// "Open in Fieldglass" in the Explorer's context menu for TIFF files (owner
+// decision 2 on #1975). VS Code evaluates the menu's `when` itself, so the
+// tests check the clause as the manifest holds it and run the command with
+// the arguments the Explorer passes: the clicked file, then the selection.
+suite("Open in Fieldglass from the Explorer (#1980)", function () {
+  this.timeout(60_000);
+
+  const COMMAND = FieldglassEditorProvider.openInFieldglassCommand;
+
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  /** Copy fixtures into a fresh folder under the names given (an empty
+   *  source makes a folder of that name), and return their URIs and the
+   *  folder. */
+  function copies(names: Record<string, string>): { dir: string; uris: Record<string, vscode.Uri> } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1980-"));
+    const uris: Record<string, vscode.Uri> = {};
+    for (const [as, from] of Object.entries(names)) {
+      const file = path.join(dir, as);
+      if (from === "") fs.mkdirSync(file);
+      else fs.copyFileSync(path.join(FIXTURES(), from), file);
+      uris[as] = vscode.Uri.file(file);
+    }
+    return { dir, uris };
+  }
+
+  /** The files open in a Fieldglass TIFF editor, by base name, once `want`
+   *  of them are open or a second has passed. */
+  async function tiffTabs(want: number): Promise<string[]> {
+    const names = () =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .map((t) => t.input)
+        .filter((i): i is vscode.TabInputCustom => i instanceof vscode.TabInputCustom)
+        .filter((i) => i.viewType === FieldglassEditorProvider.viewTypeTiff)
+        .map((i) => path.basename(i.uri.fsPath))
+        .sort();
+    for (let i = 0; i < 40 && names().length < want; i += 1) await new Promise((r) => setTimeout(r, 25));
+    return names();
+  }
+
+  /** Run `body` with warning toasts recorded and not shown. */
+  async function recordingWarnings(body: () => Thenable<unknown>): Promise<string[]> {
+    const w = vscode.window as unknown as Record<string, unknown>;
+    const real = w.showWarningMessage;
+    const seen: string[] = [];
+    w.showWarningMessage = (m: string) => {
+      seen.push(m);
+      return Promise.resolve(undefined);
+    };
+    try {
+      await body();
+    } finally {
+      w.showWarningMessage = real;
+    }
+    return seen;
+  }
+
+  function contributes(): {
+    commands: { command: string; title: string }[];
+    menus: Record<string, { command: string; when: string }[]>;
+  } {
+    return vscode.extensions.getExtension("fieldglass.fieldglass")?.packageJSON.contributes;
+  }
+
+  test("the command package.json contributes is registered, and kept off the palette", async () => {
+    await provider();
+    assert.ok((await vscode.commands.getCommands(true)).includes(COMMAND), `${COMMAND} is not registered`);
+    assert.strictEqual(contributes().commands.find((c) => c.command === COMMAND)?.title, "Open in Fieldglass");
+    // It acts on the file the Explorer hands it, and the palette hands it
+    // none, so the palette doesn't offer it.
+    assert.strictEqual(contributes().menus.commandPalette.find((c) => c.command === COMMAND)?.when, "false");
+  });
+
+  test("the Explorer menu offers it on .tif and .tiff files only", () => {
+    const entry = contributes().menus["explorer/context"].find((e) => e.command === COMMAND);
+    assert.ok(entry, "an explorer/context entry");
+    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.tiff?$/i");
+    // The clause's pattern, tried on extensions as VS Code gives them.
+    const pattern = /^\.tiff?$/i;
+    for (const yes of [".tif", ".tiff", ".TIF", ".Tiff"]) assert.ok(pattern.test(yes), yes);
+    for (const no of [".tf", ".tifff", ".gtif", ".xml", ""]) assert.ok(!pattern.test(no), no);
+  });
+
+  test("the clicked TIFF opens in the TIFF editor, which draws its map", async () => {
+    const { dir, uris } = copies({ "chirps.tif": CHIRPS.file });
+    try {
+      const clicked = uris["chirps.tif"];
+      const panel = await openReal(await provider(), () => vscode.commands.executeCommand(COMMAND, clicked, [clicked]), "editor");
+      await panel.waitSent(isType("gridReady"), 0, "the map");
+      assert.deepStrictEqual(await tiffTabs(1), ["chirps.tif"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a name in capitals opens too", async () => {
+    const { dir, uris } = copies({ "CHIRPS.TIFF": CHIRPS.file });
+    try {
+      await vscode.commands.executeCommand(COMMAND, uris["CHIRPS.TIFF"]);
+      assert.deepStrictEqual(await tiffTabs(1), ["CHIRPS.TIFF"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a selection opens each TIFF in it, and one message names what was skipped", async () => {
+    const { dir, uris } = copies({
+      "a.tif": CHIRPS.file,
+      "b.tiff": "scaled_i16_3band.tif",
+      "notes.txt": "NOTICE.md",
+      "folder.tif": "",
+    });
+    try {
+      const all = [uris["a.tif"], uris["notes.txt"], uris["b.tiff"], uris["folder.tif"]];
+      const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND, uris["a.tif"], all));
+      assert.deepStrictEqual(await tiffTabs(2), ["a.tif", "b.tiff"], "each TIFF has a tab of its own");
+      const preview = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputCustom && t.isPreview);
+      assert.deepStrictEqual(preview.map((t) => t.label), [], "no tab is a preview, which the next file opened would replace");
+      assert.deepStrictEqual(seen, ["Fieldglass: skipped 2 items, which are not TIFF files. Details has which."]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("one item skipped is named in the singular", async () => {
+    const { dir, uris } = copies({ "a.tif": CHIRPS.file, "notes.txt": "NOTICE.md" });
+    try {
+      const all = [uris["a.tif"], uris["notes.txt"]];
+      const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND, uris["a.tif"], all));
+      assert.deepStrictEqual(await tiffTabs(1), ["a.tif"]);
+      assert.deepStrictEqual(seen, ["Fieldglass: skipped 1 item, which is not a TIFF file. Details has which."]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a clicked file outside the selection opens alone", async () => {
+    const { dir, uris } = copies({ "a.tif": CHIRPS.file, "b.tif": CHIRPS.file, "c.tif": CHIRPS.file });
+    try {
+      await vscode.commands.executeCommand(COMMAND, uris["a.tif"], [uris["b.tif"], uris["c.tif"]]);
+      assert.deepStrictEqual(await tiffTabs(1), ["a.tif"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("run with no file, it says so and opens nothing", async () => {
+    const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND));
+    assert.deepStrictEqual(await tiffTabs(0), []);
+    assert.deepStrictEqual(seen, ["Fieldglass: Open in Fieldglass needs a file. Right-click a .tif or .tiff file in the Explorer."]);
+  });
+});
