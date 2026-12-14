@@ -100,8 +100,6 @@
 //!   for display, so `kg m-2` and `kg/m2` both read `kg m⁻²`.
 //! - [`vector_pair`], a type and functions that read two fields' parameter
 //!   names to tell whether they are the two halves of one wind or current.
-//! - [`direction`], functions that read a field's units and name to tell
-//!   whether it is a direction, which a host draws with a cyclic colormap.
 //!
 //! # The traits
 //!
@@ -140,7 +138,9 @@
 //! fifth, `testing`, is off and only tests turn it on.
 //!
 //! - `render` adds reprojecting, coloring and placing lines on a picture
-//!   (`warp`, `overlay`, `colormap` and `color_table`). Map projections
+//!   (`warp`, `overlay`, `colormap` and `color_table`), and `direction`,
+//!   which tells a direction by its units and name so it can be drawn with a
+//!   cyclic colormap. Map projections
 //!   themselves are always available.
 //! - `analysis` adds contours, CSV export and combining two fields (`contour`,
 //!   `csv` and `combine`). It doesn't need `render`.
@@ -191,8 +191,10 @@ mod data_notices;
 mod data_notices_tests;
 pub mod detect;
 // Whether a field is a direction, read from its units and name (#1972).
-// Ungated and dependency free, like `vector_pair`; the umbrella asks it for
-// the default palette, and the GRIB crates sweep their tables with it.
+// Behind `render` with `colormap`, as it only chooses a field's colors: the
+// umbrella asks it for the default palette, and the GRIB crates' tests sweep
+// their tables with it.
+#[cfg(feature = "render")]
 pub mod direction;
 pub mod error;
 pub mod global_grid;

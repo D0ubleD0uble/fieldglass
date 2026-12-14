@@ -73,7 +73,7 @@ const DIRECTION_COLORMAP: &str = "phase";
 
 /// The palette `subject` is drawn with when the user has chosen none, or
 /// `None` when it has no default of its own and is drawn as any field is. See
-/// the [module docs](self) for the rule.
+/// the module docs for the rule.
 ///
 /// # Errors
 ///
@@ -198,6 +198,7 @@ mod tests {
         PaletteSubject::default()
     }
 
+    #[cfg(feature = "analysis")]
     #[test]
     fn a_difference_is_balance_centered_on_zero_either_way_round() {
         for tag in ["a_minus_b", "b_minus_a"] {
@@ -213,6 +214,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "analysis")]
     #[test]
     fn other_combines_have_none_even_of_directions() {
         let direction = subject()
@@ -227,6 +229,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "analysis")]
     #[test]
     fn an_unknown_combine_is_refused_not_read_as_none() {
         let err = default_palette(&subject().with_combine_op("a_minus_c".into()))
@@ -236,6 +239,17 @@ mod tests {
             err.to_string().contains("a_minus_b"),
             "names the nearest: {err}"
         );
+    }
+
+    #[cfg(not(feature = "analysis"))]
+    #[test]
+    fn a_build_that_combines_nothing_refuses_every_combine() {
+        for tag in ["a_minus_b", "mean"] {
+            let err = default_palette(&subject().with_combine_op(tag.into()))
+                .expect_err("no op is known");
+            assert_eq!(err.code(), "invalid_option");
+            assert!(err.to_string().contains("analysis"), "{err}");
+        }
     }
 
     #[test]
@@ -278,6 +292,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "analysis")]
     #[test]
     fn every_default_names_a_registered_colormap() {
         for s in [
@@ -294,6 +309,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "analysis")]
     #[test]
     fn apply_fills_only_what_the_user_left_unset() {
         let diff = default_palette(&subject().with_combine_op("a_minus_b".into()))
