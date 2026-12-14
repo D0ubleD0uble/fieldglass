@@ -497,6 +497,18 @@ fn a_rotated_belt_round_the_globe_covers_every_meridian_and_no_pole() {
     assert!((lat_min + 60.0).abs() < 0.01, "{lat_min}");
 }
 
+/// A belt only a degree wide still covers every meridian. The meridian
+/// crosses it for under 3° of latitude, which a coarse pass of 64 points
+/// steps over, so this one needs the fine pass.
+#[test]
+fn a_thin_rotated_belt_covers_every_meridian() {
+    let geom = rotated_box((-0.5, 0.5), (0.0, 359.5), 0.5);
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = geom.lonlat_bbox().expect("a box");
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0));
+}
+
 /// A rotated grid crossing the antimeridian away from both poles keeps the
 /// span its edge walks: nothing here may widen a regional grid.
 #[test]

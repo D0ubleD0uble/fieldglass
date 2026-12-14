@@ -398,13 +398,23 @@ impl SpatialIndex {
     /// in the data. ICON's global grid, a curvilinear ocean grid and a swath
     /// over a pole all fail it, and reported a 360° arc whose seam fell
     /// wherever the largest of those tiny gaps did, 108° west of the
-    /// antimeridian for ICON (#2058). So the second asks the question the warp
-    /// will: whether any center lies within the cutoff of the meridian
-    /// halfway across the widest gap, away from the poles. If one does, the
-    /// grid is drawn on that meridian, there is no gap, and the grid covers
-    /// every meridian. A center within the cutoff of a pole is within it of
-    /// every meridian too, but does not count: a window whose edge runs
-    /// through the pole reaches it from one side only, and keeps its arc.
+    /// antimeridian for ICON (#2058). So the second asks the warp's own
+    /// question, [`nearest`](Self::nearest), of the meridian halfway across
+    /// the widest gap, at the latitudes of the centers beside the gap, leaving
+    /// out latitudes within four cutoffs of a pole. If the
+    /// warp draws that meridian at every one of them, the gap is no wider than
+    /// the grid's own reach, and the grid covers every meridian. If it leaves
+    /// the meridian empty at any of them, or there are none, the gap is a hole
+    /// in the data and the arc stands.
+    ///
+    /// Near a pole every meridian is within reach of every center, so the
+    /// latitudes there would say a grid covers every meridian whether it goes
+    /// round the pole or only reaches it from one side. A wedge that runs up
+    /// to a pole is drawn over its gap only there, so it keeps its arc however
+    /// narrow its gap, and so does a window whose edge runs through a pole. A
+    /// cap holding the pole has no gap at any latitude and covers every
+    /// meridian, unless it reaches less than four cutoffs from the pole, when
+    /// the arc stands as it did before.
     pub fn lonlat_bbox(&self) -> Option<LonLatBox> {
         let mut lat_min = f64::INFINITY;
         let mut lat_max = f64::NEG_INFINITY;
@@ -422,42 +432,77 @@ impl SpatialIndex {
             return Some(LonLatBox::new(lat_min, lat_max, -180.0, 180.0));
         }
         let (lon_min, lon_max) = crate::projection::enclosing_lon_arc(&mut lons);
-        // The gap is the arc's complement, so its middle is half of it past
-        // the arc's eastern end.
-        let gap = 360.0 - (lon_max - lon_min);
-        if self.reaches_meridian(lon_max + gap / 2.0) {
+        if !self.gap_is_left_empty(lon_min, lon_max) {
             return Some(LonLatBox::new(lat_min, lat_max, -180.0, 180.0));
         }
         Some(LonLatBox::new(lat_min, lat_max, lon_min, lon_max))
     }
 
-    /// Whether some center lies within the cutoff of the meridian `lon`, the
-    /// half great circle from pole to pole, so that [`nearest`](Self::nearest)
-    /// answers for a point on it, and is itself further than the cutoff from
-    /// either pole.
+    /// Whether the gap outside the arc `lon_min..lon_max` is a hole in the
+    /// data: whether the warp leaves the meridian halfway across it empty at
+    /// the latitude of some center beside the gap, one within `BORDER_DEG`,
+    /// or a quarter of the gap if that is wider, of either end of the arc.
     ///
-    /// `false` under a cutoff of a quarter turn or more, since every center is
-    /// within a quarter turn of a pole. That includes the infinite cutoff of a
-    /// grid of one searchable cell, which is infinite because it has no
-    /// spacing to measure, not because it reaches everywhere.
-    fn reaches_meridian(&self, lon: f64) -> bool {
-        let (sin_lon, cos_lon) = lon.to_radians().sin_cos();
-        // A chord `c` on the unit sphere spans the angle whose cosine is
-        // `1 - c²/2`, so a center is within the cutoff of its nearest point
-        // on the meridian when the cosine of the angle to it is at least this.
-        let reach = 1.0 - self.max_chord * self.max_chord / 2.0;
-        self.tree.iter().any(|&slot| {
-            let [x, y, z] = self.xyz[slot as usize];
-            // The center's component toward the meridian's side of the axis.
-            // A center on the other side is nearest the meridian at a pole.
-            let toward = x * cos_lon + y * sin_lon;
-            // A center within the cutoff of a pole is within it of every
-            // meridian, which says nothing about whether the grid goes round
-            // the pole or only reaches it from one side, as a window whose
-            // edge runs through the pole does. So such a center does not
-            // count; one that goes round the pole has others further out.
-            toward > 0.0 && z.abs() < reach && (toward * toward + z * z).sqrt() >= reach
-        })
+    /// Asked at those latitudes and not at every latitude, because elsewhere
+    /// an empty meridian is the grid's edge, not a gap in it: a swath over a
+    /// pole leaves most of every meridian empty, but its widest gap is a few
+    /// degrees wide and the centers beside it are within reach of it.
+    ///
+    /// Latitudes within `POLE_CUTOFFS` cutoffs of a pole are not asked about.
+    /// There every meridian is within reach of every center, so the meridian
+    /// is drawn whether the grid goes round the pole or only reaches it from
+    /// one side. A grid whose edge runs through a pole often fans out over
+    /// many degrees of longitude only there (RTOFS's Arctic window does), and
+    /// a gap with centers beside it only there keeps its arc: `true` when no
+    /// latitude is left to ask about.
+    ///
+    /// That also settles a grid of one searchable cell. Its cutoff is
+    /// infinite, because it has no spacing to measure, so the zone round the
+    /// poles is the whole sphere and its one cell keeps its own box.
+    fn gap_is_left_empty(&self, lon_min: f64, lon_max: f64) -> bool {
+        /// The narrowest border taken beside each end of the arc, in degrees
+        /// of longitude. Wide enough to hold centers at every latitude of a
+        /// grid whose widest gap is tiny, a curvilinear cap's included: its
+        /// longitude spacing is 1/(2·`POLE_CUTOFFS`) radian, about 7°, at
+        /// the edge of the zone round the pole.
+        const BORDER_DEG: f64 = 15.0;
+        /// Cutoffs from a pole inside which a latitude is not asked about.
+        const POLE_CUTOFFS: f64 = 4.0;
+        /// The most latitudes asked about, spread evenly over those beside
+        /// the gap.
+        const SAMPLES: usize = 256;
+        // A cutoff past the sphere's diameter, the infinite one included, is
+        // taken as half a turn, so every latitude falls in the zone round the
+        // poles.
+        let cutoff_deg = (2.0 * (self.max_chord.min(2.0) / 2.0).asin()).to_degrees();
+        let polar = 90.0 - POLE_CUTOFFS * cutoff_deg;
+        let gap = 360.0 - (lon_max - lon_min);
+        let middle = lon_max + gap / 2.0;
+        let border = (gap / 4.0).max(BORDER_DEG);
+        let mut beside: Vec<f64> = self
+            .tree
+            .iter()
+            .filter_map(|&slot| {
+                let v = self.xyz[slot as usize];
+                let lat = v[2].clamp(-1.0, 1.0).asin().to_degrees();
+                let lon = v[1].atan2(v[0]).to_degrees();
+                let near_an_end = (lon_max - lon).rem_euclid(360.0) <= border
+                    || (lon - lon_min).rem_euclid(360.0) <= border;
+                (lat.abs() < polar && near_an_end).then_some(lat)
+            })
+            .collect();
+        if beside.is_empty() {
+            return true;
+        }
+        beside.sort_by(f64::total_cmp);
+        beside.dedup();
+        let step = beside.len().div_ceil(SAMPLES).max(1);
+        // The last latitude too, so both ends of the range are asked.
+        beside
+            .iter()
+            .step_by(step)
+            .chain(beside.last())
+            .any(|&lat| self.nearest(lat, middle).is_none())
     }
 
     /// The 95th percentile of the distance from a sampled center to its nearest

@@ -1338,7 +1338,9 @@ test sees is the first view the extension draws from that box.
       `F: crates/fieldglass-netcdf/tests/fixtures/rtofs_tripolar_arctic.nc`,
       draw `ice_coverage` on Equirectangular. The map runs from about 29°E to
       299°E (61°W), as before this fix. Failure looks like a map from 180°W
-      to 180°E with most of it empty.
+      to 180°E with most of it empty. Close to the pole every grid reaches
+      every meridian, so the fix judges a gap only by the rows further out,
+      and there this window leaves 90° of longitude empty.
 
 ---
 

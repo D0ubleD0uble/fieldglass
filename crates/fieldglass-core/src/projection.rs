@@ -2005,11 +2005,22 @@ impl GridGeometry {
     /// A grid with no point on that meridian has a real gap there. One with a
     /// point on it either holds a pole, or circles the globe as a belt whose
     /// edge, walked, leaves no gap wider than the walk's own spacing.
+    ///
+    /// So the poles are asked first, two calls, and the meridian is sampled
+    /// only when the gap is under half a turn. A grid holding neither pole
+    /// reaches the meridian in its gap only where its edge crosses that
+    /// meridian, which the walk sees unless the crossing falls between two
+    /// of its points; a gap the walk leaves that way is as wide as one of its
+    /// steps, not half the globe. A regional grid's gap is the rest of the
+    /// globe, so it pays for two inverses here, not two thousand.
     fn widened_over_what_the_edge_hides(&self, extent: LonLatBox) -> LonLatBox {
-        /// Points tried along the meridian between the poles. A belt the
-        /// meridian crosses for less than 180° / 2048, about 0.09° of
+        /// Points tried along the meridian between the poles, after a first
+        /// pass of [`COARSE_SAMPLES`] that finds a wide belt sooner. A belt
+        /// the meridian crosses for less than 180° / 2048, about 0.09° of
         /// latitude, can fall between two of them.
         const MERIDIAN_SAMPLES: u32 = 2048;
+        /// The first, coarse pass along the meridian.
+        const COARSE_SAMPLES: u32 = 64;
         /// How far inside the raster, in cells, a pole must be to count as
         /// held: a grid whose edge runs through the pole reaches it from one
         /// side only and covers no more than half the meridians.
@@ -2037,12 +2048,15 @@ impl GridGeometry {
         let middle = extent.lon_max + gap / 2.0;
         let north = on_grid(90.0, middle, POLE_INSET);
         let south = on_grid(-90.0, middle, POLE_INSET);
+        let crosses = |samples: u32| {
+            (1..samples).any(|k| {
+                let lat = -90.0 + 180.0 * f64::from(k) / f64::from(samples);
+                on_grid(lat, middle, 0.0)
+            })
+        };
         let every_meridian = north
             || south
-            || (1..MERIDIAN_SAMPLES).any(|k| {
-                let lat = -90.0 + 180.0 * f64::from(k) / f64::from(MERIDIAN_SAMPLES);
-                on_grid(lat, middle, 0.0)
-            });
+            || (gap < 180.0 && (crosses(COARSE_SAMPLES) || crosses(MERIDIAN_SAMPLES)));
         if !every_meridian {
             return extent;
         }

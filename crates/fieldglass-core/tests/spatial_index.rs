@@ -595,6 +595,106 @@ fn a_global_grid_whatever_its_longitudes_starts_its_box_at_the_antimeridian() {
     assert!((lat_min + 89.5).abs() < 1e-9 && (lat_max - 89.5).abs() < 1e-9);
 }
 
+/// A wedge from 70°N to within 0.01° of the pole, over `span` degrees of
+/// longitude from 0°E, one column a degree.
+fn wedge(span: u32) -> SpatialIndex {
+    let (ni, nj) = (span + 1, 200);
+    let (lats, lons) = lattice(ni, nj, (70.0, 89.99), (0.0, f64::from(span)));
+    SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds")
+}
+
+/// A wedge that reaches the pole keeps its arc, whatever the width of the
+/// gap it leaves (#2058 review). Near the pole the gap is narrower than the
+/// cutoff, so the warp draws over it there, but further out it is a hole in
+/// the data, and the arc is where the data is.
+#[test]
+fn a_wedge_reaching_the_pole_keeps_its_arc_whatever_its_gap() {
+    for span in [240u32, 270, 300, 330, 350] {
+        let LonLatBox {
+            lon_min, lon_max, ..
+        } = wedge(span).lonlat_bbox().expect("a box");
+        assert!(
+            (lon_max - lon_min - f64::from(span)).abs() < 1e-6,
+            "{span}°: {lon_min}..{lon_max}"
+        );
+    }
+}
+
+/// A cap that holds the pole covers every meridian, with its longitudes all
+/// different, as a curvilinear grid's are, and however close to the pole its
+/// last ring is.
+#[test]
+fn a_cap_holding_the_pole_covers_every_meridian() {
+    for top in [89.0, 89.9, 89.999] {
+        let (ni, nj) = (360u32, 40u32);
+        let mut lats = Vec::new();
+        let mut lons = Vec::new();
+        for j in 0..nj {
+            for i in 0..ni {
+                lats.push(70.0 + (top - 70.0) * f64::from(j) / f64::from(nj - 1));
+                lons.push(f64::from(i) + 0.3 * (0.7 * f64::from(j)).sin());
+            }
+        }
+        let ix = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+        let LonLatBox {
+            lon_min, lon_max, ..
+        } = ix.lonlat_bbox().expect("a box");
+        assert_eq!((lon_min, lon_max), (-180.0, 180.0), "top {top}");
+    }
+}
+
+/// A global grid whose widest gap opens only close to a pole still covers
+/// every meridian. Its rows away from the pole all skip the column at 11°E,
+/// and two cells by the pole stand inside that hole, so the gap's ends are
+/// both by the pole, where every meridian is within reach. The rows further
+/// out stand beside the gap a degree away and reach across it.
+#[test]
+fn a_global_grid_whose_widest_gap_opens_by_a_pole_covers_every_meridian() {
+    let (mut lats, mut lons) = (Vec::new(), Vec::new());
+    for j in 0..180u32 {
+        let lat = -89.5 + f64::from(j);
+        for i in (0..360u32).filter(|&i| i != 11) {
+            lats.push(lat);
+            lons.push(f64::from(i) + 0.3 * (0.7 * f64::from(j)).sin());
+        }
+    }
+    lats.extend([89.5, 89.5]);
+    lons.extend([10.6, 11.4]);
+    let ix = SpatialIndex::new(lats.len() as u32, 1, &lats, &lons).expect("index builds");
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = ix.lonlat_bbox().expect("a box");
+    assert_eq!((lon_min, lon_max), (-180.0, 180.0));
+}
+
+/// A wedge from 70°N toward the pole whose eastern edge steps: rows below
+/// 88.5°N reach 200°E, and rows from there to the pole 349°E. Beside that
+/// eastern end, the gap up to 360°E is narrow, as those rows are close to
+/// the pole. Beside its western end at 0°E, which runs down to 70°N, it is
+/// wide.
+fn stepped_wedge() -> SpatialIndex {
+    let (mut lats, mut lons) = (Vec::new(), Vec::new());
+    for j in 0..200u32 {
+        let lat = 70.0 + 19.99 * f64::from(j) / 199.0;
+        let east = if lat >= 88.5 { 349 } else { 200 };
+        for i in 0..=east {
+            lats.push(lat);
+            lons.push(f64::from(i));
+        }
+    }
+    SpatialIndex::new(lats.len() as u32, 1, &lats, &lons).expect("index builds")
+}
+
+/// The gap is asked about beside both ends of the arc: a wedge whose gap is
+/// narrow beside one end and wide beside the other keeps its arc.
+#[test]
+fn a_wedge_with_a_stepped_edge_keeps_its_arc() {
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = stepped_wedge().lonlat_bbox().expect("a box");
+    assert_eq!((lon_min, lon_max), (0.0, 349.0));
+}
+
 /// A grid that reaches a pole from one side only keeps its arc, though its
 /// cells by the pole are within the cutoff of every meridian. This is an
 /// ocean grid's window whose edge runs through the pole. A whole ring round
