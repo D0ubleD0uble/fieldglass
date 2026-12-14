@@ -164,8 +164,8 @@ export function visibleControlsHtml(s: string): string {
  *  {@link PREVIEW_LIMIT} characters, the last cut where the limit falls, and
  *  the count of the rest. It opens to the elements that fit in
  *  {@link ATTR_FULL_LIMIT} characters, cut the same way, and past that a
- *  note of how many more there are and the size of the whole. `showLess` adds the file page's "Show
- *  less" to an open list's summary. */
+ *  note of how many more there are and the size of the whole. `showLess`
+ *  adds the file page's "Show less" to an open list's summary. */
 export function stringListHtml(elements: readonly string[], showLess = false): string {
   const item = (s: string, room: number): string => {
     const cut = s.length > room;

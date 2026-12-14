@@ -336,9 +336,9 @@ pub struct AttributeMeta {
     pub value: String,
     /// Each string of an attribute holding two or more, in order and as the
     /// file stores them, with no quotes or escapes (#1733); empty for any
-    /// other attribute, which `value` says whole. What the metadata page
-    /// shows one element at a time, so a comma, a quote, a newline or a tab
-    /// in one reads as part of it.
+    /// other attribute, whose `value` is its text or numbers. What the
+    /// metadata page shows one element at a time, so a comma, a quote, a
+    /// newline or a tab in one reads as part of it.
     pub elements: Vec<String>,
 }
 
