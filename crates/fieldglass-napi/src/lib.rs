@@ -320,7 +320,8 @@ pub struct DimensionMeta {
 
 /// One NetCDF attribute (global or per-variable). `value` is already a
 /// human-readable string — UTF-8 for Char attributes, comma-separated decimal
-/// for numeric ones — so the provider can render it as-is.
+/// for numeric ones — so the provider can render it as-is. A list of several
+/// strings is in `elements` as well, one string each (#1733).
 #[napi(object)]
 #[derive(Debug)]
 pub struct AttributeMeta {
@@ -330,7 +331,15 @@ pub struct AttributeMeta {
     /// `"string"` for netCDF-4's `NC_STRING`, as netCDF-C names it (#1570).
     pub nc_type: String,
     /// The attribute's value, already rendered for display — see the type doc.
+    /// A list of several strings is its CDL on one line, as `ncdump` prints
+    /// it: each element quoted and escaped, joined by `", "`.
     pub value: String,
+    /// Each string of an attribute holding two or more, in order and as the
+    /// file stores them, with no quotes or escapes (#1733); empty for any
+    /// other attribute, which `value` says whole. What the metadata page
+    /// shows one element at a time, so a comma, a quote, a newline or a tab
+    /// in one reads as part of it.
+    pub elements: Vec<String>,
 }
 
 /// One NetCDF variable, flattened for the JS boundary. `dimensions` lists
@@ -501,6 +510,8 @@ fn dataset_meta_from<S: fieldglass::ByteSource>(reader: &NetcdfReader<S>) -> Dat
                     name: a.name.clone(),
                     nc_type: a.nc_type.name().to_string(),
                     value: a.value.clone(),
+                    // A classic attribute is one string or numbers.
+                    elements: Vec::new(),
                 })
                 .collect();
             let variables = h
@@ -514,6 +525,7 @@ fn dataset_meta_from<S: fieldglass::ByteSource>(reader: &NetcdfReader<S>) -> Dat
                             name: a.name.clone(),
                             nc_type: a.nc_type.name().to_string(),
                             value: a.value.clone(),
+                            elements: Vec::new(),
                         })
                         .collect();
                     VariableMeta {
@@ -740,6 +752,9 @@ fn hdf5_attribute_meta(a: &Hdf5Attribute) -> AttributeMeta {
         name: a.name.clone(),
         nc_type: a.type_name().to_string(),
         value: a.value.clone(),
+        elements: Some(a.strings())
+            .filter(|strings| strings.len() > 1)
+            .unwrap_or_default(),
     }
 }
 
