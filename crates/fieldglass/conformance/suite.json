@@ -44794,7 +44794,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
-            "sourceView": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -44933,7 +44933,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
-            "sourceView": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -45118,7 +45118,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
-            "sourceView": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -45257,7 +45257,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
-            "sourceView": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -45442,7 +45442,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
-            "sourceView": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }
@@ -45581,7 +45581,7 @@
             "bilinear": false,
             "contours": false,
             "longCsv": false,
-            "sourceView": true,
+            "sourceView": false,
             "vectors": false,
             "zonalMean": false
           }

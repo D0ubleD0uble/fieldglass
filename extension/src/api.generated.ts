@@ -3545,7 +3545,10 @@ export type Placement =
    * `MessageInfo` and by `Session::place_message`: its `Lo` is all
    * ones, or its grid point position or a scanning-mode bit is one its
    * table reserves or codes missing. Its declared
-   * `MessageInfo::grid` is still the HEALPix one, `no_raster`.
+   * `MessageInfo::grid` is still the HEALPix one, `no_raster`, and
+   * its `supports` is empty too. A grid point position in code table
+   * 3.8's range for local use (192-254) is a defined value, so it is
+   * `Unsupported`, not this.
    */
   | "refused";
 
