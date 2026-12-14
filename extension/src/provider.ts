@@ -11,7 +11,8 @@ import {
   type PickerColormap,
 } from "./color-tables";
 import { HandleLeases, HeldHandles } from "./handle-leases";
-import { escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags } from "./html";
+import { CODICON_FONT_CSS, codiconContent } from "./codicons";
+import { codiconStylesheetTag, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
 import {
   ATTR_FULL_LIMIT,
   cutAtCharacter,
@@ -5186,11 +5187,13 @@ export function renderHtml(
   // exported via `toDataURL()` for save-image affordances later, and `data:`
   // covers small inline tile previews. `style-src` keeps `'unsafe-inline'`
   // only because VS Code-themed inline styles drive layout colors.
+  // `font-src` is the codicon font (#1056), from the pages' own folder.
   const csp = [
     `default-src 'none'`,
     `script-src 'nonce-${cspNonce}'`,
     `style-src ${webview.cspSource} 'unsafe-inline'`,
     `img-src ${webview.cspSource} blob: data:`,
+    `font-src ${webview.cspSource}`,
   ].join("; ");
 
   const script = pageScriptTags(webview, cspNonce, "editor", { page, editable } satisfies EditorPageData);
@@ -5202,6 +5205,7 @@ export function renderHtml(
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fieldglass</title>
+  ${codiconStylesheetTag(webview)}
   <style>
     /* An author display rule beats the user-agent [hidden] rule, so any element
        given a display and toggled with hidden showed anyway (#1035). One rule
@@ -5214,6 +5218,7 @@ export function renderHtml(
       padding: 2rem;
       margin: 0;
     }
+${THEME_CONTROLS_CSS}
     h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
     h2 { font-size: 1.05rem; margin-top: 1.5rem; margin-bottom: 0.4rem; color: var(--vscode-descriptionForeground); font-weight: 600; }
     .netcdf-notice { margin-top: 1rem; }
@@ -5296,8 +5301,8 @@ export function renderHtml(
        marker is drawn by hand. */
     details.more-attrs { display: inline; }
     details.more-attrs > summary { display: inline; }
-    details.more-attrs > summary::before { content: "▸ "; }
-    details.more-attrs[open] > summary::before { content: "▾ "; }
+    details.more-attrs > summary::before { content: ${codiconContent("chevron-right")}; ${CODICON_FONT_CSS} margin-right: 0.15em; }
+    details.more-attrs[open] > summary::before { content: ${codiconContent("chevron-down")}; }
     details.more-attrs > div { margin-top: 0.15rem; width: 0; min-width: 100%; overflow-wrap: anywhere; white-space: normal; }
     /* Chromium before 131, which the older VS Code releases down to the 1.85
        floor run, lays a details element out as one box whatever its

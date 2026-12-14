@@ -14,6 +14,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import { CODICON_POINTS } from "../../codicons";
 import { loadNative } from "../../native";
 import { zoomMapWindow, type MapWindow } from "../../render-panel";
 import {
@@ -30,6 +31,11 @@ import {
 } from "./real-panel";
 
 /** The widths the issue names, as the page's whole width. */
+/** The codicon chevrons the Bounds line draws at a clipped end (#1056), as
+ *  the page computes them. */
+const CHEVRON_LEFT = String.fromCodePoint(Number.parseInt(CODICON_POINTS["chevron-left"], 16));
+const CHEVRON_RIGHT = String.fromCodePoint(Number.parseInt(CODICON_POINTS["chevron-right"], 16));
+
 const WIDTHS = [300, 450, 900];
 
 /** The page width with the widest toolbar: just under the width where the
@@ -589,12 +595,13 @@ suite("The toolbar in a narrow panel (#1429)", function () {
           bar = (await panel.drive([])).toolbar;
         }
       };
-      // The fade, and the ‹ › drawn in the page's clear end beside it, so
-      // something on screen says the other pair is there.
+      // The fade, and the codicon chevrons drawn in the page's clear end
+      // beside it (#1056), so something on screen says the other pair is
+      // there.
       const fadeIs = async (want: { left: boolean; right: boolean }, what: string) => {
         await settled((b) => JSON.stringify(b.boundsFade) === JSON.stringify(want));
         assert.deepStrictEqual(bar.boundsFade, want, what);
-        assert.deepStrictEqual(bar.boundsCue, { left: want.left ? "‹" : "", right: want.right ? "›" : "" }, `${what}: the cue drawn`);
+        assert.deepStrictEqual(bar.boundsCue, { left: want.left ? CHEVRON_LEFT : "", right: want.right ? CHEVRON_RIGHT : "" }, `${what}: the cue drawn`);
       };
       // One page in view, the other wholly out of it, every piece of the
       // one in view whole.
