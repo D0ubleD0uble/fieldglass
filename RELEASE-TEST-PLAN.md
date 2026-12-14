@@ -1421,6 +1421,11 @@ spread and a standard deviation of the direction, message 5 its mean).
   on the wire or in the extension changes. `every_core_code_has_a_wire_code_of_its_own`
   in `crates/fieldglass/src/session.rs` checks that every code core lists
   crosses to the wire as itself.
+- **#2065, kerchunk's `grib` codec.** Library only: neither host opens a
+  kerchunk reference, so nothing in the extension changes. `tests/kerchunk_grib.rs`
+  in `crates/fieldglass` opens kerchunk 0.2.10's own references through
+  `Session::open_store` and checks every value against `Session::open` over
+  the GRIB and against kerchunk's own decode, and each refusal by name.
 - **#2082, `ALL` constants are slices.** Rust API only: nothing on the wire
   or in the extension changes. A `const _` check beside each constant, and in
   the `option_vocabulary!` macro, bounds `T::ALL` to the exact type

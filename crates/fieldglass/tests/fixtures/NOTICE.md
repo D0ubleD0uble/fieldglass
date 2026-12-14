@@ -787,6 +787,77 @@ default-palette tests.
 | `palette_defaults.grib2` | 20914 | `ec8a9e8d8f1f690d1b72aaad7b77668480c57194f8a6a905a3212475da4710a3` |
 | `palette_wind_from_direction.nc` | 27040 | `5627814d59a3bdc8dc15d6906d9c884714561a99eb5dc830815cd9ae153c16eb` |
 
+## kerchunk references over GRIB fixtures (#2065)
+
+`kerchunk_grib/` holds reference documents made by kerchunk 0.2.10's own GRIB
+scanner, `kerchunk.grib2.scan_grib`, over five GRIB fixtures this repository
+already carries, and the values kerchunk decodes through each. Built by
+`tools/build_kerchunk_grib_fixtures.py` with kerchunk 0.2.10, cfgrib 0.9.15.1,
+the eccodes 2.48.0 PyPI wheel, zarr 3.3.0, numcodecs 0.16.5 and fsspec
+2026.9.0. `tests/kerchunk_grib.rs` reads them.
+
+For each source `<name>`, `<name>.kerchunk.json` is `scan_grib`'s output, a
+version 1 document whose template `u` is the file name, and
+`<name>.kerchunk.values.json` is every array that decodes through kerchunk's
+`grib` codec, read back by zarr-python over fsspec's reference filesystem: the
+count, how many values are NaN (the codec's missing), and the values, every one
+up to 1,000 and a stride through a larger field. That decode is eccodes'.
+
+| Source | Arrays through the codec | What it covers |
+|---|---|---|
+| `fieldglass-grib2/.../regular_latlon_surface.grib2` | `t2m` | A plain lat/lon field; the coordinates are inline |
+| `fieldglass-grib2/.../spd2_bitmap_leading_masked.grib2` | `t` | A §6 bitmap: 4 points NaN |
+| `fieldglass-grib2/.../alternate_row_lambert.grib2` | `t`, `latitude`, `longitude` | A Lambert grid, whose 2-D coordinates are references into the message |
+| `fieldglass-grib2/.../j_consecutive_latlon.grib2` | `t` | A message that stores columns |
+| `fieldglass-grib1/.../ecmwf_lfpw_msg0.grib1` | `z` | GRIB1, 29,040 points of second-order packing |
+
+**One edit, and three divergences.**
+
+- `scan_grib` is GRIB2 only. Its message splitter reads the length from octets
+  13 to 16, which in GRIB1 are not the length, so for `ecmwf_lfpw_msg0.grib1`
+  it wrote 1442774912. The builder writes the message's own length, 56,006
+  bytes, and says so when it runs. Nothing else in that document is changed.
+  A GRIB1 reference straight from kerchunk 0.2.10 has the wrong length, and
+  Fieldglass refuses its chunk, so GRIB1 reads only with a corrected
+  reference such as this one.
+- eccodes' `values` keep a message's stored order, which kerchunk reshapes to
+  `(Ny, Nx)`. For `alternate_row_lambert.grib2` (§3 Flag Table 3.4 bit 4) that
+  leaves every second row reversed, while the `latitude` and `longitude` arrays
+  kerchunk decodes from the same message are not. Fieldglass reads every row in
+  one direction, so its values line up with those coordinates; the
+  `fieldglass-grib2` fixture's own `NOTICE.md` records the eccodes behavior.
+- For `j_consecutive_latlon.grib2` (bit 3) the stored order is column by column,
+  and kerchunk's array holds those columns in its rows. Fieldglass reads the
+  message's rows into the array's rows, as its declared `(Ny, Nx)` shape and
+  dimensions say. The test pins both orders point for point. kerchunk's
+  coordinates for this message are wrong too: the inline 1-D `latitude` is
+  `[60, 45, 55, 40, 50]` and `longitude` `[0, 0, 0, 0, 0, 5, 5, 5]`, read
+  from eccodes' column-major lists as though they were rows. Fieldglass places
+  a reference's values by the reference's own coordinates, so through
+  `Session::open_store` this field's values are right and their placement is
+  as wrong as kerchunk's coordinates; `Session::open` on the GRIB places it
+  correctly.
+- A GRIB2 message of several fields (FM 92 regulation 92.1.3) is refused,
+  where kerchunk's codec decodes the first field and drops the rest. The
+  codec's contract is one field per chunk, and its options name no field, so
+  a message of several is ambiguous: reading the first would be a guess.
+
+The documents carry only metadata and the coordinates cfgrib computes; the
+data stays in the source fixtures, under their own provenance.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `kerchunk_grib/regular_latlon_surface.grib2.kerchunk.json` | 6122 | `15a1f874d1033fd3c10e721c1aa017bde9cbb09cda5b06829e58aa12a0a57b27` |
+| `kerchunk_grib/regular_latlon_surface.grib2.kerchunk.values.json` | 9592 | `81a96cfcf11f8dec77b2920fe18406a6e3a4f0e25993299c744bab4e9c3ae748` |
+| `kerchunk_grib/spd2_bitmap_leading_masked.grib2.kerchunk.json` | 5009 | `695a4baf5af902bc55fe4121135497cd849f8839dc89f570df45439c4dcb9c6b` |
+| `kerchunk_grib/spd2_bitmap_leading_masked.grib2.kerchunk.values.json` | 4689 | `10499c16494945cf036611c2af65eedc251fe6cea861abf1919e99fb8525c7c1` |
+| `kerchunk_grib/alternate_row_lambert.grib2.kerchunk.json` | 4342 | `ec4d8cf7a86468ddc5026fc23c9319506a7c146d0bf5bb983669ec5a394d6f54` |
+| `kerchunk_grib/alternate_row_lambert.grib2.kerchunk.values.json` | 1997 | `d47281cc26fbafa16c1a7cd75b9dcb3764f65540239f88be0d8986923c6ac579` |
+| `kerchunk_grib/j_consecutive_latlon.grib2.kerchunk.json` | 4525 | `94562399f39cc1d035893e3052c711059ad099d8c7126ec22ef545c35b014f85` |
+| `kerchunk_grib/j_consecutive_latlon.grib2.kerchunk.values.json` | 532 | `663669e0a8372c0c6b236ec31c81aaa760d84ebfa15256fc3b92c2f7f71748fd` |
+| `kerchunk_grib/ecmwf_lfpw_msg0.grib1.kerchunk.json` | 8110 | `4b31a6fb00f2d5610631d348b1c52a58802acd8bf31e352acbef99e0f1ff36b5` |
+| `kerchunk_grib/ecmwf_lfpw_msg0.grib1.kerchunk.values.json` | 22842 | `052244cbb6d4e8409d991e2a7816130cb894f084b669fdd5e8ec71d08d91b769` |
+
 ## A synthetic ICON grid and its grid NetCDF files (#1988)
 
 ADR-0019 D10 commits no MPI-M grid NetCDF until its license is confirmed, so
