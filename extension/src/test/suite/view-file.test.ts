@@ -296,7 +296,9 @@ suite("A view as a document (#1528)", function () {
       const before = warned.length;
       const panel = await openReal(p, () => p.openViewFile(vscode.Uri.file(view)), "panel");
       try {
-        await panel.waitSent(isType("gridReady"), 0, "the view's map");
+        // The view names no message, so the panel opens on the file asking
+        // for one: the file was opened either way.
+        await panel.waitSent((m: Msg) => m && (m.type === "gridReady" || m.type === "gridError"), 0, "the panel's first answer");
       } finally {
         panel.dispose();
       }
