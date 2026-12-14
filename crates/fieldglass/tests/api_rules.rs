@@ -1310,7 +1310,7 @@ const UNSTRUCTURED_GRID_JSON: &str = r#"{"uuid":"c6b12daa-91ad-6404-5b26-c1b6452
 
 /// A `MessageInfo` with every optional field present, so none of them is pinned
 /// only in its absent form.
-const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","unstructuredGrid":UNSTRUCTURED,"reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true,"sourceView":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"countsDisagree":"§5 declares 100 values where truncation T63 holds 4160. The coefficients were read by the truncation.","notPlaced":null,"gridTurned":"this HEALPix grid states 0° as the longitude of its first rhomboid's center line","ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
+const MESSAGE_INFO_JSON: &str = r#"{"index":0,"offsetBytes":0,"fieldInMessage":2,"parameter":"Temperature","abbreviation":"2t","units":"K","level":"2 m above ground","levelType":"heightAboveGround","referenceTime":"2026-01-01T00:00:00Z","forecast":"+6h","packing":"grid_simple","grid":GEOREF,"placement":"placed","unstructuredGrid":UNSTRUCTURED,"reprojectable":true,"supports":{"contours":true,"vectors":true,"longCsv":true,"zonalMean":true,"bilinear":true,"sourceView":true},"sizeLabel":"T7999","truncation":{"declared":7999,"truncatedTo":359},"countsDisagree":"§5 declares 100 values where truncation T63 holds 4160. The coefficients were read by the truncation.","placementRefusal":null,"gridTurned":"this HEALPix grid states 0° as the longitude of its first rhomboid's center line","ensembleMember":7,"derivedForecast":"Standard deviation with respect to cluster mean","forecastHours":6,"originatingCentre":"Center 98","originatingCentreCode":98,"subCentre":null,"subCentreCode":0,"identification":{"edition":"grib2","discipline":"Meteorological products","productionStatus":"Operational products","dataType":"Analysis and forecast products"},"fingerprint":FINGERPRINT,"totalLengthBytes":1234,"uvRelativeToGrid":null}"#;
 
 /// A `RenderOptions` with every field stated. `width`/`height` carry real
 /// numbers rather than `null`, so the document pins them as JSON *integers*: a
@@ -3331,7 +3331,8 @@ fn every_returned_field_is_required_in_the_schema() {
 /// `MessageInfo.fieldInMessage` (#1840), `MessageInfo.subCentreCode`
 /// (#1684), `MessageInfo.unstructuredGrid` (#420),
 /// `MessageInfo.countsDisagree` (#2062), `GridSupport.sourceView` (#2083) and
-/// `MessageInfo.notPlaced` and `MessageInfo.gridTurned` (#2103), added in
+/// `MessageInfo.placementRefusal` and `MessageInfo.gridTurned` (#2103,
+/// #2119), added in
 /// 0.7.0. Every marked
 /// key, at any depth of any definition (a struct variant's field, an object
 /// nested inline), admits `null` (what this version sends for a `None`), names
@@ -3356,8 +3357,8 @@ fn a_key_added_after_its_type_shipped_is_optional_and_nullable() {
             "MessageInfo.derivedForecast",
             "MessageInfo.fieldInMessage",
             "MessageInfo.gridTurned",
-            "MessageInfo.notPlaced",
             "MessageInfo.originatingCentreCode",
+            "MessageInfo.placementRefusal",
             "MessageInfo.subCentreCode",
             "MessageInfo.unstructuredGrid",
             "StatisticalStep.increment",

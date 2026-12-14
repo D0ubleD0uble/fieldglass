@@ -1218,6 +1218,12 @@ export interface Georef {
    * Computed from `geometry`, the same geometry that
    * fills `bounds_lonlat`, and never from the corners a container
    * reports. Never `Placement::PredefinedUnresolved`.
+   *
+   * One exception: `Session::place_message` on a message whose
+   * reader refuses to place it reports the
+   * `MessageInfo::placement` that message has,
+   * `Placement::Refused` or `Placement::Unsupported`, whatever its
+   * geometry says (#2103, #2119).
    */
   placement: Placement;
   /**
@@ -1375,7 +1381,9 @@ export interface GridSupport {
    * ICON field placed by its CLAT and CLON: its cells are a list in the
    * order the grid gives them, so a host draws it on a map instead
    * (#2083). `false` too for a grid nothing has placed yet
-   * (`Placement::GridUnresolved`), which nothing draws.
+   * (`Placement::GridUnresolved`), which nothing draws, and for a
+   * message with a `MessageInfo::placement_refusal`, which nothing
+   * draws either (#2103, #2119).
    *
    * Always set by this release. `None` only in an object written by
    * one before 0.7.0, which did not say.
@@ -2342,8 +2350,9 @@ export interface MessageInfo {
    * HEALPix message declares a `no_raster` grid, and its values land on
    * a global lat/lon one, so this is `Placement::Placed`. A HEALPix
    * message whose template places its pixels some way this build does
-   * not is `Placement::Unplaceable` or `Placement::Unsupported`
-   * instead, and `not_placed` says why (#2103).
+   * not is `Placement::Refused` or `Placement::Unsupported`
+   * instead, and `placement_refusal` says
+   * why (#2103, #2119).
    * Always the
    * `Georef::placement` `Session::place_message` reports when
    * that call succeeds; `place_message_agrees_with_decode.rs` holds the
@@ -2610,9 +2619,9 @@ export interface MessageInfo {
    * eccodes GRIB2 sample often state 0 by mistake, and that such data
    * belongs on the standard grid. `None` for a grid placed as the
    * standard one, for one that is not placed
-   * (`not_placed` says why), and for every message
-   * that is not HEALPix. The reader's prose, for showing; it may be
-   * reworded.
+   * (`placement_refusal` says why), and for
+   * every message that is not HEALPix. The reader's prose, for
+   * showing; it may be reworded.
    *
    * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
    * `MessageInfo` back to `verifyMessage`: so the key may be absent on
@@ -2620,36 +2629,6 @@ export interface MessageInfo {
    * `originating_centre_code`.
    */
   gridTurned?: string | null;
-  /**
-   * Why this message's values are not placed, set only when
-   * `Session::decode` refuses them for that reason, and then
-   * in the words the refusal uses (#2103). A host shows it in place of
-   * a render.
-   *
-   * Not every message that is not placed has one, nor every message
-   * `decode` refuses. A grid whose values decode and that still
-   * renders in its own grid coordinates, such as a Gaussian band whose
-   * rows the reader refuses to place, is
-   * `Placement::Unplaceable` with this `None`; a bi-Fourier message,
-   * which `decode` refuses for its packing, has it `None` too.
-   *
-   * Today only a GRIB2 HEALPix grid (§3.150) sets it, when its
-   * template places its pixels some way this build does not: a `Lo`
-   * coded missing, a grid point position other than the pixel
-   * centers, or a scanning mode other than 0.
-   * `placement` is then
-   * `Placement::Unplaceable` when the value is one its code table
-   * reserves or codes missing, so the file is damaged, and
-   * `Placement::Unsupported` when it is a defined value this build
-   * does not place. The reader's prose, for showing; it may be
-   * reworded.
-   *
-   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
-   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
-   * the way in, and the declarations make it optional, as with
-   * `originating_centre_code`.
-   */
-  notPlaced?: string | null;
   /**
    * The originating center's number in WMO Common Code Table C-11, as
    * the message writes it (GRIB2 §1 octets 6-7, GRIB1 PDS octet 5):
@@ -2668,6 +2647,36 @@ export interface MessageInfo {
    * `MessageInfo` this version returns carries it.
    */
   originatingCentreCode?: number | null;
+  /**
+   * Why this message's values are not placed, set only when
+   * `Session::decode` refuses them for that reason, and then
+   * in the words the refusal uses (#2103). A host shows it in place of
+   * a render.
+   *
+   * Set for every message whose `placement` is
+   * `Placement::Refused`. Not every message that is not placed has
+   * one, nor every message `decode` refuses. A grid whose values
+   * decode and that still renders in its own grid coordinates, such as
+   * a Gaussian band whose rows the reader refuses to place, is
+   * `Placement::Unplaceable` with this `None`; a bi-Fourier message,
+   * which `decode` refuses for its packing, has it `None` too.
+   *
+   * Today only a GRIB2 HEALPix grid (§3.150) sets it, when its
+   * template places its pixels some way this build does not: a `Lo`
+   * coded missing, a grid point position other than the pixel
+   * centers, or a scanning mode other than 0.
+   * `placement` is then `Placement::Refused` when
+   * the value is one its code table reserves or codes missing, so the
+   * file is damaged, and `Placement::Unsupported` when it is a
+   * defined value this build does not place (#2119). The reader's
+   * prose, for showing; it may be reworded.
+   *
+   * Added in 0.7.0, after `MessageInfo` shipped, and a host passes a
+   * `MessageInfo` back to `verifyMessage`: so the key may be absent on
+   * the way in, and the declarations make it optional, as with
+   * `originating_centre_code`.
+   */
+  placementRefusal?: string | null;
   /**
    * The sub-center's number, as the message writes it (GRIB2 §1 octets
    * 8-9, GRIB1 PDS octet 26), under the originating center: 0 when
@@ -2801,9 +2810,9 @@ export interface MessageListing {
    */
   countsDisagree: string | null;
   /**
-   * As `MessageInfo::not_placed`. Added in 0.7.0.
+   * As `MessageInfo::placement_refusal`. Added in 0.7.0.
    */
-  notPlaced: string | null;
+  placementRefusal: string | null;
   /**
    * As `MessageInfo::grid_turned`. Added in 0.7.0.
    */
@@ -3140,9 +3149,9 @@ export type Placement =
    * values are synthesized onto a global lat/lon raster, even though the
    * grid it declares is `no_raster`. A HEALPix message whose template
    * places its pixels some way this build does not is not placed, and
-   * is `Unplaceable` or
-   * `Unsupported` there, never this:
-   * `MessageInfo::not_placed` says why (#2103).
+   * is `Refused` or `Unsupported`
+   * there, never this: `MessageInfo::placement_refusal` says why
+   * (#2103, #2119).
    */
   | "no_raster"
   /**
@@ -3154,16 +3163,6 @@ export type Placement =
    * a NetCDF, HDF5 or Zarr slice with no coordinates to place it by. The
    * grid still renders in its own grid coordinates; it has no position on
    * a map.
-   *
-   * One exception, reported on a `MessageInfo` and by
-   * `Session::place_message`: a GRIB2 HEALPix message whose template
-   * states a value its code table reserves or codes missing (a `Lo`
-   * of all ones, a grid point position or scanning-mode bit the table
-   * reserves). The file is damaged where it says where the pixels go,
-   * and a list of pixels has no grid coordinates to render in, so
-   * nothing draws it and `Session::decode` refuses it.
-   * `MessageInfo::not_placed` says why, and
-   * `GridSupport::source_view` is `false` (#2103).
    */
   | "unplaceable"
   /**
@@ -3183,7 +3182,7 @@ export type Placement =
    * pixel centers, or a scanning mode other than 0. `fieldglass-grib2`
    * decodes its values, and `Session::decode` refuses them, since
    * placing them needs support for that value.
-   * `MessageInfo::not_placed` says which value (#2103).
+   * `MessageInfo::placement_refusal` says which value (#2103).
    */
   | "unsupported"
   /**
@@ -3213,7 +3212,32 @@ export type Placement =
    * `Placed` instead (#420), and
    * `MessageInfo::unstructured_grid` names the grid either way.
    */
-  | "grid_unresolved";
+  | "grid_unresolved"
+  /**
+   * The message states where its grid points go, and the statement is
+   * damaged: a value its code table reserves or codes missing. So
+   * nothing places it, nothing draws it, not even in its own grid
+   * coordinates, and `Session::decode` refuses it.
+   * `MessageInfo::placement_refusal` says why, in the words of that
+   * refusal, and `GridSupport::source_view` is `false` (#2119).
+   *
+   * Unlike `Unplaceable`, nothing renders it in
+   * its own grid coordinates either: a HEALPix grid is a list of
+   * pixels, with no rows and columns of its own. Unlike
+   * `Unsupported`, the statement is not a valid
+   * one this build does not model, so support for more of the format
+   * would not place it; the file is wrong.
+   *
+   * Today only a GRIB2 HEALPix message (§3.150) is reported so, on a
+   * `MessageInfo` and by `Session::place_message`: its `Lo` is all
+   * ones, or its grid point position or a scanning-mode bit is one its
+   * table reserves or codes missing. Its declared
+   * `MessageInfo::grid` is still the HEALPix one, `no_raster`, and
+   * its `supports` is empty too. A grid point position in code table
+   * 3.8's range for local use (192-254) is a defined value, so it is
+   * `Unsupported`, not this.
+   */
+  | "refused";
 
 /**
  * Which way a vertical axis's values increase, CF's `positive` (§4.3).

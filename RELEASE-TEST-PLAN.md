@@ -1271,6 +1271,15 @@ to south and eastward along each ring.
       overlapping the map. `crates/fieldglass/tests/synthesized_grids.rs`
       and `extension/src/test/suite/healpix-turned.test.ts` hold the
       text; what they don't see is how it reads on the page.
+- [ ] **A HEALPix message Fieldglass won't place says why in its row
+      (#2119).** Open `healpix_n4_ring_refused.grib2`, three messages. Each
+      row has no Render button, and in its place a line gives the reason:
+      the first that `Lo` is coded missing, the second that grid point
+      position 6 is reserved, the third that only position 4 can be placed.
+      Nothing is drawn. Failure looks like a Render button, a blank or
+      "can't be drawn" reason, or a reason that says the grid declares no
+      points. `healpix-turned.test.ts` holds the words; what it doesn't see
+      is how the rows read.
 
 ---
 
