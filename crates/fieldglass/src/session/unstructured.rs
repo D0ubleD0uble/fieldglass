@@ -8,7 +8,9 @@
 //! them, in the order ADR-0019 D2 gives:
 //!
 //! 1. CLAT and CLON messages in the session's own file;
-//! 2. CLAT and CLON a host hands to [`Session::attach_grid`].
+//! 2. CLAT and CLON a host hands to [`Session::attach_grid`], or the cell
+//!    centers of an ICON grid NetCDF file (#1988), which
+//!    [`Session::attach_grid_source`] reads by range.
 //!
 //! A field and its coordinates match when all four numbers agree (D3):
 //! `uuidOfHGrid`, `numberOfGridUsed`, `numberOfGridInReference` and the point
@@ -28,11 +30,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fieldglass_core::{GridGeometry, Scan, SpatialIndex, UnstructuredGrid};
+use fieldglass_core::bytes::ByteSource;
+use fieldglass_core::{Format as CoreFormat, GridGeometry, Scan, SpatialIndex, UnstructuredGrid};
 use fieldglass_grib2::UnstructuredAxis;
 use fieldglass_grib2::{GridDefinitionSection, GridTemplate};
 
-use super::{Bytes, Reader, Session};
+use super::{Bytes, Reader, Session, detect_source};
 use crate::api::{
     Georef, Placement, UnstructuredGridInfo, describe_unstructured as describe,
     unstructured_differences as differences,
@@ -214,25 +217,38 @@ fn coordinate_values(
         )));
     }
     let coordinate = Coordinate::of(raw, packed_bits(&msg.drs().template));
+    checked(
+        coordinate,
+        axis,
+        &format!("the {} message", axis_name(axis)),
+    )
+}
+
+/// `coordinate`, the `axis` half of a grid, when each of its values is a
+/// position on the sphere; otherwise why not, naming it as `what`.
+fn checked(
+    coordinate: Coordinate,
+    axis: UnstructuredAxis,
+    what: &str,
+) -> Result<Arc<Coordinate>, Error> {
     if axis == UnstructuredAxis::Latitude
         && let Some((k, lat)) = coordinate.find(|v| v.abs() > 90.0 + POLE_SLACK_DEG)
     {
         return Err(Error::decode(format!(
-            "the CLAT message gives point {k} a latitude of {lat}, which is past a pole"
+            "{what} gives point {k} a latitude of {lat}, which is past a pole"
         )));
     }
     if axis == UnstructuredAxis::Longitude
         && let Some((k, lon)) = coordinate.find(|v| v.abs() > LONGITUDE_LIMIT_DEG)
     {
         return Err(Error::decode(format!(
-            "the CLON message gives point {k} a longitude of {lon}, more than a full turn from \
-             the prime meridian"
+            "{what} gives point {k} a longitude of {lon}, more than a full turn from the prime \
+             meridian"
         )));
     }
     if let Some((k, _)) = coordinate.find(|v| !v.is_finite()) {
         return Err(Error::decode(format!(
-            "the {} message gives point {k} no finite position",
-            axis_name(axis)
+            "{what} gives point {k} no finite position"
         )));
     }
     Ok(Arc::new(coordinate))
@@ -558,19 +574,29 @@ fn no_field_matches(grid: &UnstructuredGrid, fields: &[(usize, UnstructuredGrid)
     }
 }
 
+/// Halves of grids read from a file given to [`Session::attach_grid_source`],
+/// held until every check on them passes: a refused call keeps nothing.
+type Staged = Vec<(UnstructuredGrid, UnstructuredAxis, Arc<Coordinate>)>;
+
 impl Session {
     /// Attach the cell coordinates of an unstructured grid from another file,
     /// so the session's fields on that grid can be drawn (ADR-0019 D2 step 2).
     ///
-    /// `bytes` are a GRIB2 file holding DWD's CLAT or CLON messages, or both:
-    /// the latitude (0/191/1) and longitude (0/191/2) of the points of a
-    /// §3.101 grid, from center 78. DWD publishes each as its own file, so a
-    /// host attaches them one call at a time, in either order. A grid with one
-    /// half stays [`Placement::GridUnresolved`] until the other arrives, from
-    /// a later call or from the session's own file. Its other messages are not
-    /// coordinates, and nothing is read from them.
+    /// `bytes` are one of the two files ADR-0019 D1 takes coordinates from:
     ///
-    /// Every coordinate message must match a field already in this session on
+    /// - a GRIB2 file holding DWD's CLAT or CLON messages, or both: the
+    ///   latitude (0/191/1) and longitude (0/191/2) of the points of a
+    ///   §3.101 grid, from center 78. DWD publishes each as its own file, so
+    ///   a host attaches them one call at a time, in either order. Its other
+    ///   messages are not coordinates, and nothing is read from them.
+    /// - an ICON grid NetCDF file (#1988), as [`Session::attach_grid_source`]
+    ///   reads one. That method reads such a file by range, and a host with a
+    ///   large one should hand it a source rather than the whole file.
+    ///
+    /// A grid with one half stays [`Placement::GridUnresolved`] until the
+    /// other arrives, from a later call or from the session's own file.
+    ///
+    /// Every set of coordinates must match a field already in this session on
     /// all four numbers of the grid key: `uuidOfHGrid`, `numberOfGridUsed`,
     /// `numberOfGridInReference` and the point count (D3). Once both halves
     /// of a grid are here, every message on it is placed: list it again, and
@@ -589,21 +615,63 @@ impl Session {
     ///
     /// [`Error::WrongAddressing`] for a session over a container of
     /// variables, asked before the bytes are read.
-    /// [`Error::UnsupportedFormat`] for bytes that are no GRIB2 file, and what
-    /// opening them refuses with otherwise. [`Error::InvalidOption`] when they
-    /// hold no CLAT or CLON message; when one matches no message in this
-    /// session, naming the nearest and the parts of the key that differ;
-    /// when they hold one half of a grid twice; and when this session already
-    /// has that half of that grid.
+    /// [`Error::UnsupportedFormat`] for bytes that are neither a GRIB2 file
+    /// nor a NetCDF file (a NetCDF file only in a build with the `netcdf`
+    /// feature), and what opening them refuses with otherwise.
+    /// [`Error::InvalidOption`] when they hold no CLAT or CLON message, or
+    /// are a NetCDF file that is no ICON grid file (it lacks `clat`, `clon`,
+    /// or the `uuidOfHGrid` or `number_of_grid_used` attribute); when their
+    /// coordinates match no message in this session, naming the nearest and
+    /// the parts of the key that differ; when they hold one half of a grid
+    /// twice; and when this session already has that half of that grid.
     /// [`Error::Unsupported`] when the only coordinates in them are from a
-    /// center other than DWD's. [`Error::Decode`] when a coordinate message
-    /// marks no point present, stores less than one bit a present point or
-    /// one constant for many, does not decode to one finite position a point,
-    /// or gives a latitude past a pole or a longitude more than a full turn
-    /// from the prime meridian; and when the grid's two halves, once these
-    /// bytes complete it, place nothing: no point has both, or the points all
-    /// share their places.
+    /// center other than DWD's, which for a grid file is its `centre`
+    /// attribute, missing or not 78. [`Error::Decode`] when a coordinate
+    /// message marks no point present, stores less than one bit a present
+    /// point or one constant for many; when a grid file's `uuidOfHGrid` is no
+    /// UUID, its `number_of_grid_used` no grid number, its `clat` and `clon`
+    /// not one value for each cell of one dimension, or their units neither
+    /// radians nor degrees; when a coordinate does not give one finite
+    /// position a point, or gives a latitude past a pole or a longitude more
+    /// than a full turn from the prime meridian; and when the grid's two
+    /// halves, once these bytes complete it, place nothing: no point has
+    /// both, or the points all share their places.
     pub fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
+        self.attach_grid_source(bytes)
+    }
+
+    /// [`Session::attach_grid`] from a source the host reads through, so a
+    /// grid file is read by range rather than handed over whole (#1988,
+    /// ADR-0005).
+    ///
+    /// ICON's grid NetCDF files run from 342 MB (ICON-D2) to 1.86 GB
+    /// (global), and the cell centers are two of their many variables. From
+    /// such a file this reads the header (for a NetCDF-4 file, its
+    /// metadata), and the `clat` and `clon` variables only when the header
+    /// matches a field here: never the vertices, the edges or the neighbor
+    /// tables. A file of any other format is refused after its first bytes.
+    ///
+    /// A grid file names its grid by its `uuidOfHGrid` and
+    /// `number_of_grid_used` global attributes, and its point count is the
+    /// length of the dimension `clat` and `clon` are on. Its `clat` and
+    /// `clon` are the cell centers, which DWD numbers 1 among a grid's point
+    /// sets, so they match fields whose `numberOfGridInReference` is 1. That
+    /// numbering is DWD's, so a grid file is read only when its `centre`
+    /// attribute is 78 (ADR-0019 D3). The values are read with their CF
+    /// `scale_factor`, `add_offset` and fill applied, in the units their
+    /// `units` attribute names, radians as the ICON files store them or
+    /// degrees; a cell either leaves out has no position, as a masked point
+    /// of a CLAT or CLON message has none.
+    ///
+    /// The grid file states its centers exactly, where DWD's CLAT and CLON
+    /// messages pack them at 16 bits; the two agree to within that packing.
+    /// Everything else, the grid key, the order a session keeps coordinates
+    /// in and the refusals, is as [`Session::attach_grid`] says.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::attach_grid`], and any failure of the source.
+    pub fn attach_grid_source<S: ByteSource + 'static>(&mut self, source: S) -> Result<(), Error> {
         // Asked first, as `message` asks it: a container of variables has no
         // message for coordinates to place, whatever the bytes hold.
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
@@ -615,19 +683,29 @@ impl Session {
                     .to_string(),
             });
         }
-        let other = Session::open(bytes)?;
-        let theirs = match &other.reader {
-            Reader::Grib2(theirs) => theirs,
-            // A build with GRIB2 alone opens nothing else.
-            #[allow(unreachable_patterns)]
-            _ => {
-                return Err(Error::UnsupportedFormat {
-                    detail: "grid coordinates are GRIB2 CLAT and CLON messages, and these bytes \
-                             are no GRIB2 file"
-                        .to_string(),
-                });
+        let source: Bytes = Box::new(source);
+        let staged = match detect_source(&source)? {
+            CoreFormat::Grib2 => {
+                let theirs = fieldglass_grib2::Grib2Reader::from_source(source)?;
+                self.stage_messages(&theirs)?
             }
+            #[cfg(feature = "netcdf")]
+            CoreFormat::NetCdf => {
+                let reader = fieldglass_netcdf::NetcdfReader::from_source(source)?;
+                let arrays = fieldglass_netcdf::NetcdfArrays::open(reader)?;
+                self.stage_grid_file(&arrays)?
+            }
+            other => return Err(no_coordinate_format(other)),
         };
+        self.keep(staged)
+    }
+
+    /// The CLAT and CLON messages in `theirs`, read and checked, or why they
+    /// are refused.
+    fn stage_messages(
+        &self,
+        theirs: &fieldglass_grib2::Grib2Reader<Bytes>,
+    ) -> Result<Staged, Error> {
         let mut found = Vec::new();
         let mut foreign = false;
         for (j, msg) in theirs.messages().iter().enumerate() {
@@ -660,11 +738,7 @@ impl Session {
                 return Err(twice("these bytes hold", *axis, grid));
             }
         }
-        let mine = match &self.reader {
-            Reader::Grib2(r) => Some(r),
-            #[allow(unreachable_patterns)]
-            _ => None,
-        };
+        let mine = self.own_messages();
         // A pair in these bytes that would be its grid's only one: when §5
         // and §6 already say it places nothing, refuse it as the decode
         // would, without decoding.
@@ -688,11 +762,50 @@ impl Session {
                 return Err(Error::decode(reason));
             }
         }
-        let mut staged: Vec<(UnstructuredGrid, UnstructuredAxis, Arc<Coordinate>)> = Vec::new();
+        let mut staged = Staged::new();
         for (j, axis, grid) in found {
             let values = coordinate_values(theirs, j, axis, &grid)?;
             staged.push((grid, axis, values));
         }
+        Ok(staged)
+    }
+
+    /// The cell centers of the ICON grid NetCDF file `file`, read and
+    /// checked, or why they are refused. Its header is asked everything that
+    /// can refuse it before `clat` and `clon` are read.
+    #[cfg(feature = "netcdf")]
+    fn stage_grid_file(
+        &self,
+        file: &dyn fieldglass_core::array::ArraySource,
+    ) -> Result<Staged, Error> {
+        let grid = grid_file_key(file.group())?;
+        let fields = self.unstructured_fields();
+        if !fields.iter().any(|(_, f)| *f == grid) {
+            return Err(no_field_matches(&grid, &fields));
+        }
+        let mut staged = Staged::new();
+        for (name, axis) in [
+            ("clat", UnstructuredAxis::Latitude),
+            ("clon", UnstructuredAxis::Longitude),
+        ] {
+            staged.push((grid, axis, grid_file_values(file, name, axis, &grid)?));
+        }
+        Ok(staged)
+    }
+
+    /// The session's own GRIB2 messages, when it is over a GRIB2 file.
+    fn own_messages(&self) -> Option<&fieldglass_grib2::Grib2Reader<Bytes>> {
+        match &self.reader {
+            Reader::Grib2(r) => Some(r),
+            #[allow(unreachable_patterns)]
+            _ => None,
+        }
+    }
+
+    /// Keep `staged`, once no half of it is one this session already has and
+    /// each grid it completes is placed by it.
+    fn keep(&mut self, staged: Staged) -> Result<(), Error> {
+        let mine = self.own_messages();
         for (grid, axis, _) in &staged {
             let other = other_axis(*axis);
             let attached = self.grids.attached.get(grid);
@@ -952,5 +1065,216 @@ fn twice(source: &str, axis: UnstructuredAxis, grid: &UnstructuredGrid) -> Error
             describe(grid)
         ),
         range_refusal: None,
+    }
+}
+
+/// The refusal for coordinates handed over in `format`, which is neither of
+/// the two ADR-0019 D1 reads them from.
+fn no_coordinate_format(format: CoreFormat) -> Error {
+    let what = match format {
+        CoreFormat::NetCdf => "a NetCDF file, and this build was compiled without the `netcdf` \
+                               feature that reads a grid file"
+            .to_string(),
+        CoreFormat::Unknown => "no container this build knows".to_string(),
+        CoreFormat::Grib1 => "a GRIB1 file".to_string(),
+        other => format!("{other:?}"),
+    };
+    Error::UnsupportedFormat {
+        detail: format!(
+            "grid coordinates are GRIB2 CLAT and CLON messages or an ICON grid NetCDF file, and \
+             these bytes are {what}"
+        ),
+    }
+}
+
+/// The grid an ICON grid NetCDF file states its `clat` and `clon` for, from
+/// its header alone: the `uuidOfHGrid` and `number_of_grid_used` global
+/// attributes, reference 1 (DWD's number for the cell centers), and the
+/// length of the dimension the two are on.
+#[cfg(feature = "netcdf")]
+fn grid_file_key(group: &fieldglass_core::array::Group) -> Result<UnstructuredGrid, Error> {
+    use fieldglass_core::array::{AttributeValue, attribute};
+    let not_a_grid_file = |missing: &str| Error::InvalidOption {
+        detail: format!(
+            "this NetCDF file is no ICON grid file: it has no {missing}, so it gives no cell \
+             centers for a named grid"
+        ),
+        range_refusal: None,
+    };
+    let uuid = attribute(&group.attributes, "uuidOfHGrid")
+        .ok_or_else(|| not_a_grid_file("`uuidOfHGrid` attribute"))?;
+    let number = attribute(&group.attributes, "number_of_grid_used")
+        .ok_or_else(|| not_a_grid_file("`number_of_grid_used` attribute"))?;
+    let clat = group
+        .array_qualified("clat")
+        .ok_or_else(|| not_a_grid_file("`clat` variable"))?;
+    let clon = group
+        .array_qualified("clon")
+        .ok_or_else(|| not_a_grid_file("`clon` variable"))?;
+    // The reference numbering is DWD's (ADR-0019 D3), so the file must say
+    // it is one of DWD's grids.
+    match attribute(&group.attributes, "centre").and_then(AttributeValue::number) {
+        Some(c) if c == f64::from(CENTRE_DWD) => {}
+        Some(c) => {
+            return Err(Error::unsupported(format!(
+                "this grid file is for a grid of center {c}, and this build reads grid files \
+                 only for DWD's (78), whose numbering of a grid's point sets it knows"
+            )));
+        }
+        None => {
+            return Err(Error::unsupported(
+                "this grid file has no numeric `centre` attribute, and this build reads grid \
+                 files only for DWD's (78), whose numbering of a grid's point sets it knows",
+            ));
+        }
+    }
+    let uuid_bytes = match uuid {
+        AttributeValue::Text(text) => parse_uuid(text),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        Error::decode(format!(
+            "the grid file's `uuidOfHGrid` is {}, not a UUID such as \
+             c6b12daa-91ad-6404-5b26-c1b6452a2a20",
+            attribute_text(uuid)
+        ))
+    })?;
+    // §3.101 holds the grid number in three octets.
+    let number = number
+        .number()
+        .filter(|n| n.fract() == 0.0 && (0.0..=f64::from(0x00ff_ffff_u32)).contains(n))
+        .ok_or_else(|| {
+            Error::decode(format!(
+                "the grid file's `number_of_grid_used` is {}, not a grid number from 0 to \
+                 16777215",
+                attribute_text(number)
+            ))
+        })?;
+    if clat.dimensions.len() != 1 || clat.dimensions != clon.dimensions {
+        return Err(Error::decode(format!(
+            "the grid file's `clat` is on ({}) and its `clon` on ({}), not both on one \
+             dimension of cells",
+            clat.dimensions.join(", "),
+            clon.dimensions.join(", ")
+        )));
+    }
+    let cells = group
+        .dimensions
+        .iter()
+        .find(|d| d.name == clat.dimensions[0])
+        .map(|d| d.length)
+        .ok_or_else(|| {
+            Error::decode(format!(
+                "the grid file's `clat` is on a dimension `{}` it does not declare",
+                clat.dimensions[0]
+            ))
+        })?;
+    let cells = u32::try_from(cells).map_err(|_| {
+        Error::decode(format!(
+            "the grid file's `clat` has {cells} cells, more than a GRIB2 field can have points"
+        ))
+    })?;
+    // A whole number from 0 to 2^24 - 1, checked above.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let number = number as u32;
+    Ok(UnstructuredGrid::new(uuid_bytes, number, 1, cells))
+}
+
+/// An attribute's value as a refusal quotes it.
+#[cfg(feature = "netcdf")]
+fn attribute_text(value: &fieldglass_core::array::AttributeValue) -> String {
+    use fieldglass_core::array::AttributeValue;
+    match value {
+        AttributeValue::Text(t) => format!("\"{t}\""),
+        AttributeValue::Numbers(n) => format!("{n:?}"),
+        AttributeValue::Opaque(o) => o.clone(),
+        // `AttributeValue` is `#[non_exhaustive]`.
+        #[allow(unreachable_patterns)]
+        _ => "a value this build does not read".to_string(),
+    }
+}
+
+/// The 16 bytes of a UUID written as RFC 9562 text, 8-4-4-4-12 hex digits
+/// in either case, as `uuidOfHGrid` is in the ICON grid files.
+#[cfg(feature = "netcdf")]
+fn parse_uuid(text: &str) -> Option<[u8; 16]> {
+    let groups: Vec<&str> = text.trim().split('-').collect();
+    if groups.iter().map(|g| g.len()).ne([8, 4, 4, 4, 12]) {
+        return None;
+    }
+    let digits = groups.concat();
+    let mut out = [0u8; 16];
+    for (k, byte) in out.iter_mut().enumerate() {
+        let pair = digits.get(2 * k..2 * k + 2)?;
+        if !pair.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        *byte = u8::from_str_radix(pair, 16).ok()?;
+    }
+    Some(out)
+}
+
+/// The grid file's `name` variable as the `axis` half of `grid`, in
+/// degrees, read whole and by itself, or why it is no list of positions.
+#[cfg(feature = "netcdf")]
+fn grid_file_values(
+    file: &dyn fieldglass_core::array::ArraySource,
+    name: &str,
+    axis: UnstructuredAxis,
+    grid: &UnstructuredGrid,
+) -> Result<Arc<Coordinate>, Error> {
+    use fieldglass_core::array::{AttributeValue, attribute};
+    let what = format!("the grid file's `{name}`");
+    let units = file
+        .array(name)
+        .and_then(|d| match attribute(&d.attributes, "units") {
+            Some(AttributeValue::Text(units)) => Some(units.trim().to_ascii_lowercase()),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            Error::decode(format!(
+                "{what} states no units, so whether it is in radians or degrees would be a guess"
+            ))
+        })?;
+    let to_degrees = match units.as_str() {
+        "radian" | "radians" | "rad" => true,
+        "degree" | "degrees" | "degree_north" | "degrees_north" | "degree_east"
+        | "degrees_east" => false,
+        _ => {
+            return Err(Error::decode(format!(
+                "{what} is in \"{units}\", which is neither radians nor degrees"
+            )));
+        }
+    };
+    // One range for the one axis: the whole variable.
+    #[allow(clippy::single_range_in_vec_init)]
+    let region = [0..u64::from(grid.points())];
+    let mut values = super::read_physical(file, name, &region)?;
+    if to_degrees {
+        for v in values.iter_mut().flatten() {
+            *v = v.to_degrees();
+        }
+    }
+    checked(Coordinate::of(values, None), axis, &what)
+}
+
+/// A build with GRIB2 and no NetCDF reader still knows a grid file when it
+/// is handed one, and says which feature reads it (#1988).
+#[cfg(all(test, not(feature = "netcdf")))]
+mod netcdf_compiled_out {
+    use super::*;
+
+    #[test]
+    fn a_grid_file_is_refused_naming_the_feature_that_reads_it() {
+        let field = include_bytes!("../../tests/fixtures/icon_synthetic_t.grib2");
+        let grid = include_bytes!("../../tests/fixtures/icon_synthetic_grid_no_clon.nc");
+        let mut session = Session::open(field.to_vec()).expect("the field opens");
+        match session.attach_grid(grid.to_vec()) {
+            Err(Error::UnsupportedFormat { detail }) => assert!(
+                detail.contains("NetCDF") && detail.contains("`netcdf`"),
+                "{detail}"
+            ),
+            other => panic!("expected an UnsupportedFormat naming `netcdf`, got {other:?}"),
+        }
     }
 }

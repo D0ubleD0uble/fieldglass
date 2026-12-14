@@ -731,3 +731,38 @@ values.
 
 The headers are DWD's data: CC BY 4.0, "Source: Deutscher Wetterdienst".
 Modified as described.
+
+## A synthetic ICON grid and its grid NetCDF files (#1988)
+
+ADR-0019 D10 commits no MPI-M grid NetCDF until its license is confirmed, so
+these stand in for one: a grid of 400 cells over central Europe, built by
+`tools/build_icon_grid_netcdf_fixtures.py` with netCDF4-python 1.7.4. The
+grid files have the layout of the real ICON grid files (CDF-2, `clat` and
+`clon` in radians on the `cell` dimension, the `uuidOfHGrid`,
+`number_of_grid_used` and `centre` global attributes), and the first has
+vertex variables beside them, which a reader of the centers must not touch.
+The grid is number 900, which no DWD model uses, with UUID
+`5e1f0a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b`, reference 1.
+
+The GRIB2 messages keep §0, §1, §2 and §4 of DWD's ICON-D2 T_2M, CLAT and
+CLON (`crates/fieldglass-grib2/tests/fixtures/icon_d2_*.grib2`, provenance in
+that directory's `NOTICE.md`), with §3 changed to this grid's point count,
+grid number and UUID, and §5 to §7 new: simple packing (template 5.0) at 16
+bits, no bitmap, as DWD packs CLAT and CLON. eccodes 2.34.1 `grib_ls` reads
+`icon_synthetic_t.grib2` as `2t`, `grid_simple`, 400 values from 274.405 to
+291.055, and `icon_synthetic_clat_clon.grib2` as `tlat` from 43.0187 to
+57.9812 and `tlon` from -4 to 19.9717. The tests check the centers a grid
+file places against those CLAT and CLON, to within one 16-bit step.
+
+| File | What it is | Bytes | SHA-256 |
+|---|---|---|---|
+| `icon_synthetic_t.grib2` | A field on the grid | 969 | `5af99a2a65429cb58ae57b25d2db2c90fa244f696d2c3c9a6f4c58230801b505` |
+| `icon_synthetic_clat_clon.grib2` | Its CLAT and CLON | 1938 | `85d3a42b42ab224dba52b6fb5591a896cdc4718ad3a69f83df5bc2deacd6a879` |
+| `icon_synthetic_grid.nc` | The grid NetCDF, with vertices | 32996 | `268a5d985603f9616bf82accd43fdf7bed01b94a2ede2ef96a9b1a03fad366c1` |
+| `icon_synthetic_grid_other_uuid.nc` | Last byte of `uuidOfHGrid` inverted | 10344 | `9e8b7ce01a39733477d8c7361c8a9a5cf35fde3714697d4f12fbc45606ba835e` |
+| `icon_synthetic_grid_other_count.nc` | One more cell | 10368 | `b545c0695351bd6201757930c237c0d705c74ced5abd03d55b41d8ce645568ab` |
+| `icon_synthetic_grid_no_clon.nc` | No `clon` | 6996 | `1ff51fed4c00a67aceadb99b17f69b0ba8689da135915ac71c2de55cfa3e14c1` |
+| `icon_synthetic_grid_ecmwf.nc` | `centre` 98 (ECMWF) | 10344 | `e134d1ba1604e873a42847c24212810ffcf66b34b4eeac9f65aa616225a4bc61` |
+
+The positions and values are synthetic. The GRIB2 headers kept are DWD's
+data: CC BY 4.0, "Source: Deutscher Wetterdienst". Modified as described.

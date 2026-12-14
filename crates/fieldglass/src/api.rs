@@ -820,9 +820,10 @@ api_type! {
         /// grid lists its points, so statistics and the matrix export work.
         /// Nothing that needs a position does, and a host offers no render.
         /// The coordinates are in a file the user can supply: for ICON, the
-        /// CLAT and CLON messages DWD publishes beside every field. When they
-        /// are in the same file, or a host hands them to `Session::attach_grid`,
-        /// the field is [`Placed`](Self::Placed) instead (#420), and
+        /// CLAT and CLON messages DWD publishes beside every field, or the
+        /// grid's NetCDF file (#1988). When they are in the same file, or a
+        /// host hands them to `Session::attach_grid`, the field is
+        /// [`Placed`](Self::Placed) instead (#420), and
         /// [`MessageInfo::unstructured_grid`] names the grid either way.
         GridUnresolved,
     }
