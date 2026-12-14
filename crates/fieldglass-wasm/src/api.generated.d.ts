@@ -1194,7 +1194,8 @@ export interface Georef {
 
 /**
  * Which of the operations that need a position for each grid point this
- * grid takes (#945), and whether its warp can blend cells (#1225).
+ * grid takes (#945), whether its warp can blend cells (#1225), and
+ * whether its cells as stored are a picture of it (#2083).
  *
  * The answers are the umbrella's own gates, asked ahead of time:
  * `contours` is whether `render::contour_polylines` would draw this grid,
@@ -1202,7 +1203,8 @@ export interface Georef {
  * `render::field_csv` would write its `"long"` layout, and `zonal_mean`
  * whether `render::zonal_mean` would average it. `bilinear` is the
  * warp's own rule (`Resampling::from_grid` over the geometry's
- * `resampling()`) for a geometry that places something. So a host can
+ * `resampling()`) for a geometry that places something, and
+ * `source_view` whether `Session::render` would paint it. So a host can
  * disable an offer with a reason instead of making the call and showing
  * the refusal, and it needs no list of grid families to do so.
  *
@@ -1260,6 +1262,21 @@ export interface GridSupport {
    * choice.
    */
   bilinear: boolean;
+  /**
+   * The grid is a picture as it is stored: `Session::render` and a
+   * render to the `"source"` target paint cell `(i, j)` at pixel
+   * `(i, j)`.
+   *
+   * `false` for a lookup grid with a single row or column, such as an
+   * ICON field placed by its CLAT and CLON: its cells are a list in the
+   * order the grid gives them, so a host draws it on a map instead
+   * (#2083). `false` too for a grid nothing has placed yet
+   * (`Placement::GridUnresolved`), which nothing draws.
+   *
+   * Always set by this release. `None` only in an object written by
+   * one before 0.7.0, which did not say.
+   */
+  sourceView?: boolean | null;
 }
 
 /**
@@ -2928,7 +2945,10 @@ export interface Probe {
  */
 export type Projection =
   /**
-   * The grid as stored, one pixel per point, nothing resampled.
+   * The grid as stored, one pixel per point, nothing resampled. Refused
+   * for a grid whose cells as stored are not a picture of it, a lookup
+   * grid with a single row or column (#2083): see
+   * `GridSupport::source_view`.
    */
   | "source"
   /**
@@ -3992,12 +4012,14 @@ export interface Vertical {
 export interface WarpOptions {
   /**
    * Output window `[lat_min, lat_max, lon_min, lon_max]`. `None` uses the
-   * source grid's own extent.
+   * source grid's own extent, widened to enclose an area for a lookup grid
+   * with a single row or column whose cells do not (#2083).
    */
   bounds?: [number, number, number, number] | null;
   /**
    * Output raster rows — the other half of `width`. `None`
-   * keeps the source grid's `nj`.
+   * keeps the source grid's `nj`, except on a lookup grid with a single row
+   * or column, where it takes the height of the raster `width` describes.
    *
    * Together with `bounds` this is the whole of what a map
    * view asks for: *this window at W × H pixels*. Send both or neither; one
@@ -4017,7 +4039,11 @@ export interface WarpOptions {
    */
   resampling?: Resampling | null;
   /**
-   * Output raster columns. `None` keeps the source grid's `ni` (#465).
+   * Output raster columns. `None` keeps the source grid's `ni` (#465),
+   * except on a lookup grid with a single row or column, such as an ICON
+   * field placed by its CLAT and CLON: there `None` takes the width of a
+   * raster of about one pixel a cell, in the window's proportions (#2083).
+   * See `Session::warp`.
    */
   width?: number | null;
 }

@@ -828,7 +828,8 @@ api_type! {
     }
 
     /// Which of the operations that need a position for each grid point this
-    /// grid takes (#945), and whether its warp can blend cells (#1225).
+    /// grid takes (#945), whether its warp can blend cells (#1225), and
+    /// whether its cells as stored are a picture of it (#2083).
     ///
     /// The answers are the umbrella's own gates, asked ahead of time:
     /// `contours` is whether `render::contour_polylines` would draw this grid,
@@ -836,7 +837,8 @@ api_type! {
     /// `render::field_csv` would write its `"long"` layout, and `zonal_mean`
     /// whether `render::zonal_mean` would average it. `bilinear` is the
     /// warp's own rule (`Resampling::from_grid` over the geometry's
-    /// `resampling()`) for a geometry that places something. So a host can
+    /// `resampling()`) for a geometry that places something, and
+    /// `source_view` whether `Session::render` would paint it. So a host can
     /// disable an offer with a reason instead of making the call and showing
     /// the refusal, and it needs no list of grid families to do so.
     ///
@@ -860,7 +862,7 @@ api_type! {
     /// Each answer is about the grid alone. A call can still be refused for
     /// its other inputs: a u and a v that do not line up, values of the wrong
     /// length.
-    #[derive(Copy, Eq, Default)]
+    #[derive(Copy, Eq)]
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
     pub struct GridSupport {
@@ -886,6 +888,21 @@ api_type! {
         /// checks [`Georef::reprojectable`] too before offering a Resampling
         /// choice.
         pub bilinear: bool,
+        /// The grid is a picture as it is stored: `Session::render` and a
+        /// render to the `"source"` target paint cell `(i, j)` at pixel
+        /// `(i, j)`.
+        ///
+        /// `false` for a lookup grid with a single row or column, such as an
+        /// ICON field placed by its CLAT and CLON: its cells are a list in the
+        /// order the grid gives them, so a host draws it on a map instead
+        /// (#2083). `false` too for a grid nothing has placed yet
+        /// ([`Placement::GridUnresolved`]), which nothing draws.
+        ///
+        /// Always set by this release. `None` only in an object written by
+        /// one before 0.7.0, which did not say.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-added-in" = "0.7.0")))]
+        pub source_view: Option<bool>,
     }
 
     /// Where a grid's raster sits in the plane [`Georef::proj4`] names: the

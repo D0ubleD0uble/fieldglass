@@ -810,8 +810,9 @@ fn meta_row(subject: &Subject<'_>) -> Row {
             format!(" shown=T{} of T{}", t.truncated_to, t.declared)
         }
     };
-    // Which point operations the grid takes (#945), and whether its warp
-    // blends (#1225), in the open so the golden shows each family's answer
+    // Which point operations the grid takes (#945), whether its warp
+    // blends (#1225), and whether its cells as stored are a picture of it
+    // (#2083), in the open so the golden shows each family's answer
     // beside the contour and CSV rows it predicts;
     // `the_meta_rows_predict_the_contour_and_csv_rows` holds them together.
     let s = georef.supports;
@@ -821,6 +822,7 @@ fn meta_row(subject: &Subject<'_>) -> Row {
         (s.long_csv, "long_csv"),
         (s.zonal_mean, "zonal_mean"),
         (s.bilinear, "bilinear"),
+        (s.source_view == Some(true), "source_view"),
     ]
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))
