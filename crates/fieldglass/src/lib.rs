@@ -237,6 +237,9 @@ pub mod render;
 pub mod session;
 #[cfg(feature = "render")]
 pub mod shader;
+// A view as a document every host reads and writes (#1528, ADR-0023).
+#[cfg(feature = "view")]
+pub mod view;
 // How a string option becomes a typed choice, with the nearest name suggested
 // for one that is not (#1075). On every build for the `with_*` setters and
 // the names of the option types every build has; what needs `UnknownName` is
@@ -381,6 +384,14 @@ pub use session::{PaletteOptions, Raster, WarpOptions};
 pub use session::{
     axis_values, dimensions_of, findings_of, left_out_of, line_through, undecodable_of,
     undrawable_of, variables_of, vector_mismatch_of, vector_pairing_of,
+};
+/// A view as a document: which field, and how it is drawn (#1528).
+#[cfg(feature = "view")]
+pub use view::{
+    IDENTITY_KEYS, VIEW_PNG_KEYWORD, VIEW_VERSION, ViewAnimation, ViewCamera, ViewColormap,
+    ViewCompare, ViewContours, ViewLayer, ViewMode, ViewOverlays, ViewPlots, ViewProjection,
+    ViewRange, ViewSelection, ViewSource, ViewSpec, ViewVectors, png_with_view, read_view,
+    view_in_png, write_view,
 };
 
 // The seams a **host** implements, and the error they return. `Session::open`

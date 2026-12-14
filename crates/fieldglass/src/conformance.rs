@@ -252,6 +252,17 @@ pub enum Op {
     /// (ADR-0022, #2003). Neither host binds it yet, and both skip it with
     /// that reason.
     Findings,
+    /// [`crate::read_view`] of the fixture, a view document (#1528): the
+    /// view as the reader returns it, every key present, or its refusal. No
+    /// session is opened. [`Args::truncate`] cuts the document first.
+    ReadView,
+    /// [`crate::view_in_png`] of the fixture, a PNG: `{ "view": … }`, `null`
+    /// when it carries none, or the refusal. No session is opened.
+    ViewInPng,
+    /// [`crate::png_with_view`] of the fixture, a PNG, with [`Args::view`]:
+    /// the length of the PNG written and the view [`crate::view_in_png`] reads
+    /// back from it, or the refusal. No session is opened.
+    PngWithView,
 }
 
 /// Everything a runner needs to reproduce one call.
@@ -384,6 +395,11 @@ pub struct Args {
     pub filter: Option<MessageFilter>,
     /// The name [`Op::Variable`] looks up (#1071).
     pub name: Option<String>,
+    /// The view [`Op::PngWithView`] writes into the PNG, as a host sends it
+    /// (#1528). Left out of a recorded case that sends none, so the eight
+    /// hundred cases before it are recorded as they were.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<Value>,
 }
 
 /// One case: an operation on a fixture, and what it produced.
@@ -2178,7 +2194,129 @@ pub fn cases() -> Vec<Case> {
     }
 
     out.extend(attach_refusal_cases());
+    out.extend(view_cases());
     out
+}
+
+/// A view as a document (#1528): read, and carried in a PNG. The documents
+/// and PNGs are `tools/build_view_fixtures.py`'s. Every refusal the reader
+/// can give a document a host passes along is here once, so a host that
+/// reads views its own way is held to the same answers.
+fn view_cases() -> Vec<Case> {
+    const V: &str = "fieldglass/tests/fixtures/views/";
+    let case = |id: &str, file: &str, op: Op, args: Args| Case {
+        id: format!("view/{id}"),
+        fixture: format!("{V}{file}"),
+        op,
+        args,
+    };
+    let read = |id: &str, file: &str| case(id, file, Op::ReadView, Args::default());
+    // A view as a host sends one: an object, with only some groups.
+    let variable = json!({
+        "version": 2,
+        "fieldglass": "0.7.0",
+        "source": { "kind": "file", "uri": "t.nc" },
+        "selection": {
+            "kind": "variable", "variable": "t", "y": "lat", "x": "lon",
+            "indices": { "time": 1 }
+        },
+        "scaleMode": "log10",
+        "projection": { "target": "mollweide", "centerLon": 150.0, "orientation": "flipped" }
+    });
+    vec![
+        read("read/message", "message.fgview.json"),
+        read("read/variable", "variable.fgview.json"),
+        read("read/minimal", "minimal.fgview.json"),
+        read("read/extra_keys", "extra_keys.fgview.json"),
+        read("error/read/newer", "newer.fgview.json"),
+        read("error/read/record_v1", "record_v1.fgview.json"),
+        read("error/read/unknown_target", "unknown_target.fgview.json"),
+        read("error/read/short_identity", "short_identity.fgview.json"),
+        read("error/read/newer_writer", "newer_writer.fgview.json"),
+        case(
+            "error/read/not_json",
+            "message.fgview.json",
+            Op::ReadView,
+            Args {
+                truncate: Some(40),
+                ..Args::default()
+            },
+        ),
+        case(
+            "png/with_view",
+            "with_view.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case("png/no_view", "no_view.png", Op::ViewInPng, Args::default()),
+        case(
+            "error/png/truncated",
+            "with_view.png",
+            Op::ViewInPng,
+            Args {
+                truncate: Some(60),
+                ..Args::default()
+            },
+        ),
+        case(
+            "error/png/bad_crc",
+            "view_bad_crc.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "error/png/two_views",
+            "two_views.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "error/png/compressed",
+            "compressed_view.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "error/png/not_utf8",
+            "view_not_utf8.png",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "error/png/not_a_png",
+            "message.fgview.json",
+            Op::ViewInPng,
+            Args::default(),
+        ),
+        case(
+            "png/write",
+            "no_view.png",
+            Op::PngWithView,
+            Args {
+                view: Some(variable.clone()),
+                ..Args::default()
+            },
+        ),
+        // Over a PNG that carries a view already: one view, the new one.
+        case(
+            "png/write_over",
+            "with_view.png",
+            Op::PngWithView,
+            Args {
+                view: Some(variable),
+                ..Args::default()
+            },
+        ),
+        case(
+            "error/png/write_refused",
+            "no_view.png",
+            Op::PngWithView,
+            Args {
+                view: Some(json!({ "version": 2, "camera": { "latMin": 91.0 } })),
+                ..Args::default()
+            },
+        ),
+    ]
 }
 
 /// Every refusal of `Session::attach_grid` (#2083), one case each, so a host
@@ -2519,6 +2657,7 @@ pub fn error_codes() -> Vec<String> {
         "closed",
         "decode",
         "invalid_option",
+        "invalid_view",
         "no_such_message",
         "no_such_variable",
         "not_fetched",
@@ -2863,6 +3002,18 @@ fn error_value(e: &Error) -> Value {
     if let Error::AmbiguousVariable { candidates, .. } = e {
         error["candidates"] = json!(candidates);
     }
+    // Whether a newer Fieldglass wrote the view, which a host words as
+    // "update" rather than "damaged" (#1528).
+    // And whether a newer Fieldglass wrote one refused at this version.
+    if let Error::InvalidView {
+        newer_version,
+        newer_writer,
+        ..
+    } = e
+    {
+        error["newerVersion"] = json!(newer_version);
+        error["newerWriter"] = json!(newer_writer);
+    }
     json!({ "error": error })
 }
 
@@ -3002,6 +3153,28 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
         options.dtype = case.args.dtype.unwrap_or_default();
         let field = Session::decode_display_prefix(truncated.to_vec(), &options)?;
         return Ok(display_field_value(&field));
+    }
+    // A view, or a PNG: no session is opened on either (#1528).
+    match case.op {
+        Op::ReadView => {
+            let text = String::from_utf8_lossy(truncated);
+            return Ok(value_of(&crate::read_view(&text)?));
+        }
+        Op::ViewInPng => {
+            let view = crate::view_in_png(truncated)?;
+            return Ok(json!({ "view": view.as_ref().map(value_of) }));
+        }
+        Op::PngWithView => {
+            let sent = case.args.view.clone().unwrap_or(Value::Null);
+            let view = crate::read_view(&sent.to_string())?;
+            let png = crate::png_with_view(truncated, &view)?;
+            let back = crate::view_in_png(&png)?;
+            return Ok(json!({
+                "length": png.len(),
+                "view": back.as_ref().map(value_of),
+            }));
+        }
+        _ => {}
     }
     let mut session = match case.args.short_read {
         Some(from) => Session::open_source(ShortServing {
@@ -3169,6 +3342,10 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
         Op::VectorPairing => value_of(&session.vector_pairing(case.args.index, case.args.index_v)?),
         Op::LeftOut => value_of(&session.left_out()),
         Op::Findings => value_of(&session.findings()),
+        // Answered above, before a session is opened.
+        Op::ReadView | Op::ViewInPng | Op::PngWithView => {
+            unreachable!("a view case is answered before the session opens")
+        }
         Op::Undrawable => value_of(&session.undrawable()),
         Op::DecodeSlice => {
             // Missing rather than defaulted, for the reason `combine_op` is: a

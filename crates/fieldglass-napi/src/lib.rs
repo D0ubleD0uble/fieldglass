@@ -1025,6 +1025,93 @@ pub fn combine_ops() -> Vec<CombineOpInfo> {
         .collect()
 }
 
+/// Read a view document (#1528), the text of a `.fgview.json` file, as the
+/// API's `ViewSpec`: every key present, `null` for a group the document
+/// leaves out. A key this build does not know is dropped.
+///
+/// A document this build does not read throws `invalid_view`: not JSON, no
+/// version, version 1 (the extension's own record, which it moves itself), a
+/// newer version (with `newerVersion` set, so a caller can say "update"), a
+/// name no list holds, or a value out of range. A refusal of a view of this
+/// version that a newer Fieldglass wrote has `newerWriter` set to its version,
+/// and `help` says to update.
+#[napi(ts_return_type = "ViewSpec")]
+pub fn read_view(env: Env, text: String) -> napi::Result<serde_json::Value> {
+    view_of_text(&text).map_err(|e| e.throw(&env))
+}
+
+/// [`read_view`] without the `Env` that throws, for a test and the
+/// conformance runner.
+pub(crate) fn view_of_text(text: &str) -> Result<serde_json::Value, RenderError> {
+    to_js(serde_json::to_value(fieldglass::read_view(text)?))
+}
+
+/// The view a caller sends, read as a document is: a `ViewSpec` object
+/// crosses as the JSON it is, and is held to the same rules.
+fn view_of_object(view: &serde_json::Value) -> Result<fieldglass::ViewSpec, RenderError> {
+    Ok(fieldglass::read_view(&view.to_string())?)
+}
+
+/// `view` as the text of a `.fgview.json` file: pretty-printed JSON with a
+/// final newline, which `readView` reads back to the same view. Throws
+/// `invalid_view` for a view `readView` would refuse, so a file this writes
+/// always opens.
+#[napi]
+pub fn write_view(
+    env: Env,
+    #[napi(ts_arg_type = "ViewSpec")] view: serde_json::Value,
+) -> napi::Result<String> {
+    view_text(&view).map_err(|e| e.throw(&env))
+}
+
+/// [`write_view`] without the `Env` that throws.
+pub(crate) fn view_text(view: &serde_json::Value) -> Result<String, RenderError> {
+    Ok(fieldglass::write_view(&view_of_object(view)?)?)
+}
+
+/// `png` with `view` in an `iTXt` chunk under the keyword `fieldglass:view`,
+/// just before `IEND` (#1528), replacing a view chunk it already carries.
+/// Throws `unsupported_format` for bytes that are not a PNG, `decode` for a
+/// PNG whose chunks run past its end, and `invalid_view` for a view
+/// `readView` would refuse.
+#[napi]
+pub fn png_with_view(
+    env: Env,
+    png: napi::bindgen_prelude::Uint8Array,
+    #[napi(ts_arg_type = "ViewSpec")] view: serde_json::Value,
+) -> napi::Result<napi::bindgen_prelude::Uint8Array> {
+    with_view(&png, &view)
+        .map(napi::bindgen_prelude::Uint8Array::from)
+        .map_err(|e| e.throw(&env))
+}
+
+/// [`png_with_view`] without the `Env` that throws.
+pub(crate) fn with_view(png: &[u8], view: &serde_json::Value) -> Result<Vec<u8>, RenderError> {
+    Ok(fieldglass::png_with_view(png, &view_of_object(view)?)?)
+}
+
+/// The view a PNG carries under the keyword `fieldglass:view`, read as
+/// `readView` reads a document, or `null` when it carries none (#1528).
+/// Throws `unsupported_format` for bytes that are not a PNG, `decode` for a
+/// damaged one or a view chunk that fails its CRC, `unsupported` for a
+/// compressed view chunk, and `invalid_view` for two view chunks or a view
+/// `readView` refuses.
+#[napi(ts_return_type = "ViewSpec | null")]
+pub fn view_in_png(
+    env: Env,
+    png: napi::bindgen_prelude::Uint8Array,
+) -> napi::Result<serde_json::Value> {
+    view_of_png(&png).map_err(|e| e.throw(&env))
+}
+
+/// [`view_in_png`] without the `Env` that throws.
+pub(crate) fn view_of_png(png: &[u8]) -> Result<serde_json::Value, RenderError> {
+    match fieldglass::view_in_png(png)? {
+        Some(view) => to_js(serde_json::to_value(view)),
+        None => Ok(serde_json::Value::Null),
+    }
+}
+
 /// What `Handle.renderGrid` and `Handle.renderDisplayGrid` return.
 /// `rgba` is a paint-ready buffer the webview blits straight to canvas
 /// via `putImageData`.

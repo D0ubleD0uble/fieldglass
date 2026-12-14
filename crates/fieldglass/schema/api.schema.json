@@ -965,6 +965,44 @@
             "candidates"
           ],
           "type": "object"
+        },
+        {
+          "description": "A view document (#1528) this build does not read: not JSON, not an\nobject, a version it does not read, or a value it refuses, such as a\nname no list holds or a latitude past a pole. Also a PNG view chunk\nthat holds such a document, or a PNG with two view chunks.\n\nThe document is refused whole rather than read in part, since a view\nread in part would draw something its writer did not ask for.",
+          "properties": {
+            "code": {
+              "const": "invalid_view",
+              "type": "string"
+            },
+            "detail": {
+              "description": "What is wrong with it, in prose.",
+              "type": "string"
+            },
+            "newerVersion": {
+              "default": null,
+              "description": "The version the document states, when that is newer than this\nbuild reads: a newer Fieldglass wrote it, and updating reads it.\n`null` for every other refusal.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "newerWriter": {
+              "default": null,
+              "description": "The Fieldglass version the document says wrote it, when the\ndocument is of a version this build reads but is refused for a\nname, kind or variant this build does not know, and that writer\nis newer than this build: the newer one may have added it, and\nupdating may read it. `null` for every other refusal, a value out\nof range among them.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "code",
+            "detail",
+            "newerVersion",
+            "newerWriter"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -5279,6 +5317,695 @@
       ],
       "type": "object"
     },
+    "ViewAnimation": {
+      "description": "The axis animated and how it plays.",
+      "properties": {
+        "dim": {
+          "default": null,
+          "description": "The dimension stepped through, by name. `null` is the host's choice.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "loop": {
+          "default": false,
+          "description": "Whether it starts again from the first step after the last.",
+          "type": "boolean"
+        },
+        "speed": {
+          "default": null,
+          "description": "Steps a second.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ViewCamera": {
+      "description": "The window on the map, for the latitude and longitude targets.",
+      "properties": {
+        "latMax": {
+          "default": null,
+          "description": "The north edge.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "latMin": {
+          "default": null,
+          "description": "The south edge, in degrees.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lonMax": {
+          "default": null,
+          "description": "The east edge.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lonMin": {
+          "default": null,
+          "description": "The west edge. Either longitude may lie past ±180 to name a window\nacross the antimeridian.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/ViewMode",
+          "default": "auto",
+          "description": "The grid's own extent, or the four edges below."
+        }
+      },
+      "type": "object"
+    },
+    "ViewColormap": {
+      "description": "The colormap.",
+      "properties": {
+        "name": {
+          "default": null,
+          "description": "Its name: one of `fieldglass::colormaps()`, or the name of a color\ntable the user imported, which a host that does not have it reports.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reverse": {
+          "default": false,
+          "description": "Whether it runs from the high end to the low end.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ViewCompare": {
+      "description": "A combination of the field drawn (A) with a second field (B).",
+      "properties": {
+        "fieldB": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Field B, named as [`ViewSpec::selection`] names a field."
+        },
+        "op": {
+          "default": null,
+          "description": "The operation, as `fieldglass::combine_ops()` names it (`a_minus_b`).\n`null` draws A alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ViewContours": {
+      "description": "The field's isolines.",
+      "properties": {
+        "color": {
+          "default": null,
+          "description": "Their color as `#rrggbb`, when the user picked one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interval": {
+          "default": null,
+          "description": "The spacing between levels. `null` picks the automatic levels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "on": {
+          "default": false,
+          "description": "Whether they are drawn.",
+          "type": "boolean"
+        },
+        "only": {
+          "default": false,
+          "description": "Whether the isolines are drawn without the colored field.",
+          "type": "boolean"
+        },
+        "width": {
+          "default": null,
+          "description": "Their line weight in CSS pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ViewLayer": {
+      "description": "One map layer.",
+      "properties": {
+        "color": {
+          "default": null,
+          "description": "Its color as `#rrggbb`, when the user picked one. `null` follows the\nhost's theme.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "default": false,
+          "description": "Whether it is drawn.",
+          "type": "boolean"
+        },
+        "width": {
+          "default": null,
+          "description": "Its line weight in CSS pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ViewMode": {
+      "description": "Whether a range or a window is the field's own or the user's.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "The field's own: its range, or its grid's extent.",
+          "type": "string"
+        },
+        {
+          "const": "manual",
+          "description": "The ends the view states.",
+          "type": "string"
+        }
+      ]
+    },
+    "ViewOverlays": {
+      "description": "What is drawn over the field.",
+      "properties": {
+        "contours": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewContours"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The field's isolines."
+        },
+        "graticuleSpacing": {
+          "default": null,
+          "description": "The graticule's spacing in degrees.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "layers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ViewLayer"
+          },
+          "default": {},
+          "description": "The map layers by name: `coastline`, `borders`, `lakes`, `rivers` and\n`graticule` in this build. A host draws the ones it has and reports a\nname it does not.",
+          "type": "object"
+        },
+        "vectors": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewVectors"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Arrows of a vector field, the field drawn being its u component."
+        }
+      },
+      "type": "object"
+    },
+    "ViewPlots": {
+      "description": "The plots beside the map.",
+      "properties": {
+        "line": {
+          "default": false,
+          "description": "The line through the point probed.",
+          "type": "boolean"
+        },
+        "lineAxis": {
+          "default": null,
+          "description": "The dimension the line runs along, by name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "zonal": {
+          "default": false,
+          "description": "The zonal average.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ViewProjection": {
+      "description": "The map target and how the field is laid on it.",
+      "properties": {
+        "centerLat": {
+          "default": null,
+          "description": "The orthographic target's center latitude, in degrees.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "centerLon": {
+          "default": null,
+          "description": "The center longitude in degrees: the orthographic target's center,\nand the central meridian of the polar and world targets.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Orientation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which way up the rows are drawn."
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionPreset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The polar hemisphere, for the polar-stereographic target."
+        },
+        "resampling": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Resampling"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nearest or bilinear."
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Projection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The map target, as `RenderOptions.projection` names it."
+        }
+      },
+      "type": "object"
+    },
+    "ViewRange": {
+      "description": "The color range.",
+      "properties": {
+        "max": {
+          "default": null,
+          "description": "The high end, likewise.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "default": null,
+          "description": "The low end. `null` under manual leaves it to the field.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/ViewMode",
+          "default": "auto",
+          "description": "Automatic or manual. The two ends are read only when manual."
+        }
+      },
+      "type": "object"
+    },
+    "ViewSelection": {
+      "description": "Which field of the source: a message by its identity, or a variable by\nits name and its slice by dimension names.",
+      "oneOf": [
+        {
+          "description": "A GRIB message.",
+          "properties": {
+            "identity": {
+              "additionalProperties": true,
+              "description": "Its identity: `MessageInfo.fingerprint` as the writer's build\nreported it, holding at least the keys [`IDENTITY_KEYS`] names for\nits `edition`. A host compares it on the keys both it and the\nfile's fingerprint have, so one written before a key was added\nstill finds its message.",
+              "type": "object"
+            },
+            "index": {
+              "description": "Its position in the file, which settles a tie between two\nmessages of one identity. Never read on its own: a file written\nagain can hold another field at the same position.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "index",
+            "identity"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A variable of a NetCDF file, a Zarr store or a GeoTIFF.",
+          "properties": {
+            "indices": {
+              "additionalProperties": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "description": "The step held on each dimension, by dimension name, the map's own\ntwo included. A dimension the variable uses more than once is\nnamed `name#2`, `name#3` for its later uses. A dimension left out\nis held at its first step.",
+              "type": "object"
+            },
+            "kind": {
+              "const": "variable",
+              "type": "string"
+            },
+            "variable": {
+              "description": "The variable's whole name.",
+              "type": "string"
+            },
+            "x": {
+              "description": "The dimension across its columns.",
+              "type": "string"
+            },
+            "y": {
+              "description": "The dimension down the map's rows.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "variable",
+            "y",
+            "x",
+            "indices"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ViewSource": {
+      "description": "Where the field comes from.\n\nTagged by `kind`, so a source that is not a file can be added as a new\nkind. `uri` is an absolute URI, or a reference relative to the view\ndocument's own location (`gfs.grib2`, `../data/t2m.nc`), which a host\nresolves against it. Which schemes and hosts a host opens is the host's\nto decide: a view is data, and a host does not open a web address or\nanother machine's share on its say-so.",
+      "oneOf": [
+        {
+          "description": "A file: GRIB, NetCDF, GeoTIFF or a zipped Zarr store.",
+          "properties": {
+            "kind": {
+              "const": "file",
+              "type": "string"
+            },
+            "uri": {
+              "description": "The file's URI.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "uri"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A Zarr store directory.",
+          "properties": {
+            "kind": {
+              "const": "store",
+              "type": "string"
+            },
+            "uri": {
+              "description": "The store directory's URI.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "uri"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ViewSpec": {
+      "description": "A view: which field of which source is drawn, and how (#1528).\n\nEvery group but [`version`](Self::version) is optional. A group left out,\nor `null`, is the host's default for it, so a view a few lines long names\na field and nothing else. A key this build does not know is ignored, as\nthe versioning rule in the module docs says.\n\n`#[non_exhaustive]`: build one with [`ViewSpec::new`] and assign the\ngroups, which are public fields.",
+      "properties": {
+        "animation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewAnimation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The axis animated and how it plays."
+        },
+        "camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewCamera"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The window on the map."
+        },
+        "colormap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewColormap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The colormap and which way it runs."
+        },
+        "compare": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewCompare"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A difference map, or another combination of two fields."
+        },
+        "fieldglass": {
+          "default": null,
+          "description": "The version of Fieldglass that wrote it, such as `0.7.0`, for a\nreader to say where a view came from. It decides nothing about\nwhether a view is read. When [`read_view`] refuses a view of this\nversion for a name, kind or variant it does not know, and its writer\nis newer than this build, the refusal names\nthe writer ([`newer_writer`](Error::InvalidView::newer_writer)) so a\nhost can say to update.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overlays": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewOverlays"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What is drawn over the field."
+        },
+        "plots": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewPlots"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The plots beside the map."
+        },
+        "projection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewProjection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The map target and how the field is laid on it."
+        },
+        "range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The color range."
+        },
+        "scaleMode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScaleMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Linear or log10."
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which field of the source."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The file or store the field is in."
+        },
+        "version": {
+          "default": 0,
+          "description": "The document's version: [`VIEW_VERSION`] for one this build writes.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ViewVectors": {
+      "description": "Arrows of a vector field.",
+      "properties": {
+        "color": {
+          "default": null,
+          "description": "Their color as `#rrggbb`, when the user picked one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "default": false,
+          "description": "Whether they are drawn.",
+          "type": "boolean"
+        },
+        "spacing": {
+          "default": null,
+          "description": "The spacing between arrows, in CSS pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "v": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The v component, named as [`ViewSpec::selection`] names a field."
+        },
+        "width": {
+          "default": null,
+          "description": "Their line weight in CSS pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "WarpOptions": {
       "additionalProperties": false,
       "description": "How a field should be resampled onto a geographic box.",
@@ -5595,6 +6322,21 @@
       "VectorOptions",
       "VectorPairing",
       "Vertical",
+      "ViewAnimation",
+      "ViewCamera",
+      "ViewColormap",
+      "ViewCompare",
+      "ViewContours",
+      "ViewLayer",
+      "ViewMode",
+      "ViewOverlays",
+      "ViewPlots",
+      "ViewProjection",
+      "ViewRange",
+      "ViewSelection",
+      "ViewSource",
+      "ViewSpec",
+      "ViewVectors",
       "WarpOptions",
       "Warped"
     ],

@@ -324,6 +324,24 @@ const CODES_NEEDING_A_TRANSPORT = new Set(['short_read']);
  *  thrown error, fetches them and reads again (#1171). */
 const CODES_NEEDING_A_STORE = new Set(['not_fetched']);
 
+/** Error codes that only an op this binding does not bind can give, each
+ *  with the ops that give it.
+ *
+ *  `invalid_view` (#1528, ADR-0023 decision 13): a view document or a PNG's
+ *  view chunk refused. Only `readView`, `viewInPng` and `pngWithView` refuse
+ *  with it, and the browser module builds without the `view` feature, so all
+ *  three are in `OPS_THIS_BINDING_DOES_NOT_BIND`. The Node addon's runner
+ *  reaches it through the same cases.
+ *
+ *  Named rather than inferred, and held to two checks after the run: every
+ *  suite case that expects the code uses one of the ops named (so no bound op
+ *  could have reached it), and no case reached it anyway. When the module
+ *  binds views, the ops leave `OPS_THIS_BINDING_DOES_NOT_BIND`, the first
+ *  check fails until the entry here goes, and the code is proved again. */
+const CODES_ONLY_THROUGH_UNBOUND_OPS = new Map([
+  ['invalid_view', ['readView', 'viewInPng', 'pngWithView']],
+]);
+
 /** Suite ops this binding has no call for, each with the reason.
  *
  *  `findings` (ADR-0022, #2003): neither host binds `Session::findings` yet.
@@ -344,6 +362,11 @@ const OPS_THIS_BINDING_DOES_NOT_BIND = new Map([
   // ADR-0022: a method both hosts share is added to tools/check_js_api.py's
   // SHARED list before either host binds it.
   ['findings', 'the browser module does not bind Session::findings yet'],
+  // #1528: the view document and its PNG chunk are read and written by the
+  // Node addon only; the browser module builds without the `view` feature.
+  ['readView', 'the browser module does not bind fieldglass::read_view'],
+  ['viewInPng', 'the browser module does not bind fieldglass::view_in_png'],
+  ['pngWithView', 'the browser module does not bind fieldglass::png_with_view'],
 ]);
 
 /** The listed ops `handle` has a method for: each one is a skip that should
@@ -714,11 +737,38 @@ for (const [op, want] of [
 // that actually exposes it (`throw()` sets `e.code`). So the browser runner is
 // where "the codes are reachable through a binding" is really proved.
 const missingCodes = suite.errorCodes.filter(
-  (c) => !codesSeen.has(c) && !CODES_NEEDING_A_TRANSPORT.has(c) && !CODES_NEEDING_A_STORE.has(c),
+  (c) =>
+    !codesSeen.has(c) &&
+    !CODES_NEEDING_A_TRANSPORT.has(c) &&
+    !CODES_NEEDING_A_STORE.has(c) &&
+    !CODES_ONLY_THROUGH_UNBOUND_OPS.has(c),
 );
 if (missingCodes.length) {
   failures += 1;
   console.error(`FAIL error codes never reached through this binding: ${missingCodes.join(', ')}`);
+}
+// A code excused as reachable only through unbound ops has to be just that.
+for (const [code, ops] of CODES_ONLY_THROUGH_UNBOUND_OPS) {
+  const unbound = ops.filter((op) => !OPS_THIS_BINDING_DOES_NOT_BIND.has(op));
+  const elsewhere = suite.cases
+    .filter((c) => c.expect && c.expect.error && c.expect.error.code === code && !ops.includes(c.op))
+    .map((c) => c.id);
+  if (unbound.length || elsewhere.length || codesSeen.has(code)) {
+    failures += 1;
+    console.error(
+      `FAIL ${code} is excused as reachable only through ${ops.join(', ')}, but ` +
+        (unbound.length
+          ? `this binding now binds ${unbound.join(', ')}`
+          : elsewhere.length
+            ? `these cases expect it through another op: ${elsewhere.join(', ')}`
+            : 'a case reached it through this binding') +
+        `: remove it from CODES_ONLY_THROUGH_UNBOUND_OPS`,
+    );
+  }
+  if (!suite.cases.some((c) => c.expect && c.expect.error && c.expect.error.code === code)) {
+    failures += 1;
+    console.error(`FAIL ${code} is excused, but no suite case expects it: remove the entry`);
+  }
 }
 
 // The message that crashed the editor in #288, through this host: GRIB1

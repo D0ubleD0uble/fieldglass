@@ -217,8 +217,12 @@ never gated, because "this is GRIB1 and I cannot read it" is a different answer
 from "I do not know what this is". `render` and `analysis` are independent of
 each other — a values-first host wants contours without the painter — and
 `render::contour_polylines`, which traces isolines and then projects them, is
-the one member that needs both. `conformance` turns on `grib1`, `grib2`,
-`netcdf`, `render` and `analysis`, because the suite is one recorded
+the one member that needs both. `view` (#1528, ADR-0023) adds the
+`ViewSpec` document and the PNG chunk that carries one; it turns on both,
+since a view names a projection and a combine op, and `serde_json` to read
+one. The Node addon names it and the browser module does not yet.
+`conformance` turns on `grib1`, `grib2`, `netcdf`, `render`, `analysis` and
+`view`, because the suite is one recorded
 expectation per case over the three formats it has cases for (it has no Zarr
 cases, so it leaves `zarr` off) and both surfaces, and a partial build would
 have to skip cases to run at all. None of this is visible to `--workspace`,

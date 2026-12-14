@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "source": {
+    "kind": "file",
+    "uri": "file:///data/gfs.grib2"
+  },
+  "selection": {
+    "kind": "message",
+    "index": 0,
+    "key": {
+      "edition": "grib2",
+      "discipline": 0,
+      "productTemplate": 0,
+      "productOctets": null,
+      "ensembleType": null,
+      "ensembleMember": null,
+      "derivedForecast": null,
+      "localCentre": null,
+      "parameterCategory": 1,
+      "parameterNumber": 1,
+      "firstSurface": {
+        "surfaceType": 100,
+        "scaleFactor": 0,
+        "scaledValue": 200
+      },
+      "secondSurface": {
+        "surfaceType": 255,
+        "scaleFactor": 0,
+        "scaledValue": 0
+      },
+      "referenceTime": "2026-09-04T00:00:00Z",
+      "forecastTimeUnit": 1,
+      "forecastTime": 0,
+      "rangeEnd": null,
+      "statistics": [],
+      "gridTemplate": 0,
+      "dimensions": [
+        1440,
+        721
+      ],
+      "dataPoints": 1038240
+    }
+  },
+  "scale": {
+    "log": true
+  },
+  "projection": {
+    "target": "source",
+    "flipY": true
+  }
+}

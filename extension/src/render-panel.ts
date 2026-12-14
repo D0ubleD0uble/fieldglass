@@ -116,6 +116,14 @@ export interface PanelExtra {
   source?: ViewSource;
 }
 
+/** This extension's version, as its manifest states it: the Fieldglass
+ *  version a saved view and an exported PNG name (#1528). Empty when VS Code
+ *  does not list the extension, which only a test host outside it does. */
+export function fieldglassVersion(): string {
+  const version: unknown = vscode.extensions.getExtension("fieldglass.fieldglass")?.packageJSON?.version;
+  return typeof version === "string" ? version : "";
+}
+
 /** Said over a picture left on screen by a render that failed or was refused
  *  (#1509): it is the last one drawn, not the one the controls ask for. */
 export const KEPT_PICTURE_NOTE = "Last picture drawn, not what the controls now ask for.";
@@ -366,7 +374,7 @@ export const EXPORT_CSV_TITLE = "Export the values as CSV. With Compare on, this
 export const CSV_FIELD_A_NOTE = "Compare is on: the CSV holds Field A, not the difference.";
 
 /** The file types the render panel exports. */
-export type ExportExtension = "png" | "csv";
+export type ExportExtension = "png" | "csv" | "fgview.json";
 
 /** Reduce an export filename to a safe basename ending in `.<ext>`: strip any
  *  path, keep only `[A-Za-z0-9._-]`, and fall back to `render` when nothing
@@ -956,6 +964,7 @@ export function renderImagePanelHtml(
     subBase,
     subLine,
     sourceName: source.name,
+    fieldglassVersion: fieldglassVersion(),
     defaultPngName,
     uvRelativeToGrid: meta.uvRelativeToGrid === true,
     reprojectable: meta.reprojectable,
@@ -1676,6 +1685,8 @@ ${viewer ? `    <button type="button" id="open-new-panel" title="${escapeHtml(OP
     <div class="toolbar-row" id="export-row">
       <button type="button" id="export-png">Export PNG…</button>
       <button type="button" id="export-csv" title="${escapeHtml(EXPORT_CSV_TITLE)}">Export CSV…</button>
+      <button type="button" id="copy-view" title="Copy this view to the clipboard as JSON, to share or reopen">Copy View as JSON</button>
+      <button type="button" id="save-view" title="Save this view as a .fgview.json file, which Fieldglass: Open View reopens">Save View…</button>
     </div>
 ${drawerSectionOpen("data")}
 ${slice

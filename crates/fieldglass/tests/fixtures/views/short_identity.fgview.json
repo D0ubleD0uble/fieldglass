@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "source": {
+    "kind": "file",
+    "uri": "gfs_0p25_rh_2mb.grib2"
+  },
+  "selection": {
+    "kind": "message",
+    "index": 0,
+    "identity": {
+      "edition": "grib2"
+    }
+  }
+}
