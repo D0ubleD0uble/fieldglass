@@ -34,4 +34,6 @@ The seed corpus under `corpus/scan/` is the crate's five reader fixtures (see
 `../tests/fixtures/NOTICE.md`): DWD SYNOP and TEMP messages, ECMWF cyclone
 tracks, a compressed ensemble message and a hand-built edition 3 message.
 The seeds under `corpus/decode/` are the decoder's fixtures: the TEMP
-message, and the hand-built operator, replication and divergence messages.
+message, the hand-built operator, replication and divergence messages, and
+the compressed ones: the ensemble track, the SYNOP of 13 stations and the
+compressed cases.
