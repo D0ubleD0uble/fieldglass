@@ -21,12 +21,11 @@
 
 use fieldglass::netcdf::{
     AttributesNotRead, DatasetView, Hdf5Attribute, Hdf5Metadata, NetcdfBacking, NetcdfReader,
-    RenderableVariable, presented_name,
+    presented_name,
 };
 use fieldglass::render::{Projected, ResolvedOptions};
 use fieldglass::{
-    Error, Format, GridGeometry, ProjectedPolylines, Scan, SpatialIndex, detect_from_bytes,
-    normalize_units,
+    Error, Format, GridGeometry, ProjectedPolylines, Scan, detect_from_bytes, normalize_units,
 };
 use napi::Env;
 use napi::bindgen_prelude::{JsObjectValue, Null};
@@ -435,7 +434,7 @@ pub struct DatasetMeta {
     /// says why nothing resolved. Always `null` for classic.
     pub global_attributes_not_read: Option<String>,
     /// Every variable in the file, in declared order — coordinate variables
-    /// included, unlike `NetcdfFile::variables`.
+    /// included, unlike the handle's `variables()`.
     pub variables: Vec<VariableMeta>,
     /// HDF5 superblock version, when applicable. `null` for classic files.
     pub hdf5_superblock_version: Option<i32>,
@@ -465,7 +464,7 @@ pub struct UnsupportedVariableMeta {
     pub reason: String,
 }
 
-fn dataset_meta_from(reader: &NetcdfReader) -> DatasetMeta {
+fn dataset_meta_from<S: fieldglass::ByteSource>(reader: &NetcdfReader<S>) -> DatasetMeta {
     let label = reader.backing().label().to_string();
     // HDF5 / NetCDF-4: resolve the dimension-scale convention (decision 0003) to
     // the same dimensions / variables / attributes the classic backing exposes.
@@ -593,7 +592,7 @@ fn hdf5_dataset_meta(
     // A variable a read cannot decode for its filter pipeline (#1855) is not
     // one of them: the library lists it, and so does this, in its place, so
     // a coordinate stays a coordinate as a Zarr array's does (#2057). The
-    // handle marks it `unreadable` (`NetcdfFile::metadata`).
+    // handle marks it `unreadable` (`NetcdfFile::metadata`, from its session).
     let unsupported: Vec<UnsupportedVariableMeta> = meta
         .unsupported
         .into_iter()
@@ -1326,8 +1325,8 @@ impl std::fmt::Debug for DecodedGrid {
 #[derive(Debug)]
 struct MessageStream {
     session: fieldglass::Session,
-    /// The last few messages' values (#1803), as the NetCDF handle keeps its
-    /// planes: a color change, a probe or a contour of the message on screen
+    /// The last few messages' values (#1803), as a store keeps its
+    /// slices: a color change, a probe or a contour of the message on screen
     /// reads it again, and stepping through a file must not keep every message
     /// it passed. See `ValueMemo` for the bound.
     values: Mutex<ValueMemo>,
@@ -2337,60 +2336,83 @@ pub struct NetcdfVariableMeta {
     pub units: Option<String>,
 }
 
-/// Persistent NetCDF reader handle, sibling to `Grib1File`/`Grib2File`.
+/// A NetCDF file: classic (CDF-1/2/5) or NetCDF-4 / HDF5 (#169).
 ///
-/// A NetCDF variable is N-D, so rendering needs a slice picker (which 2-D plane)
-/// and a placement the reader resolves from the file's coordinates or projection
-/// attributes (NetCDF carries no GRIB-style GDS). The handle parses once, reads
-/// each slice on its own and keeps the last few, and renders a slice through
-/// the same paths the GRIB handles use, on the geometry the reader resolved —
-/// honoring the decode-decoupled rule.
+/// Its variables are read through a `fieldglass::Session`, held in the same
+/// `ZarrStore` a Zarr store or a GeoTIFF file opens as, so a slice is
+/// `Session::decode_slice`, its placement `Session::place_slice`, and a line
+/// `Session::decode_line`: one numbering, one set of request checks and one
+/// placement memo for every container and both hosts (ADR-0011, #1807). What
+/// stays here is the value memo the store keeps and the one question only a
+/// NetCDF file answers, `metadata()`, which reads the file's own header.
 ///
-/// Covers both backings — classic (CDF-1/2/5) and NetCDF-4 / HDF5 (#169) — for
-/// regular 1-D lat/lon grids (decision 0002), projected grids (#168, decision
-/// 0004) and 2-D coordinate curvilinear grids (#445). For an HDF5 layout whose
-/// metadata can't be resolved, `variables()` is empty and the panel falls back
-/// to the metadata view.
+/// The session and the header reader share one copy of the bytes.
+///
+/// A NetCDF-4 file whose HDF5 metadata cannot be resolved still opens: the
+/// session refuses it, so there is no store, the variable list is empty, and
+/// `metadata()` describes what the reader could read, which is what the panel
+/// then shows (decision 0003).
 #[derive(Debug)]
 pub struct NetcdfFile {
-    reader: NetcdfReader,
-    view: DatasetView,
-    /// What the view lost of its variables' and globals' attributes, named
-    /// with why (#1604): the attributes a damaged file or a listing cap left
-    /// unread on what the view still lists.
-    unread: AttributesNotRead,
-    /// The last few slices read, in physical units (#939).
+    /// The header, read for `metadata()` alone.
+    reader: NetcdfReader<std::sync::Arc<Vec<u8>>>,
+    /// The file's variables, through a session, or why the session could not
+    /// resolve them, which a read of any variable then gives.
+    store: Result<ZarrStore, Error>,
+}
+
+impl NetcdfFile {
+    /// Parse a NetCDF file's bytes, classic or NetCDF-4 / HDF5.
     ///
-    /// The value memo ADR-0011 leaves to the host, at the granularity the
-    /// reader now reads at. It used to hold each variable whole, decoded once
-    /// so that scrubbing a time axis cost one read; with the reader reading
-    /// only the plane asked for, a scrub costs one plane a frame, and what is
-    /// worth keeping is the slice on screen and the one it is compared with,
-    /// which every repaint, probe, contour and export of that slice asks for
-    /// again. See `PlaneMemo` for the bound.
-    planes: Mutex<PlaneMemo>,
-    /// Cell-center indices for curvilinear slices, keyed by the pair of 2-D
-    /// coordinate variables that built them (#445).
+    /// # Errors
     ///
-    /// Keyed on the coordinates rather than on the data variable because one
-    /// file's fields share one geometry: every RTOFS ice field is on the same
-    /// tripolar mesh, and rebuilding the index per field would pay an
-    /// `O(n log n)` build and 24 bytes a cell again for an identical answer.
-    /// `None` records that a slice resolved no usable pair, so a miss is not
-    /// re-derived on every repaint either.
-    ///
-    /// The cache is what makes a global ocean grid usable. RTOFS's full mesh is
-    /// 4500 x 3298 — 14.8 million cells — where the build takes about 2 seconds
-    /// and the tree costs roughly 400 MB resident, both paid once per file
-    /// rather than once per repaint or per field. Queries stay cheap
-    /// (`O(log n)`, about 0.65 us each), so a megapixel raster warps in well
-    /// under a second once the tree exists.
-    curvilinear: Mutex<CurvilinearCache>,
-    /// The last warp's pixel-to-cell map (#1233). Every field of a file such
-    /// as RTOFS sits on one mesh, so a color change or a change of field
-    /// samples through it; only the first draw on a target pays the inverse
-    /// map, about five seconds on that mesh.
-    warps: fieldglass::WarpMemo,
+    /// Bytes the reader does not take as NetCDF.
+    pub fn from_vec(bytes: Vec<u8>) -> Result<Self, RenderError> {
+        let bytes = std::sync::Arc::new(bytes);
+        let reader = NetcdfReader::from_source(std::sync::Arc::clone(&bytes)).into_refusal()?;
+        // The session resolves the dataset view on open, and refuses an HDF5
+        // layout outside the decoded subset. The file still opens here, with
+        // nothing to draw, so its metadata can be shown.
+        let store = fieldglass::Session::open_source(bytes).map(ZarrStore::from_session);
+        Ok(Self { reader, store })
+    }
+
+    /// The dataset metadata — dimensions, global attributes, variables — from
+    /// the header this handle already holds (#411), each variable a read cannot
+    /// decode marked with why (#2057).
+    pub fn metadata(&self) -> DatasetMeta {
+        let mut meta = dataset_meta_from(&self.reader);
+        mark_unreadable(
+            &mut meta,
+            self.listed()
+                .map(|s| s.session.undecodable())
+                .unwrap_or_default(),
+        );
+        meta
+    }
+
+    /// The store that reads the file's variables, or the session's refusal
+    /// to open them, which every read gives in place of an answer.
+    pub(crate) fn store(&self) -> Result<&ZarrStore, RenderError> {
+        self.store.as_ref().map_err(|e| e.clone().into())
+    }
+
+    /// The store, when the file has one, for the listings, which are empty
+    /// without it.
+    pub(crate) fn listed(&self) -> Option<&ZarrStore> {
+        self.store.as_ref().ok()
+    }
+}
+
+/// A test reads a NetCDF file through its store directly. Not in a build:
+/// the handle asks for the store by name, so a file with none refuses.
+#[cfg(test)]
+impl std::ops::Deref for NetcdfFile {
+    type Target = ZarrStore;
+
+    fn deref(&self) -> &ZarrStore {
+        self.store.as_ref().expect("a NetCDF file with variables")
+    }
 }
 
 /// What names one plane of a variable: its decode index, the two axes drawn,
@@ -2414,9 +2436,9 @@ impl Cells for std::sync::Arc<Vec<Option<f64>>> {
     }
 }
 
-/// The planes, slices or messages a handle keeps: the most recently used,
-/// newest last. `PlaneMemo` is the NetCDF handle's, `SliceMemo` the Zarr
-/// handle's, `ValueMemo` a GRIB handle's (#1803).
+/// The slices or messages a handle keeps: the most recently used, newest
+/// last. `SliceMemo` is a store's, and so a NetCDF file's (#1807), `ValueMemo`
+/// a GRIB handle's (#1803).
 ///
 /// Bounded twice, because ADR-0011 rejects a memo that grows with use: at most
 /// `Self::ENTRIES` entries, enough for an A/B comparison and the frames either
@@ -2536,16 +2558,12 @@ impl<K: PartialEq + Clone, V: Cells + Clone, const CELLS: usize> PinnedLru<K, V,
     }
 }
 
-/// The NetCDF handle's planes: 16 M cells, 256 MB of `Option<f64>`, so four
-/// planes of a 0.1 degree global grid (6.5 M cells each) do not all fit.
-type PlaneMemo = PinnedLru<PlaneKey, std::sync::Arc<Vec<Option<f64>>>, VALUE_CELLS>;
-
 /// A GRIB handle's decoded messages, keyed by message index (#1803), under
-/// `PlaneMemo`'s budget: four HRRR CONUS messages (1.9 M cells each) fit, four
+/// a budget of 16 M cells: four HRRR CONUS messages (1.9 M cells each) fit, four
 /// of a 0.1 degree global grid do not.
 type ValueMemo = PinnedLru<u32, std::sync::Arc<Vec<Option<f64>>>, VALUE_CELLS>;
 
-/// The cell budget of `PlaneMemo` and `ValueMemo`: 16 M cells, 256 MB of
+/// The cell budget of `ValueMemo`: 16 M cells, 256 MB of
 /// `Option<f64>`.
 const VALUE_CELLS: usize = 16 << 20;
 
@@ -2570,929 +2588,16 @@ fn plane_key(variable: usize, y_dim: usize, x_dim: usize, slice_indices: &[u32])
     }
 }
 
-/// Lookup geometries keyed by the pair of 2-D coordinate variables whose
-/// cell centers built them, `None` recording a slice that resolved no usable
-/// pair.
-///
-/// The cached value is the whole `GridGeometry::Lookup` rather than the bare
-/// `SpatialIndex` it wraps, because that is the shape every display operation
-/// now takes (#572) and `SpatialIndex: Clone` is `O(n)` — 28 bytes a cell, ~28
-/// MB at a megapixel. Caching the geometry means a repaint borrows it; caching
-/// the index would mean wrapping (and so copying) it once per call.
-type CurvilinearCache =
-    std::collections::HashMap<(usize, usize), Option<std::sync::Arc<GridGeometry>>>;
-
-impl NetcdfFile {
-    /// Parse a NetCDF file's bytes — classic or NetCDF-4 / HDF5 — and keep the
-    /// reader and its neutral dataset view alive behind the handle.
-    pub fn from_vec(bytes: Vec<u8>) -> Result<Self, RenderError> {
-        let reader = NetcdfReader::from_bytes(bytes).into_refusal()?;
-        // Both backings build the neutral view that drives the slice picker. The
-        // HDF5 metadata is resolved lazily and can fail for a *whole-file* layout
-        // outside the decoded subset (decision 0003); on failure the view is
-        // empty and the panel falls back to the metadata dump, mirroring
-        // what the metadata view shows — which is what keeps such a file openable at all, since
-        // `metadata()` below is what renders that dump. One variable carrying an
-        // undecodable datatype no longer reaches this path: the view holds every
-        // other variable and `DatasetMeta::unsupported_variables` names it (#550).
-        let (view, unread) = reader.view_with_unread().unwrap_or_default();
-        Ok(Self {
-            reader,
-            view,
-            unread,
-            planes: Mutex::new(PlaneMemo::default()),
-            curvilinear: Mutex::new(std::collections::HashMap::new()),
-            warps: fieldglass::WarpMemo::new(),
-        })
-    }
-
-    /// The dataset metadata — dimensions, global attributes, variables — from
-    /// the reader this handle already holds.
-    ///
-    /// The handle's `metadata()`, from the reader it already holds. It exists
-    /// so a caller that is going to keep a handle anyway does not have to build
-    /// a second reader to get the metadata: doing both parsed the whole file
-    /// twice and copied it twice, which on a 110 MB NetCDF-4 file was 86 ms of
-    /// work where 42 ms would do (#411).
-    pub fn metadata(&self) -> DatasetMeta {
-        let mut meta = dataset_meta_from(&self.reader);
-        mark_unreadable(&mut meta, self.undecodable());
-        meta
-    }
-
-    /// The file's variables as the array model presents them, with what the
-    /// view lost of their attributes (#1604), over the reader and view this
-    /// handle holds: what every operation written against the model reads.
-    pub(crate) fn arrays(&self) -> fieldglass::netcdf::NetcdfArrays<&NetcdfReader, &DatasetView> {
-        fieldglass::netcdf::NetcdfArrays::new(&self.reader, &self.view)
-            .with_unread(self.unread.clone())
-    }
-
-    /// The variables the picker can draw (numeric, ≥ 2-D, not coordinate
-    /// variables), each with its dimensions and detected horizontal axes.
-    pub fn variables(&self) -> Vec<NetcdfVariableMeta> {
-        self.view
-            .renderable_variables()
-            .into_iter()
-            .map(|v| NetcdfVariableMeta {
-                // Positions within the header's variable and dimension lists,
-                // both already parsed into memory, so these fit an `i32`.
-                variable_index: v.decode_index as i32,
-                name: v.name,
-                nc_type: v.nc_type.name().to_string(),
-                dims: v
-                    .dims
-                    .iter()
-                    .map(|d| NetcdfAxis {
-                        name: d.name.clone(),
-                        length: d.length as f64,
-                    })
-                    .collect(),
-                detected_y_dim: v.detected_y_dim.map(|p| p as i32),
-                detected_x_dim: v.detected_x_dim.map(|p| p as i32),
-                detected_time_dim: v.detected_time_dim.map(|p| p as i32),
-                units: self
-                    .view
-                    .var(v.decode_index)
-                    .and_then(|source| source.units())
-                    .map(|units| normalize_units(units).into_owned())
-                    .filter(|units| !units.trim().is_empty()),
-            })
-            .collect()
-    }
-
-    /// The handle's `renderGrid` for one slice. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1155).
-    pub(crate) fn render_slice(
-        &self,
-        variable_index: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices: Vec<u32>,
-        options: RenderOptions,
-    ) -> Result<RenderedGrid, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        // A plain draw: the combined map is no longer the one on screen.
-        self.planes
-            .lock()
-            .expect("plane memo mutex poisoned")
-            .unpin();
-        let plane = self.slice_plane(&var, y, x, &slice_indices)?;
-        let placed = self.slice_placed(&var, y, x)?;
-        render_placed(&self.warps, &placed, &plane, &options)
-    }
-
-    /// One line through a variable: its values along `along_dim`, every other
-    /// axis held at `slice_indices` (#172).
-    ///
-    /// `variable_index` is the file's own numbering, as every method on this
-    /// handle takes. `slice_indices` names a position on every axis, the one read
-    /// along included and ignored, so the panel passes the vector it holds for
-    /// the slice on screen with the probed cell written into its two horizontal
-    /// positions.
-    ///
-    /// Read through `fieldglass::line_through` over this handle's own reader and
-    /// view, so the line has one implementation for every host rather than one
-    /// here as well — the conformance runner holds it to the library's.
-    pub(crate) fn line(
-        &self,
-        variable_index: u32,
-        along_dim: u32,
-        slice_indices: Vec<u32>,
-        options: &fieldglass::DecodeOptions,
-    ) -> Result<LineResult, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let arrays = self.arrays();
-        let name = presented_name(&var.name);
-        Ok(fieldglass::line_through(&arrays, name, along_dim, &slice_indices, options)?.into())
-    }
-
-    /// One line through a combined map — `fieldglass::line_through_combined`
-    /// over this handle's own reader and view, as `line` is (#1208). The two
-    /// requests read along the same axis, which the handle has checked.
-    pub(crate) fn line_combined(
-        &self,
-        a: &fieldglass::LineRequest,
-        b: &fieldglass::LineRequest,
-        read_b: fieldglass::ReadB,
-        op: &str,
-        options: &fieldglass::DecodeOptions,
-    ) -> Result<LineResult, RenderError> {
-        let op = fieldglass::op_from_wire(op)?;
-        let var_a = self.renderable(a.variable)?;
-        let var_b = self.renderable(b.variable)?;
-        let arrays = self.arrays();
-        let name_a = presented_name(&var_a.name);
-        let name_b = presented_name(&var_b.name);
-        Ok(fieldglass::line_through_combined(
-            &arrays,
-            (name_a, &a.slice_indices),
-            (name_b, &b.slice_indices),
-            a.along_dim,
-            read_b,
-            op,
-            options,
-        )?
-        .into())
-    }
-
-    /// One 2-D slice's values, packed at the width `options` asks for: the
-    /// handle's `decodeSlice` (#1073). The plane the renders draw, from the same
-    /// memo, so a decode and a repaint of one slice read the file once.
-    pub(crate) fn decode_slice(
-        &self,
-        request: &fieldglass::SliceRequest,
-        options: &fieldglass::DecodeOptions,
-    ) -> Result<DecodedGrid, RenderError> {
-        let var = self.renderable(request.variable)?;
-        let (y, x) = (request.y_dim as usize, request.x_dim as usize);
-        // A refusal names the variable, as `Session::decode_slice` has it,
-        // so the two hosts word one refusal alike: a variable stored through
-        // a filter this build lacks is offered now, marked, and its read
-        // refused (#1136).
-        let located = |e: RenderError| match e {
-            RenderError::Api(e) => RenderError::Api(e.at(fieldglass::ErrorLocation::variable(
-                presented_name(&var.name),
-            ))),
-            other => other,
-        };
-        let plane = self
-            .slice_plane(&var, y, x, &request.slice_indices)
-            .map_err(located)?;
-        let placed = self.slice_placed(&var, y, x).map_err(located)?;
-        decoded_grid(&plane, placed.ni, placed.nj, options)
-    }
-
-    /// The arrays the file holds and this build will not read, each with why,
-    /// through the rule `Session::left_out` follows (#709, #1073).
-    pub(crate) fn left_out(&self) -> Vec<fieldglass::LeftOutArray> {
-        fieldglass::left_out_of(&self.arrays())
-    }
-
-    /// The file's shared dimensions, through the rule `Session::dimensions`
-    /// follows (#1205).
-    pub(crate) fn dimensions(&self) -> Vec<fieldglass::DimensionInfo> {
-        fieldglass::dimensions_of(&self.arrays())
-    }
-
-    /// Whether variables `u` and `v` are one vector's components, through the
-    /// rule `Session::vector_pairing` follows (#1205). The indices are
-    /// positions in `variables()`.
-    pub(crate) fn vector_pairing(
-        &self,
-        u: u32,
-        v: u32,
-    ) -> Result<fieldglass::VectorPairing, fieldglass::Error> {
-        fieldglass::vector_pairing_of(&self.arrays(), u, v)
-    }
-
-    /// Whether variables `u` and `v` are held at one level and time and one
-    /// ensemble member (`run` is `None` here today), through the rule `Session::vector_mismatch` follows (#1140). The
-    /// indices are positions in `variables()`.
-    pub(crate) fn vector_mismatch(
-        &self,
-        u: u32,
-        v: u32,
-    ) -> Result<fieldglass::VectorMismatch, fieldglass::Error> {
-        fieldglass::vector_mismatch_of(&self.arrays(), u, v)
-    }
-
-    /// The arrays the file reads that no map can be drawn from, each with why,
-    /// through the rule `Session::undrawable` follows (#1129, #1073).
-    pub(crate) fn undrawable(&self) -> Vec<fieldglass::LeftOutArray> {
-        fieldglass::undrawable_of(&self.arrays())
-    }
-
-    /// Whether the listing names `name` undecodable, which placement then
-    /// takes as absent, as `Session` does (#1855).
-    fn undecodable_named(&self, name: &str) -> bool {
-        self.unread.undecodable().iter().any(|u| u.name == name)
-    }
-
-    /// The arrays the file lists that a read cannot decode, each with the
-    /// read's refusal, through the rule `Session::undecodable` follows
-    /// (#1855).
-    pub(crate) fn undecodable(&self) -> Vec<fieldglass::LeftOutArray> {
-        fieldglass::undecodable_of(&self.arrays())
-    }
-
-    /// The coordinate values along one axis of a variable, for labeling a
-    /// cross-section (#171). Reads the coordinate array only, never the field.
-    ///
-    /// The API's own `AxisValues`: every key present, `null` for none (#574).
-    pub fn axis_values(
-        &self,
-        variable_index: u32,
-        dim: u32,
-    ) -> Result<serde_json::Value, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let arrays = self.arrays();
-        let name = presented_name(&var.name);
-        let axis = fieldglass::axis_values(&arrays, name, dim).into_refusal()?;
-        to_js(serde_json::to_value(&axis))
-    }
-
-    /// Where one slice sits, as the render panel's picker asks it: the family to
-    /// caption, whether it can be placed, and whether it can be reprojected
-    /// (#574, #776). Decodes nothing.
-    ///
-    /// The same placement every display entry point on this handle renders
-    /// from, so the picker cannot offer a target the render then refuses.
-    pub fn slice_grid(
-        &self,
-        variable_index: u32,
-        y_dim: u32,
-        x_dim: u32,
-    ) -> Result<SliceGrid, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let placed = self.slice_placed(&var, y_dim as usize, x_dim as usize)?;
-        Ok(SliceGrid::of(&placed))
-    }
-
-    /// The slice's zonal mean, against latitude (#240) — see
-    /// `fieldglass::render::zonal_mean`. The same arguments as `render_slice`.
-    pub fn zonal_mean(
-        &self,
-        variable_index: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices: Vec<u32>,
-    ) -> Result<LineResult, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        let plane = self.slice_plane(&var, y, x, &slice_indices)?;
-        let placed = self.slice_placed(&var, y, x)?;
-        zonal_mean_of(
-            &plane,
-            &placed,
-            Some(presented_name(&var.name)),
-            self.slice_units(&var).as_deref(),
-        )
-    }
-
-    /// The zonal mean of two slices combined (#1208): combined under `op`, as
-    /// the map draws them, then averaged. Named as slice `a` is. The two are on
-    /// the same axes, which the handle has checked.
-    pub(crate) fn zonal_mean_slice_combined(
-        &self,
-        a: &fieldglass::SliceRequest,
-        b: &fieldglass::SliceRequest,
-        op: &str,
-    ) -> Result<LineResult, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(op).into_refusal()?;
-        let (y, x) = (a.y_dim as usize, a.x_dim as usize);
-        let var_a = self.renderable(a.variable)?;
-        let var_b = self.renderable(b.variable)?;
-        let (placed_a, combined) = self.combined_planes(
-            (&var_a, &a.slice_indices),
-            (&var_b, &b.slice_indices),
-            (y, x),
-            op.as_str(),
-        )?;
-        zonal_mean_of(
-            &combined,
-            &placed_a,
-            Some(presented_name(&var_a.name)),
-            self.slice_units(&var_a).as_deref(),
-        )
-    }
-
-    /// Serialize one decoded slice as CSV — `"matrix"` (a 2-D grid of values) or
-    /// `"long"` (a `lat,lon,value` table), missing points as empty value cells.
-    /// The slice is picked exactly like `render_slice`
-    /// (`yDim` / `xDim` are the image axes, `sliceIndices` fixes the rest). The
-    /// long format needs per-point geolocation, so it covers any slice whose
-    /// synthesized geometry lands on a geolocated family — a regular lat/lon
-    /// grid, or a WRF file's Lambert / polar stereographic / Mercator
-    /// projection; the matrix format works for any decodable slice.
-    pub fn export_csv(
-        &self,
-        variable_index: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices: Vec<u32>,
-        format: fieldglass::CsvFormat,
-    ) -> Result<Vec<u8>, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        let plane = self.slice_plane(&var, y, x, &slice_indices)?;
-        let placed = self.slice_placed(&var, y, x)?;
-        field_csv(&plane, &placed, format).map(csv_buffer)
-    }
-
-    /// The handle's `renderGrid` for two slices combined. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1155).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn render_slice_combined(
-        &self,
-        variable_index_a: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices_a: Vec<u32>,
-        variable_index_b: u32,
-        slice_indices_b: Vec<u32>,
-        op: String,
-        options: RenderOptions,
-    ) -> Result<RenderedGrid, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(&op).into_refusal()?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        let var_a = self.renderable(variable_index_a)?;
-        let var_b = self.renderable(variable_index_b)?;
-        let (placed_a, combined) = self.combined_planes(
-            (&var_a, &slice_indices_a),
-            (&var_b, &slice_indices_b),
-            (y, x),
-            op.as_str(),
-        )?;
-        render_placed(&self.warps, &placed_a, &combined, &options)
-    }
-
-    /// Project geographic polylines onto the same raster `render_slice` produces
-    /// for these `options`. Geometry-only — independent of the slice indices, so
-    /// it takes only the axis assignment. Sibling to `Grib2File::project_overlay`.
-    pub fn project_overlay(
-        &self,
-        variable_index: u32,
-        y_dim: u32,
-        x_dim: u32,
-        options: RenderOptions,
-        latlon: &[f64],
-        ring_lengths: &[u32],
-    ) -> Result<ProjectedOverlay, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let placed = self.slice_placed(&var, y_dim as usize, x_dim as usize)?;
-        overlay_placed(&self.warps, &placed, &options, latlon, ring_lengths)
-            .map(ProjectedOverlay::from_polylines)
-    }
-
-    /// The handle's `projectContours` for one field. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1156).
-    pub(crate) fn project_contours(
-        &self,
-        variable_index: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices: Vec<u32>,
-        options: RenderOptions,
-        interval: Option<f64>,
-    ) -> Result<ProjectedOverlay, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        let plane = self.slice_plane(&var, y, x, &slice_indices)?;
-        let placed = self.slice_placed(&var, y, x)?;
-        project_contours_impl(&self.warps, &placed, &plane, &options, interval)
-            .map(ProjectedOverlay::from_polylines)
-    }
-
-    /// Point-probe readout for one slice (#172). Sibling to
-    /// `Grib1File::probe`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn probe(
-        &self,
-        variable_index: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices: Vec<u32>,
-        options: RenderOptions,
-        px: u32,
-        py: u32,
-    ) -> Result<Option<ProbeResult>, RenderError> {
-        let var = self.renderable(variable_index)?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        let plane = self.slice_plane(&var, y, x, &slice_indices)?;
-        let placed = self.slice_placed(&var, y, x)?;
-        probe_placed(&self.warps, &placed, &plane, &options, px, py)
-    }
-
-    /// Probe a NetCDF difference/sum/… map under a pixel (#329): the two slices
-    /// are combined under `op` and the *combined* field is read, so the readout
-    /// matches the displayed map, not slice A. Sibling to
-    /// the handle's `renderGrid` for two slices combined.
-    #[allow(clippy::too_many_arguments)]
-    pub fn probe_slice_combined(
-        &self,
-        variable_index_a: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices_a: Vec<u32>,
-        variable_index_b: u32,
-        slice_indices_b: Vec<u32>,
-        op: String,
-        options: RenderOptions,
-        px: u32,
-        py: u32,
-    ) -> Result<Option<ProbeResult>, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(&op).into_refusal()?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        let var_a = self.renderable(variable_index_a)?;
-        let var_b = self.renderable(variable_index_b)?;
-        let (placed_a, combined) = self.combined_planes(
-            (&var_a, &slice_indices_a),
-            (&var_b, &slice_indices_b),
-            (y, x),
-            op.as_str(),
-        )?;
-        probe_placed(&self.warps, &placed_a, &combined, &options, px, py)
-    }
-
-    /// The handle's `projectContours` for two slices combined. The refusal is the engine's, so
-    /// the handle throws it with its `code` (#1156).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn project_contours_slice_combined(
-        &self,
-        variable_index_a: u32,
-        y_dim: u32,
-        x_dim: u32,
-        slice_indices_a: Vec<u32>,
-        variable_index_b: u32,
-        slice_indices_b: Vec<u32>,
-        op: String,
-        options: RenderOptions,
-        interval: Option<f64>,
-    ) -> Result<ProjectedOverlay, RenderError> {
-        // Refused before either field is decoded — see `combined_field`.
-        let op = fieldglass::op_from_wire(&op)?;
-        let (y, x) = (y_dim as usize, x_dim as usize);
-        let var_a = self.renderable(variable_index_a)?;
-        let var_b = self.renderable(variable_index_b)?;
-        let (placed_a, combined) = self.combined_planes(
-            (&var_a, &slice_indices_a),
-            (&var_b, &slice_indices_b),
-            (y, x),
-            op.as_str(),
-        )?;
-        project_contours_impl(&self.warps, &placed_a, &combined, &options, interval)
-            .map(ProjectedOverlay::from_polylines)
-    }
-}
-
-impl NetcdfFile {
-    /// The two planes of a combined map, combined, and `a`'s placement.
-    ///
-    /// Both are pinned in the plane memo before either is read, so reading `b`
-    /// cannot push `a` out (#1319), and unpinned again if the pair is refused,
-    /// so a map that was never drawn holds nothing past the budget.
-    fn combined_planes(
-        &self,
-        (var_a, indices_a): (&RenderableVariable, &[u32]),
-        (var_b, indices_b): (&RenderableVariable, &[u32]),
-        (y, x): (usize, usize),
-        op: &str,
-    ) -> Result<(Placed, Vec<Option<f64>>), RenderError> {
-        self.planes.lock().expect("plane memo mutex poisoned").pin(
-            &plane_key(var_a.decode_index, y, x, indices_a),
-            &plane_key(var_b.decode_index, y, x, indices_b),
-        );
-        let combined = (|| -> Result<(Placed, Vec<Option<f64>>), RenderError> {
-            let plane_a = self.slice_plane(var_a, y, x, indices_a)?;
-            let plane_b = self.slice_plane(var_b, y, x, indices_b)?;
-            let placed_a = self.slice_placed(var_a, y, x)?;
-            let placed_b = self.slice_placed(var_b, y, x)?;
-            let values = combined_field(&placed_a, &plane_a, &placed_b, &plane_b, op)?;
-            Ok((placed_a, values))
-        })();
-        if combined.is_err() {
-            self.planes
-                .lock()
-                .expect("plane memo mutex poisoned")
-                .unpin();
-        }
-        combined
-    }
-
-    /// Look up a renderable variable by its decode index.
-    fn renderable(&self, variable_index: u32) -> Result<RenderableVariable, RenderError> {
-        self.view
-            .renderable_variables()
-            .into_iter()
-            .find(|v| v.decode_index == variable_index as usize)
-            .ok_or_else(|| {
-                Error::unsupported(format!(
-                    "variable index {variable_index} is not a renderable NetCDF variable"
-                ))
-                .into()
-            })
-    }
-
-    /// One 2-D plane of a variable in physical units, read on its own and
-    /// kept in the handle's `PlaneMemo`.
-    ///
-    /// The read is `NetcdfReader::decode_plane`: only the plane's bytes, or the
-    /// chunks it overlaps, then the CF `valid_range` mask and `scale_factor` /
-    /// `add_offset`, so a packed CF field (scaled `int16`, as GOES / MERRA-2 /
-    /// ERA5 store it) renders and labels in real units rather than integer
-    /// codes (#184). Decode stays decoupled from rendering; the same unpacking
-    /// serves both backings.
-    fn slice_plane(
-        &self,
-        var: &RenderableVariable,
-        y_dim: usize,
-        x_dim: usize,
-        slice_indices: &[u32],
-    ) -> Result<std::sync::Arc<Vec<Option<f64>>>, RenderError> {
-        // The check `Session::decode_slice` runs (#1804): the length, the axis
-        // pair, then each held index against its own axis, as `decode_line`
-        // words it (#1301), before the reader calls any of them a parse error.
-        // The dimensions are named the way the variables list names them, as
-        // the variable is, so a grouped file reads one way (#1648).
-        let presented_dims: Vec<_> = var
-            .dims
-            .iter()
-            .map(|d| {
-                let mut d = d.clone();
-                d.name = presented_name(&d.name).to_string();
-                d
-            })
-            .collect();
-        fieldglass::check_slice_request(
-            presented_name(&var.name),
-            &presented_dims,
-            y_dim,
-            x_dim,
-            slice_indices,
-        )?;
-        // The two horizontal entries are ignored by the read, so they are not
-        // part of what names the plane either.
-        let key = plane_key(var.decode_index, y_dim, x_dim, slice_indices);
-        let hit = {
-            let mut kept = self.planes.lock().expect("plane memo mutex poisoned");
-            // Unless it is one of the combined pair, this plane read on its
-            // own means the combined map is no longer the one on screen.
-            kept.unpin_unless(&key);
-            kept.get(&key)
-        };
-        if let Some(hit) = hit {
-            return Ok(hit);
-        }
-        // `renderable` found the variable in this view, so it has the
-        // attributes the unpack reads.
-        let attributes = self.view.var(var.decode_index).ok_or_else(|| {
-            RenderError::from(Error::decode(format!(
-                "variable index {} has no attributes in this file's view",
-                var.decode_index
-            )))
-        })?;
-        let plane = self
-            .reader
-            .decode_plane(attributes, y_dim, x_dim, &key.fixed)
-            .into_refusal()?;
-        let plane = std::sync::Arc::new(plane);
-        self.planes
-            .lock()
-            .expect("plane memo mutex poisoned")
-            .insert(key, std::sync::Arc::clone(&plane));
-        Ok(plane)
-    }
-
-    /// The cell-center index for a curvilinear slice, or `None` when the slice
-    /// names no usable 2-D coordinate pair (#445).
-    ///
-    /// Decodes both coordinate planes once and builds the k-d tree over them,
-    /// then caches by the coordinate pair — see `Self::curvilinear` for why
-    /// the key is the coordinates and not the field.
-    ///
-    /// A pair that resolves but will not build an index (every center a fill
-    /// value, or lengths that disagree with the dimensions) caches as `None`
-    /// and the slice falls back to the source projection, which is what it did
-    /// before this existed. That is the right failure: the alternative is
-    /// erroring out of a render the user can otherwise still look at.
-    fn curvilinear_index(
-        &self,
-        var: &RenderableVariable,
-        y_dim: usize,
-        x_dim: usize,
-    ) -> Result<Option<std::sync::Arc<GridGeometry>>, RenderError> {
-        let (Some(y_axis), Some(x_axis)) = (var.dims.get(y_dim), var.dims.get(x_dim)) else {
-            return Ok(None);
-        };
-        let Some(source) = self
-            .view
-            .vars
-            .iter()
-            .find(|v| v.decode_index == var.decode_index)
-        else {
-            return Ok(None);
-        };
-        // Only to derive the cache key, which is metadata and costs no decode.
-        let Some(coords) = self
-            .view
-            .curvilinear_coords(source, &y_axis.name, &x_axis.name)
-        else {
-            return Ok(None);
-        };
-
-        let key = (coords.lat_index, coords.lon_index);
-        if let Some(hit) = self
-            .curvilinear
-            .lock()
-            .expect("curvilinear cache mutex poisoned")
-            .get(&key)
-        {
-            return Ok(hit.clone());
-        }
-
-        // The build moved to `fieldglass-netcdf` with the rest of the
-        // precedence (#549); the *cache* stays here, because it is keyed on the
-        // coordinate pair and holding it is a host's decision about memory, not
-        // a decoder's. See the field's own docs for what that key is worth.
-        let built = self
-            .reader
-            .curvilinear_index_with_absent(&self.view, var, y_dim, x_dim, |n| {
-                self.undecodable_named(n)
-            })
-            .into_refusal()?
-            .map(std::sync::Arc::new);
-        self.curvilinear
-            .lock()
-            .expect("curvilinear cache mutex poisoned")
-            .insert(key, built.clone());
-        Ok(built)
-    }
-
-    /// How one slice is placed, before it becomes what a caller asks of it — a
-    /// `Placed` to render from, or the `SliceGrid` the render panel reads.
-    ///
-    /// The axis checks and the curvilinear precedence are stated here once, so
-    /// the two cannot resolve one slice two ways.
-    fn resolve_slice(
-        &self,
-        var: &RenderableVariable,
-        y_dim: usize,
-        x_dim: usize,
-    ) -> Result<SliceResolution, RenderError> {
-        // The axis pair as `Session::place_slice` checks it (#1804): no held
-        // indices, since placing a slice reads none.
-        fieldglass::check_slice_axes(presented_name(&var.name), &var.dims, y_dim, x_dim)?;
-        let (y_axis, x_axis) = (&var.dims[y_dim], &var.dims[x_dim]);
-        let (ni, nj) = (x_axis.length as u32, y_axis.length as u32);
-
-        // A curvilinear grid (#445) takes precedence over everything below: it
-        // names 2-D coordinates giving the position of every cell, and no
-        // formula the other paths could reconstruct. Resolved through the
-        // handle's cache, so a repaint borrows the index rather than rebuilding
-        // it.
-        if let Some(geometry) = self.curvilinear_index(var, y_dim, x_dim)? {
-            return Ok(SliceResolution {
-                ni,
-                nj,
-                grid: SliceSource::Lookup(geometry),
-            });
-        }
-
-        // Everything below the curvilinear cache is `fieldglass-netcdf`'s
-        // (#549): the precedence, the projected-`grid_mapping` guard, the WRF
-        // corner reads and the 1-D coordinate synthesis all live in the crate,
-        // so a consumer using it standalone gets the same answer this addon
-        // does. What is left here is the one rule this seam still owns.
-        let placement = self
-            .reader
-            .slice_placement_with_absent(&self.view, var, y_dim, x_dim, |n| {
-                self.undecodable_named(n)
-            })
-            .into_refusal()?;
-
-        // Whether the chosen Y axis really is a latitude, as opposed to a level
-        // or a time the user picked for a cross-section. Only then does "which
-        // way is north" mean anything, and only then is the raster flipped to
-        // face north-up (#286's convention, applied to NetCDF). This stays here
-        // because it is a question about the *user's axis choice*, not about
-        // the file.
-        let y_is_latitude = self
-            .view
-            .vars
-            .iter()
-            .find(|v| v.array.name == y_axis.name)
-            .and_then(fieldglass::netcdf::detect_axis)
-            == Some(fieldglass::netcdf::AxisKind::Latitude);
-
-        Ok(SliceResolution {
-            ni,
-            nj,
-            grid: SliceSource::Resolved {
-                placement,
-                y_is_latitude,
-            },
-        })
-    }
-
-    /// Where one slice's values sit — what every display entry point on this
-    /// handle renders from (#574).
-    ///
-    /// The geometry is the reader's, or the cached cell-center index, carried as
-    /// it is. A slice with no coordinate arrays is `GridGeometry::Unsupported`:
-    /// its source view renders, and the operations that place a point refuse
-    /// it in the umbrella's words.
-    fn slice_placed(
-        &self,
-        var: &RenderableVariable,
-        y_dim: usize,
-        x_dim: usize,
-    ) -> Result<Placed, RenderError> {
-        let SliceResolution { ni, nj, grid } = self.resolve_slice(var, y_dim, x_dim)?;
-        let (geometry, scan, family) = match grid {
-            SliceSource::Lookup(geometry) => {
-                // A lookup grid has no latitude axis to read an ordering from,
-                // so its rows are compared directly — see
-                // `rows_run_south_to_north`.
-                let south_to_north = lookup_index(&geometry)
-                    .and_then(rows_run_south_to_north)
-                    .unwrap_or(false);
-                // The family is the geometry's own display name, the one
-                // `Session` and the browser host caption the slice with (#808).
-                let family = geometry.label().to_string();
-                (geometry, Scan::new(false, south_to_north, false), family)
-            }
-            SliceSource::Resolved {
-                placement,
-                y_is_latitude,
-            } => {
-                // A NetCDF file carries no scanning mode, so what GRIB reads
-                // from flag 0x40 is the coordinate order the resolver read off
-                // the axis — and it only orients the raster where the axis
-                // really is a latitude (#286). A family that states no order
-                // is north-down.
-                let stated = placement.scan.unwrap_or_else(Scan::north_down);
-                let scan = Scan::new(
-                    stated.i_negative,
-                    stated.j_positive && y_is_latitude,
-                    stated.j_consecutive,
-                );
-                let family = slice_family(&placement.geometry).to_string();
-                (std::sync::Arc::new(placement.geometry), scan, family)
-            }
-        };
-        Ok(Placed {
-            geometry,
-            ni,
-            nj,
-            scan,
-            family,
-            points_per_row: None,
-            undrawable: None,
-        })
-    }
-
-    /// One slice's placement in the API's wire shape, with the raster shape it
-    /// paints — what the characterization golden records and the placement
-    /// tests read. The same `Placed` every display entry point renders from,
-    /// and `Georef::from_slice`, which is `Session::decode_slice`'s rule, so the
-    /// family, placement and reprojection it states are the ones
-    /// `Self::slice_grid` hands the panel.
-    #[cfg(test)]
-    fn slice_georef(
-        &self,
-        var: &RenderableVariable,
-        y_dim: usize,
-        x_dim: usize,
-    ) -> Result<(fieldglass::Georef, u32, u32), RenderError> {
-        let placed = self.slice_placed(var, y_dim, x_dim)?;
-        Ok((
-            fieldglass::Georef::from_slice(
-                &placed.geometry,
-                placed.scan,
-                &placed.family,
-                placed.ni,
-                placed.nj,
-            ),
-            placed.ni,
-            placed.nj,
-        ))
-    }
-
-    /// A variable's CF `units`, typeset for display the way a GRIB unit is
-    /// (ADR-0007, #453). Empty when the variable declares none.
-    fn slice_units(&self, var: &RenderableVariable) -> Option<String> {
-        self.view
-            .var(var.decode_index)
-            .and_then(|v| v.units())
-            .map(|units| normalize_units(units).into_owned())
-            .filter(|units| !units.trim().is_empty())
-    }
-}
-
-/// One slice's placement as `NetcdfFile::resolve_slice` found it.
-struct SliceResolution {
-    /// Raster columns: the length of the chosen X axis.
-    ni: u32,
-    /// Raster rows: the length of the chosen Y axis.
-    nj: u32,
-    grid: SliceSource,
-}
-
-/// The two ways a slice is placed.
-enum SliceSource {
-    /// By 2-D coordinates, through the handle's cell-center index cache (#445).
-    Lookup(std::sync::Arc<GridGeometry>),
-    /// By the reader, and whether the user's Y axis is a latitude.
-    Resolved {
-        placement: fieldglass::netcdf::placement::SlicePlacement,
-        y_is_latitude: bool,
-    },
-}
-
-/// What a slice's picker caption calls its family: the geometry's own label,
-/// which is what the browser host and `Session` call the same slice.
-///
-/// A raster no coordinates place is `source`. This host captioned it `latlon`
-/// until #574, which disagreed with every other host and with the refusals the
-/// same slice meets, which already said `source`.
-fn slice_family(geometry: &GridGeometry) -> &str {
-    geometry.label()
-}
-
-/// The cell-center index inside a `GridGeometry::Lookup`, or `None` for any
-/// other family.
-///
-/// The one place this host still reaches past the geometry into its payload:
-/// `rows_run_south_to_north` compares two rows of centers, which is a question
-/// about the index rather than about the grid, and only a lookup grid has to
-/// answer it from its own data.
-fn lookup_index(geometry: &GridGeometry) -> Option<&SpatialIndex> {
-    match geometry {
-        GridGeometry::Lookup(index) => Some(index),
-        _ => None,
-    }
-}
-
-/// Whether a lookup grid's rows run south to north, so the source raster has to
-/// be flipped to face north-up (#286's convention, applied to a grid that has no
-/// scanning mode to read it from).
-///
-/// The comparison is between the *mean* latitude of the first and last rows
-/// rather than a single column. Latitude is not monotonic in `j` near a tripolar
-/// fold — a row there runs up over a pole and back down — so one sample can land
-/// on the wrong side of it and answer backwards for the whole grid.
-///
-/// `None` when the grid is too small to have two distinct rows, or when no row
-/// has a finite center, since there is then nothing to compare.
-fn rows_run_south_to_north(index: &SpatialIndex) -> Option<bool> {
-    let (ni, nj) = index.dims();
-    if nj < 2 || ni == 0 {
-        return None;
-    }
-    let row_mean = |j: u32| {
-        let lats: Vec<f64> = (0..ni)
-            .filter_map(|i| index.center(i, j))
-            .map(|(lat, _)| lat)
-            .collect();
-        (!lats.is_empty()).then(|| lats.iter().sum::<f64>() / lats.len() as f64)
-    };
-    Some(row_mean(0)? < row_mean(nj - 1)?)
-}
-
 /// A Zarr store, opened from a directory (#659), or a GeoTIFF file, opened
-/// from its bytes (#1980): any container `Session` addresses by variables
-/// that has no handle of its own here.
+/// from its bytes (#1980): any container `Session` addresses by variables.
+/// A NetCDF file reads its variables through one too (`NetcdfFile`, #1807).
 ///
 /// **The first handle in this binding built entirely over
 /// `fieldglass::Session`**, and the shape the rest is moving toward: it holds a
 /// session and nothing else — no reader and no per-container metadata object. A variable list is `Session::variables`, a slice is
-/// `Session::decode_slice`, and the placement a raster needs rides on the decoded
-/// field's `georef`. Adding a container to this binding should cost this much.
+/// `Session::decode_slice_cells`, and the placement a raster needs is
+/// `Session::place_slice`'s. Adding a container to this binding should cost
+/// this much.
 ///
 /// It reuses `NetcdfVariableMeta` for the picker because a store answers the
 /// same question a NetCDF file does — the extension's slice picker is written
@@ -3501,10 +2606,14 @@ fn rows_run_south_to_north(index: &SpatialIndex) -> Option<bool> {
 #[derive(Debug)]
 pub struct ZarrStore {
     session: fieldglass::Session,
+    /// Each variable's index, name and `units`, from `Session::variables`:
+    /// what a kept slice is labeled with. Listed once, when the first slice
+    /// is read, since a store's listing asks which coordinate chunks exist.
+    names: std::sync::OnceLock<Vec<(u32, String, Option<String>)>>,
     /// The last warp's pixel-to-cell map (#1233), as the other handles keep.
     warps: fieldglass::WarpMemo,
-    /// The last few slices decoded (#1273), as the NetCDF handle keeps its
-    /// planes: a color change, a probe or a contour of the slice on screen
+    /// The last few slices decoded (#1273), as a GRIB handle keeps its
+    /// messages: a color change, a probe or a contour of the slice on screen
     /// reads it again. See `SliceMemo` for the bound.
     slices: Mutex<SliceMemo>,
     /// How many slices this handle has decoded; what a test counts to hold
@@ -3513,17 +2622,19 @@ pub struct ZarrStore {
     decodes: std::sync::atomic::AtomicU64,
 }
 
-/// One decoded Zarr slice, kept whole: its values in the shape every display
+/// One decoded slice, kept whole: its values in the shape every display
 /// reads, and the placement with its geometry shared, so the warp memo
 /// recognizes the grid by address instead of comparing it (#1273).
 #[derive(Debug)]
 struct ZarrSlice {
     placed: Placed,
+    /// `Session::decode_slice_cells`: the field's cells, read without packing
+    /// them into a `Field` and back (#1807).
     values: Vec<Option<f64>>,
-    /// The decoded field with its geometry swapped for a placeholder: the
-    /// geometry lives once, in `placed`, and `Self::field` puts it back for the
-    /// callers that need a whole `Field` (a combine).
-    rest: fieldglass::Field,
+    /// What the field would be called and measured in: the variable's name
+    /// and its `units`, as `Session::decode_slice` states them.
+    parameter: Option<String>,
+    units: Option<String>,
 }
 
 impl ZarrSlice {
@@ -3531,41 +2642,50 @@ impl ZarrSlice {
     /// as one kept (another time step or variable on the same coordinates)
     /// shares that slice's geometry rather than holding its own copy, so the
     /// warp memo's pointer check keeps hitting across slices and one grid is
-    /// held once. One fingerprint per decode, as the NetCDF handle pays once
-    /// per coordinate pair.
-    fn new(mut field: fieldglass::Field, kept: &SliceMemo) -> Self {
-        let values = field_values(&field);
-        let geometry = std::mem::replace(
-            &mut field.georef.geometry,
-            GridGeometry::Unsupported {
-                label: String::new(),
-                declared: None,
-            },
-        );
+    /// held once. One fingerprint per decode.
+    ///
+    /// The placement is `Session::place_slice`'s, and whether it can be drawn
+    /// is the rule `Session::decode_slice` puts on its field's `georef`,
+    /// asked of the same placement. A slice's `georef` refuses only a grid
+    /// whose cells are in another file (`GridGeometry::Unstructured`), so the
+    /// rule is asked of that family alone: building a `Georef` walks every
+    /// cell center for its box, 1.3 s on a 15-million-cell mesh the first time
+    /// it is drawn (#1807).
+    fn new(
+        values: Vec<Option<f64>>,
+        placement: &fieldglass::PlacedSlice,
+        named: (Option<String>, Option<String>),
+        kept: &SliceMemo,
+    ) -> Self {
+        let geometry = placement.geometry();
+        let (ni, nj, scan) = (placement.ni(), placement.nj(), placement.scan());
+        let family = placement.family().to_string();
+        let undrawable = matches!(geometry, GridGeometry::Unstructured(_))
+            .then(|| {
+                fieldglass::Georef::from_slice(geometry, scan, &family, ni, nj)
+                    .check_drawable()
+                    .err()
+            })
+            .flatten();
         let placed = Placed {
-            ni: field.ni,
-            nj: field.nj,
-            scan: field.georef.scan,
-            family: field.georef.label.clone(),
-            points_per_row: field.georef.points_per_row.clone(),
-            undrawable: field.georef.check_drawable().err(),
-            geometry: kept_grid(kept, &geometry)
-                .map_or_else(|| std::sync::Arc::new(geometry), std::sync::Arc::clone),
+            ni,
+            nj,
+            scan,
+            family,
+            points_per_row: None,
+            undrawable,
+            geometry: kept_grid(kept, geometry).map_or_else(
+                || std::sync::Arc::new(geometry.clone()),
+                std::sync::Arc::clone,
+            ),
         };
+        let (parameter, units) = named;
         Self {
             placed,
             values,
-            rest: field,
+            parameter,
+            units,
         }
-    }
-
-    /// The whole field again, which copies the geometry. A test reads it; no
-    /// display does (a combine reads the kept values and placements).
-    #[cfg(test)]
-    fn field(&self) -> fieldglass::Field {
-        let mut field = self.rest.clone();
-        field.georef.geometry = (*self.placed.geometry).clone();
-        field
     }
 }
 
@@ -3586,10 +2706,10 @@ fn kept_grid<'a>(
 type CombinedSlices = (std::sync::Arc<ZarrSlice>, Vec<Option<f64>>);
 
 /// The slices a `ZarrStore` keeps (#1273): a `PinnedLru` of 8 M cells. A kept
-/// slice costs about 25 bytes a cell (the dense values, the mask and the
-/// `Option` copy every display reads) plus its geometry once, which is 28 bytes
-/// a cell for a curvilinear grid, so the budget bounds the memo near 200 MB
-/// plus that.
+/// slice costs 16 bytes a cell (the `Option` every display reads; #1807 dropped
+/// the packed copy kept beside it) plus its geometry once, which is 28 bytes a
+/// cell for a curvilinear grid, so the budget bounds the memo near 130 MB plus
+/// that.
 type SliceMemo = PinnedLru<PlaneKey, std::sync::Arc<ZarrSlice>, { 8 << 20 }>;
 
 impl Cells for std::sync::Arc<ZarrSlice> {
@@ -3645,6 +2765,7 @@ impl ZarrStore {
     pub(crate) fn from_session(session: fieldglass::Session) -> Self {
         Self {
             session,
+            names: std::sync::OnceLock::new(),
             warps: fieldglass::WarpMemo::new(),
             slices: Mutex::new(SliceMemo::default()),
             #[cfg(test)]
@@ -3738,17 +2859,20 @@ impl ZarrStore {
         // onto the raster and never reads a cell, so this is what
         // `Session::place_slice` is for (#659).
         let placed = self.place(variable_index, y_dim, x_dim)?;
-        // The session's placement holds its own copy of the grid, which the
-        // warp memo does not keep. A kept slice on the same grid lends the
-        // copy the memo does keep, so the overlay reads the target kept for
-        // it (#1382); with none, the target is built for this call.
+        // A kept slice on the same grid lends the copy the warp memo already
+        // keeps, so the overlay reads the target kept for it (#1382). With
+        // none, the overlay keeps its own target in the memo, so a color
+        // change before any draw builds nothing either (#1807). The memo
+        // recognizes a grid by `same_grid`, and a copy of a cell-center
+        // lookup shares its cells, so the copy is cheap on any grid.
         let shared = kept_grid(
             &self.slices.lock().expect("slice memo mutex poisoned"),
             placed.geometry(),
         )
-        .cloned();
+        .cloned()
+        .unwrap_or_else(|| std::sync::Arc::new(placed.geometry().clone()));
         overlay_over(
-            shared.as_ref().map(|g| (&self.warps, g)),
+            (&self.warps, &shared),
             &placed.source(),
             &options,
             latlon,
@@ -3785,7 +2909,7 @@ impl ZarrStore {
 
     /// Sample the field under one output pixel.
     // The argument list is the picker's, not a design choice: the same shape
-    // `NetcdfFile::probe` takes, which carries the same allow.
+    // `Grib1File::probe` takes with a slice in place of a message.
     #[allow(clippy::too_many_arguments)]
     pub fn probe(
         &self,
@@ -3893,8 +3017,9 @@ impl ZarrStore {
             .map(ProjectedOverlay::from_polylines)
     }
 
-    /// One line through a variable — see `NetcdfFile::line`; the same
-    /// arguments, read through this handle's session (#172).
+    /// One line through a variable, its values along `along_dim` with every
+    /// other axis held at `slice_indices`, read through this handle's
+    /// session (#172).
     pub(crate) fn line(
         &self,
         variable_index: u32,
@@ -3942,8 +3067,9 @@ impl ZarrStore {
         decoded_from_field(field)
     }
 
-    /// The coordinate values along one axis — see `NetcdfFile::axis_values`,
-    /// read through this handle's session (#171).
+    /// The coordinate values along one axis of a variable, for labeling a
+    /// cross-section, read through this handle's session (#171). The API's
+    /// own `AxisValues`: every key present, `null` for none (#574).
     pub fn axis_values(
         &self,
         variable_index: u32,
@@ -3956,8 +3082,10 @@ impl ZarrStore {
         to_js(serde_json::to_value(&axis))
     }
 
-    /// Where one slice sits — see `NetcdfFile::slice_grid`, answered from
-    /// this handle's session.
+    /// Where one slice sits, as the render panel's picker asks it: the family
+    /// to caption, whether it can be placed, and whether it can be reprojected
+    /// (#574, #776). Answered from this handle's session, the placement every
+    /// display entry point renders from; decodes nothing.
     pub fn slice_grid(
         &self,
         variable_index: u32,
@@ -3965,22 +3093,17 @@ impl ZarrStore {
         x_dim: u32,
     ) -> Result<SliceGrid, RenderError> {
         let placed = self.place(variable_index, y_dim, x_dim)?;
-        Ok(SliceGrid {
-            label: placed.family().to_string(),
-            placement: fieldglass::Placement::of_raster(
-                placed.geometry(),
-                placed.ni(),
-                placed.nj(),
-            )
-            .as_str()
-            .to_string(),
-            reprojectable: placed.geometry().reprojectable(placed.scan()),
-            supports: grid_support(placed.geometry()),
-        })
+        Ok(SliceGrid::of(
+            placed.geometry(),
+            placed.scan(),
+            placed.family(),
+            placed.ni(),
+            placed.nj(),
+        ))
     }
 
-    /// The slice's zonal mean — see `NetcdfFile::zonal_mean`; the same
-    /// arguments, read through this handle's session (#240).
+    /// The slice's zonal mean, against latitude (#240), read through this
+    /// handle's session. The same arguments as `render_slice`.
     pub fn zonal_mean(
         &self,
         variable_index: u32,
@@ -3992,16 +3115,16 @@ impl ZarrStore {
         fieldglass::render::zonal_mean(
             &slice.placed.source(),
             &slice.values,
-            slice.rest.parameter.as_deref(),
-            slice.rest.units.as_deref(),
+            slice.parameter.as_deref(),
+            slice.units.as_deref(),
         )
         .map(LineResult::from)
         .into_refusal()
     }
 
-    /// The zonal mean of two slices combined — see
-    /// `NetcdfFile::zonal_mean_slice_combined`; combined through this handle's
-    /// session, as its other combined calls are (#1208).
+    /// The zonal mean of two slices combined under `op`, as the map draws
+    /// them, then averaged, and named as slice `a` is (#1208). Combined
+    /// through this handle's session, as its other combined calls are.
     pub(crate) fn zonal_mean_slice_combined(
         &self,
         a: &fieldglass::SliceRequest,
@@ -4020,8 +3143,8 @@ impl ZarrStore {
         fieldglass::render::zonal_mean(
             &a_slice.placed.source(),
             &values,
-            a_slice.rest.parameter.as_deref(),
-            a_slice.rest.units.as_deref(),
+            a_slice.parameter.as_deref(),
+            a_slice.units.as_deref(),
         )
         .map(LineResult::from)
         .into_refusal()
@@ -4063,8 +3186,8 @@ impl ZarrStore {
         self.slice_keyed(key, variable_index, y_dim, x_dim, slice_indices)
     }
 
-    /// What names a slice in the memo. The two drawn axes are not part of it,
-    /// as in `NetcdfFile::slice_plane`.
+    /// What names a slice in the memo. The two drawn axes' entries are not
+    /// part of it: a read ignores them.
     fn slice_key(variable_index: u32, y_dim: u32, x_dim: u32, slice_indices: &[u32]) -> PlaneKey {
         plane_key(
             variable_index as usize,
@@ -4091,21 +3214,18 @@ impl ZarrStore {
         {
             return Ok(hit);
         }
-        let field = self
+        let values = self
             .session
-            .decode_slice(
-                variable_index,
-                y_dim,
-                x_dim,
-                slice_indices,
-                &fieldglass::DecodeOptions::default(),
-            )
+            .decode_slice_cells(variable_index, y_dim, x_dim, slice_indices)
             .into_refusal()?;
+        // A memo hit by now: the read above placed the slice.
+        let placement = self.place(variable_index, y_dim, x_dim)?;
+        let named = self.named(variable_index);
         #[cfg(test)]
         self.decodes
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut kept = self.slices.lock().expect("slice memo mutex poisoned");
-        let slice = std::sync::Arc::new(ZarrSlice::new(field, &kept));
+        let slice = std::sync::Arc::new(ZarrSlice::new(values, &placement, named, &kept));
         kept.insert(key, std::sync::Arc::clone(&slice));
         Ok(slice)
     }
@@ -4113,7 +3233,7 @@ impl ZarrStore {
     /// Two slices combined under a wire-tag op, as one field.
     ///
     /// The alignment gate and the arithmetic are `combine_values`', through
-    /// `combined_field` as the NetCDF handle combines, so a mismatched pair is
+    /// `combined_field` as a GRIB handle combines, so a mismatched pair is
     /// refused in the words every host reports. It runs over the two kept
     /// placements and values, with no `Field` built or cloned, so a pair on
     /// one grid shares one geometry and the gate's pointer check answers
@@ -4155,6 +3275,71 @@ impl ZarrStore {
         combined
     }
 
+    /// Where one slice sits, as the display paths of this handle place it:
+    /// what the placement tests read.
+    #[cfg(test)]
+    pub(crate) fn slice_placed(
+        &self,
+        variable_index: u32,
+        y_dim: u32,
+        x_dim: u32,
+    ) -> Result<Placed, RenderError> {
+        let placed = self.place(variable_index, y_dim, x_dim)?;
+        Ok(Placed {
+            geometry: std::sync::Arc::new(placed.geometry().clone()),
+            ni: placed.ni(),
+            nj: placed.nj(),
+            scan: placed.scan(),
+            family: placed.family().to_string(),
+            points_per_row: None,
+            undrawable: None,
+        })
+    }
+
+    /// One slice's placement in the API's wire shape, with the raster shape
+    /// it paints: `Georef::from_slice` over `Session::place_slice`, the rule
+    /// `Session::decode_slice` puts on its field. What the characterization
+    /// golden records and the placement tests read.
+    #[cfg(test)]
+    pub(crate) fn slice_georef(
+        &self,
+        variable_index: u32,
+        y_dim: u32,
+        x_dim: u32,
+    ) -> Result<(fieldglass::Georef, u32, u32), RenderError> {
+        let placed = self.place(variable_index, y_dim, x_dim)?;
+        Ok((
+            fieldglass::Georef::from_slice(
+                placed.geometry(),
+                placed.scan(),
+                placed.family(),
+                placed.ni(),
+                placed.nj(),
+            ),
+            placed.ni(),
+            placed.nj(),
+        ))
+    }
+
+    /// The name and `units` of the variable at `variable_index`, as
+    /// `Session::decode_slice` would state them on its field. `None` for an
+    /// index past the list, which the read before this has already refused.
+    fn named(&self, variable_index: u32) -> (Option<String>, Option<String>) {
+        self.names
+            .get_or_init(|| {
+                self.session
+                    .variables()
+                    .into_iter()
+                    .map(|v| (v.index, v.name, v.units))
+                    .collect()
+            })
+            .iter()
+            .find(|(index, ..)| *index == variable_index)
+            .map_or((None, None), |(_, name, units)| {
+                (Some(name.clone()), units.clone())
+            })
+    }
+
     /// Where one slice sits, without decoding it.
     fn place(
         &self,
@@ -4168,8 +3353,8 @@ impl ZarrStore {
     }
 }
 
-/// Where one slice sits, as a picker asks it — what
-/// `NetcdfFile::slice_grid` and `ZarrStore::slice_grid` return (#574).
+/// Where one slice sits, as a picker asks it — what `ZarrStore::slice_grid`
+/// returns for a store, a GeoTIFF file and a NetCDF file (#574).
 ///
 /// A few answers and not the API's `Georef`, which carries the geometry itself:
 /// for a curvilinear slice that is every cell center, and a global ocean mesh
@@ -4205,15 +3390,15 @@ fn grid_support(geometry: &GridGeometry) -> serde_json::Value {
 }
 
 impl SliceGrid {
-    /// A NetCDF slice's answers, from the placement the handle renders from.
-    fn of(placed: &Placed) -> Self {
+    /// A slice's answers, from the placement it renders from.
+    fn of(geometry: &GridGeometry, scan: Scan, family: &str, ni: u32, nj: u32) -> Self {
         Self {
-            label: placed.family.clone(),
-            placement: fieldglass::Placement::of_raster(&placed.geometry, placed.ni, placed.nj)
+            label: family.to_string(),
+            placement: fieldglass::Placement::of_raster(geometry, ni, nj)
                 .as_str()
                 .to_string(),
-            reprojectable: placed.geometry.reprojectable(placed.scan),
-            supports: grid_support(&placed.geometry),
+            reprojectable: geometry.reprojectable(scan),
+            supports: grid_support(geometry),
         }
     }
 }
@@ -4229,10 +3414,25 @@ fn field_values(field: &fieldglass::Field) -> Vec<Option<f64>> {
 
 /// `field_values` over the two parts, for a display field as well (#1082).
 fn cell_values(values: &fieldglass::Values, mask: &[u8]) -> Vec<Option<f64>> {
+    // The two widths there are now, read by width once rather than per cell:
+    // at 15 million cells the per-cell dispatch took about 70 ms of every
+    // time step (#1807).
+    fn present<T: Copy>(values: &[T], mask: &[u8], f: impl Fn(T) -> f64) -> Vec<Option<f64>> {
+        mask.iter()
+            .zip(values)
+            .map(|(&m, &v)| (m == 1).then(|| f(v)))
+            .collect()
+    }
+    if let Some(v) = values.as_f64() {
+        return present(v, mask, |x| x);
+    }
+    if let Some(v) = values.as_f32() {
+        return present(v, mask, f64::from);
+    }
     // `Values::get` is the umbrella's own width dispatch: its `match` is
-    // exhaustive in the crate that owns `Values`, so a width added later fails
-    // to compile there rather than reading as nothing here (#1806). A `match`
-    // on `Values` in this crate needs a wildcard arm, which is the silent one.
+    // exhaustive in the crate that owns `Values`, so a width added later
+    // reads through it here rather than as nothing (#1806). A `match` on
+    // `Values` in this crate needs a wildcard arm, which is the silent one.
     mask.iter()
         .take(values.len())
         .enumerate()
@@ -4412,9 +3612,9 @@ fn render_from_source(
     )
 }
 
-/// Paint a placed field. Every handle renders through this: the GRIB and
-/// NetCDF handles from their `Placed`, the Zarr handle from the placement of
-/// the slice it kept (#659, #1273).
+/// Paint a placed field. Every handle renders through this: the GRIB
+/// handles from their `Placed`, a store or NetCDF file from the placement of
+/// the slice it kept (#659, #1273, #1807).
 ///
 /// The warp goes through the handle's memo (#1233): a repaint that changes
 /// only the colors, or draws another field on the same grid, samples through
@@ -4590,12 +3790,12 @@ fn engine_options(o: &RenderOptions) -> Result<fieldglass::RenderOptions, fieldg
     Ok(engine)
 }
 
-/// Where a field's values sit, as every display entry point on the GRIB and
-/// NetCDF handles consumes it (#574).
+/// Where a field's values sit, as every display entry point consumes it
+/// (#574).
 ///
-/// The geometry is the one the readers built — `Session::place_message` for a
-/// GRIB message, the NetCDF reader's slice placement or the handle's cached
-/// cell-center index for a slice — and is carried as it is, never flattened
+/// The geometry is the one the session built — `Session::place_message` for a
+/// GRIB message, the slice placement `Session::decode_slice` puts on a slice's
+/// field — and is carried as it is, never flattened
 /// into a DTO's fields and rebuilt out of them again. `message(i)` is what a
 /// message list shows JavaScript; this is what the renderer runs on.
 ///
@@ -4609,8 +3809,8 @@ fn engine_options(o: &RenderOptions) -> Result<fieldglass::RenderOptions, fieldg
 #[derive(Debug, Clone)]
 struct Placed {
     /// Shared rather than owned: a lookup grid is its cell array, 28 bytes a
-    /// cell, and the NetCDF handle caches one per coordinate pair — so a repaint
-    /// borrows the cached geometry instead of copying it.
+    /// cell, and a store's kept slices on one grid share one — so a repaint
+    /// borrows the kept geometry instead of copying it.
     geometry: std::sync::Arc<GridGeometry>,
     /// Raster columns.
     ni: u32,
@@ -4700,7 +3900,7 @@ fn overlay_placed(
     ring_lengths: &[u32],
 ) -> Result<ProjectedPolylines, RenderError> {
     overlay_over(
-        Some((warps, &placed.geometry)),
+        (warps, &placed.geometry),
         &placed.source(),
         options,
         latlon,
@@ -4709,11 +3909,9 @@ fn overlay_placed(
 }
 
 /// The overlay under `overlay_placed`: `warps` is the handle's memo and the
-/// geometry `source` is placed on, or `None` to build the target for this
-/// call alone — `fieldglass::render::overlay_polylines`, over this host's
-/// options.
+/// geometry `source` is placed on, through which the memo keeps the target.
 fn overlay_over(
-    warps: Option<(&fieldglass::WarpMemo, &std::sync::Arc<GridGeometry>)>,
+    (memo, geometry): (&fieldglass::WarpMemo, &std::sync::Arc<GridGeometry>),
     source: &fieldglass::Source<'_>,
     options: &RenderOptions,
     latlon: &[f64],
@@ -4721,13 +3919,8 @@ fn overlay_over(
 ) -> Result<ProjectedPolylines, RenderError> {
     let engine = engine_options(options)?;
     ResolvedOptions::parse(&engine).into_refusal()?;
-    match warps {
-        Some((memo, geometry)) => {
-            memo.overlay_polylines(geometry, source, &engine, latlon, ring_lengths)
-        }
-        None => fieldglass::render::overlay_polylines(source, &engine, latlon, ring_lengths),
-    }
-    .into_refusal()
+    memo.overlay_polylines(geometry, source, &engine, latlon, ring_lengths)
+        .into_refusal()
 }
 
 /// The CSV text as its UTF-8 bytes, moved not copied, which the handle hands to
@@ -5150,7 +4343,14 @@ mod planar_offer_needs_a_placeable_projection_tests {
     /// answer these cases are really about. A family that states no order is
     /// placed north-down, as the handle places it.
     fn offer(geometry: GridGeometry, scan: Scan) -> SliceGrid {
-        SliceGrid::of(&Placed::of(geometry, scan))
+        let placed = Placed::of(geometry, scan);
+        SliceGrid::of(
+            &placed.geometry,
+            placed.scan,
+            &placed.family,
+            placed.ni,
+            placed.nj,
+        )
     }
 
     fn lambert_meta(g: &WrfLambertGrid) -> SliceGrid {
@@ -6103,18 +5303,18 @@ mod netcdf_slice_tests {
         include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf4_dimscale.nc");
 
     /// Build a handle from raw bytes without crossing the napi `Buffer` boundary
-    /// (which would need a Node runtime) — mirrors `from_vec`'s body.
+    /// (which would need a Node runtime).
     fn handle(bytes: &[u8]) -> NetcdfFile {
-        let reader = NetcdfReader::from_bytes(bytes.to_vec()).unwrap();
-        let view = reader.view().expect("dimension-scale resolution");
-        NetcdfFile {
-            reader,
-            view,
-            unread: Default::default(),
-            planes: Mutex::new(crate::PlaneMemo::default()),
-            curvilinear: Mutex::new(std::collections::HashMap::new()),
-            warps: fieldglass::WarpMemo::new(),
-        }
+        NetcdfFile::from_vec(bytes.to_vec()).expect("opens")
+    }
+
+    /// A variable of `handle`, by name, as the store lists it.
+    fn listed(handle: &NetcdfFile, name: &str) -> NetcdfVariableMeta {
+        handle
+            .variables()
+            .into_iter()
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("{name} is renderable"))
     }
 
     /// A slice across an axis of length 0 is refused by name on every path
@@ -6200,26 +5400,19 @@ mod netcdf_slice_tests {
     fn a_held_index_past_its_axis_is_invalid_option() {
         let handle = handle(ERSST);
         let var = handle
-            .view
-            .renderable_variables()
+            .variables()
             .into_iter()
             .next()
             .expect("a renderable variable");
         assert_eq!(var.dims.len(), 4, "time, lev, lat, lon");
-        let (y, x) = (2usize, 3usize);
+        let (v, y, x) = (var.variable_index as u32, 2, 3);
 
         let err = handle
-            .render_slice(
-                var.decode_index as u32,
-                y as u32,
-                x as u32,
-                vec![0, 1, 0, 0],
-                opts("source"),
-            )
+            .render_slice(v, y, x, vec![0, 1, 0, 0], opts("source"))
             .expect_err("lev has one level");
         assert_eq!(err.api().map(Error::code), Some("invalid_option"));
         let err = handle
-            .slice_plane(&var, y, x, &[0, 1, 0, 0])
+            .slice(v, y, x, &[0, 1, 0, 0])
             .expect_err("lev has one level");
         let api = err.api().expect("an api error");
         assert_eq!(api.code(), "invalid_option");
@@ -6227,7 +5420,7 @@ mod netcdf_slice_tests {
 
         // The drawn axes' entries are not held, so they are not checked.
         handle
-            .slice_plane(&var, y, x, &[0, 0, 9999, 9999])
+            .slice(v, y, x, &[0, 0, 9999, 9999])
             .expect("a drawn axis's entry is ignored");
     }
 
@@ -6238,16 +5431,16 @@ mod netcdf_slice_tests {
     fn a_slice_refusal_names_the_variable_in_double_quotes() {
         let handle = handle(ERSST);
         let var = handle
-            .view
-            .renderable_variables()
+            .variables()
             .into_iter()
             .next()
             .expect("a renderable variable");
+        let v = var.variable_index as u32;
         let quoted = fieldglass::quoted(&var.name);
         assert!(quoted.starts_with('"'), "{quoted}");
 
         let err = handle
-            .slice_plane(&var, 2, 2, &[0, 0, 0, 0])
+            .slice(v, 2, 2, &[0, 0, 0, 0])
             .expect_err("one axis cannot be both");
         let message = err.api().expect("an api error").to_string();
         assert_eq!(
@@ -6266,14 +5459,14 @@ mod netcdf_slice_tests {
             .position(|v| v.name == var.name)
             .expect("the session lists it");
         let index = u32::try_from(index).expect("a small index");
-        for (y, x) in [(9usize, 3usize), (2, 9), (2, 2)] {
-            let err = match handle.slice_placed(&var, y, x) {
+        for (y, x) in [(9u32, 3u32), (2, 9), (2, 2)] {
+            let err = match handle.place(v, y, x) {
                 Ok(_) => panic!("({y}, {x}) is not an axis pair of {quoted}"),
                 Err(err) => err,
             };
             let api = err.api().expect("an api error");
             let session_err = session
-                .place_slice(index, y as u32, x as u32)
+                .place_slice(index, y, x)
                 .expect_err("refused by the session too");
             assert_eq!(api.code(), session_err.code(), "({y}, {x})");
             assert_eq!(api.message(), session_err.message(), "({y}, {x})");
@@ -6289,27 +5482,23 @@ mod netcdf_slice_tests {
             "../../fieldglass-netcdf/tests/fixtures/netcdf4_grouped.nc"
         ));
         let var = handle
-            .view
-            .renderable_variables()
+            .variables()
             .into_iter()
             .find(|v| v.name.ends_with("qa_value"))
             .expect("the grouped variable");
-        assert!(
-            var.name.starts_with('/'),
-            "stored with its group: {}",
-            var.name
-        );
-        let quoted = fieldglass::quoted(presented_name(&var.name));
+        assert_eq!(var.name, "PRODUCT/qa_value", "listed with its group");
+        let v = var.variable_index as u32;
+        let quoted = fieldglass::quoted(&var.name);
 
         let rank = handle
-            .slice_plane(&var, 1, 1, &[0, 0, 0])
+            .slice(v, 1, 1, &[0, 0, 0])
             .expect_err("one axis cannot be both");
         let rank = rank.api().expect("an api error").to_string();
         assert!(
             rank.contains(&format!("dimension 1 of {quoted};")),
             "{rank} should name {quoted}"
         );
-        let range = match handle.slice_placed(&var, 9, 2) {
+        let range = match handle.place(v, 9, 2) {
             Ok(_) => panic!("yDim 9 is past the rank"),
             Err(err) => err.api().expect("an api error").to_string(),
         };
@@ -6323,7 +5512,7 @@ mod netcdf_slice_tests {
         // A held index past its axis names the variable and the dimension the
         // same way, with no leading slash on either.
         let past = handle
-            .slice_plane(&var, 0, 2, &[0, 99, 0])
+            .slice(v, 0, 2, &[0, 99, 0])
             .expect_err("index 99 is past the scanline axis");
         let past = past.api().expect("an api error").to_string();
         assert!(past.contains(&quoted), "{past} should name {quoted}");
@@ -6343,71 +5532,63 @@ mod netcdf_slice_tests {
     #[test]
     fn a_plane_of_a_variable_too_large_to_read_whole_draws_and_is_kept() {
         let handle = handle(LARGE_SPARSE);
-        let var = handle
-            .view
-            .renderable_variables()
-            .into_iter()
-            .find(|v| v.name == "t2m")
-            .expect("t2m is renderable");
+        let v = listed(&handle, "t2m").variable_index as u32;
         let rendered = handle
-            .render_slice(var.decode_index as u32, 1, 2, vec![7, 0, 0], opts("source"))
+            .render_slice(v, 1, 2, vec![7, 0, 0], opts("source"))
             .expect("a stored plane renders");
         assert!(rendered.width > 0 && rendered.height > 0);
 
-        let first = handle.slice_plane(&var, 1, 2, &[7, 0, 0]).expect("plane");
-        assert_eq!(first.len(), 721 * 1440);
-        assert_eq!(first[0], Some(90.0));
+        let first = handle.slice(v, 1, 2, &[7, 0, 0]).expect("plane");
+        assert_eq!(first.values.len(), 721 * 1440);
+        assert_eq!(first.values[0], Some(90.0));
         // The horizontal entries are ignored, so they name the same plane.
-        let again = handle.slice_plane(&var, 1, 2, &[7, 5, 9]).expect("plane");
+        let again = handle.slice(v, 1, 2, &[7, 5, 9]).expect("plane");
         assert!(
             std::sync::Arc::ptr_eq(&first, &again),
             "a repeat read again"
         );
 
-        for step in 0..PlaneMemo::ENTRIES as u32 {
+        for step in 0..SliceMemo::ENTRIES as u32 {
             let plane = handle
-                .slice_plane(&var, 1, 2, &[step + 20, 0, 0])
+                .slice(v, 1, 2, &[step + 20, 0, 0])
                 .expect("an unstored plane");
-            assert!(plane.iter().all(Option::is_none), "the fill value, masked");
+            assert!(
+                plane.values.iter().all(Option::is_none),
+                "the fill value, masked"
+            );
         }
-        let kept = handle.planes.lock().unwrap().entries.len();
-        assert_eq!(kept, PlaneMemo::ENTRIES);
-        let after = handle.slice_plane(&var, 1, 2, &[7, 0, 0]).expect("plane");
+        let kept = handle.slices.lock().unwrap().entries.len();
+        assert_eq!(kept, SliceMemo::ENTRIES);
+        let after = handle.slice(v, 1, 2, &[7, 0, 0]).expect("plane");
         assert!(
             !std::sync::Arc::ptr_eq(&first, &after),
             "the oldest plane outlived the memo's bound"
         );
-        assert_eq!(*after, *first);
+        assert_eq!(after.values, first.values);
     }
 
     /// The memo holds at most `ENTRIES` planes and `CELLS` cells, and always
     /// the newest.
     #[test]
     fn the_plane_memo_is_bounded_in_planes_and_cells() {
-        let key = |variable| PlaneKey {
-            variable,
-            y_dim: 0,
-            x_dim: 1,
-            fixed: vec![0, 0],
-        };
         let plane = |cells| std::sync::Arc::new(vec![None; cells]);
-        let mut memo = PlaneMemo::default();
+        let mut memo = ValueMemo::default();
         for v in 0..10 {
-            memo.insert(key(v), plane(4));
+            memo.insert(v, plane(4));
         }
-        let held: Vec<usize> = memo.entries.iter().map(|(k, _)| k.variable).collect();
+        let held: Vec<u32> = memo.entries.iter().map(|(k, _)| *k).collect();
         assert_eq!(held, [6, 7, 8, 9]);
         // A hit moves to the back, so it is the last to go.
-        assert!(memo.get(&key(6)).is_some());
-        memo.insert(key(10), plane(4));
-        let held: Vec<usize> = memo.entries.iter().map(|(k, _)| k.variable).collect();
+        assert!(memo.get(&6).is_some());
+        memo.insert(10, plane(4));
+        let held: Vec<u32> = memo.entries.iter().map(|(k, _)| *k).collect();
         assert_eq!(held, [8, 9, 6, 10]);
-        // A plane past the cell budget evicts everything older, and is kept.
-        memo.insert(key(11), plane(PlaneMemo::CELLS));
-        let held: Vec<usize> = memo.entries.iter().map(|(k, _)| k.variable).collect();
+        // An entry past the cell budget evicts everything older, and is kept.
+        memo.insert(11, plane(ValueMemo::CELLS));
+        let held: Vec<u32> = memo.entries.iter().map(|(k, _)| *k).collect();
         assert_eq!(held, [11]);
-        memo.insert(key(12), plane(PlaneMemo::CELLS + 1));
-        let held: Vec<usize> = memo.entries.iter().map(|(k, _)| k.variable).collect();
+        memo.insert(12, plane(ValueMemo::CELLS + 1));
+        let held: Vec<u32> = memo.entries.iter().map(|(k, _)| *k).collect();
         assert_eq!(held, [12]);
     }
 
@@ -6843,26 +6024,22 @@ mod netcdf_slice_tests {
         let handle = handle(ERSST);
         let vars = handle.variables();
         let sst = vars.iter().find(|v| v.name == "sst").expect("sst present");
-        let var = handle
-            .renderable(sst.variable_index as u32)
-            .expect("renderable");
+        let var = sst.variable_index as u32;
         let (y, x) = (
-            sst.detected_y_dim.unwrap() as usize,
-            sst.detected_x_dim.unwrap() as usize,
+            sst.detected_y_dim.unwrap() as u32,
+            sst.detected_x_dim.unwrap() as u32,
         );
-        let placed = handle.slice_placed(&var, y, x).expect("the slice places");
+        let placed = handle.slice_placed(var, y, x).expect("the slice places");
         assert_eq!(placed.geometry.kind(), "latlon");
         assert_eq!((placed.ni, placed.nj), (180, 89));
         assert_eq!(placed.family, "latlon");
 
         // What the render panel is told, through the call it makes (#574).
-        let grid = handle
-            .slice_grid(sst.variable_index as u32, y as u32, x as u32)
-            .expect("the slice's grid");
+        let grid = handle.slice_grid(var, y, x).expect("the slice's grid");
         assert_eq!(grid.label, "latlon");
         assert_eq!(grid.placement, "placed");
         assert!(grid.reprojectable);
-        let (georef, ni, _) = handle.slice_georef(&var, y, x).expect("the placement");
+        let (georef, ni, _) = handle.slice_georef(var, y, x).expect("the placement");
         assert_eq!(ni, 180);
         assert!(
             georef.corners.is_some(),
@@ -6943,14 +6120,11 @@ mod netcdf_slice_tests {
         let handle = handle(ERSST);
         let vars = handle.variables();
         let sst = vars.iter().find(|v| v.name == "sst").expect("sst present");
-        let var = handle
-            .renderable(sst.variable_index as u32)
-            .expect("renderable");
         let global = handle
             .slice_placed(
-                &var,
-                sst.detected_y_dim.unwrap() as usize,
-                sst.detected_x_dim.unwrap() as usize,
+                sst.variable_index as u32,
+                sst.detected_y_dim.unwrap() as u32,
+                sst.detected_x_dim.unwrap() as u32,
             )
             .expect("the slice places");
         assert!(global.geometry.is_periodic_x());
@@ -7726,12 +6900,13 @@ mod netcdf_slice_tests {
     #[test]
     fn render_slice_rejects_a_non_renderable_index() {
         let handle = handle(ERSST);
-        // Index 9999 is not a renderable variable.
+        // Index 9999 names no variable: the session's refusal, with its
+        // code, as every host gives it.
         let err = handle
             .render_slice(9999, 0, 1, vec![0, 0], opts("source"))
             .map(|_| ())
             .expect_err("non-renderable index must error");
-        assert!(err.reason().contains("not a renderable"));
+        assert_eq!(err.api().map(Error::code), Some("no_such_message"), "{err}");
     }
 
     /// WRF `wrfout`-style classic fixture: the Lambert projection lives in global
@@ -7770,11 +6945,7 @@ mod netcdf_slice_tests {
         assert_eq!(grid.label, grid_type);
         assert!(grid.reprojectable, "WRF {grid_type} reprojects");
         let (meta, _, _) = handle
-            .slice_georef(
-                &handle.renderable(t2.variable_index as u32).unwrap(),
-                y as usize,
-                x as usize,
-            )
+            .slice_georef(t2.variable_index as u32, y, x)
             .expect("slice placement");
 
         let indices = vec![0u32; t2.dims.len()];
@@ -7847,13 +7018,11 @@ mod netcdf_slice_tests {
                 .iter()
                 .find(|v| v.name == name)
                 .expect("coordinate present");
-            let renderable = handle
-                .renderable(var.variable_index as u32)
-                .expect("coordinate is renderable");
             handle
-                .slice_plane(&renderable, 1, 2, &vec![0u32; var.dims.len()])
+                .slice(var.variable_index as u32, 1, 2, &vec![0u32; var.dims.len()])
                 .expect("coordinate slice")
-                .to_vec()
+                .values
+                .clone()
         };
         let (xlat, xlong) = (coordinate_plane("XLAT"), coordinate_plane("XLONG"));
         for (k, row) in rows.iter().enumerate() {
@@ -7937,11 +7106,7 @@ mod netcdf_slice_tests {
         assert_eq!(grid.label, "space_view");
         assert!(grid.reprojectable, "geostationary reprojects");
         let (meta, _, _) = handle
-            .slice_georef(
-                &handle.renderable(rad.variable_index as u32).unwrap(),
-                y as usize,
-                x as usize,
-            )
+            .slice_georef(rad.variable_index as u32, y, x)
             .expect("slice placement");
         let g = geometry_wire(&meta);
         assert_eq!(g["sub_lon_deg"], -75.0);
@@ -9164,41 +8329,46 @@ mod curvilinear_render_tests {
     const SWATH: &[u8] = include_bytes!("../../fieldglass-netcdf/tests/fixtures/mirs_swath_n21.nc");
 
     fn nc(bytes: &[u8]) -> NetcdfFile {
-        let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("fixture parses");
-        // `view()` serves both backings, where the `from_hdf5` call this
-        // replaced would have failed on a classic file. These fixtures are
-        // NetCDF-4, so say so rather than letting a swap pass quietly.
+        let handle = NetcdfFile::from_vec(bytes.to_vec()).expect("fixture parses");
+        // These fixtures are NetCDF-4, so say so rather than letting a swap
+        // pass quietly.
         assert!(
-            matches!(reader.backing(), NetcdfBacking::Hdf5(_)),
+            matches!(handle.reader.backing(), NetcdfBacking::Hdf5(_)),
             "expected HDF5 backing, got {:?}",
-            reader.backing().label()
+            handle.reader.backing().label()
         );
-        let view = reader.view().expect("hdf5 metadata");
-        NetcdfFile {
-            reader,
-            view,
-            unread: Default::default(),
-            planes: Mutex::new(crate::PlaneMemo::default()),
-            curvilinear: Mutex::new(std::collections::HashMap::new()),
-            warps: fieldglass::WarpMemo::new(),
-        }
+        handle
     }
 
     /// `(handle, variable, y_dim, x_dim, slice_indices)` for the field each
     /// fixture is rendered by.
-    fn slice(bytes: &[u8], name: &str) -> (NetcdfFile, RenderableVariable, usize, usize, Vec<u32>) {
+    fn slice(bytes: &[u8], name: &str) -> (NetcdfFile, u32, u32, u32, Vec<u32>) {
         let handle = nc(bytes);
         let var = handle
-            .view
-            .renderable_variables()
+            .variables()
             .into_iter()
             .find(|v| v.name == name)
             .unwrap_or_else(|| panic!("{name} is renderable"));
         // The last two dimensions are the image axes for both fixtures; RTOFS
         // carries a leading length-1 time dimension.
-        let (y, x) = (var.dims.len() - 2, var.dims.len() - 1);
+        let rank = var.dims.len() as u32;
         let indices = vec![0u32; var.dims.len()];
-        (handle, var, y, x, indices)
+        (
+            handle,
+            var.variable_index as u32,
+            rank - 2,
+            rank - 1,
+            indices,
+        )
+    }
+
+    /// The geometry the session placed a slice on.
+    fn geometry(handle: &NetcdfFile, var: u32, y: u32, x: u32) -> GridGeometry {
+        handle
+            .place(var, y, x)
+            .expect("the slice places")
+            .geometry()
+            .clone()
     }
 
     /// A lookup slice's grid reports what its cached geometry answers, asked of
@@ -9207,20 +8377,15 @@ mod curvilinear_render_tests {
     fn a_lookup_slice_reports_what_the_geometry_would() {
         for (bytes, name) in [(TRIPOLAR, "ice_thickness"), (SWATH, "TPW")] {
             let (handle, var, y, x, _) = slice(bytes, name);
-            let meta = handle
-                .slice_grid(var.decode_index as u32, y as u32, x as u32)
-                .expect("the slice's grid");
+            let meta = handle.slice_grid(var, y, x).expect("the slice's grid");
             assert_eq!(
                 meta.label, "curvilinear",
                 "{name} is the lookup family this constant is about"
             );
-            let geometry = handle
-                .curvilinear_index(&var, y, x)
-                .expect("index resolves")
-                .expect("a curvilinear slice has one");
+            let geometry = geometry(&handle, var, y, x);
             assert!(
-                matches!(&*geometry, GridGeometry::Lookup(_)),
-                "{name}: the cache holds the lookup geometry itself (#572)"
+                matches!(geometry, GridGeometry::Lookup(_)),
+                "{name}: the placement is the lookup geometry itself (#572)"
             );
             assert_eq!(
                 meta.reprojectable,
@@ -9269,32 +8434,19 @@ mod curvilinear_render_tests {
     /// its rows are scanlines, not circles of latitude.
     #[test]
     fn a_curvilinear_slices_refusal_reads_the_same_on_both_paths() {
-        let (handle, var, y, x, indices) = slice(SWATH, "TPW");
+        let (handle, index, y, x, indices) = slice(SWATH, "TPW");
         let here = handle
-            .zonal_mean(var.decode_index as u32, y as u32, x as u32, indices.clone())
+            .zonal_mean(index, y, x, indices.clone())
             .expect_err("a swath has no latitude rows")
             .reason();
 
-        // `Session` numbers a container's arrays in its own order, where this
-        // handle uses the file's variable index; each path is asked by its own.
+        // The browser host's path, a session of its own over the same bytes,
+        // which numbers the variables as this handle does (#1807).
         let session = fieldglass::Session::open(SWATH.to_vec()).expect("opens");
-        let index = session
-            .variables()
-            .iter()
-            .position(|v| v.name == var.name)
-            .expect("TPW is listed") as u32;
         let field = session
-            .decode_slice(
-                index,
-                y as u32,
-                x as u32,
-                &indices,
-                &fieldglass::DecodeOptions::default(),
-            )
+            .decode_slice(index, y, x, &indices, &fieldglass::DecodeOptions::default())
             .expect("decodes");
-        let placed = session
-            .place_slice(index, y as u32, x as u32)
-            .expect("places");
+        let placed = session.place_slice(index, y, x).expect("places");
         let values = field_values(&field);
         let there = session
             .zonal_mean(
@@ -9325,7 +8477,7 @@ mod curvilinear_render_tests {
             ("swath", SWATH, "TPW", 96, 100),
         ] {
             let (handle, var, y, x, _) = slice(bytes, field);
-            let (meta, got_ni, got_nj) = handle.slice_georef(&var, y, x).expect("resolves");
+            let (meta, got_ni, got_nj) = handle.slice_georef(var, y, x).expect("resolves");
             assert_eq!(meta.label, "curvilinear", "{label}: named as a lookup grid");
             assert_eq!((got_ni, got_nj), (ni, nj), "{label}");
             assert_eq!(
@@ -9341,7 +8493,7 @@ mod curvilinear_render_tests {
 
         // The tripolar window reaches the pole its grid folds around.
         let (handle, var, y, x, _) = slice(TRIPOLAR, "ice_thickness");
-        let (meta, _, _) = handle.slice_georef(&var, y, x).expect("resolves");
+        let (meta, _, _) = handle.slice_georef(var, y, x).expect("resolves");
         let [_, lat_max, _, _] = meta.bounds_lonlat.expect("an extent");
         assert!(
             lat_max > 89.9,
@@ -9360,20 +8512,24 @@ mod curvilinear_render_tests {
             ("swath", SWATH, "TPW", 0.0, 10.0),
         ] {
             let (handle, var, y, x, indices) = slice(bytes, field);
-            let plane = handle.slice_plane(&var, y, x, &indices).expect("decodes");
-            let placed = handle.slice_placed(&var, y, x).expect("the slice places");
-            let index = handle
-                .curvilinear_index(&var, y, x)
-                .expect("index resolves")
-                .expect("a curvilinear slice has one");
-            // The render borrows the cached index rather than rebuilding it:
-            // over a global ocean mesh a copy is hundreds of megabytes.
-            assert!(
-                std::sync::Arc::ptr_eq(&placed.geometry, &index),
-                "{label}: the placement is the cache's own geometry"
+            let kept = handle.slice(var, y, x, &indices).expect("decodes");
+            // The render borrows the session's placement rather than building
+            // it again: over a global ocean mesh a build is seconds and a copy
+            // hundreds of megabytes.
+            let (first, again) = (
+                handle.place(var, y, x).expect("places"),
+                handle.place(var, y, x).expect("places"),
             );
-            let rendered = render_from_source(&placed.source(), &plane, &opts("equirectangular"))
-                .unwrap_or_else(|e| panic!("{label} reprojects: {e}"));
+            assert!(
+                std::ptr::eq(first.geometry(), again.geometry()),
+                "{label}: a second placement is the memo's own geometry"
+            );
+            let rendered = render_from_source(
+                &kept.placed.source(),
+                &kept.values,
+                &opts("equirectangular"),
+            )
+            .unwrap_or_else(|e| panic!("{label} reprojects: {e}"));
             assert!(rendered.width > 0 && rendered.height > 0, "{label}");
             assert!(
                 rendered.rgba.as_chunks::<4>().0.iter().any(|px| px[3] > 0),
@@ -9382,6 +8538,200 @@ mod curvilinear_render_tests {
             let (lo, hi) = rendered.used();
             assert!(lo >= low && hi <= high, "{label}: painted over {lo}..{hi}");
         }
+    }
+
+    /// A repaint of RTOFS stays memoized now that the file reads through its
+    /// session (#1807): drawing each ice field, repainting it in another
+    /// palette and stepping back, places every field on the one geometry the
+    /// session built, decodes each slice once, and warps once.
+    #[test]
+    fn rtofs_repaints_from_its_memos() {
+        let file = nc(TRIPOLAR);
+        let fields: Vec<(u32, u32, u32, Vec<u32>)> = file
+            .variables()
+            .iter()
+            .map(|v| {
+                let rank = v.dims.len() as u32;
+                (
+                    v.variable_index as u32,
+                    rank - 2,
+                    rank - 1,
+                    vec![0; v.dims.len()],
+                )
+            })
+            .collect();
+        assert_eq!(fields.len(), 3, "the three ice fields");
+        let first = file
+            .place(fields[0].0, fields[0].1, fields[0].2)
+            .expect("places");
+        for _ in 0..2 {
+            for (v, y, x, idx) in &fields {
+                for colormap in ["viridis", "turbo"] {
+                    file.render_slice(
+                        *v,
+                        *y,
+                        *x,
+                        idx.clone(),
+                        RenderOptions {
+                            colormap: Some(colormap.into()),
+                            ..opts("equirectangular")
+                        },
+                    )
+                    .expect("draws");
+                }
+                let placed = file.place(*v, *y, *x).expect("places");
+                assert!(
+                    std::ptr::eq(placed.geometry(), first.geometry()),
+                    "every field is placed on the session's one build"
+                );
+            }
+        }
+        assert_eq!(
+            file.decodes.load(std::sync::atomic::Ordering::Relaxed),
+            3,
+            "each slice decodes once"
+        );
+        let kept = file.slices.lock().expect("not poisoned");
+        let grids: Vec<_> = kept
+            .entries
+            .iter()
+            .map(|(_, s)| &s.placed.geometry)
+            .collect();
+        assert_eq!(grids.len(), 3, "the three slices are kept");
+        assert!(
+            grids.iter().all(|g| std::sync::Arc::ptr_eq(g, grids[0])),
+            "and share one geometry, so the warp memo matches by address"
+        );
+        drop(kept);
+        assert_eq!(file.warps.plans_made(), 1, "one warp for the mesh");
+    }
+
+    /// The RTOFS window as a Zarr v2 store held in memory: its coordinate
+    /// pair and one ice field, each one uncompressed chunk of the file's own
+    /// `float32` numbers, the field's absent cells as `NaN`.
+    fn tripolar_zarr_twin() -> ZarrStore {
+        let reader = NetcdfReader::from_bytes(TRIPOLAR.to_vec()).expect("parses");
+        let view = reader.view().expect("a view");
+        let source = view
+            .vars
+            .iter()
+            .find(|v| v.array.name.ends_with("ice_coverage"))
+            .expect("the field");
+        let coords = view
+            .curvilinear_coords(source, "Y", "X")
+            .expect("a 2-D pair");
+        let lats = reader
+            .coordinate_plane(&view, coords.lat_index)
+            .expect("lat plane");
+        let lons = reader
+            .coordinate_plane(&view, coords.lon_index)
+            .expect("lon plane");
+        let (handle, var, y, x, indices) = slice(TRIPOLAR, "ice_coverage");
+        let values: Vec<f64> = handle
+            .slice(var, y, x, &indices)
+            .expect("decodes")
+            .values
+            .iter()
+            .map(|v| v.unwrap_or(f64::NAN))
+            .collect();
+        let chunk = |v: &[f64]| -> Vec<u8> {
+            v.iter()
+                .flat_map(|&x| {
+                    let narrow = x as f32;
+                    assert!(x.is_nan() || f64::from(narrow) == x, "a float32 number");
+                    narrow.to_le_bytes()
+                })
+                .collect()
+        };
+        let array = serde_json::json!({
+            "zarr_format": 2, "shape": [200, 260], "chunks": [200, 260],
+            "dtype": "<f4", "compressor": null, "fill_value": "NaN",
+            "order": "C", "filters": null,
+        })
+        .to_string()
+        .into_bytes();
+        let attrs = |extra: serde_json::Value| {
+            let mut a = serde_json::json!({ "_ARRAY_DIMENSIONS": ["Y", "X"] });
+            a.as_object_mut()
+                .expect("an object")
+                .extend(extra.as_object().expect("an object").clone());
+            a.to_string().into_bytes()
+        };
+        let objects: fieldglass::MemoryObjects = [
+            (".zgroup", br#"{"zarr_format":2}"#.to_vec()),
+            ("Latitude/.zarray", array.clone()),
+            (
+                "Latitude/.zattrs",
+                attrs(serde_json::json!({"standard_name": "latitude", "units": "degrees_north"})),
+            ),
+            ("Latitude/0.0", chunk(&lats)),
+            ("Longitude/.zarray", array.clone()),
+            (
+                "Longitude/.zattrs",
+                attrs(serde_json::json!({"standard_name": "longitude", "units": "degrees_east"})),
+            ),
+            ("Longitude/0.0", chunk(&lons)),
+            ("ice_coverage/.zarray", array),
+            (
+                "ice_coverage/.zattrs",
+                attrs(serde_json::json!({"coordinates": "Longitude Latitude"})),
+            ),
+            ("ice_coverage/0.0", chunk(&values)),
+        ]
+        .into_iter()
+        .collect();
+        ZarrStore::from_session(fieldglass::Session::open_store(objects).expect("the twin opens"))
+    }
+
+    /// A curvilinear NetCDF slice and its Zarr twin are one slice to every
+    /// host (#1807): the addon draws the same source view and reports the same
+    /// grid for both, and `Session::decode_slice`, which the browser host
+    /// calls, gives both fields the same `Georef.scan`. RTOFS's rows run south
+    /// to north, so that scan says so, and the source view faces north up.
+    #[test]
+    fn a_curvilinear_slice_draws_as_its_zarr_twin_does() {
+        let (file, var, y, x, indices) = slice(TRIPOLAR, "ice_coverage");
+        let twin = tripolar_zarr_twin();
+        let twin_var = twin
+            .variables()
+            .iter()
+            .position(|v| v.name == "ice_coverage")
+            .expect("the twin lists its field") as u32;
+        let twin_indices = vec![0, 0];
+        assert_eq!(
+            format!("{:?}", file.slice_grid(var, y, x).expect("a grid")),
+            format!("{:?}", twin.slice_grid(twin_var, 0, 1).expect("a grid")),
+        );
+        for projection in ["source", "equirectangular"] {
+            let a = file
+                .render_slice(var, y, x, indices.clone(), opts(projection))
+                .expect("the file draws");
+            let b = twin
+                .render_slice(twin_var, 0, 1, twin_indices.clone(), opts(projection))
+                .expect("the twin draws");
+            assert_eq!((a.width, a.height), (b.width, b.height), "{projection}");
+            assert!(
+                a.rgba.as_ref() == b.rgba.as_ref(),
+                "{projection}: the same pixels"
+            );
+            assert_eq!(
+                (a.used_min, a.used_max),
+                (b.used_min, b.used_max),
+                "{projection}"
+            );
+        }
+        let decoded = |store: &ZarrStore, v: u32, y: u32, x: u32, idx: &[u32]| {
+            store
+                .session
+                .decode_slice(v, y, x, idx, &fieldglass::DecodeOptions::default())
+                .expect("decodes")
+                .georef
+                .scan
+        };
+        let scan = decoded(&file, var, y, x, &indices);
+        assert_eq!(scan, decoded(&twin, twin_var, 0, 1, &twin_indices));
+        assert_eq!(scan, Scan::new(false, true, false), "south to north");
+        assert!(scan.flips_source_rows(false), "so the source view turns it");
     }
 
     /// Each cell is placed at the coordinates its own file gives it.
@@ -9404,37 +8754,41 @@ mod curvilinear_render_tests {
             ("swath", SWATH, "TPW", 96, 100),
         ] {
             let (handle, var, y, x, indices) = slice(bytes, field);
-            let plane = handle.slice_plane(&var, y, x, &indices).expect("decodes");
-            let placed = handle.slice_placed(&var, y, x).expect("the slice places");
+            let kept = handle.slice(var, y, x, &indices).expect("decodes");
+            let (plane, placed) = (&kept.values, &kept.placed);
             assert_eq!(
                 (placed.ni, placed.nj),
                 (cols as u32, rows as u32),
                 "{label}"
             );
-            let csv = field_csv(&plane, &placed, fieldglass::CsvFormat::Long)
+            let csv = field_csv(plane, placed, fieldglass::CsvFormat::Long)
                 .unwrap_or_else(|e| panic!("{label}: long CSV needs a forward map: {e}"));
             let csv_rows: Vec<&str> = csv.lines().skip(1).collect();
             assert_eq!(csv_rows.len(), rows * cols, "{label}: one row per cell");
 
-            // The file's own coordinates, decoded through the same reader the
-            // index was built from.
-            let source = handle
-                .view
+            // The file's own coordinates, decoded by a reader of their own
+            // rather than through the session that built the index.
+            let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("parses");
+            let view = reader.view().expect("a view");
+            let source = view
                 .vars
                 .iter()
-                .find(|v| v.decode_index == var.decode_index)
+                .find(|v| v.array.name.ends_with(field))
                 .expect("the field");
-            let coords = handle
-                .view
-                .curvilinear_coords(source, &var.dims[y].name, &var.dims[x].name)
+            let dims: Vec<String> = source
+                .array
+                .dimensions
+                .iter()
+                .map(|d| d.to_string())
+                .collect();
+            let coords = view
+                .curvilinear_coords(source, &dims[y as usize], &dims[x as usize])
                 .expect("a 2-D pair");
-            let lats = handle
-                .reader
-                .coordinate_plane(&handle.view, coords.lat_index)
+            let lats = reader
+                .coordinate_plane(&view, coords.lat_index)
                 .expect("lat plane");
-            let lons = handle
-                .reader
-                .coordinate_plane(&handle.view, coords.lon_index)
+            let lons = reader
+                .coordinate_plane(&view, coords.lon_index)
                 .expect("lon plane");
 
             // Every cell, not a sample: this is the check that a transposition
@@ -9479,11 +8833,10 @@ mod curvilinear_render_tests {
             ("swath", SWATH, "TPW"),
         ] {
             let (handle, var, y, x, _) = slice(bytes, field);
-            let geometry = handle
-                .curvilinear_index(&var, y, x)
-                .expect("index resolves")
-                .expect("a curvilinear slice has one");
-            let index = lookup_index(&geometry).expect("a lookup geometry carries its index");
+            let geometry = geometry(&handle, var, y, x);
+            let GridGeometry::Lookup(index) = &geometry else {
+                panic!("{label}: a lookup geometry carries its index");
+            };
             let (ni, nj) = index.dims();
 
             let (mut dropped, mut moved, mut worst) = (0u32, 0u32, 0.0f64);
@@ -9546,9 +8899,9 @@ mod curvilinear_render_tests {
     fn a_curvilinear_source_view_is_flipped_to_face_north_up() {
         // RTOFS ascends: the committed window runs 82 °N at row 0 to the pole.
         let (handle, var, y, x, _) = slice(TRIPOLAR, "ice_thickness");
-        let (meta, _, _) = handle.slice_georef(&var, y, x).expect("resolves");
+        let (meta, _, _) = handle.slice_georef(var, y, x).expect("resolves");
         assert!(meta.scan.j_positive, "the window's rows run south to north");
-        let placed = handle.slice_placed(&var, y, x).expect("the slice places");
+        let placed = handle.slice_placed(var, y, x).expect("the slice places");
         assert!(
             placed.scan.flips_source_rows(false),
             "so the source view flips to face north-up"
@@ -9556,48 +8909,10 @@ mod curvilinear_render_tests {
 
         // The swath descends — row 0 is its northern end — and must not flip.
         let (handle, var, y, x, _) = slice(SWATH, "TPW");
-        let (meta, _, _) = handle.slice_georef(&var, y, x).expect("resolves");
+        let (meta, _, _) = handle.slice_georef(var, y, x).expect("resolves");
         assert!(!meta.scan.j_positive, "north-first already");
-        let placed = handle.slice_placed(&var, y, x).expect("the slice places");
+        let placed = handle.slice_placed(var, y, x).expect("the slice places");
         assert!(!placed.scan.flips_source_rows(false), "so it is left alone");
-    }
-
-    /// The row comparison survives a fold that a single column would not.
-    ///
-    /// A tripolar top row runs from mid-latitude up over the pole and back
-    /// down, so its column samples disagree with each other. Taking the mean is
-    /// what keeps the answer about the grid rather than about which column
-    /// happened to be sampled.
-    #[test]
-    fn the_row_comparison_is_not_fooled_by_a_fold() {
-        let (ni, nj) = (9u32, 3u32);
-        let (mut lats, mut lons) = (Vec::new(), Vec::new());
-        for j in 0..nj {
-            for i in 0..ni {
-                // Rows ascend overall (-60, 0, +60), but the last row folds:
-                // its middle columns reach far past its edges.
-                let base = -60.0 + 60.0 * j as f64;
-                let fold = if j == nj - 1 {
-                    25.0 * (1.0 - ((i as f64 - 4.0) / 4.0).abs())
-                } else {
-                    0.0
-                };
-                lats.push(base + fold);
-                lons.push(-180.0 + 40.0 * i as f64);
-            }
-        }
-        let index = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
-        assert_eq!(
-            rows_run_south_to_north(&index),
-            Some(true),
-            "the grid ascends even though the top row is not flat"
-        );
-        // The single-column reading this replaced: column 0 of the last row is
-        // 60, column 4 is 85 — both still above row 0, but the fold is what
-        // makes a one-sample rule fragile rather than wrong here.
-        assert!(
-            index.center(4, nj - 1).expect("center").0 > index.center(0, nj - 1).expect("center").0
-        );
     }
 
     /// Bilinear is refused on a lookup grid rather than blending across a fold.
@@ -9609,11 +8924,11 @@ mod curvilinear_render_tests {
     #[test]
     fn a_bilinear_request_is_downgraded_on_a_lookup_grid() {
         let (handle, var, y, x, indices) = slice(TRIPOLAR, "ice_thickness");
-        let plane = handle.slice_plane(&var, y, x, &indices).expect("decodes");
-        let placed = handle.slice_placed(&var, y, x).expect("the slice places");
+        let kept = handle.slice(var, y, x, &indices).expect("decodes");
         let mut bilinear = opts("equirectangular");
         bilinear.resampling = "bilinear".to_string();
-        let rendered = render_from_source(&placed.source(), &plane, &bilinear).expect("renders");
+        let rendered =
+            render_from_source(&kept.placed.source(), &kept.values, &bilinear).expect("renders");
         assert!(
             rendered.projection_summary.contains("nearest"),
             "bilinear should be downgraded, summary says {:?}",
@@ -9626,40 +8941,29 @@ mod curvilinear_render_tests {
     fn a_regular_grid_resolves_no_index_and_keeps_its_family() {
         const OISST: &[u8] =
             include_bytes!("../../fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc");
-        let handle = nc_classic(OISST);
+        let handle = NetcdfFile::from_vec(OISST.to_vec()).expect("fixture parses");
+        assert!(
+            matches!(handle.reader.backing(), NetcdfBacking::Classic(_)),
+            "expected a classic backing"
+        );
         let var = handle
-            .view
-            .renderable_variables()
+            .variables()
             .into_iter()
             .find(|v| v.name == "sst")
             .expect("sst is renderable");
-        let (y, x) = (var.dims.len() - 2, var.dims.len() - 1);
+        let rank = var.dims.len() as u32;
+        let v = var.variable_index as u32;
         assert!(
-            handle
-                .curvilinear_index(&var, y, x)
-                .expect("resolution runs")
-                .is_none(),
+            !matches!(
+                geometry(&handle, v, rank - 2, rank - 1),
+                GridGeometry::Lookup(_)
+            ),
             "a 1-D lat/lon grid names no 2-D coordinate pair"
         );
-        let (meta, _, _) = handle.slice_georef(&var, y, x).expect("resolves");
+        let (meta, _, _) = handle
+            .slice_georef(v, rank - 2, rank - 1)
+            .expect("resolves");
         assert_eq!(meta.label, "latlon");
-    }
-
-    fn nc_classic(bytes: &[u8]) -> NetcdfFile {
-        let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("fixture parses");
-        assert!(
-            matches!(reader.backing(), NetcdfBacking::Classic(_)),
-            "expected a classic backing"
-        );
-        let view = reader.view().expect("classic view");
-        NetcdfFile {
-            reader,
-            view,
-            unread: Default::default(),
-            planes: Mutex::new(crate::PlaneMemo::default()),
-            curvilinear: Mutex::new(std::collections::HashMap::new()),
-            warps: fieldglass::WarpMemo::new(),
-        }
     }
 }
 
@@ -10433,34 +9737,25 @@ mod placement_tests {
 /// as every other host captions it (#574).
 #[cfg(test)]
 mod coordinate_less_slice_placement_tests {
-    use super::{NetcdfFile, NetcdfReader};
-    use std::sync::Mutex;
+    use super::NetcdfFile;
 
     #[test]
     fn a_coordinate_less_slice_is_unplaceable() {
         let bytes = include_bytes!("../../fieldglass-netcdf/tests/fixtures/hdf5_v2_linkinfo.h5");
-        let reader = NetcdfReader::from_bytes(bytes.to_vec()).expect("opens");
-        let view = reader.view().expect("a view");
-        let handle = NetcdfFile {
-            reader,
-            view,
-            unread: Default::default(),
-            planes: Mutex::new(crate::PlaneMemo::default()),
-            curvilinear: Mutex::new(std::collections::HashMap::new()),
-            warps: fieldglass::WarpMemo::new(),
-        };
-        let index = handle
+        let handle = NetcdfFile::from_vec(bytes.to_vec()).expect("opens");
+        let var = handle
             .variables()
             .into_iter()
-            .find(|v| v.name.trim_start_matches('/') == "chunked")
-            .expect("the fixture holds `chunked`")
-            .variable_index;
-        let var = handle
-            .renderable(u32::try_from(index).expect("an index"))
-            .expect("renderable");
+            .find(|v| v.name == "chunked")
+            .expect("the fixture holds `chunked`");
+        let index = var.variable_index;
         let rank = var.dims.len();
         let (meta, ni, nj) = handle
-            .slice_georef(&var, rank - 2, rank - 1)
+            .slice_georef(
+                u32::try_from(index).expect("an index"),
+                u32::try_from(rank - 2).expect("an axis"),
+                u32::try_from(rank - 1).expect("an axis"),
+            )
             .expect("a slice placement");
         assert_eq!((ni, nj), (10, 10));
         assert_eq!(meta.corners, None, "no coordinates to place it by");
@@ -11278,7 +10573,7 @@ mod grouped_metadata_name_tests {
             );
         }
         // The page's mark is the list's, word for word.
-        for u in file.undecodable() {
+        for u in file.session.undecodable() {
             let v = page
                 .variables
                 .iter()
