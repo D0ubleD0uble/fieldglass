@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, Placement, SliceRequest, SourceFormat, Stats, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, Placement, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
 
 export type {
   Addressing,
@@ -47,6 +47,7 @@ export type {
   RangeRefusal,
   SliceRequest,
   SourceFormat,
+  Unreadable,
   DimensionInfo,
   VariableInfo,
   VectorMismatch,
@@ -85,10 +86,15 @@ export interface VariableMeta {
    *  `long_name` or `units`, that a damaged file or a listing cap left
    *  unread on a variable that is still listed (#1681). */
   attributesNotRead: string | null;
+  /** Why every read of the variable fails in this build, or `null` when it
+   *  reads (#1136): a NetCDF-4 variable whose filter pipeline this build does
+   *  not undo. The same as the handle's `variables()` gives. Listed in its
+   *  place all the same, as a Zarr array is (#2057). */
+  unreadable: Unreadable | null;
 }
 
 /** A NetCDF-4 dataset left out of {@link DatasetMeta.variables} because its
- *  HDF5 datatype or filter pipeline is outside the decoded subset. */
+ *  HDF5 datatype is outside the decoded subset. */
 export interface UnsupportedVariableMeta {
   name: string;
   reason: string;
@@ -114,10 +120,11 @@ export interface DatasetMeta {
   variables: VariableMeta[];
   /** HDF5 superblock version; `null` for a classic file. */
   hdf5SuperblockVersion: number | null;
-  /** NetCDF-4 variables whose HDF5 datatype (compound, enum, variable-length,
-   *  opaque, array) or filter pipeline (scale-offset, #1855) this build does
-   *  not decode. Empty for classic files and for NetCDF-4 files every variable
-   *  of which decoded. */
+  /** NetCDF-4 datasets whose HDF5 datatype (compound, enum, variable-length,
+   *  opaque, array) this build does not decode. Empty for classic files and
+   *  for NetCDF-4 files every dataset of which was described. A variable whose
+   *  filter pipeline this build does not undo (scale-offset, #1855) is in
+   *  {@link DatasetMeta.variables} with its `unreadable` set (#2057). */
   unsupportedVariables: UnsupportedVariableMeta[];
 }
 

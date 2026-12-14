@@ -295,8 +295,12 @@ suite("GeoTIFF in the editor (#1980)", function () {
     // masks/mask_g4.tif: an image whose internal mask is CCITT Group 4, which
     // this build does not decode, though GDAL reads it.
     const html = await filePage(path.join("masks", "mask_g4.tif"), "g4.tif");
-    assert.ok(html.includes("Can&#39;t be drawn: can&#39;t be read in this build: CCITT Group 4"), "the mark names the codec");
+    assert.ok(html.includes("Can&#39;t be read in this build: CCITT Group 4"), "the mark names the codec");
+    assert.ok(!html.includes("Can&#39;t be drawn: can&#39;t be read"), "once (#2057)");
     assert.ok(html.includes("compression 4 (CCITT Group 4) is not decoded"), "and the reader's whole reason is there");
+    // A TIFF has no sections, so the reason names none (#2057).
+    assert.ok(html.includes("unsupported: TIFF: compression 4"), "the reason starts as every format's does");
+    assert.ok(!html.includes("unsupported section"), "and names no section");
   });
 
   test("a damaged GeoTIFF is reported as a GeoTIFF file", async () => {

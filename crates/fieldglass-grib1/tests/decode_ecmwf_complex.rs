@@ -4,7 +4,7 @@
 //! (LFPW MARS-derived analysis on a 240 × 121 lat-long grid, 2006-12-10
 //! 18Z + 24h, geopotential at 50 hPa). Provided by the user as
 //! representative of the file class that today's simple-packing decoder
-//! refused with `unsupported section`.
+//! refused as unsupported (`unsupported section:` then, `unsupported:` since #2057).
 //!
 //! Pinned against an eccodes 2.34.1 `grib_get_data` snapshot at
 //! `tests/fixtures/ecmwf_lfpw_msg0_expected.json` (12 anchored sample

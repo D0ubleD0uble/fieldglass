@@ -12,7 +12,7 @@
 //! point, like the true `matrixOfValues` form.
 //! [`spherical::SphericalPacking`] is the scalar-path refusal that names it,
 //! surfacing [`FieldglassError::UnsupportedSection`] with the call to make
-//! instead rather than a bare "unsupported section".
+//! instead rather than a bare `unsupported:` refusal.
 //!
 //! Adding a new packing means: drop a new module under `packing/`, implement
 //! `Grib1Packing::decode`, and route it from `decoder_for`. No other crates

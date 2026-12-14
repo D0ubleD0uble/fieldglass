@@ -587,6 +587,35 @@ suite("One editor per file: the list beside the map (#1055)", function () {
     }
   });
 
+  // Why a variable can't be read was only a tooltip on a row that takes no
+  // focus, which neither a keyboard nor a screen reader reaches. It is now the
+  // first of the row's Details, behind a summary the keyboard focuses, and the
+  // row's own line says it once (#2057). Read from the page as drawn.
+  test("an unreadable variable's row says why once, and its Details hold the read's refusal", async () => {
+    const p = await provider();
+    const bytes = fs.readFileSync(path.join(extensionPath(), "src", "test", "fixtures", "hdf5_scale_offset_listing.h5"));
+    const opened = await openFile(p, "packed.nc", bytes);
+    try {
+      await opened.panel.waitSent(drawnOrRefused, 0, "the first answer");
+      const state = await opened.panel.drive([]);
+      const inv = state.inventory;
+      assert.ok(inv, "the editor's page has the list");
+      const rows = inv.rows;
+      for (const [name, section] of [["packed", "variables"], ["x", "coordinates"]] as const) {
+        const row = rows.find((r) => r.name === name);
+        assert.ok(row, `${name} is listed`);
+        assert.strictEqual(row.section, section, `${name} is in its place`);
+        assert.strictEqual(row.button, null, `${name} has no Draw button`);
+        assert.strictEqual(row.reason, "Can't be read in this build: scaleoffset", `${name} says why once`);
+        assert.strictEqual(row.details[0]?.[0], "Reason", `${name}'s Details open on the reason`);
+        assert.match(row.details[0]?.[1] ?? "", /HDF5 filter id 6/, `${name}'s Details hold the read's refusal`);
+      }
+      assert.ok(!inv.sections.some((s) => s.id === "not-read"), "nothing is under Not read");
+    } finally {
+      await opened.close();
+    }
+  });
+
   test("a NetCDF file of one variable opens drawn", async () => {
     const p = await provider();
     const bytes = classicNetcdf(

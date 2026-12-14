@@ -893,7 +893,7 @@ mod tests {
         else {
             panic!("not unsupported: {e:?}");
         };
-        assert_eq!(detail, "unsupported section: DRS template 5.99");
+        assert_eq!(detail, "unsupported: DRS template 5.99");
         assert_eq!(location.message_index, Some(3));
         assert_eq!(location.section, Some(7));
         assert_eq!(location.byte_offset, Some(120));
@@ -911,7 +911,7 @@ mod tests {
         );
         assert_eq!(
             e.message(),
-            "unsupported section: DRS template 5.99 (at message 3, section 7, byte 120)"
+            "unsupported: DRS template 5.99 (at message 3, section 7, byte 120)"
         );
         // A damaged section is still `decode`.
         let damaged = Error::from(FieldglassError::Parse("bitmap short".into()));

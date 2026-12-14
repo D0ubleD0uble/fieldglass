@@ -40,7 +40,7 @@ suite("The editor's list as HTML (#1055)", () => {
     assert.match(html, /<button type="button" class="inv-draw" data-message-index="0">/);
     assert.match(html, /<button type="button" class="inv-draw" data-message-index="2" aria-current="true">/);
     assert.strictEqual((html.match(/aria-current/g) ?? []).length, 1, "one row is current");
-    assert.match(html, /<div class="inv-reason">Can't be drawn: no raster &lt;img/);
+    assert.match(html, /<div class="inv-reason">Can&#39;t be drawn: no raster &lt;img/);
     assert.ok(!/data-message-index="1"/.test(html), "the undrawable row has no button");
   });
 
