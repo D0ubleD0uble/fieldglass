@@ -603,13 +603,13 @@ fn wedge(span: u32) -> SpatialIndex {
     SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds")
 }
 
-/// A wedge that reaches the pole keeps its arc, whatever the width of the
-/// gap it leaves (#2058 review). Near the pole the gap is narrower than the
-/// cutoff, so the warp draws over it there, but further out it is a hole in
-/// the data, and the arc is where the data is.
+/// A wedge that reaches the pole keeps its arc when its gap is 30° or wider
+/// (#2058 review). Its cells by the pole are within the cutoff of the gap's
+/// middle meridian, but only where that meridian is within four cutoffs of
+/// the pole, which does not count.
 #[test]
-fn a_wedge_reaching_the_pole_keeps_its_arc_whatever_its_gap() {
-    for span in [240u32, 270, 300, 330, 350] {
+fn a_wedge_reaching_the_pole_keeps_its_arc_down_to_a_30_degree_gap() {
+    for span in [240u32, 270, 300, 330] {
         let LonLatBox {
             lon_min, lon_max, ..
         } = wedge(span).lonlat_bbox().expect("a box");
@@ -667,32 +667,125 @@ fn a_global_grid_whose_widest_gap_opens_by_a_pole_covers_every_meridian() {
     assert_eq!((lon_min, lon_max), (-180.0, 180.0));
 }
 
-/// A wedge from 70°N toward the pole whose eastern edge steps: rows below
-/// 88.5°N reach 200°E, and rows from there to the pole 349°E. Beside that
-/// eastern end, the gap up to 360°E is narrow, as those rows are close to
-/// the pole. Beside its western end at 0°E, which runs down to 70°N, it is
-/// wide.
-fn stepped_wedge() -> SpatialIndex {
-    let (mut lats, mut lons) = (Vec::new(), Vec::new());
-    for j in 0..200u32 {
-        let lat = 70.0 + 19.99 * f64::from(j) / 199.0;
-        let east = if lat >= 88.5 { 349 } else { 200 };
-        for i in 0..=east {
-            lats.push(lat);
-            lons.push(f64::from(i));
-        }
+/// A wedge that reaches the pole with a gap under about 28° is boxed over
+/// every meridian, as documented on `lonlat_bbox`. Close to the pole its
+/// cells reach the gap's middle meridian more than four cutoffs from the
+/// pole, which a grid round the pole would do too. The warp draws across the
+/// gap there and leaves the rest of it empty.
+#[test]
+fn a_wedge_reaching_the_pole_with_a_narrow_gap_covers_every_meridian() {
+    for span in [340u32, 350] {
+        let LonLatBox {
+            lon_min, lon_max, ..
+        } = wedge(span).lonlat_bbox().expect("a box");
+        assert_eq!((lon_min, lon_max), (-180.0, 180.0), "{span}°");
     }
-    SpatialIndex::new(lats.len() as u32, 1, &lats, &lons).expect("index builds")
 }
 
-/// The gap is asked about beside both ends of the arc: a wedge whose gap is
-/// narrow beside one end and wide beside the other keeps its arc.
+/// The centers of a band `half_width` degrees either side of a great
+/// circle inclined `inclination` degrees to the equator, from `start` to
+/// `end` degrees along it, measured from where it crosses the equator at
+/// `node` degrees east going north, `step` degrees apart both ways.
+fn great_circle_band(
+    inclination: f64,
+    node: f64,
+    (start, end): (f64, f64),
+    half_width: f64,
+    step: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let (sin_i, cos_i) = inclination.to_radians().sin_cos();
+    let (mut lats, mut lons) = (Vec::new(), Vec::new());
+    let along = ((end - start) / step).round() as u32;
+    let across = (2.0 * half_width / step).round() as u32;
+    for a in 0..along {
+        let t = (start + step * f64::from(a)).to_radians();
+        for c in 0..=across {
+            let s = (-half_width + step * f64::from(c)).to_radians();
+            // In the band's own frame, its circle is the equator.
+            let (x, y, z) = (s.cos() * t.cos(), s.cos() * t.sin(), s.sin());
+            // Tilted about the line of nodes, the x axis.
+            let (y, z) = (y * cos_i - z * sin_i, y * sin_i + z * cos_i);
+            lats.push(z.clamp(-1.0, 1.0).asin().to_degrees());
+            lons.push(node + y.atan2(x).to_degrees());
+        }
+    }
+    (lats, lons)
+}
+
+/// A belt round a circle tilted to the equator, as a satellite's ground
+/// track over one orbit draws, covers every meridian. Each meridian crosses
+/// it at a different latitude, so no one latitude is covered on every
+/// meridian.
 #[test]
-fn a_wedge_with_a_stepped_edge_keeps_its_arc() {
-    let LonLatBox {
-        lon_min, lon_max, ..
-    } = stepped_wedge().lonlat_bbox().expect("a box");
-    assert_eq!((lon_min, lon_max), (0.0, 349.0));
+fn a_tilted_belt_round_the_globe_covers_every_meridian() {
+    for inclination in [30.0, 50.0, 70.0] {
+        let (lats, lons) = great_circle_band(inclination, 17.0, (0.0, 360.0), 5.0, 0.5);
+        let ix = SpatialIndex::new(lats.len() as u32, 1, &lats, &lons).expect("index builds");
+        let LonLatBox {
+            lon_min, lon_max, ..
+        } = ix.lonlat_bbox().expect("a box");
+        assert_eq!((lon_min, lon_max), (-180.0, 180.0), "{inclination}°");
+    }
+}
+
+/// A swath 20° wide from the equator over the pole and back down to the
+/// equator on the far side covers every meridian: near the pole it spans
+/// them all. Its pixels are a tenth of a degree apart, so its reach past the
+/// pole, 10°, is many times the four cutoffs that do not count. A swath
+/// whose reach past the pole is within four cutoffs keeps its arc, as it
+/// did before #2058.
+#[test]
+fn a_swath_from_the_equator_over_the_pole_covers_every_meridian() {
+    for track in [0.0, 37.0, 101.0] {
+        let (lats, lons) = great_circle_band(90.0, track, (0.0, 180.0), 10.0, 0.1);
+        let ix = SpatialIndex::new(lats.len() as u32, 1, &lats, &lons).expect("index builds");
+        let LonLatBox {
+            lon_min, lon_max, ..
+        } = ix.lonlat_bbox().expect("a box");
+        assert_eq!((lon_min, lon_max), (-180.0, 180.0), "track {track}°E");
+    }
+}
+
+/// A global curvilinear grid with a block of land masked out, as an ocean
+/// model writes one, covers every meridian. The land block is a hole in the
+/// data but not a gap round the globe: the ocean north and south of it
+/// still crosses every meridian.
+#[test]
+fn a_global_grid_with_land_masked_out_covers_every_meridian() {
+    // A small linear congruential generator, so the blocks are the same on
+    // every run.
+    let mut state: u64 = 2058;
+    let mut next = |below: u32| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 33) % u64::from(below)) as u32
+    };
+    let (ni, nj) = (360u32, 170u32);
+    for _ in 0..12 {
+        let width = 20 + next(41);
+        let west = next(360);
+        let (south, north) = (-40.0 + f64::from(next(30)), 20.0 + f64::from(next(31)));
+        let (mut lats, mut lons) = (Vec::new(), Vec::new());
+        for j in 0..nj {
+            let lat = -84.5 + f64::from(j);
+            for i in 0..ni {
+                let land = (i + 360 - west) % 360 < width && (south..=north).contains(&lat);
+                let lon = f64::from(i) + 0.3 * (0.7 * f64::from(j)).sin();
+                lats.push(if land { f64::NAN } else { lat });
+                lons.push(if land { f64::NAN } else { lon });
+            }
+        }
+        let ix = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+        let LonLatBox {
+            lon_min, lon_max, ..
+        } = ix.lonlat_bbox().expect("a box");
+        assert_eq!(
+            (lon_min, lon_max),
+            (-180.0, 180.0),
+            "land {width}° from {west}°E, {south}..{north}"
+        );
+    }
 }
 
 /// A grid that reaches a pole from one side only keeps its arc, though its
@@ -766,6 +859,23 @@ fn one_cell_is_boxed_at_its_own_center() {
     } = ix.lonlat_bbox().expect("a box");
     assert!((lat_min - 10.0).abs() < 1e-9 && (lat_max - 10.0).abs() < 1e-9);
     assert!((lon_min - 20.0).abs() < 1e-9 && (lon_max - 20.0).abs() < 1e-9);
+}
+
+/// A sparse grid keeps the arc it spans: four cells ten degrees apart and
+/// one far from them, 190° from 200°E round to 30°E. Their cutoff is more
+/// than a quarter turn, so four of them take in every meridian whole, and
+/// no cell counts as reaching the one across the gap.
+#[test]
+fn a_sparse_grid_keeps_its_arc() {
+    let lons = [0.0, 10.0, 20.0, 30.0, 200.0];
+    let ix = SpatialIndex::new(5, 1, &[0.0; 5], &lons).expect("index builds");
+    let LonLatBox {
+        lon_min, lon_max, ..
+    } = ix.lonlat_bbox().expect("a box");
+    assert!(
+        (lon_max - lon_min - 190.0).abs() < 1e-9,
+        "{lon_min}..{lon_max}"
+    );
 }
 
 /// `GridGeometry::Lookup` answers both questions #445 left open on it.
