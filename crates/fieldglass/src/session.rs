@@ -1782,6 +1782,22 @@ pub fn undecodable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
         .collect()
 }
 
+/// What the reader of `source` found wrong and read anyway, as wire
+/// [`Finding`](crate::Finding)s — the implementation behind
+/// [`Session::findings`], for the host [`left_out_of`] serves (ADR-0022).
+///
+/// At most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a
+/// rule, whatever the source returns: the list is passed through
+/// [`capped`](fieldglass_core::capped), so the last finding kept of a rule
+/// counts every one dropped in its `unlisted`.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+pub fn findings_of(source: &dyn ArraySource) -> Vec<crate::Finding> {
+    fieldglass_core::capped(source.findings())
+        .iter()
+        .map(crate::Finding::from)
+        .collect()
+}
+
 /// The refusal of `given` indices for `array`, of `rank` dimensions, that
 /// takes one per dimension: the slice checks' and a line's (#1804), so the two
 /// are worded alike. `why` goes in the parenthesis.
@@ -3156,10 +3172,13 @@ impl Session {
             // Each image an array on (band, y, x), resolved here as a NetCDF
             // file's variables are (#1980).
             #[cfg(feature = "geotiff")]
-            CoreFormat::GeoTiff => Reader::Arrays(Box::new(Arrays::new(
-                Box::new(fieldglass_geotiff::GeoTiffArrays::open(source)?),
-                SourceFormat::GeoTiff,
-            ))),
+            CoreFormat::GeoTiff => {
+                let arrays = fieldglass_geotiff::GeoTiffArrays::open(source)?;
+                Reader::Arrays(Box::new(Arrays::new(
+                    Box::new(arrays),
+                    SourceFormat::GeoTiff,
+                )))
+            }
             #[cfg(not(feature = "geotiff"))]
             CoreFormat::GeoTiff => {
                 return Err(Error::UnsupportedFormat {
@@ -4085,6 +4104,33 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => undecodable_of(a.source.as_ref()),
+        }
+    }
+
+    /// What the reader found wrong in this file and read anyway: each
+    /// [`Finding`](crate::Finding) with the rule it broke, where, and what the
+    /// reader did (ADR-0022, #2003).
+    ///
+    /// Today that is a GeoTIFF's problems (`fieldglass_geotiff::Problem`):
+    /// a tag ignored or repaired, an IFD chain ended, byte counts computed,
+    /// entries or GeoKeys out of order. Every other format returns an empty
+    /// list until its reader reports findings, which ADR-0022 schedules
+    /// format by format, starting with GRIB2 (#2004); an empty list does not
+    /// yet mean the file broke no rule.
+    ///
+    /// In the order the reader met them, and at most
+    /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of one rule:
+    /// the last of those counts the rest in
+    /// [`Finding::unlisted`](crate::Finding::unlisted). Built when asked,
+    /// from what the reader kept on open. **Never an error.**
+    pub fn findings(&self) -> Vec<crate::Finding> {
+        match &self.reader {
+            #[cfg(feature = "grib1")]
+            Reader::Grib1(_) => Vec::new(),
+            #[cfg(feature = "grib2")]
+            Reader::Grib2(_) => Vec::new(),
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+            Reader::Arrays(a) => findings_of(a.source.as_ref()),
         }
     }
 

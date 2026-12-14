@@ -151,8 +151,21 @@ impl Built {
     }
 }
 
-/// Lay out a file with these IFDs, chained in order.
+/// Lay out a file with these IFDs, chained in order, each IFD's entries
+/// sorted by tag as TIFF asks (a stable sort, so a tag given twice keeps its
+/// order). [`Built::entries`] stays indexed by the order the entries were
+/// given.
 pub(crate) fn build(spec: Spec, ifds: &[Vec<E>]) -> Built {
+    lay_out(spec, ifds, true)
+}
+
+/// As [`build`], with each IFD's entries in the order given, sorted or not.
+#[allow(dead_code)] // Not every test binary builds an unsorted file.
+pub(crate) fn build_as_given(spec: Spec, ifds: &[Vec<E>]) -> Built {
+    lay_out(spec, ifds, false)
+}
+
+fn lay_out(spec: Spec, ifds: &[Vec<E>], sort: bool) -> Built {
     let mut b = Built {
         bytes: Vec::new(),
         spec,
@@ -194,10 +207,15 @@ pub(crate) fn build(spec: Spec, ifds: &[Vec<E>]) -> Built {
         b.bytes
             .resize(at + count_len + entries.len() * entry_len + next_len, 0);
         b.put(at, entries.len() as u64, count_len);
-        let mut positions = Vec::new();
-        for (i, entry) in entries.iter().enumerate() {
-            let pos = at + count_len + i * entry_len;
-            positions.push(pos);
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        if sort {
+            order.sort_by_key(|&i| entries[i].tag);
+        }
+        let mut positions = vec![0; entries.len()];
+        for (slot, &given) in order.iter().enumerate() {
+            let entry = &entries[given];
+            let pos = at + count_len + slot * entry_len;
+            positions[given] = pos;
             b.put(pos, u64::from(entry.tag), 2);
             b.put(pos + 2, u64::from(entry.kind), 2);
             let count_field = if spec.big { 8 } else { 4 };

@@ -22,10 +22,11 @@
 //!
 //! The readers get their bytes and check them with these.
 //!
-//! - [`error`], error types and helpers. Currently only has
-//!   [`FieldglassError`], plus [`printable_bytes`], which turns raw bytes into
-//!   readable text for an error message, and [`quoted`], which does the same
-//!   for a name.
+//! - [`error`], error types and helpers: [`FieldglassError`], plus
+//!   [`printable_bytes`], which turns raw bytes into readable text for an
+//!   error message, [`quoted`], which does the same for a name, and the
+//!   [`Rule`], [`Reference`] and [`Finding`] a reader reports when it refuses or repairs
+//!   input.
 //! - [`bytes`], traits a host implements to hand over a file or a store, and
 //!   the types and helpers readers use to read and search through them.
 //! - [`bits`], a bit reader that reads values of any bit width from packed
@@ -242,7 +243,10 @@ pub use detect::Format;
 pub use detect::detect_format;
 pub use detect::detect_from_bytes;
 pub use detect::{DETECT_WINDOW, HDF5_SIGNATURE, HDF5_SIGNATURE_OFFSETS, find_hdf5_signature};
-pub use error::{FieldglassError, FieldglassErrorLocation, printable_bytes, quoted};
+pub use error::{
+    FINDINGS_PER_RULE, FieldglassError, FieldglassErrorLocation, Finding, ReaderAction, Reference,
+    Rule, Severity, capped, listed, printable_bytes, quoted,
+};
 pub use global_grid::{GlobalGrid, SynthesizedField};
 #[cfg(feature = "render")]
 pub use overlay::{ProjectedPolylines, SourceOverlayTarget, project_polylines};

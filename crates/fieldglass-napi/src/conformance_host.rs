@@ -202,6 +202,11 @@ const SKIPPED: &[(Op, &str)] = &[
         Op::PaletteDisplay,
         "napi has no palette-as-data operation, for a display grid or any other",
     ),
+    (
+        Op::Findings,
+        "the Handle does not bind `Session::findings` yet (ADR-0022): a method both hosts \
+         share is added to `tools/check_js_api.py`'s SHARED list first",
+    ),
 ];
 
 /// Read a fixture the way the suite names one: relative to `crates/`.
