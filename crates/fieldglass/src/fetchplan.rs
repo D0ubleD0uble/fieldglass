@@ -2658,7 +2658,7 @@ mod tests {
             size_label: None,
             truncation: None,
             counts_disagree: None,
-            not_placed: None,
+            placement_refusal: None,
             grid_turned: None,
             ensemble_member: None,
             derived_forecast: None,

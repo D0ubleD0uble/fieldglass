@@ -1358,6 +1358,32 @@ pub fn cases() -> Vec<Case> {
         }
     }
 
+    // A HEALPix message whose placement is refused (#2119): message 0 codes
+    // `Lo` missing and message 1 states a grid point position code table 3.8
+    // reserves, so both are `refused`; message 2 states position 0, which the
+    // table defines and this build does not place, so it is `unsupported`.
+    // Each carries `placementRefusal`, and `decode` refuses each with it. A
+    // host that dropped the key, or did not pass `refused` through, is red
+    // here.
+    for index in 0..3u32 {
+        for (op, name) in [
+            (Op::Message, "message"),
+            (Op::MessageListing, "message_listing"),
+            (Op::Decode, "decode"),
+        ] {
+            out.push(Case {
+                id: format!("healpix_refused/{index}/{name}"),
+                fixture: format!("{G2}healpix_n4_ring_refused.grib2"),
+                op,
+                args: Args {
+                    index,
+                    dtype: (op == Op::Decode).then_some(Dtype::Auto),
+                    ..Args::default()
+                },
+            });
+        }
+    }
+
     let latlon = format!("{G2}regular_latlon_surface.grib2");
     // The range a render and a palette report (#1156), off the automatic
     // default: both ends inside the data, so cells clamp at each end and the
@@ -3475,9 +3501,10 @@ mod tests {
         let listings = recorded_of(&suite, Op::MessageListing);
         assert_eq!(
             listings.len(),
-            21,
+            24,
             "a listing per GRIB subject, the band-limited spectral one, two derived forecasts \
-             (#1850), two refusals, and two turned HEALPix grids (#2103)"
+             (#1850), two refusals, two turned HEALPix grids (#2103), and three HEALPix \
+             grids whose placement is refused (#2119)"
         );
         let mut failures = Vec::new();
         let (mut against_message, mut reduced) = (0usize, 0usize);
@@ -3509,8 +3536,9 @@ mod tests {
         );
         assert_eq!(
             against_message,
-            // The band-limited spectral one, and the two turned HEALPix grids.
-            SUBJECTS.len() + SUBJECTS_G1.len() + SUBJECTS_ATTACHED.len() + 3,
+            // The band-limited spectral one, the two turned HEALPix grids, and
+            // the three whose placement is refused (#2119).
+            SUBJECTS.len() + SUBJECTS_G1.len() + SUBJECTS_ATTACHED.len() + 6,
             "listings held to a recorded message"
         );
         assert_eq!(
