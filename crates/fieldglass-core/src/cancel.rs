@@ -191,6 +191,8 @@ mod tests {
         });
     }
 
+    // A panic aborts on wasm32-wasip1, so there is nothing to catch there.
+    #[cfg(panic = "unwind")]
     #[test]
     fn a_panic_inside_a_scope_restores_the_outer_flag() {
         let flag = CancelFlag::new();
