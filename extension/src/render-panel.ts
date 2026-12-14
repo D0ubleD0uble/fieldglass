@@ -10,7 +10,8 @@
 
 import * as vscode from "vscode";
 
-import { escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags } from "./html";
+import { CODICON_FONT_CSS, codiconContent } from "./codicons";
+import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
 import { INVENTORY_CSS } from "./inventory";
 import type { PickerColormap } from "./color-tables";
 import type { ViewSource } from "./webview/render-panel/view-record";
@@ -898,6 +899,8 @@ export function renderImagePanelHtml(
     `script-src 'nonce-${cspNonce}'`,
     `style-src ${webview.cspSource} 'unsafe-inline'`,
     `img-src ${webview.cspSource} blob: data:`,
+    // The codicon font (#1056), from the folder the page's script comes from.
+    `font-src ${webview.cspSource}`,
   ].join("; ");
   // A panel written while it waits for a message (#959) or a variable (#1230)
   // to be picked names none, in the heading and in what the PNG export would
@@ -988,6 +991,8 @@ export function renderImagePanelHtml(
       padding: 1.5rem;
       margin: 0;
     }
+${THEME_CONTROLS_CSS}
+${codiconStyles(webview)}
     /* The map-first layout (#1054): the map and its color bar under a
        header of fixed height, the status lines and the plots under the map,
        and the controls in a drawer on the right. A panel too narrow for the
@@ -1035,19 +1040,20 @@ export function renderImagePanelHtml(
     /* Closed, the drawer is its button, and the map takes the room. */
     .drawer.closed { width: auto; }
     .drawer-head { display: flex; justify-content: flex-end; }
-    #drawer-toggle::after { content: ' ›'; }
-    #drawer-toggle[aria-expanded="false"]::after { content: ' ‹'; }
+    /* The way the drawer goes: a codicon chevron (#1056). */
+    #drawer-toggle::after { content: ${codiconContent("chevron-right")}; ${CODICON_FONT_CSS} margin-left: 0.25em; }
+    #drawer-toggle[aria-expanded="false"]::after { content: ${codiconContent("chevron-left")}; }
     @container panel (max-width: 40rem) {
       .panel-grid { grid-template-columns: minmax(0, 1fr); }
       .drawer, .drawer.closed { position: static; width: auto; max-height: none; overflow: visible; }
       .drawer-head { justify-content: flex-start; }
-      #drawer-toggle::after { content: ' ▾'; }
-      #drawer-toggle[aria-expanded="false"]::after { content: ' ▸'; }
+      #drawer-toggle::after { content: ${codiconContent("chevron-down")}; }
+      #drawer-toggle[aria-expanded="false"]::after { content: ${codiconContent("chevron-right")}; }
     }
     /* One disclosure per group of controls. A section with nothing to show
        for this panel is not drawn: every row in it hidden, or, with nothing
        drawn, every row that acts on a drawn field put away (#1426). */
-    .drawer-section { border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35)); padding-top: 0.3rem; width: 100%; }
+    .drawer-section { border-top: 1px solid var(--vscode-panel-border); padding-top: 0.3rem; width: 100%; }
     .drawer-section:first-of-type { border-top: none; padding-top: 0; }
     .drawer-section > summary {
       cursor: pointer;
@@ -1092,11 +1098,11 @@ export function renderImagePanelHtml(
       white-space: normal;
       line-height: normal;
       background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
     }
     .picker-note { display: block; color: var(--vscode-descriptionForeground); font-size: 0.8rem; margin-top: 0.25rem; }
     /* A color range Rust refused (#1155): the field it names, and why. */
-    input[aria-invalid="true"] { outline: 1px solid var(--vscode-inputValidation-errorBorder, #be1100); outline-offset: -1px; }
+    input[aria-invalid="true"] { outline: 1px solid var(--vscode-inputValidation-errorBorder); outline-offset: -1px; }
     #range-note { color: var(--vscode-errorForeground); }
     /* The status line and the probe readout hold one line's height (1lh)
        empty or full, so neither moves the map when a render clears or
@@ -1105,7 +1111,7 @@ export function renderImagePanelHtml(
     #status { font-size: 0.85rem; margin-bottom: 0.75rem; min-height: 1lh; }
     .contour-status {
       font-size: 0.85rem;
-      color: var(--vscode-editorWarning-foreground, #cca700);
+      color: var(--vscode-editorWarning-foreground);
       margin-top: -0.5rem;
       margin-bottom: 0.5rem;
     }
@@ -1123,7 +1129,7 @@ export function renderImagePanelHtml(
        the Vectors row (#1843). Out of the flow rather than display: none, so
        the live notes stay where a screen reader listens for them. */
     .toolbar fieldset > .picker-note:empty { position: absolute; margin: 0; }
-    #export-status.failed { color: var(--vscode-editorWarning-foreground, #cca700); }
+    #export-status.failed { color: var(--vscode-editorWarning-foreground); }
     /* Room for both lines, the reading and how it was obtained (#1973), so
        the first click does not push the plots down. */
     .probe-readout {
@@ -1143,7 +1149,7 @@ export function renderImagePanelHtml(
       width: 100%;
       height: 160px;
       margin-top: 0.35rem;
-      border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+      border: 1px solid var(--vscode-panel-border);
       color: var(--vscode-charts-blue, var(--vscode-foreground));
     }
     .line-plot .rule { stroke: var(--vscode-descriptionForeground, currentColor); stroke-dasharray: 3 3; opacity: 0.7; }
@@ -1181,6 +1187,9 @@ export function renderImagePanelHtml(
     /* The three buttons wrap among themselves where the row is too narrow for
        them side by side, rather than run past the toolbar's edge (#1841). */
     .zoom-buttons { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; max-width: 100%; margin-left: 0.5rem; white-space: nowrap; }
+    /* A button that is a codicon (#1056): the icon in the middle of it, the
+       button the width of the transport buttons. */
+    .icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; vertical-align: middle; }
     /* Bounds' Manual fields show on Manual. A wheel or a drag ticks Manual
        and shows them in the middle of the gesture (#1228); they are in the
        drawer, beside or under the map, so the map stays where it is when
@@ -1194,7 +1203,7 @@ export function renderImagePanelHtml(
        Whether both pairs fit is measured, not assumed (the page's font sets
        it): the script sets --bounds-need to their least width and the
        paged class when the line is narrower. The line sits in a wrapper
-       that takes its place in the row and draws a ‹ or › in the clear end
+       that takes its place in the row and draws a chevron in the clear end
        of a page while there is more that way: on the line itself the mask
        would erase it and it would scroll away. */
     .bounds-wrap {
@@ -1215,8 +1224,9 @@ export function renderImagePanelHtml(
     }
     .bounds-wrap::before { left: 0.3rem; }
     .bounds-wrap::after { right: 0.3rem; }
-    .bounds-wrap:has(> #bounds-manual-fields.fade-left:not([hidden]))::before { content: '‹'; }
-    .bounds-wrap:has(> #bounds-manual-fields.fade-right:not([hidden]))::after { content: '›'; }
+    .bounds-wrap::before, .bounds-wrap::after { ${CODICON_FONT_CSS} }
+    .bounds-wrap:has(> #bounds-manual-fields.fade-left:not([hidden]))::before { content: ${codiconContent("chevron-left")}; }
+    .bounds-wrap:has(> #bounds-manual-fields.fade-right:not([hidden]))::after { content: ${codiconContent("chevron-right")}; }
     #bounds-manual-fields {
       display: flex;
       flex: 1 1 auto;
@@ -1274,9 +1284,9 @@ export function renderImagePanelHtml(
       top: 0;
       padding: 0.3rem 0.5rem;
       font-size: 0.85rem;
-      color: var(--vscode-editorWarning-foreground, #cca700);
+      color: var(--vscode-editorWarning-foreground);
       background: var(--vscode-editor-background);
-      border: 1px solid var(--vscode-editorWarning-foreground, #cca700);
+      border: 1px solid var(--vscode-editorWarning-foreground);
       pointer-events: none;
     }
     canvas#overlay {
@@ -1406,12 +1416,10 @@ export function renderImagePanelHtml(
     /* As specific as the number-field rule below, which would otherwise make
        every line weight 7rem wide (#1429). */
     .toolbar input[type="number"].layer-width { width: 3.5rem; }
+    /* Framed and filled as every color well is (THEME_CONTROLS_CSS). */
     .toolbar .layer-color {
       width: 1.6rem;
       height: 1.3rem;
-      padding: 0;
-      border: 1px solid var(--vscode-panel-border);
-      background: none;
     }
     /* A number box gives up width before it runs past its row: at VS Code's
        narrowest editor width the contour interval box ended 15 px past the
@@ -1473,9 +1481,8 @@ export function renderImagePanelHtml(
     .compare-b {
       padding: 0.15rem 0.5rem;
       border: 1px solid var(--vscode-contrastBorder, transparent);
-      border-left: 3px solid var(--vscode-charts-orange, #d18616);
-      background: rgba(209, 134, 22, 0.16);
-      background: color-mix(in srgb, var(--vscode-charts-orange, #d18616) 16%, transparent);
+      border-left: 3px solid var(--vscode-charts-orange);
+      background: color-mix(in srgb, var(--vscode-charts-orange) 16%, transparent);
     }
     /* A range input is ~129 px wide of its own accord, which in a panel under
        about 330 px pushed the number box and everything after it off the
@@ -1581,7 +1588,11 @@ export function renderImagePanelHtml(
       animation: busy-run 1.2s linear infinite;
     }
     @keyframes busy-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    /* Still, as a full bar, where motion is to be kept down: the system's
+       setting, or VS Code's own (workbench.reduceMotion), which a page sees
+       as the body's vscode-reduce-motion class (#1056). */
     @media (prefers-reduced-motion: reduce) { .busy-bar::after { animation: none; width: 100%; } }
+    body.vscode-reduce-motion .busy-bar::after { animation: none; width: 100%; }
     /* The transport buttons hold drawn icons (#1042), not font glyphs, so
        every icon is the same size and sits in the middle of its button. Play
        holds both play and pause and shows one, so it keeps its size as they
@@ -1739,8 +1750,8 @@ ${drawerSectionOpen("projection")}
       <label><input type="radio" name="bounds-mode" value="auto" checked> Auto</label>
       <label><input type="radio" name="bounds-mode" value="manual"> Manual</label>
       <span class="zoom-buttons" title="Scroll over the map to zoom, drag it to pan">
-        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-        <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" id="zoom-in" class="icon-button" aria-label="Zoom in"><span class="codicon codicon-zoom-in" aria-hidden="true"></span></button>
+        <button type="button" id="zoom-out" class="icon-button" aria-label="Zoom out"><span class="codicon codicon-zoom-out" aria-hidden="true"></span></button>
         <button type="button" id="zoom-reset">Reset view</button>
       </span>
       <span class="bounds-wrap" id="bounds-wrap"><span id="bounds-manual-fields" hidden>
