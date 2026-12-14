@@ -26,7 +26,7 @@ use fieldglass_core::array::{ArraySource, Group, LeftOut, UnreadAttributeNames};
 use fieldglass_core::bytes::ByteSource;
 
 use crate::geometry::DatasetView;
-use crate::hdf5::dimensions::{AttributesNotRead, UnsupportedVariable};
+use crate::hdf5::dimensions::AttributesNotRead;
 use crate::reader::NetcdfReader;
 
 /// A name as [`NetcdfArrays`] presents it: the view's, less a leading `/`.
@@ -126,7 +126,7 @@ impl<S: ByteSource, R: Borrow<NetcdfReader<S>>, V: Borrow<DatasetView>> NetcdfAr
             global,
             variables,
             names,
-            undecodable,
+            extra,
         } = unread;
         self.unread = AttributesNotRead {
             global,
@@ -138,15 +138,11 @@ impl<S: ByteSource, R: Borrow<NetcdfReader<S>>, V: Borrow<DatasetView>> NetcdfAr
                 .into_iter()
                 .map(|(name, lost)| (presented_name(&name).to_string(), lost))
                 .collect(),
-            undecodable: undecodable.map(|list| {
-                Box::new(
-                    list.into_iter()
-                        .map(|v| UnsupportedVariable {
-                            name: presented_name(&v.name).to_string(),
-                            ..v
-                        })
-                        .collect(),
-                )
+            extra: extra.map(|mut extra| {
+                for v in &mut extra.undecodable {
+                    v.name = presented_name(&v.name).to_string();
+                }
+                extra
             }),
         };
         self

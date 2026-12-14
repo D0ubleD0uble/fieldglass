@@ -2531,6 +2531,23 @@ netcdf/netcdf4_dimscale.nc#temperature	combine/a_minus_b/render/source/nearest	o
 netcdf/netcdf4_dimscale.nc#temperature	meta	family=latlon ni=4 nj=3 reprojectable=true supports=contours,vectors,long_csv,zonal_mean,bilinear,source_view	4ffe120ce1640f63
 netcdf/netcdf4_dimscale.nc#temperature	render/equirectangular/nearest	ok w=720 h=540 opaque=388800	afb5ea18c163dd3c
 netcdf/netcdf4_dimscale.nc#temperature	render/source/nearest	ok w=4 h=3 opaque=12	e2e879f6ca5b2244
+netcdf/netcdf4_group_layouts.nc	file	parsed=true fields=4	fc2e3c9795c3162b
+netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
+netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
+netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_group_layouts.nc#/forecast/surface/elevation	render/source/nearest	ok w=8 h=6 opaque=48	a8ab633ceef054f0
+netcdf/netcdf4_group_layouts.nc#/forecast/t2m	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
+netcdf/netcdf4_group_layouts.nc#/forecast/t2m	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
+netcdf/netcdf4_group_layouts.nc#/forecast/t2m	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_group_layouts.nc#/forecast/t2m	render/source/nearest	ok w=8 h=6 opaque=48	d6a32d539e7300e0
+netcdf/netcdf4_group_layouts.nc#contig	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
+netcdf/netcdf4_group_layouts.nc#contig	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
+netcdf/netcdf4_group_layouts.nc#contig	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_group_layouts.nc#contig	render/source/nearest	ok w=8 h=6 opaque=48	975fafc1ba366671
+netcdf/netcdf4_group_layouts.nc#field	combine/a_minus_b/render/source/nearest	ok w=8 h=6 opaque=48	44b98f3d44cb7880
+netcdf/netcdf4_group_layouts.nc#field	meta	family=source ni=8 nj=6 reprojectable=false supports=source_view	bc0a22be9660ea6f
+netcdf/netcdf4_group_layouts.nc#field	render/equirectangular/nearest	err: reprojection not yet supported for grid type "source"	e381dbda1380bd95
+netcdf/netcdf4_group_layouts.nc#field	render/source/nearest	ok w=8 h=6 opaque=48	8093e88ed2174c29
 netcdf/netcdf4_grouped.nc	file	parsed=true fields=4	fc2e3c9795c3162b
 netcdf/netcdf4_grouped.nc#/PRODUCT/SUPPORT_DATA/surface_altitude	combine/a_minus_b/render/source/nearest	ok w=4 h=3 opaque=12	293500853e743c4e
 netcdf/netcdf4_grouped.nc#/PRODUCT/SUPPORT_DATA/surface_altitude	meta	family=source ni=4 nj=3 reprojectable=false supports=source_view	ccae335d28363df1

@@ -4,7 +4,9 @@
 
 use crate::classic::{self, ClassicHeader};
 use crate::geometry::{DatasetView, VarView};
+use crate::groups::NetcdfGroup;
 use crate::hdf5::{self, Hdf5Probe};
+use crate::storage::{FetchPlan, VariableStorage};
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::CfUnpacking;
 use fieldglass_core::bytes::ByteSource;
@@ -263,6 +265,167 @@ impl<S: ByteSource> NetcdfReader<S> {
                 Ok(shape.dataspace.dims)
             }
         }
+    }
+
+    /// Every group in the file with its own attributes (#2059): the root
+    /// first, as `/`, then each nested NetCDF-4 group by its full path
+    /// (`/PRODUCT`, `/PRODUCT/SUPPORT_DATA`), depth first with each group's
+    /// children in name order, the order [`Self::decode_variable_raw`]
+    /// numbers the variables in. A classic file has the root group alone,
+    /// holding its global attributes.
+    ///
+    /// The root's attributes are the view's
+    /// [`global_attrs`](DatasetView::global_attrs), and its
+    /// [`attributes_not_read`](NetcdfGroup::attributes_not_read) is what
+    /// [`AttributesNotRead::global`](hdf5::dimensions::AttributesNotRead::global)
+    /// says. A group reached by two hard links is listed once, under the path
+    /// it is first reached by.
+    ///
+    /// For a NetCDF-4 file this walks the group tree and reads each group's
+    /// attributes, which the view never reads but for the root's.
+    ///
+    /// # Errors
+    ///
+    /// For a NetCDF-4 file, where [`Self::hdf5_metadata`] fails to walk the
+    /// file: a group layout outside the decoded subset, a block two groups
+    /// share, or a listing past its caps. A group whose string attributes
+    /// do not fit the listing's text budget, or are damaged, is listed
+    /// without them, and says so.
+    pub fn groups(&self) -> Result<Vec<NetcdfGroup>, FieldglassError> {
+        match &self.backing {
+            NetcdfBacking::Classic(header) => Ok(vec![NetcdfGroup::new(
+                "/".to_string(),
+                header
+                    .global_attributes
+                    .iter()
+                    .map(crate::geometry::classic_attribute)
+                    .collect(),
+                None,
+            )]),
+            NetcdfBacking::Hdf5(probe) => {
+                let file = probe.addressed(&self.source);
+                Ok(hdf5::dimensions::group_listing(&file, probe)?
+                    .into_iter()
+                    .map(|(path, attributes, not_read)| {
+                        NetcdfGroup::new(
+                            path,
+                            attributes
+                                .iter()
+                                .map(crate::geometry::hdf5_attribute)
+                                .collect(),
+                            not_read,
+                        )
+                    })
+                    .collect())
+            }
+        }
+    }
+
+    /// How variable `var_index` is stored (#2059): its current and maximum
+    /// shapes, with each unlimited axis marked, its layout (contiguous,
+    /// chunked with the chunk shape, compact, or a classic record
+    /// variable's interleaved slabs), and the filters its chunks pass
+    /// through, by id and name.
+    ///
+    /// Read from the variable's header alone, without its data, and for any
+    /// variable the index names, a NetCDF-4 dataset left out of the view for
+    /// its datatype included
+    /// ([`UnsupportedVariable::decode_index`](hdf5::dimensions::UnsupportedVariable::decode_index)).
+    ///
+    /// # Errors
+    ///
+    /// An index past the variable count, and a layout this reader does not
+    /// decode, which a read of the variable refuses too.
+    pub fn variable_storage(&self, var_index: usize) -> Result<VariableStorage, FieldglassError> {
+        match &self.backing {
+            NetcdfBacking::Classic(header) => classic::variable_storage(header, var_index),
+            NetcdfBacking::Hdf5(probe) => {
+                let file = probe.addressed(&self.source);
+                let addr = hdf5_dataset_address(&file, probe, var_index)?;
+                let (dataspace, layout, pipeline) = hdf5::dataset::storage(&file, addr, probe)?;
+                Ok(crate::storage::hdf5_storage(dataspace, &layout, pipeline))
+            }
+        }
+    }
+
+    /// The byte ranges [`Self::decode_variable_raw`] fetches for variable
+    /// `var_index` (#2059), in the order it fetches them: the batch it hands
+    /// to [`ByteSource::prefetch`] before it reads.
+    ///
+    /// Built by the same planner as the read. A classic fixed variable is one
+    /// range and a record variable one range per record; a NetCDF-4 dataset
+    /// is its contiguous run, or one range per distinct stored chunk. A
+    /// compact dataset, or storage nothing was written to, fetches nothing.
+    /// Every range lies inside the source: the plan is refused where the read
+    /// would refuse a range past its end.
+    ///
+    /// A NetCDF-4 plan walks the variable's header and chunk index, which a
+    /// read reads first, through the source: the plan is of the data, not of
+    /// that metadata. A read fetches this plan less any chunk the file's memo
+    /// still holds decompressed from an earlier read.
+    ///
+    /// # Errors
+    ///
+    /// Where the read refuses before it fetches: an index past the variable
+    /// count, a text variable, a whole variable past the read budget, a
+    /// layout or chunk index the read refuses, and attributes the read can't
+    /// list for the variable's fill values. A filter this build does not
+    /// decode is not refused: the read fetches these bytes, then refuses
+    /// ([`AttributesNotRead::undecodable`](hdf5::dimensions::AttributesNotRead::undecodable)
+    /// names those variables).
+    pub fn fetch_plan(&self, var_index: usize) -> Result<FetchPlan, FieldglassError> {
+        self.plan(var_index, None)
+    }
+
+    /// The byte ranges [`Self::decode_region_raw`] fetches for `region` of
+    /// variable `var_index` (#2059), in the order it fetches them: one
+    /// half-open element range per dimension, in declared order.
+    ///
+    /// [`Self::fetch_plan`] for part of a variable, by the planner the region
+    /// read uses: a classic variable's runs, or a NetCDF-4 dataset's runs or
+    /// the distinct stored chunks the region overlaps. What a host reading a
+    /// slice over a transport fetches, so it can fetch it first, or say what
+    /// the slice will cost.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::fetch_plan`], and as [`Self::decode_region_raw`] refuses a
+    /// region: the wrong rank, past the variable's shape, or of more than
+    /// [`fieldglass_core::MAX_FIELD_POINTS`] elements.
+    pub fn region_fetch_plan(
+        &self,
+        var_index: usize,
+        region: &[std::ops::Range<u64>],
+    ) -> Result<FetchPlan, FieldglassError> {
+        self.plan(var_index, Some(region))
+    }
+
+    /// [`Self::fetch_plan`] (`region` is `None`) or [`Self::region_fetch_plan`].
+    fn plan(
+        &self,
+        var_index: usize,
+        region: Option<&[std::ops::Range<u64>]>,
+    ) -> Result<FetchPlan, FieldglassError> {
+        let ranges = match &self.backing {
+            NetcdfBacking::Classic(header) => match region {
+                None => classic::fetch_plan(header, var_index, self.source.size())?,
+                Some(region) => {
+                    classic::region_fetch_plan(header, var_index, region, self.source.size())?
+                }
+            },
+            NetcdfBacking::Hdf5(probe) => {
+                let file = probe.addressed(&self.source);
+                let addr = hdf5_dataset_address(&file, probe, var_index)?;
+                let ranges = hdf5::values::dataset_plan(&file, addr, probe, region)?;
+                // The read fetches through the superblock-relative view, so
+                // its ranges are moved by the base address to be the file's.
+                ranges
+                    .into_iter()
+                    .map(|r| file.absolute(r))
+                    .collect::<Result<_, _>>()?
+            }
+        };
+        Ok(FetchPlan::new(ranges))
     }
 
     /// The neutral [`DatasetView`] of this file's dimensions, variables, and

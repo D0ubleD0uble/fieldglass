@@ -7,6 +7,8 @@
 use super::Hdf5Probe;
 use super::dataspace::{self, Dataspace};
 use super::datatype::{self, Datatype};
+use super::filter::FilterPipeline;
+use super::layout::{self, DataLayout};
 use super::object_header::ObjectHeader;
 use fieldglass_core::FieldglassError;
 use fieldglass_core::array::LeftOutCause;
@@ -15,6 +17,8 @@ use std::sync::Arc;
 
 const MSG_DATASPACE: u16 = 0x0001;
 const MSG_DATATYPE: u16 = 0x0003;
+const MSG_DATA_LAYOUT: u16 = 0x0008;
+const MSG_FILTER_PIPELINE: u16 = 0x000B;
 
 /// The decoded shape and element type of a dataset.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +64,42 @@ pub(crate) fn describe_with_header<S: ByteSource + ?Sized>(
         datatype,
     };
     Ok((shape, header))
+}
+
+/// The dataset's storage, read from its header alone (#2059): its dataspace,
+/// its data layout, and its filter pipeline, empty when it has none.
+///
+/// Errors where a read of the dataset would refuse its layout: a layout
+/// message version or class this reader does not decode, or one that does
+/// not parse.
+pub(crate) fn storage<S: ByteSource + ?Sized>(
+    source: &S,
+    object_header_address: u64,
+    probe: &Hdf5Probe,
+) -> Result<(Dataspace, DataLayout, FilterPipeline), FieldglassError> {
+    let header = probe.header(source, object_header_address)?;
+    let body = |msg_type: u16| {
+        header
+            .messages
+            .iter()
+            .find(|m| m.msg_type == msg_type)
+            .map(|m| m.body.as_slice())
+    };
+    let dataspace = dataspace::decode(
+        body(MSG_DATASPACE)
+            .ok_or_else(|| FieldglassError::Parse("dataset has no dataspace message".into()))?,
+        probe.length_size,
+    )?;
+    let layout = layout::decode(
+        body(MSG_DATA_LAYOUT)
+            .ok_or_else(|| FieldglassError::Parse("dataset has no data layout".into()))?,
+        probe,
+    )?;
+    let pipeline = match body(MSG_FILTER_PIPELINE) {
+        Some(b) => FilterPipeline::decode(b)?,
+        None => FilterPipeline::default(),
+    };
+    Ok((dataspace, layout, pipeline))
 }
 
 /// Why [`describe`] declined the dataset at `object_header_address` as

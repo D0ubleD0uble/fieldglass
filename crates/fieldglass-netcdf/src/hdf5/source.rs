@@ -80,7 +80,7 @@ impl<S: ByteSource> Addressed<S> {
 
     /// The file offset `range` covers. An address past the end of the address
     /// space is refused, as a range past the file's end would be.
-    fn absolute(&self, range: ByteRange) -> Result<ByteRange, FieldglassError> {
+    pub(crate) fn absolute(&self, range: ByteRange) -> Result<ByteRange, FieldglassError> {
         let start = range.start.checked_add(self.base).ok_or_else(|| {
             FieldglassError::Parse(format!(
                 "HDF5 address {} runs past the address space",

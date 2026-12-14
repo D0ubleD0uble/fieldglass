@@ -32,6 +32,31 @@ use fieldglass_core::cf::AxisKind;
 /// under any rounding format, and the display text of a `float` is its 32-bit
 /// shortest form, which is not the value the data is compared against once
 /// widened.
+/// A classic attribute in core's model, as [`DatasetView::from_classic`]
+/// holds it.
+pub(crate) fn classic_attribute(a: &crate::classic::ClassicAttribute) -> Attribute {
+    model_attribute(&a.name, a.nc_type, &a.value, &a.values)
+}
+
+/// An HDF5 attribute in core's model, as [`DatasetView::from_hdf5`] holds it.
+///
+/// Several strings are opaque, kept as the elements `ncdump` prints, each
+/// quoted and joined by `", "` with no brackets: the model's text is one
+/// string as the file stores it, and the model has no list of them (#1549). A
+/// one-element array is plain text, as netCDF4-python reads it. (The Zarr
+/// reader differs: a list of one string is read as that string only for
+/// `units` and `calendar`; any other list there keeps its JSON, with brackets,
+/// whatever its length.)
+pub(crate) fn hdf5_attribute(a: &crate::hdf5::attribute::Hdf5Attribute) -> Attribute {
+    if a.is_string_array() {
+        return Attribute {
+            name: a.name.clone(),
+            value: AttributeValue::Opaque(a.value.clone()),
+        };
+    }
+    model_attribute(&a.name, a.datatype.nc_type, &a.value, &a.values)
+}
+
 fn model_attribute(name: &str, nc_type: NcType, text: &str, values: &[f64]) -> Attribute {
     if nc_type == NcType::Char {
         Attribute::text(name, text)
@@ -160,9 +185,7 @@ impl DatasetView {
     /// runtime length is taken from `numrecs`; all variables (coordinate
     /// variables included) keep their header order, which is the decode order.
     pub fn from_classic(header: &ClassicHeader) -> Self {
-        let attribute = |a: &crate::classic::ClassicAttribute| {
-            model_attribute(&a.name, a.nc_type, &a.value, &a.values)
-        };
+        let attribute = classic_attribute;
         let dims: Vec<Dimension> = header
             .dimensions
             .iter()
@@ -220,22 +243,7 @@ impl DatasetView {
     /// resolver reads a GOES scale factor small enough that any rounded
     /// rendering of it would mis-scale the whole grid.
     pub fn from_hdf5(meta: &Hdf5Metadata) -> Self {
-        // Several strings are opaque, kept as the elements `ncdump` prints,
-        // each quoted and joined by `", "` with no brackets: the model's text
-        // is one string as the file stores it, and the model has no list of
-        // them (#1549). A one-element array is plain text, as netCDF4-python
-        // reads it. (The Zarr reader differs: a list of one string is read as
-        // that string only for `units` and `calendar`; any other list there
-        // keeps its JSON, with brackets, whatever its length.)
-        let attribute = |a: &crate::hdf5::attribute::Hdf5Attribute| {
-            if a.is_string_array() {
-                return Attribute {
-                    name: a.name.clone(),
-                    value: AttributeValue::Opaque(a.value.clone()),
-                };
-            }
-            model_attribute(&a.name, a.datatype.nc_type, &a.value, &a.values)
-        };
+        let attribute = hdf5_attribute;
         let dims = meta
             .dimensions
             .iter()
