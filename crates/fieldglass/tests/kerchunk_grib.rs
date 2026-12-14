@@ -498,6 +498,94 @@ fn a_chunk_of_an_edition_this_build_cannot_read_is_refused_by_name() {
     }
 }
 
+/// The two grids whose rows scan east to west (Flag Table 3.4 bit 1), as
+/// `fieldglass-grib2`'s `tests/fixtures/NOTICE.md` records them: copies of
+/// `regular_latlon_surface.grib2` and `rotated_latlon_surface.grib2` with the
+/// bit set and the longitudes swapped, the values left as they were.
+#[cfg(feature = "grib2")]
+const EAST_TO_WEST: [(&str, &[u8], &[u8]); 2] = [
+    (
+        "i_negative_latlon.grib2",
+        include_bytes!("../../fieldglass-grib2/tests/fixtures/i_negative_latlon.grib2"),
+        include_bytes!("../../fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2"),
+    ),
+    (
+        "i_negative_rotated_latlon.grib2",
+        include_bytes!("../../fieldglass-grib2/tests/fixtures/i_negative_rotated_latlon.grib2"),
+        include_bytes!("../../fieldglass-grib2/tests/fixtures/rotated_latlon_surface.grib2"),
+    ),
+];
+
+/// A store of the arrays kerchunk's `scan_grib` writes for a projected grid,
+/// `t`, `latitude` and `longitude`, each one chunk of `rows` by `columns`
+/// that is `message`.
+#[cfg(feature = "grib2")]
+fn one_message_store(message: &[u8], rows: usize, columns: usize) -> Session {
+    let array = |var: &str| {
+        format!(
+            r#"{{"zarr_format": 2, "shape": [{rows}, {columns}], "chunks": [{rows}, {columns}],
+                "dtype": "<f8", "fill_value": null, "order": "C", "compressor": null,
+                "filters": [{{"id": "grib", "var": "{var}", "dtype": "float64"}}]}}"#
+        )
+        .into_bytes()
+    };
+    let mut objects = vec![(".zgroup".to_string(), br#"{"zarr_format": 2}"#.to_vec())];
+    for var in ["t", "latitude", "longitude"] {
+        objects.push((format!("{var}/.zarray"), array(var)));
+        objects.push((format!("{var}/0.0"), message.to_vec()));
+    }
+    Session::open_store(fieldglass_core::MemoryObjects::from_iter(objects))
+        .expect("the store opens")
+}
+
+/// A grid whose rows scan east to west reads its values as the message
+/// stores them, the order the contract states: the direction bits are not
+/// undone, so they are the source grid's values in the same places.
+#[cfg(feature = "grib2")]
+#[test]
+fn an_east_to_west_grid_reads_its_values_as_stored() {
+    for (name, message, source) in EAST_TO_WEST {
+        let session = one_message_store(message, 31, 16);
+        let through = read(&session, "t").unwrap_or_else(|e| panic!("{name}: {e}"));
+        let direct = |bytes: &[u8]| {
+            let session = Session::open(bytes.to_vec()).expect("the GRIB opens");
+            let field = session.decode(0, &f64_options()).expect("decodes");
+            field
+                .values
+                .to_f64()
+                .iter()
+                .zip(&field.mask)
+                .map(|(&v, &present)| (present == 1).then_some(v))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(through, direct(message), "{name}");
+        assert_eq!(
+            through,
+            direct(source),
+            "{name}: the values are the source's"
+        );
+    }
+}
+
+/// Its coordinates are refused, naming why, rather than placed west to
+/// east: `GridGeometry` places these families' columns west to east, so
+/// every point of a row but the first would be wrong.
+#[cfg(feature = "grib2")]
+#[test]
+fn an_east_to_west_grid_refuses_its_coordinates() {
+    for (name, message, _) in EAST_TO_WEST {
+        let session = one_message_store(message, 31, 16);
+        for coordinate in ["latitude", "longitude"] {
+            let err = read(&session, coordinate).expect_err("refused");
+            assert!(
+                err.message().contains("scans its rows east to west"),
+                "{name} {coordinate}: {}",
+                err.message()
+            );
+        }
+    }
+}
+
 /// Set the `grib` filter of array `name` in `doc` to `filter`, and its
 /// `.zarray` keys in `zarray` (merged).
 #[cfg(feature = "grib2")]
