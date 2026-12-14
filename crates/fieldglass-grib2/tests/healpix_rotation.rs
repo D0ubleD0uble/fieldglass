@@ -164,7 +164,7 @@ fn a_healpix_grid_that_cannot_be_placed_is_refused() {
         let kind = if damage {
             "parse error"
         } else {
-            "unsupported section"
+            "unsupported:"
         };
         assert!(err.starts_with(kind), "{what}: {err}");
         assert!(err.contains(names), "{what} must be named: {err}");
