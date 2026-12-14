@@ -1327,6 +1327,41 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
 
 ---
 
+## 21. The probe readout says how its value was obtained (#1973)
+
+The second line's text for every case is held by
+`extension/src/test/suite/probe-provenance.test.ts`, and the facts behind it
+by `crates/fieldglass/tests/probe_provenance.rs`. What no test sees is how the
+two lines read on the page.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`,
+`spectral_simple_t383.grib2`, `spectral_simple_t63.grib2` and
+`healpix_n4_ring.grib2`.**
+
+- [ ] **Each readout has a second line.** Click a point on each map. Under
+      the value, a line reads `nearest cell (i=…, j=…) · decoded`, then
+      `· synthesized at T359 of T383` (with the first line still ending
+      `… at full detail (T383)`), then `· synthesized at full detail (T63)`,
+      then `· resampled from HEALPix pixels`. The cell named is the one on
+      the first line's `grid i,j`. Failure looks like one line, a line cut
+      off or overlapping the controls below, or the plots jumping down on
+      the first click.
+- [ ] **Off the grid.** Open `eta_lambert_msg0.grib2`, draw it on the
+      equirectangular projection and click a corner outside the Lambert
+      grid: the line reads `outside the grid (no data)`.
+
+**`S: samples/mirs_swath.nc`.**
+
+- [ ] **A masked cell and a Compare map.** Click a point off the swath: the
+      line ends `· masked (no data)`. Turn Compare on with `TPW` against
+      `SIce` and click along the swath until the map is blank at a point
+      where one field has a value: the line names the side with no value,
+      `A decoded · B masked (no data)` or the other way round. Where both
+      have values it reads `A decoded · B decoded`. Failure looks like a
+      blank map point whose line says both sides are decoded.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

@@ -1118,14 +1118,17 @@ export function renderImagePanelHtml(
        the live notes stay where a screen reader listens for them. */
     .toolbar fieldset > .picker-note:empty { position: absolute; margin: 0; }
     #export-status.failed { color: var(--vscode-editorWarning-foreground, #cca700); }
+    /* Room for both lines, the reading and how it was obtained (#1973), so
+       the first click does not push the plots down. */
     .probe-readout {
       font-size: 0.85rem;
       font-variant-numeric: tabular-nums;
-      min-height: 1lh;
+      min-height: 2lh;
       margin-top: -0.5rem;
       margin-bottom: 0.5rem;
       color: var(--vscode-descriptionForeground, inherit);
     }
+    .probe-readout > span { display: block; }
     .plot-toggle { display: inline-block; font-size: 0.85rem; margin: 0 0.75rem 0.35rem 0; color: var(--vscode-descriptionForeground, inherit); }
     .line-panel { margin: 0 0 0.75rem; }
     .line-axis { font-size: 0.85rem; color: var(--vscode-descriptionForeground, inherit); }
