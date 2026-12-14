@@ -43,11 +43,19 @@
 //! ```
 
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::bytes::{ByteRange, ByteSource, ObjectSource, SourceIdentity};
 use crate::error::FieldglassError;
+
+/// `mutex`, locked. Every log here is pushed to or cleared whole, so a panic
+/// on another thread leaves it readable, and a test reads through a poisoned
+/// lock rather than failing on it.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Wraps any source and records what was asked of it.
 ///
@@ -68,18 +76,18 @@ use crate::error::FieldglassError;
 #[derive(Debug, Default)]
 pub struct Recording<S> {
     inner: S,
-    ranges: RefCell<Vec<ByteRange>>,
-    range_batches: RefCell<Vec<Vec<ByteRange>>>,
+    ranges: Mutex<Vec<ByteRange>>,
+    range_batches: Mutex<Vec<Vec<ByteRange>>>,
     /// How many reads had happened when each range batch arrived, so a read
     /// can be matched against the batches that came before it and no others.
-    ranges_before_batch: RefCell<Vec<usize>>,
-    keys: RefCell<Vec<String>>,
-    key_batches: RefCell<Vec<Vec<String>>>,
+    ranges_before_batch: Mutex<Vec<usize>>,
+    keys: Mutex<Vec<String>>,
+    key_batches: Mutex<Vec<Vec<String>>>,
     /// How many `get`s had happened when each key batch arrived.
-    keys_before_batch: RefCell<Vec<usize>>,
-    listings: RefCell<Vec<(String, Vec<String>)>>,
+    keys_before_batch: Mutex<Vec<usize>>,
+    listings: Mutex<Vec<(String, Vec<String>)>>,
     /// Every [`ObjectSource::get_range`], as its key and range.
-    key_ranges: RefCell<Vec<(String, ByteRange)>>,
+    key_ranges: Mutex<Vec<(String, ByteRange)>>,
 }
 
 impl<S> Recording<S> {
@@ -87,14 +95,14 @@ impl<S> Recording<S> {
     pub fn new(inner: S) -> Self {
         Self {
             inner,
-            ranges: RefCell::new(Vec::new()),
-            range_batches: RefCell::new(Vec::new()),
-            ranges_before_batch: RefCell::new(Vec::new()),
-            keys: RefCell::new(Vec::new()),
-            key_batches: RefCell::new(Vec::new()),
-            keys_before_batch: RefCell::new(Vec::new()),
-            listings: RefCell::new(Vec::new()),
-            key_ranges: RefCell::new(Vec::new()),
+            ranges: Mutex::new(Vec::new()),
+            range_batches: Mutex::new(Vec::new()),
+            ranges_before_batch: Mutex::new(Vec::new()),
+            keys: Mutex::new(Vec::new()),
+            key_batches: Mutex::new(Vec::new()),
+            keys_before_batch: Mutex::new(Vec::new()),
+            listings: Mutex::new(Vec::new()),
+            key_ranges: Mutex::new(Vec::new()),
         }
     }
 
@@ -105,7 +113,7 @@ impl<S> Recording<S> {
 
     /// Every range [`ByteSource::read`] was called with, in order.
     pub fn reads(&self) -> Vec<ByteRange> {
-        self.ranges.borrow().clone()
+        locked(&self.ranges).clone()
     }
 
     /// Every [`ByteSource::prefetch`] batch, in order.
@@ -115,14 +123,15 @@ impl<S> Recording<S> {
     /// range separately would make a remote source issue one request per
     /// section.
     pub fn prefetches(&self) -> Vec<Vec<ByteRange>> {
-        self.range_batches.borrow().clone()
+        locked(&self.range_batches).clone()
     }
 
     /// The reads that came after the first prefetch batch — a variable's
     /// stored data, as opposed to the traversal that located it.
     pub fn reads_after_batch(&self) -> Vec<ByteRange> {
-        match self.ranges_before_batch.borrow().first() {
-            Some(&mark) => self.ranges.borrow()[mark..].to_vec(),
+        let mark = locked(&self.ranges_before_batch).first().copied();
+        match mark {
+            Some(mark) => locked(&self.ranges)[mark..].to_vec(),
             None => Vec::new(),
         }
     }
@@ -134,31 +143,31 @@ impl<S> Recording<S> {
     /// times over one recording batches several times, and without this a read
     /// could not be told apart from one the *next* batch covered.
     pub fn reads_before_each_batch(&self) -> Vec<usize> {
-        self.ranges_before_batch.borrow().clone()
+        locked(&self.ranges_before_batch).clone()
     }
 
     /// Every key [`ObjectSource::get`] was called with, in order, including
     /// the ones the store did not hold.
     pub fn gets(&self) -> Vec<String> {
-        self.keys.borrow().clone()
+        locked(&self.keys).clone()
     }
 
     /// Every key and range [`ObjectSource::get_range`] was called with, in
     /// order (#1123): the part of an object a read took instead of the whole.
     pub fn range_gets(&self) -> Vec<(String, ByteRange)> {
-        self.key_ranges.borrow().clone()
+        locked(&self.key_ranges).clone()
     }
 
     /// Every [`ObjectSource::prefetch`] batch, in order.
     pub fn key_prefetches(&self) -> Vec<Vec<String>> {
-        self.key_batches.borrow().clone()
+        locked(&self.key_batches).clone()
     }
 
     /// For each [`key_prefetches`](Self::key_prefetches) batch, how many
     /// [`gets`](Self::gets) came before it: the key-side
     /// [`reads_before_each_batch`](Self::reads_before_each_batch).
     pub fn gets_before_each_batch(&self) -> Vec<usize> {
-        self.keys_before_batch.borrow().clone()
+        locked(&self.keys_before_batch).clone()
     }
 
     /// Every listing, as the prefix asked for and the keys that came back.
@@ -167,7 +176,7 @@ impl<S> Recording<S> {
     /// here: what a test is usually asking is how much of the store a walk
     /// made it enumerate, and that is the same question either way.
     pub fn listings(&self) -> Vec<(String, Vec<String>)> {
-        self.listings.borrow().clone()
+        locked(&self.listings).clone()
     }
 
     /// Every key any listing returned, deduplicated and sorted.
@@ -175,9 +184,7 @@ impl<S> Recording<S> {
     /// The one a walker is held to: a walk that lists a chunk key has made a
     /// bucket enumerate an array to find a metadata document.
     pub fn listed_keys(&self) -> Vec<String> {
-        let mut keys: Vec<String> = self
-            .listings
-            .borrow()
+        let mut keys: Vec<String> = locked(&self.listings)
             .iter()
             .flat_map(|(_, keys)| keys.iter().cloned())
             .collect();
@@ -188,14 +195,14 @@ impl<S> Recording<S> {
 
     /// Forget what has been asked of it, keeping the source.
     pub fn clear(&self) {
-        self.ranges.borrow_mut().clear();
-        self.range_batches.borrow_mut().clear();
-        self.ranges_before_batch.borrow_mut().clear();
-        self.keys.borrow_mut().clear();
-        self.key_batches.borrow_mut().clear();
-        self.keys_before_batch.borrow_mut().clear();
-        self.listings.borrow_mut().clear();
-        self.key_ranges.borrow_mut().clear();
+        locked(&self.ranges).clear();
+        locked(&self.range_batches).clear();
+        locked(&self.ranges_before_batch).clear();
+        locked(&self.keys).clear();
+        locked(&self.key_batches).clear();
+        locked(&self.keys_before_batch).clear();
+        locked(&self.listings).clear();
+        locked(&self.key_ranges).clear();
     }
 }
 
@@ -209,30 +216,27 @@ impl<S: ByteSource> ByteSource for Recording<S> {
     }
 
     fn prefetch(&self, ranges: &[ByteRange]) -> Result<(), FieldglassError> {
-        self.ranges_before_batch
-            .borrow_mut()
-            .push(self.ranges.borrow().len());
-        self.range_batches.borrow_mut().push(ranges.to_vec());
+        let reads = locked(&self.ranges).len();
+        locked(&self.ranges_before_batch).push(reads);
+        locked(&self.range_batches).push(ranges.to_vec());
         self.inner.prefetch(ranges)
     }
 
     fn read(&self, range: ByteRange) -> Result<Cow<'_, [u8]>, FieldglassError> {
-        self.ranges.borrow_mut().push(range);
+        locked(&self.ranges).push(range);
         self.inner.read(range)
     }
 }
 
 impl<O: ObjectSource> ObjectSource for Recording<O> {
     fn get(&self, key: &str) -> Result<Option<Cow<'_, [u8]>>, FieldglassError> {
-        self.keys.borrow_mut().push(key.to_string());
+        locked(&self.keys).push(key.to_string());
         self.inner.get(key)
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, FieldglassError> {
         let keys = self.inner.list(prefix)?;
-        self.listings
-            .borrow_mut()
-            .push((prefix.to_string(), keys.clone()));
+        locked(&self.listings).push((prefix.to_string(), keys.clone()));
         Ok(keys)
     }
 
@@ -241,19 +245,14 @@ impl<O: ObjectSource> ObjectSource for Recording<O> {
     /// not recorded doing a whole-store `list` this wrapper turned it into.
     fn list_children(&self, prefix: &str) -> Result<Vec<String>, FieldglassError> {
         let keys = self.inner.list_children(prefix)?;
-        self.listings
-            .borrow_mut()
-            .push((prefix.to_string(), keys.clone()));
+        locked(&self.listings).push((prefix.to_string(), keys.clone()));
         Ok(keys)
     }
 
     fn prefetch(&self, keys: &[&str]) -> Result<(), FieldglassError> {
-        self.keys_before_batch
-            .borrow_mut()
-            .push(self.keys.borrow().len());
-        self.key_batches
-            .borrow_mut()
-            .push(keys.iter().map(|k| (*k).to_string()).collect());
+        let gets = locked(&self.keys).len();
+        locked(&self.keys_before_batch).push(gets);
+        locked(&self.key_batches).push(keys.iter().map(|k| (*k).to_string()).collect());
         self.inner.prefetch(keys)
     }
 
@@ -275,7 +274,7 @@ impl<O: ObjectSource> ObjectSource for Recording<O> {
         key: &str,
         range: ByteRange,
     ) -> Result<Option<Cow<'_, [u8]>>, FieldglassError> {
-        self.key_ranges.borrow_mut().push((key.to_string(), range));
+        locked(&self.key_ranges).push((key.to_string(), range));
         self.inner.get_range(key, range)
     }
 
@@ -369,7 +368,7 @@ impl<S: ByteSource> ByteSource for CutOff<S> {
 #[derive(Debug)]
 pub struct Starved<S> {
     inner: S,
-    armed: Cell<bool>,
+    armed: AtomicBool,
 }
 
 impl<S> Starved<S> {
@@ -377,13 +376,13 @@ impl<S> Starved<S> {
     pub fn new(inner: S) -> Self {
         Self {
             inner,
-            armed: Cell::new(false),
+            armed: AtomicBool::new(false),
         }
     }
 
     /// Serve half of every read from here on.
     pub fn arm(&self) {
-        self.armed.set(true);
+        self.armed.store(true, Ordering::Relaxed);
     }
 }
 
@@ -398,7 +397,7 @@ impl<S: ByteSource> ByteSource for Starved<S> {
 
     fn read(&self, range: ByteRange) -> Result<Cow<'_, [u8]>, FieldglassError> {
         let got = self.inner.read(range)?;
-        if self.armed.get() {
+        if self.armed.load(Ordering::Relaxed) {
             return Ok(Cow::Owned(got[..got.len() / 2].to_vec()));
         }
         Ok(got)
@@ -555,8 +554,8 @@ impl<S: ByteSource> ByteSource for Copying<S> {
 #[derive(Debug)]
 pub struct Fetching<S> {
     inner: S,
-    cache: RefCell<HashMap<(u64, u64), Vec<u8>>>,
-    fetches: Cell<usize>,
+    cache: Mutex<HashMap<(u64, u64), Vec<u8>>>,
+    fetches: AtomicUsize,
 }
 
 impl<S> Fetching<S> {
@@ -564,15 +563,15 @@ impl<S> Fetching<S> {
     pub fn new(inner: S) -> Self {
         Self {
             inner,
-            cache: RefCell::new(HashMap::new()),
-            fetches: Cell::new(0),
+            cache: Mutex::new(HashMap::new()),
+            fetches: AtomicUsize::new(0),
         }
     }
 
     /// How many "requests" it made: one per batch, plus one per read that
     /// missed the cache.
     pub fn fetches(&self) -> usize {
-        self.fetches.get()
+        self.fetches.load(Ordering::Relaxed)
     }
 }
 
@@ -583,8 +582,8 @@ impl<S: ByteSource> ByteSource for Fetching<S> {
 
     fn prefetch(&self, ranges: &[ByteRange]) -> Result<(), FieldglassError> {
         // One "request" per batch, which is the whole point of the batch.
-        self.fetches.set(self.fetches.get() + 1);
-        let mut cache = self.cache.borrow_mut();
+        self.fetches.fetch_add(1, Ordering::Relaxed);
+        let mut cache = locked(&self.cache);
         for range in ranges {
             let bytes = self.inner.read(*range)?.into_owned();
             cache.insert((range.start, range.len), bytes);
@@ -593,13 +592,13 @@ impl<S: ByteSource> ByteSource for Fetching<S> {
     }
 
     fn read(&self, range: ByteRange) -> Result<Cow<'_, [u8]>, FieldglassError> {
-        if let Some(hit) = self.cache.borrow().get(&(range.start, range.len)) {
-            return Ok(Cow::Owned(hit.clone()));
+        if let Some(hit) = locked(&self.cache).get(&(range.start, range.len)).cloned() {
+            return Ok(Cow::Owned(hit));
         }
         // `read` must work whether or not a range was prefetched — skipping the
         // batch costs latency, not correctness. A remote source would issue a
         // single-range request here.
-        self.fetches.set(self.fetches.get() + 1);
+        self.fetches.fetch_add(1, Ordering::Relaxed);
         Ok(Cow::Owned(self.inner.read(range)?.into_owned()))
     }
 }

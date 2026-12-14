@@ -20,7 +20,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fieldglass::{
     ChunkRef, DecodeOptions, Error, FieldglassError, InnerChunkRef, MemoryObjects, ObjectSource,
@@ -95,7 +95,7 @@ const STORES: [&str; 4] = ["window_v2", "window_v3", "window_s2n_v2", "window_s2
 
 /// The recording store, kept reachable after the session has taken it, as in
 /// `placement_is_memoized.rs`.
-struct Shared(Rc<Recording<PrefetchedObjects>>);
+struct Shared(Arc<Recording<PrefetchedObjects>>);
 
 impl ObjectSource for Shared {
     fn get(&self, key: &str) -> Result<Option<Cow<'_, [u8]>>, FieldglassError> {
@@ -274,8 +274,8 @@ fn a_window_decodes_from_its_planned_chunks_and_nothing_else() {
             // A host holding the metadata, the coordinates and the planned
             // chunks, and not one other object of the store.
             let supplied: BTreeSet<String> = coordinates.union(&planned).cloned().collect();
-            let recorded = Rc::new(Recording::new(holding(&all, &supplied)));
-            let session = Session::open_store(Shared(Rc::clone(&recorded))).expect("opens");
+            let recorded = Arc::new(Recording::new(holding(&all, &supplied)));
+            let session = Session::open_store(Shared(Arc::clone(&recorded))).expect("opens");
             recorded.clear();
             let field = session
                 .decode_window(&asked, &DecodeOptions::default())
@@ -444,8 +444,8 @@ fn a_sharded_window_plans_and_decodes_exactly_the_inner_chunks_it_intersects() {
                 held.insert_range(key.clone(), size, start, range_of(&key, start, len))
                     .unwrap();
             }
-            let recorded = Rc::new(Recording::new(held));
-            let session = Session::open_store(Shared(Rc::clone(&recorded))).expect("opens");
+            let recorded = Arc::new(Recording::new(held));
+            let session = Session::open_store(Shared(Arc::clone(&recorded))).expect("opens");
             recorded.clear();
             let field = session
                 .decode_window(&asked, &DecodeOptions::default())
