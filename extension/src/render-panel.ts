@@ -33,6 +33,7 @@ import {
   NO_VARIABLE_HEADING,
   type PanelPageData,
   GRID_RELATIVE_NOTE,
+  VECTOR_SEARCH_NOTE,
   noteLine,
   projectionOptionsHtml,
   type SliceNotePart,
@@ -103,6 +104,9 @@ export interface SlicePanelData {
    *  or nothing when there is none, and the row then starts on the drawn
    *  variable and the first other. */
   vectorPair?: { u: number; v: number } | null;
+  /** Set when the search for that pair stopped before it had looked at
+   *  every pair (#1048), which the row says. */
+  vectorPairCapped?: boolean;
 }
 
 /** The Vectors row's choices on a slice panel (#1048): every variable with
@@ -118,6 +122,9 @@ export function sliceVectorFields(slice: SlicePanelData): CompareFieldOption[] {
   return maps.map((v) => ({
     index: v.index,
     label: v.name,
+    // By name, so a file read again that numbers its variables otherwise
+    // restores U and V by name, or reports them lost (#839).
+    key: JSON.stringify({ variable: v.name }),
     ...(pair.u === v.index ? { pairsAsU: true } : {}),
     ...(pair.v === v.index ? { pairsAsV: true } : {}),
   }));
@@ -136,6 +143,9 @@ export interface PanelExtra {
   /** The file or store drawn from, which the page saves in its view so a
    *  window reload opens the panel on it again (#1065). */
   source?: ViewSource;
+  /** Set when the search for the pair the Vectors row starts on stopped
+   *  before it had looked at every pair (#1048), which the row says. */
+  vectorPairCapped?: boolean;
 }
 
 /** Said over a picture left on screen by a render that failed or was refused
@@ -163,6 +173,10 @@ export interface CompareFieldOption {
    *  be picked. The U component starts on the first one so marked, and on
    *  the first message when none is. */
   pairsAsU?: boolean;
+  /** Set on a message that states its components along the grid's axes
+   *  (`MessageInfo.uvRelativeToGrid`). The Vectors row's note follows the
+   *  pair's u, not the map (#1048). */
+  uvRelativeToGrid?: boolean;
   /** Set on a message that cannot pair with the panel's own: the panel's own
    *  message, and any on another grid (#1856). The Vectors row is offered only
    *  when some message in the file is not so marked, a u/v pair or not. Left
@@ -313,9 +327,10 @@ ${options}
  *  picks its second field: both of them, whatever the map colors (#1048). A
  *  slice panel picks two variables, held at the slice the map draws. The row
  *  only appears when the file holds another message on the drawn grid, which
- *  is what a pair needs (#1856). `uvRelativeToGrid` decides whether the
- *  components are read along the grid's axes; it comes from the message rather
- *  than from the user, because the file states it. */
+ *  is what a pair needs (#1856). `gridRelative` says whether the pair the row
+ *  starts on states its components along the grid's axes, which its note
+ *  says; it comes from the pair's u rather than from the user, because the
+ *  file states it, and the page updates it from each answer (#1048). */
 function vectorFieldsetHtml(
   fields: CompareFieldOption[],
   gridRelative: boolean,
@@ -324,6 +339,8 @@ function vectorFieldsetHtml(
   // is written for any file of two messages or more, and hidden while the
   // message drawn has none on its grid to pair with.
   viewer = false,
+  // The search for the pair the row starts on stopped early (#1048).
+  capped = false,
 ): string {
   // Nothing to pair with: fewer than two messages, or none that shares the
   // drawn grid (#1856).
@@ -370,6 +387,7 @@ ${options}
         // are (#1945).
         gridRelative && !hidden ? GRID_RELATIVE_NOTE : ""
       }</span>
+      <span class="picker-note" id="vector-search-note" hidden>${capped ? VECTOR_SEARCH_NOTE : ""}</span>
       <span class="picker-note" id="vector-pair-note" aria-live="polite"></span>
       <span class="picker-note" id="vector-key-note" aria-live="polite"></span>
     </fieldset>
@@ -979,6 +997,11 @@ export function renderImagePanelHtml(
       { arrows: (slice ? sliceVectorFields(slice) : compareFields ?? []).length >= 2, csv: true },
     );
   const hides = (key: UnavailableKey) => unavailable.some((g) => g.controls.some((c) => c.key === key));
+  // The frame the Vectors row's note speaks of: the u the row starts on's,
+  // which is not always the map's own (#1048). A slice panel's is known only
+  // once its arrows are drawn.
+  const startU = slice ? undefined : (compareFields ?? []).find((f) => f.pairsAsU);
+  const pairGridRelative = slice ? false : (startU ? startU.uvRelativeToGrid : meta.uvRelativeToGrid) === true;
 
   // The page's script is `out/webview/render-panel.js`, built from
   // `src/webview/render-panel/` (#1809). What it needs of this panel goes in
@@ -995,7 +1018,7 @@ export function renderImagePanelHtml(
     subLine,
     sourceName: source.name,
     defaultPngName,
-    uvRelativeToGrid: meta.uvRelativeToGrid === true,
+    uvRelativeToGrid: pairGridRelative,
     reprojectable: meta.reprojectable,
     placed,
     supports,
@@ -1832,8 +1855,8 @@ ${drawerSectionOpen("overlays")}
       </span>
     </fieldset>
 ${slice
-    ? vectorFieldsetHtml(sliceVectorFields(slice), false, hides("arrows") || slice.picking === true)
-    : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid === true, hides("arrows") || picking, viewer)}
+    ? vectorFieldsetHtml(sliceVectorFields(slice), false, hides("arrows") || slice.picking === true, false, slice.vectorPairCapped === true)
+    : vectorFieldsetHtml(compareFields ?? [], pairGridRelative, hides("arrows") || picking, viewer, extra.vectorPairCapped === true)}
 ${DRAWER_SECTION_CLOSE}
 ${drawerSectionOpen("compare")}
 ${slice ? netcdfCompareFieldsetHtml(combineOps, picking) : gribCompareFieldsetHtml(compareFields ?? [], combineOps, picking)}

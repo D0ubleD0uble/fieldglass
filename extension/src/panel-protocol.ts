@@ -36,7 +36,7 @@
 
 import type * as vscode from "vscode";
 
-import type { AxisValues, GridField, GridTarget, Handle, LineResult, PaletteSubject, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
+import type { AxisValues, ComponentFrame, GridField, GridTarget, Handle, LineResult, PaletteSubject, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
 import type { GridErrorMessage, GridReadyMessage, OverlayLayerPayload, PngExportOutcome } from "./provider";
 import type { SliceSpec } from "./render-panel";
 
@@ -296,7 +296,9 @@ export interface ContourErrorReply extends MaybeHandleGone, MaybeCanceled {
  *  `messageIndex` is the field the map draws, a message or a variable, which
  *  the arrows are drawn over; `pair` is the arrows' own u and v (#1048), and
  *  `units` u's, which the arrow key's speed is in (`null` when u states
- *  none). */
+ *  none), with `unitsV` v's beside them so a pair in two units can say so.
+ *  `componentFrame` is the frame the arrows were drawn in, the pair's own,
+ *  which the row's note about rotating to true north follows. */
 export type VectorResultReply =
   | {
     type: "vectorResult";
@@ -310,6 +312,8 @@ export type VectorResultReply =
     pair: [number, number];
     pairNames: [string, string];
     units: string | null;
+    unitsV: string | null;
+    componentFrame: ComponentFrame;
     mismatch: VectorMismatch | null;
   }
   | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone & MaybeCanceled);

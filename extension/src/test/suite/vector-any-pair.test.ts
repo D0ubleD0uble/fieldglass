@@ -31,7 +31,9 @@ import {
   openStorePanel,
   provider,
   type RealPanel,
+  waitUntil,
 } from "./real-panel";
+import { composeVectorUnitsNote, GRID_RELATIVE_NOTE, VECTOR_SEARCH_NOTE } from "../../webview/render-panel/shared";
 
 /** What a pair on another grid than the map's is refused with: the words a
  *  u and a v on two grids were already refused in (#793). */
@@ -437,4 +439,236 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       fs.rmSync(path.dirname(root), { recursive: true, force: true });
     }
   });
+
+  test("the editor stepping UGRD 850 hPa to UGRD 500 hPa steps the arrows' pair too, unless the user picked it", async () => {
+    // #0 UGRD 850, #1 VGRD 850, #2 UGRD 500, #3 VGRD 500.
+    const bytes = Buffer.concat([
+      atLevel(as(GFS(), 2, 2), 85000),
+      atLevel(as(GFS(), 2, 3, 5), 85000),
+      atLevel(as(GFS(), 2, 2, 10), 50000),
+      atLevel(as(GFS(), 2, 3, 15), 50000),
+    ]);
+    const levels = file("levels.grib2", bytes);
+    const p = await provider();
+    const panel = await openReal(
+      p,
+      () => vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(levels), "fieldglass.viewer"),
+      "editor",
+    );
+    try {
+      await pickMessage(panel, 0);
+      let controls = await panel.controls();
+      assert.deepStrictEqual([controls["vector-field-u"], controls["vector-field-v"]], ["0", "1"], "850 hPa's pair");
+      const at850 = await driveArrows(panel, [{ id: "overlay-vectors", checked: true }], "the 850 hPa arrows");
+      assert.deepStrictEqual(at850.result.pair, [0, 1]);
+
+      const from = panel.sent.length;
+      await pickMessage(panel, 2);
+      controls = await panel.controls();
+      assert.deepStrictEqual([controls["vector-field-u"], controls["vector-field-v"]], ["2", "3"], "500 hPa's pair, not 850's");
+      await panel.waitSent((m: Msg) => isType("vectorResult")(m) && Array.isArray(m.pair) && m.pair[0] === 2, from, "the 500 hPa arrows");
+      const at500 = await latestArrows(panel, from, "the 500 hPa arrows");
+      assert.deepStrictEqual(at500.result.pair, [2, 3], "the arrows are 500 hPa's");
+      assert.deepStrictEqual(Array.from(at500.result.xy), Array.from(projected(bytes, null, { u: 2, v: 3 }, at500.request).xy));
+
+      // A pair the user picked stays theirs.
+      await driveArrows(panel, [{ id: "vector-field-u", value: 0 }, { id: "vector-field-v", value: 1 }], "850 hPa picked");
+      await pickMessage(panel, 3);
+      controls = await panel.controls();
+      assert.deepStrictEqual([controls["vector-field-u"], controls["vector-field-v"]], ["0", "1"], "the picked pair is kept");
+    } finally {
+      panel.dispose();
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(path.dirname(levels), { recursive: true, force: true });
+    }
+  });
+
+  test("the row starts on UGRD and VGRD among 700 messages, and says so when its search stops", async () => {
+    const others = (n: number) => Array.from({ length: n }, (_, i) => as(GFS(), 0, 0, i));
+    const wind = Buffer.concat([...others(10), as(GFS(), 2, 2), as(GFS(), 2, 3), ...others(688)]);
+    const none = Buffer.concat(others(700));
+    const p = await provider();
+    for (const [name, bytes] of [["wind.grib2", wind], ["none.grib2", none]] as const) {
+      const f = file(name, bytes);
+      const editor = await openEditor(p, f);
+      const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+      try {
+        await panel.waitSent(isType("gridReady"), 0, "message 0");
+        const controls = await panel.controls();
+        const state = await panel.drive([{ id: "overlay-vectors", checked: true }]);
+        if (bytes === wind) {
+          assert.deepStrictEqual([controls["vector-field-u"], controls["vector-field-v"]], ["10", "11"], "UGRD and VGRD at #10 and #11");
+          assert.strictEqual(state.vectorSearchNote, "", "a pair found says nothing");
+        } else {
+          assert.strictEqual(controls["vector-field-u"], "0", "no pair: U on the map");
+          assert.strictEqual(state.vectorSearchNote, VECTOR_SEARCH_NOTE, "the row says its search stopped");
+          assert.strictEqual(state.vectorSearchNoteShown, true);
+          const picked = await panel.drive([{ id: "vector-field-v", value: 3 }]);
+          assert.strictEqual(picked.vectorSearchNote, "", "a pick answers it");
+        }
+      } finally {
+        panel.dispose();
+        editor.close();
+        fs.rmSync(path.dirname(f), { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("the note on rotating to true north follows the pair's frame, not the map's", async () => {
+    // TMP stating grid-relative components with an earth-relative pair, and
+    // the other way round.
+    for (const [mapGrid, pairGrid] of [[true, false], [false, true]]) {
+      const bytes = Buffer.concat([
+        relative(as(GFS(), 0, 0, 40), mapGrid),
+        relative(as(GFS(), 2, 2), pairGrid),
+        relative(as(GFS(), 2, 3), pairGrid),
+        // A second pair in the other frame, for the note to follow to.
+        relative(as(GFS(), 2, 2, 3), !pairGrid),
+        relative(as(GFS(), 2, 3, 3), !pairGrid),
+      ]);
+      const f = file("frames.grib2", bytes);
+      const p = await provider();
+      const editor = await openEditor(p, f);
+      const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+      try {
+        await panel.waitSent(isType("gridReady"), 0, "the temperature");
+        const said = pairGrid ? GRID_RELATIVE_NOTE : "";
+        assert.strictEqual((await panel.drive([])).vectorNote, said, `written for the pair (map ${mapGrid}, pair ${pairGrid})`);
+        const drawn = await driveArrows(panel, [{ id: "overlay-vectors", checked: true }], "the arrows");
+        assert.strictEqual(drawn.result.componentFrame, pairGrid ? "grid_relative" : "earth_relative");
+        const state = await panel.drive([]);
+        assert.strictEqual(state.vectorNote, said, "and still once the arrows are drawn");
+        if (pairGrid) assert.strictEqual(state.vectorNoteShown, true, "and shown");
+        // Another pair, in the other frame: the note follows it.
+        const other = await driveArrows(panel, [{ id: "vector-field-u", value: 3 }, { id: "vector-field-v", value: 4 }], "the other pair");
+        assert.strictEqual(other.result.componentFrame, pairGrid ? "earth_relative" : "grid_relative");
+        assert.strictEqual((await panel.drive([])).vectorNote, pairGrid ? "" : GRID_RELATIVE_NOTE, "the note follows the pair picked");
+      } finally {
+        panel.dispose();
+        editor.close();
+        fs.rmSync(path.dirname(f), { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("a u with no units gives the key no units, not the map's, and two units are said", async () => {
+    const cells = 12;
+    const values = (k: number) => Array.from({ length: cells }, (_, i) => k + i);
+    const v2 = (name: string, attrs: Record<string, string>, k: number) => ({ name, dims: ["lat", "lon"], attrs, values: values(k) });
+    const bytes = classicNetcdf([["lat", 3], ["lon", 4]], [
+      { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: [-10, 0, 10] },
+      { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: [0, 90, 180, 270] },
+      v2("t2m", { standard_name: "air_temperature", units: "K" }, 270),
+      v2("u10", { standard_name: "eastward_wind" }, 5),
+      v2("v10", { standard_name: "northward_wind" }, 2),
+      v2("um", { standard_name: "eastward_wind", units: "m s-1" }, 7),
+    ]);
+    const nc = file("no_units.nc", bytes);
+    const names = new Map(loadNative()!.open(bytes).variables().map((v) => [v.name, v.index] as [string, number]));
+    const p = await provider();
+    const editor = await openEditor(p, nc);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: names.get("t2m") }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "t2m");
+      const bare = await driveArrows(
+        panel,
+        [
+          { id: "vector-field-u", value: String(names.get("u10")) },
+          { id: "vector-field-v", value: String(names.get("v10")) },
+          { id: "overlay-vectors", checked: true },
+        ],
+        "u10 and v10",
+      );
+      assert.strictEqual(bare.result.units, null);
+      let state = await panel.drive([]);
+      assert.match(state.vectorScale ?? "", /^Full-length arrow: [\d.e+-]+$/, `no units, not t2m's K: ${state.vectorScale}`);
+      assert.strictEqual(state.vectorPairNote, "", "one unit, none, says nothing");
+
+      await driveArrows(panel, [{ id: "vector-field-u", value: String(names.get("um")) }], "um and v10");
+      state = await panel.drive([]);
+      assert.match(state.vectorScale ?? "", / m s⁻¹$/);
+      assert.strictEqual(state.vectorPairNote, composeVectorUnitsNote("m s⁻¹", null));
+      assert.strictEqual(state.vectorPairNote, "U is in m s⁻¹ and V states no units. The key's speed is in U's units.");
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(path.dirname(nc), { recursive: true, force: true });
+    }
+  });
+
+  test("a slice panel's U and V are found by name in a file read again, or said lost", async () => {
+    const cells = 12;
+    const v2 = (name: string, standard: string, k: number) =>
+      ({ name, dims: ["lat", "lon"], attrs: { standard_name: standard, units: "m s-1" }, values: Array.from({ length: cells }, (_, i) => k + i) });
+    const axes = [
+      { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: [-10, 0, 10] },
+      { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: [0, 90, 180, 270] },
+    ];
+    const dims: Array<[string, number]> = [["lat", 3], ["lon", 4]];
+    const t2m = v2("t2m", "air_temperature", 270);
+    const u10 = v2("u10", "eastward_wind", 5);
+    const v10 = v2("v10", "northward_wind", 2);
+    const first = classicNetcdf(dims, [...axes, t2m, u10, v10]);
+    // The same variables numbered otherwise: v10 first, then u10.
+    const renumbered = classicNetcdf(dims, [...axes, v10, t2m, u10]);
+    const lost = classicNetcdf(dims, [...axes, t2m, v10, v2("speed", "wind_speed", 1)]);
+    const indexIn = (bytes: Buffer) => new Map(loadNative()!.open(bytes).variables().map((v) => [v.name, v.index] as [string, number]));
+    const nc = file("renumbered.nc", first);
+    const p = await provider();
+    const editor = await openEditor(p, nc);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: indexIn(first).get("t2m") }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "t2m");
+      await driveArrows(panel, [{ id: "overlay-vectors", checked: true }], "u10 and v10");
+      const reread = async (bytes: Buffer) => {
+        fs.writeFileSync(nc, bytes);
+        const from = panel.received.length;
+        const sentFrom = panel.sent.length;
+        await p.revertCustomDocument(editor.document, new vscode.CancellationTokenSource().token);
+        await waitUntil(() => panel.received.slice(from).find(isType("ready")), "the page written again");
+        await waitUntil(() => panel.sent.slice(sentFrom).find(isType("gridReady")), "t2m drawn again");
+        return panel.controls();
+      };
+      const again = indexIn(renumbered);
+      let controls = await reread(renumbered);
+      assert.strictEqual(controls["vector-field-u"], String(again.get("u10")), "U is u10 by name");
+      assert.strictEqual(controls["vector-field-v"], String(again.get("v10")), "V is v10 by name");
+      assert.strictEqual(controls["overlay-vectors"], true);
+
+      controls = await reread(lost);
+      assert.strictEqual(controls["overlay-vectors"], false, "u10 gone: the arrows go off");
+      assert.strictEqual(controls["vector-field-u"], "", "and U says it is lost");
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(path.dirname(nc), { recursive: true, force: true });
+    }
+  });
 });
+
+/** A GRIB2 message at isobaric level `pa` (§4 octets 23-28). */
+function atLevel(msg: Buffer, pa: number): Buffer {
+  const out = Buffer.from(msg);
+  const s4 = section(out, 4);
+  out[s4 + 22] = 100;
+  out[s4 + 23] = 0;
+  out.writeUInt32BE(pa, s4 + 24);
+  return out;
+}
+
+/** A GRIB2 message stating its components along the grid's axes, or east
+ *  and north (§3 octet 55, flag 3.3 bit 5). */
+function relative(msg: Buffer, grid: boolean): Buffer {
+  const out = Buffer.from(msg);
+  const s3 = section(out, 3);
+  if (grid) out[s3 + 54] |= 0x08;
+  else out[s3 + 54] &= ~0x08;
+  return out;
+}
+
+/** Click the editor list's row for message `index` and wait for its answer. */
+async function pickMessage(panel: RealPanel, index: number): Promise<Msg> {
+  const from = panel.sent.length;
+  await panel.drive([{ selector: `#inventory button.inv-draw[data-message-index="${index}"]`, click: true }]);
+  return panel.waitSent((m: Msg) => m && (m.type === "gridReady" || m.type === "gridError") && m.messageIndex === index, from, `message ${index} drawn`);
+}

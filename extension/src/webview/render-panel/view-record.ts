@@ -141,6 +141,10 @@ export interface ViewRecord {
        *  message as u. */
       u?: string;
       uKey?: SavedFingerprint;
+      /** Whether the user picked the pair, rather than the page starting on
+       *  it: a picked pair is kept when the page moves to another message on
+       *  its grid (#1048). */
+      picked?: boolean;
       /** The V component, by index and identity, as `compare.fieldB`. */
       v?: string;
       vKey?: SavedFingerprint;

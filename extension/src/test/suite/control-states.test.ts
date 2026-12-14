@@ -79,6 +79,7 @@ const TOGGLED = [
   "vector-field-u-label",
   "vector-field-v-label",
   "vector-note",
+  "vector-search-note",
   "vector-spacing-label",
 ];
 
@@ -99,7 +100,7 @@ suite("controlStates: one function decides which controls show (#1054)", () => {
       [{ boundsManual: true }, ["bounds-manual-fields"]],
       [{ graticule: true }, ["graticule-spacing-label"]],
       [{ contours: true }, ["contour-interval-label", "contours-only-label"]],
-      [{ arrows: true }, ["vector-field-u-label", "vector-field-v-label", "vector-note", "vector-spacing-label"]],
+      [{ arrows: true }, ["vector-field-u-label", "vector-field-v-label", "vector-note", "vector-search-note", "vector-spacing-label"]],
       [{ compare: true }, ["compare-dims", "compare-field-b-label"]],
       [{ messagesOffered: true }, ["message-pick-row"]],
     ];

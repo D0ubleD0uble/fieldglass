@@ -24,6 +24,7 @@ import {
   composeSliceNote,
   composeSubtitle,
   composeVectorMismatchNote,
+  composeVectorUnitsNote,
   composeVectorPairingNote,
   composeVectorScale,
   composeVectorScaleNote,
@@ -36,6 +37,7 @@ import {
   DRAWER_HIDE_TITLE,
   DRAWER_SHOW_TITLE,
   GRID_RELATIVE_NOTE,
+  VECTOR_SEARCH_NOTE,
   INVENTORY_HIDE_TITLE,
   INVENTORY_SHOW_TITLE,
   exportCanvasWidth,
@@ -2287,9 +2289,6 @@ function endStaleWait() {
 // through its other renders.
 function takePickedMessage(p: PickedMessage) {
   const moved = p.index !== currentMessage;
-  // Whether the page drew a message before, whose arrows' pair someone
-  // could have picked: the editor's first pick from its list has none.
-  const pairPicked = currentMessage !== null;
   currentMessage = p.index;
   currentKey = p.key;
   if (askedMessage === p.index) askedMessage = null;
@@ -2301,32 +2300,35 @@ function takePickedMessage(p: PickedMessage) {
     turned.textContent = noteLine(p.gridTurned);
     turned.hidden = !p.gridTurned;
   }
-  UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
   vOffered = p.vOffered === true;
   if (messagesOffered || awaitingPick) {
     messagesOffered = false;
     setAwaitingPick(false);
   }
   // The arrows' pair is the user's, whatever the map colors (#1048): a U
-  // and V both on the new message's grid are kept, once the page has
-  // drawn a message to pick them for. Otherwise they start
-  // afresh, on the pair the provider found for it (#1843), else U on this
-  // message and V on the first that is not this one.
+  // and V the user picked, both on the new message's grid, are kept.
+  // Otherwise they start afresh, on the pair the provider found for this
+  // message (#1843), else U on it and V on the first message that is not
+  // it, so stepping UGRD 850 hPa to UGRD 500 hPa steps the arrows too.
   const u = document.getElementById('vector-field-u');
   const v = document.getElementById('vector-field-v');
   if (u && v && moved) {
     const onGrid = Array.isArray(p.onGrid) ? p.onGrid : [];
-    const kept = pairPicked && [u, v].every((s) => s.value !== '' && onGrid.includes(Number(s.value)));
+    const kept = vectorPairChosen && [u, v].every((s) => s.value !== '' && onGrid.includes(Number(s.value)));
     if (!kept) {
+      vectorPairChosen = false;
       u.value = String(p.uPartner !== null ? p.uPartner : p.index);
       const start = p.vPartner !== null
         ? String(p.vPartner)
         : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
       if (start !== '') v.value = start;
+      // The note follows the pair, so a pair started afresh takes its u's
+      // frame until its arrows say (#1048).
+      UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
+      setVectorSearchNote(p.pairSearchCapped === true);
     }
   }
-  const note = document.getElementById('vector-note');
-  if (note) note.textContent = UV_GRID_RELATIVE && vOffered ? GRID_RELATIVE_NOTE : '';
+  setVectorFrameNote();
   applySliceAnswer(p.grid, false);
   syncInventoryCurrent(p.index);
   // The saved view names the message drawn (#1065), which only now is
@@ -3388,7 +3390,27 @@ function vectorSliceKey(): string {
 // map of another field are not the map's. The map's until an answer
 // says, as they were before the pair could be picked.
 function vectorUnits(): string {
-  return lastVectors && typeof lastVectors.units === 'string' ? lastVectors.units : UNITS;
+  // Before an answer the room is held for the map's units; once the arrows
+  // are drawn they are u's, or none when u states none.
+  if (!lastVectors) return UNITS;
+  return typeof lastVectors.units === 'string' ? lastVectors.units : '';
+}
+
+// Whether the user picked the arrows' pair (#1048): a pair the page started
+// on itself goes with the message, one the user picked stays with them.
+let vectorPairChosen = false;
+
+// The row's note that the components are rotated to true north, which is
+// said of the pair's frame, not the map's (#1048).
+function setVectorFrameNote() {
+  const note = document.getElementById('vector-note');
+  if (note) note.textContent = UV_GRID_RELATIVE && (SLICE !== null || vOffered) ? GRID_RELATIVE_NOTE : '';
+}
+
+// The row's note that the search for a pair to start on stopped early.
+function setVectorSearchNote(capped: boolean) {
+  const note = document.getElementById('vector-search-note');
+  if (note) note.textContent = capped ? VECTOR_SEARCH_NOTE : '';
 }
 
 function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?: true }) {
@@ -3402,6 +3424,11 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
     return;
   }
   lastVectors = msg.error ? null : msg as VectorArrows;
+  // The frame the arrows were drawn in is the pair's own (#1048).
+  if (lastVectors && typeof lastVectors.componentFrame === 'string') {
+    UV_GRID_RELATIVE = lastVectors.componentFrame === 'grid_relative';
+    setVectorFrameNote();
+  }
   // An answer for the arrows on screen starts the room. A refusal
   // leaves it as it was: the row still has the wording it had.
   if (!msg.error && vectorsEnabled()) vectorRowArmed = true;
@@ -3423,7 +3450,11 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
     // And whether they are at one level and one time (#1140).
     pairNote.textContent = lastVectors
       ? [composeVectorPairingNote(lastVectors.pairing, names[0], names[1]),
-        composeVectorMismatchNote(lastVectors.mismatch)].filter(Boolean).join(' ') : '';
+        composeVectorMismatchNote(lastVectors.mismatch),
+        // And whether they are in one unit (#1048), which two fields that
+        // are no pair at all need not be told.
+        lastVectors.pairing === 'not_a_pair' ? '' : composeVectorUnitsNote(lastVectors.units, lastVectors.unitsV),
+      ].filter(Boolean).join(' ') : '';
   }
   // The key note is about the arrows before these; drawOverlay says
   // it again for these, and makes room for it if it has words. Left
@@ -5458,6 +5489,8 @@ function snapshotState() {
           const chosen = u && u.selectedOptions[0];
           return chosen ? readFingerprint(chosen.dataset.key) : undefined;
         })(),
+        // Whether the user picked the pair, which a step keeps (#1048).
+        picked: vectorPairChosen,
         v: val('vector-field-v'),
         vKey: (() => {
           const v = document.getElementById('vector-field-v');
@@ -5807,6 +5840,8 @@ function restoreState() {
   if (restoreMessagePick('vector-field-v', vectors.v, vectors.vKey) || lostU) {
     setChk('overlay-vectors', false);
     dropped = true;
+  } else {
+    vectorPairChosen = vectors.picked === true;
   }
   syncVectorFields();
   setVal('vector-spacing', vectors.spacing);
@@ -6130,6 +6165,9 @@ function attachControls() {
     const vectorField = document.getElementById(id);
     if (!vectorField) continue;
     vectorField.addEventListener('change', () => {
+      // The user's pair, kept through a step to another message (#1048).
+      vectorPairChosen = true;
+      setVectorSearchNote(false);
       // Another pair is another set of words.
       vectorRowArmed = false;
       reserveVectorRow();

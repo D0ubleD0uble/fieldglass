@@ -1584,7 +1584,14 @@ export class FieldglassEditorProvider
     // at least two. Each carries its identity, so a page written again for a
     // changed file finds its Field B by it (#959).
     const fieldsOf = (messages: MessageListing[]): CompareFieldOption[] =>
-      messages.map((m) => ({ index: m.index, label: gribFieldLabel(m), key: messageKey(m) }));
+      messages.map((m) => ({
+        index: m.index,
+        label: gribFieldLabel(m),
+        key: messageKey(m),
+        // The frame the message states, which the Vectors row's note follows
+        // for the pair's u (#1048).
+        ...(m.uvRelativeToGrid === true ? { uvRelativeToGrid: true } : {}),
+      }));
     let compareFields: CompareFieldOption[] | undefined = fieldsOf(listed);
     // Set while the panel's message is not exactly once in its changed file:
     // the new file's messages, to pick one from (#959). Declared before the
@@ -1607,7 +1614,8 @@ export class FieldglassEditorProvider
       // this message as the u where it is one (#1843, #1048), read from the
       // handle the page's numbers refer to. With none, U starts on this
       // message.
-      const pair = picking || !gate.handle ? undefined : defaultMessagePair(gate.handle, shown, listed);
+      const search = picking || !gate.handle ? undefined : defaultMessagePair(gate.handle, shown, listed);
+      const pair = search?.pair;
       const startU = pair?.u ?? shown.index;
       panel.webview.html = renderImagePanelHtml(
         panel.webview,
@@ -1646,6 +1654,7 @@ export class FieldglassEditorProvider
             : undefined,
           seed: opts.seed,
           source: { kind: "file", uri: document.uri.toString() },
+          ...(search?.capped ? { vectorPairCapped: true } : {}),
         },
       );
     };
@@ -1808,13 +1817,17 @@ export class FieldglassEditorProvider
       const label = m.grid ? m.grid.label : null;
       const supports = m.supports ?? NO_SUPPORT;
       // The pair the arrows start on for this message (#1843, #1048).
-      const pair = defaultMessagePair(reader, m, listed);
+      const search = defaultMessagePair(reader, m, listed);
+      const pair = search.pair;
+      // The frame the row's note speaks of is that pair's u's (#1048).
+      const startU = listed.find((f) => f.index === (pair?.u ?? m.index)) ?? m;
       return {
         index: m.index,
         key: messageKey(m),
         subBase: composeSubBase(m, source),
         gridTurned: m.gridTurned ?? null,
-        uvRelativeToGrid: m.uvRelativeToGrid === true,
+        uvRelativeToGrid: startU.uvRelativeToGrid === true,
+        pairSearchCapped: search.capped,
         grid: {
           label,
           reprojectable: m.reprojectable,
@@ -1942,7 +1955,7 @@ export class FieldglassEditorProvider
           const m = listing(i);
           return m.abbreviation ?? m.parameter ?? `#${i}`;
         }) as [string, string],
-        units: () => listing(u).units,
+        units: () => [listing(u).units, listing(v).units],
       });
     };
 
@@ -2543,7 +2556,7 @@ export class FieldglassEditorProvider
     if (opts.lost !== undefined) setTitle(composeTabTitle("pick a variable", subject.source));
     // The handle the page's list and numbers were read from.
     let listedFrom = handle;
-    let slice: SlicePanelData = { variables, initial, vectorPair: defaultSlicePair(handle, variables, initial) ?? null };
+    let slice: SlicePanelData = { variables, initial, ...slicePairOf(handle, variables, initial) };
     // Whether the page has a Vectors row (#1048): two variables or more to
     // pick a pair from. The "Not available" line names the arrows only then.
     const arrowsOffered = (): boolean => sliceVectorFields(slice).length >= 2;
@@ -2629,7 +2642,7 @@ export class FieldglassEditorProvider
         variables = next;
         initialVar = firstReadable;
         initial = defaultSliceSpec(firstReadable);
-        slice = { variables, initial, vectorPair: defaultSlicePair(current, variables, initial) ?? null };
+        slice = { variables, initial, ...slicePairOf(current, variables, initial) };
         const grid = gridOf(current, initial);
         shown = { meta: sliceField(firstReadable, grid), grid };
         gate.rewrite(current);
@@ -2664,7 +2677,7 @@ export class FieldglassEditorProvider
       variables = next;
       initialVar = opened;
       initial = defaultSliceSpec(opened);
-      slice = { variables, initial, vectorPair: defaultSlicePair(current, variables, initial) ?? null };
+      slice = { variables, initial, ...slicePairOf(current, variables, initial) };
       refusal = same ? null : `${name} is no longer in the ${subject.noun}, so nothing was drawn. Pick a variable to draw.`;
       lost = same ? null : name;
       const grid = gridOf(current, initial);
@@ -2881,7 +2894,7 @@ export class FieldglassEditorProvider
         pair,
         fields: { u, v, over: sliceOf(spec) },
         names: () => pair.map((i) => named(i)?.name ?? `#${i}`) as [string, string],
-        units: () => named(pair[0])?.units ?? null,
+        units: () => [named(pair[0])?.units ?? null, named(pair[1])?.units ?? null],
       });
     };
 
@@ -3372,9 +3385,9 @@ async function answerField(
  *  `vectorRequest` once it has named its fields. `fields` addresses them as
  *  the handle does, messages or slices; `pair` is u and v by the index the
  *  page knows them by, which `vectorMismatch` reads too. `names` and `units`
- *  are asked only once the arrows are drawn: a field Rust refuses has no name
- *  to read. The frame the components are in is the pair's own, which the file
- *  states (#805). */
+ *  (u's and v's) are asked only once the arrows are drawn: a field Rust
+ *  refuses has no name to read. The frame the components are in is the
+ *  pair's own, which the file states (#805), and the reply says which. */
 async function projectPair(
   run: OffThread<Handle>,
   reader: Handle,
@@ -3385,7 +3398,7 @@ async function projectPair(
     pair: [number, number];
     fields: { u: GridField; v: GridField; over: GridField };
     names: () => [string, string];
-    units: () => string | null;
+    units: () => [string | null, string | null];
   },
 ): Promise<VectorResultReply> {
   const { messageIndex } = at;
@@ -3393,6 +3406,7 @@ async function projectPair(
   const spacing = isNonNegativeInt(req.spacing) && req.spacing > 0 ? req.spacing : undefined;
   try {
     const arrows = await run.run(reader, "projectVectors", [{ ...at.fields, spacing }, options], signal);
+    const [units, unitsV] = at.units();
     // Whether the two are at one level and one time (#1140). The arrows are
     // drawn either way, so a failure to ask leaves the note off.
     let mismatch: VectorMismatch | null = null;
@@ -3412,7 +3426,9 @@ async function projectPair(
       pairing: arrows.pairing,
       pair: at.pair,
       pairNames: at.names(),
-      units: at.units(),
+      units,
+      unitsV,
+      componentFrame: arrows.componentFrame,
       mismatch,
     };
   } catch (err) {
@@ -4139,9 +4155,9 @@ export function defaultSlicePair(
   handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
   variables: VariableInfo[],
   spec: SliceSpec,
-): { u: number; v: number } | undefined {
+): VectorPairSearch {
   const shown = variables.find((v) => v.index === spec.variableIndex);
-  if (!shown) return undefined;
+  if (!shown) return { capped: false };
   return defaultVectorPair(
     handle,
     shown,
@@ -4156,47 +4172,92 @@ export function sameGrid(a: Pick<MessageListing, "grid">, b: Pick<MessageListing
   return JSON.stringify(a.grid ?? null) === JSON.stringify(b.grid ?? null);
 }
 
-/** How many pairs {@link defaultVectorPair} asks Rust about before it stops
- *  looking. A file of hundreds of messages on one grid and no u/v pair among
- *  them would otherwise ask about every ordered pair each time the page is
- *  written. */
+/** The fields of a slice panel's data that say where its Vectors row starts
+ *  (#1048), from {@link defaultSlicePair}. */
+function slicePairOf(
+  handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
+  variables: VariableInfo[],
+  spec: SliceSpec,
+): Pick<SlicePanelData, "vectorPair" | "vectorPairCapped"> {
+  const search = defaultSlicePair(handle, variables, spec);
+  return { vectorPair: search.pair ?? null, ...(search.capped ? { vectorPairCapped: true } : {}) };
+}
+
+/** How many pairs the last part of {@link defaultVectorPair}'s search, every
+ *  ordered pair, asks Rust about before it stops looking. A file of hundreds
+ *  of messages on one grid and no u/v pair among them would otherwise ask
+ *  about every ordered pair each time the page is written. */
 export const VECTOR_PAIR_SEARCH = 4096;
+
+/** How far apart in file order {@link defaultVectorPair} first looks for a
+ *  field's partner. GRIB files put a v right after its u (GFS, HRRR, ECMWF),
+ *  so a pair is found in one pass over a file of any size. */
+export const VECTOR_PAIR_NEIGHBORS = 4;
+
+/** What {@link defaultVectorPair} found: the pair, if any, and whether it
+ *  stopped at {@link VECTOR_PAIR_SEARCH} before it had asked about every
+ *  pair, which the Vectors row says (#1048). */
+export interface VectorPairSearch {
+  pair?: { u: number; v: number };
+  capped: boolean;
+}
 
 /** The u/v pair the Vectors row starts on for the map of `shown` (#1843,
  *  #1048): two of `fields` whose parameters Rust reads as a u and its v in
  *  that order (`vectorPairing` is `recognized`), on `shown`'s grid, and at the
  *  same level, time, run, ensemble member and kind of ensemble field
- *  (`vectorMismatch` says nothing). `shown` is tried as the u first, as the
- *  arrows' u was always the map's own before it could be picked; then each
- *  other field on its grid, in file order. `undefined` when there is none, when
- *  the handle cannot say, or once {@link VECTOR_PAIR_SEARCH} pairs have been
- *  asked about; the row then starts on `shown` and another field. `grid`
- *  says which fields share a grid: a message's listed grid, or for a variable
- *  whether it is held on the map's slice. */
+ *  (`vectorMismatch` says nothing). `onGridOf` says which fields share a
+ *  grid: a message's listed grid, or for a variable whether it is held on the
+ *  map's slice.
+ *
+ *  Looked for in three passes, the first two in time linear in the file:
+ *  `shown` as the u against every other field, then as the v, as the arrows'
+ *  u was always the map's own before it could be picked; then each field
+ *  against the {@link VECTOR_PAIR_NEIGHBORS} after it in file order, which is
+ *  where a GRIB file puts a v; and only then every other ordered pair, which
+ *  stops after `budget` asks and says so in `capped`. No pair (`pair` left
+ *  out) when there is none, when the search stopped, or when the handle
+ *  cannot say; the row then starts on `shown` and another field. */
 export function defaultVectorPair<F extends { index: number }>(
   handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
   shown: F,
   fields: F[],
   onGridOf: (f: F) => boolean,
   budget = VECTOR_PAIR_SEARCH,
-): { u: number; v: number } | undefined {
+): VectorPairSearch {
   const onGrid = fields.filter((f) => f.index !== shown.index && onGridOf(f));
-  let asked = 0;
+  const tried = new Set<string>();
+  const pairs = (u: F, v: F): boolean => {
+    const key = `${u.index} ${v.index}`;
+    if (u.index === v.index || tried.has(key)) return false;
+    tried.add(key);
+    if (handle.vectorPairing(u.index, v.index) !== "recognized") return false;
+    const mismatch: VectorMismatch = handle.vectorMismatch(u.index, v.index);
+    return Object.values(mismatch).every((said) => said == null);
+  };
+  const found = (u: F, v: F): VectorPairSearch => ({ pair: { u: u.index, v: v.index }, capped: false });
   try {
-    for (const u of [shown, ...onGrid]) {
-      for (const v of [shown, ...onGrid]) {
-        if (v.index === u.index) continue;
-        if (++asked > budget) return undefined;
-        if (handle.vectorPairing(u.index, v.index) !== "recognized") continue;
-        const mismatch: VectorMismatch = handle.vectorMismatch(u.index, v.index);
-        if (Object.values(mismatch).every((said) => said == null)) return { u: u.index, v: v.index };
+    for (const v of onGrid) if (pairs(shown, v)) return found(shown, v);
+    for (const u of onGrid) if (pairs(u, shown)) return found(u, shown);
+    for (const [i, a] of onGrid.entries()) {
+      for (const b of onGrid.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
+        if (pairs(a, b)) return found(a, b);
+        if (pairs(b, a)) return found(b, a);
+      }
+    }
+    let asked = 0;
+    for (const u of onGrid) {
+      for (const v of onGrid) {
+        if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
+        if (++asked > budget) return { capped: true };
+        if (pairs(u, v)) return found(u, v);
       }
     }
   } catch {
     // A handle that no longer holds the field: no pair from it.
-    return undefined;
+    return { capped: false };
   }
-  return undefined;
+  return { capped: false };
 }
 
 /** {@link defaultVectorPair} over a GRIB file's messages, for the map of
@@ -4205,7 +4266,7 @@ export function defaultMessagePair(
   handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
   shown: Pick<MessageListing, "index" | "grid">,
   messages: Array<Pick<MessageListing, "index" | "grid">>,
-): { u: number; v: number } | undefined {
+): VectorPairSearch {
   return defaultVectorPair(handle, shown, messages, (m) => sameGrid(m, shown));
 }
 
