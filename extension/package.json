@@ -140,6 +140,15 @@
         "priority": "option"
       }
     ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "fieldglass.openZarrStore",
+          "when": "explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.zarr$/i",
+          "group": "navigation@50"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "fieldglass.openZarrStore",
