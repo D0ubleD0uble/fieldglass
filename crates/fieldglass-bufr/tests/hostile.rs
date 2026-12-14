@@ -1209,3 +1209,59 @@ fn a_compressed_character_element_skipped_by_206_counts_octets() {
         assert_eq!(values, [Value::Skipped, Value::Number(287.12)]);
     }
 }
+
+/// 2 05 000 inserts no characters, so a compressed message has no R0 bits
+/// for it, which is not a reference of all ones: it reads as the same
+/// descriptors do uncompressed, and with increments, as its increments.
+#[test]
+fn a_compressed_205_000_reads_as_it_does_uncompressed() {
+    let values = |reader: &BufrReader, subset: usize| -> Vec<Value> {
+        reader
+            .subset(0, subset)
+            .unwrap()
+            .entries()
+            .iter()
+            .map(|e| match e {
+                Entry::Element(e) => e.value().clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let uncompressed = open(message(&Spec {
+        descriptors: vec![205000, 12101],
+        subsets: 2,
+        data: Bits::default().put(28712, 16).put(28712, 16).octets(),
+        ..Spec::default()
+    }));
+    // R0 of no bits, NBINC 0, then 0 12 101 the same in both subsets.
+    let reader = compressed(
+        &[205000, 12101],
+        2,
+        Bits::default().put(0, 6).put(28712, 16).put(0, 6).octets(),
+    );
+    for subset in 0..2 {
+        assert_eq!(values(&reader, subset), values(&uncompressed, subset));
+        assert_eq!(
+            values(&reader, subset),
+            [Value::Text(String::new()), Value::Number(287.12)]
+        );
+    }
+    // NBINC 1: one octet per subset, "A" and "B".
+    let reader = compressed(
+        &[205000, 12101],
+        2,
+        Bits::default()
+            .put(1, 6)
+            .put(u64::from(b'A'), 8)
+            .put(u64::from(b'B'), 8)
+            .put(28712, 16)
+            .put(0, 6)
+            .octets(),
+    );
+    for (subset, text) in [(0, "A"), (1, "B")] {
+        assert_eq!(
+            values(&reader, subset),
+            [Value::Text(text.into()), Value::Number(287.12)]
+        );
+    }
+}

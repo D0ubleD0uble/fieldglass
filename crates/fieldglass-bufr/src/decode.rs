@@ -543,7 +543,9 @@ impl<'a> Decoder<'a> {
             return self.bits.text(width, descriptor);
         };
         let r0 = self.bits.position();
-        let mut r0_missing = true;
+        // No bits (2 05 000, or 2 06 000 before a character element) are
+        // not all ones.
+        let mut r0_missing = width > 0;
         for _ in 0..width / 8 {
             r0_missing &= self.bits.read(8, descriptor)? == 0xff;
         }
