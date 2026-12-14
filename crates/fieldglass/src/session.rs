@@ -743,8 +743,56 @@ impl std::fmt::Debug for Arrays {
     }
 }
 
+/// One slice's physical cells, read but not yet packed, and what a field
+/// built from them states beside them.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+struct SliceCells {
+    cells: Vec<Option<f64>>,
+    placement: Arc<SlicePlacement>,
+    ni: u32,
+    nj: u32,
+    name: String,
+    units: Option<String>,
+}
+
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
 impl Arrays {
+    /// One slice of the variable at `variable`, read and placed: what
+    /// [`Session::decode_slice`] packs and [`Session::decode_slice_cells`]
+    /// returns, read once for both.
+    fn slice_cells(
+        &self,
+        variable: u32,
+        y_dim: u32,
+        x_dim: u32,
+        slice_indices: &[u32],
+    ) -> Result<SliceCells, Error> {
+        let source = self.source.as_ref();
+        let vars = renderable_arrays(source.group());
+        let var = vars.get(variable as usize).ok_or(Error::NoSuchMessage {
+            index: variable,
+            count: u32::try_from(vars.len()).unwrap_or(u32::MAX),
+        })?;
+        let (y, x) = (y_dim as usize, x_dim as usize);
+        check_slice_request(&var.name, &var.dims, y, x, slice_indices)?;
+        let fixed: Vec<usize> = slice_indices.iter().map(|&i| i as usize).collect();
+        // The CF mask-and-scale, from the array's own attributes, so a
+        // packed `int16` arrives in physical units the way a GRIB field
+        // does. Once: a second `scale_factor` / `add_offset` pass
+        // computes `(raw·s + o)·s + o`, which for the committed CF
+        // fixture turns 250 K into 265.625 K. Every number is finite and
+        // plausible, so nothing downstream can tell.
+        let cells = read_plane_physical(source, var, y, x, &fixed)?;
+        Ok(SliceCells {
+            cells,
+            placement: self.placement(var, y, x)?,
+            ni: u32::try_from(var.dims[x].length).unwrap_or(u32::MAX),
+            nj: u32::try_from(var.dims[y].length).unwrap_or(u32::MAX),
+            name: var.name.clone(),
+            units: array_units(source, &var.name),
+        })
+    }
+
     /// A container of arrays with an empty memo, which is how every arm that
     /// opens one starts.
     fn new(source: Box<Source>, format: SourceFormat) -> Self {
@@ -786,13 +834,13 @@ impl Arrays {
         // source that names nothing undecodable. A source's list is fixed for
         // its lifetime, as the memo needs.
         let undecodable = self.source.undecodable();
-        let built = Arc::new(slice_placement_with_absent(
+        let built = Arc::new(with_lookup_row_order(slice_placement_with_absent(
             self.source.as_ref(),
             &var.name,
             y,
             x,
             |name| undecodable.iter().any(|u| u.name == name),
-        )?);
+        )?));
         if let Ok(mut p) = self.placements.lock() {
             p.insert(key, Arc::clone(&built));
         }
@@ -831,6 +879,88 @@ impl Arrays {
     }
 }
 
+/// A placement with the row order of a curvilinear grid read off its cell
+/// centers (#1807).
+///
+/// `core` leaves the scan of a [`GridGeometry::Lookup`] unstated, because a
+/// grid placed by 2-D coordinates has no latitude axis to read an order from.
+/// Its rows still run one way or the other, and the source view and
+/// [`Georef::scan`](crate::api::Georef) say which way the rows run: a grid
+/// whose latitudes rise with the row index, as RTOFS's do, is stored south to
+/// north and its source view is turned to face north up, as a GRIB grid that
+/// scans south to north is (#286). Read here, once per placement the memo
+/// keeps, so the two containers and every host give one answer; the
+/// extension's NetCDF handle used to apply it alone.
+///
+/// The comparison is between the *mean* latitude of the first and last rows
+/// rather than a single column. Latitude is not monotonic in `j` near a
+/// tripolar fold, where a row runs up over a pole and back down, so one sample
+/// can land on the wrong side of it and answer backwards for the whole grid.
+/// A grid of one row, or one with no finite center in either end row, has
+/// nothing to compare and keeps the default.
+///
+/// The end rows must also differ by a clear margin: at least half the mean
+/// step between the means of neighboring rows. A grid whose rows all sit at
+/// about one mean latitude (its axes swapped, so its rows are meridians) has
+/// means that wander up and down by rounding, and its end rows can differ
+/// either way by less than one such step; no order is read from that, and it
+/// keeps the default too. A steady rise passes however slight it is, as the
+/// band of rows by a tripolar fold rises by 0.05° over 28 rows.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+fn with_lookup_row_order(mut placement: SlicePlacement) -> SlicePlacement {
+    if placement.scan.is_none()
+        && let GridGeometry::Lookup(index) = &placement.geometry
+        && rows_run_south_to_north(index) == Some(true)
+    {
+        placement.scan = Some(Scan::new(false, true, false));
+    }
+    placement
+}
+
+/// Whether a cell-center index's rows run south to north, by the mean latitude
+/// of its first and last rows; `None` when there is nothing to compare, or
+/// when the two differ by less than half the mean step between neighboring
+/// rows' means. See [`with_lookup_row_order`].
+///
+/// A row's mean is taken over at most [`ROW_ORDER_COLUMNS`] evenly spaced
+/// columns, the first and last among them, so the rule costs the same on a
+/// 15-million-cell grid as on one a hundredth its size. The end rows are read
+/// first, and a grid with nothing to compare stops there.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+fn rows_run_south_to_north(index: &fieldglass_core::SpatialIndex) -> Option<bool> {
+    let (ni, nj) = index.dims();
+    if nj < 2 || ni == 0 {
+        return None;
+    }
+    let sampled = ni.min(ROW_ORDER_COLUMNS);
+    let column = |k: u32| {
+        if sampled == 1 {
+            0
+        } else {
+            // Evenly spaced from 0 to ni - 1, both ends included.
+            u32::try_from(u64::from(k) * u64::from(ni - 1) / u64::from(sampled - 1))
+                .unwrap_or(ni - 1)
+        }
+    };
+    let row_mean = |j: u32| {
+        let (sum, n) = (0..sampled)
+            .filter_map(|k| index.center(column(k), j))
+            .fold((0.0, 0u32), |(sum, n), (lat, _)| (sum + lat, n + 1));
+        (n > 0).then(|| sum / f64::from(n))
+    };
+    let (first, last) = (row_mean(0)?, row_mean(nj - 1)?);
+    // Rows with no finite center are passed over, not compared.
+    let means: Vec<f64> = (0..nj).filter_map(row_mean).collect();
+    let steps = means.windows(2).map(|w| (w[1] - w[0]).abs());
+    let mean_step = steps.sum::<f64>() / (means.len() - 1) as f64;
+    let rise = last - first;
+    (rise != 0.0 && rise.abs() >= 0.5 * mean_step).then_some(rise > 0.0)
+}
+
+/// How many columns of a row [`rows_run_south_to_north`] averages at most.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+const ROW_ORDER_COLUMNS: u32 = 256;
+
 /// What counts as a value, decided once: mask the absent and the non-finite
 /// cells, range the rest, and pack them at the requested width.
 ///
@@ -854,7 +984,7 @@ pub fn pack_values(raw: &[Option<f64>], options: &DecodeOptions) -> (Values, Vec
             // A non-finite decoded value is not a value: it cannot be ranged,
             // colored, or interpolated, so it joins the masked cells rather
             // than poisoning the min / max.
-            Some(v) if v.is_finite() => {
+            Some(v) if is_a_value(*v) => {
                 values.push(*v);
                 mask.push(1);
                 min = min.min(*v);
@@ -873,6 +1003,12 @@ pub fn pack_values(raw: &[Option<f64>], options: &DecodeOptions) -> (Values, Vec
         valid_count,
     };
     (Values::build(values, &mask, options.dtype), mask, stats)
+}
+
+/// Whether a decoded number is a value: [`pack_values`] masks one that is
+/// not, and [`Session::decode_slice_cells`] leaves it out, by this one rule.
+fn is_a_value(v: f64) -> bool {
+    v.is_finite()
 }
 
 /// The half of a decode that is the same whichever way the container was
@@ -928,6 +1064,30 @@ fn build_field(
 ))]
 const DETECT_PREFIX: usize = 8;
 
+/// The container `source` holds, from its first bytes: what
+/// [`Session::open_source`] and `Session::attach_grid_source` open by.
+///
+/// Eight bytes is everything `detect_from_bytes` needs for a GRIB edition or
+/// a classic NetCDF version. `read_head` rather than a fixed read, so a
+/// source shorter than that says "no container" instead of "short read". An
+/// HDF5 signature after a userblock (#936) is past the prefix. Its offsets
+/// are a fixed handful, so this is a few small reads, not a scan.
+#[cfg(any(
+    feature = "grib1",
+    feature = "grib2",
+    feature = "netcdf",
+    feature = "geotiff"
+))]
+fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
+    let head = read_head(source, 0, DETECT_PREFIX)?;
+    let format = detect_from_bytes(&head);
+    drop(head);
+    if format == CoreFormat::Unknown && fieldglass_core::find_hdf5_signature(source)?.is_some() {
+        return Ok(CoreFormat::NetCdf);
+    }
+    Ok(format)
+}
+
 /// One slice's placement: the grid, its storage order, and its raster shape.
 ///
 /// What [`Session::place_slice`] hands back, and what
@@ -968,7 +1128,9 @@ impl PlacedSlice {
 
     /// The storage order, defaulted to north-down where the container states
     /// none — see [`fieldglass_core::cf::SlicePlacement::scan`] for why that is
-    /// a different answer from "the container said north-down".
+    /// a different answer from "the container said north-down". A grid placed
+    /// by 2-D coordinates states its order by its cell centers: one whose
+    /// latitudes rise with the row index is south to north (#1807).
     pub fn scan(&self) -> Scan {
         self.placement.scan.unwrap_or_else(Scan::north_down)
     }
@@ -3018,7 +3180,8 @@ impl Session {
             CoreFormat::Zip => {
                 let objects = fieldglass_zarr::ZipObjects::new(source)?;
                 let root_name = objects.root_folder().unwrap_or_default().to_string();
-                let store = fieldglass_zarr::ZarrStore::open_named(objects, &root_name)?;
+                let store =
+                    session_store(fieldglass_zarr::ZarrStore::open_named(objects, &root_name)?);
                 Reader::Arrays(Box::new(Arrays::new(Box::new(store), SourceFormat::Zarr)))
             }
             #[cfg(not(feature = "zarr"))]
@@ -3107,19 +3270,7 @@ impl Session {
     ))]
     pub fn open_source<S: ByteSource + 'static>(source: S) -> Result<Self, Error> {
         let source: Bytes = Box::new(source);
-        // Eight bytes is everything `detect_from_bytes` needs for a GRIB
-        // edition or a classic NetCDF version. `read_head` rather than a
-        // fixed read, so a source shorter than that says "no container"
-        // instead of "short read".
-        let head = read_head(&source, 0, DETECT_PREFIX)?;
-        let mut format = detect_from_bytes(&head);
-        drop(head);
-        // An HDF5 signature after a userblock (#936) is past the prefix. Its
-        // offsets are a fixed handful, so this is a few small reads, not a scan.
-        if format == CoreFormat::Unknown && fieldglass_core::find_hdf5_signature(&source)?.is_some()
-        {
-            format = CoreFormat::NetCdf;
-        }
+        let format = detect_source(&source)?;
         Self::from_detected(format, source)
     }
 
@@ -3205,7 +3356,7 @@ impl Session {
         objects: O,
         root_name: &str,
     ) -> Result<Self, Error> {
-        let store = fieldglass_zarr::ZarrStore::open_named(objects, root_name)?;
+        let store = session_store(fieldglass_zarr::ZarrStore::open_named(objects, root_name)?);
         Ok(Self {
             reader: Reader::Arrays(Box::new(Arrays::new(Box::new(store), SourceFormat::Zarr))),
             reduced_hover: ReducedHover::default(),
@@ -4159,38 +4310,88 @@ impl Session {
             )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
-                let source = a.source.as_ref();
-                let vars = renderable_arrays(source.group());
-                let var = vars.get(variable as usize).ok_or(Error::NoSuchMessage {
-                    index: variable,
-                    count: u32::try_from(vars.len()).unwrap_or(u32::MAX),
-                })?;
-                let (y, x) = (y_dim as usize, x_dim as usize);
-                check_slice_request(&var.name, &var.dims, y, x, slice_indices)?;
-                let fixed: Vec<usize> = slice_indices.iter().map(|&i| i as usize).collect();
-                // The CF mask-and-scale, from the array's own attributes, so a
-                // packed `int16` arrives in physical units the way a GRIB field
-                // does. Once: a second `scale_factor` / `add_offset` pass
-                // computes `(raw·s + o)·s + o`, which for the committed CF
-                // fixture turns 250 K into 265.625 K. Every number is finite and
-                // plausible, so nothing downstream can tell.
-                let values = read_plane_physical(source, var, y, x, &fixed)?;
-                let placement = a.placement(var, y, x)?;
-                let ni = u32::try_from(var.dims[x].length).unwrap_or(u32::MAX);
-                let nj = u32::try_from(var.dims[y].length).unwrap_or(u32::MAX);
-                let units = array_units(source, &var.name);
+                let slice = a.slice_cells(variable, y_dim, x_dim, slice_indices)?;
+                let placement = &slice.placement;
                 let declared = placement.geometry.label().to_string();
                 Ok(build_field(
-                    &values,
-                    ni,
-                    nj,
+                    &slice.cells,
+                    slice.ni,
+                    slice.nj,
                     &placement.geometry,
                     placement.scan.unwrap_or_else(Scan::north_down),
                     &declared,
-                    Some(var.name.clone()),
-                    units,
+                    Some(slice.name),
+                    slice.units,
                     options,
                 ))
+            }
+        }
+    }
+
+    /// The cells of one slice, as [`Self::decode_slice`] reads them, before
+    /// it packs them into a [`Field`]: one entry a cell, row by row in the
+    /// order the container stores them, `None` for a cell with no value.
+    ///
+    /// For a host that keeps a slice as the `Option<f64>` a cell the render
+    /// calls take, beside the placement [`Self::place_slice`] gives. Packing
+    /// into a dense array and a mask, then reading them back, costs two
+    /// passes over every cell and buffers the size of the slice, which is
+    /// about a sixth of a second for 15 million cells (#1807).
+    ///
+    /// The cells are the field's: a cell is `None` exactly where the field's
+    /// mask is `0`, which includes a value that is not finite, and every
+    /// other cell holds the field's value as `f64`. The arguments and every
+    /// error are [`Self::decode_slice`]'s, the error naming the variable.
+    // As on `decode_slice`, every parameter is read by the arrays arm alone.
+    pub fn decode_slice_cells(
+        &self,
+        variable: u32,
+        y_dim: u32,
+        x_dim: u32,
+        slice_indices: &[u32],
+    ) -> Result<Vec<Option<f64>>, Error> {
+        self.decode_slice_cells_unlocated(variable, y_dim, x_dim, slice_indices)
+            .map_err(|e| e.at(self.variable_location(variable)))
+    }
+
+    /// [`decode_slice_cells`](Self::decode_slice_cells), before its error
+    /// says which variable.
+    #[cfg_attr(
+        not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")),
+        allow(unused_variables)
+    )]
+    fn decode_slice_cells_unlocated(
+        &self,
+        variable: u32,
+        y_dim: u32,
+        x_dim: u32,
+        slice_indices: &[u32],
+    ) -> Result<Vec<Option<f64>>, Error> {
+        match &self.reader {
+            #[cfg(feature = "grib1")]
+            Reader::Grib1(_) => Err(wrong_addressing(
+                Addressing::Messages,
+                "decode_slice_cells",
+                "decode",
+            )),
+            #[cfg(feature = "grib2")]
+            Reader::Grib2(_) => Err(wrong_addressing(
+                Addressing::Messages,
+                "decode_slice_cells",
+                "decode",
+            )),
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+            Reader::Arrays(a) => {
+                let mut cells = a.slice_cells(variable, y_dim, x_dim, slice_indices)?.cells;
+                // Written only where a cell changes: most cells are values,
+                // and a pass that rewrote all of them would cost as much as
+                // the read beside it on a large slice.
+                for cell in &mut cells {
+                    if cell.is_some_and(|v| !is_a_value(v)) {
+                        *cell = None;
+                    }
+                }
+                Ok(cells)
             }
         }
     }
@@ -7027,6 +7228,204 @@ mod tests {
         );
     }
 
+    /// RTOFS's three ice fields, each decoded and placed twice and read as
+    /// cells, build the mesh once: the memo holds one entry, keyed on the
+    /// coordinate pair, which is what a repaint and a step through the
+    /// fields of the extension's NetCDF handle now read (#1807).
+    #[cfg(feature = "netcdf")]
+    #[test]
+    fn every_read_of_a_mesh_builds_its_placement_once() {
+        if crate::test_fixtures::outside_workspace() {
+            return;
+        }
+        let session = Session::open(crate::test_fixtures::sibling(TRIPOLAR)).expect("opens");
+        let vars = session.variables();
+        assert_eq!(vars.len(), 3, "the three ice fields");
+        for _ in 0..2 {
+            for (index, var) in vars.iter().enumerate() {
+                let index = index as u32;
+                let (y, x) = (
+                    var.detected_y_dim.expect("a detected Y"),
+                    var.detected_x_dim.expect("a detected X"),
+                );
+                let indices = vec![0; var.dims.len()];
+                session
+                    .decode_slice(index, y, x, &indices, &DecodeOptions::default())
+                    .expect("decodes");
+                session
+                    .decode_slice_cells(index, y, x, &indices)
+                    .expect("reads");
+                session.place_slice(index, y, x).expect("places");
+            }
+        }
+        let keys = memo(&session);
+        assert!(
+            matches!(keys.as_slice(), [PlacementKey::Coordinates { .. }]),
+            "one mesh, one build: {keys:?}"
+        );
+    }
+
+    /// A curvilinear slice whose latitudes rise with the row index says it
+    /// runs south to north, on its placement and on the field decoded from
+    /// it, so its source view faces north up (#1807). RTOFS's rows rise; the
+    /// swath's run north to south and keep the default.
+    #[cfg(feature = "netcdf")]
+    #[test]
+    fn a_curvilinear_slice_states_which_way_its_rows_run() {
+        if crate::test_fixtures::outside_workspace() {
+            return;
+        }
+        for (path, south_to_north) in [(TRIPOLAR, true), (SWATH, false)] {
+            let session = Session::open(crate::test_fixtures::sibling(path)).expect("opens");
+            let (index, var) = session
+                .variables()
+                .into_iter()
+                .enumerate()
+                .find(|(_, v)| v.detected_y_dim.is_some())
+                .map(|(i, v)| (i as u32, v))
+                .expect("a placed variable");
+            let (y, x) = (
+                var.detected_y_dim.expect("a detected Y"),
+                var.detected_x_dim.expect("a detected X"),
+            );
+            let placed = session.place_slice(index, y, x).expect("places");
+            assert_eq!(placed.family(), "curvilinear", "{path}");
+            let expected = if south_to_north {
+                Scan::new(false, true, false)
+            } else {
+                Scan::north_down()
+            };
+            assert_eq!(placed.scan(), expected, "{path}");
+            let indices = vec![0; var.dims.len()];
+            let field = session
+                .decode_slice(index, y, x, &indices, &DecodeOptions::default())
+                .expect("decodes");
+            assert_eq!(field.georef.scan, expected, "{path}: the field agrees");
+        }
+    }
+
+    /// The row comparison reads each end row's mean, which a fold does not
+    /// turn round. The last row here folds back below the first at its edge
+    /// columns, as a tripolar top row runs back down past its seam, so a
+    /// reading of column 0 alone would say the rows run north to south.
+    #[cfg(feature = "netcdf")]
+    #[test]
+    fn the_row_comparison_is_not_fooled_by_a_fold() {
+        let (ni, nj) = (9u32, 3u32);
+        let (mut lats, mut lons) = (Vec::new(), Vec::new());
+        for j in 0..nj {
+            for i in 0..ni {
+                let lat = match j {
+                    0 => 10.0,
+                    1 => 40.0,
+                    _ if i == 0 || i == ni - 1 => 5.0,
+                    _ => 70.0,
+                };
+                lats.push(lat);
+                lons.push(-160.0 + 40.0 * f64::from(i));
+            }
+        }
+        let index = fieldglass_core::SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+        assert!(
+            index.center(0, nj - 1).expect("a center").0 < index.center(0, 0).expect("a center").0,
+            "column 0 alone reads the rows as running north to south"
+        );
+        assert_eq!(rows_run_south_to_north(&index), Some(true));
+        // Turned over, the same grid runs north to south, and one row has
+        // nothing to compare.
+        let flipped: Vec<f64> = lats.iter().map(|l| -l).collect();
+        let index =
+            fieldglass_core::SpatialIndex::new(ni, nj, &flipped, &lons).expect("index builds");
+        assert_eq!(rows_run_south_to_north(&index), Some(false));
+        let row =
+            fieldglass_core::SpatialIndex::new(ni, 1, &lats[..ni as usize], &lons[..ni as usize])
+                .expect("index builds");
+        assert_eq!(rows_run_south_to_north(&row), None);
+    }
+
+    /// A grid whose rows are meridians states no order. Its row means sit at
+    /// one latitude and wander by 0.002° either way, and its end rows differ by
+    /// 0.001°: under half the mean step of about 0.0037°, so the bare comparison's
+    /// "south to north" is not taken (#1807).
+    #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+    #[test]
+    fn rows_that_are_meridians_state_no_order() {
+        let n = 10u32;
+        let wander = |j: u32| match j {
+            0 => 0.0,
+            j if j == n - 1 => 0.001,
+            j if j % 2 == 1 => 0.002,
+            _ => -0.002,
+        };
+        let (mut lats, mut lons) = (Vec::new(), Vec::new());
+        for j in 0..n {
+            for i in 0..n {
+                lats.push(-9.0 + 2.0 * f64::from(i) + wander(j));
+                lons.push(2.0 * f64::from(j));
+            }
+        }
+        let index = fieldglass_core::SpatialIndex::new(n, n, &lats, &lons).expect("index builds");
+        assert_eq!(rows_run_south_to_north(&index), None);
+        // A steady rise as slight, 0.001° a row, is an order.
+        let (mut lats, mut lons) = (Vec::new(), Vec::new());
+        for j in 0..n {
+            for i in 0..n {
+                lats.push(-9.0 + 2.0 * f64::from(i) + 0.001 * f64::from(j));
+                lons.push(2.0 * f64::from(j));
+            }
+        }
+        let index = fieldglass_core::SpatialIndex::new(n, n, &lats, &lons).expect("index builds");
+        assert_eq!(rows_run_south_to_north(&index), Some(true));
+    }
+
+    /// `decode_slice_cells` is the field `decode_slice` returns, before it is
+    /// packed: the same cells, `None` exactly where the mask is `0`, over
+    /// every variable of a file with fill values and of one with
+    /// non-finite half floats (#1807).
+    #[cfg(feature = "netcdf")]
+    #[test]
+    fn the_cells_are_the_fields() {
+        if crate::test_fixtures::outside_workspace() {
+            return;
+        }
+        for path in [
+            TRIPOLAR,
+            SWATH,
+            "../fieldglass-netcdf/tests/fixtures/hdf5_float16.h5",
+        ] {
+            let session = Session::open(crate::test_fixtures::sibling(path)).expect("opens");
+            let mut checked = 0;
+            for (index, var) in session.variables().into_iter().enumerate() {
+                let index = index as u32;
+                let rank = var.dims.len() as u32;
+                let (y, x) = (
+                    var.detected_y_dim.unwrap_or(rank - 2),
+                    var.detected_x_dim.unwrap_or(rank - 1),
+                );
+                let indices = vec![0; var.dims.len()];
+                let field = session.decode_slice(index, y, x, &indices, &DecodeOptions::default());
+                let cells = session.decode_slice_cells(index, y, x, &indices);
+                let (field, cells) = match (field, cells) {
+                    (Ok(f), Ok(c)) => (f, c),
+                    (Err(a), Err(b)) => {
+                        assert_eq!(a.to_string(), b.to_string(), "{path}#{}", var.name);
+                        continue;
+                    }
+                    (f, c) => panic!("{path}#{}: {f:?} against {c:?}", var.name),
+                };
+                let packed: Vec<Option<f64>> = field
+                    .mask
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &m)| (m == 1).then(|| field.values.get(k)).flatten())
+                    .collect();
+                assert_eq!(cells, packed, "{path}#{}", var.name);
+                checked += 1;
+            }
+            assert!(checked > 0, "{path}: something decoded");
+        }
+    }
+
     /// A second ask returns the same placement, not merely an equal one.
     ///
     /// `Arc::ptr_eq` on what the two calls borrow is the only assertion that
@@ -7270,6 +7669,29 @@ pub use lookup::{KeyCondition, MessageFilter, variable_named};
 // compiles exactly what it did before.
 #[cfg(feature = "zarr")]
 mod window;
+
+// The GRIB decode behind kerchunk's `grib` codec, handed to every store a
+// session opens (#2065).
+#[cfg(all(feature = "zarr", any(feature = "grib1", feature = "grib2")))]
+mod kerchunk_grib;
+
+/// A store as a session reads it: with the decode behind kerchunk's `grib`
+/// codec when this build has a GRIB reader (#2065). Without one, an array of
+/// that codec is listed as undecodable, naming it.
+#[cfg(feature = "zarr")]
+fn session_store<O: ObjectSource>(
+    store: fieldglass_zarr::ZarrStore<O>,
+) -> fieldglass_zarr::ZarrStore<O> {
+    // Built only for a store that names the codec, so opening any other
+    // allocates nothing for it.
+    #[cfg(any(feature = "grib1", feature = "grib2"))]
+    let store = if store.needs_grib_decoder() {
+        store.with_grib_decoder(std::sync::Arc::new(kerchunk_grib::KerchunkGrib))
+    } else {
+        store
+    };
+    store
+}
 
 // Coordinates for GRIB2 §3.101 grids, which carry none (ADR-0019, #420).
 #[cfg(feature = "grib2")]

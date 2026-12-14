@@ -287,6 +287,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip`, `stores/v3_nested`; any `.docx` | 16 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 17 |
 | `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 17 |
+| `B: samples/rtofs_ice.nc` | 16, 24 |
+| `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5` | 24 |
 
 ---
 
@@ -972,7 +974,7 @@ test sees is the panel's own toggles.
 
 ---
 
-## 13. A file opens as one tab, with its fields listed beside the map (#1055)
+## 14. A file opens as one tab, with its fields listed beside the map (#1055)
 
 Which page opens, what a pick keeps, the keyboard and Open in New Panel are
 held by `extension/src/test/suite/one-editor.test.ts`; the list's markup by
@@ -1035,7 +1037,7 @@ Zarr store **`F: crates/fieldglass-zarr/tests/fixtures/stores/cf_v2`**
 
 ---
 
-## 14. A variable this build can't read is shown, not hidden (#1136)
+## 15. A variable this build can't read is shown, not hidden (#1136)
 
 Which variables are marked, and with what, is held by
 `crates/fieldglass/tests/unreadable_variables.rs`, the conformance cases
@@ -1067,7 +1069,7 @@ doesn't decode; `field` reads.
 
 ---
 
-## 15. Views come back after a window reload (#1065)
+## 16. Views come back after a window reload (#1065)
 
 `extension/src/test/suite/view-reload.test.ts` opens panels and editors again
 the way VS Code does after a reload, from the state the page saved, and holds
@@ -1124,7 +1126,7 @@ tripolar grid that takes seconds to draw on an orthographic map).
 
 ---
 
-## 16. An ICON field with its CLAT and CLON in the file is drawn (#420)
+## 17. An ICON field with its CLAT and CLON in the file is drawn (#420)
 
 Pairing, the four-part match, the refusals and the placed probe are held by
 `crates/fieldglass/tests/unstructured_attach.rs`, both hosts by the conformance
@@ -1156,7 +1158,7 @@ suite's `icon_attached` subject, and the render panel by
       and the conformance suite's `icon_attached` and `attach_grid` cases;
       what no test sees is that the map looks right.
 
-## 16. A zipped Zarr store opens in the editor (#2066)
+## 18. A zipped Zarr store opens in the editor (#2066)
 
 That the archive reads as its unzipped store does, value by value, is held by
 `crates/fieldglass-zarr/tests/zipped_stores.rs` and
@@ -1191,7 +1193,7 @@ left out) and `sub/inner`.
 
 ---
 
-## 17. 16-bit floats are drawn, HDF5 and GeoTIFF (#2064)
+## 19. 16-bit floats are drawn, HDF5 and GeoTIFF (#2064)
 
 The HDF5 values, both byte orders, the chunked fill and the `_FillValue` mask
 are held by `crates/fieldglass-netcdf/tests/hdf5_float16.rs` against h5py,
@@ -1231,7 +1233,7 @@ the floating-point predictor; the sea is no-data.
 
 ---
 
-## 18. A HEALPix grid stated off 45° is drawn turned, and says so (#2061, #2103)
+## 20. A HEALPix grid stated off 45° is drawn turned, and says so (#2061, #2103)
 
 That every point of the resample grid reads the pixel healpy puts there is
 held by `crates/fieldglass-grib2/tests/healpix_rotation.rs`, and the probe by
@@ -1268,7 +1270,7 @@ to south and eastward along each ring.
 
 ---
 
-## 19. Open Zarr Store from the Explorer menu (#2063)
+## 21. Open Zarr Store from the Explorer menu (#2063)
 
 `extension/src/test/suite/zarr-store.test.ts` holds that the command given a
 folder opens it without the picker, and that the menu entry is contributed for
@@ -1292,7 +1294,7 @@ folder opens it without the picker, and that the menu entry is contributed for
 
 ---
 
-## 20. Open in Fieldglass from the Explorer menu for TIFF files (#1980)
+## 22. Open in Fieldglass from the Explorer menu for TIFF files (#1980)
 
 `extension/src/test/suite/geotiff.test.ts` holds that the command given a
 file opens it in the TIFF editor, that a selection opens each TIFF in it and
@@ -1327,6 +1329,73 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
 
 ---
 
+## 23. A grid round every longitude opens centered on the prime meridian (#2058)
+
+That the boxes are -180° to 180° is held by
+`crates/fieldglass/tests/lookup_grid_extent.rs` on these fixtures, and the
+pole and belt cases of the projected families by `grid_geometry.rs`. What no
+test sees is the first view the extension draws from that box.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/rtofs_tripolar_fold.nc`**
+(`ice_coverage`, a ring of ocean cells from 47°N to the pole) **and
+`mirs_swath_n21.nc`** (`TPW`, a swath that passes over the south pole).
+
+- [ ] **priority. The ring opens on the whole circle, centered on 0°.** Open
+      the fold file, draw `ice_coverage` on Equirectangular with the
+      graticule on. The map runs from 180°W at its left edge to 180°E at its
+      right, with 0° in the middle. Failure looks like a left edge near
+      15°W, where it was before this fix.
+- [ ] **The swath over the pole does the same.** Open `mirs_swath_n21.nc` and
+      draw `TPW` on Equirectangular. The map again runs 180°W to 180°E,
+      from about 90°S to 67°S. Failure looks like a left edge near 30°W.
+- [ ] **A window that only reaches the pole keeps its own extent.** Open
+      `F: crates/fieldglass-netcdf/tests/fixtures/rtofs_tripolar_arctic.nc`,
+      draw `ice_coverage` on Equirectangular. The map runs from about 29°E to
+      299°E (61°W), as before this fix. Failure looks like a map from 180°W
+      to 180°E with most of it empty. Close to the pole every cell reaches
+      every meridian, so the fix counts a cell only where it reaches the
+      gap's middle meridian more than four times the grid's reach from the
+      pole. This window's gap is 90° wide, and no cell does. A window
+      whose gap is under about 28° would open on the whole circle instead.
+
+## 24. NetCDF reads through the same code as a Zarr store (#1807)
+
+That every display of every committed NetCDF and HDF5 fixture is unchanged
+was checked by a before/after run over 119 files and is held by the napi
+characterization golden. The NetCDF and Zarr twins of the RTOFS window
+drawing the same pixels are held by
+`a_curvilinear_slice_draws_as_its_zarr_twin_does`, and one placement build
+per file by `rtofs_repaints_from_its_memos`. What no test sees is the full
+RTOFS grid in the extension, which is 15 times the committed window.
+
+**`B: samples/rtofs_ice.nc`** (fetched by section 0's setup; the 60 MB
+global tripolar grid, its rows stored south to north).
+
+- [ ] **priority. The source view faces north up.** Open it, draw
+      `ice_coverage` on Source. The Arctic sea ice is at the top and the
+      Antarctic ice at the bottom. Failure looks like the map upside down,
+      Antarctica at the top, which is what 0.5.0's manual pass found before
+      the row order was read.
+- [ ] **Stepping between fields reads, but does not place, again.** Draw
+      `ice_coverage` on Orthographic and wait for the map. Switch to
+      `ice_thickness`, then `ice_temperature`, then back. Each draws in about
+      a second, much faster than the first map. Then change the colormap:
+      the map changes at once. Failure looks like every switch taking as
+      long as the first map.
+- [ ] **Compare draws.** Compare `ice_thickness` against `ice_coverage`
+      (A minus B) on Source. The map draws, north up, and a probe on the ice
+      reads A, B and their difference. Failure looks like a refusal that the
+      two grids differ, or an upside-down map.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_chunk_past_ceiling.h5`.**
+
+- [ ] **A variable that can't be read says which one.** Open it and draw
+      `deflate_f8_bomb`. The refusal says the chunks decode to more than one
+      chunk may, and names `variable "deflate_f8_bomb"`. Failure looks like a
+      refusal that names no variable.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -1346,17 +1415,38 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
   on the wire or in the extension changes. `every_core_code_has_a_wire_code_of_its_own`
   in `crates/fieldglass/src/session.rs` checks that every code core lists
   crosses to the wire as itself.
+- **#2065, kerchunk's `grib` codec.** Library only: neither host opens a
+  kerchunk reference, so nothing in the extension changes. `tests/kerchunk_grib.rs`
+  in `crates/fieldglass` opens kerchunk 0.2.10's own references through
+  `Session::open_store` and checks every value against `Session::open` over
+  the GRIB and against kerchunk's own decode, and each refusal by name.
 - **#2082, `ALL` constants are slices.** Rust API only: nothing on the wire
   or in the extension changes. A `const _` check beside each constant, and in
   the `option_vocabulary!` macro, bounds `T::ALL` to the exact type
   `&'static [E]`, so it fails to compile if one goes back to an array.
+- **#2059, `fieldglass-netcdf` groups, storage and fetch plans.** Rust API
+  only: no host calls them, and nothing on the wire or in the extension
+  changes. `crates/fieldglass-netcdf/tests/groups_storage_plans.rs` checks
+  them on `netcdf4_group_layouts.nc` against what netCDF4-python and h5py
+  read back, and `a_fetch_plan_is_the_batch_the_read_fetches` in
+  `tests/region_reads.rs` checks every plan in the NetCDF corpus against the
+  batch the read prefetches.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
 - **#1987, cited by the #420 entry.** It is the extension's Choose grid file...
   picker, still to come; the entry names it only to say the extension can't
-  pick CLAT and CLON from their own files yet. Section 16 covers what #420
+  pick CLAT and CLON from their own files yet. Section 17 covers what #420
   changes in the extension.
+- **#1988, an ICON grid NetCDF file as the coordinates.** API only until
+  #1987: the extension has no way yet to hand a file to `attachGrid`.
+  `tests/icon_grid_netcdf.rs` places a synthetic grid's field from its grid
+  file and checks the centers against its CLAT and CLON to within their 16-bit
+  packing, counts the bytes read (the header, `clat` and `clon`, nothing
+  else), and covers each refusal. The conformance suite's `icon_grid_file`
+  subject and three `attach_grid/grid_file_*` cases replay it through the
+  napi addon and the browser package. The real ICON-D2 grid file is checked
+  by the ignored `the_real_d2_grid_file_agrees_with_dwds_clat_and_clon`.
 - **#1967, the placement refusal of a reduced grid over part of a circle.**
   The extension never asks to map a grid that is not placed: it offers only
   the source view and lists the map controls under "Not available for this
@@ -1450,9 +1540,11 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
   `axisValues`.
 - **#1061, `unsupported` for a section Fieldglass doesn't read.** Mostly a
   change to the code a thrown error carries, which the extension does not
-  show: it prints the error's `.message`, which is unchanged except that an
-  error that moved between kinds starts `parse error:` where it said
-  `unsupported:`, or the other way round. Two things do show. The
+  show: it prints the error's `.message`, whose prefix changed: every
+  `unsupported` error now starts `unsupported:` where it said `unsupported
+  section:` (#2057), and an error that moved between kinds starts
+  `parse error:` where it said `unsupported section:`, or the other way
+  round. Two things do show. The
   extension branches on `unsupported` for a variable with a dimension of
   length 0, so a compare whose other variable has such a dimension, and whose
   failure is a filter or layout Fieldglass doesn't read, now says "nothing to

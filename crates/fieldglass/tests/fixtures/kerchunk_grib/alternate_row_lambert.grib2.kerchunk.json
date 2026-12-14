@@ -1,0 +1,43 @@
+{
+ "refs": {
+  ".zattrs": "{\"GRIB_edition\":2,\"GRIB_centre\":\"ecmf\",\"GRIB_centreDescription\":\"European Centre for Medium-Range Weather Forecasts\",\"GRIB_subCentre\":0,\"institution\":\"European Centre for Medium-Range Weather Forecasts\",\"coordinates\":\"surface latitude longitude step time valid_time\"}",
+  ".zgroup": "{\"zarr_format\":2}",
+  "latitude/.zarray": "{\"shape\":[5,6],\"chunks\":[5,6],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":[{\"id\":\"grib\",\"var\":\"latitude\",\"dtype\":\"float64\"}],\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "latitude/.zattrs": "{\"units\":\"degrees_north\",\"standard_name\":\"latitude\",\"long_name\":\"latitude\",\"_ARRAY_DIMENSIONS\":[\"y\",\"x\"]}",
+  "latitude/0.0": [
+   "{{u}}",
+   0,
+   218
+  ],
+  "longitude/.zarray": "{\"shape\":[5,6],\"chunks\":[5,6],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":[{\"id\":\"grib\",\"var\":\"longitude\",\"dtype\":\"float64\"}],\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "longitude/.zattrs": "{\"units\":\"degrees_east\",\"standard_name\":\"longitude\",\"long_name\":\"longitude\",\"_ARRAY_DIMENSIONS\":[\"y\",\"x\"]}",
+  "longitude/0.0": [
+   "{{u}}",
+   0,
+   218
+  ],
+  "step/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<i8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "step/.zattrs": "{\"units\":\"hours\",\"standard_name\":\"forecast_period\",\"long_name\":\"time since forecast_reference_time\",\"dtype\":\"timedelta64[ns]\",\"_ARRAY_DIMENSIONS\":[]}",
+  "step/0": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+  "surface/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "surface/.zattrs": "{\"_ARRAY_DIMENSIONS\":[]}",
+  "surface/0": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+  "t/.zarray": "{\"shape\":[5,6],\"chunks\":[5,6],\"dtype\":\"<f8\",\"fill_value\":null,\"order\":\"C\",\"filters\":[{\"id\":\"grib\",\"var\":\"t\",\"dtype\":\"float64\"}],\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "t/.zattrs": "{\"GRIB_paramId\":130,\"GRIB_dataType\":\"af\",\"GRIB_numberOfPoints\":30,\"GRIB_typeOfLevel\":\"surface\",\"GRIB_stepUnits\":1,\"GRIB_stepType\":\"instant\",\"GRIB_gridType\":\"lambert\",\"GRIB_uvRelativeToGrid\":0,\"GRIB_shortName\":\"t\",\"GRIB_units\":\"K\",\"GRIB_name\":\"Temperature\",\"GRIB_cfName\":\"air_temperature\",\"GRIB_cfVarName\":\"t\",\"GRIB_missingValue\":3.4028234663852886e+38,\"GRIB_NV\":0,\"GRIB_gridDefinitionDescription\":\"Lambert Conformal\",\"GRIB_LaDInDegrees\":38.5,\"GRIB_LoVInDegrees\":262.5,\"GRIB_iScansNegatively\":0,\"GRIB_jPointsAreConsecutive\":0,\"GRIB_jScansPositively\":1,\"GRIB_latitudeOfFirstGridPointInDegrees\":30.0,\"GRIB_latitudeOfSouthernPoleInDegrees\":0.0,\"GRIB_longitudeOfFirstGridPointInDegrees\":260.0,\"GRIB_longitudeOfSouthernPoleInDegrees\":0.0,\"GRIB_DyInMetres\":200000.0,\"GRIB_DxInMetres\":200000.0,\"GRIB_Latin2InDegrees\":38.5,\"GRIB_Latin1InDegrees\":38.5,\"GRIB_Ny\":5,\"GRIB_Nx\":6,\"long_name\":\"Temperature\",\"units\":\"K\",\"standard_name\":\"air_temperature\",\"_ARRAY_DIMENSIONS\":[\"y\",\"x\"]}",
+  "t/0.0": [
+   "{{u}}",
+   0,
+   218
+  ],
+  "time/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<i8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "time/.zattrs": "{\"units\":\"seconds since 1970-01-01T00:00:00\",\"calendar\":\"proleptic_gregorian\",\"standard_name\":\"forecast_reference_time\",\"long_name\":\"initial time of forecast\",\"_ARRAY_DIMENSIONS\":[]}",
+  "time/0": "base64:QMEDRgAAAAA=",
+  "valid_time/.zarray": "{\"shape\":[],\"chunks\":[],\"dtype\":\"<i8\",\"fill_value\":null,\"order\":\"C\",\"filters\":null,\"dimension_separator\":\".\",\"compressor\":null,\"zarr_format\":2}",
+  "valid_time/.zattrs": "{\"units\":\"seconds since 1970-01-01T00:00:00\",\"calendar\":\"proleptic_gregorian\",\"standard_name\":\"time\",\"long_name\":\"time\",\"_ARRAY_DIMENSIONS\":[]}",
+  "valid_time/0": "base64:QMEDRgAAAAA="
+ },
+ "templates": {
+  "u": "alternate_row_lambert.grib2"
+ },
+ "version": 1
+}
