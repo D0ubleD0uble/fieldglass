@@ -83,6 +83,7 @@
 //! | transpose | | `transpose` | Axis permutation; v2's `order: "F"` is the same thing. |
 //! | crc32c | | `crc32c` | Castagnoli, appended little-endian. |
 //! | sharding | | `sharding_indexed` | See `Shard`. |
+//! | kerchunk GRIB | `grib` | `grib` | A chunk that is one GRIB message, decoded by a `GribDecode` the caller hands in. Alone in its chain. |
 //!
 //! The codecs sit behind the default `codecs` feature, so a program that only
 //! needs to read an array's metadata can leave the decompressors out.
@@ -124,6 +125,10 @@ mod deflate;
 mod dtype;
 #[cfg(feature = "codecs")]
 mod fixedscaleoffset;
+// kerchunk's `grib` codec (#2065). Parsed here, decoded by the caller's
+// `GribDecode`: no GRIB reader is linked, so it adds no dependency.
+#[cfg(feature = "codecs")]
+mod grib;
 #[cfg(feature = "codecs")]
 mod lz4;
 mod metadata;
@@ -145,6 +150,8 @@ pub use codec::{Codec, CodecChain};
 pub use dtype::{DType, Endian, ScalarKind};
 #[cfg(feature = "codecs")]
 pub use fixedscaleoffset::FixedScaleOffset;
+#[cfg(feature = "codecs")]
+pub use grib::{GribCodec, GribDecode, GribDecoded, GribOutput, GribRequest};
 pub use metadata::{ArrayMetadata, CodecSource, ElementOrder};
 // Re-exported for the reason `FieldglassError` is: a consumer reading an
 // array's metadata gets the shared model's types without a `fieldglass-core`
@@ -263,6 +270,34 @@ impl ChunkDecoder {
         }
         chain.shard_order(chunk_shape.len())?;
 
+        // kerchunk's `grib` codec turns a whole GRIB message into numbers, so
+        // nothing can stand before it, and kerchunk writes nothing after it.
+        // A chain that pairs it with anything is refused, naming what else is
+        // there, rather than decoded with half of it ignored. An array in
+        // Fortran order counts: its transpose is a step before the codec.
+        if chain
+            .steps()
+            .iter()
+            .any(|step| matches!(step, Codec::Grib(_)))
+        {
+            let Some(grib) = chain.grib() else {
+                let others: Vec<&str> = chain
+                    .steps()
+                    .iter()
+                    .filter(|step| !matches!(step, Codec::Grib(_)))
+                    .map(Codec::name)
+                    .collect();
+                return Err(FieldglassError::UnsupportedSection(format!(
+                    "kerchunk's `grib` codec is decoded only as the one codec of its \
+                     array, and this array also states {} (a v2 `order` of `F` counts as \
+                     a `transpose`)",
+                    others.join(", ")
+                )));
+            };
+            grib.check_array(dtype)?;
+            crate::grib::grib_plane(&chunk_shape)?;
+        }
+
         // A multi-byte element type has no order until the `bytes` codec gives
         // it one, and a chain without that codec cannot say which order its
         // bytes are in. Defaulting to little would be right nearly always,
@@ -380,6 +415,64 @@ impl ChunkDecoder {
     /// crates cannot land on opposite defaults once it does.
     pub fn decode_raw_values(&self, stored: &[u8]) -> Result<Vec<f64>, FieldglassError> {
         self.dtype.read_values(&self.decode(stored)?)
+    }
+
+    /// Decode one stored chunk of kerchunk's `grib` codec (#2065) to numbers,
+    /// in C order: the array's values, or the grid's coordinates, as the
+    /// codec's `var` asks.
+    ///
+    /// `grib` decodes the message, which this crate cannot. Each number is
+    /// cast to the codec's `dtype`, as kerchunk casts it, so a `float32`
+    /// array reads the `float32` values kerchunk's own read gives. `None` is
+    /// a point the message says is missing (kerchunk writes NaN there) or a
+    /// coordinate the grid cannot place.
+    ///
+    /// # Errors
+    ///
+    /// An array whose chain is not the `grib` codec alone, a decode `grib`
+    /// refuses, and a decode whose grid is not the chunk's: another
+    /// `(rows, columns)`, or a count of numbers other than their product.
+    /// `grib` is asked for the chunk's grid ([`GribRequest::shape`]), and
+    /// should refuse a message that states another before decoding it.
+    pub fn decode_grib(
+        &self,
+        stored: &[u8],
+        grib: &dyn GribDecode,
+    ) -> Result<Vec<Option<f64>>, FieldglassError> {
+        let codec = self.chain.grib().ok_or_else(|| {
+            FieldglassError::WrongLayout(
+                "this array's chunks are not GRIB messages; decode them with `decode`".to_string(),
+            )
+        })?;
+        let (rows, columns) = crate::grib::grib_plane(&self.chunk_shape)?;
+        let decoded = grib.decode(GribRequest::new(stored, codec.output(), rows, columns))?;
+        // The decoder's own reading of the grid, checked rather than trusted:
+        // a grid of the same count but another shape would land every point
+        // in the wrong place.
+        if decoded.shape() != (rows, columns) {
+            let (r, c) = decoded.shape();
+            return Err(FieldglassError::Parse(format!(
+                "the GRIB message in this chunk is a grid of {r} rows by {c} columns, and the \
+                 chunk's shape {:?} is {rows} by {columns}",
+                self.chunk_shape
+            )));
+        }
+        let values = decoded.into_values();
+        if Some(values.len()) != rows.checked_mul(columns) {
+            return Err(FieldglassError::Parse(format!(
+                "the GRIB decoder gave {} numbers for a grid of {rows} rows by {columns} columns",
+                values.len()
+            )));
+        }
+        Ok(if codec.dtype().size == 4 {
+            // Deliberately lossy: the codec states `float32`.
+            values
+                .into_iter()
+                .map(|v| v.map(|v| f64::from(v as f32)))
+                .collect()
+        } else {
+            values
+        })
     }
 
     /// Whether this array's chunks are shards holding a grid of inner chunks.

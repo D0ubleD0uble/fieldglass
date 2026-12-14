@@ -138,9 +138,10 @@ pub struct ZarrStore<O> {
     arrays: BTreeMap<String, StoredArray>,
     problems: Vec<LeftOut>,
     /// What the walk repaired or could not read in documents of arrays and
-    /// groups it still lists. Boxed and absent for a store with nothing to
-    /// say, which is nearly every one, so an open store's size is measured
-    /// to the byte (#743) and pays one word.
+    /// groups it still lists, and the decoder for kerchunk's `grib` codec.
+    /// Boxed and absent for a store with nothing to say and no such codec,
+    /// which is nearly every one, so an open store's size is measured to the
+    /// byte (#743) and pays one word.
     notes: Option<Box<Notes>>,
     /// [`ArraySource::undecodable`], found on its first call and kept: the
     /// arrays and their metadata do not change under an open store, and a
@@ -148,10 +149,30 @@ pub struct ZarrStore<O> {
     undecodable: std::sync::OnceLock<Vec<LeftOut>>,
 }
 
+/// What a store holds to decode kerchunk's `grib` codec with.
+#[cfg(feature = "codecs")]
+type Grib = Option<std::sync::Arc<dyn crate::GribDecode>>;
+/// Without `codecs` no chunk is decoded, so there is nothing to hold: the
+/// type is always `None`.
+#[cfg(not(feature = "codecs"))]
+type Grib = Option<std::convert::Infallible>;
+
+/// The decoder a read borrows from the store.
+#[cfg(feature = "codecs")]
+type GribRef<'a> = Option<&'a dyn crate::GribDecode>;
+/// Without `codecs`, never one.
+#[cfg(not(feature = "codecs"))]
+type GribRef<'a> = Option<&'a std::convert::Infallible>;
+
 /// What the walk found wrong in documents it still opened, rather than an
-/// array it left out (#1970).
+/// array it left out (#1970), and the store's rarest setting.
 #[derive(Debug, Default)]
 struct Notes {
+    /// What decodes a chunk of kerchunk's `grib` codec (#2065), when the
+    /// caller gave one (`ZarrStore::with_grib_decoder`) and an array uses the
+    /// codec. Here rather than on the store, which would grow every open
+    /// store by two words for a codec nearly none of them use.
+    grib: Grib,
     /// Why an array's attributes were not read, by the name
     /// [`Group::arrays_qualified`] gives it.
     unread: BTreeMap<String, String>,
@@ -260,6 +281,48 @@ impl<O: ObjectSource> ZarrStore<O> {
             notes,
             undecodable: std::sync::OnceLock::new(),
         })
+    }
+
+    /// This store, reading the chunks of kerchunk's `grib` codec through
+    /// `decoder` (#2065).
+    ///
+    /// Such a chunk is a whole GRIB message, which this crate does not
+    /// decode. Without a decoder an array that uses the codec stays listed,
+    /// and [`ArraySource::undecodable`] names it with
+    /// [`LeftOutCause::UnsupportedCodec`] `grib`. The `fieldglass` umbrella's
+    /// `Session::open_store` gives one when it is built with a GRIB reader.
+    ///
+    /// A store none of whose arrays names the codec keeps nothing; ask
+    /// [`needs_grib_decoder`](Self::needs_grib_decoder) first to skip
+    /// building one for it.
+    #[cfg(feature = "codecs")]
+    #[must_use]
+    pub fn with_grib_decoder(mut self, decoder: std::sync::Arc<dyn crate::GribDecode>) -> Self {
+        if self.needs_grib_decoder() {
+            self.notes.get_or_insert_with(Box::default).grib = Some(decoder);
+            // Asked before the decoder was given, the answer would be stale.
+            self.undecodable = std::sync::OnceLock::new();
+        }
+        self
+    }
+
+    /// Whether any array of this store names kerchunk's `grib` codec, so
+    /// its chunks need a [`GribDecode`](crate::GribDecode) to be read
+    /// (#2065). Read from the metadata alone: nothing is built or allocated.
+    #[cfg(feature = "codecs")]
+    #[must_use]
+    pub fn needs_grib_decoder(&self) -> bool {
+        self.arrays
+            .values()
+            .any(|stored| crate::grib::names_grib(stored.meta.codecs()))
+    }
+
+    /// The decoder for kerchunk's `grib` codec, if the store holds one.
+    fn grib(&self) -> GribRef<'_> {
+        let held = self.notes.as_ref().and_then(|notes| notes.grib.as_ref());
+        #[cfg(feature = "codecs")]
+        let held = held.map(|decoder| &**decoder);
+        held
     }
 
     /// The metadata keys the walk repaired or ignored, each as a sentence
@@ -379,7 +442,7 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
                 self.arrays
                     .iter()
                     .filter_map(|(name, stored)| {
-                        let refusal = decode_refusal(&stored.meta)?;
+                        let refusal = decode_refusal(&stored.meta, self.grib())?;
                         Some(LeftOut {
                             name: name.clone(),
                             reason: refusal.to_string(),
@@ -430,7 +493,7 @@ impl<O: ObjectSource> ArraySource for ZarrStore<O> {
         array: &str,
         region: &[Range<u64>],
     ) -> Result<Vec<Option<f64>>, FieldglassError> {
-        read(&self.objects, self.stored(array)?, region)
+        read(&self.objects, self.stored(array)?, region, self.grib())
     }
 }
 
@@ -1311,14 +1374,23 @@ fn element_count(extents: &[u64]) -> Result<usize, FieldglassError> {
 /// What a read of the array `meta` describes refuses before it fetches a
 /// chunk, for [`ArraySource::undecodable`] (#1136): the decode side not
 /// building, which [`read`] builds first. `None` when it builds.
+///
+/// A chain of kerchunk's `grib` codec builds, and still refuses when the
+/// store holds no decoder for it (#2065).
 #[cfg(feature = "codecs")]
-fn decode_refusal(meta: &ArrayMetadata) -> Option<FieldglassError> {
-    crate::ChunkDecoder::from_metadata(meta).err()
+fn decode_refusal(meta: &ArrayMetadata, grib: GribRef<'_>) -> Option<FieldglassError> {
+    match crate::ChunkDecoder::from_metadata(meta) {
+        Err(refusal) => Some(refusal),
+        Ok(decoder) if decoder.chain().grib().is_some() && grib.is_none() => {
+            Some(crate::grib::no_grib_decoder())
+        }
+        Ok(_) => None,
+    }
 }
 
 /// Without `codecs` every read refuses, with [`no_codecs`].
 #[cfg(not(feature = "codecs"))]
-fn decode_refusal(_meta: &ArrayMetadata) -> Option<FieldglassError> {
+fn decode_refusal(_meta: &ArrayMetadata, _grib: GribRef<'_>) -> Option<FieldglassError> {
     Some(no_codecs())
 }
 
@@ -1329,6 +1401,15 @@ fn refusal_cause(refusal: &FieldglassError, meta: &ArrayMetadata) -> LeftOutCaus
     #[cfg(feature = "codecs")]
     if let Some(codec) = crate::codec::refused_codec(refusal, meta.codecs()) {
         return LeftOutCause::UnsupportedCodec { codec };
+    }
+    // The codec is read, but its chunks are not decoded without a decoder,
+    // which to a host is the same thing: this build cannot read `grib`.
+    #[cfg(feature = "codecs")]
+    if matches!(refusal.kind(), FieldglassError::UnsupportedSection(m) if m == crate::grib::NO_GRIB_DECODER)
+    {
+        return LeftOutCause::UnsupportedCodec {
+            codec: "grib".to_string(),
+        };
     }
     #[cfg(not(feature = "codecs"))]
     let _ = meta;
@@ -1343,6 +1424,7 @@ fn read<O: ObjectSource>(
     objects: &O,
     array: &StoredArray,
     region: &[Range<u64>],
+    grib: GribRef<'_>,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     use crate::ChunkDecoder;
 
@@ -1363,6 +1445,12 @@ fn read<O: ObjectSource>(
     // this array's failure, and a store full of arrays nobody reads should not
     // pay to build every chain.
     let decoder = ChunkDecoder::from_metadata(meta)?;
+    // A chunk of kerchunk's `grib` codec is a GRIB message (#2065), decoded
+    // by what the caller gave the store. Refused before anything is fetched.
+    let grib = match decoder.chain().grib() {
+        Some(_) => Some(grib.ok_or_else(crate::grib::no_grib_decoder)?),
+        None => None,
+    };
     let chunk_shape = grid.chunk_shape();
     let chunk_len = element_count(chunk_shape)?;
     let fill = meta.fill_value();
@@ -1413,7 +1501,9 @@ fn read<O: ObjectSource>(
         let Some(stored) = objects.get(key)? else {
             continue;
         };
-        let block = if decoder.is_sharded() {
+        let block = if let Some(grib) = grib {
+            decoder.decode_grib(&stored, grib)?
+        } else if decoder.is_sharded() {
             shard_block(&decoder, &stored, chunk_shape, fill)?
         } else {
             decoder
@@ -1486,6 +1576,7 @@ fn read<O: ObjectSource>(
     _objects: &O,
     _array: &StoredArray,
     _region: &[Range<u64>],
+    _grib: GribRef<'_>,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     Err(no_codecs())
 }
@@ -1504,6 +1595,49 @@ fn no_codecs() -> FieldglassError {
 mod tests {
     use super::*;
     use fieldglass_core::array::copy_block;
+
+    #[derive(Debug)]
+    struct NoGrib;
+    impl crate::GribDecode for NoGrib {
+        fn decode(&self, _: crate::GribRequest<'_>) -> Result<crate::GribDecoded, FieldglassError> {
+            unreachable!("no chunk is read")
+        }
+    }
+
+    /// A store none of whose arrays names kerchunk's `grib` codec keeps no
+    /// decoder, so giving one to every store allocates nothing and leaves an
+    /// open store's measured size alone (#743, #2065). One that names it
+    /// keeps it.
+    #[test]
+    fn a_grib_decoder_is_kept_only_by_a_store_that_uses_the_codec() {
+        let plain = ZarrStore::open(consolidated(&[".zgroup", "t/.zarray"])).expect("opens");
+        assert!(!plain.needs_grib_decoder());
+        let plain = plain.with_grib_decoder(std::sync::Arc::new(NoGrib));
+        assert!(plain.notes.is_none());
+        let grib = fieldglass_core::bytes::MemoryObjects::from_iter([
+            (".zgroup".to_string(), br#"{"zarr_format": 2}"#.to_vec()),
+            (
+                "t/.zarray".to_string(),
+                br#"{"zarr_format": 2, "shape": [1], "chunks": [1], "dtype": "<f8",
+                    "fill_value": null, "order": "C", "compressor": null,
+                    "filters": [{"id": "grib", "var": "t"}]}"#
+                    .to_vec(),
+            ),
+        ]);
+        let store = ZarrStore::open(grib).expect("opens");
+        assert!(store.needs_grib_decoder());
+        let store = store.with_grib_decoder(std::sync::Arc::new(NoGrib));
+        assert!(store.grib().is_some());
+    }
+
+    /// Holding a decoder must not cost a store the auto traits it had
+    /// before it could hold one (#2065): `GribDecode` requires
+    /// `RefUnwindSafe` for this.
+    #[test]
+    fn a_store_stays_unwind_safe_and_shareable() {
+        fn auto<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+        auto::<ZarrStore<fieldglass_core::bytes::MemoryObjects>>();
+    }
 
     fn zarray() -> Value {
         serde_json::json!({"zarr_format": 2, "shape": [2, 2], "chunks": [2, 2],
