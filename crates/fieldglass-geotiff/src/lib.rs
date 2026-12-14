@@ -480,6 +480,10 @@ impl Tiff {
 
     /// How many problems of `rule` the reader found past those
     /// [`problems`](Self::problems) keeps. 0 for a rule with no more.
+    ///
+    /// `rule` is one of [`RULES`], as [`Problem::rule`] returns it: rules
+    /// are matched by address, so a [`Rule`] built elsewhere with the same
+    /// id counts 0.
     #[must_use]
     pub fn problems_not_kept(&self, rule: &Rule) -> u64 {
         self.problems.dropped(rule)

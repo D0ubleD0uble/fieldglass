@@ -196,7 +196,9 @@ In decoder mode, the code that checks a rule is the code that reports it:
   open, so a session holds no second copy. The last finding listed of a
   rule counts the rest in `unlisted`, so nothing is dropped unsaid
   (`fieldglass_core::listed`), and `Session::findings` applies the same cap
-  again (`fieldglass_core::capped`) so it holds for any source. On the
+  again through `fieldglass::findings_of` (`fieldglass_core::capped`), so it
+  holds for any source, and a host holding an `ArraySource` gets the same
+  list, as ADR-0011's shared derivations do. On the
   review's crafted 786 KB TIFF of 65,526 bad entries the open peaks at
   9 MB, where master, which kept every problem, peaked at 24 MB. A reader also keeps one record for a fault
   that repeats within a unit where one says it all: one per repeated tag in

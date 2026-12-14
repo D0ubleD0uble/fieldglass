@@ -473,6 +473,21 @@ fn read_ifd<S: ByteSource + ?Sized>(
             });
         }
     }
+    for (i, tag, n) in repeated_tags(&entries) {
+        kept.offer(&problem::DUPLICATE_TAG, || Problem {
+            ifd: index,
+            offset: at,
+            tag: Some(tag),
+            action: Action::TagIgnored,
+            rule: &problem::DUPLICATE_TAG,
+            entry: Some(place(i)),
+            values: None,
+            message: format!(
+                "tag {tag} has {n} entries; every one after the first is ignored, and \
+                 the first read, as libtiff reads it"
+            ),
+        });
+    }
     for f in found {
         // The entry it is about: the one the check named, or else the tag's
         // first, which is the one the typed fields read.
@@ -1246,14 +1261,13 @@ fn build_ifd<S: ByteSource + ?Sized>(
     Ok((ifd, problems))
 }
 
-/// What TIFF's sort order finds in an IFD's entries (TIFF 6.0 p. 15): once
-/// for each tag with more than one entry, at its second, the typed fields
-/// reading only its first; and once for the IFD, the first entry whose tag
-/// is lower than the one before it. libtiff warns of both and reads on, as
-/// this crate does. Once per tag, not per entry, so a directory of 65,535
-/// entries for one tag is one problem.
-fn entry_order(entries: &[Entry]) -> Vec<Found> {
-    let mut out = Vec::new();
+/// Each tag with more than one entry in an IFD (TIFF 6.0 p. 15), as the
+/// index of its second entry, the tag and how many entries it has, in entry
+/// order. The typed fields read only the first; libtiff warns and reads on,
+/// as this crate does. Once per tag, not per entry, so a directory of 65,535
+/// entries for one tag is one problem. Only numbers: `read_ifd` words the
+/// problems it keeps, so a repeat past the cap costs no message.
+fn repeated_tags(entries: &[Entry]) -> Vec<(usize, u16, usize)> {
     // Each repeated tag's second entry, and how many entries it has.
     let mut seen: std::collections::BTreeMap<u16, (Option<usize>, usize)> =
         std::collections::BTreeMap::new();
@@ -1269,20 +1283,14 @@ fn entry_order(entries: &[Entry]) -> Vec<Found> {
         .filter_map(|(tag, (second, n))| Some((second?, tag, n)))
         .collect();
     repeated.sort_unstable();
-    for (i, tag, n) in repeated {
-        out.push(
-            Found::new(
-                tag,
-                Action::TagIgnored,
-                &problem::DUPLICATE_TAG,
-                format!(
-                    "tag {tag} has {n} entries; every one after the first is ignored, \
-                     and the first read, as libtiff reads it"
-                ),
-            )
-            .at_entry(i),
-        );
-    }
+    repeated
+}
+
+/// What TIFF's sort order finds in an IFD's entries (TIFF 6.0 p. 15), once
+/// for the IFD: the first entry whose tag is lower than the one before it.
+/// libtiff warns and reads on, as this crate does.
+fn entry_order(entries: &[Entry]) -> Vec<Found> {
+    let mut out = Vec::new();
     let unsorted = entries
         .windows(2)
         .enumerate()

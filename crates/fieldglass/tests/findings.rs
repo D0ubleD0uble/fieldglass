@@ -320,3 +320,54 @@ fn the_recorded_rule_table_is_current() {
          findings the_recorded_rule_table_is_current`, then run it again without the variable."
     );
 }
+
+/// A source whose reader returns 150 findings of one rule, more than the cap,
+/// as a source outside this workspace might.
+struct Overflowing(fieldglass_core::array::Group);
+
+static OVERFLOWING_RULE: fieldglass_core::Rule = fieldglass_core::Rule::new(
+    "test.overflowing",
+    "a rule a fake source breaks 150 times",
+    &[],
+);
+
+impl fieldglass_core::array::ArraySource for Overflowing {
+    fn group(&self) -> &fieldglass_core::array::Group {
+        &self.0
+    }
+
+    fn read_region(
+        &self,
+        _array: &str,
+        _region: &[std::ops::Range<u64>],
+    ) -> Result<Vec<Option<f64>>, fieldglass_core::FieldglassError> {
+        Ok(Vec::new())
+    }
+
+    fn findings(&self) -> Vec<fieldglass_core::Finding> {
+        (0..150)
+            .map(|i| {
+                fieldglass_core::Finding::new(
+                    &OVERFLOWING_RULE,
+                    fieldglass_core::ReaderAction::Ignored,
+                    fieldglass_core::FieldglassErrorLocation::default(),
+                    format!("fault {i}"),
+                )
+            })
+            .collect()
+    }
+}
+
+/// `findings_of`, which `Session::findings` calls, holds the cap whatever a
+/// source returns: 100 listed, the last counting the 50 dropped.
+#[test]
+fn findings_of_caps_a_source_that_returns_too_many() {
+    let found = fieldglass::findings_of(&Overflowing(Default::default()));
+    assert_eq!(found.len(), FINDINGS_PER_RULE);
+    assert!(found.iter().all(|f| f.rule() == "test.overflowing"));
+    let (last, rest) = found.split_last().unwrap();
+    assert!(rest.iter().all(|f| f.unlisted() == 0));
+    assert_eq!(last.unlisted(), 150 - FINDINGS_PER_RULE as u64);
+    assert_eq!(found[0].message(), "fault 0");
+    assert_eq!(last.message(), format!("fault {}", FINDINGS_PER_RULE - 1));
+}

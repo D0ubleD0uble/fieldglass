@@ -1782,6 +1782,22 @@ pub fn undecodable_of(source: &dyn ArraySource) -> Vec<LeftOutArray> {
         .collect()
 }
 
+/// What the reader of `source` found wrong and read anyway, as wire
+/// [`Finding`](crate::Finding)s — the implementation behind
+/// [`Session::findings`], for the host [`left_out_of`] serves (ADR-0022).
+///
+/// At most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a
+/// rule, whatever the source returns: the list is passed through
+/// [`capped`](fieldglass_core::capped), so the last finding kept of a rule
+/// counts every one dropped in its `unlisted`.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+pub fn findings_of(source: &dyn ArraySource) -> Vec<crate::Finding> {
+    fieldglass_core::capped(source.findings())
+        .iter()
+        .map(crate::Finding::from)
+        .collect()
+}
+
 /// The refusal of `given` indices for `array`, of `rank` dimensions, that
 /// takes one per dimension: the slice checks' and a line's (#1804), so the two
 /// are worded alike. `why` goes in the parenthesis.
@@ -4114,11 +4130,7 @@ impl Session {
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
-            // Capped again here, so the promise holds for any source.
-            Reader::Arrays(a) => fieldglass_core::capped(a.source.findings())
-                .iter()
-                .map(crate::Finding::from)
-                .collect(),
+            Reader::Arrays(a) => findings_of(a.source.as_ref()),
         }
     }
 
