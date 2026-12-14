@@ -1312,6 +1312,28 @@ pub fn cases() -> Vec<Case> {
         });
     }
 
+    // A HEALPix grid whose `Lo` is not 45° is drawn turned, and its message
+    // says so in `gridTurned` (#2103): Lo 0 with the sentence about the
+    // eccodes sample, Lo 100.5 without it. The `healpix` subject's own
+    // `message` case is the standard grid, which says nothing. A host that
+    // dropped the key is red here alone.
+    for (id, file) in [
+        ("healpix_lo0", "healpix_n4_ring_lo0.grib2"),
+        ("healpix_lo100p5", "healpix_n2_nested_lo100p5.grib2"),
+    ] {
+        for (op, name) in [
+            (Op::Message, "message"),
+            (Op::MessageListing, "message_listing"),
+        ] {
+            out.push(Case {
+                id: format!("{id}/{name}"),
+                fixture: format!("{G2}{file}"),
+                op,
+                args: Args::default(),
+            });
+        }
+    }
+
     let latlon = format!("{G2}regular_latlon_surface.grib2");
     // The range a render and a palette report (#1156), off the automatic
     // default: both ends inside the data, so cells clamp at each end and the
@@ -3375,9 +3397,9 @@ mod tests {
         let listings = recorded_of(&suite, Op::MessageListing);
         assert_eq!(
             listings.len(),
-            18,
+            20,
             "a listing per GRIB subject, the band-limited spectral one, two derived forecasts \
-             (#1850), and two refusals"
+             (#1850), two refusals, and two turned HEALPix grids (#2103)"
         );
         let mut failures = Vec::new();
         let (mut against_message, mut reduced) = (0usize, 0usize);
@@ -3409,7 +3431,8 @@ mod tests {
         );
         assert_eq!(
             against_message,
-            SUBJECTS.len() + SUBJECTS_G1.len() + SUBJECTS_ATTACHED.len() + 1,
+            // The band-limited spectral one, and the two turned HEALPix grids.
+            SUBJECTS.len() + SUBJECTS_G1.len() + SUBJECTS_ATTACHED.len() + 3,
             "listings held to a recorded message"
         );
         assert_eq!(

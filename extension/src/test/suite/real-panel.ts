@@ -151,6 +151,9 @@ export interface PageState {
   title: string;
   /** The line under the heading. */
   subtitle: string;
+  /** The note under it of a HEALPix grid drawn turned (#2103), `null` while
+   *  it is hidden. */
+  turnedNote: string | null;
   /** The projection caption under the image's heading. */
   caption: string;
   /** Whether a slice panel's Y and X axis pickers and its index steppers each
@@ -1111,6 +1114,9 @@ const DRIVER = `
           : null,
         title: byId('title-line').textContent,
         subtitle: plain(document.querySelector('.subtitle').textContent),
+        turnedNote: byId('grid-turned-note') && !byId('grid-turned-note').hidden
+          ? byId('grid-turned-note').textContent
+          : null,
         caption: byId('projection-summary').textContent,
         drawnControlsShown: Object.fromEntries(Object.entries({
           frame: document.querySelector('.render-area'),

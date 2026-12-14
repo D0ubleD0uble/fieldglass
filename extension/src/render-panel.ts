@@ -33,6 +33,7 @@ import {
   NO_VARIABLE_HEADING,
   type PanelPageData,
   GRID_RELATIVE_NOTE,
+  noteLine,
   projectionOptionsHtml,
   type SliceNotePart,
   type UnavailableGroup,
@@ -49,7 +50,8 @@ export * from "./webview/render-panel/shared";
  *  builds one from its variable and the handle's `sliceGrid`, so its
  *  `reprojectable`, `placement` and grid label are the slice's own answers rather than
  *  stand-ins. `grid` is `null` for a message that declares no grid, and
- *  `truncation` for anything but a band-limited spectral message (#637). */
+ *  `truncation` for anything but a band-limited spectral message (#637), and
+ *  `gridTurned` for anything but a HEALPix grid drawn turned (#2103). */
 export type PanelField = Pick<
   MessageInfo,
   | "index"
@@ -65,6 +67,7 @@ export type PanelField = Pick<
   | "truncation"
   | "ensembleMember"
   | "derivedForecast"
+  | "gridTurned"
 > & {
   grid: Pick<Georef, "label"> | null;
   /** Every GRIB message states one; a NetCDF or Zarr slice has none. */
@@ -905,6 +908,10 @@ export function renderImagePanelHtml(
       : composeTitleLine(meta, source.kind);
   const subBase = composeSubBase(meta, source.name);
   const subLine = picking ? source.name : composeSubtitle(subBase, composeTruncationNote(meta));
+  // A HEALPix grid drawn turned from the standard one says so under the
+  // heading, beside the map (#2103), in Rust's words. The editor's page
+  // follows each message it moves to (`PickedMessage.gridTurned`).
+  const turnedNote = picking ? "" : noteLine(meta.gridTurned);
   const defaultPngName = composeDefaultPngName(meta, source);
   // Whether the overlays are offered for the field the panel is written for.
   // A slice panel then follows each slice it draws (#840).
@@ -1060,6 +1067,7 @@ export function renderImagePanelHtml(
     .panel-header > * { line-height: 1.35; height: 1lh; margin: 0 0 0.2rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     h1 { font-size: 1.1rem; }
     .subtitle { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
+    .grid-note { color: var(--vscode-descriptionForeground); font-size: 0.85rem; font-style: italic; }
     .projection { color: var(--vscode-descriptionForeground); font-size: 0.8rem; }
     /* The controls this grid can't use (#1036), right under the caption it
        qualifies: collapsed to one line, opened for the reasons, which open
@@ -1588,6 +1596,7 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
   <header class="panel-header" id="panel-header">
     <h1 id="title-line">${escapeHtml(titleLine)}</h1>
     <div class="subtitle">${escapeHtml(subLine).replace(/ · /g, "&nbsp;· ")}</div>
+    <div class="grid-note" id="grid-turned-note" role="note"${turnedNote ? "" : " hidden"}>${escapeHtml(turnedNote)}</div>
     <div class="projection" id="projection-summary">${pickMessages ? "" : escapeHtml(projectionSummary)}</div>
     <details class="unavailable" id="unavailable"${unavailable.length === 0 ? " hidden" : ""}>${unavailableHtml(unavailable)}</details>
   </header>
