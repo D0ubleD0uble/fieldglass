@@ -542,12 +542,14 @@ pub struct Session {
 /// and under 1 µs on O1280.
 ///
 /// In a [`Mutex`] because a probe takes `&self` and `Session` is `Sync`
-/// (#1527). The entry is taken out for the probe and put back after, so the
-/// lock is held only to move a pointer: two threads probing one session at
-/// once never wait on each other's build, and the one that finishes last
-/// leaves its index. A probe that panics midway leaves the slot empty, which
-/// only costs the next probe a build, and nothing panics with the lock held,
-/// so it is never poisoned.
+/// (#1527). A probe that finds its grid's index refines under the lock, which
+/// is one lock a probe and a wait of a comparison and a refine for another
+/// thread probing the same session. The build is not under it: a probe that
+/// misses drops the kept index, builds its own with the lock released and
+/// leaves it, so threads probing different grids replace each other's index
+/// and never wait on a build. A probe that panics under the lock leaves the
+/// index as it was, since a refine only reads it, so a poisoned lock is read
+/// through.
 #[derive(Default)]
 struct ReducedHover(Mutex<Option<Box<ReducedHoverEntry>>>);
 
@@ -572,11 +574,7 @@ impl std::fmt::Debug for ReducedHover {
     // Not the rows: they are 32 bytes each, and a session's `Debug` would
     // print tens of thousands of them.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let rows = self
-            .0
-            .lock()
-            .ok()
-            .and_then(|e| e.as_ref().map(|e| e.points_per_row.len()));
+        let rows = self.lock().as_ref().map(|e| e.points_per_row.len());
         f.debug_struct("ReducedHover")
             .field("rows", &rows)
             .finish_non_exhaustive()
@@ -607,33 +605,41 @@ impl ReducedHover {
         ) {
             return index;
         }
-        // `filter` drops a stale entry before the new one is built, so at
-        // most one index is held at a time.
-        let kept = self
-            .take()
-            .filter(|e| e.geometry == *geometry && e.points_per_row == pl);
-        let entry = kept.unwrap_or_else(|| {
-            #[cfg(all(test, feature = "grib1"))]
-            REDUCED_INDEX_BUILDS.with(|n| n.set(n.get() + 1));
-            Box::new(ReducedHoverEntry {
-                geometry: geometry.clone(),
-                points_per_row: pl.to_vec(),
-                nearest: geometry.reduced_nearest(pl),
-            })
+        {
+            let mut slot = self.lock();
+            if let Some(kept) = slot
+                .as_ref()
+                .filter(|e| e.geometry == *geometry && e.points_per_row == pl)
+            {
+                return kept
+                    .nearest
+                    .as_ref()
+                    .map_or(index, |nearest| nearest.refine(lat, lon, index));
+            }
+            // Dropped before the new one is built, so at most one index is
+            // held at a time.
+            *slot = None;
+        }
+        #[cfg(all(test, feature = "grib1"))]
+        REDUCED_INDEX_BUILDS.with(|n| n.set(n.get() + 1));
+        let entry = Box::new(ReducedHoverEntry {
+            geometry: geometry.clone(),
+            points_per_row: pl.to_vec(),
+            nearest: geometry.reduced_nearest(pl),
         });
         let cell = entry
             .nearest
             .as_ref()
             .map_or(index, |nearest| nearest.refine(lat, lon, index));
-        if let Ok(mut slot) = self.0.lock() {
-            *slot = Some(entry);
-        }
+        *self.lock() = Some(entry);
         cell
     }
 
-    /// The kept entry, taken out so no lock is held while it is used.
-    fn take(&self) -> Option<Box<ReducedHoverEntry>> {
-        self.0.lock().ok().and_then(|mut slot| slot.take())
+    /// The kept index, locked, read through a poisoned lock (see the type).
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Box<ReducedHoverEntry>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

@@ -18,7 +18,7 @@ fn session_is_send_and_sync() {
 }
 
 /// Probes of two reduced grids through one session, from several threads at
-/// once, agree with the same probes made one at a time.
+/// once, agree with each grid probed alone through a session of its own.
 ///
 /// A probe on a reduced grid keeps the nearest-point index it built for the
 /// next probe of that grid (#1796), so threads alternating between two grids
@@ -26,7 +26,7 @@ fn session_is_send_and_sync() {
 /// answer. Not on wasm32-wasip1, which has no threads.
 #[cfg(all(feature = "grib1", feature = "grib2", not(target_family = "wasm")))]
 #[test]
-fn threads_probing_one_session_agree_with_one_thread() {
+fn threads_probing_one_session_agree_with_a_session_per_grid() {
     use fieldglass::DecodeOptions;
 
     const N32: &[u8] =
@@ -57,7 +57,8 @@ fn threads_probing_one_session_agree_with_one_thread() {
             .map(|&(lat, lon)| format!("{:?}", session.probe(&fields[field], lat, lon)))
             .collect()
     };
-    let alone = [probe_all(&shared, 0), probe_all(&shared, 1)];
+    // Each grid alone, so no index of the other grid is ever kept.
+    let alone = [probe_all(&n32, 0), probe_all(&o32, 1)];
     assert!(
         alone[0] != alone[1],
         "the two grids answer differently, or the test proves nothing"
