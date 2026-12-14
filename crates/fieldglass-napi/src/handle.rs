@@ -2549,6 +2549,39 @@ mod tests {
             ("solo".to_string(), vec![])
         );
 
+        let control = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "control_list")
+            .unwrap();
+        assert_eq!(control.element_count, 2);
+
+        // A list longer than the page shows: the first strings, and the
+        // count of all (#1733).
+        let many =
+            include_bytes!("../../fieldglass-netcdf/tests/fixtures/h5py_many_empty_strings.h5");
+        let meta = Handle::from_vec(many.to_vec())
+            .expect("opens")
+            .metadata()
+            .unwrap();
+        let empties = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "empties")
+            .expect("empties");
+        assert_eq!(empties.elements.len(), crate::MAX_ELEMENTS_SENT);
+        assert!(empties.elements.iter().all(String::is_empty));
+        assert_eq!(empties.element_count, 100_000);
+        let pair = meta
+            .global_attributes
+            .iter()
+            .find(|a| a.name == "pair")
+            .expect("pair");
+        assert_eq!(
+            (pair.elements.clone(), pair.element_count),
+            (vec!["a".to_string(), "b".into()], 2)
+        );
+
         let classic =
             include_bytes!("../../fieldglass-netcdf/tests/fixtures/netcdf_classic_dummy.nc");
         let meta = Handle::from_vec(classic.to_vec())
@@ -2562,7 +2595,7 @@ mod tests {
         };
         assert!(every().count() > 0, "the classic file has attributes");
         assert!(
-            every().all(|a| a.elements.is_empty()),
+            every().all(|a| a.elements.is_empty() && a.element_count == 0),
             "a classic attribute is never a list"
         );
     }

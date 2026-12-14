@@ -338,9 +338,18 @@ pub struct AttributeMeta {
     /// file stores them, with no quotes or escapes (#1733); empty for any
     /// other attribute, whose `value` is its text or numbers. What the
     /// metadata page shows one element at a time, so a comma, a quote, a
-    /// newline or a tab in one reads as part of it.
+    /// newline or a tab in one reads as part of it. At most the first 512;
+    /// `element_count` says how many there are in all.
     pub elements: Vec<String>,
+    /// How many strings the attribute holds when it holds two or more, which
+    /// can be more than `elements` carries; 0 for any other attribute.
+    pub element_count: u32,
 }
+
+/// The most strings of one attribute sent to the page (#1733): as many as
+/// the page shows of a list, opened. A 1 MB file can state a million empty
+/// strings, and the page needs only their count past these.
+pub const MAX_ELEMENTS_SENT: usize = 512;
 
 /// One NetCDF variable, flattened for the JS boundary. `dimensions` lists
 /// resolved dimension names (in declared order) so the provider doesn't need
@@ -512,6 +521,7 @@ fn dataset_meta_from<S: fieldglass::ByteSource>(reader: &NetcdfReader<S>) -> Dat
                     value: a.value.clone(),
                     // A classic attribute is one string or numbers.
                     elements: Vec::new(),
+                    element_count: 0,
                 })
                 .collect();
             let variables = h
@@ -526,6 +536,7 @@ fn dataset_meta_from<S: fieldglass::ByteSource>(reader: &NetcdfReader<S>) -> Dat
                             nc_type: a.nc_type.name().to_string(),
                             value: a.value.clone(),
                             elements: Vec::new(),
+                            element_count: 0,
                         })
                         .collect();
                     VariableMeta {
@@ -748,13 +759,16 @@ mod unresolved_hdf5_note_tests {
 }
 
 fn hdf5_attribute_meta(a: &Hdf5Attribute) -> AttributeMeta {
+    let (elements, element_count) = match a.strings_prefix(MAX_ELEMENTS_SENT) {
+        (first, count) if count > 1 => (first, count),
+        _ => (Vec::new(), 0),
+    };
     AttributeMeta {
         name: a.name.clone(),
         nc_type: a.type_name().to_string(),
         value: a.value.clone(),
-        elements: Some(a.strings())
-            .filter(|strings| strings.len() > 1)
-            .unwrap_or_default(),
+        elements,
+        element_count: u32::try_from(element_count).unwrap_or(u32::MAX),
     }
 }
 

@@ -17,8 +17,8 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 
-import { stringListHtml, visibleControlsHtml } from "../../inventory";
-import { loadNative } from "../../native";
+import { type AttributeStrings, inventoryHtml, MAX_LIST_SHOWN, stringListHtml, visibleTextHtml } from "../../inventory";
+import { type DatasetMeta, loadNative } from "../../native";
 import { renderHtml } from "../../provider";
 import { fakeWebview } from "./fake-webview";
 import { extensionPath, openEditor, provider } from "./real-panel";
@@ -28,6 +28,7 @@ const fixture = (name: string) => path.join(
 );
 const NETCDF4 = fixture("netcdf4_string_attributes.nc");
 const H5PY = fixture("h5py_string_attributes.h5");
+const MANY = fixture("h5py_many_empty_strings.h5");
 
 /** One shown list: the attribute it belongs to, as the row or cell names
  *  it, and each element's text and box. */
@@ -67,7 +68,7 @@ async function shownLists(page: string): Promise<ShownList[]> {
       // The text in front of a list within its row or cell: the name of the
       // attribute it belongs to.
       const labelOf = (list) => {
-        const holder = list.closest('td, dd, .inv-static, div');
+        const holder = list.closest('td, dd, .inv-static');
         const row = list.closest('tr');
         if (holder && holder.tagName === 'DD') return holder.previousElementSibling.textContent;
         if (holder && holder.classList.contains('inv-static')) return holder.querySelector('.inv-name').textContent;
@@ -84,7 +85,7 @@ async function shownLists(page: string): Promise<ShownList[]> {
         if (!ev.data || ev.data.type !== 'test:read') return;
         for (const d of Array.from(document.querySelectorAll('details'))) d.open = true;
         const lists = Array.from(document.querySelectorAll('.str-list'))
-          .filter((l) => l.getClientRects().length > 0)
+          .filter((l) => l.getClientRects().length > 0 && !l.closest('details[open] .long-value-preview'))
           .map((l) => ({
             label: labelOf(l),
             items: Array.from(l.querySelectorAll('.str-item')).map((i) => i.textContent),
@@ -182,41 +183,120 @@ suite("A list of strings is shown one element at a time (#1733)", function () {
     }
   });
 
-  test("a list's elements are escaped, and every control character is a named mark", () => {
-    const html = stringListHtml(["<script>alert(1)</script>", "a&b", "\u0000\u0001\r\u001b\u007f"]);
+  test("a list of 100,000 empty strings shows a bounded number, labeled, and counts the rest", async () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const meta = native.open(fs.readFileSync(MANY)).metadata();
+    const empties = meta.globalAttributes.find((a) => a.name === "empties");
+    assert.ok(empties, "the fixture has empties");
+    assert.strictEqual(empties.elementCount, 100_000);
+    assert.strictEqual(empties.elements.length, MAX_LIST_SHOWN, "the addon sends only what the page shows");
+    const page = renderHtml(fakeWebview(), "netcdf", MANY, undefined, meta, undefined, false);
+    assert.ok(page.length < 250_000, `the page stays small: ${page.length}`);
+    assert.ok(page.includes(`… (${100_000 - MAX_LIST_SHOWN} more)`), "the rest is counted");
+    const lists = await shownLists(page);
+    const shown = listOf(lists, "empties");
+    assert.strictEqual(shown.items.length, MAX_LIST_SHOWN);
+    assert.ok(shown.items.every((t) => t === "empty"), "each is labeled");
+    assert.deepStrictEqual([...new Set(shown.marks)], ["empty string"]);
+    assert.deepStrictEqual(listOf(lists, "pair").items, ["a", "b"]);
+  });
+
+  test("a list's strings are escaped, and every invisible character is a named mark", () => {
+    const html = stringListHtml(all(["<script>alert(1)</script>", "a&b", "\u0000\u0001\r\u001b\u007f", ""]));
     assert.ok(!html.includes("<script>"), html);
     assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), html);
     assert.ok(html.includes("a&amp;b"), html);
     assert.strictEqual(
-      [...html.matchAll(/class="str-ctl" role="img" aria-label="([^"]+)"/g)].map((m) => m[1]).join(" | "),
-      "control character U+0000 | control character U+0001 | carriage return | escape | delete",
+      marksOf(html).join(" | "),
+      "control character U+0000 | control character U+0001 | carriage return | escape | delete | empty string",
     );
-    assert.ok(html.includes("␀") && html.includes("␁") && html.includes("␍") && html.includes("␛") && html.includes("␡"), html);
-    assert.strictEqual(visibleControlsHtml("plain, \"text\""), "plain, &quot;text&quot;");
-    // Text past ASCII is not a control character.
-    assert.strictEqual(visibleControlsHtml("température \u0085"), "température \u0085");
+    assert.ok(["␀", "␁", "␍", "␛", "␡"].every((m) => html.includes(m)), html);
+    assert.strictEqual(visibleTextHtml("plain, \"text\" température"), "plain, &quot;text&quot; température");
+    // Past ASCII: a C1 control, the line and paragraph separators, the
+    // bidirectional controls and the zero-width characters.
+    const unseen = String.fromCodePoint(
+      0x0080, 0x0085, 0x009f, 0x2028, 0x2029, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069,
+      0x200e, 0x200f, 0x061c, 0x200b, 0x200c, 0x200d, 0xfeff,
+    );
+    assert.deepStrictEqual(marksOf(visibleTextHtml(unseen)), [
+      "control character U+0080", "next line", "control character U+009F", "line separator",
+      "paragraph separator", "left-to-right embedding", "right-to-left embedding",
+      "pop directional formatting", "left-to-right override", "right-to-left override",
+      "left-to-right isolate", "right-to-left isolate", "first strong isolate",
+      "pop directional isolate", "left-to-right mark", "right-to-left mark", "Arabic letter mark",
+      "zero width space", "zero width non-joiner", "zero width joiner", "zero width no-break space",
+    ]);
+    // None of the characters is left in the page to act on the text.
+    const drawn = visibleTextHtml(unseen);
+    assert.ok(![...unseen].some((c) => drawn.includes(c)), drawn);
+  });
+
+  test("one string's tab or newline is marked as a list's are", () => {
+    const meta = {
+      backing: "hdf5", backingLabel: "NetCDF-4 / HDF5", fullyParsed: true, note: null,
+      dimensions: [], variables: [], hdf5SuperblockVersion: null, unsupportedVariables: [],
+      globalAttributesNotRead: null,
+      globalAttributes: [{ name: "note", ncType: "string", value: "a\tb\nc", elements: [], elementCount: 0 }],
+    };
+    const page = renderHtml(fakeWebview(), "netcdf", H5PY, undefined, meta as unknown as DatasetMeta, undefined, false);
+    assert.deepStrictEqual(marksOf(page), ["tab", "newline"]);
+    const inventory = inventoryHtml({
+      label: "x",
+      note: null,
+      sections: [{
+        id: "attributes",
+        title: "Attributes",
+        rows: [{ target: null, name: "note", meta: "a\tb", strings: { elements: [], count: 0 }, reason: null, details: [] }],
+      }],
+    }, null);
+    assert.deepStrictEqual(marksOf(inventory), ["tab"]);
   });
 
   test("a long list opens to what fits, and says how much there is", () => {
-    // Short: every element, no disclosure.
-    assert.ok(!stringListHtml(["a", "b"]).includes("<details"));
-    // Past the preview: the first elements, then the count of the rest.
+    // Short: every string, no disclosure.
+    assert.ok(!stringListHtml(all(["a", "b"])).includes("<details"));
+    // Past the preview: the first strings, then the count of the rest.
     const many = Array.from({ length: 50 }, (_, i) => `flag_${i}`);
-    const html = stringListHtml(many, true);
+    const html = stringListHtml(all(many), true);
     assert.ok(html.startsWith('<details class="long-value"><summary><span class="long-value-less">Show less</span>'), html);
     const preview = /<span class="long-value-preview">([\s\S]*?)<\/summary>/.exec(html)?.[1] ?? "";
     const previewed = [...preview.matchAll(/role="listitem">/g)].length;
     assert.ok(previewed > 1 && previewed < 50, `${previewed} previewed`);
     assert.ok(preview.includes(`+${50 - previewed} more`), preview);
-    const full = /<div class="long-value-full">([\s\S]*)<\/div><\/details>$/.exec(html)?.[1] ?? "";
-    assert.strictEqual([...full.matchAll(/role="listitem">/g)].length, 50, "opened, every element");
-    assert.ok(!full.includes("in all"), "nothing cut");
+    assert.strictEqual(itemsOpened(html), 50, "opened, every string");
+    assert.ok(!html.includes("in all"), "nothing cut");
     // Past the whole-value limit: cut, and the rest counted with the size.
     const huge = Array.from({ length: 2000 }, () => "x".repeat(20));
-    const cut = stringListHtml(huge);
-    const shownFull = /<div class="long-value-full">([\s\S]*)<\/div><\/details>$/.exec(cut)?.[1] ?? "";
-    const items = [...shownFull.matchAll(/role="listitem">/g)].length;
+    const cut = stringListHtml(all(huge));
+    const items = itemsOpened(cut);
     assert.ok(items < 2000, `${items} of 2000`);
-    assert.ok(shownFull.includes(`… (${2000 - items} more, 39.1 KiB in all)`), shownFull.slice(-200));
+    assert.ok(cut.includes(`… (${2000 - items} more, 39.1 KiB in all)`), cut.slice(-200));
+    // A million empty strings cost their boxes: a bounded page.
+    const empties = stringListHtml(all(Array.from({ length: 1_000_000 }, () => "")));
+    assert.strictEqual(itemsOpened(empties), MAX_LIST_SHOWN);
+    assert.ok(empties.length < 150_000, `${empties.length} characters`);
+    assert.ok(empties.includes(`… (${1_000_000 - MAX_LIST_SHOWN} more, 0 bytes in all)`), empties.slice(-120));
+    // Sent in part, as the addon sends a long list: counted, with no size.
+    const part = stringListHtml({ elements: Array.from({ length: 512 }, () => "y"), count: 9_000 });
+    assert.ok(part.endsWith(`… (${9_000 - MAX_LIST_SHOWN} more)</span></div></details>`), part.slice(-120));
+    // Short, but not every string sent: still counted.
+    assert.ok(stringListHtml({ elements: ["a", "b"], count: 5 }).includes("+3 more"));
   });
 });
+
+/** Every string of a list, as sent whole. */
+function all(elements: string[]): AttributeStrings {
+  return { elements, count: elements.length };
+}
+
+/** The name of every mark in `html`, in order. */
+function marksOf(html: string): string[] {
+  return [...html.matchAll(/class="str-ctl[^"]*" role="img" aria-label="([^"]+)"/g)].map((m) => m[1]);
+}
+
+/** How many strings `html` shows opened. */
+function itemsOpened(html: string): number {
+  const full = /<div class="long-value-full">([\s\S]*)<\/div><\/details>$/.exec(html)?.[1] ?? "";
+  return [...full.matchAll(/role="listitem">/g)].length;
+}
