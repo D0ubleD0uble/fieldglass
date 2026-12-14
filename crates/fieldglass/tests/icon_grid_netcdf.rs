@@ -12,7 +12,7 @@
 #![cfg(all(feature = "grib2", feature = "netcdf"))]
 
 use std::borrow::Cow;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fieldglass::{DecodeOptions, GridGeometry, Placement, Session};
 use fieldglass_core::FieldglassError;
@@ -52,7 +52,7 @@ fn centers(session: &Session) -> Vec<(f64, f64)> {
 
 /// A source the recording is shared out of, since `attach_grid_source` takes
 /// its source by value and the test reads the recording afterwards.
-struct Shared(Rc<Recording<Vec<u8>>>);
+struct Shared(Arc<Recording<Vec<u8>>>);
 
 impl ByteSource for Shared {
     fn size(&self) -> u64 {
@@ -157,10 +157,10 @@ fn a_grid_file_places_the_cells_where_their_clat_and_clon_do() {
 fn a_grid_file_is_read_for_its_header_and_its_two_centers_only() {
     let bytes = grid_file();
     let layout = layout(&bytes);
-    let recording = Rc::new(Recording::new(bytes.clone()));
+    let recording = Arc::new(Recording::new(bytes.clone()));
     let mut session = field();
     session
-        .attach_grid_source(Shared(Rc::clone(&recording)))
+        .attach_grid_source(Shared(Arc::clone(&recording)))
         .expect("attaches from a source");
     assert_eq!(
         session.message(0).expect("lists").placement,
@@ -226,10 +226,10 @@ fn a_grid_file_for_another_grid_is_refused_from_its_header() {
     ] {
         let bytes = read(name);
         let layout = layout(&bytes);
-        let recording = Rc::new(Recording::new(bytes));
+        let recording = Arc::new(Recording::new(bytes));
         let mut session = field();
         let err = session
-            .attach_grid_source(Shared(Rc::clone(&recording)))
+            .attach_grid_source(Shared(Arc::clone(&recording)))
             .expect_err(name);
         assert_eq!(err.code(), "invalid_option", "{name}: {}", err.message());
         assert!(
@@ -481,9 +481,9 @@ fn a_grid_file_does_not_replace_coordinates_the_session_has() {
 #[test]
 fn bytes_that_are_neither_grib2_nor_netcdf_are_refused_from_their_first_bytes() {
     let junk = vec![0x42u8; 1 << 16];
-    let recording = Rc::new(Recording::new(junk));
+    let recording = Arc::new(Recording::new(junk));
     let err = field()
-        .attach_grid_source(Shared(Rc::clone(&recording)))
+        .attach_grid_source(Shared(Arc::clone(&recording)))
         .expect_err("junk");
     assert_eq!(err.code(), "unsupported_format", "{}", err.message());
     let total: u64 = recording.reads().iter().map(|r| r.len).sum();
@@ -499,14 +499,14 @@ fn the_real_d2_grid_file_agrees_with_dwds_clat_and_clon() {
     use std::io::{Read as _, Seek as _, SeekFrom};
 
     // A file read by range: seek and read, which every target has.
-    struct File(std::cell::RefCell<std::fs::File>, u64);
+    struct File(std::sync::Mutex<std::fs::File>, u64);
     impl ByteSource for File {
         fn size(&self) -> u64 {
             self.1
         }
         fn read(&self, range: ByteRange) -> Result<Cow<'_, [u8]>, FieldglassError> {
             let mut out = vec![0; usize::try_from(range.len).expect("fits")];
-            let mut file = self.0.borrow_mut();
+            let mut file = self.0.lock().expect("not poisoned");
             file.seek(SeekFrom::Start(range.start))
                 .and_then(|_| file.read_exact(&mut out))
                 .map_err(|e| FieldglassError::Parse(e.to_string()))?;
@@ -517,16 +517,17 @@ fn the_real_d2_grid_file_agrees_with_dwds_clat_and_clon() {
         .expect("FIELDGLASS_ICON_D2_GRID names the grid file");
     let file = std::fs::File::open(&path).expect("opens");
     let size = file.metadata().expect("metadata").len();
-    let file = std::cell::RefCell::new(file);
-    let read_bytes = Rc::new(std::cell::Cell::new(0));
-    struct Counted(File, Rc<std::cell::Cell<u64>>);
+    let file = std::sync::Mutex::new(file);
+    let read_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    struct Counted(File, Arc<std::sync::atomic::AtomicU64>);
     impl ByteSource for Counted {
         fn size(&self) -> u64 {
             self.0.size()
         }
         fn read(&self, range: ByteRange) -> Result<Cow<'_, [u8]>, FieldglassError> {
             let out = self.0.read(range)?;
-            self.1.set(self.1.get() + range.len);
+            self.1
+                .fetch_add(range.len, std::sync::atomic::Ordering::Relaxed);
             Ok(out)
         }
     }
@@ -536,7 +537,7 @@ fn the_real_d2_grid_file_agrees_with_dwds_clat_and_clon() {
     let mut by_file = Session::open(g2("icon_d2_t_2m.grib2")).expect("opens");
     let started = std::time::Instant::now();
     by_file
-        .attach_grid_source(Counted(File(file, size), Rc::clone(&read_bytes)))
+        .attach_grid_source(Counted(File(file, size), Arc::clone(&read_bytes)))
         .expect("the D2 grid file attaches");
     let took = started.elapsed();
     let mut by_messages = Session::open(g2("icon_d2_t_2m.grib2")).expect("opens");
@@ -567,7 +568,7 @@ fn the_real_d2_grid_file_agrees_with_dwds_clat_and_clon() {
     eprintln!(
         "D2 grid file: {} of {size} bytes read in {took:?}; {both} cells compared; worst \
          |Δlat| {:.3e}°, |Δlon| {:.3e}°",
-        read_bytes.get(),
+        read_bytes.load(std::sync::atomic::Ordering::Relaxed),
         worst.0,
         worst.1
     );
@@ -576,8 +577,8 @@ fn the_real_d2_grid_file_agrees_with_dwds_clat_and_clon() {
     assert!(worst.0 <= (58.17 - 43.04) / 65535.0, "{worst:?}");
     assert!(worst.1 <= (20.55 + 4.17) / 65535.0, "{worst:?}");
     assert!(
-        read_bytes.get() < size / 10,
+        read_bytes.load(std::sync::atomic::Ordering::Relaxed) < size / 10,
         "read {} of {size}",
-        read_bytes.get()
+        read_bytes.load(std::sync::atomic::Ordering::Relaxed)
     );
 }
