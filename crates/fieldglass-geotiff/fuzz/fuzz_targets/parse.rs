@@ -25,8 +25,7 @@
 
 use libfuzzer_sys::fuzz_target;
 
-use fieldglass_core::array::ArraySource;
-use fieldglass_geotiff::{Block, BlockLayout, GeoTiffArrays, Ifd, Tiff};
+use fieldglass_geotiff::{ArraySource, Block, BlockLayout, GeoTiffArrays, Ifd, Tiff};
 
 /// Decode only IFDs whose blocks hold at most this many bytes, and images of
 /// at most this many samples, so one input takes milliseconds, not the

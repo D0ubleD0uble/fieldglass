@@ -455,13 +455,8 @@ fn imagery_reports_photometric_samples_and_tables() {
     let ifd = &tiff.ifds()[0];
     assert_eq!(ifd.photometric(), Some(3));
     assert!(ifd.has_color_map());
-    // Three 16-bit channels of 2^8 entries.
-    assert_eq!(
-        ifd.entry(fieldglass_geotiff::tag::COLOR_MAP)
-            .unwrap()
-            .count(),
-        768
-    );
+    // ColorMap (320): three 16-bit channels of 2^8 entries.
+    assert_eq!(ifd.entry(320).unwrap().count(), 768);
     assert!(ifd.jpeg_tables().is_none());
 
     let tiff = read(fixture("rgba_u8_deflate"));

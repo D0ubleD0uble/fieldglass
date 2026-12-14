@@ -78,10 +78,9 @@
 //!   it: the `GDAL_NODATA` value, or 0.
 //!
 //! Each block decodes to at most what it holds (a tile, or a strip of
-//! `rows_per_strip` rows), and no block may hold more than
-//! [`MAX_BLOCK_BYTES`]. A stream that decodes to more, or to less than its
-//! block needs, is refused, so a few bytes can't ask for a great deal of
-//! memory.
+//! `rows_per_strip` rows), and in this release no block may hold more than
+//! 256 MiB. A stream that decodes to more, or to less than its block needs,
+//! is refused, so a few bytes can't ask for a great deal of memory.
 //!
 //! Imagery is not decoded (owner decision on #1975): an RGB, palette, YCbCr
 //! or other color image, or a JPEG-compressed one, is refused with that
@@ -139,8 +138,8 @@
 //!   `GDAL_METADATA`, any tag this crate doesn't read) whose value runs past
 //!   the end of the file or has the wrong type is ignored, and its entry kept;
 //! - a next-IFD offset after the first IFD that leads to an IFD that can't
-//!   be read, to one already read (a loop), or past [`MAX_IFDS`] ends the
-//!   chain at the IFD that holds it;
+//!   be read, to one already read (a loop), or to one past this release's
+//!   limit (the 65,536th) ends the chain at the IFD that holds it;
 //! - missing byte counts for one strip or tile per plane are computed, as
 //!   libtiff computes them, and so is the count of an image's one strip when
 //!   libtiff judges the stored one wrong: 0, or, uncompressed, past the end
@@ -161,8 +160,8 @@
 //! end of the file. So are two limits on memory, wherever in the chain they
 //! are reached: IFDs that overlap or share their values so much that reading
 //! them would take more than twice the file's size, which is how a small file
-//! could otherwise ask for a great deal of memory, and an IFD with more than
-//! [`MAX_BLOCKS`] block addresses, which is
+//! could otherwise ask for a great deal of memory, and an IFD with more
+//! block addresses than this release keeps (2^24), which is
 //! [`FieldglassError::UnsupportedSection`]. A file shorter than its header
 //! is [`FieldglassError::Parse`] when its first four bytes are a TIFF's, and
 //! a file that is not a TIFF at all is [`FieldglassError::InvalidMagic`].
@@ -202,12 +201,32 @@ mod image;
 mod mask;
 mod parse;
 mod problem;
-pub mod tag;
+// The tag numbers the reader names. Internal (#2056): [`Ifd`] has a typed
+// accessor for most, and [`Ifd::entry`] takes any tag number.
+mod tag;
 
 pub use arrays::{BAND_DATA, GeoTiffArrays};
-pub use decode::{DecodedBlock, MAX_BLOCK_BYTES, SampleValue, Samples};
+pub use decode::{DecodedBlock, SampleValue, Samples};
+// The `fieldglass-core` types this crate's own signatures name (#537), so a
+// consumer needs no `fieldglass-core` line of its own. `ByteSource` is what
+// `Tiff::read` reads through and `ByteRange` where a block is; the error and
+// its location are what every `Result` here returns.
 pub use fieldglass_core::projection::{CrsParams, GridGeometry, RasterType};
 pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
+// What `GeoTiffArrays` hands back through `ArraySource` (#2056): the trait
+// itself, so a caller can call its methods, the group and array descriptions
+// it lists, what it leaves out and why, each band's unpacking, and the
+// placement of a slice and its scan, with `SOURCE_ONLY`, the label of one
+// drawn in its own raster, and the attribute names an array lost
+// (`ArraySource::unread_attribute_names`). `ArrayError` is the payload of
+// `FieldglassError::Array`, which the decode returns for a block or region
+// too large or out of range.
+pub use fieldglass_core::Scan;
+pub use fieldglass_core::UnreadAttributeNames;
+pub use fieldglass_core::array::{
+    ArrayDescription, ArrayError, ArraySource, CfUnpacking, Group, LeftOut, LeftOutCause,
+};
+pub use fieldglass_core::cf::placement::{SOURCE_ONLY, SlicePlacement};
 pub use gdal_metadata::BandMetadata;
 pub use geokeys::{GeoKey, GeoKeyValue, GeoKeys};
 pub use georef::GeoCrs;
@@ -221,9 +240,133 @@ pub use ifd::{
     Block, BlockLayout, Blocks, ByteOrder, Entry, FieldType, GeoTags, Ifd, SampleType, TiffVariant,
     ValueLocation,
 };
-pub use image::{Image, MAX_OVERVIEWS, Overview};
-pub use parse::{MAX_BLOCKS, MAX_IFDS};
+pub use image::{Image, Overview};
 pub use problem::{Action, Problem};
+
+/// The API this crate keeps internal stays internal (#2056, as #1076 did for
+/// the other format crates): each `compile_fail` block below must fail to
+/// compile. Stable rustdoc does not check the error code a block names, so a
+/// block passes on any failure at all. Each is therefore followed by a twin
+/// that takes the public route instead and compiles, which is what makes the
+/// failing block evidence about the internal name rather than about a typo
+/// beside it. Collected only by `cargo test --doc`; `#[cfg(doctest)]` keeps
+/// the type out of every other build.
+///
+/// The tag numbers are internal.
+///
+/// ```compile_fail,E0603
+/// use fieldglass_geotiff::tag::IMAGE_WIDTH;
+/// ```
+///
+/// The public route compiles: a typed accessor, or any tag by number.
+///
+/// ```
+/// use fieldglass_geotiff::{Entry, Ifd};
+/// fn width(ifd: &Ifd) -> (u64, Option<&Entry>) {
+///     (ifd.width(), ifd.entry(256))
+/// }
+/// ```
+///
+/// So is the limit on one block's size.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_geotiff::MAX_BLOCK_BYTES;
+/// ```
+///
+/// The public route compiles: the refusal a decode would give.
+///
+/// ```
+/// use fieldglass_geotiff::{FieldglassError, Ifd};
+/// fn refusal(ifd: &Ifd) -> Option<FieldglassError> {
+///     ifd.decode_refusal()
+/// }
+/// ```
+///
+/// So is the limit on block addresses in one IFD.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_geotiff::MAX_BLOCKS;
+/// ```
+///
+/// The public route compiles: the error [`Tiff::read`] returns.
+///
+/// ```
+/// use fieldglass_geotiff::{FieldglassError, Tiff};
+/// fn read(bytes: &[u8]) -> Result<Tiff, FieldglassError> {
+///     Tiff::read(bytes)
+/// }
+/// ```
+///
+/// So is the limit on IFDs in a chain.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_geotiff::MAX_IFDS;
+/// ```
+///
+/// The public route compiles: the chain ends with a listed problem.
+///
+/// ```
+/// use fieldglass_geotiff::{Problem, Tiff};
+/// fn problems(tiff: &Tiff) -> &[Problem] {
+///     tiff.problems()
+/// }
+/// ```
+///
+/// So is the limit on an image's overviews.
+///
+/// ```compile_fail,E0432
+/// use fieldglass_geotiff::MAX_OVERVIEWS;
+/// ```
+///
+/// The public route compiles: an overview past it is left unattached.
+///
+/// ```
+/// use fieldglass_geotiff::Tiff;
+/// fn unattached(tiff: &Tiff) -> &[usize] {
+///     tiff.unattached_ifds()
+/// }
+/// ```
+///
+/// A field type is read from an entry, not built from its code.
+///
+/// ```compile_fail,E0624
+/// let _ = fieldglass_geotiff::FieldType::from_code(4);
+/// ```
+///
+/// The public route compiles.
+///
+/// ```
+/// use fieldglass_geotiff::{Entry, FieldType};
+/// fn field_type(entry: &Entry) -> (FieldType, u16) {
+///     (entry.field_type(), entry.field_type().code())
+/// }
+/// ```
+///
+/// The `fieldglass-core` types [`GeoTiffArrays`] hands back are named from
+/// this crate, so a consumer needs no `fieldglass-core` line to read one.
+///
+/// ```
+/// use fieldglass_geotiff::{
+///     ArrayDescription, ArraySource, FieldglassError, GeoTiffArrays, GridGeometry, LeftOut,
+///     SOURCE_ONLY, Scan, SlicePlacement, UnreadAttributeNames,
+/// };
+/// fn listed(arrays: &GeoTiffArrays) -> (Vec<&ArrayDescription>, Vec<LeftOut>) {
+///     (arrays.group().arrays.iter().collect(), arrays.undecodable())
+/// }
+/// fn unread(arrays: &GeoTiffArrays, name: &str) -> Option<UnreadAttributeNames> {
+///     arrays.unread_attribute_names(name)
+/// }
+/// fn drawn_in_own_raster(placement: &SlicePlacement) -> (bool, Option<Scan>) {
+///     let own = matches!(
+///         &placement.geometry,
+///         GridGeometry::Unsupported { label, .. } if label == SOURCE_ONLY
+///     );
+///     (own, placement.scan)
+/// }
+/// # let _: fn(Vec<u8>) -> Result<GeoTiffArrays, FieldglassError> = GeoTiffArrays::open;
+/// ```
+#[cfg(doctest)]
+struct InternalApi;
 
 /// The parsed structure of one TIFF file: its header, every IFD, and how the
 /// IFDs group into images.
@@ -308,8 +451,8 @@ impl Tiff {
     }
 
     /// IFDs that belong to no image, by GDAL's rules ([`Image`]): an overview
-    /// with a different number of samples from its image or past
-    /// [`MAX_OVERVIEWS`],
+    /// with a different number of samples from its image or past an image's
+    /// 30th,
     /// and a mask with no image or earlier overview of its size to cover, or
     /// one GDAL would not read as a mask.
     #[must_use]
@@ -376,4 +519,17 @@ fn headers_before_data(variant: TiffVariant, ifds: &[Ifd]) -> bool {
         })
         .min();
     first_block.is_none_or(|start| header_end <= start)
+}
+
+#[cfg(test)]
+mod tests {
+    /// The limits are internal (#2056); the docs state them as numbers, and
+    /// this holds the constants to those numbers.
+    #[test]
+    fn the_limits_are_what_the_docs_say() {
+        assert_eq!(crate::parse::MAX_IFDS, 65_536);
+        assert_eq!(crate::parse::MAX_BLOCKS, 1 << 24);
+        assert_eq!(crate::image::MAX_OVERVIEWS, 30);
+        assert_eq!(crate::decode::MAX_BLOCK_BYTES, 256 << 20);
+    }
 }
