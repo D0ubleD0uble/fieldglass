@@ -36,7 +36,7 @@ pub enum ScaleMode {
 
 impl ScaleMode {
     /// Every scale, in the order a picker lists them.
-    pub const ALL: [ScaleMode; 2] = [ScaleMode::Linear, ScaleMode::Log10];
+    pub const ALL: &'static [ScaleMode] = &[ScaleMode::Linear, ScaleMode::Log10];
 
     /// Stable lowercase tag for the napi / UI layer — the wire value.
     pub fn as_str(&self) -> &'static str {
@@ -68,19 +68,30 @@ impl std::str::FromStr for ScaleMode {
     /// refused, with `"log10"` suggested.
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         Self::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find(|s| s.as_str() == name)
-            .ok_or_else(|| UnknownName::new("scale mode", name, &Self::ALL.map(|s| s.as_str())))
+            .ok_or_else(|| {
+                UnknownName::new(
+                    "scale mode",
+                    name,
+                    &Self::ALL.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+                )
+            })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    // `ALL` is a slice: a count in its type would make a new variant a
+    // breaking change (#2082).
+    const _: &[ScaleMode] = ScaleMode::ALL;
+
     use super::*;
 
     #[test]
     fn every_scale_parses_from_its_own_name() {
-        for s in ScaleMode::ALL {
+        for s in ScaleMode::ALL.iter().copied() {
             assert_eq!(s.as_str().parse::<ScaleMode>(), Ok(s));
         }
     }

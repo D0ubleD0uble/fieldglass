@@ -20,13 +20,14 @@
 /// each as a string of its own, read through `FromStr` alone, so they derive
 /// none of the three.
 ///
+/// `ALL` is a slice, so a variant added later does not change its type.
 /// `ALL` and `as_str` are on every build; `FromStr` needs `render` or
 /// `analysis`, the features that carry `UnknownName`.
 macro_rules! option_vocabulary {
     ($ty:ident, $what:literal, [$($variant:ident => $name:literal),+ $(,)?]) => {
         impl $ty {
             /// Every value, in the order a picker lists them.
-            pub const ALL: [$ty; [$($name),+].len()] = [$($ty::$variant),+];
+            pub const ALL: &'static [$ty] = &[$($ty::$variant),+];
 
             /// The name a host sends for this value.
             #[must_use]
@@ -37,6 +38,10 @@ macro_rules! option_vocabulary {
             }
         }
 
+        // `ALL` stays a slice: a count in its type would make a new variant a
+        // breaking change (#2082).
+        const _: &[$ty] = $ty::ALL;
+
         #[cfg(any(feature = "render", feature = "analysis"))]
         impl std::str::FromStr for $ty {
             type Err = fieldglass_core::UnknownName;
@@ -45,13 +50,14 @@ macro_rules! option_vocabulary {
             /// other name is refused with the nearest one suggested.
             fn from_str(name: &str) -> Result<Self, Self::Err> {
                 Self::ALL
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .find(|v| v.as_str() == name)
                     .ok_or_else(|| {
                         fieldglass_core::UnknownName::new(
                             $what,
                             name,
-                            &Self::ALL.map(Self::as_str),
+                            &Self::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
                         )
                     })
             }

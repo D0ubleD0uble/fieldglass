@@ -406,6 +406,8 @@ must agree with CLAT/CLON within their 16-bit packing.
   type is a break under ADR-0018. This needs the owner's acknowledgement. It
   is allowed in 0.7.0, which is a minor: #1985 carries the `breaking` label,
   and whichever breaking PR merges first raises `tools/semver-release-type`.
+  From 0.7.0 the constant is `&'static [Placement]` (#2082), so a later new
+  placement no longer changes its type.
 - **npm.** A new enum value on a returned type is allowed (#1871). Callers
   already have to handle a value they don't know, and the extension's
   `unrenderableReason` has a default case. The sibling field is a new output

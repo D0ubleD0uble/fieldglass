@@ -2515,7 +2515,7 @@ impl From<fieldglass_core::vector_pair::VectorPairing> for VectorPairing {
 impl VectorPairing {
     /// Every value, in declaration order: the vocabulary the napi binding's
     /// hand-declared field is held to, as [`Placement::ALL`] is.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: &'static [Self] = &[
         Self::Recognized,
         Self::Swapped,
         Self::NotAPair,
@@ -2538,7 +2538,7 @@ impl VectorPairing {
 impl Placement {
     /// Every value, in declaration order: the vocabulary a host that declares
     /// the field by hand (the napi binding's TypeScript union) is held to.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: &'static [Self] = &[
         Self::Placed,
         Self::NoRaster,
         Self::Unplaceable,
@@ -3095,6 +3095,11 @@ pub(crate) fn unstructured_differences(
 
 #[cfg(test)]
 mod tests {
+    // `ALL` is a slice: a count in its type would make a new variant a
+    // breaking change (#2082).
+    const _: &[Placement] = Placement::ALL;
+    const _: &[VectorPairing] = VectorPairing::ALL;
+
     use super::*;
     use fieldglass_core::{
         GeostationaryParams, LambertParams, LambertProjector, LatLonParams, PlanarGridProjector,
@@ -3332,7 +3337,7 @@ mod tests {
     /// [`VectorPairing::as_str`] is the serde tag, for every variant.
     #[test]
     fn vector_pairing_as_str_is_the_serde_tag() {
-        for p in VectorPairing::ALL {
+        for p in VectorPairing::ALL.iter().copied() {
             match p {
                 VectorPairing::Recognized
                 | VectorPairing::Swapped
@@ -3350,7 +3355,7 @@ mod tests {
     /// serde tag every other host reads, for every variant.
     #[test]
     fn placement_as_str_is_the_serde_tag() {
-        for p in Placement::ALL {
+        for p in Placement::ALL.iter().copied() {
             // Exhaustive, so a variant added without joining `ALL` fails to
             // compile here rather than going missing from a host's union.
             match p {

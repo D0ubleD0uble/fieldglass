@@ -117,7 +117,7 @@ pub enum Resampling {
 
 impl Resampling {
     /// Every method, in the order a picker lists them.
-    pub const ALL: [Resampling; 2] = [Resampling::Nearest, Resampling::Bilinear];
+    pub const ALL: &'static [Resampling] = &[Resampling::Nearest, Resampling::Bilinear];
 
     /// Stable lowercase name, for a caption that says how a map was drawn.
     pub fn as_str(&self) -> &'static str {
@@ -152,10 +152,15 @@ impl std::str::FromStr for Resampling {
     /// The method an [`as_str`](Self::as_str) name names, exactly.
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         Self::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find(|r| r.as_str() == name)
             .ok_or_else(|| {
-                crate::UnknownName::new("resampling", name, &Self::ALL.map(|r| r.as_str()))
+                crate::UnknownName::new(
+                    "resampling",
+                    name,
+                    &Self::ALL.iter().map(|r| r.as_str()).collect::<Vec<_>>(),
+                )
             })
     }
 }
@@ -1954,6 +1959,10 @@ fn sample_at(
 
 #[cfg(test)]
 mod tests {
+    // `ALL` is a slice: a count in its type would make a new variant a
+    // breaking change (#2082).
+    const _: &[Resampling] = Resampling::ALL;
+
     use super::*;
     use crate::projection::{LatLonParams, latlon_inverse};
 
@@ -1967,7 +1976,7 @@ mod tests {
     /// Each name parses back, and a near miss is refused with it (#1075).
     #[test]
     fn each_method_parses_from_its_name() {
-        for r in Resampling::ALL {
+        for r in Resampling::ALL.iter().copied() {
             assert_eq!(r.as_str().parse::<Resampling>(), Ok(r));
         }
         let e = "Bilinear"

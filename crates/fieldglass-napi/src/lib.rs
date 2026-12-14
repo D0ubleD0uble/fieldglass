@@ -10942,7 +10942,7 @@ mod vector_pairing_tests {
                 .ends_with(r#"#[napi(ts_type = "VectorPairing")]"#),
             "ProjectedVectors::pairing must be declared as the generated VectorPairing type"
         );
-        for pairing in fieldglass::VectorPairing::ALL {
+        for pairing in fieldglass::VectorPairing::ALL.iter().copied() {
             let wire = serde_json::to_value(pairing).expect("serializes");
             assert_eq!(wire, pairing.as_str(), "as_str is the serde tag");
         }
@@ -10974,7 +10974,7 @@ mod placement_ts_type_tests {
                 .ends_with(r#"#[napi(ts_type = "Placement")]"#),
             "SliceGrid::placement must be declared as the generated Placement type"
         );
-        for placement in fieldglass::Placement::ALL {
+        for placement in fieldglass::Placement::ALL.iter().copied() {
             let wire = serde_json::to_value(placement).expect("serializes");
             assert_eq!(wire, placement.as_str(), "as_str is the serde tag");
         }
