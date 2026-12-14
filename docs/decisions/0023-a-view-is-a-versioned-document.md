@@ -1,7 +1,7 @@
 # 0023 — A view is a versioned document
 
-**Status:** Proposed, 2026-12-14. #1528. Every decision below is this
-design's, built in the same pull request, for the owner to judge.
+**Status:** Accepted (2026-12-14, owner: "Accept ADR as built"). #1528.
+Every decision below is this design's, built in the same pull request.
 
 ## Context
 
