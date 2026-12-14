@@ -169,3 +169,74 @@ Codes (WMO-No. 306, Vol. I.2, from `wmo-im/BUFR4` v47):
   element 0 02 001 is 6 bits, and the 0 12 101 after it is read as Table B
   gives it. eccodes 2.34.1 and 2.48.0 read 0 02 001 at 6 bits too, then
   read 0 12 101 at 6 bits with scale 0 as well, as if the 2 06 still held.
+
+## Compressed messages (#1996)
+
+Written by `tools/build_bufr_decode_fixtures.py` and read by
+`tests/decode.rs`, with a `.values.json` beside each as for #1995. A
+compressed message's values are read with the eccodes 2.48.0 Python API,
+one array per element across the subsets, and `bufr_dump -jf`, which
+prints an element that varies as a list and one that doesn't as a single
+value, is spread over the subsets to compare.
+
+The layout is the WMO Manual on Codes (WMO-No. 306, Vol. I.2), Regulation
+94.6.3, note 2, as the WMO Guide to Table Driven Code Forms, layer 3,
+section 3.1.5, sets it out: for each element, the local reference value R0
+at the element's width, a 6-bit increment width NBINC, then one increment
+of NBINC bits per subset. NBINC 0 means no increments and the same value in
+every subset, missing in all of them when R0 is all ones. An increment of
+all ones is missing in its subset. Character data counts NBINC in octets.
+The Manual's own text was not to hand (the WMO library's copy could not be
+fetched); the guide, eccodes, BUFRLIB (NCEPLIBS-bufr `rdcmps`) and
+pybufrkit all read these rules the same way.
+
+- `ecmwf_tc_ensemble.bufr.values.json`: the values of #1994's compressed
+  ensemble track, one subset per ensemble member (members 5, 26 and 44).
+  2.34.1 agrees with 2.48.0 on every value.
+- `synop_compressed.bufr`: one compressed SYNOP of 13 stations (3 07 080,
+  edition 4, master table version 13) from Moscow (center 4), cut at byte
+  2961 from the GTS bulletin file
+  `Z__C_EDZW_20261213124100_bda01,synop_bufr_999999_999999__MW_598.bin` on
+  <https://opendata.dwd.de/weather/weather_reports/synoptic/international/>,
+  pinned by its SHA-256 in the builder. DWD relays it under CC BY 4.0
+  (source: Deutscher Wetterdienst); the observations are Armenian stations'
+  SYNOPs, WMO core data exchanged without restriction under the WMO Unified
+  Data Policy (Resolution 1 (Cg-Ext(2021))). 2.34.1 agrees with 2.48.0 on
+  every value.
+- `compressed.bufr`: eight messages. eccodes 2.48.0 encoded three:
+  numbers, codes and text that vary, a value missing in one subset, an
+  element missing in all and one the same in all; 2 01, 2 02, 2 07 and 2 08
+  in force; and delayed replications whose counts the subsets share. The
+  builder wrote five bit by bit: 2 05 and a 1-bit element, 2 06 before a
+  local element, 2 03, a delayed factor whose increments are all the same,
+  and subsets that disagree on a delayed count, which the reader refuses.
+
+eccodes writes a compressed text that varies with R0 set to the first
+subset's text, not all zeros, and pads a text shorter than the field with
+NUL octets rather than spaces. It stops reading a text at the first NUL,
+so the tests compare text without trailing NULs or spaces. The
+reader reads R0 only when NBINC is 0, as eccodes and BUFRLIB do, and keeps a
+text as the message holds it.
+
+A 1-bit element is never missing (ADR-0020), compressed or not: a 1-bit
+increment of 1 on 0 31 031 is the value 1, as eccodes reads it. pybufrkit
+reads it as missing.
+
+### Where eccodes is not the reference for compressed values
+
+- A delayed replication factor whose increments are all the same (R0 1,
+  NBINC 2, increments 1 and 1): every subset's count is 2, so the subsets
+  agree, which is all the layout needs. eccodes 2.34.1 and 2.48.0 refuse
+  any factor with a non-zero NBINC ("Function not yet implemented");
+  pybufrkit reads it as 2.
+- 2 03 YYY in a compressed message (ECC-2136): each new reference value is
+  R0 at YYY bits, sign in the first, then NBINC and the increments, as for
+  any field in section 4. BUFRLIB reads it so (`rdcmps` reads every numeric
+  node of the subset, the 2 03 ones included, as R0, NBINC and an increment,
+  and `ups` applies the sign), and pybufrkit does too (it asks NBINC to be
+  0). eccodes reads the YYY bits alone, with no NBINC, and since 2.45
+  (ECC-2136) writes them that way, so this message runs it out of data:
+  "Number of bits left=68 but element size=99". A compressed message eccodes
+  wrote with 2 03 would not read here, nor in BUFRLIB. The Manual's text on
+  this was not checked; this follows the two decoders that agree, pending
+  the owner's call.

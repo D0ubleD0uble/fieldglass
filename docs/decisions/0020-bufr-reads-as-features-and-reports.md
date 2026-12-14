@@ -210,9 +210,14 @@ The crate reads through `ByteSource` like the GRIB readers (ADR-0005) and
 finds messages by the same scan-for-marker rule (#1974). It records what it
 finds as it goes (ADR-0005 decision 4): each message's offset and section
 ranges, and, once a message is walked, where each subset starts in an
-uncompressed message and where each element's increments start in a
-compressed one. So reading one subset again costs that subset, not the
-message.
+uncompressed message. So reading one subset again costs that subset, not the
+message. A compressed message's subsets share one layout, so #1996 walks it
+once to check it (every replication count included) and keeps only how far
+a subset's walk goes. A subset's read then walks the descriptors again and
+steps over the other subsets' increments by arithmetic, without reading
+them. It does take section 4 whole from the source each time, since the
+subset's increments are spread across it; recording where each element's
+increments start would not change that.
 
 Its public types follow ADR-0018: `#[non_exhaustive]`, private fields with
 accessors. Table D recursion depth, the expanded descriptor count,
@@ -399,6 +404,17 @@ several descriptors the note says nothing, and reading them once is this
 reader's generalization of it. And after 2 06 YYY and a code table element it describes,
 eccodes reads the next element at YYY bits too, where Table C says 2 06
 describes "the immediately following descriptor" only.
+
+Compressed messages (#1996) add two, in
+`crates/fieldglass-bufr/tests/fixtures/compressed.bufr`. A delayed
+replication factor whose increments are all the same gives every subset one
+count, so the subsets agree and the reader reads it; eccodes refuses any
+factor with a non-zero increment width. And a 2 03 new reference value is a
+field of section 4 like any other, so in a compressed message it has R0 and
+an increment width, as BUFRLIB (NCEPLIBS-bufr `rdcmps`) and pybufrkit read
+it; eccodes reads and writes the YYY bits alone (ECC-2136 added the writing
+in 2.45). The Manual's text on this was not checked; the reader follows the
+two decoders that agree, and this record's call is pending the owner.
 
 Fixtures are real DWD SYNOP and TEMP
 files (license to confirm), an ECMWF tropical-cyclone track (CC BY 4.0, only

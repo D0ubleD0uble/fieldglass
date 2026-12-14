@@ -1555,6 +1555,15 @@ CHIRPS crop) **and `scaled_i16_3band.tif`.**
   refusals and decode limits. The manual check arrives with the extension's
   BUFR page (#1998).
 
+- **`fieldglass-bufr` decodes compressed messages** (#1996). Nothing outside
+  the crate calls the decoder yet, so there is nothing to open.
+  `crates/fieldglass-bufr/tests/decode.rs` holds every value of an ECMWF
+  ensemble cyclone track, a compressed SYNOP of 13 stations and hand-built
+  compressed messages against eccodes, BUFRLIB's reading for 2 03, and the
+  refusal of subsets that disagree on a replication count; `tests/hostile.rs`
+  holds the truncation, bound and linear-time cases. The manual check
+  arrives with the extension's BUFR page (#1998).
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
