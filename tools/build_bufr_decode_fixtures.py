@@ -768,6 +768,28 @@ def compressed_cases() -> list[dict]:
             ),
             "refused": "delayed replication factor 0 31 001",
         },
+        hand(
+            "R0 all ones with increments after it: missing in every subset (Regulation 94.1.7)",
+            [12101, 1015, 7004],
+            Bits()
+            # 0 12 101: R0 all ones, NBINC 2, increments 0 and 1.
+            .ones(16)
+            .put(2, 6)
+            .put(0, 2)
+            .put(1, 2)
+            # 0 01 015: R0 all ones, NBINC 3 octets, "ABC" and "ABD".
+            .ones(160)
+            .put(3, 6)
+            .text("ABC", 3)
+            .text("ABD", 3)
+            # 0 07 004, scale -1: 5000 and 10000 Pa, read after the two.
+            .numbers([500, 1000], 14),
+            [
+                [[12101, None], [1015, None], [7004, 5000]],
+                [[12101, None], [1015, None], [7004, 10000]],
+            ],
+            subsets=2,
+        ),
     ]
 
 

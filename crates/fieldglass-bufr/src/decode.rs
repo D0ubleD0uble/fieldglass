@@ -162,13 +162,15 @@ impl ElementEntry {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Value {
-    /// Every bit set: no value was reported. A 1-bit element, 0 31 031
-    /// (data present indicator) among them, is never missing, since all ones
-    /// is a value for it.
+    /// Every bit set: no value was reported (WMO-No. 306, Regulation
+    /// 94.1.5). A 1-bit element, 0 31 031 (data present indicator) among
+    /// them, is never missing, since all ones is a value for it; the
+    /// regulation excepts Class 31's operator qualifiers.
     ///
     /// In a compressed message that is every bit of the subset's increment
-    /// set, or, when there are no increments, every bit of the local
-    /// reference value set. The 1-bit exception holds there too: an
+    /// set (Regulation 94.1.6), or every bit of the local reference value
+    /// set, which is missing in every subset whatever increments follow it
+    /// (Regulation 94.1.7). The 1-bit exception holds there too: an
     /// increment of 1 bit that is 1 is a value for a 1-bit element.
     ///
     /// Text whose every bit is clear reads as missing too. The specification
@@ -453,9 +455,9 @@ impl<'a> Decoder<'a> {
     /// A number `width` bits wide: its stored value, before the reference
     /// is added, or `None` when it is missing, which all ones is when
     /// `can_be_missing`. Compressed, the stored value is R0 plus this
-    /// subset's increment, and missing when the increment is all ones, or
-    /// when there are none and R0 is (the Guide to WMO Table Driven Code
-    /// Forms, layer 3, 3.1.5).
+    /// subset's increment, and missing when the increment is all ones
+    /// (Regulation 94.6.3, note 2), or in every subset when R0 is all ones,
+    /// whatever increments follow it (Regulation 94.1.7).
     fn stored(
         &mut self,
         width: u32,
@@ -471,8 +473,12 @@ impl<'a> Decoder<'a> {
             return Ok((!missing(r0, width)).then_some(u128::from(r0)));
         };
         let nbinc = self.bits.read(NBINC_WIDTH, descriptor)? as u32;
+        if missing(r0, width) {
+            self.bits.skip(u64::from(nbinc) * subsets, descriptor)?;
+            return Ok(None);
+        }
         if nbinc == 0 {
-            return Ok((!missing(r0, width)).then_some(u128::from(r0)));
+            return Ok(Some(u128::from(r0)));
         }
         let increment =
             self.bits
@@ -527,7 +533,8 @@ impl<'a> Decoder<'a> {
 
     /// Text `width` bits wide, a whole number of octets. Compressed, R0 is
     /// the text every subset shares when NBINC is 0; otherwise each subset's
-    /// text is its increment, NBINC octets long, and R0 is not read.
+    /// text is its increment, NBINC octets long. R0 all ones is missing in
+    /// every subset, whatever increments follow it (Regulation 94.1.7).
     fn text(&mut self, width: u32, descriptor: Descriptor) -> Result<Value, Refusal> {
         let Layout::Compressed {
             subsets, subset, ..
@@ -536,8 +543,15 @@ impl<'a> Decoder<'a> {
             return self.bits.text(width, descriptor);
         };
         let r0 = self.bits.position();
-        self.bits.skip(u64::from(width), descriptor)?;
+        let mut r0_missing = true;
+        for _ in 0..width / 8 {
+            r0_missing &= self.bits.read(8, descriptor)? == 0xff;
+        }
         let nbinc = self.bits.read(NBINC_WIDTH, descriptor)? as u32;
+        if r0_missing {
+            self.bits.skip(u64::from(nbinc) * 8 * subsets, descriptor)?;
+            return Ok(Value::Missing);
+        }
         if nbinc == 0 {
             let end = self.bits.position();
             self.bits.at = r0;

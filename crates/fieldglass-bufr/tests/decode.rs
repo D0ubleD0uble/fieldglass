@@ -496,12 +496,21 @@ fn compressed_new_reference_values_have_an_increment_width() {
     check_message("compressed", 5);
 }
 
-/// A delayed factor whose increments are all the same gives every subset
-/// one count, so the subsets agree. eccodes refuses any factor with
-/// increments.
+/// A delayed factor whose increments are all the same breaks Regulation
+/// 94.6.3 note 2 (ix), which codes the count with no increments, but every
+/// subset gets one count, so the reader repairs it and reads that count.
+/// eccodes refuses any factor with increments.
 #[test]
 fn a_compressed_factor_with_equal_increments_is_one_count() {
     check_message("compressed", 6);
+}
+
+/// A local reference value of all ones is missing in every subset, whatever
+/// increments follow it (Regulation 94.1.7), number and text alike, and the
+/// increments are stepped over. eccodes adds the increments to it.
+#[test]
+fn a_compressed_reference_of_all_ones_is_missing_in_every_subset() {
+    check_message("compressed", 8);
 }
 
 /// Subsets that disagree on a delayed replication count can't share one
