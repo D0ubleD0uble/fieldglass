@@ -1,11 +1,12 @@
-// A render that takes seconds holds up nothing else in the window (#1060).
+// A render that takes seconds holds up nothing else in the window (#1060,
+// #1527).
 //
 // Every napi call ran on the extension host's thread, which every extension
 // in the window shares, so a slow render froze them all until it ended, and
-// nothing could stop it. The long calls now run in a worker thread
-// (off-thread.ts): the host goes on answering while one runs, the panel says
-// it is drawing and offers Cancel, Cancel ends the render, and a render that
-// a newer one replaced is never answered.
+// nothing could stop it. The long calls now run as napi AsyncTasks on a libuv
+// pool thread (off-thread.ts): the host goes on answering while one runs, the
+// panel says it is drawing and offers Cancel, Cancel stops the render at its
+// next row, and a render that a newer one replaced is never answered.
 //
 // Driven through the real panel and the real addon, on a real file: the
 // National Blend of Models field, whose Mollweide map takes about a second.
@@ -18,7 +19,7 @@ import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
 import { afterDelayCancellable, type FieldglassEditorProvider, resolveRerenderOptions } from "../../provider";
-import { CanceledError, isCanceled } from "../../off-thread";
+import { AsyncOffThread, CanceledError, isCanceled } from "../../off-thread";
 import { extensionPath, type Msg, openEditor, openReal, pageNumberOf, provider, type RealPanel, waitUntil } from "./real-panel";
 
 const NBM = () => path.join(extensionPath(), "..", "crates", "fieldglass", "tests", "fixtures", "nbm_core_co_apcp.grib2");
@@ -110,7 +111,7 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
         await panel.waitSent(answering(500), from, "the slow render");
       });
       // Measured for the PR: before #1060 the gap was the whole render.
-      console.log(`[#1060] slow render took ${tookMs.toFixed(0)} ms; longest host gap ${longestGapMs.toFixed(0)} ms`);
+      console.log(`[#1527] slow render took ${tookMs.toFixed(0)} ms; longest host gap ${longestGapMs.toFixed(0)} ms`);
       const reply = panel.sent.slice(from).find(answering(500));
       assert.strictEqual(reply.type, "gridReady", "the slow render was drawn");
       assert.ok(tookMs > 400, `the render is slow enough to show a freeze (${tookMs.toFixed(0)} ms)`);
@@ -162,11 +163,17 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       assert.strictEqual(answer.canceled, true, "it says it was canceled");
       // At once, not when the render would have ended (about a second).
       assert.ok(canceledInMs < 400, `answered ${canceledInMs.toFixed(0)} ms after Cancel`);
+      // And the native work stops at its next row, not at the render's end.
+      const offThread = (await provider()).offThread as AsyncOffThread<never>;
+      await waitUntil(() => (offThread.busy ? undefined : true), "the canceled work to stop");
+      const stoppedInMs = performance.now() - pressed;
+      console.log(`[#1527] canceled render's native work stopped ${stoppedInMs.toFixed(0)} ms after Cancel`);
+      assert.ok(stoppedInMs < 400, `the work stopped ${stoppedInMs.toFixed(0)} ms after Cancel`);
       const after = await panel.drive([]);
       assert.strictEqual(after.busy?.shown, false, "the busy line is gone");
       assert.match(after.status, /^Canceled\./, "the status line says it was canceled");
 
-      // The panel recovers: the next render is drawn, by a new worker.
+      // The panel recovers: the next render is drawn.
       const again = panel.sent.length;
       await askRender(panel, 601, QUICK);
       const next = await panel.waitSent(answering(601), again, "the render after the cancel");
@@ -184,7 +191,7 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       await askRender(panel, 701, QUICK);
       const newer = await panel.waitSent(answering(701), from, "the newer render");
       assert.strictEqual(newer.type, "gridReady");
-      // Long enough for the replaced render to have ended in the worker.
+      // Long enough for the replaced render to have ended on its thread.
       await new Promise((r) => setTimeout(r, 2_000));
       assert.deepStrictEqual(
         panel.sent.slice(from).filter(answering(700)),
@@ -279,7 +286,7 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       assert.ok(refused.pickMessages, "the new file's messages are offered");
       const picking = panel.title();
       assert.match(picking, /^pick a message/, "the tab asks for a pick");
-      // Long enough for the old render to have ended in the worker: it does
+      // Long enough for the old render to have ended on its thread: it does
       // not name the panel after the message that is gone.
       await new Promise((r) => setTimeout(r, 2_500));
       assert.strictEqual(panel.title(), picking, "the old render did not rename the panel while it waits on a pick");
@@ -337,7 +344,7 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
   });
 });
 
-suite("An addon error from the drawing thread is the one the host's thread gets (#1060, #1072)", () => {
+suite("An addon error from the drawing thread is the one the host's thread gets (#1060, #1072, #1527)", () => {
   test("name, message, code, location, detail, help, rangeRefusal and cause all cross", async () => {
     const native = loadNative();
     assert.ok(native, "native binding required");
