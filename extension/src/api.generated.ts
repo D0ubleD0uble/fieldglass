@@ -3251,18 +3251,25 @@ export type PaletteReason =
 
 /**
  * What `default_palette` reads about a field: its units, its CF
- * `standard_name`, the name its GRIB parameter table gives it, and the
- * combine that made it, each `None` when there is none.
+ * `standard_name`, the name its GRIB parameter table gives it, what was done
+ * to make it, and the combine that made it, each `None` when there is none.
  *
  * A host fills it from what it already holds: `MessageInfo::units`,
- * `MessageInfo::parameter` and `is_dispersion` of
- * `MessageInfo::fingerprint` for a GRIB message; `VariableInfo::units`,
- * `standard_name`, `long_name` and `valid_range` for a variable; and the
- * Compare operation's wire tag when the map is a combine.
+ * `MessageInfo::parameter` and `MessageInfo::fingerprint` for a GRIB
+ * message; `VariableInfo::units`, `standard_name`, `long_name`,
+ * `valid_range` and `cell_methods` for a variable; and the Compare
+ * operation's wire tag when the map is a combine. It passes them as read:
+ * `default_palette` makes every judgment itself.
  *
  * `#[non_exhaustive]`: build one with `Default` and the `with_*` setters.
  */
 export interface PaletteSubject {
+  /**
+   * The variable's CF `cell_methods` (`VariableInfo::cell_methods`),
+   * which says the same for a NetCDF or Zarr variable. `None` for a GRIB
+   * message, or a variable that states none.
+   */
+  cellMethods?: string | null;
   /**
    * The combine the field came from, as one of the `value` tags
    * `fieldglass::combine_ops` lists (`"a_minus_b"`), or `None` for a field
@@ -3270,12 +3277,13 @@ export interface PaletteSubject {
    */
   combineOp?: string | null;
   /**
-   * Whether the field is a dispersion of its parameter rather than a value
-   * of it: a spread, standard deviation, RMS, variance or range, as
-   * `is_dispersion` reads a GRIB message's product template. Such a
-   * field is never a direction. `false` when absent.
+   * The GRIB message's fingerprint (`MessageInfo::fingerprint`), whose
+   * product template and time-range codes say whether the message is a
+   * statistic that is not a value of its parameter, such as a spread.
+   * `None` for a variable. Declared as a message listing returns it, every
+   * key present, since a host passes that back unchanged.
    */
-  dispersion?: boolean;
+  fingerprint?: MessageFingerprint | null;
   /**
    * The variable's `long_name`, read in place of the `standard_name` when
    * it has none.
@@ -4559,6 +4567,13 @@ export interface VariableInfo {
    * both ends are stated. `PaletteSubject::valid_range` (#1972).
    */
   validRange: [number, number] | null;
+  /**
+   * The variable's CF `cell_methods` (§7.3) as written, trimmed, or
+   * `None` when it states none or a blank one: what was done to make
+   * its values, such as `time: mean`. `PaletteSubject::cell_methods`
+   * (#1972).
+   */
+  cellMethods: string | null;
   /**
    * Which axis the file's own conventions say is latitude, when they say
    * so. `None` for a WRF or satellite file, whose horizontal axes are

@@ -7,7 +7,7 @@ tests need a direction field whose values they know, and two fields whose
 difference is signed and lopsided, so a range symmetric about 0 is not the
 data's own. No committed fixture has either.
 
-`palette_defaults.grib2`, six messages on one 5° global grid of 72 x 36
+`palette_defaults.grib2`, eight messages on one 5° global grid of 72 x 36
 points (regular lat/lon, 87.5°N to 87.5°S, 0° to 355°E), simple packing
 with a decimal scale factor of 1 and 16 bits, so every value below is exact
 to the tenth:
@@ -29,6 +29,12 @@ to the tenth:
     5  the ensemble mean of the wind direction at 10 m (template 4.12,
        derived forecast 0, averaged over 6 hours): message 0's values. A
        mean of a direction is a direction.
+    6  the change in wind direction at 10 m over 6 hours (template 4.8,
+       statistical process 8, difference start minus end), about -55 to
+       55 degrees: a difference of bearings, which is not one.
+    7  the probability that the wind direction at 10 m is above 180 degrees
+       (template 4.9, probability type 1, above the upper limit), 0 to 100:
+       a probability, not a bearing.
 
 `palette_wind_from_direction.nc`, NetCDF classic: the same wind direction
 as `wdir(lat, lon)`, with `standard_name = "wind_from_direction"` and
@@ -43,6 +49,10 @@ Two more variables on the same grid:
           four points are -180, -179.9, 179.9 and 180.
     mwd   a mean wave direction with no `standard_name`, only ERA5's
           `long_name = "Mean wave direction"` and `units = "Degree true"`.
+    wdir_sd  the standard deviation over time of the wind direction:
+          `standard_name = "wind_from_direction"` and `units = "degree"`, as
+          `wdir`, with `cell_methods = "time: standard_deviation"`, 5 to 60
+          degrees. Its CF cell methods say it is no bearing.
 
 Usage:  python3 tools/build_palette_default_fixtures.py
 Needs:  eccodes (the PyPI wheel, 2.48.0 was used), numpy and netCDF4.
@@ -160,7 +170,7 @@ def grib2_message(
         eccodes.codes_release(h)
 
 
-def write_netcdf(path: pathlib.Path, values: list[float]) -> None:
+def write_netcdf(path: pathlib.Path, values: list[float], deviation: list[float]) -> None:
     signed = [v - 360.0 if v > 180.0 else v for v in values]
     signed[0:4] = [-180.0, -179.9, 179.9, 180.0]
     path.unlink(missing_ok=True)
@@ -190,6 +200,11 @@ def write_netcdf(path: pathlib.Path, values: list[float]) -> None:
         mwd.long_name = "Mean wave direction"
         mwd.units = "Degree true"
         mwd[:] = np.array(values, dtype=np.float32).reshape(NJ, NI)
+        wdir_sd = ds.createVariable("wdir_sd", "f4", ("lat", "lon"))
+        wdir_sd.standard_name = "wind_from_direction"
+        wdir_sd.units = "degree"
+        wdir_sd.cell_methods = "time: standard_deviation"
+        wdir_sd[:] = np.array(deviation, dtype=np.float32).reshape(NJ, NI)
 
 
 # Template 4.12, a derived forecast of an ensemble over a time range; the
@@ -212,6 +227,31 @@ STANDARD_DEVIATION = [
     ("typeOfStatisticalProcessing", 6),
     ("lengthOfTimeRange", 6),
 ]
+# Template 4.8 again: the change over six hours, start minus end.
+DIFFERENCE = [
+    ("productDefinitionTemplateNumber", 8),
+    ("typeOfStatisticalProcessing", 8),
+    ("lengthOfTimeRange", 6),
+]
+# Template 4.9, a probability: above an upper limit of 180 (scale 0).
+PROBABILITY = [
+    ("productDefinitionTemplateNumber", 9),
+    ("probabilityType", 1),
+    ("scaleFactorOfUpperLimit", 0),
+    ("scaledValueOfUpperLimit", 180),
+    ("typeOfStatisticalProcessing", 0),
+    ("lengthOfTimeRange", 6),
+]
+
+
+def change() -> list[float]:
+    """About -55 to 55 degrees, to the tenth: a change of a direction."""
+    return [round(2.0 * v - 65.0, 1) for v in spread()]
+
+
+def probability() -> list[float]:
+    """0 to 100, to the tenth: a probability in percent."""
+    return [round(100.0 * v / 360.0, 1) for v in direction()]
 
 
 def main() -> None:
@@ -226,10 +266,12 @@ def main() -> None:
             grib2_message(2, 0, 10, spread(), ENSEMBLE_SPREAD),
             grib2_message(2, 0, 10, spread(), STANDARD_DEVIATION),
             grib2_message(2, 0, 10, wdir, ENSEMBLE_MEAN),
+            grib2_message(2, 0, 10, change(), DIFFERENCE),
+            grib2_message(2, 0, 10, probability(), PROBABILITY),
         ]
     )
     (OUT / "palette_defaults.grib2").write_bytes(grib)
-    write_netcdf(OUT / "palette_wind_from_direction.nc", wdir)
+    write_netcdf(OUT / "palette_wind_from_direction.nc", wdir, spread())
     print(f"wrote {OUT / 'palette_defaults.grib2'} ({len(grib)} bytes)")
     print(f"wrote {OUT / 'palette_wind_from_direction.nc'}")
 

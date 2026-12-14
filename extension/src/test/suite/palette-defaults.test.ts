@@ -9,9 +9,10 @@
 // direction, messages 1 and 2 two 2 m temperatures whose difference (1 − 2)
 // runs from −3 to 8 K; the NetCDF file holds the direction as `wdir`, with CF
 // `standard_name = "wind_from_direction"`, a current direction declared over
-// -180 to 180 as `cdir`, and a wave direction with only a `long_name` as
-// `mwd`; messages 3 to 5 are a spread, a standard deviation and a mean of the
-// direction.
+// -180 to 180 as `cdir`, a wave direction with only a `long_name` as `mwd`,
+// and a standard deviation of the direction, by its `cell_methods`, as
+// `wdir_sd`; messages 3 to 7 are a spread, a standard deviation, a mean, a
+// change over time and a probability of the direction.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -138,15 +139,16 @@ suite("Default palettes for a difference and a direction (#1972)", () => {
     }
   });
 
-  test("a spread or a standard deviation of a direction is not drawn as one, and a mean is", async () => {
-    // Messages 3 (an ensemble spread, template 4.12) and 4 (a standard
-    // deviation over time, 4.8) keep the direction's parameter and units.
-    for (const messageIndex of [3, 4]) {
+  test("a spread, a standard deviation, a change or a probability of a direction is not drawn as one, and a mean is", async () => {
+    // Messages 3 (an ensemble spread, template 4.12), 4 (a standard
+    // deviation over time, 4.8), 6 (a change over time, 4.8) and 7 (a
+    // probability, 4.9) keep the direction's parameter and units.
+    for (const messageIndex of [3, 4, 6, 7]) {
       const { first, close } = await panelOn("palette_defaults.grib2", { type: "decodeGrid", messageIndex });
       try {
         assert.strictEqual(first.options.colormap, undefined, `message ${messageIndex}: the registry's default`);
         assert.strictEqual(first.paletteNote, null);
-        assert.ok(first.usedMax < 61, `message ${messageIndex}: its own range, ${first.usedMin}..${first.usedMax}`);
+        assert.ok(first.usedMax <= 100, `message ${messageIndex}: its own range, ${first.usedMin}..${first.usedMax}`);
       } finally {
         close();
       }
@@ -187,6 +189,19 @@ suite("Default palettes for a difference and a direction (#1972)", () => {
     try {
       assert.strictEqual(first.options.colormap, "phase", "Mean wave direction, by its long_name");
       assert.deepStrictEqual([first.usedMin, first.usedMax], [0, 360]);
+    } finally {
+      close();
+    }
+    // `wdir_sd` is named and measured as `wdir` is, but its cell methods
+    // make it a standard deviation.
+    ({ first, close } = await panelOn("palette_wind_from_direction.nc", {
+      type: "renderVariable",
+      variableIndex: index("wdir_sd"),
+    }));
+    try {
+      assert.strictEqual(first.options.colormap, undefined, "time: standard_deviation is no bearing");
+      assert.strictEqual(first.paletteNote, null);
+      assert.ok(first.usedMax < 61, `its own range, ${first.usedMin}..${first.usedMax}`);
     } finally {
       close();
     }

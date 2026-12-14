@@ -3266,8 +3266,15 @@
     },
     "PaletteSubject": {
       "additionalProperties": false,
-      "description": "What [`default_palette`] reads about a field: its units, its CF\n`standard_name`, the name its GRIB parameter table gives it, and the\ncombine that made it, each `None` when there is none.\n\nA host fills it from what it already holds: `MessageInfo::units`,\n`MessageInfo::parameter` and [`is_dispersion`] of\n`MessageInfo::fingerprint` for a GRIB message; `VariableInfo::units`,\n`standard_name`, `long_name` and `valid_range` for a variable; and the\nCompare operation's wire tag when the map is a combine.\n\n`#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.",
+      "description": "What [`default_palette`] reads about a field: its units, its CF\n`standard_name`, the name its GRIB parameter table gives it, what was done\nto make it, and the combine that made it, each `None` when there is none.\n\nA host fills it from what it already holds: `MessageInfo::units`,\n`MessageInfo::parameter` and `MessageInfo::fingerprint` for a GRIB\nmessage; `VariableInfo::units`, `standard_name`, `long_name`,\n`valid_range` and `cell_methods` for a variable; and the Compare\noperation's wire tag when the map is a combine. It passes them as read:\n[`default_palette`] makes every judgment itself.\n\n`#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.",
       "properties": {
+        "cellMethods": {
+          "description": "The variable's CF `cell_methods` (`VariableInfo::cell_methods`),\nwhich says the same for a NetCDF or Zarr variable. `None` for a GRIB\nmessage, or a variable that states none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "combineOp": {
           "description": "The combine the field came from, as one of the `value` tags\n`fieldglass::combine_ops` lists (`\"a_minus_b\"`), or `None` for a field\nas read. A combine's result is judged by the combine alone.",
           "type": [
@@ -3275,10 +3282,17 @@
             "null"
           ]
         },
-        "dispersion": {
-          "default": false,
-          "description": "Whether the field is a dispersion of its parameter rather than a value\nof it: a spread, standard deviation, RMS, variance or range, as\n[`is_dispersion`] reads a GRIB message's product template. Such a\nfield is never a direction. `false` when absent.",
-          "type": "boolean"
+        "fingerprint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageFingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The GRIB message's fingerprint (`MessageInfo::fingerprint`), whose\nproduct template and time-range codes say whether the message is a\nstatistic that is not a value of its parameter, such as a spread.\n`None` for a variable. Declared as a message listing returns it, every\nkey present, since a host passes that back unchanged."
         },
         "longName": {
           "description": "The variable's `long_name`, read in place of the `standard_name` when\nit has none.",
@@ -4611,6 +4625,13 @@
             "null"
           ]
         },
+        "cellMethods": {
+          "description": "The variable's CF `cell_methods` (§7.3) as written, trimmed, or\n`None` when it states none or a blank one: what was done to make\nits values, such as `time: mean`. `PaletteSubject::cell_methods`\n(#1972).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "coordinatesNotWritten": {
           "description": "Which chunks of the coordinates the variable opens on the store\nnever wrote, and the fill value they read as, or `None` (#1305).\n\nA Zarr chunk the store holds no object for is the array's\n`fill_value`, as the Zarr spec says, and zarr-python leaves a\nchunk that is all fill unwritten on purpose. So a coordinate\nchunk the store never wrote is placed at its fill value: a\nlongitude chunk with fill 0 is a column at 0°, which is right when\nthe coordinate really is 0 there and a stripe at the prime\nmeridian when it is not. This says so beside the variable,\nwhichever it is: `the store holds no \"lon/c/0\", so those values\nof \"lon\" are its fill value, 0`, one clause per coordinate,\njoined by `; `. A fill value the coordinate's own `_FillValue` or\n`missing_value` calls missing is no position, and the slice is\nrefused instead.\n\nThe coordinates are the 1-D arrays of the two axes the variable\nopens on ([`Self::default_y_dim`] and [`Self::default_x_dim`]).\nA chunk is named only when the host gave the store its answer: a\nwhole store on disk, or a browser host's map with the chunk as\n`null` (a 404). One not yet fetched is not known to be unwritten\nand is not named, so a host that lists again after fetching\n`coordinateChunks` sees it. `None` for a NetCDF file, whose reader\ndoes not say which chunks were never written. The reader's prose,\nfor showing; it may be reworded.",
           "type": [
@@ -4752,6 +4773,7 @@
         "standardName",
         "longName",
         "validRange",
+        "cellMethods",
         "detectedYDim",
         "detectedXDim",
         "defaultYDim",

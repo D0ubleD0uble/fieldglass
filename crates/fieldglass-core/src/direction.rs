@@ -36,6 +36,11 @@
 //! palette passes a NetCDF `long_name` as the second name when a variable has
 //! no `standard_name`, so ERA5's `mwd` (`Mean wave direction`, `Degree
 //! true`) is a direction.
+//!
+//! A statistic of a direction keeps its units and often its name. A
+//! variable's CF `cell_methods` says which statistic it is, and
+//! [`cell_methods_keep_a_bearing`] reads it: a mean or a maximum of
+//! bearings is a bearing, a standard deviation of them is not.
 
 /// Words that make a name a statistic of a direction rather than a direction:
 /// a spread or a width in degrees is not a bearing, and 359 of it is not next
@@ -114,6 +119,70 @@ pub fn is_direction(
     units.is_some_and(is_degree_unit)
         && (standard_name.is_some_and(names_a_direction)
             || parameter.is_some_and(names_a_direction))
+}
+
+/// The CF cell methods (CF Appendix E) whose result over a direction is
+/// still a bearing: a value at a point, or a mean, maximum, minimum, median
+/// or mode of bearings. Every other method makes the field a statistic that
+/// is not a value of its parameter, such as a `standard_deviation`,
+/// `variance`, `range` or `sum` of a direction, which keeps the degrees and
+/// the name but is not a bearing. A method this list does not name counts as
+/// one of those, so a field is drawn as a direction only when every method
+/// says it still is one.
+pub const BEARING_CELL_METHODS: &[&str] =
+    &["point", "mean", "maximum", "minimum", "median", "mode"];
+
+/// The methods a CF `cell_methods` attribute names, in order and lowercase:
+/// `"time: mean area: standard_deviation"` names `mean` and
+/// `standard_deviation`.
+///
+/// Read by CF §7.3: one or more `name:` words, then the method, then any of
+/// `where type`, `over type`, `within period` or `over period`, then the next
+/// `name:`. A comment in parentheses, such as `(interval: 1 hr)`, is not part
+/// of it and is skipped, colons and all. A `name:method` written without its
+/// space is read as `name: method`.
+#[must_use]
+pub fn cell_methods(attribute: &str) -> Vec<String> {
+    // Parenthesized comments out first: they hold `name:`-like words of
+    // their own (`interval: 1 hr`). An unclosed one runs to the end.
+    let mut text = String::with_capacity(attribute.len());
+    let mut depth = 0usize;
+    for c in attribute.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => text.push(c),
+            _ => {}
+        }
+    }
+    let mut methods = Vec::new();
+    // Whether the last word was a `name:`, so the next plain word is the
+    // method rather than a `where`/`over`/`within` qualifier.
+    let mut after_name = false;
+    for word in text.split_whitespace() {
+        let rest = match word.rfind(':') {
+            Some(i) => {
+                after_name = true;
+                &word[i + 1..]
+            }
+            None => word,
+        };
+        if after_name && !rest.is_empty() {
+            methods.push(rest.to_ascii_lowercase());
+            after_name = false;
+        }
+    }
+    methods
+}
+
+/// Whether a CF `cell_methods` attribute leaves a direction a bearing: every
+/// method it names is one of [`BEARING_CELL_METHODS`]. An attribute that
+/// names no method (blank, or only comments) leaves it one.
+#[must_use]
+pub fn cell_methods_keep_a_bearing(attribute: &str) -> bool {
+    cell_methods(attribute)
+        .iter()
+        .all(|m| BEARING_CELL_METHODS.contains(&m.as_str()))
 }
 
 #[cfg(test)]
@@ -220,5 +289,52 @@ mod tests {
             Some("Latitude")
         ));
         assert!(!is_direction(Some("degree"), None, None));
+    }
+
+    #[test]
+    fn cell_methods_are_read_name_by_name() {
+        assert_eq!(cell_methods("time: mean"), ["mean"]);
+        assert_eq!(
+            cell_methods("area: time: mean where sea_ice over sea time: standard_deviation"),
+            ["mean", "standard_deviation"]
+        );
+        assert_eq!(
+            cell_methods("time: mean within years time: maximum over years"),
+            ["mean", "maximum"]
+        );
+        // A comment's colons are not names.
+        assert_eq!(
+            cell_methods("time: point (interval: 1 hr comment: sampled) area: variance"),
+            ["point", "variance"]
+        );
+        assert_eq!(cell_methods("time:Mean"), ["mean"]);
+        assert_eq!(cell_methods(""), Vec::<String>::new());
+        assert_eq!(cell_methods("(only a comment: here)"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn only_the_listed_methods_keep_a_bearing() {
+        for kept in [
+            "",
+            "time: point",
+            "time: mean",
+            "area: maximum time: minimum",
+            "time: median (interval: 6 hours)",
+            "time: mode",
+        ] {
+            assert!(cell_methods_keep_a_bearing(kept), "{kept:?}");
+        }
+        for lost in [
+            "time: standard_deviation",
+            "time: variance",
+            "time: range",
+            "time: sum",
+            "time: anomaly",
+            "time: root_mean_square",
+            "time: mean area: standard_deviation",
+            "time: something_new",
+        ] {
+            assert!(!cell_methods_keep_a_bearing(lost), "{lost:?}");
+        }
     }
 }

@@ -265,6 +265,11 @@ api_type! {
         /// `scale_factor` and `add_offset` as its values are. `None` unless
         /// both ends are stated. `PaletteSubject::valid_range` (#1972).
         pub valid_range: Option<[f64; 2]>,
+        /// The variable's CF `cell_methods` (§7.3) as written, trimmed, or
+        /// `None` when it states none or a blank one: what was done to make
+        /// its values, such as `time: mean`. `PaletteSubject::cell_methods`
+        /// (#1972).
+        pub cell_methods: Option<String>,
         /// Which axis the file's own conventions say is latitude, when they say
         /// so. `None` for a WRF or satellite file, whose horizontal axes are
         /// projected and carry no CF axis attribute — the caller picks, which is

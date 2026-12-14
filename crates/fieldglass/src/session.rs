@@ -1291,6 +1291,8 @@ fn listing(
                 valid_range: source.array(&v.name).and_then(|d| {
                     fieldglass_core::CfUnpacking::from_attributes(&d.attributes).valid_range()
                 }),
+                cell_methods: array_text(source, &v.name, "cell_methods")
+                    .map(|s| s.trim().to_string()),
                 detected_y_dim: v.detected_y_dim.and_then(|d| u32::try_from(d).ok()),
                 detected_x_dim: v.detected_x_dim.and_then(|d| u32::try_from(d).ok()),
                 default_y_dim: u32::try_from(default_y).unwrap_or(u32::MAX),

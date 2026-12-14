@@ -740,7 +740,7 @@ Written by `tools/build_palette_default_fixtures.py`, for the default palettes
 of a difference and a direction. Every value is computed by the script, so the
 data has no upstream source and no license constraint.
 
-`palette_defaults.grib2` holds six GRIB2 messages on one 5° global
+`palette_defaults.grib2` holds eight GRIB2 messages on one 5° global
 regular lat/lon grid of 72 x 36 points, built from eccodes' own
 `regular_ll_sfc_grib2` sample (Apache 2.0) with the eccodes PyPI wheel 2.48.0,
 in simple packing at 16 bits with a decimal scale factor of 1, so each value
@@ -758,16 +758,24 @@ is exact to the tenth:
 4. the standard deviation over 6 hours of the wind direction at 10 m:
    template 4.8, statistical process 6, the same values;
 5. the ensemble mean of the wind direction at 10 m: template 4.12, derived
-   forecast 0, with message 0's values.
+   forecast 0, with message 0's values;
+6. the change over 6 hours of the wind direction at 10 m: template 4.8,
+   statistical process 8 (difference, start minus end), about -55 to 55
+   degrees;
+7. the probability that the wind direction at 10 m is above 180: template
+   4.9, probability type 1 with an upper limit of 180, 0 to 100.
 
 eccodes 2.34.1 `grib_ls` reads them as `10wdir` (`Degree true`, minimum 0,
 maximum 360), two `2t` (`K`), and three more `10wdir`: template 12 with
 `derivedForecast` 4 (5.1 to 59.9), template 8 with
 `typeOfStatisticalProcessing` 6 (5.1 to 59.9), and template 12 with
-`derivedForecast` 0 (0 to 360); 2,592 values each, `grid_simple`. Its
+`derivedForecast` 0 (0 to 360), template 8 with
+`typeOfStatisticalProcessing` 8 (-54.8 to 54.8), and template 9 with
+`probabilityType` 1 (0 to 100); 2,592 values each, `grid_simple`. Its
 `grib_get_data` reads the direction's first four points as 0, 0.1, 359.9 and
-360. The first three messages are byte for byte those of the file's first
-version.
+360, and the probability's as 0, 0, 100 and 100. The first three messages are
+byte for byte those of the file's first version, and the first six those of
+its second.
 
 `palette_wind_from_direction.nc` is NetCDF classic, written with the Unidata
 `netCDF4` Python library (1.7.4, netCDF-C 4.9.3, numpy 2.4.6): the same
@@ -779,13 +787,15 @@ coordinates. Beside it, `cdir(lat, lon)`, a `short` with `standard_name =
 less 360 above 180, so -180 to 180, with its first four points -180, -179.9,
 179.9 and 180. And `mwd(lat, lon)`, the direction again with no
 `standard_name`, only `long_name = "Mean wave direction"` and `units =
-"Degree true"`, as ERA5 writes it. Read by `tests/palette_defaults.rs` and the extension's
+"Degree true"`, as ERA5 writes it. And `wdir_sd(lat, lon)`, named and
+measured as `wdir` is but with `cell_methods = "time: standard_deviation"`,
+about 5 to 60 degrees. Read by `tests/palette_defaults.rs` and the extension's
 default-palette tests.
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `palette_defaults.grib2` | 20914 | `ec8a9e8d8f1f690d1b72aaad7b77668480c57194f8a6a905a3212475da4710a3` |
-| `palette_wind_from_direction.nc` | 27040 | `5627814d59a3bdc8dc15d6906d9c884714561a99eb5dc830815cd9ae153c16eb` |
+| `palette_defaults.grib2` | 28137 | `ccd709f9672f5586155e12e864f4f1f65eefe8400880abeaaa14589a785a6cf6` |
+| `palette_wind_from_direction.nc` | 37576 | `3393c487b921a3edb3e29266213223e5059851e152393e88102f1cef037f22d8` |
 
 ## kerchunk references over GRIB fixtures (#2065)
 

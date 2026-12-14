@@ -5,15 +5,16 @@
 //!
 //! The fixtures are `tests/fixtures/palette_defaults.grib2` (a wind direction,
 //! two temperatures whose difference runs from -3 to 8, and an ensemble
-//! spread, a standard deviation and an ensemble mean of the direction) and
-//! `palette_wind_from_direction.nc` (the same direction named by its CF
-//! standard name, a current direction over -180 to 180 by its packed
-//! `valid_range`, and a wave direction with only a `long_name`), built by
-//! `tools/build_palette_default_fixtures.py`.
+//! spread, a standard deviation, an ensemble mean, a change over time and a
+//! probability of the direction) and `palette_wind_from_direction.nc` (the
+//! same direction named by its CF standard name, a current direction over
+//! -180 to 180 by its packed `valid_range`, a wave direction with only a
+//! `long_name`, and a standard deviation of the direction by its
+//! `cell_methods`), built by `tools/build_palette_default_fixtures.py`.
 
 use fieldglass::{
     DecodeOptions, Field, Orientation, PaletteDefault, PaletteOptions, PaletteReason,
-    PaletteSubject, RangeSource, Session, VariableInfo, default_palette, is_dispersion,
+    PaletteSubject, RangeSource, Session, VariableInfo, default_palette,
 };
 
 const GRIB: &[u8] = include_bytes!("fixtures/palette_defaults.grib2");
@@ -26,6 +27,8 @@ const TEMPERATURE_B: u32 = 2;
 const DIRECTION_SPREAD: u32 = 3;
 const DIRECTION_STANDARD_DEVIATION: u32 = 4;
 const DIRECTION_MEAN: u32 = 5;
+const DIRECTION_CHANGE: u32 = 6;
+const DIRECTION_PROBABILITY: u32 = 7;
 
 fn session() -> Session {
     Session::open(GRIB.to_vec()).expect("the fixture opens")
@@ -45,7 +48,7 @@ fn message_subject(s: &Session, index: u32) -> PaletteSubject {
     if let Some(parameter) = m.parameter {
         subject = subject.with_parameter(parameter);
     }
-    subject.with_dispersion(is_dispersion(&m.fingerprint))
+    subject.with_fingerprint(m.fingerprint)
 }
 
 /// The variable `name` of the NetCDF fixture, and the subject a host builds
@@ -68,6 +71,9 @@ fn variable_subject(s: &Session, name: &str) -> (VariableInfo, PaletteSubject) {
     }
     if let Some(range) = v.valid_range {
         subject = subject.with_valid_range(range);
+    }
+    if let Some(methods) = v.cell_methods.clone() {
+        subject = subject.with_cell_methods(methods);
     }
     (v, subject)
 }
@@ -278,9 +284,10 @@ fn a_netcdf_direction_is_recognized_by_its_standard_name() {
     let default = the_default(&subject);
     assert_eq!(default.reason, PaletteReason::Direction);
     assert_eq!(default.colormap, "phase");
-    // The coordinates are listed with no standard name of the wind's.
+    // The coordinates are listed with no standard name of the wind's (`wdir_sd`,
+    // its standard deviation, shares it on purpose).
     for v in s.variables() {
-        if v.name != "wdir" {
+        if !["wdir", "wdir_sd"].contains(&v.name.as_str()) {
             assert_ne!(
                 v.standard_name.as_deref(),
                 Some("wind_from_direction"),
@@ -292,15 +299,19 @@ fn a_netcdf_direction_is_recognized_by_its_standard_name() {
 }
 
 #[test]
-fn a_spread_or_deviation_of_a_direction_is_no_direction_and_a_mean_is() {
+fn a_statistic_of_a_direction_that_is_not_a_value_is_no_direction_and_a_mean_is() {
     let s = session();
-    for index in [DIRECTION_SPREAD, DIRECTION_STANDARD_DEVIATION] {
+    for index in [
+        DIRECTION_SPREAD,
+        DIRECTION_STANDARD_DEVIATION,
+        DIRECTION_CHANGE,
+        DIRECTION_PROBABILITY,
+    ] {
         let m = s.message(index).expect("listed");
         // The template says what it is; the parameter and units don't.
         assert_eq!(m.parameter, s.message(DIRECTION).expect("listed").parameter);
         assert_eq!(m.units, s.message(DIRECTION).expect("listed").units);
         let subject = message_subject(&s, index);
-        assert!(subject.dispersion, "message {index}");
         assert_eq!(
             default_palette(&subject).expect("known"),
             None,
@@ -308,8 +319,23 @@ fn a_spread_or_deviation_of_a_direction_is_no_direction_and_a_mean_is() {
         );
     }
     let mean = message_subject(&s, DIRECTION_MEAN);
-    assert!(!mean.dispersion);
     assert_eq!(the_default(&mean).reason, PaletteReason::Direction);
+}
+
+#[test]
+fn a_variable_whose_cell_methods_make_it_a_standard_deviation_is_no_direction() {
+    let s = Session::open(NETCDF.to_vec()).expect("opens");
+    let (var, subject) = variable_subject(&s, "wdir_sd");
+    // Named and measured as the direction is; only its cell methods differ.
+    assert_eq!(var.standard_name.as_deref(), Some("wind_from_direction"));
+    assert_eq!(var.units.as_deref(), Some("degree"));
+    assert_eq!(
+        var.cell_methods.as_deref(),
+        Some("time: standard_deviation")
+    );
+    assert_eq!(default_palette(&subject).expect("known"), None);
+    let (wdir, _) = variable_subject(&s, "wdir");
+    assert_eq!(wdir.cell_methods, None);
 }
 
 #[test]

@@ -1847,7 +1847,7 @@ export class FieldglassEditorProvider
       // its own (#1972), and the answer's options name them.
       let drawnWith = onAMapWhereNeeded(options, drawn.supports);
       try {
-        const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(loadNative(), drawn, compare));
+        const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
         const paletteNote = paletteNoteFor(drawnWith, palette);
         drawnWith = withPaletteDefault(drawnWith, palette);
         // A difference map combines this message (A) with the chosen message
@@ -1989,7 +1989,7 @@ export class FieldglassEditorProvider
           index: m.index,
           field: m.index,
           target: messageTarget(m.index, compare),
-          palette: gribPaletteSubject(loadNative(), m, compare),
+          palette: gribPaletteSubject(m, compare),
         };
       },
       vectors: projectVectors,
@@ -4160,29 +4160,27 @@ export function resolveRerenderOptions(m: Partial<RenderOptions> & { flipY?: unk
 }
 
 /** What Rust's default-palette rule reads of a GRIB message (#1972): its
- *  units and parameter name, whether its product template makes it a spread
- *  or another dispersion (Rust's `isDispersion` of its fingerprint, so a
- *  spread of a direction is no direction), and the Compare op it is drawn
- *  with. Without the addon nothing is a dispersion, and no default is asked
- *  for anyway. */
+ *  units, parameter name and fingerprint, passed as listed, and the Compare
+ *  op it is drawn with. Rust reads the fingerprint's product-template and
+ *  time-range codes itself, so a spread of a direction is no direction. */
 export function gribPaletteSubject(
-  native: Pick<FieldglassNative, "isDispersion"> | undefined,
   m: Pick<MessageListing, "units" | "parameter" | "fingerprint">,
   compare: { op: CombineOp } | undefined,
 ): PaletteSubject {
   return {
     units: m.units,
     parameter: m.parameter,
-    dispersion: native ? native.isDispersion(m.fingerprint) : false,
+    fingerprint: m.fingerprint,
     combineOp: compare?.op ?? null,
   };
 }
 
 /** {@link gribPaletteSubject} for a variable: its units, CF
- *  `standard_name`, `long_name` (read when it has no standard name) and
- *  valid range (a direction over -180 to 180 is drawn over it). */
+ *  `standard_name`, `long_name` (read when it has no standard name), valid
+ *  range (a direction over -180 to 180 is drawn over it) and CF
+ *  `cell_methods` (a standard deviation of a direction is no direction). */
 export function slicePaletteSubject(
-  v: Pick<VariableInfo, "units" | "standardName" | "longName" | "validRange">,
+  v: Pick<VariableInfo, "units" | "standardName" | "longName" | "validRange" | "cellMethods">,
   compare: { op: CombineOp } | undefined,
 ): PaletteSubject {
   return {
@@ -4190,6 +4188,7 @@ export function slicePaletteSubject(
     standardName: v.standardName,
     longName: v.longName,
     validRange: v.validRange,
+    cellMethods: v.cellMethods,
     combineOp: compare?.op ?? null,
   };
 }

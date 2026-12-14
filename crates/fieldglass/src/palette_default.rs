@@ -13,10 +13,24 @@
 //!   one turn (−180 to 180), whose two ends are one color. Which fields are
 //!   directions is [`fieldglass_core::direction`]'s rule: degree units, and a
 //!   CF `standard_name`, or a `long_name` when there is none, or a GRIB
-//!   parameter name with the word `direction`. A spread, standard deviation,
-//!   RMS, variance or range of a direction keeps the direction's units and
-//!   name, but it is no bearing: a message whose product template says it is
-//!   one ([`is_dispersion`]) is not a direction. A mean is.
+//!   parameter name with the word `direction`. A CF `standard_name` of
+//!   `unknown`, as older cfgrib output writes, counts as none.
+//!
+//!   A statistic of a direction keeps the direction's units and name, and
+//!   most are not a bearing: a spread, a standard deviation, a sum or a
+//!   difference of bearings is a number of degrees, and 359 of it is not
+//!   next to 1. So a field is a direction only when what was done to make it
+//!   is on a short list of statistics that are still a value of the
+//!   parameter (a mean, maximum, minimum, median or mode). For a GRIB2
+//!   message that is every statistical process (Code Table 4.10) one of 0, 2,
+//!   3, 13 or 101, a derived forecast (Code Table 4.7) that is absent or one
+//!   of 0, 1, 6, 8 or 9, and a product template that is not a probability
+//!   (4.5, 4.9). Any other code, an unknown one included, is not a bearing.
+//!   For GRIB1 it is a time range (ON388 Table 5) other than an accumulation
+//!   (4, 114, 116, 124), a difference (5), a variance or covariance (118) or
+//!   a standard deviation (119, 125). For a NetCDF or Zarr variable it is a
+//!   `cell_methods` whose every method is on
+//!   [`BEARING_CELL_METHODS`](fieldglass_core::direction::BEARING_CELL_METHODS).
 //!
 //! Every other field has no default of its own and is drawn as before. A
 //! combine other than a difference (a sum, a mean, a ratio) has none either,
@@ -35,14 +49,15 @@ use crate::render::RenderOptions;
 use crate::session::PaletteOptions;
 
 /// What [`default_palette`] reads about a field: its units, its CF
-/// `standard_name`, the name its GRIB parameter table gives it, and the
-/// combine that made it, each `None` when there is none.
+/// `standard_name`, the name its GRIB parameter table gives it, what was done
+/// to make it, and the combine that made it, each `None` when there is none.
 ///
 /// A host fills it from what it already holds: `MessageInfo::units`,
-/// `MessageInfo::parameter` and [`is_dispersion`] of
-/// `MessageInfo::fingerprint` for a GRIB message; `VariableInfo::units`,
-/// `standard_name`, `long_name` and `valid_range` for a variable; and the
-/// Compare operation's wire tag when the map is a combine.
+/// `MessageInfo::parameter` and `MessageInfo::fingerprint` for a GRIB
+/// message; `VariableInfo::units`, `standard_name`, `long_name`,
+/// `valid_range` and `cell_methods` for a variable; and the Compare
+/// operation's wire tag when the map is a combine. It passes them as read:
+/// [`default_palette`] makes every judgment itself.
 ///
 /// `#[non_exhaustive]`: build one with [`Default`] and the `with_*` setters.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -65,12 +80,21 @@ pub struct PaletteSubject {
     /// (`VariableInfo::valid_range`). A direction whose range is one turn
     /// (−180 to 180, say) is drawn over it rather than over 0 to 360.
     pub valid_range: Option<[f64; 2]>,
-    /// Whether the field is a dispersion of its parameter rather than a value
-    /// of it: a spread, standard deviation, RMS, variance or range, as
-    /// [`is_dispersion`] reads a GRIB message's product template. Such a
-    /// field is never a direction. `false` when absent.
+    /// The GRIB message's fingerprint (`MessageInfo::fingerprint`), whose
+    /// product template and time-range codes say whether the message is a
+    /// statistic that is not a value of its parameter, such as a spread.
+    /// `None` for a variable. Declared as a message listing returns it, every
+    /// key present, since a host passes that back unchanged.
     #[serde(default)]
-    pub dispersion: bool,
+    #[cfg_attr(
+        feature = "schema",
+        schemars(schema_with = "fingerprint_as_returned_or_null")
+    )]
+    pub fingerprint: Option<MessageFingerprint>,
+    /// The variable's CF `cell_methods` (`VariableInfo::cell_methods`),
+    /// which says the same for a NetCDF or Zarr variable. `None` for a GRIB
+    /// message, or a variable that states none.
+    pub cell_methods: Option<String>,
     /// The combine the field came from, as one of the `value` tags
     /// `fieldglass::combine_ops` lists (`"a_minus_b"`), or `None` for a field
     /// as read. A combine's result is judged by the combine alone.
@@ -83,34 +107,52 @@ crate::vocabulary::with_setters!(PaletteSubject {
     Some parameter: String => with_parameter,
     Some long_name: String => with_long_name,
     Some valid_range: [f64; 2] => with_valid_range,
-    Set dispersion: bool => with_dispersion,
+    Some fingerprint: MessageFingerprint => with_fingerprint,
+    Some cell_methods: String => with_cell_methods,
     Some combine_op: String => with_combine_op,
 });
 
-/// Whether a GRIB message is a dispersion of its parameter (a spread, a
-/// standard deviation, an RMS, a variance or a range) rather than a value of
-/// it, by its product template: a derived forecast (Code Table 4.7, templates
-/// 4.2 and 4.12) of 2 or 3 (standard deviation about the cluster mean), 4
-/// (spread), 7 (interquartile range) or 10 (variance), or a statistical
-/// process (Code Table 4.10, templates 4.8 to 4.12) of 5 (RMS), 6 (standard
-/// deviation) or 7 (covariance) at any step. A mean, a minimum or a maximum
-/// is a value, and so is every GRIB1 message, whose time-range codes this
-/// does not read.
-///
-/// What a host passes as [`PaletteSubject::dispersion`].
-#[must_use]
-pub fn is_dispersion(fingerprint: &MessageFingerprint) -> bool {
-    match fingerprint {
-        MessageFingerprint::Grib2 {
+/// The schema of [`PaletteSubject::fingerprint`]: the `MessageFingerprint` a
+/// listing returns, or `null`. Generated for deserializing, the fingerprint
+/// would be a second shape under the same name, its `Option` keys optional,
+/// and the declarations have one type per name; a host has only the returned
+/// one to pass.
+#[cfg(feature = "schema")]
+fn fingerprint_as_returned_or_null(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "anyOf": [{ "$ref": "#/$defs/MessageFingerprint" }, { "type": "null" }]
+    })
+}
+
+/// Whether the field is a value of its parameter rather than a statistic
+/// that is not one (a spread, a standard deviation, a sum, a difference, a
+/// probability), by what `subject` says was done to make it. See the module
+/// docs for the codes: each is an allow-list for GRIB2, so a code this does
+/// not know is not a value.
+fn is_a_value_of_its_parameter(subject: &PaletteSubject) -> bool {
+    let by_codes = match &subject.fingerprint {
+        Some(MessageFingerprint::Grib2 {
+            product_template,
             derived_forecast,
             statistics,
             ..
-        } => {
-            matches!(derived_forecast, Some(2 | 3 | 4 | 7 | 10))
-                || statistics.iter().any(|s| matches!(s.process, 5..=7))
+        }) => {
+            !matches!(product_template, 5 | 9)
+                && derived_forecast.is_none_or(|code| matches!(code, 0 | 1 | 6 | 8 | 9))
+                && statistics
+                    .iter()
+                    .all(|step| matches!(step.process, 0 | 2 | 3 | 13 | 101))
         }
-        MessageFingerprint::Grib1 { .. } => false,
-    }
+        Some(MessageFingerprint::Grib1 { time_range, .. }) => {
+            !matches!(time_range, 4 | 5 | 114 | 116 | 118 | 119 | 124 | 125)
+        }
+        None => true,
+    };
+    by_codes
+        && subject
+            .cell_methods
+            .as_deref()
+            .is_none_or(fieldglass_core::direction::cell_methods_keep_a_bearing)
 }
 
 /// The colormap a difference is drawn with.
@@ -138,21 +180,22 @@ pub fn default_palette(subject: &PaletteSubject) -> Result<Option<PaletteDefault
             note: "diverging, centered on 0: difference".to_string(),
         }));
     }
+    // cfgrib wrote `unknown` for a parameter it had no CF name for: no name.
+    let standard_name = subject
+        .standard_name
+        .as_deref()
+        .filter(|name| !name.trim().eq_ignore_ascii_case("unknown"));
     // A `long_name` stands in for a missing `standard_name`, never beside
     // one: a standard name that says what the field is wins.
     let long_name = subject
         .long_name
         .as_deref()
-        .filter(|_| subject.standard_name.is_none());
+        .filter(|_| standard_name.is_none());
     let named = |name: Option<&str>| {
-        fieldglass_core::direction::is_direction(
-            subject.units.as_deref(),
-            subject.standard_name.as_deref(),
-            name,
-        )
+        fieldglass_core::direction::is_direction(subject.units.as_deref(), standard_name, name)
     };
-    let direction =
-        !subject.dispersion && (named(subject.parameter.as_deref()) || named(long_name));
+    let direction = (named(subject.parameter.as_deref()) || named(long_name))
+        && is_a_value_of_its_parameter(subject);
     let [range_min, range_max] = subject
         .valid_range
         .filter(|&[low, high]| is_one_turn(low, high))
@@ -344,20 +387,136 @@ mod tests {
     }
 
     #[test]
-    fn a_dispersion_of_a_direction_is_no_direction() {
+    fn a_statistic_that_is_not_a_value_is_no_direction() {
+        let wdir = subject()
+            .with_units("degree".into())
+            .with_standard_name("wind_from_direction".into());
+        let is_direction = |s: &PaletteSubject| default_palette(s).expect("no combine").is_some();
+        for (methods, kept) in [
+            ("time: mean", true),
+            ("time: maximum (interval: 1 hour)", true),
+            ("time: standard_deviation", false),
+            ("area: mean time: variance", false),
+            ("time: sum", false),
+        ] {
+            assert_eq!(
+                is_direction(&wdir.clone().with_cell_methods(methods.into())),
+                kept,
+                "{methods}"
+            );
+        }
+        assert!(is_direction(&wdir));
+    }
+
+    /// A GRIB2 fingerprint of a wind direction with the given product
+    /// template, derived forecast and statistical processes.
+    fn grib2(template: u16, derived: Option<u8>, processes: &[u8]) -> MessageFingerprint {
+        let statistics: Vec<_> = processes
+            .iter()
+            .map(|p| serde_json::json!({ "process": p, "lengthUnit": 1, "length": 6, "increment": 2 }))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "edition": "grib2",
+            "discipline": 0,
+            "productTemplate": template,
+            "productOctets": null,
+            "ensembleType": null,
+            "ensembleMember": null,
+            "derivedForecast": derived,
+            "localCentre": null,
+            "parameterCategory": 2,
+            "parameterNumber": 0,
+            "firstSurface": null,
+            "secondSurface": null,
+            "referenceTime": "2026-01-01T00:00:00Z",
+            "forecastTimeUnit": 1,
+            "forecastTime": 0,
+            "rangeEnd": null,
+            "statistics": statistics,
+            "gridTemplate": 0,
+            "dimensions": [2, 2],
+            "dataPoints": 4,
+        }))
+        .expect("a GRIB2 fingerprint")
+    }
+
+    #[test]
+    fn grib2_codes_are_an_allow_list() {
         let wdir = subject()
             .with_units("degree true".into())
             .with_parameter("Wind direction (from which blowing)".into());
-        assert!(
-            default_palette(&wdir.clone().with_dispersion(true))
-                .expect("no combine")
-                .is_none()
-        );
-        assert!(
-            default_palette(&wdir.with_dispersion(false))
+        let kept = |fp: MessageFingerprint| {
+            default_palette(&wdir.clone().with_fingerprint(fp))
                 .expect("no combine")
                 .is_some()
-        );
+        };
+        assert!(kept(grib2(0, None, &[])));
+        for process in [0, 2, 3, 13, 101] {
+            assert!(kept(grib2(8, None, &[process])), "process {process}");
+            // Every step is read, not the first only.
+            assert!(!kept(grib2(8, None, &[process, 6])), "{process} then 6");
+        }
+        for process in [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 102, 14, 255] {
+            assert!(!kept(grib2(8, None, &[process])), "process {process}");
+        }
+        for derived in [0, 1, 6, 8, 9] {
+            assert!(kept(grib2(2, Some(derived), &[])), "derived {derived}");
+        }
+        for derived in [2, 3, 4, 5, 7, 10, 11, 255] {
+            assert!(!kept(grib2(2, Some(derived), &[])), "derived {derived}");
+        }
+        for template in [5, 9] {
+            assert!(!kept(grib2(template, None, &[])), "template {template}");
+        }
+    }
+
+    #[test]
+    fn grib1_time_ranges_of_variance_or_accumulation_are_no_direction() {
+        let grib1 = |time_range: u8| MessageFingerprint::Grib1 {
+            table_version: 2,
+            parameter: 31,
+            local_centre: None,
+            level_type: 105,
+            level_octets: [0, 10],
+            reference_time: "2026-01-01T00:00:00Z".into(),
+            time_unit: 1,
+            p1: 0,
+            p2: 0,
+            time_range,
+            extension_octets: None,
+            grid_type: Some(0),
+            grid_number: None,
+            dimensions: Some([2, 2]),
+        };
+        let wdir = subject()
+            .with_units("deg".into())
+            .with_parameter("Wind direction (from which blowing)".into());
+        for (time_range, kept) in [
+            (0, true),
+            (3, true),
+            (113, true),
+            (4, false),
+            (5, false),
+            (118, false),
+            (119, false),
+            (125, false),
+        ] {
+            let s = wdir.clone().with_fingerprint(grib1(time_range));
+            assert_eq!(
+                default_palette(&s).expect("no combine").is_some(),
+                kept,
+                "time range {time_range}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_standard_name_is_none() {
+        let mwd = subject()
+            .with_units("Degree true".into())
+            .with_standard_name("unknown".into())
+            .with_long_name("Mean wave direction".into());
+        assert!(default_palette(&mwd).expect("no combine").is_some());
     }
 
     #[test]
