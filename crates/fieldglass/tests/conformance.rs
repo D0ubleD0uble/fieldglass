@@ -164,10 +164,14 @@ fn a_case_is_refused_without_exactly_the_files_it_attaches() {
         refusal(&case.id, expect, &observe_attached(&bytes, short, case));
         attaching.push(case.id.as_str());
     }
-    assert!(
-        attaching.iter().any(|id| id.starts_with("icon_attached/")),
-        "no `icon_attached` case was checked: {attaching:?}"
-    );
+    // Both groups that attach: the ICON field placed by its grid, and the
+    // `attach_grid` refusals, which open cleanly when run bare.
+    for group in ["icon_attached/", "attach_grid/"] {
+        assert!(
+            attaching.iter().any(|id| id.starts_with(group)),
+            "no `{group}` case was checked: {attaching:?}"
+        );
+    }
 
     // Files given to a case that names none.
     let RecordedCase { case, expect, .. } = suite
