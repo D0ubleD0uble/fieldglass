@@ -1412,6 +1412,11 @@ to south and eastward along each ring.
   compile-fail doctests in each format crate's `lib.rs` hold what is
   internal, `tests/crate-independence` reads every format through the public
   API alone, and the whole suite passes over the accessors.
+- **#2085, the internals #1076 left public are hidden.** Rust API only, as
+  #1076 is: the hidden items keep working for the crates that use them, and
+  nothing a user sees changes. The `InternalApi` doctests in
+  `fieldglass-netcdf`'s `lib.rs` hold `Hdf5Probe`'s private fields and its
+  missing `Default`, and the format crates' suites pass over the new getters.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

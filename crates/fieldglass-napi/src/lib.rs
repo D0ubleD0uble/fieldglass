@@ -461,7 +461,7 @@ fn dataset_meta_from(reader: &NetcdfReader) -> DatasetMeta {
     // fall back to the format-only view with the reason in `note`, so the file
     // still opens and the superblock still renders.
     if let NetcdfBacking::Hdf5(probe) = reader.backing() {
-        let superblock = Some(probe.superblock_version as i32);
+        let superblock = Some(probe.superblock_version() as i32);
         return match reader.hdf5_metadata_with_unread() {
             Ok((meta, unread)) => hdf5_dataset_meta(label, superblock, meta, unread),
             Err(e) => hdf5_unparsed_meta(label, superblock, &e.to_string()),
