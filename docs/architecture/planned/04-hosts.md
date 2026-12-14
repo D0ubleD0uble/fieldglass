@@ -78,32 +78,41 @@ now:
 once, and an abort rejects with `signal.reason`. Neither host may declare a
 reserved name before #1085, and the same checker fails if one does.
 
-Until then the extension runs its long calls in a `worker_threads` worker that
-loads the addon itself (#1060), with no change to Rust. The worker opens its
-own handle on each file from the same bytes or store directory, and runs one
-call at a time. The provider reaches it through one interface,
-`OffThread.run(handle, method, args, signal)`, with the same `{ signal }`
-rules, so an `AsyncTask` binding can take the worker's place without touching
-a call site. A call that a newer one of the same kind replaced is left to
-finish, and its answer is dropped. Cancel rejects at once, and ends the worker
-when it is running the canceled call or one that a newer call replaced. Node
-cannot interrupt native code, so the ended worker still runs its call to the
-end before its thread exits. The next call starts at once in a new worker,
-which opens the files again, beside the ended one. When a second worker would
-be ended while one is still finishing, the next waits up to 5 seconds for the
-first to exit, then stops waiting for it and counts it as left running. Two
-may be left running; beyond that, calls fail with an error that says a
-canceled drawing is still running and suggests Reload Window, rather than
-wait for ever. The `AsyncTask` step's cooperative cancel flag is what stops
-the work itself. Listing a file
-(`count`, `messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on
-the host's thread, reading what the handle indexed when it opened.
+Until then the extension runs its long calls as napi `AsyncTask`s through
+one internal method, `Handle.runOffThread(method, args, signal)` (#1527),
+which replaced the `worker_threads` worker of #1060. The call runs on a libuv
+pool thread on the handle the host opened, so no file is opened or held
+twice. The handle holds its container behind an `Arc<RwLock<…>>`: a call
+takes the read lock once, `attachGrid` is the one writer, and `close` lets go
+of the handle's share at once while a call in flight keeps its own. The
+arguments are read on the host's thread as the synchronous method reads
+them, and a refusal is thrown on it through the same code, so it rejects
+with the fields the synchronous call throws.
 
-There is one worker, and one queue, for every panel and every CSV export in
-the window. A long export holds up the renders of every panel until it ends,
+The provider reaches it through one interface,
+`OffThread.run(handle, method, args, signal)` (`AsyncOffThread`), with the
+same `{ signal }` rules. A call that a newer one of the same kind replaced
+is left to finish, and its answer is dropped. Cancel rejects at once with
+`signal.reason` and sets a `fieldglass_core::cancel` flag the Rust work runs
+under: every format's decode checks it once a row, chunk, record, tile or
+strip, and the warp, contour, arrow, zonal mean and CSV loops once a row, so
+the work fails as `canceled` soon after. napi itself cancels only work that
+has not started, which is why the flag is needed. Listing a file (`count`,
+`messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on the
+host's thread, reading what the handle indexed when it opened.
+
+There is one queue, with one call at a time, for every panel and every CSV
+export in the window: a call starts once the one before it has settled in
+the addon. A long export holds up the renders of every panel until it ends,
 and a panel's Cancel does not reach it; only the export's own notification
-does, once it has run 10 seconds. Per-panel queues, or a second worker for
-exports, are left for later.
+does, once it has run 10 seconds. Per-panel queues are left for later.
+
+Two things this leaves for #1085. A lazy, JS-backed browser source cannot
+reach `Session::open_source` off the main thread, because a `JsValue` is not
+`Send`, so `load(source, { signal })` has to prefetch what it opens. And the
+Gauss-Legendre latitudes a Gaussian grid places its rows by
+(`gaussian.rs`, kept per thread) are now computed once per libuv thread, not
+once per process.
 
 ## One window of a Zarr store
 
