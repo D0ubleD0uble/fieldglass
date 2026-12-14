@@ -85,7 +85,10 @@ async function arrows(path: string, u: number, v: number) {
   try {
     await panel.waitSent(isType("gridReady"), 0, "the first render");
     const from = mark(panel);
+    // U as well: the row starts on the file's u/v pair (#1048), which on a
+    // panel of the v is not the message drawn.
     await panel.drive([
+      { id: "vector-field-u", value: u },
       { id: "vector-field-v", value: v },
       { id: "overlay-vectors", checked: true },
     ]);

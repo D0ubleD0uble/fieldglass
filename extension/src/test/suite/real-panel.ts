@@ -176,6 +176,9 @@ export interface PageState {
    *  (#1260) is on screen, `visible` or `hidden`, by element id. */
   fieldVisibility: Record<"graticule-spacing-label" | "contour-interval-label" | "contours-only-label" | "bounds-manual-fields", string | null>;
   vectorStatus: string;
+  /** The Vectors row's words for the arrow key's speed, `null` for a panel
+   *  with no Vectors row. */
+  vectorScale: string | null;
   overlayStatus: string;
   exportStatus: string;
   /** Whether any of the export line's text is drawn past its box or the page (#1529). */
@@ -1152,6 +1155,7 @@ const DRIVER = `
           ['graticule-spacing-label', 'contour-interval-label', 'contours-only-label', 'bounds-manual-fields']
             .map((id) => [id, byId(id) ? seen(byId(id)) : null])),
         vectorStatus: byId('vector-status').textContent,
+        vectorScale: byId('vector-scale') ? byId('vector-scale').textContent : null,
         overlayStatus: byId('overlay-status').textContent,
         exportStatus: byId('export-status').textContent,
         exportStatusClipped: clipped(byId('export-status')),

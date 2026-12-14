@@ -168,7 +168,8 @@ suite("Controls a grid can't use are hidden, and the panel says why (#1036)", fu
       assert.strictEqual(first.sliceGrid.supports.bilinear, false, "and is drawn nearest whatever is asked (#1225)");
 
       let state = await panel.drive([]);
-      assertHides(state, ["zonal", "resampling"], ["arrows"]);
+      // A slice panel of two variables has a Vectors row (#1048).
+      assertHides(state, ["zonal", "resampling"]);
       assertLine(state, SWATH_LINE, SWATH_ITEMS);
       assert.strictEqual(state.unavailable?.open, false, "collapsed");
       assert.strictEqual(state.unavailable?.summaryFocusable, true, "the summary is in the tab order");
@@ -297,25 +298,25 @@ suite("Controls a grid can't use are hidden, and the panel says why (#1036)", fu
     try {
       await panel.waitSent(isType("gridReady"), 0, "the first render");
       let state = await panel.drive([]);
-      assertHides(state, ["resampling"], ["arrows"]);
+      assertHides(state, ["resampling"]);
       assertNoLine(state);
 
       let from = panel.sent.length;
       await panel.drive([{ id: "slice-variable", value: latBnds }]);
       await panel.waitSent((m: Msg) => m.type === "gridReady" && m.messageIndex === latBnds, from, "lat_bnds drawn");
       state = await panel.drive([]);
-      assertHides(state, ["projection", "resampling", "overlay", "zonal"], ["arrows"], ["contours"]);
+      assertHides(state, ["projection", "resampling", "overlay", "arrows", "zonal"], [], ["contours"]);
       assertLine(
         state,
-        ["Projection", "Resampling", "Overlay", "Zonal average", "Export CSV (long layout)"],
-        [{ kind: "structural", text: `Projection, Resampling, Overlay, Zonal average, Export CSV (long layout): ${UNPLACED_REASON}` }],
+        ["Projection", "Resampling", "Overlay", "Vectors", "Zonal average", "Export CSV (long layout)"],
+        [{ kind: "structural", text: `Projection, Resampling, Overlay, Vectors, Zonal average, Export CSV (long layout): ${UNPLACED_REASON}` }],
       );
 
       from = panel.sent.length;
       await panel.drive([{ id: "slice-variable", value: temperature }]);
       await panel.waitSent((m: Msg) => m.type === "gridReady" && m.messageIndex === temperature, from, "temperature drawn");
       state = await panel.drive([]);
-      assertHides(state, ["resampling"], ["arrows"]);
+      assertHides(state, ["resampling"]);
       assertNoLine(state);
     } finally {
       panel.dispose();
@@ -370,7 +371,7 @@ suite("Controls a grid can't use are hidden, and the panel says why (#1036)", fu
       await panel.drive([{ id: "slice-y", value: 0 }]);
       await panel.waitSent(isType("gridReady"), from, "the cross-section");
       let state = await panel.drive([]);
-      assertHides(state, ["projection", "resampling", "overlay", "zonal"], ["arrows"], ["contours"]);
+      assertHides(state, ["projection", "resampling", "overlay", "arrows", "zonal"], [], ["contours"]);
       assert.strictEqual(state.projection, "source");
       assert.match(panel.html(), /id="picker-projection"/);
       assert.strictEqual(state.projectionDisabled, false, "hidden, not disabled");
@@ -380,9 +381,9 @@ suite("Controls a grid can't use are hidden, and the panel says why (#1036)", fu
       await panel.drive([{ id: "slice-y", value: 1 }]);
       await panel.waitSent((m: Msg) => m.type === "gridReady" && m.sliceGrid && m.sliceGrid.placed, from, "the map again");
       state = await panel.drive([]);
-      assertHides(state, ["resampling"], ["arrows"]); // still Source, so nothing to resample
+      assertHides(state, ["resampling"]); // still Source, so nothing to resample
       state = await panel.drive([{ id: "picker-projection", value: "equirectangular" }]);
-      assertHides(state, [], ["arrows"]);
+      assertHides(state, []);
       assertNoLine(state);
     } finally {
       panel.dispose();

@@ -136,6 +136,11 @@ export interface ViewRecord {
     };
     vectors?: {
       on?: boolean;
+      /** The U component, by index and identity, as `v` (#1048). A view
+       *  saved before it could be picked has none, and drew the map's own
+       *  message as u. */
+      u?: string;
+      uKey?: SavedFingerprint;
       /** The V component, by index and identity, as `compare.fieldB`. */
       v?: string;
       vKey?: SavedFingerprint;

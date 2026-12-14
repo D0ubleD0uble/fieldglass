@@ -210,6 +210,7 @@ suite("Vector arrows", () => {
     for (const id of [
       "vector-fieldset",
       "overlay-vectors",
+      "vector-field-u",
       "vector-field-v",
       "vector-spacing",
       "color-vectors",
@@ -223,7 +224,8 @@ suite("Vector arrows", () => {
     assert.match(paired, /class="picker-note" id="vector-note" hidden>[^<]*rotated to true north/, "but hidden");
     for (const wiring of [
       /type: 'vectorRequest'/,
-      /gridRelative: UV_GRID_RELATIVE/,
+      // The pair is the page's, U as well as V (#1048); the frame is the pair's own.
+      /messageIndexU: u,/,
       /else if \(msg\.type === 'vectorResult'\) handleVectorResult\(msg\);/,
       /strokeRuns\(lastVectors\.xy \|\| \[\], lastVectors\.segLengths \|\| \[\]\);/,
       /lastVectors && lastVectors\.referenceSpeed/,

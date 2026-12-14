@@ -98,6 +98,29 @@ export interface SlicePanelData {
    *  and none is picked yet (#839): the page is written with no variable's
    *  heading, as a GRIB panel is with no message's (#1230). */
   picking?: boolean;
+  /** The two variables the Vectors row starts on (#1048): a u/v pair Rust
+   *  recognizes among the variables held on the slice the panel opened on,
+   *  or nothing when there is none, and the row then starts on the drawn
+   *  variable and the first other. */
+  vectorPair?: { u: number; v: number } | null;
+}
+
+/** The Vectors row's choices on a slice panel (#1048): every variable with
+ *  two dimensions or more, by name, the pair it starts on marked. Each is
+ *  held at the slice the map draws when the arrows are asked for. */
+export function sliceVectorFields(slice: SlicePanelData): CompareFieldOption[] {
+  const maps = slice.variables.filter((v) => v.dims.length >= 2);
+  const own = slice.initial.variableIndex;
+  const pair = slice.vectorPair ?? {
+    u: own,
+    v: maps.find((v) => v.index !== own)?.index ?? own,
+  };
+  return maps.map((v) => ({
+    index: v.index,
+    label: v.name,
+    ...(pair.u === v.index ? { pairsAsU: true } : {}),
+    ...(pair.v === v.index ? { pairsAsV: true } : {}),
+  }));
 }
 
 /** What a render panel's page is written with beyond its field (#1055). */
@@ -129,15 +152,22 @@ export interface CompareFieldOption {
    *  file that changed finds its Field B by it rather than by an index the
    *  new file may give another field (#959). */
   key?: string;
-  /** Set on the message that pairs with the panel's own as its v: the other
-   *  component of the same vector, on the same grid, at the same level and
-   *  time (#1843). The V component starts on the first one so marked, and on
-   *  the first message when none is. Compare's Field B ignores it. */
+  /** Set on the v of the pair the arrows start on: the other component of
+   *  the same vector, on the same grid, at the same level and time (#1843),
+   *  as the provider's `defaultVectorPair` finds it. The V component starts
+   *  on the first one so marked, and on the first message when none is.
+   *  Compare's Field B ignores it. */
   pairsAsV?: boolean;
-  /** Set on a message that cannot be V for the panel's own: the panel's own
+  /** Set on the u of that pair (#1048), or on the panel's own message when
+   *  there is none, so the U component starts where it was before it could
+   *  be picked. The U component starts on the first one so marked, and on
+   *  the first message when none is. */
+  pairsAsU?: boolean;
+  /** Set on a message that cannot pair with the panel's own: the panel's own
    *  message, and any on another grid (#1856). The Vectors row is offered only
    *  when some message in the file is not so marked, a u/v pair or not. Left
-   *  off, a message counts as a candidate. */
+   *  off, a message counts as a candidate. Either component may still be
+   *  picked from any message; one on another grid is refused (#1048). */
   notV?: boolean;
 }
 
@@ -276,12 +306,14 @@ ${options}
 `;
 }
 
-/** The Vectors row (#241): the second component of a u/v pair, the arrow
+/** The Vectors row (#241): the two components of a u/v pair, the arrow
  *  spacing, and the usual color and weight.
  *
  *  GRIB carries wind as two messages, so the pair is picked the way Compare
- *  picks its second field. The row only appears when the file holds another
- *  message on the drawn grid, which is what a V component needs (#1856). `uvRelativeToGrid` decides whether the
+ *  picks its second field: both of them, whatever the map colors (#1048). A
+ *  slice panel picks two variables, held at the slice the map draws. The row
+ *  only appears when the file holds another message on the drawn grid, which
+ *  is what a pair needs (#1856). `uvRelativeToGrid` decides whether the
  *  components are read along the grid's axes; it comes from the message rather
  *  than from the user, because the file states it. */
 function vectorFieldsetHtml(
@@ -304,16 +336,24 @@ function vectorFieldsetHtml(
   // (#1843). The first message, where it started before, is often this one,
   // and arrows of u against itself mean nothing.
   const options = messageOptionsHtml(fields, fields.find((f) => f.pairsAsV)?.index);
+  // U starts on that pair's u (#1048), which is this message when it is a u
+  // with a partner, as U was before it could be picked.
+  const optionsU = messageOptionsHtml(fields, fields.find((f) => f.pairsAsU)?.index);
   // Arrows are drawn along the grid's own geometry, so a message nothing
   // places takes none (#840), and neither does a placed one the library
   // cannot yet map to the Earth point by point (#945, #979). The row is then
   // `hidden` and the "Not available" line says why (#1036). A GRIB panel
-  // draws one message, so this is settled when the panel is written. The V
-  // component and the arrow spacing are written hidden, as Arrows starts
+  // draws one message, so this is settled when the panel is written. The two
+  // components and the arrow spacing are written hidden, as Arrows starts
   // unticked, and keep their room while it is (#1715, #1260).
   return `    <fieldset id="vector-fieldset"${hidden ? " hidden" : ""}>
       <legend>Vectors:</legend>
       <label><input type="checkbox" id="overlay-vectors"> Arrows</label>
+      <label id="vector-field-u-label" hidden>U component
+        <select id="vector-field-u">
+${optionsU}
+        </select>
+      </label>
       <label id="vector-field-v-label" hidden>V component
         <select id="vector-field-v">
 ${options}
@@ -935,7 +975,8 @@ export function renderImagePanelHtml(
       },
       // Every panel has Export CSV (#1039), so every panel can list its long
       // layout as unavailable.
-      { arrows: !slice && (compareFields ?? []).length >= 2, csv: true },
+      // A slice panel picks its pair from the variables (#1048).
+      { arrows: (slice ? sliceVectorFields(slice) : compareFields ?? []).length >= 2, csv: true },
     );
   const hides = (key: UnavailableKey) => unavailable.some((g) => g.controls.some((c) => c.key === key));
 
@@ -1787,7 +1828,9 @@ ${drawerSectionOpen("overlays")}
         <label id="contours-only-label" hidden><input type="checkbox" id="contours-only"> only</label>
       </span>
     </fieldset>
-${slice ? "" : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid === true, hides("arrows") || picking, viewer)}
+${slice
+    ? vectorFieldsetHtml(sliceVectorFields(slice), false, hides("arrows") || slice.picking === true)
+    : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid === true, hides("arrows") || picking, viewer)}
 ${DRAWER_SECTION_CLOSE}
 ${drawerSectionOpen("compare")}
 ${slice ? netcdfCompareFieldsetHtml(combineOps, picking) : gribCompareFieldsetHtml(compareFields ?? [], combineOps, picking)}

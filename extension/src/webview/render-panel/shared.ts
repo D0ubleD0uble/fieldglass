@@ -94,6 +94,12 @@ export interface PickedMessage {
   };
   /** The message the V component starts on (#1843), `null` for none. */
   vPartner: number | null;
+  /** The message the U component starts on (#1048): the u of the pair the
+   *  V component starts on, `null` when there is none. */
+  uPartner: number | null;
+  /** The messages on its grid, itself included: a U and V picked for the
+   *  message before are kept when both are among them (#1048). */
+  onGrid: number[];
   /** Whether any message can be its V component (#1856). */
   vOffered: boolean;
 }
@@ -262,6 +268,7 @@ export function controlStates(f: ControlFacts): Record<string, ControlState> {
   put("contour-interval-label", !f.contours);
   put("contours-only-label", !f.contours);
   put("vector-fieldset", ruledOut("arrows") || f.noVComponent === true);
+  put("vector-field-u-label", !f.arrows);
   put("vector-field-v-label", !f.arrows);
   put("vector-spacing-label", !f.arrows);
   put("vector-note", !f.arrows);

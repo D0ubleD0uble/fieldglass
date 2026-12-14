@@ -157,6 +157,7 @@ interface PanelElements {
   "slice-y": HTMLSelectElement;
   "unavailable": HTMLDetailsElement;
   "vector-fieldset": HTMLFieldSetElement;
+  "vector-field-u": HTMLSelectElement;
   "vector-field-v": HTMLSelectElement;
   "vector-spacing": HTMLInputElement;
   "width-contours": HTMLInputElement;
@@ -2285,6 +2286,9 @@ function endStaleWait() {
 // through its other renders.
 function takePickedMessage(p: PickedMessage) {
   const moved = p.index !== currentMessage;
+  // Whether the page drew a message before, whose arrows' pair someone
+  // could have picked: the editor's first pick from its list has none.
+  const pairPicked = currentMessage !== null;
   currentMessage = p.index;
   currentKey = p.key;
   if (askedMessage === p.index) askedMessage = null;
@@ -2302,14 +2306,23 @@ function takePickedMessage(p: PickedMessage) {
     messagesOffered = false;
     setAwaitingPick(false);
   }
-  // V starts on the message that pairs with this one (#1843), else on
-  // the first that is not this one.
+  // The arrows' pair is the user's, whatever the map colors (#1048): a U
+  // and V both on the new message's grid are kept, once the page has
+  // drawn a message to pick them for. Otherwise they start
+  // afresh, on the pair the provider found for it (#1843), else U on this
+  // message and V on the first that is not this one.
+  const u = document.getElementById('vector-field-u');
   const v = document.getElementById('vector-field-v');
-  if (v && moved) {
-    const start = p.vPartner !== null
-      ? String(p.vPartner)
-      : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
-    if (start !== '') v.value = start;
+  if (u && v && moved) {
+    const onGrid = Array.isArray(p.onGrid) ? p.onGrid : [];
+    const kept = pairPicked && [u, v].every((s) => s.value !== '' && onGrid.includes(Number(s.value)));
+    if (!kept) {
+      u.value = String(p.uPartner !== null ? p.uPartner : p.index);
+      const start = p.vPartner !== null
+        ? String(p.vPartner)
+        : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
+      if (start !== '') v.value = start;
+    }
   }
   const note = document.getElementById('vector-note');
   if (note) note.textContent = UV_GRID_RELATIVE && vOffered ? GRID_RELATIVE_NOTE : '';
@@ -2401,6 +2414,10 @@ function handleGridReady(msg: GridReadyMessage) {
     clearOverlay();
     requestOverlay();
     // The arrows are pixel-space too, so they follow the geometry.
+    requestVectors();
+  } else if (SLICE !== null && vectorsEnabled() && vectorSliceKey() !== vectorsAskedFor) {
+    // A slice panel's arrows are of the slice drawn (#1048): another step
+    // along a held axis is other arrows on the same geometry.
     requestVectors();
   }
   // Contours track the field, used range, projection, and interval —
@@ -3207,14 +3224,15 @@ function handleOverlayReady(msg: OverlayReadyReply) {
   drawOverlay();
 }
 
-// A V component left unchosen, as a restore leaves it when its message
-// is gone from a file that changed (#1027), draws no arrows: its value
-// is '', which Number() would read as message 0.
+// A U or V component left unchosen, as a restore leaves it when its
+// message is gone from a file that changed (#1027), draws no arrows: its
+// value is '', which Number() would read as message 0.
 function vectorsEnabled() {
+  const u = document.getElementById('vector-field-u');
   const v = document.getElementById('vector-field-v');
   return overlaysOffered() && fieldSupports.vectors === true && (SLICE !== null || vOffered) &&
     !!(document.getElementById('overlay-vectors') || {}).checked &&
-    !!v && v.value !== '';
+    !!u && u.value !== '' && !!v && v.value !== '';
 }
 
 // The Vectors row keeps the height its wordings have needed (#1309).
@@ -3290,7 +3308,7 @@ function reserveVectorRow() {
   const label = copy.querySelector('.slice-len');
   let widest = 0;
   for (const speed of WIDE_SPEEDS) {
-    if (label) label.textContent = composeVectorScaleNote(composeVectorScale(speed, UNITS));
+    if (label) label.textContent = composeVectorScaleNote(composeVectorScale(speed, vectorUnits()));
     widest = Math.max(widest, copy.getBoundingClientRect().height);
   }
   copy.remove();
@@ -3330,8 +3348,9 @@ function requestVectors() {
     drawOverlay();
     return;
   }
+  const u = Number((document.getElementById('vector-field-u') || {}).value);
   const v = Number((document.getElementById('vector-field-v') || {}).value);
-  if (!Number.isFinite(v)) {
+  if (!Number.isFinite(u) || !Number.isFinite(v)) {
     channels.vector.cancel();
     clearVectorPairNote();
     setVectorStatus('');
@@ -3343,14 +3362,32 @@ function requestVectors() {
   // is not about it. A refusal is re-reported when the reply lands.
   setVectorStatus('');
   const spacing = Number((document.getElementById('vector-spacing') || {}).value);
-  vscode.postMessage({
+  // The pair is the user's, whatever the map colors (#1048). A slice
+  // panel's two variables are held at the slice of the image on screen,
+  // which the arrows are drawn over, as the contours are (#1145).
+  vectorsAskedFor = vectorSliceKey();
+  vscode.postMessage(Object.assign({
     type: 'vectorRequest',
     seq: channels.vector.ask(),
+    messageIndexU: u,
     messageIndexV: v,
     spacing: Number.isFinite(spacing) && spacing >= 1 ? Math.round(spacing) : undefined,
-    gridRelative: UV_GRID_RELATIVE,
     options: currentOptions(),
-  });
+  }, drawnSliceFields()));
+}
+
+// The slice of the image on screen, which a slice panel's arrows were
+// last asked for at (#1048): a render of another step asks again.
+let vectorsAskedFor: string | null = null;
+function vectorSliceKey(): string {
+  return JSON.stringify(drawnSpec() || null);
+}
+
+// The units the arrows' speeds are in: their u's (#1048), which on a
+// map of another field are not the map's. The map's until an answer
+// says, as they were before the pair could be picked.
+function vectorUnits(): string {
+  return lastVectors && typeof lastVectors.units === 'string' ? lastVectors.units : UNITS;
 }
 
 function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?: true }) {
@@ -3375,7 +3412,7 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
   const scale = document.getElementById('vector-scale');
   if (scale) {
     scale.textContent = composeVectorScaleNote(
-      composeVectorScale(lastVectors && lastVectors.referenceSpeed, UNITS));
+      composeVectorScale(lastVectors && lastVectors.referenceSpeed, vectorUnits()));
   }
   // Whether the two messages are a u/v pair at all (#1049): the arrows
   // are drawn either way, and the row says when they mean nothing.
@@ -4646,7 +4683,7 @@ function paintVectorKey(ctx: CanvasRenderingContext2D, region: number[], scale: 
   // the map's shorter side (#1168), so it fits beside its label on any
   // map but a very small one, which has no key and says so rather
   // than run the key off its edge.
-  const label = composeVectorScale(speed, UNITS);
+  const label = composeVectorScale(speed, vectorUnits());
   const length = full * scale;
   const barb = 0.32 * length;
   const textW = ctx.measureText(label).width;
@@ -5403,6 +5440,13 @@ function snapshotState() {
       // animation and the line plot's axis.
       vectors: {
         on: chk('overlay-vectors'),
+        // The pair, U as V, by index and identity (#1048).
+        u: val('vector-field-u'),
+        uKey: (() => {
+          const u = document.getElementById('vector-field-u');
+          const chosen = u && u.selectedOptions[0];
+          return chosen ? readFingerprint(chosen.dataset.key) : undefined;
+        })(),
         v: val('vector-field-v'),
         vKey: (() => {
           const v = document.getElementById('vector-field-v');
@@ -5743,8 +5787,13 @@ function restoreState() {
   // (#1027). Arrows restored on a panel that does not offer them stay
   // unchecked in effect: vectorsEnabled() also asks the field.
   setChk('overlay-vectors', vectors.on);
-  // The arrows likewise go off with their V component (#1230).
-  if (restoreMessagePick('vector-field-v', vectors.v, vectors.vKey)) {
+  // The arrows likewise go off with their U or V component (#1230,
+  // #1048). A view saved before U could be picked drew the map's own
+  // message as u, so it does again.
+  const ownU = DATA.messageIndex !== null ? String(DATA.messageIndex) : undefined;
+  const savedU = vectors.u !== undefined ? vectors.u : vectors.v !== undefined ? ownU : undefined;
+  const lostU = restoreMessagePick('vector-field-u', savedU, vectors.u !== undefined ? vectors.uKey : undefined);
+  if (restoreMessagePick('vector-field-v', vectors.v, vectors.vKey) || lostU) {
     setChk('overlay-vectors', false);
     dropped = true;
   }
@@ -6066,8 +6115,9 @@ function attachControls() {
       requestVectors();
     });
   }
-  const vectorField = document.getElementById('vector-field-v');
-  if (vectorField) {
+  for (const id of ['vector-field-u', 'vector-field-v'] as const) {
+    const vectorField = document.getElementById(id);
+    if (!vectorField) continue;
     vectorField.addEventListener('change', () => {
       // Another pair is another set of words.
       vectorRowArmed = false;
