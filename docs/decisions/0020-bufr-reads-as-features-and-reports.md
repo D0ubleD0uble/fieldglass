@@ -130,7 +130,7 @@ So 2 04 is out although it falls in the range 2 01 to 2 08.
 
 Amended by #2054: local tables are now read. The crate bundles DWD's and
 ECMWF's local Table B and D, generated from eccodes' definitions, and
-applies a file's own tables messages (data category 11) to the messages
+applies a file's own DX tables messages (data category 11) to the messages
 after them, as NCEP's BUFRLIB applies its DX tables. Decisions 8 and 9 say
 what that changes. Edition 2 and PrepBUFR's own structure stay in #2000.
 
@@ -344,11 +344,16 @@ Valid and out of scope, refused as `unsupported`:
   (class 48 to 63, or entry 192 to 255) that none of them defines is
   refused with a reason naming the center, sub-center and local table
   version the reader has no table for;
-- a tables message, data category 11, that can't be read: an entry that
-  isn't a descriptor, a field that isn't a number, a width of 0, a scale
-  that doesn't fit in one octet, or an entry defined twice differently
-  within a run. It adds nothing. Until #2054 every tables message was
-  refused, listed and not applied;
+- a DX tables message, data category 11, that can't be read: an entry
+  that isn't a descriptor, a field that isn't a number, a width of 0, a
+  scale that doesn't fit in one octet, an entry defined twice differently
+  within a run, or subsets that visit more than
+  `MAX_TABLES_MESSAGE_DESCRIPTORS`. Every message that reads with its run
+  is refused too, naming it, since the run's tables are incomplete. Until
+  #2054 every tables message was refused, listed and not applied;
+- a message the scan reaches after opening the file has visited
+  `MAX_SCAN_DESCRIPTORS` descriptors, expanding descriptor lists and
+  reading tables messages, unsupported (#2054);
 - an edition other than 3 or 4, which lists as an unsupported edition (this
   record's call, pending the owner). An edition 2 message states its total
   length in octets 5 to 7 and is stepped over by it. An edition 0 or 1 message
@@ -453,13 +458,21 @@ NCEP's tables define 3 60 001 to 3 60 004 as a delayed replication and its
 factor alone, so the replication repeats the descriptor after the sequence
 where it is used. BUFRLIB reads that; eccodes expands each sequence on its
 own and refuses it. Nothing found in the Guide to FM 94 BUFR or Table C
-forbids it, so this reader follows BUFRLIB, but only where the replication
-and its factor are the last members of their sequence (#2054's call,
-pending the owner). A replication a sequence holds part of its descriptors
-for, as in version 6's 3 13 043, stays a fault of the table. The calls: a
-run of tables messages applies only to its own center's later messages,
-and a Table D entry with no members (NCEP lists 3 03 051 and 3 03 054 so)
-defines nothing, so the master table's definition stays. A local entry
+forbids it, so this reader follows BUFRLIB (orchestrator decision,
+following BUFRLIB): only 3 60 001 to 3 60 004 (BUFRLIB `numtab`), a delayed
+replication whose factor ends the sequence, repeat what follows them, one
+level up. A fixed replication at the end of a sequence, one in any other
+sequence, or one that would have to reach two levels up is refused, as is
+a replication a sequence holds part of its descriptors for, as in version
+6's 3 13 043. The calls, each an orchestrator decision following BUFRLIB:
+a message is a DX tables message only when it is data category 11 and its
+section 1 month, day and hour are 0 (`idxmsg`), and any other category 11
+message is data; a run applies to every later message, whatever its
+center (`rdbfdx`, `readerme`); a Table D entry with no members (NCEP lists
+3 03 051 and 3 03 054 so) is stored as BUFRLIB stores it, a sequence that
+expands to nothing; and a tables message in a run that can't be read
+leaves the run incomplete, so the messages that read with it are refused,
+naming it. A local entry
 that reads a value exactly as the master's does gives way to the master's,
 so the element keeps the WMO's name and code table; otherwise the local
 entry wins, as in eccodes.

@@ -10,7 +10,10 @@
 //! well.
 #![cfg(feature = "wmo-tables")]
 
-use fieldglass_bufr::{BufrReader, Descriptor, ElementEntry, Entry, RefusalKind, Value};
+use fieldglass_bufr::{
+    BufrReader, Descriptor, ElementEntry, Entry, MAX_SCAN_DESCRIPTORS,
+    MAX_TABLES_MESSAGE_DESCRIPTORS, RefusalKind, Value,
+};
 use serde_json::Value as Json;
 
 fn d(number: u32) -> Descriptor {
@@ -22,6 +25,10 @@ fn fixture(name: &str) -> (&'static [u8], &'static str) {
         "dwd_synop" => (
             include_bytes!("fixtures/dwd_synop.bufr"),
             include_str!("fixtures/dwd_synop.bufr.values.json"),
+        ),
+        "dwd_local" => (
+            include_bytes!("fixtures/dwd_local.bufr"),
+            include_str!("fixtures/dwd_local.bufr.values.json"),
         ),
         "ecmwf_local" => (
             include_bytes!("fixtures/ecmwf_local.bufr"),
@@ -148,6 +155,18 @@ fn the_dwd_synop_decodes_with_dwds_local_table() {
     }
 }
 
+/// DWD's local 0 20 237 to 0 20 239 with values present, which the real
+/// SYNOP's are not, and local elements with a scale or reference value,
+/// against eccodes 2.48.0's decode.
+#[test]
+fn dwd_local_elements_with_values_decode() {
+    check_all("dwd_local");
+    let reader = reader("dwd_local");
+    let values = entries(&reader, 0, 0);
+    assert!(values.iter().all(|e| e.element().unwrap().is_local()));
+    assert_eq!(values[0].value(), &Value::Number(5000.0));
+}
+
 /// ECMWF's local tables: local elements and a local sequence under version
 /// 1, version 101's own 0 07 065 in the WMO's range, and version 0.
 #[test]
@@ -208,10 +227,11 @@ fn a_fortran_blocked_dx_file_reads_the_same() {
     check_reader("ncep_dx", &BufrReader::from_bytes(blocked).unwrap());
 }
 
-/// A message from another center after a DX run isn't read with it: the
-/// tables are the center's own.
+/// A run of DX tables applies to every message after it, whatever its
+/// center, as BUFRLIB applies it. A category 11 message whose date isn't
+/// zeroed is data, not DX tables: it doesn't replace NCEP's tables.
 #[test]
-fn another_centers_message_is_not_read_with_a_files_tables() {
+fn a_dx_run_applies_to_every_center_and_only_dx_messages_are_tables() {
     let plain = reader("ncep_dx");
     let mut bytes = fixture("ncep_dx").0.to_vec();
     // Edition 3: section 1's sixth octet is the center.
@@ -220,20 +240,33 @@ fn another_centers_message_is_not_read_with_a_files_tables() {
     bytes[at] = 8;
     let reader = BufrReader::from_bytes(bytes).unwrap();
     let message = reader.message(7).unwrap();
-    assert_eq!(message.file_tables(), None);
-    let refusal = message.refusal().expect("refused");
-    assert_eq!(refusal.kind(), RefusalKind::Unsupported);
-    // NCEP's own sequence, which only the file's tables define.
-    assert_eq!(refusal.descriptor(), Some(d(363218)));
-    assert!(
-        refusal
-            .reason()
-            .contains("no local table version 0 of center 8, sub-center 3"),
-        "{}",
-        refusal.reason()
-    );
-    // The NCEP messages around it still read.
-    assert_eq!(reader.message(8).unwrap().file_tables(), Some(0..=3));
+    assert_eq!(message.file_tables(), Some(0..=3));
+    assert_eq!(message.refusal(), None);
+    // A category 11 message from center 8, dated, carrying tables that
+    // would redefine 0 63 000: it is data, so NCEP's tables stay.
+    let wider = Entry0 {
+        width: "20",
+        ..VALID
+    };
+    let mut dated = tables_message(&[wider], &[]);
+    // Edition 4: section 1's octets 5 and 6 are the center, 18 to 20 the
+    // month, day and hour.
+    dated[8 + 5] = 8;
+    dated[8 + 17..8 + 20].copy_from_slice(&[12, 14, 6]);
+    let reader = open(&[tables_message(&[VALID], &[]), dated, data_message()]);
+    let dated = reader.message(1).unwrap();
+    assert_eq!(dated.file_tables(), Some(0..=0));
+    assert_eq!(reader.message(2).unwrap().file_tables(), Some(0..=0));
+    assert_eq!(entries(&reader, 2, 0)[0].width(), 16);
+    // A tables message with any of its month, day or hour set defines
+    // nothing.
+    for at in [17, 18, 19] {
+        let mut dated = tables_message(&[VALID], &[]);
+        dated[8 + at] = 1;
+        let reader = open(&[dated, data_message()]);
+        assert_eq!(reader.message(1).unwrap().file_tables(), None, "octet {at}");
+        assert!(reader.message(1).unwrap().refusal().is_some());
+    }
 }
 
 // ---- hand-built messages --------------------------------------------------
@@ -291,6 +324,13 @@ fn message(
     let mut s1 = vec![0];
     s1.extend_from_slice(&center.to_be_bytes());
     s1.extend_from_slice(&sub_center.to_be_bytes());
+    // BUFRLIB reads a category 11 message as DX tables when its month, day
+    // and hour are 0.
+    let (month, day, hour) = if category == 11 {
+        (0, 0, 0)
+    } else {
+        (12, 14, 6)
+    };
     s1.extend_from_slice(&[
         0,
         0,
@@ -301,9 +341,9 @@ fn message(
         local_version,
         0x07,
         0xEA,
-        12,
-        14,
-        6,
+        month,
+        day,
+        hour,
         0,
         0,
     ]);
@@ -602,8 +642,8 @@ fn runs_of_tables_messages_add_up_and_replace() {
     assert!((number(&reader, 2) - 113.4).abs() < 1e-9);
     assert_eq!(reader.message(6).unwrap().file_tables(), Some(4..=4));
     assert_eq!(entries(&reader, 6, 0)[0].width(), 20);
-    // A tables message of another center starts its own run, which
-    // replaces the first: center 7's data message after it has none.
+    // Tables messages of two centers in a row are one run, which applies
+    // to both centers' messages after it, as BUFRLIB applies it.
     let center_8 = |mut bytes: Vec<u8>| {
         // Edition 4: section 1's octets 5 and 6 are the center.
         bytes[8 + 5] = 8;
@@ -611,15 +651,28 @@ fn runs_of_tables_messages_add_up_and_replace() {
     };
     let reader = open(&[
         tables_message(&[VALID], &[]),
-        center_8(tables_message(&[VALID], &[])),
+        center_8(tables_message(&[other], &[])),
         data_message(),
         center_8(data_message()),
     ]);
-    assert_eq!(reader.message(2).unwrap().file_tables(), None);
-    assert_eq!(reader.message(3).unwrap().file_tables(), Some(1..=1));
+    assert_eq!(reader.message(2).unwrap().file_tables(), Some(0..=1));
+    assert_eq!(reader.message(3).unwrap().file_tables(), Some(0..=1));
+    // The same list read with two runs' tables is worked out for each: the
+    // second run doesn't define 0 63 000.
+    let reader = open(&[
+        tables_message(&[VALID], &[]),
+        data_message(),
+        tables_message(&[other], &[]),
+        data_message(),
+    ]);
+    assert_eq!(reader.message(1).unwrap().refusal(), None);
+    let refusal = reader.message(3).unwrap().refusal().expect("refused");
+    assert_eq!(refusal.descriptor(), Some(d(63000)));
 }
 
-/// Hostile tables messages are refused, naming why, and add nothing.
+/// Hostile tables messages are refused, naming why. The run they are in
+/// goes on, and every message that reads with it is refused, naming the
+/// tables message that can't be read: its tables are incomplete.
 #[test]
 fn a_malformed_tables_message_is_refused_and_applies_nothing() {
     let cases: [(Entry0<'_>, &str, RefusalKind); 8] = [
@@ -685,8 +738,14 @@ fn a_malformed_tables_message_is_refused_and_applies_nothing() {
         let refusal = reader.message(0).unwrap().refusal().expect("refused");
         assert_eq!(refusal.kind(), kind, "{}", refusal.reason());
         assert!(refusal.reason().contains(says), "{}", refusal.reason());
-        assert_eq!(reader.message(1).unwrap().file_tables(), None);
-        assert!(reader.message(1).unwrap().refusal().is_some());
+        let data = reader.message(1).unwrap();
+        assert_eq!(data.file_tables(), Some(0..=0));
+        let refusal = data.refusal().expect("refused");
+        assert!(
+            refusal.reason().contains("tables message 0 can't be read"),
+            "{}",
+            refusal.reason()
+        );
     }
     // A member that isn't a descriptor.
     let reader = open(&[
@@ -712,8 +771,25 @@ fn a_malformed_tables_message_is_refused_and_applies_nothing() {
         "{}",
         refusal.reason()
     );
-    assert_eq!(reader.message(2).unwrap().file_tables(), Some(0..=0));
-    assert!((number(&reader, 2) - 113.4).abs() < 1e-9);
+    let data = reader.message(2).unwrap();
+    assert_eq!(data.file_tables(), Some(0..=1));
+    assert!(
+        data.refusal()
+            .expect("refused")
+            .reason()
+            .contains("tables message 1 can't be read")
+    );
+    // A refused message between two that read: the run is still incomplete,
+    // so its data isn't read with the entries the others gave.
+    let reader = open(&[
+        tables_message(&[VALID], &[]),
+        tables_message(&[wider], &[]),
+        tables_message(&[VALID], &[]),
+        data_message(),
+    ]);
+    let data = reader.message(3).unwrap();
+    assert_eq!(data.file_tables(), Some(0..=2));
+    assert!(data.refusal().is_some());
     // Within one message, differently, is refused; the same way twice is
     // one definition.
     let reader = open(&[tables_message(&[VALID, wider], &[]), data_message()]);
@@ -728,10 +804,11 @@ fn a_malformed_tables_message_is_refused_and_applies_nothing() {
     assert!((number(&reader, 1) - 113.4).abs() < 1e-9);
 }
 
-/// An empty Table D entry defines nothing: NCEP's tables list 3 03 051 and
-/// 3 03 054 so, and the master table's definition stays.
+/// An empty Table D entry expands to nothing, in place of the master
+/// table's, as BUFRLIB stores it: NCEP's tables list 3 03 051 and 3 03 054
+/// so.
 #[test]
-fn an_empty_tables_sequence_keeps_the_masters() {
+fn an_empty_tables_sequence_expands_to_nothing() {
     let reader = open(&[
         tables_message(&[VALID], &[("301001", &[])]),
         message(
@@ -739,15 +816,143 @@ fn an_empty_tables_sequence_keeps_the_masters() {
             3,
             0,
             2,
-            &[301001],
+            &[301001, 63000],
             1,
-            &Bits::default().put(10, 7).put(384, 10),
+            &Bits::default().put(1234, 16),
         ),
     ]);
     assert_eq!(reader.message(1).unwrap().refusal(), None);
     let values = entries(&reader, 1, 0);
-    assert_eq!(values.len(), 2);
-    assert_eq!(values[0].descriptor(), d(1001));
+    assert_eq!(values.len(), 1);
+    assert_eq!(values[0].descriptor(), d(63000));
+    assert!((number(&reader, 1) - 113.4).abs() < 1e-9);
+}
+
+/// Only NCEP's replication sequences, 3 60 001 to 3 60 004, a delayed
+/// replication and its factor alone, repeat what follows them, and only one
+/// level up. A fixed replication at the end of a sequence, or one that
+/// would have to reach two levels up, is the table's fault.
+#[test]
+fn only_nceps_replication_sequences_reach_one_level_past_themselves() {
+    // A fixed replication ending a sequence, even one of 3 60 001 to 004.
+    for sequence in ["363001", "360001"] {
+        let tables = tables_message(&[VALID], &[(sequence, &["063000", "101002"])]);
+        let number = sequence.parse().unwrap();
+        let data = message(7, 3, 0, 2, &[number, 63000], 1, &Bits::default());
+        let reader = open(&[tables, data]);
+        let refusal = reader.message(1).unwrap().refusal().expect("refused");
+        assert_eq!(refusal.kind(), RefusalKind::Unsupported);
+        assert_eq!(refusal.descriptor(), Some(d(number)));
+    }
+    // A delayed replication and its factor ending a sequence that isn't
+    // 3 60 001 to 3 60 004.
+    let tables = tables_message(&[VALID], &[("363001", &["101000", "031001"])]);
+    let data = message(7, 3, 0, 2, &[363001, 63000], 1, &Bits::default());
+    let reader = open(&[tables, data]);
+    let refusal = reader.message(1).unwrap().refusal().expect("refused");
+    assert_eq!(refusal.descriptor(), Some(d(363001)));
+    // 3 60 002 ending 3 63 001, which ends 3 63 002: what follows is two
+    // levels up.
+    let tables = tables_message(
+        &[VALID],
+        &[
+            ("360002", &["101000", "031001"]),
+            ("363001", &["063000", "360002"]),
+            ("363002", &["363001"]),
+        ],
+    );
+    let data = message(7, 3, 0, 2, &[363002, 63000], 1, &Bits::default());
+    let reader = open(&[tables, data]);
+    let refusal = reader.message(1).unwrap().refusal().expect("refused");
+    assert_eq!(refusal.kind(), RefusalKind::Unsupported);
+    assert!(
+        refusal.reason().contains("only 0 follow it"),
+        "{}",
+        refusal.reason()
+    );
+}
+
+/// A tables message whose subsets visit more than this reader's limit is
+/// refused, and opening a file of them stops at the scan's budget: a
+/// 119-byte message of 65535 subsets, each of nested replications.
+#[test]
+fn a_tables_message_that_visits_too_much_is_refused_and_the_scan_is_bounded() {
+    let hostile = message(
+        7,
+        3,
+        1,
+        11,
+        &[104007, 103255, 102255, 201129, 201000, 31001, 30],
+        65535,
+        &Bits::default().put(0, 64),
+    );
+    let one = open(std::slice::from_ref(&hostile));
+    let refusal = one.message(0).unwrap().refusal().expect("refused");
+    assert_eq!(refusal.kind(), RefusalKind::Unsupported);
+    assert!(
+        refusal.reason().contains(&format!(
+            "more than {MAX_TABLES_MESSAGE_DESCRIPTORS} descriptors in all"
+        )),
+        "{}",
+        refusal.reason()
+    );
+    // Each takes the most a tables message may, so the scan's budget runs
+    // out after a known number of them.
+    let fits = usize::try_from(MAX_SCAN_DESCRIPTORS / MAX_TABLES_MESSAGE_DESCRIPTORS).unwrap();
+    let many = open(&vec![hostile; fits + 2]);
+    let scan = format!("more than {MAX_SCAN_DESCRIPTORS} descriptor visits");
+    // Each spends a little over a tables message's limit, so the last of
+    // the `fits` finds less than that left, and the scan's limit refuses it.
+    for index in 0..fits + 2 {
+        let reason = many
+            .message(index)
+            .unwrap()
+            .refusal()
+            .expect("refused")
+            .reason();
+        assert_eq!(
+            reason.contains(&scan),
+            index + 1 >= fits,
+            "{index}: {reason}"
+        );
+    }
+}
+
+/// A file's tables can define a sequence that expands to far more than its
+/// size: here 3 63 000 to 3 63 017 each name the next twice, 2^18 elements
+/// in all. Opening a file of messages that each use it with a different
+/// list stops at the scan's budget.
+#[test]
+fn a_sequence_tree_in_a_files_tables_is_bounded_by_the_scan() {
+    let names: Vec<String> = (0..=18).map(|k| format!("3630{k:02}")).collect();
+    let mut sequences: Vec<(&str, Vec<&str>)> = (0..18)
+        .map(|k| (names[k].as_str(), vec![names[k + 1].as_str(); 2]))
+        .collect();
+    sequences.push((names[18].as_str(), vec!["063000"]));
+    let sequences: Vec<(&str, &[&str])> =
+        sequences.iter().map(|(n, m)| (*n, m.as_slice())).collect();
+    let mut parts = vec![tables_message(&[VALID], &sequences)];
+    // Each walk visits about 2^19 descriptors.
+    let messages = usize::try_from(MAX_SCAN_DESCRIPTORS >> 19).unwrap() + 2;
+    for extra in 0..messages {
+        let mut list = vec![363000];
+        list.extend(std::iter::repeat_n(63000, extra));
+        parts.push(message(7, 3, 0, 2, &list, 1, &Bits::default()));
+    }
+    let reader = open(&parts);
+    assert_eq!(reader.message(1).unwrap().refusal(), None);
+    let last = reader
+        .message(messages)
+        .unwrap()
+        .refusal()
+        .expect("refused");
+    assert!(
+        last.reason().contains(&format!(
+            "more than {MAX_SCAN_DESCRIPTORS} descriptor visits"
+        )),
+        "{}",
+        last.reason()
+    );
 }
 
 /// A local descriptor from a center or version this reader has no table for
@@ -771,9 +976,13 @@ fn a_local_table_this_reader_lacks_is_named() {
             )
         })
         .collect();
-    let together = open(&all);
+    // DWD's version 8 defines 0 20 237: the same list, read first with that
+    // table, reads, and doesn't answer for the messages after it.
+    let dwd = message(78, 0, 8, 0, &[20237], 1, &Bits::default().put(0, 18));
+    let together = open(&[std::slice::from_ref(&dwd), &all].concat());
+    assert_eq!(together.message(0).unwrap().refusal(), None);
     for (index, (center, sub_center, version)) in cases.into_iter().enumerate() {
-        let refusal = together.message(index).unwrap().refusal().unwrap();
+        let refusal = together.message(index + 1).unwrap().refusal().unwrap();
         let expected =
             format!("no local table version {version} of center {center}, sub-center {sub_center}");
         assert!(refusal.reason().contains(&expected), "{}", refusal.reason());

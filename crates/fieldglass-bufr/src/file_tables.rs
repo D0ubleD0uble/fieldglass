@@ -65,9 +65,9 @@ impl Definitions {
     /// isn't a descriptor, an `F` other than 0 or 3, a Table B entry without
     /// one of its fields or with a field that isn't a number, a width of 0,
     /// a character element whose width isn't whole characters, or a sequence
-    /// member that isn't a descriptor. A sequence with no members defines
-    /// nothing, and is passed over. A scale outside -128 to 127 is refused as
-    /// unsupported: the reader holds a scale in one octet.
+    /// member that isn't a descriptor. A sequence with no members expands to
+    /// nothing, as BUFRLIB reads it. A scale outside -128 to 127 is refused
+    /// as unsupported: the reader holds a scale in one octet.
     pub(crate) fn read(&mut self, subset: &Subset) -> Result<(), Refusal> {
         walk(subset.entries(), self)
     }
@@ -237,12 +237,9 @@ fn record(record: &[Entry], out: &mut Definitions) -> Result<(), Refusal> {
         3 => {
             let mut texts = Vec::new();
             members(record, &mut texts);
-            if texts.is_empty() {
-                // NCEP's tables list some WMO sequences (3 03 051, 3 03 054)
-                // with no members. A sequence of nothing is no definition,
-                // so the master table's stays.
-                return Ok(());
-            }
+            // NCEP's tables list some sequences (3 03 051, 3 03 054) with
+            // no members. As BUFRLIB stores them, such a sequence expands to
+            // nothing, in place of the master table's.
             let mut list = Vec::with_capacity(texts.len());
             for member in texts {
                 let parsed = member
@@ -285,32 +282,38 @@ fn kind(unit: &str) -> ValueKind {
     }
 }
 
-/// The tables a run of consecutive tables messages of one center builds,
-/// entry by entry.
+/// The tables a run of consecutive tables messages builds, entry by entry.
 #[derive(Debug)]
 pub(crate) struct Run {
     elements: HashMap<Descriptor, (Element, usize)>,
     sequences: HashMap<Descriptor, (Vec<Descriptor>, usize)>,
-    /// The first and last message added, once one is.
-    messages: Option<(usize, usize)>,
-    pub(crate) center: u16,
+    /// The first and last message of the run.
+    messages: (usize, usize),
+    /// The first message of the run that couldn't be read.
+    refused: Option<usize>,
 }
 
 impl Run {
-    /// An empty run of `center`'s tables messages.
-    pub(crate) fn new(center: u16) -> Self {
+    /// A run that starts at tables message `index`.
+    pub(crate) fn new(index: usize) -> Self {
         Self {
             elements: HashMap::new(),
             sequences: HashMap::new(),
-            messages: None,
-            center,
+            messages: (index, index),
+            refused: None,
         }
     }
 
-    /// The tables the run built, for the messages after it. `None` when no
-    /// message of it could be added.
-    pub(crate) fn tables(&self) -> Option<FileTables> {
-        Some(FileTables {
+    /// Note that tables message `index` of the run couldn't be read, so the
+    /// run's tables are incomplete.
+    pub(crate) fn refuse(&mut self, index: usize) {
+        self.messages.1 = index;
+        self.refused.get_or_insert(index);
+    }
+
+    /// The tables the run built, for the messages after it.
+    pub(crate) fn tables(&self) -> FileTables {
+        FileTables {
             elements: self
                 .elements
                 .iter()
@@ -321,9 +324,9 @@ impl Run {
                 .iter()
                 .map(|(&d, (list, _))| (d, list.clone()))
                 .collect(),
-            messages: self.messages?,
-            center: self.center,
-        })
+            messages: self.messages,
+            refused: self.refused,
+        }
     }
 
     /// Add message `index`'s definitions. A refusal, adding nothing, when it
@@ -350,8 +353,7 @@ impl Run {
         for (descriptor, list) in definitions.sequences {
             self.sequences.entry(descriptor).or_insert((list, index));
         }
-        let first = self.messages.map_or(index, |(first, _)| first);
-        self.messages = Some((first, index));
+        self.messages.1 = index;
         Ok(())
     }
 }

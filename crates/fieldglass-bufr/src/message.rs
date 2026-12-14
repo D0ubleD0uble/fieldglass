@@ -79,17 +79,20 @@ impl Message {
         self.refusal.as_ref()
     }
 
-    /// The tables messages (data category 11) whose Table B and Table D
-    /// entries the message reads with, first and last index, when it reads
-    /// with any.
+    /// The DX tables messages whose Table B and Table D entries the
+    /// message reads with, first and last index, when it reads with any.
     ///
-    /// A run of consecutive tables messages of one originating center
-    /// defines entries for that center's later messages, until the next
-    /// run replaces it, as NCEP's BUFRLIB applies its DX tables. A tables
-    /// message of no subsets, or any other message, ends a run. Entries a
-    /// file's tables define come before those of the bundled local and
-    /// master tables. A tables message itself reads with the master tables
-    /// alone, and one that can't be read is refused and adds nothing.
+    /// A DX tables message is one of data category 11 whose section 1
+    /// month, day and hour are 0, as NCEP's BUFRLIB recognizes one; any
+    /// other message, of category 11 or not, is data. A run of consecutive
+    /// DX tables messages defines entries for every later message, whatever
+    /// its center, until the next run replaces it, as BUFRLIB applies its
+    /// DX tables. A DX tables message of no subsets, or any other message,
+    /// ends a run. Entries a file's tables define come before those of the
+    /// bundled local and master tables. A DX tables message itself reads
+    /// with the master tables alone. One that can't be read is refused, and
+    /// so is every message that reads with its run, naming it: the run's
+    /// tables are incomplete.
     pub fn file_tables(&self) -> Option<RangeInclusive<usize>> {
         let (first, last) = self.file_tables.as_ref()?.messages;
         Some(first..=last)

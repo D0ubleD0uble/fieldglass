@@ -436,11 +436,38 @@ pub fn local_table(
 pub(crate) struct FileTables {
     pub(crate) elements: HashMap<Descriptor, Arc<Element>>,
     pub(crate) sequences: HashMap<Descriptor, Vec<Descriptor>>,
-    /// The tables messages these came from: the first and last index.
+    /// The tables messages of the run: the first and last index.
     pub(crate) messages: (usize, usize),
-    /// The center of those messages. Only that center's later messages
-    /// read with these tables.
-    pub(crate) center: u16,
+    /// The first tables message of the run that couldn't be read, when one
+    /// couldn't. The messages after the run are refused for it: their
+    /// tables are incomplete.
+    pub(crate) refused: Option<usize>,
+}
+
+/// Stands, in a refusal worked out once for every message that shares its
+/// tables, for the local table the message names, and is replaced with it
+/// per message: "local table version 8 of center 78, sub-center 0".
+#[cfg(feature = "wmo-tables")]
+pub(crate) const LOCAL_TABLE: &str = "\u{1}local table\u{1}";
+
+/// What a refusal says of the local table a message names.
+#[cfg(feature = "wmo-tables")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// Nothing: a tables message, read with the master tables alone.
+    Unnamed,
+    /// [`LOCAL_TABLE`], for the caller to replace.
+    Deferred,
+    /// The center, sub-center and local table version.
+    Named(u16, u16, u8),
+}
+
+#[cfg(feature = "wmo-tables")]
+impl Origin {
+    /// "local table version 8 of center 78, sub-center 0".
+    pub(crate) fn text(center: u16, sub_center: u16, version: u8) -> String {
+        format!("local table version {version} of center {center}, sub-center {sub_center}")
+    }
 }
 
 /// Where a message's descriptors are looked up: the master tables of the
@@ -454,9 +481,8 @@ pub(crate) struct Lookup<'t> {
     pub(crate) version: u8,
     pub(crate) local: Option<&'static LocalTable>,
     pub(crate) file: Option<&'t FileTables>,
-    /// The message's center, sub-center and local table version, to name
-    /// in a refusal when a local descriptor is in no table.
-    pub(crate) origin: Option<(u16, u16, u8)>,
+    /// The local table the message names, as a refusal names it.
+    pub(crate) origin: Origin,
 }
 
 #[cfg(feature = "wmo-tables")]
@@ -467,7 +493,7 @@ impl<'t> Lookup<'t> {
             version,
             local: None,
             file: None,
-            origin: None,
+            origin: Origin::Unnamed,
         }
     }
 
@@ -513,9 +539,10 @@ impl<'t> Lookup<'t> {
                 }
                 (first, last) => format!("the tables messages {first} to {last} of this file"),
             },
-            (Source::Local, _, Some((center, sub_center, version))) => {
-                format!("local table version {version} of center {center}, sub-center {sub_center}")
+            (Source::Local, _, Origin::Named(center, sub_center, version)) => {
+                Origin::text(center, sub_center, version)
             }
+            (Source::Local, _, _) => LOCAL_TABLE.to_owned(),
             _ => format!("master table version {}", self.version),
         }
     }
@@ -536,13 +563,17 @@ impl<'t> Lookup<'t> {
                 text += &format!(" or {}", self.name(Source::Local));
             }
             text += ": it is reserved for local use";
-            if let Some((center, sub_center, version)) = self.origin
-                && self.local.is_none()
-                && self.file.is_none()
-            {
-                text += &format!(
-                    ", and this reader has no local table version {version} of center {center}, sub-center {sub_center}"
-                );
+            if self.local.is_none() && self.file.is_none() {
+                match self.origin {
+                    Origin::Named(center, sub_center, version) => {
+                        text += &format!(
+                            ", and this reader has no {}",
+                            Origin::text(center, sub_center, version)
+                        );
+                    }
+                    Origin::Deferred => text += &format!(", and this reader has no {LOCAL_TABLE}"),
+                    Origin::Unnamed => {}
+                }
             }
         }
         text

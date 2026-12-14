@@ -64,9 +64,9 @@
 //! the originating center's own tables say. The crate bundles DWD's and
 //! ECMWF's local tables, looked up by the center, sub-center and local
 //! table version section 1 names (`tables::local_table`), and a file may
-//! carry its own tables in data category 11 messages, as NCEP's do, which
-//! the reader applies to that center's messages after them
-//! (`Message::file_tables`). A local descriptor that no table read defines
+//! carry its own tables in DX tables messages (data category 11, with a
+//! zeroed date), as NCEP's do, which the reader applies to the messages
+//! after them (`Message::file_tables`). A local descriptor that no table read defines
 //! is a refusal naming the local table the reader lacks.
 //!
 //! # Features
@@ -107,13 +107,14 @@ pub mod tables;
 
 #[cfg(feature = "wmo-tables")]
 pub use decode::{
-    ElementEntry, Entry, MAX_MESSAGE_DESCRIPTORS, MAX_SUBSET_DESCRIPTORS, NewReference,
-    ReplicationEntry, Subset, Value,
+    ElementEntry, Entry, MAX_MESSAGE_DESCRIPTORS, MAX_SUBSET_DESCRIPTORS,
+    MAX_TABLES_MESSAGE_DESCRIPTORS, NewReference, ReplicationEntry, Subset, Value,
 };
 pub use descriptor::Descriptor;
 #[cfg(feature = "wmo-tables")]
 pub use expand::{
-    Expansion, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, Node, Replication, ReplicationCount,
+    Expansion, MAX_EXPANDED_DESCRIPTORS, MAX_NESTING, MAX_SCAN_DESCRIPTORS, Node, Replication,
+    ReplicationCount,
 };
 pub use fieldglass_core::{ByteRange, ByteSource, FieldglassError, FieldglassErrorLocation};
 #[cfg(feature = "wmo-tables")]

@@ -307,6 +307,11 @@ fixtures have (see above).
   seven messages use DWD's local elements 0 20 237 to 239 under local
   table version 8. From the eccodes 2.48.0 Python API; the pinned 2.34.1
   `bufr_dump -jf` agrees with them on every message.
+- `dwd_local.bufr`: one message eccodes 2.48.0 encoded for center 78
+  (DWD), local table version 8, by `tools/build_bufr_local_fixtures.py`:
+  0 20 237 to 0 20 239 present, which the real SYNOP's are not, and
+  0 07 231, 0 11 192 and 0 01 243, which carry a reference value or a
+  scale. Its values are eccodes 2.48.0's decode of it.
 - `ecmwf_local.bufr`: three messages eccodes 2.48.0 encoded for center 98,
   sub-center 0: local elements (0 01 192, 0 01 208) and local sequence
   3 01 193 under local table version 1; version 101's own 0 07 065, which
@@ -350,13 +355,13 @@ API's value is kept, and what `-jf` printed is recorded beside it
 - **Applying a file's tables.** WMO Table A calls data category 11 "BUFR
   tables, complete replacement or update". BUFRLIB applies a run of tables
   messages to the messages after it; eccodes lists them and applies
-  nothing. This reader follows BUFRLIB, with two calls of its own: a run's
-  tables apply only to later messages of the run's own originating center
-  (a message from another center keeps its own tables), and a tables
-  message is any data category 11 message whose entries read as Table B
-  and D entries, by their class 00 descriptors, not only the DX layout
-  BUFRLIB recognizes by its zeroed section 1 date. A tables message that
-  can't be read is refused with its reason and adds nothing.
+  nothing. This reader follows BUFRLIB (orchestrator decision, following
+  BUFRLIB): a tables message is a data category 11 message whose section
+  1 month, day and hour are 0 (`idxmsg`), and a run applies to every later
+  message, whatever its center (`rdbfdx`, `readerme`). A tables message
+  that can't be read is refused with its reason, and so is every message
+  that reads with its run, naming it, since the run's tables are
+  incomplete. Every DX message in this fixture has a zeroed date.
 - **A replication that ends its sequence.** NCEP's tables define 3 60 001
   to 3 60 004 as a delayed replication and its factor alone (`1 01 000`,
   `0 31 001`), and use them as `3 60 002, 3 52 003`: the replication
@@ -369,17 +374,20 @@ API's value is kept, and what `-jf` printed is recorded beside it
   Table C settles whether those may lie after the sequence once it is
   written out, and the regulations of the Manual on Codes (WMO-No. 306,
   Vol. I.2) were not checked. Written out in place, NCEP's list is an
-  ordinary replication. This reader follows BUFRLIB where the replication, and the factor
-  of a delayed one, are the last members of their sequence. Where a
+  ordinary replication. This reader follows BUFRLIB (orchestrator
+  decision): only 3 60 001 to 3 60 004 (`numtab` in `fxy.F90`), a delayed
+  replication whose factor ends the sequence, repeat what follows them,
+  and only one level up. A fixed replication ending a sequence, or one
+  that would reach two levels up, is refused. Where a
   sequence holds some but not all of the descriptors a replication
   repeats, as in the bundled 3 13 043 above, the table's fault stays
   refused. For the oracle, the builder writes each such sequence out in
   place wherever another sequence names it, so eccodes reads one list.
 - **A Table D entry with no members.** NCEP's tables list 3 03 051 and
-  3 03 054 with none. BUFRLIB would expand them to nothing; a sequence of
-  nothing is no definition, so this reader keeps the master table's, and
-  the builder leaves them out of the oracle's tables. No message in the
-  fixture uses either.
+  3 03 054 with none. BUFRLIB stores them as sequences that expand to
+  nothing, and so does this reader (orchestrator decision, following
+  BUFRLIB). The builder leaves them out of the oracle's tables. No message
+  in the fixture uses either.
 
 ### Local table precedence
 

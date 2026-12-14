@@ -11,6 +11,9 @@ printed recorded where it disagrees.
   * `dwd_synop.bufr.values.json`: the values of #1994's real DWD SYNOP,
     whose seven messages use DWD's local elements 0 20 237 to 0 20 239 from
     local table version 8. Both eccodes builds carry that table.
+  * `dwd_local.bufr`: a message eccodes 2.48.0 encodes with DWD's local
+    table version 8, its 0 20 237 to 239 present, and local elements with
+    a scale or a reference value.
   * `ecmwf_local.bufr`: messages eccodes 2.48.0 encodes with ECMWF's local
     tables (center 98): local elements and a local sequence under local
     table version 1, local table version 101's own definition of 0 07 065,
@@ -35,6 +38,9 @@ US government work, public domain: the NCEP file. DWD's open data is CC BY
 Run from the repository root, with network access for the NCEP file:
 
     python3 tools/build_bufr_local_fixtures.py
+
+`--encoded-only` writes only the two fixtures eccodes encodes, with no
+network.
 """
 from __future__ import annotations
 
@@ -100,12 +106,12 @@ def real(name: str) -> None:
 # ---- ECMWF ---------------------------------------------------------------
 
 
-def ecmwf(local_version: int, descriptors: list[int], values: dict[str, list]) -> bytes:
-    """A message eccodes 2.48.0 encodes for center 98, sub-center 0, master
-    table version 38, under `local_version`."""
+def ecmwf(local_version: int, descriptors: list[int], values: dict[str, list], centre: int = 98) -> bytes:
+    """A message eccodes 2.48.0 encodes for `centre` (ECMWF's 98 unless
+    given), sub-center 0, master table version 38, under `local_version`."""
     h = ec.codes_bufr_new_from_samples("BUFR4")
     try:
-        ec.codes_set(h, "bufrHeaderCentre", 98)
+        ec.codes_set(h, "bufrHeaderCentre", centre)
         ec.codes_set(h, "bufrHeaderSubCentre", 0)
         ec.codes_set(h, "masterTablesVersionNumber", 38)
         ec.codes_set(h, "localTablesVersionNumber", local_version)
@@ -153,6 +159,36 @@ def ecmwf_cases() -> list[dict]:
             "bytes": ecmwf(0, [1192, 1205], {"modelVersionNumber": [3], "satelliteIdentifier": [None]}),
         },
     ]
+
+
+def dwd_cases() -> list[dict]:
+    """DWD's local elements with values present, which the real SYNOP's
+    are not, and local elements with a scale or reference value."""
+    return [
+        {
+            "name": "local table version 8: 0 20 237 to 239 present, and elements with a scale or reference value",
+            "bytes": ecmwf(
+                8,
+                [20237, 20238, 20239, 7231, 11192, 1243],
+                {
+                    "meteorologicalOpticalRange": [5000],
+                    "minimumMeteorologicalOpticalRange": [1200],
+                    "maximumMeteorologicalOpticalRange": [70000],
+                    "heightOfModelOrography": [350],
+                    "uComponentAt10M": [-3.7],
+                    "routesKilometerOfRoad": [123400],
+                },
+                centre=78,
+            ),
+        },
+    ]
+
+
+def built(name: str, cases: list[dict]) -> None:
+    path = FIXTURES / name
+    path.write_bytes(b"".join(case["bytes"] for case in cases))
+    write_values(path, encoded_oracle(path, cases))
+    print(f"{name}: {len(cases)} messages, {path.stat().st_size} bytes")
 
 
 def encoded_oracle(path: Path, built: list[dict]) -> list[dict]:
@@ -377,12 +413,12 @@ def main() -> int:
         print(json.dumps(exact(Path(sys.argv[2]), int(sys.argv[3]))))
         return 0
     check_versions()
+    built("ecmwf_local.bufr", ecmwf_cases())
+    built("dwd_local.bufr", dwd_cases())
+    if sys.argv[1:2] == ["--encoded-only"]:
+        # Without the network: NOMADS keeps the NCEP file about two days.
+        return 0
     real("dwd_synop.bufr")
-    path = FIXTURES / "ecmwf_local.bufr"
-    built = ecmwf_cases()
-    path.write_bytes(b"".join(case["bytes"] for case in built))
-    write_values(path, encoded_oracle(path, built))
-    print(f"ecmwf_local.bufr: {len(built)} messages, {path.stat().st_size} bytes")
     ncep()
     return 0
 

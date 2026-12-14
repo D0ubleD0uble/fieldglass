@@ -38,6 +38,16 @@ pub const MAX_SUBSET_DESCRIPTORS: u64 = 1 << 20;
 /// stays readable.
 pub const MAX_MESSAGE_DESCRIPTORS: u64 = 1 << 26;
 
+/// How many descriptors reading a tables message (data category 11) may
+/// visit, all its subsets together. The reader reads a file's tables
+/// messages when it opens the file, so this is far below
+/// [`MAX_MESSAGE_DESCRIPTORS`]: NCEP's DX tables messages visit a few
+/// thousand. A tables message past it is refused as unsupported.
+///
+/// The limit may rise in a later release, never fall: a message read today
+/// stays readable.
+pub const MAX_TABLES_MESSAGE_DESCRIPTORS: u64 = 1 << 18;
+
 /// One data subset, one report, as its entries in descriptor order.
 ///
 /// Operators are applied, not listed: an element read under 2 01, 2 02 or
@@ -399,12 +409,19 @@ const NBINC_WIDTH: u32 = 6;
 struct Budget {
     subset: u64,
     message: u64,
+    /// A lower bound on `message`, and the refusal past it.
+    cap: Option<(u64, fn() -> Refusal)>,
 }
 
 impl Budget {
     fn spend(&mut self, n: u64) -> Result<(), Refusal> {
         self.subset = self.subset.saturating_add(n);
         self.message = self.message.saturating_add(n);
+        if let Some((cap, refusal)) = self.cap
+            && self.message > cap
+        {
+            return Err(refusal());
+        }
         if self.subset > MAX_SUBSET_DESCRIPTORS {
             return Err(Refusal::unsupported(format!(
                 "the subset's replications resolve to more than {MAX_SUBSET_DESCRIPTORS} descriptors, this reader's limit"
@@ -449,8 +466,16 @@ impl<'a> Decoder<'a> {
             budget: Budget {
                 subset: 0,
                 message: spent,
+                cap: None,
             },
         }
+    }
+
+    /// The decoder, refusing with `refusal` once the subsets visit more
+    /// than `cap` descriptors in all, `spent` included.
+    pub(crate) fn capped(mut self, cap: u64, refusal: fn() -> Refusal) -> Self {
+        self.budget.cap = Some((cap, refusal));
+        self
     }
 
     /// What one subset's walk visited, counted as [`MAX_SUBSET_DESCRIPTORS`]

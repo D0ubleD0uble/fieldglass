@@ -23,6 +23,17 @@ pub const MAX_NESTING: usize = 32;
 /// stays readable.
 pub const MAX_EXPANDED_DESCRIPTORS: u64 = 1 << 20;
 
+/// How many descriptors opening a file may visit in all, to expand its
+/// messages' descriptor lists and read its tables messages (data category
+/// 11). Each distinct list is expanded once for the tables it is read with.
+/// A file's own tables can define sequences that expand to far more than
+/// their size, so the work is bounded for the whole file; a message the
+/// scan reaches after the budget is spent is refused as unsupported.
+///
+/// The limit may rise in a later release, never fall: a file read today
+/// stays readable.
+pub const MAX_SCAN_DESCRIPTORS: u64 = 1 << 24;
+
 /// A message's descriptors after Table D expansion.
 ///
 /// Every Table D sequence is replaced by its members, recursively, with the
@@ -167,9 +178,18 @@ struct Walk<'t> {
     ops: Operators,
     /// The first cause found that stops a decode but not the expansion.
     refusal: Option<Refusal>,
+    /// The steps the walk may still take, of the scan's budget
+    /// ([`MAX_SCAN_DESCRIPTORS`]).
+    budget: u64,
 }
 
 impl Walk<'_> {
+    /// One step of the walk, against the scan's budget.
+    fn visit(&mut self) -> Result<(), Refusal> {
+        self.budget = self.budget.checked_sub(1).ok_or_else(scan_budget_spent)?;
+        Ok(())
+    }
+
     fn add(&mut self, times: u64) -> Result<(), Refusal> {
         self.count = self.count.saturating_add(times);
         if self.count > MAX_EXPANDED_DESCRIPTORS {
@@ -195,33 +215,52 @@ impl Walk<'_> {
 /// expansion, and the first cause it found that stops a decode without
 /// stopping the expansion: an element the tables don't define with no 2 06
 /// before it, or an operator this reader doesn't apply.
+///
+/// Each descriptor the walk visits, a sequence's included, takes one from
+/// `budget`, and the walk is refused as unsupported when it runs out.
 pub(crate) fn expand(
     descriptors: &[Descriptor],
     lookup: Lookup<'_>,
+    budget: &mut u64,
 ) -> Result<(Expansion, Option<Refusal>), Refusal> {
-    walk::<Tree>(descriptors, lookup).map(|(nodes, refusal)| (Expansion { nodes }, refusal))
+    walk::<Tree>(descriptors, lookup, budget).map(|(nodes, refusal)| (Expansion { nodes }, refusal))
 }
 
 /// What [`expand`] would refuse, without building the expansion: the
 /// refusal, fatal or not, if there is one.
-pub(crate) fn check(descriptors: &[Descriptor], lookup: Lookup<'_>) -> Option<Refusal> {
-    match walk::<Check>(descriptors, lookup) {
+pub(crate) fn check(
+    descriptors: &[Descriptor],
+    lookup: Lookup<'_>,
+    budget: &mut u64,
+) -> Option<Refusal> {
+    match walk::<Check>(descriptors, lookup, budget) {
         Ok(((), refusal)) => refusal,
         Err(refusal) => Some(refusal),
     }
 }
 
+/// The refusal when the scan's budget is spent.
+pub(crate) fn scan_budget_spent() -> Refusal {
+    Refusal::unsupported(format!(
+        "opening the file takes more than {MAX_SCAN_DESCRIPTORS} descriptor visits to expand its descriptor lists and read its tables messages, this reader's limit"
+    ))
+}
+
 fn walk<B: Build>(
     descriptors: &[Descriptor],
     lookup: Lookup<'_>,
+    budget: &mut u64,
 ) -> Result<(B::List, Option<Refusal>), Refusal> {
     let mut walk = Walk {
         lookup,
         count: 0,
         ops: Operators::default(),
         refusal: None,
+        budget: *budget,
     };
-    let nodes = expand_list::<B>(descriptors, 0, 1, None, &mut walk)?;
+    let nodes = expand_list::<B>(descriptors, 0, 1, None, &mut walk);
+    *budget = walk.budget;
+    let nodes = nodes?;
     if let Some(operator) = walk.ops.local_width {
         return Err(Refusal::malformed(format!(
             "operator {operator} ends the descriptors, with no element after it to describe"
@@ -296,13 +335,12 @@ impl<'a> Stream<'a> {
 ///
 /// A Table D sequence stands for its members, walked in its place. A
 /// replication repeats the next `XX` descriptors of the list it is in,
-/// counting a sequence as one. When the replication, and the factor of a
-/// delayed one, are the last members of a sequence, it repeats the `XX`
-/// descriptors that follow the sequence where the sequence is used: NCEP's
-/// tables carry their replications that way (BUFRLIB's 3 60 001 to
-/// 3 60 004 are a replication and its factor alone). A replication that a
-/// sequence holds some but not all of the descriptors for stays a fault of
-/// the table.
+/// counting a sequence as one. The one exception is NCEP's: its tables
+/// define 3 60 001 to 3 60 004 as a delayed replication and its factor
+/// alone, and BUFRLIB reads such a sequence as repeating the `XX`
+/// descriptors that follow it in the list it is used in, one level up. Any
+/// other replication a sequence holds some but not all of the descriptors
+/// for stays a fault of the table.
 fn expand_list<'s, 't: 's, B: Build>(
     list: &'s [Descriptor],
     depth: usize,
@@ -348,6 +386,7 @@ fn step<'s, 't: 's, B: Build>(
         ))
         .naming(operator));
     }
+    walk.visit()?;
     let depth = stream.top().depth;
     match descriptor.f() {
         0 => {
@@ -387,18 +426,23 @@ fn step<'s, 't: 's, B: Build>(
             } else {
                 None
             };
-            // A replication that ends its sequence, its factor with it, takes
-            // what follows the sequence; any other, only what its own list
-            // holds.
-            let open = stream.sequence_ended();
+            // NCEP's replication sequences, 3 60 001 to 3 60 004, are a
+            // delayed replication and its factor alone (BUFRLIB `numtab`):
+            // they repeat what follows them in the list the sequence is used
+            // in, one level up. Any other replication repeats only what its
+            // own list holds.
+            let open = factor.is_some()
+                && stream.sequence_ended()
+                && stream
+                    .top()
+                    .sequence
+                    .is_some_and(|(sequence, _)| is_ncep_replication(sequence));
+            if open {
+                stream.frames.pop();
+            }
             let mut members = Vec::with_capacity(x);
             while members.len() < x {
-                let next = if open {
-                    stream.next()
-                } else {
-                    stream.next_here()
-                };
-                let Some(member) = next else {
+                let Some(member) = stream.next_here() else {
                     return Err(Refusal::malformed(format!(
                         "replication {descriptor} repeats the next {x} descriptors, and only {} follow it",
                         members.len()
@@ -448,6 +492,13 @@ fn step<'s, 't: 's, B: Build>(
         }
     }
     Ok(())
+}
+
+/// Whether `sequence` is one of NCEP's replication sequences, 3 60 001 to
+/// 3 60 004, which BUFRLIB's DX tables use for its four delayed
+/// replications (`numtab` in NCEPLIBS-bufr's `fxy.F90`).
+fn is_ncep_replication(sequence: Descriptor) -> bool {
+    sequence.x() == 60 && (1..=4).contains(&sequence.y())
 }
 
 /// Refuse going one level deeper than `depth` past [`MAX_NESTING`].
