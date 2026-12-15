@@ -733,3 +733,156 @@ suite("A canceled change to the controls leaves a picture older than they are (#
     }
   });
 });
+
+suite("Copy View and Save View wait for the picture and refuse where Export PNG does (#2168)", function () {
+  this.timeout(180_000);
+
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  const VIEW_BUTTONS = [
+    { id: "copy-view", type: "copyView", doing: "copying the view", refused: "View not copied: " },
+    { id: "save-view", type: "saveView", doing: "saving the view", refused: "View not saved: " },
+  ] as const;
+
+  /** The views the page sent to be copied or saved since `from`. */
+  const viewsSent = (panel: RealPanel, from: number) =>
+    panel.received.slice(from).filter((m: Msg) => m.type === "copyView" || m.type === "saveView");
+
+  /** The export line, once it starts with `prefix`. */
+  async function exportLine(panel: RealPanel, prefix: string, what: string): Promise<string> {
+    const until = Date.now() + 15_000;
+    for (;;) {
+      const status = (await panel.drive([])).exportStatus;
+      if (status.startsWith(prefix)) return status;
+      if (Date.now() > until) throw new Error(`${what}: the export line says "${status}"`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  test("pressed while a recolor is drawing, then canceled: no view is copied or saved", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    try {
+      await pick(panel, 0);
+      for (const [i, button] of VIEW_BUTTONS.entries()) {
+        // A recolor drawn first, so nothing failed before this one.
+        const drawn = await recolor(panel, i === 0 ? "magma" : "inferno");
+        assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+        const from = panel.received.length;
+        await cancelDuring(panel, ["renderGrid"], async () => {
+          await panel.drive([{ id: "picker-colormap", value: "turbo" }]);
+          const pressed = await panel.drive([{ id: button.id, click: true }]);
+          assert.strictEqual(
+            pressed.exportStatus,
+            `Waiting for the picture to finish drawing before ${button.doing}…`,
+            `${button.id}: waits for the picture`,
+          );
+          assert.deepStrictEqual(viewsSent(panel, from), [], `${button.id}: nothing sent while the picture is drawing`);
+        }, canceledRender, `${button.id}: the recolor to turbo`);
+        const status = await exportLine(panel, button.refused, `${button.id} after the cancel`);
+        assert.strictEqual(status, button.refused + FAILED_REASON, `${button.id}: refused after the cancel`);
+        assert.deepStrictEqual(viewsSent(panel, from), [], `${button.id}: no view of the canceled picture is sent`);
+      }
+    } finally {
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("pressed while a recolor is drawing that finishes: the view of the finished picture is copied and saved", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    const saved = vscode.window.showSaveDialog;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (vscode.window as any).showSaveDialog = () => Promise.resolve(undefined);
+    try {
+      await pick(panel, 0);
+      for (const [button, colormap] of [[VIEW_BUTTONS[0], "turbo"], [VIEW_BUTTONS[1], "plasma"]] as const) {
+        await vscode.env.clipboard.writeText("");
+        const from = panel.received.length;
+        const sentFrom = panel.sent.length;
+        const renders = marked(panel);
+        const hold = holdCalls(await provider(), ["renderGrid"]);
+        try {
+          await panel.drive([{ id: "picker-colormap", value: colormap }]);
+          await waitUntil(() => (hold.held() >= 1 ? true : undefined), `the render in ${colormap} held`);
+          const pressed = await panel.drive([{ id: button.id, click: true }]);
+          assert.strictEqual(pressed.exportStatus, `Waiting for the picture to finish drawing before ${button.doing}…`);
+          assert.deepStrictEqual(viewsSent(panel, from), [], `${button.id}: nothing sent before the picture is drawn`);
+        } finally {
+          hold.release();
+        }
+        const drawn = await answerToRender(panel, renders, `the render in ${colormap}`);
+        assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+        const done = await panel.waitSent(isType("viewDone"), sentFrom, `${button.id}: the view sent once drawn`);
+        const sent = viewsSent(panel, from);
+        assert.deepStrictEqual(sent.map((m: Msg) => m.type), [button.type], `${button.id}: one view sent`);
+        assert.strictEqual(sent[0].view.colormap?.name, colormap, `${button.id}: the view of the picture drawn`);
+        if (button.type === "copyView") {
+          assert.deepStrictEqual(done.outcome, { status: "copied" });
+          const copied = loadNative()!.readView(await vscode.env.clipboard.readText());
+          assert.strictEqual(copied.colormap?.name, colormap, "the clipboard holds the view of the picture drawn");
+        } else {
+          assert.deepStrictEqual(done.outcome, { status: "canceled" }, "the save dialog was answered cancel");
+        }
+      }
+    } finally {
+      vscode.window.showSaveDialog = saved;
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("pressed while a render is never answered: refused once the wait is over", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    try {
+      await pick(panel, 0);
+      const from = panel.received.length;
+      const renders = marked(panel);
+      const hold = holdCalls(await provider(), ["renderGrid"]);
+      try {
+        await panel.drive([{ id: "picker-colormap", value: "turbo" }]);
+        await waitUntil(() => (hold.held() >= 1 ? true : undefined), "the recolor held");
+        await panel.drive([{ id: "copy-view", click: true }]);
+        await panel.pageTimer(15_000);
+        const state = await panel.drive([]);
+        assert.strictEqual(state.exportStatus, "View not copied: the picture is still being drawn; try again.");
+        assert.deepStrictEqual(viewsSent(panel, from), [], "nothing copied");
+      } finally {
+        hold.release();
+      }
+      // The render answered after the wait gave up sends nothing then.
+      const drawn = await answerToRender(panel, renders, "the recolor drawn");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      await panel.pageTimer(50);
+      assert.deepStrictEqual(viewsSent(panel, from), [], "nothing copied after the wait gave up");
+    } finally {
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("on a field with no cells, Copy View and Save View refuse as Export PNG does", async () => {
+    const fixture = path.join(extensionPath(), "src", "test", "fixtures", "netcdf_classic_dummy.nc");
+    const agc = loadNative()!.open(fs.readFileSync(fixture)).variables().find((v) => v.name === "AGC_1202");
+    assert.ok(agc, "AGC_1202 is offered for rendering");
+    const p = await provider();
+    const editor = await openEditor(p, fixture);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: agc.index }));
+    try {
+      const first = await panel.waitSent(isType("gridError"), 0, "the refused first render");
+      assert.strictEqual(first.nothingToDraw, true, "a field with no cells");
+      const refusal = (await panel.drive([{ id: "export-png", click: true }])).exportStatus;
+      assert.ok(refusal.startsWith("Nothing to export"), `Export PNG: ${refusal}`);
+      const from = panel.received.length;
+      for (const button of VIEW_BUTTONS) {
+        const state = await panel.drive([{ id: button.id, click: true }]);
+        assert.strictEqual(state.exportStatus, refusal, `${button.id}: Export PNG's refusal`);
+      }
+      assert.deepStrictEqual(viewsSent(panel, from), [], "no view is copied or saved");
+    } finally {
+      panel.dispose();
+      editor.close();
+    }
+  });
+});
