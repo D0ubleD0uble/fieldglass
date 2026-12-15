@@ -658,19 +658,21 @@ impl HealpixTemplate {
     /// build does not place by the variant alone.
     ///
     /// "Reserves" means in the edition of the tables this build knows (WMO
-    /// GRIB2 tables version 35), which is the edition this answers for. A
+    /// GRIB2 tables version 37), which is the edition this answers for. A
     /// message whose §1 states a newer one may use a value that edition
     /// defines.
     /// [`Grib2Message::placement_refusal`](crate::Grib2Message::placement_refusal)
     /// answers for the message's own edition, and there a value reserved in
-    /// version 35 is [`FieldglassError::UnsupportedSection`] (#1061).
+    /// version 37 is [`FieldglassError::UnsupportedSection`] when the message
+    /// states a newer version, the experimental tables (0) or local tables
+    /// only (255) (#1061, #2156).
     pub fn placement_refusal(&self) -> Option<FieldglassError> {
         self.placement_refusal_in(Tables::KNOWN)
     }
 
     /// [`Self::placement_refusal`] for a message that follows `tables`.
     pub(crate) fn placement_refusal_in(&self, tables: Tables) -> Option<FieldglassError> {
-        // Why a value version 35 reserves may be valid here, if it may.
+        // Why a value the known edition reserves may be valid here, if it may.
         let why = tables.reserved_may_be_defined();
         let version = Tables::KNOWN_VERSION;
         if self.lon_first == U32_MISSING as f64 / 1.0e6 {

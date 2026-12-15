@@ -1224,12 +1224,12 @@ mod tests {
     }
 
     /// A truncation type (Code Table 3.25 in §3, 5.25 in §5) reserved in
-    /// version 35 is not read here in a message that follows a newer edition
-    /// (#1061).
+    /// version 37 is not read here in a message that follows a newer edition
+    /// (#1061, #2156).
     #[test]
     fn bifourier_reserved_types_are_unread_in_a_newer_edition() {
-        let newer = Tables::of(36);
-        let unread = |r: Result<BiFourierCoefficients, FieldglassError>| matches!(r, Err(FieldglassError::UnsupportedSection(m)) if m.contains("version 36"));
+        let newer = Tables::of(38);
+        let unread = |r: Result<BiFourierCoefficients, FieldglassError>| matches!(r, Err(FieldglassError::UnsupportedSection(m)) if m.contains("version 38"));
         let t = bf_template(TRUNC_RECTANGLE, 1, 0, 2, 1);
         let grid = bf_gds(2, 2, 42);
         assert!(unread(super::decode_bifourier(
@@ -1256,19 +1256,19 @@ mod tests {
         ));
     }
 
-    /// §5.51's `unpackedSubsetPrecision` reserved in version 35 is not read
-    /// here under a newer edition, and damage under version 35.
+    /// §5.51's `unpackedSubsetPrecision` reserved in version 37 is not read
+    /// here under a newer edition, and damage under version 37.
     #[test]
     fn complex_reserved_precision_follows_the_edition() {
         let mut t = complex_template(0.0, 0, 0, 16, 2_000_000, 1);
         t.unpacked_subset_precision = 0;
         let decode = |tables| super::decode_spectral_complex(&[0u8; 64], &t, 3, 3, 3, tables);
         assert!(matches!(
-            decode(Tables::of(36)),
+            decode(Tables::of(38)),
             Err(FieldglassError::UnsupportedSection(_))
         ));
         assert!(matches!(
-            decode(Tables::of(35)),
+            decode(Tables::of(37)),
             Err(FieldglassError::Parse(_))
         ));
     }

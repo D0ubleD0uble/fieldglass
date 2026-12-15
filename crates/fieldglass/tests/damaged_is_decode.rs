@@ -308,11 +308,12 @@ fn a_grid_with_its_size_coded_missing_is_still_decode() {
 }
 
 /// §1 octet 10 names the edition of the WMO tables a message follows. A value
-/// version 35 reserves is damage in a message that follows version 35 or
-/// earlier (0 is the experimental tables), and a valid value Fieldglass
-/// doesn't read in one that follows a newer version, which may define it, or
-/// that states 255, only local tables in use (GRIB2 §1 note 2). Missing and
-/// local use do not depend on the edition.
+/// version 37 reserves is damage in a message that follows version 37 or an
+/// earlier published one, and a valid value Fieldglass doesn't read in one
+/// that follows a newer version, which may define it, the experimental tables
+/// (0), whose entries are not published, or that states 255, only local
+/// tables in use (GRIB2 §1 note 2). Missing and local use do not depend on
+/// the edition.
 #[test]
 fn a_reserved_value_in_a_newer_tables_edition_is_unsupported() {
     let spd = std::fs::read(format!("{GRIB2}/complex_spd2_regular_latlon.grib2")).unwrap();
@@ -320,11 +321,13 @@ fn a_reserved_value_in_a_newer_tables_edition_is_unsupported() {
     let ieee = std::fs::read(format!("{GRIB2}/ieee32_regular_latlon.grib2")).unwrap();
     let precision = grib2_section(&ieee, 5) + 11;
     for (version, reserved) in [
-        (0, "decode"),
-        (34, "decode"),
+        (1, "decode"),
         (35, "decode"),
+        (36, "decode"),
+        (37, "decode"),
+        (0, "unsupported"),
         (255, "unsupported"),
-        (36, "unsupported"),
+        (38, "unsupported"),
         (254, "unsupported"),
     ] {
         let spd = with_tables_version(&spd, version);
@@ -353,13 +356,19 @@ fn a_reserved_value_in_a_newer_tables_edition_is_unsupported() {
     }
     let err = decode_error(patched(&with_tables_version(&spd, 40), order, &[3]));
     assert!(
-        err.message().contains("version 35") && err.message().contains("version 40"),
+        err.message().contains("version 37") && err.message().contains("version 40"),
         "{}",
         err.message()
     );
     let err = decode_error(patched(&with_tables_version(&spd, 255), order, &[3]));
     assert!(
         err.message().contains("only local tables"),
+        "{}",
+        err.message()
+    );
+    let err = decode_error(patched(&with_tables_version(&spd, 0), order, &[3]));
+    assert!(
+        err.message().contains("experimental tables"),
         "{}",
         err.message()
     );
@@ -374,22 +383,25 @@ fn healpix(octet: usize, value: u8, version: u8) -> Vec<u8> {
 }
 
 /// The HEALPix placement refusals follow the same rule: a grid point position
-/// (Code Table 3.8) or scanning bits (Flag Table 3.13) reserved in version 35
-/// are `refused` there and `unsupported` under a newer edition or local
-/// tables only. An ordering (Code Table 3.12) refuses the message when it is
-/// read: reserved is damage up to version 35, and local use is valid and not
-/// read. 255 is that table's own missing, damage under any version.
+/// (Code Table 3.8) or scanning bits (Flag Table 3.13) reserved in version 37
+/// are `refused` there and `unsupported` under a newer edition, the
+/// experimental tables or local tables only. An ordering (Code Table 3.12)
+/// refuses the message when it is read: reserved is damage from version 1 to
+/// 37, and local use is valid and not read. 255 is that table's own missing,
+/// damage under any version.
 #[test]
 fn a_reserved_healpix_value_follows_the_tables_edition() {
     use fieldglass::Placement::{Refused, Unsupported};
     for (what, octet, value, version, want) in [
-        ("position 6", 40, 6, 35, Refused),
-        ("position 6", 40, 6, 36, Unsupported),
+        ("position 6", 40, 6, 37, Refused),
+        ("position 6", 40, 6, 38, Unsupported),
+        ("position 6", 40, 6, 0, Unsupported),
         ("position 6", 40, 6, 255, Unsupported),
-        ("position 255", 40, 255, 36, Refused),
+        ("position 255", 40, 255, 38, Refused),
         ("position 255", 40, 255, 255, Refused),
-        ("scan bit 8", 42, 0x01, 35, Refused),
-        ("scan bit 8", 42, 0x01, 36, Unsupported),
+        ("scan bit 8", 42, 0x01, 37, Refused),
+        ("scan bit 8", 42, 0x01, 38, Unsupported),
+        ("scan bit 8", 42, 0x01, 0, Unsupported),
         ("scan bit 8", 42, 0x01, 255, Unsupported),
     ] {
         let session = Session::open(healpix(octet, value, version)).expect("opens");
@@ -406,12 +418,13 @@ fn a_reserved_healpix_value_follows_the_tables_edition() {
         assert_eq!(err.code(), code, "{what} under version {version}: {err}");
     }
     for (ordering, version, code) in [
-        (7, 35, "decode"),
-        (255, 36, "decode"),
+        (7, 37, "decode"),
+        (255, 38, "decode"),
         (255, 255, "decode"),
-        (7, 36, "unsupported"),
+        (7, 38, "unsupported"),
+        (7, 0, "unsupported"),
         (7, 255, "unsupported"),
-        (200, 35, "unsupported"),
+        (200, 37, "unsupported"),
     ] {
         let err = Session::open(healpix(41, ordering, version))
             .expect_err("the ordering is refused when the message is read");
@@ -480,14 +493,15 @@ fn a_reduced_grid_list_is_read_only_as_numbers_of_points() {
             .unwrap_or_else(|e| panic!("3.11 code {value}: {e}"));
     }
     for (value, version, code) in [
-        (3u8, 35u8, "unsupported"),
-        (3, 36, "unsupported"),
-        (4, 35, "decode"),
-        (200, 35, "decode"),
-        (4, 36, "unsupported"),
+        (3u8, 37u8, "unsupported"),
+        (3, 38, "unsupported"),
+        (4, 37, "decode"),
+        (200, 37, "decode"),
+        (4, 38, "unsupported"),
+        (4, 0, "unsupported"),
         (200, 255, "unsupported"),
-        (255, 35, "decode"),
-        (255, 36, "decode"),
+        (255, 37, "decode"),
+        (255, 38, "decode"),
     ] {
         let bytes = patched(&with_tables_version(&fixture, version), at, &[value]);
         // Listed with no grid size, and nothing to place, as the CHANGELOG
@@ -537,4 +551,256 @@ fn a_grib1_message_with_no_grid_is_decode_only_at_grid_255() {
         let err = session.place_message(0).expect_err("no grid to place");
         assert_eq!(err.code(), code, "place, grid {number}: {err}");
     }
+}
+
+/// The edition of the WMO GRIB2 tables this build knows: `wmo-im/GRIB2` v37,
+/// the release `tools/gen_wmo_code_table_snapshot.py` pins (#2156).
+const KNOWN_TABLES_VERSION: u8 = 37;
+
+/// What WMO says a value of a table is, as the snapshot's `refused` block
+/// records it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WmoClass {
+    Defined,
+    Reserved,
+    LocalUse,
+    Missing,
+}
+
+/// The class of a row's meaning: the table's own words for reserved, local
+/// use and missing, and anything else is an entry the table defines.
+fn wmo_class(meaning: &str) -> WmoClass {
+    match meaning {
+        "Reserved" => WmoClass::Reserved,
+        "Reserved for local use" => WmoClass::LocalUse,
+        "Missing" => WmoClass::Missing,
+        _ => WmoClass::Defined,
+    }
+}
+
+/// Every value 0 to 255 of a code table, classed by the snapshot. A value
+/// that is neither an entry nor in a span means the table changed shape.
+fn code_table_classes(table: &str, block: &serde_json::Value) -> [WmoClass; 256] {
+    let mut classes = [None; 256];
+    for (code, meaning) in block["entries"].as_object().expect("entries") {
+        let code: usize = code.parse().expect("a code");
+        classes[code] = Some(wmo_class(meaning.as_str().expect("meaning")));
+    }
+    for (span, meaning) in block["ranges"].as_object().expect("ranges") {
+        let (lo, hi) = span.split_once('-').expect("a span");
+        let (lo, hi): (usize, usize) = (lo.parse().expect("lo"), hi.parse().expect("hi"));
+        for class in &mut classes[lo..=hi] {
+            assert!(class.is_none(), "{table}: {span} overlaps an entry");
+            *class = Some(wmo_class(meaning.as_str().expect("meaning")));
+        }
+    }
+    std::array::from_fn(|v| classes[v].unwrap_or_else(|| panic!("{table}: {v} has no row")))
+}
+
+/// Every octet value of a flag table, classed by the snapshot: reserved when
+/// it sets a bit the table reserves (bit 1 is the most significant), defined
+/// otherwise.
+fn flag_table_classes(table: &str, block: &serde_json::Value) -> [WmoClass; 256] {
+    let mut reserved_bits = 0u8;
+    let mut named_bits = 0u8;
+    for (span, meaning) in block["ranges"].as_object().expect("ranges") {
+        assert_eq!(meaning, "Reserved", "{table}: {span}");
+        let (lo, hi) = span.split_once('-').expect("a span");
+        for bit in lo.parse::<u32>().expect("lo")..=hi.parse::<u32>().expect("hi") {
+            reserved_bits |= 0x80 >> (bit - 1);
+        }
+    }
+    for bit in block["entries"].as_object().expect("entries").keys() {
+        named_bits |= 0x80 >> (bit.parse::<u32>().expect("a bit") - 1);
+    }
+    assert_eq!(
+        reserved_bits | named_bits,
+        0xFF,
+        "{table}: every bit is named or reserved"
+    );
+    assert_eq!(reserved_bits & named_bits, 0, "{table}: no bit is both");
+    std::array::from_fn(|v| {
+        if v as u8 & reserved_bits != 0 {
+            WmoClass::Reserved
+        } else {
+            WmoClass::Defined
+        }
+    })
+}
+
+/// One octet a table codes, in one committed fixture.
+struct Probe {
+    table: &'static str,
+    fixture: &'static str,
+    section: u8,
+    /// The octet's 0-based offset from the start of its section.
+    offset: usize,
+    /// What a decode gives when the octet is coded missing: `decode` where
+    /// the decode needs the value, `ok` where it does not.
+    missing: &'static str,
+    /// How the message is read.
+    read: fn(Vec<u8>) -> &'static str,
+}
+
+/// What opening and decoding message 0 of `bytes` through `Session` gives:
+/// `ok`, or the code of the first error.
+fn session_outcome(bytes: Vec<u8>) -> &'static str {
+    match Session::open(bytes) {
+        Err(err) => err.code(),
+        Ok(session) => match session.decode(0, &DecodeOptions::default()) {
+            Ok(_) => "ok",
+            Err(err) => err.code(),
+        },
+    }
+}
+
+/// The same for a bi-Fourier message, which `Session` declines before its
+/// coefficients are read (there is no inverse transform to draw them): the
+/// GRIB2 reader's own decode of them, by the code its error maps to.
+fn bifourier_outcome(bytes: Vec<u8>) -> &'static str {
+    let reader = fieldglass_grib2::Grib2Reader::from_bytes(bytes).expect("opens");
+    let Err(err) = reader.decode_bifourier_message(0) else {
+        return "ok";
+    };
+    match err.kind() {
+        FieldglassError::Parse(_) => "decode",
+        FieldglassError::UnsupportedSection(_) => "unsupported",
+        _ => panic!("neither damage nor unread: {err:?}"),
+    }
+}
+
+/// Every value of each of the ten code and flag tables whose reserved values
+/// the decoder refuses, read through `Session` under several tables editions
+/// and held to WMO's class for it in the snapshot (#2156). A value reserved
+/// in the known edition is `decode` in a message that follows it or an
+/// earlier one, and `unsupported` in one that follows the next edition, the
+/// experimental tables (0), or local tables only (255). Local use is
+/// `unsupported` and missing is damage, whatever the edition, and a value the
+/// table defines reads the same under every edition. So a reserved range WMO
+/// changes in a new release fails here once the snapshot is regenerated.
+#[test]
+fn every_reserved_value_follows_the_wmo_snapshot() {
+    let snapshot: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{GRIB2}/wmo_code_tables.ref.json")).unwrap(),
+    )
+    .expect("the snapshot parses");
+    assert_eq!(
+        snapshot["source"],
+        format!("wmo-im/GRIB2 release v{KNOWN_TABLES_VERSION}"),
+        "the snapshot and the known edition are the same release"
+    );
+    let refused = snapshot["refused"].as_object().expect("a refused block");
+    let session: fn(Vec<u8>) -> &'static str = session_outcome;
+    let bifourier: fn(Vec<u8>) -> &'static str = bifourier_outcome;
+    let probes = [
+        ("3.8", "healpix_n4_ring", 3, 39, "decode", session),
+        (
+            "3.11",
+            "reduced_gaussian_pressure_level",
+            3,
+            11,
+            "decode",
+            session,
+        ),
+        ("3.12", "healpix_n4_ring", 3, 40, "decode", session),
+        ("3.13", "healpix_n4_ring", 3, 41, "decode", session),
+        (
+            "3.25",
+            "bifourier_ellipse_ieee32",
+            3,
+            23,
+            "decode",
+            bifourier,
+        ),
+        // Group splitting coded missing decodes: the decode does not use it.
+        ("5.4", "complex_regular_latlon", 5, 21, "ok", session),
+        ("5.5", "complex_regular_latlon", 5, 22, "decode", session),
+        (
+            "5.6",
+            "complex_spd2_regular_latlon",
+            5,
+            47,
+            "decode",
+            session,
+        ),
+        // Template 5.4's precision, and the unpacked subset's in 5.51 and
+        // 5.53.
+        ("5.7", "ieee32_regular_latlon", 5, 11, "decode", session),
+        ("5.7", "spectral_complex_t63", 5, 34, "decode", session),
+        (
+            "5.7",
+            "bifourier_ellipse_ieee32",
+            5,
+            34,
+            "decode",
+            bifourier,
+        ),
+        (
+            "5.25",
+            "bifourier_ellipse_ieee32",
+            5,
+            20,
+            "decode",
+            bifourier,
+        ),
+    ]
+    .map(|(table, fixture, section, offset, missing, read)| Probe {
+        table,
+        fixture,
+        section,
+        offset,
+        missing,
+        read,
+    });
+    let mut probed: Vec<&str> = probes.iter().map(|p| p.table).collect();
+    probed.sort_unstable();
+    probed.dedup();
+    let mut in_snapshot: Vec<&str> = refused.keys().map(String::as_str).collect();
+    in_snapshot.sort_unstable();
+    assert_eq!(probed, in_snapshot, "every refused table is probed");
+
+    let versions = [0, 1, KNOWN_TABLES_VERSION, KNOWN_TABLES_VERSION + 1, 255];
+    let mut reserved_seen = 0;
+    for probe in &probes {
+        let block = &refused[probe.table];
+        let classes = if block["kind"] == "flag" {
+            flag_table_classes(probe.table, block)
+        } else {
+            code_table_classes(probe.table, block)
+        };
+        let fixture = std::fs::read(format!("{GRIB2}/{}.grib2", probe.fixture)).unwrap();
+        let at = grib2_section(&fixture, probe.section) + probe.offset;
+        assert_eq!(
+            classes[usize::from(fixture[at])],
+            WmoClass::Defined,
+            "{} in {}: the fixture codes a defined value",
+            probe.table,
+            probe.fixture
+        );
+        for (value, class) in (0..=255u8).zip(classes) {
+            let got = versions.map(|version| {
+                (probe.read)(patched(
+                    &with_tables_version(&fixture, version),
+                    at,
+                    &[value],
+                ))
+            });
+            let want = versions.map(|version| match class {
+                WmoClass::Reserved if (1..=KNOWN_TABLES_VERSION).contains(&version) => "decode",
+                WmoClass::Reserved | WmoClass::LocalUse => "unsupported",
+                WmoClass::Missing => probe.missing,
+                // Whatever it is, it is the same in every edition.
+                WmoClass::Defined => got[0],
+            });
+            reserved_seen += usize::from(class == WmoClass::Reserved);
+            assert_eq!(
+                got, want,
+                "Code Table {} value {value} ({class:?}) in {} under tables versions \
+                 {versions:?}",
+                probe.table, probe.fixture
+            );
+        }
+    }
+    // A floor, so a sweep that lined nothing up cannot pass.
+    assert!(reserved_seen > 2000, "only {reserved_seen} reserved values");
 }
